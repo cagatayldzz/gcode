@@ -474,3 +474,26 @@ fn a_new_branch_takes_the_changes_along_or_leaves_them_stashed() {
   assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "again\n");
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn renamed_previews_read_the_original_path_and_binary_patches_track_edits() {
+  let dir = tempfile::tempdir().unwrap();
+  let repo = git2::Repository::init(dir.path()).unwrap();
+  let mut config = repo.config().unwrap();
+  config.set_str("user.name", "Test").unwrap();
+  config.set_str("user.email", "test@example.com").unwrap();
+  let original = std::path::Path::new("original.glb");
+  let current = std::path::Path::new("current.glb");
+  fs::write(dir.path().join(original), b"glTF\0first").unwrap();
+  commit_all(dir.path(), "Add model");
+  fs::rename(dir.path().join(original), dir.path().join(current)).unwrap();
+
+  let versions = ws_git::file_versions_with_original(dir.path(), current, original, 16).unwrap();
+  assert_eq!(versions.original.as_deref(), Some(b"glTF\0first".as_slice()));
+  assert_eq!(versions.current, versions.original);
+
+  let first_patch = ws_git::file_diff(dir.path(), current).unwrap();
+  fs::write(dir.path().join(current), b"glTF\0other").unwrap();
+  let second_patch = ws_git::file_diff(dir.path(), current).unwrap();
+  assert_ne!(first_patch, second_patch);
+}

@@ -27,6 +27,7 @@ mod mention_picker;
 mod menus;
 mod merge_dialog;
 mod minimap;
+mod model_preview;
 mod occurrences;
 mod profiles;
 mod project_manager;

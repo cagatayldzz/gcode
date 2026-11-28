@@ -351,12 +351,17 @@ pub struct FileVersions {
 
 /// Reads regular files relative to the repository root. Missing versions are returned as `None`.
 pub fn file_versions(path: &Path, file: &Path, limit: usize) -> Result<FileVersions, String> {
+  file_versions_with_original(path, file, file, limit)
+}
+
+/// Reads preview versions of a file whose path may have changed since HEAD.
+pub fn file_versions_with_original(path: &Path, file: &Path, original_file: &Path, limit: usize) -> Result<FileVersions, String> {
   use std::{fs, io::Read};
 
   let repository = Repository::discover(path).map_err(|error| error.to_string())?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
   let head = repository.head().ok().and_then(|head| head.peel_to_tree().ok());
-  let original = head.as_ref().and_then(|tree| tree.get_path(file).ok()).filter(|entry| matches!(entry.filemode(), 0o100644 | 0o100755));
+  let original = head.as_ref().and_then(|tree| tree.get_path(original_file).ok()).filter(|entry| matches!(entry.filemode(), 0o100644 | 0o100755));
   let original = original
     .map(|entry| -> Result<_, String> {
       let odb = repository.odb().map_err(|error| error.to_string())?;

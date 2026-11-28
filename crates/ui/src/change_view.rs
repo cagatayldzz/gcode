@@ -4,10 +4,11 @@
 use crate::{
   commit_view::Load,
   diff_table::{prepare, table_controls, DiffTable, OpenLine, Staging, ToggleGroup},
+  model_preview::{self, ANGLES},
   settings::SettingsModel,
   theme::colors,
 };
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -32,6 +33,7 @@ const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 enum ChangeDiff {
   Text(Entity<DiffTable>),
   Image(ImageChanges),
+  Model(PreviewVersions<[Arc<RenderImage>; ANGLES.len()]>),
 }
 
 /// What the index holds of a file's changes: both of its diffs, and for each run of changed lines of the shown diff whether it is staged.
@@ -98,10 +100,12 @@ impl IndexInfo {
   }
 }
 
-struct ImageChanges {
-  original: Option<Arc<RenderImage>>,
-  current: Option<Arc<RenderImage>>,
+struct PreviewVersions<T> {
+  original: Option<T>,
+  current: Option<T>,
 }
+
+type ImageChanges = PreviewVersions<Arc<RenderImage>>;
 
 impl ImageChanges {
   fn format(path: &Path) -> Option<ImageFormat> {
@@ -113,11 +117,6 @@ impl ImageChanges {
       "tiff" | "tif" => Some(ImageFormat::Tiff),
       _ => None,
     }
-  }
-
-  fn load(root: &Path, file: &Path, decode: impl Fn(Vec<u8>) -> Result<Arc<RenderImage>, String>) -> Result<Self, String> {
-    let versions = ws_git::file_versions(root, file, MAX_IMAGE_BYTES)?;
-    Ok(Self { original: versions.original.map(&decode).transpose()?, current: versions.current.map(decode).transpose()? })
   }
 
   fn view(&self, cx: &App) -> impl IntoElement {
@@ -146,6 +145,17 @@ impl ImageChanges {
   }
 }
 
+impl<T> PreviewVersions<T> {
+  fn load(root: &Path, file: &Path, from: Option<&Path>, decode: impl Fn(Vec<u8>) -> Result<T, String>) -> Result<Self, String> {
+    let versions = ws_git::file_versions_with_original(root, file, from.unwrap_or(file), MAX_IMAGE_BYTES)?;
+    let preview = Self { original: versions.original.map(&decode).transpose()?, current: versions.current.map(decode).transpose()? };
+    if preview.original.is_none() && preview.current.is_none() {
+      return Err("No file versions are available to preview.".into());
+    }
+    Ok(preview)
+  }
+}
+
 pub(crate) struct ChangeView {
   /// The settings of the profile, for the size of code.
   settings: Entity<SettingsModel>,
@@ -161,6 +171,7 @@ pub(crate) struct ChangeView {
   spans: Vec<Spans>,
   task: Option<Task<()>>,
   show_preview: bool,
+  model_angle: usize,
   svg_preview: Option<Load<ImageChanges>>,
   preview_task: Option<Task<()>>,
   /// The patch the shown diff was made from, to leave the diff (and its scroll position) alone while nothing changed.
@@ -201,6 +212,7 @@ impl ChangeView {
       spans: Vec::new(),
       task: None,
       show_preview: false,
+      model_angle: 0,
       svg_preview: None,
       preview_task: None,
       patch: String::new(),
@@ -221,6 +233,7 @@ impl ChangeView {
     self.spans.clear();
     self.diff = Load::Loading;
     self.show_preview = false;
+    self.model_angle = 0;
     self.svg_preview = None;
     self.preview_task = None;
     self.patch.clear();
@@ -283,17 +296,25 @@ impl ChangeView {
       if same_patch && index == previous_index {
         return Ok(None);
       }
-      let image = prepared
-        .as_ref()
-        .and_then(|_| ImageChanges::format(&file))
-        .filter(|_| patch.lines().any(|line| line.starts_with("Binary files ")))
-        .map(|format| {
-          ImageChanges::load(&root, &file, |bytes| {
-            Image::from_bytes(format, bytes).to_image_data(renderer.clone()).map_err(|error| error.to_string())
+      let preview = if prepared.is_some() && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("glb")) {
+        PreviewVersions::load(&root, &file, from.as_deref(), model_preview::render_views)
+          .map(ChangeDiff::Model)
+          .map(Some)
+          .map_err(|error| format!("Could not preview the 3D model: {error}"))
+      } else if prepared.is_some() && patch.lines().any(|line| line.starts_with("Binary files ")) {
+        ImageChanges::format(&file)
+          .map(|format| {
+            ImageChanges::load(&root, &file, from.as_deref(), |bytes| {
+              Image::from_bytes(format, bytes).to_image_data(renderer.clone()).map_err(|error| error.to_string())
+            })
+            .map(ChangeDiff::Image)
+            .map_err(|error| format!("Could not preview the image: {error}"))
           })
-        })
-        .transpose();
-      Ok::<_, String>(Some((patch, same_patch, image, prepared, spans, index)))
+          .transpose()
+      } else {
+        Ok(None)
+      };
+      Ok::<_, String>(Some((patch, same_patch, preview, prepared, spans, index)))
     });
     self.task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
@@ -309,10 +330,10 @@ impl ChangeView {
             this.index = index;
             this.show_staging(cx);
           }
-          Ok(Some((patch, _, image, prepared, spans, index))) => {
-            this.diff = match image {
-              Ok(Some(image)) if image.original.is_some() || image.current.is_some() => Load::Ready(ChangeDiff::Image(image)),
-              Err(error) => Load::Failed(format!("Could not preview the image: {error}").into()),
+          Ok(Some((patch, _, preview, prepared, spans, index))) => {
+            this.diff = match preview {
+              Ok(Some(preview)) => Load::Ready(preview),
+              Err(error) => Load::Failed(error.into()),
               _ => match prepared {
                 Some(Ok(prepared)) => {
                   let settings = this.settings.clone();
@@ -355,19 +376,18 @@ impl ChangeView {
   }
 
   fn load_svg_preview(&mut self, cx: &mut Context<Self>) {
-    let (root, file) = (self.root.clone(), self.file.clone());
+    let (root, file, from) = (self.root.clone(), self.file.clone(), self.from.clone());
     let renderer = cx.svg_renderer();
     self.svg_preview = Some(Load::Loading);
-    let work = cx
-      .background_executor()
-      .spawn(async move { ImageChanges::load(&root, &file, |bytes| renderer.render_single_frame(&bytes, 1.0).map_err(|error| error.to_string())) });
+    let work = cx.background_executor().spawn(async move {
+      ImageChanges::load(&root, &file, from.as_deref(), |bytes| renderer.render_single_frame(&bytes, 1.0).map_err(|error| error.to_string()))
+    });
     self.preview_task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         this.preview_task = None;
         this.svg_preview = Some(match result {
-          Ok(images) if images.original.is_some() || images.current.is_some() => Load::Ready(images),
-          Ok(_) => Load::Failed("No SVG versions are available to preview.".into()),
+          Ok(images) => Load::Ready(images),
           Err(error) => Load::Failed(format!("Could not preview the SVG: {error}").into()),
         });
         cx.notify();
@@ -439,6 +459,24 @@ impl Render for ChangeView {
       Load::Loading => loading(),
       Load::Failed(message) => failed(message),
       Load::Ready(ChangeDiff::Image(images)) => images.view(cx).into_any_element(),
+      Load::Ready(ChangeDiff::Model(views)) => {
+        let images = ImageChanges {
+          original: views.original.as_ref().map(|views| views[self.model_angle].clone()),
+          current: views.current.as_ref().map(|views| views[self.model_angle].clone()),
+        };
+        v_flex()
+          .size_full()
+          .min_h_0()
+          .child(h_flex().justify_center().gap_2().p_2().children(ANGLES.into_iter().enumerate().map(|(angle, title)| {
+            Button::new(title).ghost().small().label(title).selected(angle == self.model_angle).on_click(cx.listener(move |this, _, _, cx| {
+              this.model_angle = angle;
+              cx.notify();
+            }))
+          })))
+          .child(images.view(cx))
+          .into_any_element()
+      }
+
       Load::Ready(ChangeDiff::Text(_)) if self.show_preview => match &self.svg_preview {
         Some(Load::Ready(images)) => images.view(cx).into_any_element(),
         Some(Load::Failed(message)) => failed(message),

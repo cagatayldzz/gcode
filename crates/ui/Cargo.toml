@@ -31,6 +31,9 @@ gpui-kit.workspace = true
 gpui-kit-assets.workspace = true
 futures.workspace = true
 serde_json.workspace = true
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+glam = "0.34.2"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 tree-sitter-kotlin-ng = "1.1.0"
 tree-sitter-swift = "0.7.4"
 unicode-width = "0.2.3"
