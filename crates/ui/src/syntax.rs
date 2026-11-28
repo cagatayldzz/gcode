@@ -74,6 +74,8 @@ pub(crate) fn register_highlights() {
     "kotlin",
     &LanguageConfig::new("kotlin", tree_sitter_kotlin_ng::LANGUAGE.into(), Vec::new(), include_str!("syntax/kotlin.scm"), "", ""),
   );
+  registry
+    .register("wgsl", &LanguageConfig::new("wgsl", tree_sitter_wgsl_bevy::LANGUAGE.into(), Vec::new(), include_str!("syntax/wgsl.scm"), "", ""));
   // GPUI Kit gives TSX the bare grammar query and JavaScript no JSX rules, so no JSX tag is colored. Add them.
   if let (Some(mut tsx), Some(typescript)) = (registry.language("tsx"), registry.language("typescript")) {
     tsx.highlights = format!("{}\n{}", typescript.highlights, include_str!("syntax/jsx.scm")).into();

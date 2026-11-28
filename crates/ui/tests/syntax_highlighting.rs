@@ -144,3 +144,23 @@ fn go_calls_and_fields_are_properties_and_declared_names_are_plain() {
   assert_eq!(color_of(source, "go", "Limit"), role_color("variable"));
   assert_eq!(color_of(source, "go", "find"), role_color("variable"));
 }
+
+#[test]
+fn wgsl_colors_shader_attributes_types_and_functions() {
+  let source = "// Shader\n@fragment fn shade() -> @location(0) vec4<f32> {\n  let amount = abs(0.5);\n  return vec4<f32>(amount);\n}\n";
+  for (token, role) in
+    [("// Shader", "comment"), ("@fragment", "attribute"), ("fn", "keyword"), ("shade", "function"), ("vec4", "type"), ("0.5", "number")]
+  {
+    assert!(role_color(role).is_some());
+    assert_eq!(color_of(source, "wgsl", token), role_color(role), "{token}");
+  }
+}
+
+#[test]
+fn c_colors_header_directives_types_and_declarations() {
+  let source = "#ifndef HEADER_H\n#define HEADER_H\n#include <stdint.h>\n/* API */\nuint32_t render(void);\n#endif\n";
+  for (token, role) in [("#ifndef", "keyword"), ("<stdint.h>", "string"), ("/* API */", "comment"), ("uint32_t", "type"), ("render", "function")] {
+    assert!(role_color(role).is_some());
+    assert_eq!(color_of(source, "c", token), role_color(role), "{token}");
+  }
+}

@@ -1129,6 +1129,8 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
     "swift" => "swift",
     "kt" | "kts" => "kotlin",
     "go" => "go",
+    "c" | "h" => "c",
+    "wgsl" => "wgsl",
     _ => "text",
   }
 }
@@ -1157,6 +1159,8 @@ fn language_label(path: &Path) -> &'static str {
     "swift" => "Swift",
     "kotlin" => "Kotlin",
     "go" => "Go",
+    "c" => "C",
+    "wgsl" => "WGSL",
     _ => "Plain Text",
   }
 }
