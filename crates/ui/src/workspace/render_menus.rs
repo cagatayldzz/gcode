@@ -71,6 +71,27 @@ impl Workspace {
     for item in file {
       bar = bar.right(item);
     }
+    if self.terminal_open && self.project_settings.is_none() && self.app_settings.is_none() {
+      let (icon, tooltip) =
+        if self.terminal_docked { ("icons/maximize-2.svg", "Maximize Terminal") } else { ("icons/panel-bottom.svg", "Dock Terminal") };
+      bar = bar
+        .right(
+          Button::new("terminal-dock-toggle")
+            .ghost()
+            .xsmall()
+            .icon(Icon::empty().path(icon))
+            .tooltip(tooltip)
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminalDock), cx)),
+        )
+        .right(
+          Button::new("terminal-hide")
+            .ghost()
+            .xsmall()
+            .icon(Icon::empty().path("icons/panel-bottom-close.svg"))
+            .tooltip("Hide Terminal")
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminal), cx)),
+        );
+    }
     bar.right(
       Button::new("status-shortcuts")
         .ghost()

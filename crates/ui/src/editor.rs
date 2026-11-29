@@ -50,6 +50,7 @@ use ws_storage::{FileVersion, ProjectEditorSettings};
 
 /// Files larger than this are not opened: the editor reads the whole text.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_MODEL_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The limit for a file a definition leads to: declaration files of large libraries are several megabytes.
 const MAX_DEFINITION_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -111,6 +112,7 @@ struct ReadyFile {
 enum PreviewFormat {
   Svg,
   Icns,
+  Glb,
 }
 
 impl PreviewFormat {
@@ -120,6 +122,8 @@ impl PreviewFormat {
       Some(Self::Svg)
     } else if extension.eq_ignore_ascii_case("icns") {
       Some(Self::Icns)
+    } else if extension.eq_ignore_ascii_case("glb") {
+      Some(Self::Glb)
     } else {
       None
     }
@@ -139,6 +143,15 @@ impl PreviewFormat {
           }
         };
         renderer.render_single_frame(&bytes, 1.0).map_err(|error| error.to_string())
+      }
+      Self::Glb => {
+        let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+        if metadata.len() > MAX_MODEL_BYTES {
+          return Err("The model is too large to preview.".into());
+        }
+        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+        let [front, ..] = crate::model_preview::render_views(bytes)?;
+        Ok(front)
       }
       Self::Icns => {
         let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
@@ -1061,6 +1074,7 @@ impl EditorPanel {
           return vec![match format {
             PreviewFormat::Svg => "SVG preview",
             PreviewFormat::Icns => "ICNS preview",
+            PreviewFormat::Glb => "3D model preview",
           }
           .into()];
         }
@@ -1326,7 +1340,7 @@ impl Render for EditorPanel {
               div().absolute().inset_4().child(img(image.clone()).size_full().min_w_0().min_h_0().object_fit(ObjectFit::Contain)).into_any_element()
             }
             Some(ImagePreview::Loading { .. }) => {
-              Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child("Loading image…"))).into_any_element()
+              Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child("Loading preview…"))).into_any_element()
             }
             Some(ImagePreview::Failed(error)) => Empty::new()
               .size_full()

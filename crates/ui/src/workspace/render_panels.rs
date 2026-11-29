@@ -464,29 +464,6 @@ impl Workspace {
     let headers = node.panes().len() > 1;
     v_flex()
       .size_full()
-      .child(
-        h_flex()
-          .flex_none()
-          .justify_end()
-          .gap_1()
-          .px_2()
-          .border_b_1()
-          .border_color(theme.border)
-          .child(
-            Button::new("terminal-dock-toggle")
-              .ghost()
-              .xsmall()
-              .label(if self.terminal_docked { "Maximize Terminal" } else { "Dock Terminal" })
-              .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminalDock), cx)),
-          )
-          .child(
-            Button::new("terminal-hide")
-              .ghost()
-              .xsmall()
-              .label("Hide Terminal")
-              .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx)),
-          ),
-      )
       .children(strip)
       .child(div().flex_1().min_h_0().child(self.render_pane_node(&node, headers, &root.to_string_lossy(), cx)))
       .into_any_element()
