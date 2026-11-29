@@ -1,4 +1,4 @@
-//! Renders the default scene of a GLB as a set of shaded, orthographic previews.
+//! Reads the default scene of a GLB once and draws it, shaded and orthographic, from any angle.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 use gltf::{buffer::Source, mesh::Mode, texture::WrappingMode};
@@ -6,7 +6,11 @@ use gpui_kit::RenderImage;
 use image::{Frame, ImageFormat, ImageReader, Limits, Rgba, RgbaImage};
 use std::{collections::HashMap, io::Cursor, sync::Arc};
 
-pub(crate) const ANGLES: [&str; 4] = ["Front", "Right", "Back", "Left"];
+/// The named views and the yaw of each, in degrees.
+pub(crate) const ANGLES: [(&str, f32); 4] = [("Front", 0.0), ("Right", -90.0), ("Back", 180.0), ("Left", 90.0)];
+
+/// The tilt the model is first seen with, in degrees.
+pub(crate) const DEFAULT_PITCH: f32 = -15.0;
 
 const PREVIEW_SIZE: u32 = 384;
 const MAX_TRIANGLES: usize = 500_000;
@@ -22,7 +26,23 @@ struct Triangle {
   wrapping: [WrappingMode; 2],
 }
 
-pub(crate) fn render_views(bytes: Vec<u8>) -> Result<[Arc<RenderImage>; 4], String> {
+/// A model read from a GLB, centered and scaled to fit a unit cube; [`Model::render`] draws it.
+pub(crate) struct Model {
+  triangles: Vec<Triangle>,
+}
+
+impl Model {
+  pub(crate) fn parse(bytes: Vec<u8>) -> Result<Self, String> {
+    parse(bytes).map(|triangles| Self { triangles })
+  }
+
+  /// The model turned by `yaw` around the vertical axis and tilted by `pitch` (degrees), `zoom` times its fitted size.
+  pub(crate) fn render(&self, yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
+    render(&self.triangles, yaw, pitch, zoom)
+  }
+}
+
+fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
   if !bytes.starts_with(b"glTF") {
     return Err("Expected a binary glTF file. If it uses Git LFS, fetch the model data first.".into());
   }
@@ -128,7 +148,7 @@ pub(crate) fn render_views(bytes: Vec<u8>) -> Result<[Arc<RenderImage>; 4], Stri
     triangle.points = triangle.points.map(|point| (point - center) / radius);
   }
 
-  Ok([render(&triangles, 0.0)?, render(&triangles, -90.0)?, render(&triangles, 180.0)?, render(&triangles, 90.0)?])
+  Ok(triangles)
 }
 
 // The glTF iterators compute byte ranges from these fields before checking the slice.
@@ -188,11 +208,11 @@ fn decode_texture(image: gltf::Image<'_>, buffer: &[u8], budget: usize) -> Resul
   reader.decode().map(|image| image.into_rgba8()).map_err(|error| error.to_string())
 }
 
-fn render(triangles: &[Triangle], yaw: f32) -> Result<Arc<RenderImage>, String> {
-  let rotation = Quat::from_rotation_x(-15_f32.to_radians()) * Quat::from_rotation_y(yaw.to_radians());
+fn render(triangles: &[Triangle], yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
+  let rotation = Quat::from_rotation_x(pitch.to_radians()) * Quat::from_rotation_y(yaw.to_radians());
   let light = Vec3::new(-0.4, 0.7, 1.0).normalize();
   let middle = PREVIEW_SIZE as f32 * 0.5;
-  let scale = middle * 0.52;
+  let scale = middle * 0.52 * zoom;
   let mut pixels = RgbaImage::new(PREVIEW_SIZE, PREVIEW_SIZE);
   let mut depth = vec![f32::NEG_INFINITY; (PREVIEW_SIZE * PREVIEW_SIZE) as usize];
   let mut pixel_checks = 0;

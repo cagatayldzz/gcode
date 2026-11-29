@@ -33,7 +33,8 @@ fn triangle_model() -> Vec<u8> {
 
 #[test]
 fn binary_gltf_renders_colored_geometry_from_each_view() {
-  let views = model_preview::render_views(triangle_model()).unwrap();
+  let model = model_preview::Model::parse(triangle_model()).unwrap();
+  let views: Vec<_> = model_preview::ANGLES.iter().map(|(_, yaw)| model.render(*yaw, model_preview::DEFAULT_PITCH, 1.0).unwrap()).collect();
   assert_eq!(views.len(), model_preview::ANGLES.len());
   for view in &views {
     let pixels = view.as_bytes(0).unwrap();
@@ -44,6 +45,14 @@ fn binary_gltf_renders_colored_geometry_from_each_view() {
 }
 
 #[test]
+fn tilting_and_zooming_change_the_picture() {
+  let model = model_preview::Model::parse(triangle_model()).unwrap();
+  let flat = model.render(0.0, 0.0, 1.0).unwrap();
+  assert_ne!(flat.as_bytes(0), model.render(0.0, 60.0, 1.0).unwrap().as_bytes(0));
+  assert_ne!(flat.as_bytes(0), model.render(0.0, 0.0, 2.0).unwrap().as_bytes(0));
+}
+
+#[test]
 fn invalid_binary_gltf_returns_an_error() {
-  assert!(model_preview::render_views(b"glTF".to_vec()).is_err());
+  assert!(model_preview::Model::parse(b"glTF".to_vec()).is_err());
 }

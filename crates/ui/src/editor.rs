@@ -5,6 +5,7 @@ use crate::components::{strip, strip_tab};
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
 use crate::minimap::{line_styles, Minimap};
+use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
 use crate::occurrences::{next_occurrence, word_at};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -144,15 +145,7 @@ impl PreviewFormat {
         };
         renderer.render_single_frame(&bytes, 1.0).map_err(|error| error.to_string())
       }
-      Self::Glb => {
-        let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-        if metadata.len() > MAX_MODEL_BYTES {
-          return Err("The model is too large to preview.".into());
-        }
-        let bytes = fs::read(path).map_err(|error| error.to_string())?;
-        let [front, ..] = crate::model_preview::render_views(bytes)?;
-        Ok(front)
-      }
+      Self::Glb => Err("A model is shown by the model viewer.".into()),
       Self::Icns => {
         let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
         let png = scratch.path().join("preview.png");
@@ -176,6 +169,7 @@ impl PreviewFormat {
 enum ImagePreview {
   Loading { _task: Task<()> },
   Ready(Arc<RenderImage>),
+  Model(Entity<ModelViewer>),
   Failed(SharedString),
 }
 
@@ -741,6 +735,9 @@ impl EditorPanel {
   }
 
   fn load_image(&mut self, path: PathBuf, format: PreviewFormat, cx: &mut Context<Self>) {
+    if format == PreviewFormat::Glb {
+      return self.load_model(path, cx);
+    }
     let renderer = cx.svg_renderer();
     let source = self.files.get(&path).map(|file| file.state.read(cx).value().to_string());
     let input_path = path.clone();
@@ -751,6 +748,31 @@ impl EditorPanel {
       let _ = this.update(cx, |this, cx| {
         let preview = match result {
           Ok(image) => ImagePreview::Ready(image),
+          Err(error) => ImagePreview::Failed(error.into()),
+        };
+        this.images.insert(key, preview);
+        cx.notify();
+      });
+    });
+    self.images.insert(path, ImagePreview::Loading { _task: task });
+  }
+
+  /// Reads a GLB on a background thread and shows it in a viewer the mouse turns.
+  fn load_model(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    let input_path = path.clone();
+    let work = cx.background_executor().spawn(async move {
+      let metadata = fs::metadata(&input_path).map_err(|error| error.to_string())?;
+      if metadata.len() > MAX_MODEL_BYTES {
+        return Err("The model is too large to preview.".to_string());
+      }
+      load_model(fs::read(&input_path).map_err(|error| error.to_string())?)
+    });
+    let key = path.clone();
+    let task = cx.spawn(async move |this, cx| {
+      let result = work.await;
+      let _ = this.update(cx, |this, cx| {
+        let preview = match result {
+          Ok(model) => ImagePreview::Model(cx.new(|_| ModelViewer::new(LoadedModels { original: None, current: Some(model) }))),
           Err(error) => ImagePreview::Failed(error.into()),
         };
         this.images.insert(key, preview);
@@ -1339,6 +1361,7 @@ impl Render for EditorPanel {
             Some(ImagePreview::Ready(image)) => {
               div().absolute().inset_4().child(img(image.clone()).size_full().min_w_0().min_h_0().object_fit(ObjectFit::Contain)).into_any_element()
             }
+            Some(ImagePreview::Model(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Loading { .. }) => {
               Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child("Loading preview…"))).into_any_element()
             }

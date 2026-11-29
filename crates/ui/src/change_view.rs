@@ -4,11 +4,11 @@
 use crate::{
   commit_view::Load,
   diff_table::{prepare, table_controls, DiffTable, OpenLine, Staging, ToggleGroup},
-  model_preview::{self, ANGLES},
+  model_viewer::{load_model, LoadedModels, ModelViewer},
   settings::SettingsModel,
   theme::colors,
 };
-use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -33,7 +33,9 @@ const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 enum ChangeDiff {
   Text(Entity<DiffTable>),
   Image(ImageChanges),
-  Model(PreviewVersions<[Arc<RenderImage>; ANGLES.len()]>),
+  /// Models read on a background thread, to be turned into a viewer on the interface thread.
+  ModelData(LoadedModels),
+  Model(Entity<ModelViewer>),
 }
 
 /// What the index holds of a file's changes: both of its diffs, and for each run of changed lines of the shown diff whether it is staged.
@@ -100,12 +102,12 @@ impl IndexInfo {
   }
 }
 
-struct PreviewVersions<T> {
-  original: Option<T>,
-  current: Option<T>,
+pub(crate) struct PreviewVersions<T> {
+  pub(crate) original: Option<T>,
+  pub(crate) current: Option<T>,
 }
 
-type ImageChanges = PreviewVersions<Arc<RenderImage>>;
+pub(crate) type ImageChanges = PreviewVersions<Arc<RenderImage>>;
 
 impl ImageChanges {
   fn format(path: &Path) -> Option<ImageFormat> {
@@ -119,7 +121,7 @@ impl ImageChanges {
     }
   }
 
-  fn view(&self, cx: &App) -> impl IntoElement {
+  pub(crate) fn view(&self, cx: &App) -> impl IntoElement {
     let palette = colors(cx);
     let pane = |id, title, image: &Arc<RenderImage>, color| {
       v_flex().id(id).flex_1().min_w_0().min_h_0().gap_2().items_center().child(Label::new(title).text_color(color)).child(
@@ -171,7 +173,6 @@ pub(crate) struct ChangeView {
   spans: Vec<Spans>,
   task: Option<Task<()>>,
   show_preview: bool,
-  model_angle: usize,
   svg_preview: Option<Load<ImageChanges>>,
   preview_task: Option<Task<()>>,
   /// The patch the shown diff was made from, to leave the diff (and its scroll position) alone while nothing changed.
@@ -212,7 +213,6 @@ impl ChangeView {
       spans: Vec::new(),
       task: None,
       show_preview: false,
-      model_angle: 0,
       svg_preview: None,
       preview_task: None,
       patch: String::new(),
@@ -233,7 +233,6 @@ impl ChangeView {
     self.spans.clear();
     self.diff = Load::Loading;
     self.show_preview = false;
-    self.model_angle = 0;
     self.svg_preview = None;
     self.preview_task = None;
     self.patch.clear();
@@ -297,8 +296,8 @@ impl ChangeView {
         return Ok(None);
       }
       let preview = if prepared.is_some() && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("glb")) {
-        PreviewVersions::load(&root, &file, from.as_deref(), model_preview::render_views)
-          .map(ChangeDiff::Model)
+        PreviewVersions::load(&root, &file, from.as_deref(), load_model)
+          .map(ChangeDiff::ModelData)
           .map(Some)
           .map_err(|error| format!("Could not preview the 3D model: {error}"))
       } else if prepared.is_some() && patch.lines().any(|line| line.starts_with("Binary files ")) {
@@ -332,6 +331,7 @@ impl ChangeView {
           }
           Ok(Some((patch, _, preview, prepared, spans, index))) => {
             this.diff = match preview {
+              Ok(Some(ChangeDiff::ModelData(models))) => Load::Ready(ChangeDiff::Model(cx.new(|_| ModelViewer::new(models)))),
               Ok(Some(preview)) => Load::Ready(preview),
               Err(error) => Load::Failed(error.into()),
               _ => match prepared {
@@ -459,23 +459,8 @@ impl Render for ChangeView {
       Load::Loading => loading(),
       Load::Failed(message) => failed(message),
       Load::Ready(ChangeDiff::Image(images)) => images.view(cx).into_any_element(),
-      Load::Ready(ChangeDiff::Model(views)) => {
-        let images = ImageChanges {
-          original: views.original.as_ref().map(|views| views[self.model_angle].clone()),
-          current: views.current.as_ref().map(|views| views[self.model_angle].clone()),
-        };
-        v_flex()
-          .size_full()
-          .min_h_0()
-          .child(h_flex().justify_center().gap_2().p_2().children(ANGLES.into_iter().enumerate().map(|(angle, title)| {
-            Button::new(title).ghost().small().label(title).selected(angle == self.model_angle).on_click(cx.listener(move |this, _, _, cx| {
-              this.model_angle = angle;
-              cx.notify();
-            }))
-          })))
-          .child(images.view(cx))
-          .into_any_element()
-      }
+      Load::Ready(ChangeDiff::Model(viewer)) => viewer.clone().into_any_element(),
+      Load::Ready(ChangeDiff::ModelData(_)) => loading(),
 
       Load::Ready(ChangeDiff::Text(_)) if self.show_preview => match &self.svg_preview {
         Some(Load::Ready(images)) => images.view(cx).into_any_element(),
