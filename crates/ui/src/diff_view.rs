@@ -64,7 +64,14 @@ fn cache() -> MutexGuard<'static, Option<Cache>> {
   CACHE.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// The longest line a hunk may hold and still be colored. A minified file is one line of hundreds of thousands of characters; parsing it
+/// and drawing a color run for each token freezes the interface, so such a hunk is shown as plain text.
+const MAX_COLORED_LINE: usize = 5_000;
+
 pub(crate) fn styles_of(theme: &Arc<HighlightTheme>, language: &str, text: &str) -> Styles {
+  if text.split('\n').any(|line| line.len() > MAX_COLORED_LINE) {
+    return Styles::default();
+  }
   let mut hasher = DefaultHasher::new();
   (language, text).hash(&mut hasher);
   let key = hasher.finish();

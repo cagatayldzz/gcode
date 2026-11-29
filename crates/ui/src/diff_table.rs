@@ -138,11 +138,16 @@ fn with_overlays(syntax: &[(Range<usize>, HighlightStyle)], overlays: &[(Range<u
   cuts.retain(|cut| *cut <= length);
   cuts.sort_unstable();
   cuts.dedup();
+  // The runs are sorted and do not overlap, so one pointer moves along them instead of searching them again for every piece.
+  let mut run = 0;
   cuts
     .windows(2)
     .filter_map(|pair| {
       let (start, end) = (pair[0], pair[1]);
-      let mut style = syntax.iter().find(|(range, _)| range.start <= start && end <= range.end).map(|(_, style)| *style).unwrap_or_default();
+      while syntax.get(run).is_some_and(|(range, _)| range.end <= start) {
+        run += 1;
+      }
+      let mut style = syntax.get(run).filter(|(range, _)| range.start <= start && end <= range.end).map(|(_, style)| *style).unwrap_or_default();
       if let Some((_, background)) = overlays.iter().rev().find(|(range, _)| range.start <= start && end <= range.end) {
         style.background_color = Some(*background);
       }
