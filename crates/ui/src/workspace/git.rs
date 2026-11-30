@@ -97,6 +97,11 @@ impl Workspace {
   /// Does what the toolbar's button says: pulls when the remote is ahead, pushes (or publishes) when the branch is, else fetches.
   /// The button shows what git reports while it works.
   pub(super) fn sync_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.sync_remote_with(false, window, cx);
+  }
+
+  /// As [`Self::sync_remote`]; with `stash` a pull first sets the uncommitted changes aside and puts them back after.
+  pub(super) fn sync_remote_with(&mut self, stash: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(sync)) = (self.projects.active.clone(), self.git.as_ref().and_then(|git| git.sync.clone())) else { return };
     if self.remote_work.is_some() || self.merge_task.is_some() || self.git.as_ref().is_some_and(|git| git.operation != ws_git::Operation::Idle) {
       return;
@@ -137,7 +142,11 @@ impl Workspace {
       async move {
         let credentials = credentials_for_repository(&accounts, &root);
         if sync.behind > 0 {
-          ws_git::pull(&root, credentials.as_ref(), |line| report(0., 1., line))
+          if stash {
+            ws_git::pull_over_local_changes(&root, credentials.as_ref(), |line| report(0., 1., line))
+          } else {
+            ws_git::pull(&root, credentials.as_ref(), |line| report(0., 1., line))
+          }
         } else if sync.ahead > 0 || !sync.upstream {
           let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
           report(0.85, 0.15, "Connecting…");

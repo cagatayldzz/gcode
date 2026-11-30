@@ -88,6 +88,19 @@ impl Workspace {
           .into_any_element()
       });
     }
+    if message.contains(ws_git::LOCAL_CHANGES_IN_THE_WAY) {
+      let workspace = cx.entity().downgrade();
+      notification = notification.autohide(false).content(move |_, _, cx| {
+        let workspace = workspace.clone();
+        h_flex()
+          .pt_2()
+          .child(Button::new("stash-and-pull").label("Stash and pull").small().primary().on_click(cx.listener(move |this, _, window, cx| {
+            this.dismiss(window, cx);
+            let _ = workspace.update(cx, |workspace, cx| workspace.sync_remote_with(true, window, cx));
+          })))
+          .into_any_element()
+      });
+    }
     window.push_notification(notification, cx);
   }
 

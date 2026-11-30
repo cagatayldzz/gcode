@@ -638,6 +638,9 @@ fn missing_hook_command(stderr: &str) -> Option<String> {
   })
 }
 
+/// What the message of a refused pull, merge or checkout says when local changes are in the way: the interface offers to stash them.
+pub const LOCAL_CHANGES_IN_THE_WAY: &str = "would be overwritten by";
+
 /// The refusal of a merge, pull or checkout that would overwrite local changes: git lists the files on indented lines after the
 /// `error:` line, which a one-line message would lose. The message names them and says what to do.
 fn overwritten_files_message(stderr: &str) -> Option<String> {
@@ -647,7 +650,8 @@ fn overwritten_files_message(stderr: &str) -> Option<String> {
   if files.is_empty() {
     return None;
   }
-  Some(format!("{heading}: {}. Commit or stash your changes, then try again.", files.join(", ")))
+  let list: String = files.iter().map(|file| format!("\n• {file}")).collect();
+  Some(format!("{heading}:{list}\nCommit or stash your changes, then try again."))
 }
 
 /// Why a git command failed, in a sentence. git ends its output with a line such as "failed to push some refs", which says nothing;
@@ -798,6 +802,26 @@ pub fn pull(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
     }
     finish(result, "git pull failed.")
   })
+}
+
+/// Pulls over uncommitted changes: they are stashed first and put back after the pull. If putting them back conflicts, or the pull
+/// fails, they stay in the branch's stash and the error says so.
+pub fn pull_over_local_changes(path: &Path, credentials: Option<&Credentials>, on_progress: impl FnMut(&str)) -> Result<String, String> {
+  let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
+  let branch = repository.head().ok().and_then(|head| head.shorthand().ok().map(str::to_string)).ok_or("There is no branch to pull.")?;
+  drop(repository);
+  stash_changes(path, &branch)?;
+  let pulled = pull(path, credentials, on_progress);
+  match restore_stash(path, &branch) {
+    Ok(()) => {
+      let _ = discard_stash(path, &branch);
+      pulled
+    }
+    Err(error) => Err(format!(
+      "{} Your changes are kept in this branch's stash: {error}",
+      pulled.err().unwrap_or_else(|| "The pull finished, but your changes could not be put back.".to_string())
+    )),
+  }
 }
 
 /// Whether a remote branch already has the commit.

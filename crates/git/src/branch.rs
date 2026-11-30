@@ -307,8 +307,12 @@ pub fn restore_stash_by_id(path: &Path, branch: &str, id: &str) -> Result<(), St
   find_stash(path, branch, id)?;
   let repository = Repository::discover(path).map_err(message)?;
   super::operation::require_idle(&repository)?;
-  checked(git(path, &["stash", "apply", "--index", id])?)
-    .map_err(|error| format!("Your changes stay stashed on {branch}. Review the working tree before retrying. {error}"))?;
+  // The staged state comes back too; when the index no longer fits (a pull changed the same files), the changes come back unstaged.
+  let applied = match checked(git(path, &["stash", "apply", "--index", id])?) {
+    Err(error) if error.contains("without --index") => checked(git(path, &["stash", "apply", id])?),
+    result => result,
+  };
+  applied.map_err(|error| format!("Your changes stay stashed on {branch}. Review the working tree before retrying. {error}"))?;
   discard_stash_by_id(path, branch, id)
     .map_err(|error| format!("Applied the changes to the working tree, but could not remove the stash entry. {error}"))
 }

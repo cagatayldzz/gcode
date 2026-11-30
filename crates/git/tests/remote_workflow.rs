@@ -120,6 +120,52 @@ fn pull_with_local_changes_that_do_not_overlap_keeps_them() {
 }
 
 #[test]
+fn a_pull_over_overlapping_local_changes_names_the_files_and_can_stash_them_around_the_pull() {
+  let remote = Remote::new("dirty-overlap");
+  commit_file(&remote.other, "a.txt", "one\ntwo\nthree\nteammate\n", "teammate");
+  git(&remote.other, &["push"]);
+  fs::write(remote.mine.join("a.txt"), "one\ntwo\nthree\nmine\n").unwrap();
+  ws_git::fetch(&remote.mine, None, |_| {}).unwrap();
+
+  let error = ws_git::pull(&remote.mine, None, |_| {}).unwrap_err();
+  assert!(error.contains(ws_git::LOCAL_CHANGES_IN_THE_WAY) && error.contains("\n• a.txt"), "{error}");
+
+  // The teammate's edit and mine touch the same line: the changes cannot come back, but nothing is lost.
+  let error = ws_git::pull_over_local_changes(&remote.mine, None, |_| {}).unwrap_err();
+  assert!(error.contains("stash"), "{error}");
+  assert!(ws_git::has_stash(&remote.mine, "main"));
+}
+
+#[test]
+fn pulling_over_local_changes_puts_them_back_after_the_pull() {
+  let remote = Remote::new("dirty-stash");
+  commit_file(&remote.other, "a.txt", "teammate\ntwo\nthree\n", "teammate");
+  git(&remote.other, &["push"]);
+  fs::write(remote.mine.join("a.txt"), "one\ntwo\nthree\nmine\n").unwrap();
+  ws_git::fetch(&remote.mine, None, |_| {}).unwrap();
+
+  ws_git::pull_over_local_changes(&remote.mine, None, |_| {}).unwrap();
+
+  assert_eq!(fs::read_to_string(remote.mine.join("a.txt")).unwrap(), "teammate\ntwo\nthree\nmine\n");
+  assert!(!ws_git::has_stash(&remote.mine, "main"));
+}
+
+#[test]
+fn pulling_over_staged_local_changes_puts_them_back_even_when_the_index_no_longer_fits() {
+  let remote = Remote::new("dirty-staged");
+  commit_file(&remote.other, "a.txt", "teammate\ntwo\nthree\n", "teammate");
+  git(&remote.other, &["push"]);
+  fs::write(remote.mine.join("a.txt"), "one\ntwo\nthree\nmine\n").unwrap();
+  git(&remote.mine, &["add", "a.txt"]);
+  ws_git::fetch(&remote.mine, None, |_| {}).unwrap();
+
+  ws_git::pull_over_local_changes(&remote.mine, None, |_| {}).unwrap();
+
+  assert_eq!(fs::read_to_string(remote.mine.join("a.txt")).unwrap(), "teammate\ntwo\nthree\nmine\n");
+  assert!(!ws_git::has_stash(&remote.mine, "main"));
+}
+
+#[test]
 fn a_new_branch_is_published_by_the_first_push() {
   let remote = Remote::new("publish");
   ws_git::create_branch(&remote.mine, "feature").unwrap();
