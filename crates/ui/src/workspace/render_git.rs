@@ -12,6 +12,9 @@ pub(super) const TAB_SLIDE: Duration = Duration::from_millis(180);
 
 const COMPACT_CHANGE_ROW_HEIGHT: Pixels = px(28.);
 
+/// How far an avatar of a commit's co-author reaches over the one before it.
+const AVATAR_OVERLAP: Rems = rems(-0.4);
+
 impl Workspace {
   fn change_row_height(&self, rem_size: Pixels) -> Pixels {
     if self.all_changes_open {
@@ -960,11 +963,20 @@ impl Workspace {
       let (menu_root, menu_current) = (self.projects.active.clone().unwrap_or_default(), git_branch.clone());
       // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
       let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
-      let avatars: Vec<Avatar> = names
+      // The avatars overlap, each one ringed in the color of the row, as in GitHub Desktop.
+      let ring = if selected { palette.selected } else { palette.background };
+      let avatars: Vec<Div> = names
         .iter()
-        .map(|name| {
+        .enumerate()
+        .map(|(position, name)| {
           let initial: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
-          Avatar::new().name(initial).xsmall()
+          div()
+            .flex_none()
+            .rounded_full()
+            .border_1()
+            .border_color(ring)
+            .when(position > 0, |avatar| avatar.ml(AVATAR_OVERLAP))
+            .child(Avatar::new().name(initial).xsmall())
         })
         .collect();
       h_flex()
@@ -985,7 +997,7 @@ impl Workspace {
             .gap_0p5()
             .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM).overflow_hidden().whitespace_nowrap().text_ellipsis())
             .child(
-              h_flex().gap_1p5().items_center().children(avatars).child(
+              h_flex().gap_1p5().items_center().child(h_flex().flex_none().items_center().children(avatars)).child(
                 Label::new(format!("{} · {}", names.join(", "), ago_long(commit.time)))
                   .text_size(FONT_SIZE_SM)
                   .text_color(theme.muted_foreground)

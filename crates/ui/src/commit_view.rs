@@ -14,6 +14,7 @@ use gpui_kit::{
     h_flex,
     label::Label,
     resizable::{h_resizable, resizable_panel},
+    scroll::Scrollbar,
     spinner::Spinner,
     v_flex, v_virtual_list, ActiveTheme as _, Icon, Sizable as _, VirtualListScrollHandle,
   },
@@ -21,6 +22,9 @@ use gpui_kit::{
 };
 use std::{path::PathBuf, rc::Rc};
 use ws_git::{ChangeKind, CommitDetail};
+
+/// The size of the commit message in its box: one step below the small text of the interface.
+const MESSAGE_FONT_SIZE: Pixels = px(11.);
 
 /// The fixed height of a changed file's line: the virtualized list needs every row's height before it draws.
 const FILE_ROW_HEIGHT: Pixels = px(28.);
@@ -305,7 +309,7 @@ impl Render for CommitView {
               .px_4()
               .py_2()
               .font_family(theme.mono_font_family.clone())
-              .text_size(FONT_SIZE_SM)
+              .text_size(MESSAGE_FONT_SIZE)
               .whitespace_normal()
               .child(detail.body.clone()),
           ),
@@ -314,7 +318,11 @@ impl Render for CommitView {
     });
     let author = |name: &str, text: String| {
       let letter: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
-      h_flex().gap_2().items_center().child(Avatar::new().name(letter).xsmall()).child(Label::new(text).text_size(FONT_SIZE_SM).text_color(muted))
+      h_flex()
+        .gap_2()
+        .items_center()
+        .child(Avatar::new().name(letter).xsmall())
+        .child(Label::new(text).text_size(FONT_SIZE_SM).text_color(palette.text))
     };
     let stats = h_flex()
       .gap_3()
@@ -340,7 +348,7 @@ impl Render for CommitView {
             .gap_2()
             .items_center()
             .child(Icon::empty().path("icons/git-commit-horizontal.svg").size_4().text_color(muted))
-            .child(Label::new(detail.info.id.clone()).text_size(FONT_SIZE_SM).text_color(muted))
+            .child(Label::new(detail.info.id.clone()).text_size(FONT_SIZE_SM).text_color(palette.text))
             .child(copy(id.clone())),
         )
         .child(
@@ -365,7 +373,7 @@ impl Render for CommitView {
             .items_center()
             .child(author(&detail.info.author, people.clone()))
             .child(Icon::empty().path("icons/git-commit-horizontal.svg").size_4().text_color(muted))
-            .child(Label::new(detail.info.short.clone()).text_size(FONT_SIZE_SM).text_color(muted))
+            .child(Label::new(detail.info.short.clone()).text_size(FONT_SIZE_SM).text_color(palette.text))
             .child(copy(id.clone())),
         )
         .child(stats)
@@ -393,23 +401,23 @@ impl Render for CommitView {
           .border_color(palette.border),
       )
       .child(
-        h_flex()
+        // The Kit's own scrollbar over the list: it shows on hover and while scrolling.
+        div()
+          .relative()
           .flex_1()
           .min_h_0()
           .child(
-            div().relative().flex_1().min_w_0().h_full().child(
-              v_virtual_list(cx.entity(), "commit-files", self.file_sizes.clone(), |this, range, _, cx| {
-                let Load::Ready(detail) = &this.detail else {
-                  return Vec::new();
-                };
-                let files: Vec<ws_git::Change> = detail.files.get(range).map(<[ws_git::Change]>::to_vec).unwrap_or_default();
-                let width = this.files_scroll.bounds().size.width;
-                files.iter().map(|change| this.file_row(change, width, cx)).collect()
-              })
-              .track_scroll(&self.files_scroll),
-            ),
+            v_virtual_list(cx.entity(), "commit-files", self.file_sizes.clone(), |this, range, _, cx| {
+              let Load::Ready(detail) = &this.detail else {
+                return Vec::new();
+              };
+              let files: Vec<ws_git::Change> = detail.files.get(range).map(<[ws_git::Change]>::to_vec).unwrap_or_default();
+              let width = this.files_scroll.bounds().size.width;
+              files.iter().map(|change| this.file_row(change, width, cx)).collect()
+            })
+            .track_scroll(&self.files_scroll),
           )
-          .child(crate::components::scrollbar_strip(&self.files_scroll, "commit-files-scrollbar", cx)),
+          .child(div().absolute().inset_0().child(Scrollbar::vertical(&self.files_scroll).id("commit-files-scrollbar").viewport_from_layout())),
       );
     // The kind of change of the chosen file, for the mark at the end of the path.
     let selected_kind = self.selected.as_ref().and_then(|file| detail.files.iter().find(|change| &change.path == file)).map(|change| change.kind);
