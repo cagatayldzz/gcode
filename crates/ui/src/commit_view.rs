@@ -256,7 +256,6 @@ impl Render for CommitView {
       Load::Ready(detail) => detail,
     };
     let id = detail.info.id.clone();
-    let initial: SharedString = detail.info.author.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
     let unfolded = self.message_unfolded;
     let copy = |id: String| {
       Clipboard::new(SharedString::from(format!("copy-commit-id-{id}")))
@@ -313,18 +312,18 @@ impl Render for CommitView {
         )
         .child(div().absolute().inset_0().child(crate::components::slim_scrollbar(&self.message_scroll, "commit-message-scrollbar", cx)))
     });
-    let author = |text: String| {
-      h_flex()
-        .gap_2()
-        .items_center()
-        .child(Avatar::new().name(initial.clone()).xsmall())
-        .child(Label::new(text).text_size(FONT_SIZE_SM).text_color(muted))
+    let author = |name: &str, text: String| {
+      let letter: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
+      h_flex().gap_2().items_center().child(Avatar::new().name(letter).xsmall()).child(Label::new(text).text_size(FONT_SIZE_SM).text_color(muted))
     };
     let stats = h_flex()
       .gap_3()
       .items_center()
       .child(Label::new(format!("+{}", detail.additions)).text_size(FONT_SIZE_SM).text_color(palette.new))
       .child(Label::new(format!("-{}", detail.deletions)).text_size(FONT_SIZE_SM).text_color(palette.deleted));
+    // Folded, the author and the co-authors share one line.
+    let people =
+      std::iter::once(detail.info.author.as_str()).chain(detail.info.co_authors.iter().map(|(name, _)| name.as_str())).collect::<Vec<_>>().join(", ");
     let footer = if unfolded {
       let name =
         if detail.author_email.is_empty() { detail.info.author.clone() } else { format!("{} <{}>", detail.info.author, detail.author_email) };
@@ -332,7 +331,10 @@ impl Render for CommitView {
         .gap_1()
         .px_4()
         .py_2()
-        .child(author(name))
+        .child(author(&detail.info.author, name))
+        .children(
+          detail.info.co_authors.iter().map(|(name, email)| author(name, if email.is_empty() { name.clone() } else { format!("{name} <{email}>") })),
+        )
         .child(
           h_flex()
             .gap_2()
@@ -361,7 +363,7 @@ impl Render for CommitView {
           h_flex()
             .gap_2()
             .items_center()
-            .child(author(detail.info.author.clone()))
+            .child(author(&detail.info.author, people.clone()))
             .child(Icon::empty().path("icons/git-commit-horizontal.svg").size_4().text_color(muted))
             .child(Label::new(detail.info.short.clone()).text_size(FONT_SIZE_SM).text_color(muted))
             .child(copy(id.clone())),

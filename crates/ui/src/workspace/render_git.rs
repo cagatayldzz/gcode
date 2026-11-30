@@ -535,10 +535,9 @@ impl Workspace {
                 detail.map(|detail| Label::new(detail).flex_1().min_w_0().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate()),
               ),
           )
-          .when(change.staged, |row| {
-            row.child(
-              Label::new(if change.unstaged { "Partially Staged" } else { "Staged" }).text_size(FONT_SIZE_SM).text_color(palette.text_secondary),
-            )
+          // A fully staged file is committed like any ticked one, so only a file staged in part is marked.
+          .when(change.staged && change.unstaged, |row| {
+            row.child(Label::new("Partially Staged").text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
           })
           .child(Icon::empty().path(change_kind_icon(change.kind)).size_4().flex_none().text_color(kind_color(change.kind, &palette)))
           .on_click(cx.listener({
@@ -657,7 +656,7 @@ impl Workspace {
       cx.defer(move |cx| this.update(cx, |_, cx| cx.notify()));
     }
     let summary_filled = !self.commit_summary.read(cx).value().trim().is_empty();
-    let staged_count = git.changes.iter().filter(|change| change.staged).count();
+    let partial_count = git.changes.iter().filter(|change| change.staged && change.unstaged).count();
     let stage_busy = self.stage_task.is_some();
     let label = match chosen {
       1 => format!("Commit 1 file to {}", git.branch),
@@ -722,12 +721,12 @@ impl Workspace {
             )
           }),
       )
-      .when(staged_count > 0, |area| {
+      .when(partial_count > 0, |area| {
         area.child(
           Button::new("commit-staged")
             .small()
             .w_full()
-            .label(format!("Commit Staged ({staged_count})"))
+            .label(format!("Commit Staged ({})", git.changes.iter().filter(|change| change.staged).count()))
             .disabled(
               !summary_filled
                 || stage_busy
@@ -788,7 +787,21 @@ impl Workspace {
                 })
             }
           }),
-      );
+      )
+      // A commit that waits to be pushed can be taken back: its changes return to Changes and its message to the box above.
+      .when(git.status().1, |area| {
+        area.child(
+          Button::new("undo-last-commit")
+            .small()
+            .ghost()
+            .w_full()
+            .icon(Icon::empty().path("icons/undo-2.svg"))
+            .label("Undo")
+            .tooltip("Take back the last commit, keeping its changes")
+            .disabled(self.committing || self.discarding || git.operation != ws_git::Operation::Idle || self.merge_task.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.undo_last_commit(window, cx))),
+        )
+      });
     let tabs = TabBar::new("git-view-tabs")
       .underline()
       .selected_index(usize::from(self.git_view == GitView::History))
@@ -953,8 +966,15 @@ impl Workspace {
       let undoable = tip.as_deref() == Some(commit.id.as_str()) && commit.unpushed;
       let (menu_workspace, menu_id) = (workspace.clone(), commit.id.clone());
       let (menu_root, menu_current) = (self.projects.active.clone().unwrap_or_default(), git_branch.clone());
-      // Only the first letter of the author: the avatar takes two letters from a name of several words.
-      let initial: SharedString = commit.author.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
+      // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
+      let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
+      let avatars: Vec<Avatar> = names
+        .iter()
+        .map(|name| {
+          let initial: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
+          Avatar::new().name(initial).xsmall()
+        })
+        .collect();
       h_flex()
         .id(SharedString::from(format!("commit-{}", commit.id)))
         .gap_2()
@@ -973,8 +993,8 @@ impl Workspace {
             .gap_0p5()
             .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM).overflow_hidden().whitespace_nowrap().text_ellipsis())
             .child(
-              h_flex().gap_1p5().items_center().child(Avatar::new().name(initial).xsmall()).child(
-                Label::new(format!("{} · {}", commit.author, ago_long(commit.time)))
+              h_flex().gap_1p5().items_center().children(avatars).child(
+                Label::new(format!("{} · {}", names.join(", "), ago_long(commit.time)))
                   .text_size(FONT_SIZE_SM)
                   .text_color(theme.muted_foreground)
                   .overflow_hidden()

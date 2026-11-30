@@ -21,7 +21,7 @@ Choosing a commit shows it in place of the editor:
 
 - its **subject**, and its **message** in a fixed-width scrolling box (the button beside the subject unfolds it to most of the window and
   writes out the author's e-mail, the full id and the added and removed lines);
-- the author, the short id and the `+` / `-` totals;
+- the author and any co-authors (from `Co-authored-by:` lines), the short id and the `+` / `-` totals;
 - the **files it changed** on the left and the **diff** of the chosen one on the right. **Double-click** a file to open the file itself
   in the editor, with the Explorer (the file as it is on the disk now; a file that no longer exists shows a notification).
 
@@ -37,7 +37,7 @@ Right-click a commit:
 | **Create Branch from Commit…** | Asks for a name, creates a branch at that commit and switches to it. |
 | **Cherry-pick Commit to ▸** | Lists your other local branches. Choosing one switches to it and copies the commit onto it. Only a commit with one parent can be cherry-picked. |
 | **Reset to This Commit ▸** | Moves HEAD to the selected commit after confirming the reset mode. |
-| **Undo Commit…** | Only the **last** commit, and only while the remote does not have it. It goes back like `git reset --soft`: the changes return to Changes and the message to the commit box. |
+| **Undo Commit…** | Only the **last** commit, and only while the remote does not have it. It goes back like `git reset --soft`: the changes return to Changes and the message to the commit box. The **Undo** button under the commit button does the same for the last commit while it waits to be pushed. |
 | **Create Tag…** | Adds a lightweight tag to the commit. It stays local until you push it. |
 | **Copy SHA** | Copies the full commit id. |
 

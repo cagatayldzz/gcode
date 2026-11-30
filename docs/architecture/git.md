@@ -27,7 +27,7 @@ explicit user action.**
 | **State** | `summary`, `quick_status`, `head_summary`, `head_message`, `IgnoreRules` |
 | **Diffs** | `file_diff`, `all_changes_diff`, `diff_files`, `file_versions` (for image previews), `commit_file_diff` |
 | **History** | `history`, `file_history`, `commit_detail`, `recent_authors` |
-| **Commit** | `commit`, `amend_commit`, `undo_commit`, `discard_changes`, `create_tag`, `add_to_gitignore` |
+| **Commit** | `commit`, `amend_commit`, `undo_commit`, `head_id`, `discard_changes`, `create_tag`, `add_to_gitignore` |
 | **Branches** | `branch_entries`, `create_branch`, `switch_branch`, `switch_branch_with`, `delete_branch`, `delete_remote_branch`, `rename_branch`, `branch_from_commit`, `upstream_remote` |
 | **Stash** | `stash_changes`, `stash_ids`, `restore_stash_by_id`, `discard_stash_by_id` |
 | **Operation state** | `operation`, `resume_operation` |

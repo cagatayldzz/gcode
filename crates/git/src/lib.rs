@@ -900,6 +900,13 @@ pub fn head_summary(path: &Path) -> Option<String> {
   commit.summary().ok().flatten().map(str::to_string)
 }
 
+/// The full id of the commit HEAD is on; `None` outside a repository or before the first commit.
+pub fn head_id(path: &Path) -> Option<String> {
+  let repository = Repository::discover(path).ok()?;
+  let commit = repository.head().ok()?.peel_to_commit().ok()?;
+  Some(commit.id().to_string())
+}
+
 /// People who made recent commits, as `(name, email)`, the person committing excluded: the suggestions for a co-author. Scans at
 /// most `scan` commits and returns at most `limit` people, most recent first.
 pub fn recent_authors(path: &Path, scan: usize, limit: usize) -> Vec<(String, String)> {
@@ -946,6 +953,8 @@ pub struct CommitInfo {
   /// The first line of the message.
   pub summary: String,
   pub author: String,
+  /// The people named in `Co-authored-by:` lines of the message, as `(name, email)`; the author is left out.
+  pub co_authors: Vec<(String, String)>,
   /// When it was made, in seconds since 1970.
   pub time: i64,
   /// Not on the remote yet: the branch's upstream does not have it (or, without an upstream, no remote branch does).
@@ -968,6 +977,29 @@ pub struct CommitDetail {
   pub deletions: usize,
 }
 
+/// The `Co-authored-by: Name <email>` lines of a message, each person once, without the author (matched by e-mail address).
+fn co_authors(message: &str, author_email: &str) -> Vec<(String, String)> {
+  let mut people: Vec<(String, String)> = Vec::new();
+  for line in message.lines() {
+    let Some((key, value)) = line.split_once(':') else { continue };
+    if !key.trim().eq_ignore_ascii_case("co-authored-by") {
+      continue;
+    }
+    let value = value.trim();
+    let (name, email) = match value.rsplit_once('<') {
+      Some((name, rest)) => (name.trim(), rest.trim_end().trim_end_matches('>').trim()),
+      None => (value, ""),
+    };
+    let same = |other: &(String, String)| if email.is_empty() { other.0 == name } else { other.1.eq_ignore_ascii_case(email) };
+    let is_author = !email.is_empty() && email.eq_ignore_ascii_case(author_email);
+    if name.is_empty() || is_author || people.iter().any(same) {
+      continue;
+    }
+    people.push((name.to_string(), email.to_string()));
+  }
+  people
+}
+
 fn commit_info(
   commit: &git2::Commit,
   unpushed: &std::collections::HashSet<git2::Oid>,
@@ -979,6 +1011,7 @@ fn commit_info(
     id,
     summary: commit.summary().ok().flatten().unwrap_or("").to_string(),
     author: commit.author().name().unwrap_or("").to_string(),
+    co_authors: co_authors(commit.message().unwrap_or(""), commit.author().email().unwrap_or("")),
     time: commit.time().seconds(),
     unpushed: unpushed.contains(&commit.id()),
     tags: tags.get(&commit.id()).cloned().unwrap_or_default(),

@@ -122,6 +122,7 @@ fn undoing_the_last_commit_keeps_its_changes_and_returns_its_message() {
   fs::write(dir.join("a.txt"), "two\n").unwrap();
   let second = commit_all(&dir, "second line\n\nThe body.", 2_000);
 
+  assert_eq!(ws_git::head_id(&dir), Some(second.to_string()));
   let message = ws_git::undo_commit(&dir, &second.to_string()).unwrap();
   assert_eq!(message, ("second line".to_string(), "The body.".to_string()));
   assert_eq!(history(&dir, 10).unwrap().len(), 1, "the branch is back at the first commit");
@@ -186,5 +187,20 @@ fn the_history_stamp_changes_only_when_a_commit_is_made() {
   commit_all(&dir, "fix: second", 2_000);
   assert_ne!(history_stamp(&dir).unwrap(), first);
   assert_eq!(history_stamp(&dir.join("missing")), None);
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn co_authors_are_read_from_the_message_without_the_author_or_repeats() {
+  let dir = repository("co-authors");
+  fs::write(dir.join("a.txt"), "one\n").unwrap();
+  let id = commit_all(
+    &dir,
+    "subject\n\nBody.\n\nCo-Authored-By: Grace <grace@example.com>\nco-authored-by: Grace <GRACE@example.com>\nCo-authored-by: Ada <ada@example.com>",
+    1_000,
+  );
+  let detail = commit_detail(&dir, &id.to_string()).unwrap();
+  assert_eq!(detail.info.co_authors, [("Grace".to_string(), "grace@example.com".to_string())]);
+  assert_eq!(history(&dir, 10).unwrap()[0].co_authors, detail.info.co_authors, "the list shows them too");
   fs::remove_dir_all(dir).unwrap();
 }

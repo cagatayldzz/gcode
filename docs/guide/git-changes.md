@@ -70,7 +70,7 @@ The button in the Changes header opens every file's diff in **one scrollable pan
 1. Open a file in **Changes** and choose **Unstaged** to compare the index with the working copy.
 2. Choose **Stage Hunk** and pick the range shown in the diff. **Stage File** adds the whole file.
 3. Switch to **Staged** to compare the last commit with the index. Use **Unstage Hunk** or **Unstage File** to move changes back.
-4. Review what is staged and choose **Commit Staged**. This includes staging done in the terminal and leaves the other working-copy edits in place.
+4. Review what is staged and choose **Commit Staged**. The button appears only while a file is staged in part (its row says *Partially Staged*); a fully staged file is committed with the normal **Commit** button. This includes staging done in the terminal and leaves the other working-copy edits in place.
 
 New files, deletions, renames, and binary or mode changes use the whole-file buttons.
 

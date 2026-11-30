@@ -302,6 +302,20 @@ impl Workspace {
     .detach();
   }
 
+  /// Takes back the commit HEAD is on, from the button under the commit button.
+  pub(super) fn undo_last_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let lookup = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::head_id(&root) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let Some(id) = lookup.await else { return };
+      let _ = this.update_in(cx, |this, window, cx| this.undo_commit(id, window, cx));
+    })
+    .detach();
+  }
+
   /// Takes the last commit back, keeping its changes: they return to the Changes view with the commit's message in the commit box.
   pub(super) fn undo_commit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
