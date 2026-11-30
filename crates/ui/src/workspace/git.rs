@@ -385,9 +385,13 @@ impl Workspace {
   }
 
   /// Opens the list of branches under the compare field, reading them off the interface thread.
-  pub(super) fn open_compare_list(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-    if self.compare_open || self.compare.is_some() {
+  pub(super) fn open_compare_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.compare_open {
       return;
+    }
+    // Choosing the field while a branch is shown starts a new choice.
+    if self.compare.is_some() {
+      self.clear_compare(window, cx);
     }
     let Some(root) = self.projects.active.clone() else { return };
     self.compare_open = true;
@@ -444,6 +448,7 @@ impl Workspace {
     let Some(root) = self.projects.active.clone() else { return };
     self.close_compare_list(window, cx);
     self.compare = Some(CompareView { branch: name.clone(), side: CompareSide::Behind, found: None });
+    self.compare_filter.update(cx, |input, cx| input.set_value(name.clone(), window, cx));
     let epoch = self.compare_epoch;
     let work = cx.background_executor().spawn({
       let name = name.clone();
@@ -498,9 +503,10 @@ impl Workspace {
   }
 
   /// Goes back from a comparison to the plain History list.
-  pub(super) fn clear_compare(&mut self, cx: &mut Context<Self>) {
+  pub(super) fn clear_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.compare = None;
     self.compare_epoch += 1;
+    self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
     if let Some(id) = self.history.first().map(|commit| commit.id.clone()) {
       self.select_commit(id, cx);
     }
@@ -596,7 +602,7 @@ impl Workspace {
     let target = self.git.as_ref().map_or("the current branch", |git| git.branch.as_str());
     let source = source.unwrap_or("incoming changes");
     window.push_notification(Notification::info(format!("Merged {source} into {target}.")), cx);
-    self.clear_compare(cx);
+    self.clear_compare(window, cx);
     self.selected_change = None;
     self.all_changes_open = false;
     self.set_git_view(GitView::Changes, cx);

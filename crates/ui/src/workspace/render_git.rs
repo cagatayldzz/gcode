@@ -1126,43 +1126,32 @@ impl Workspace {
   /// The field above the History list: choose a branch to compare with, or the branch chosen, with a button to stop comparing.
   pub(super) fn render_compare_field(&self, cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
-    let palette = colors(cx);
     let branch_icon = || Icon::empty().path("icons/git-branch.svg").size_4().text_color(theme.muted_foreground);
-    let field = match &self.compare {
-      Some(view) => h_flex()
-        .h_8()
-        .px_2()
-        .gap_2()
-        .items_center()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
-        .child(branch_icon())
-        .child(Label::new(view.branch.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-        .child(
-          Button::new("compare-clear")
+    // The same field before and after a branch is chosen: it then shows the branch, and choosing it again starts a new choice.
+    let input = crate::components::soft_input(&self.compare_filter, cx).prefix(branch_icon());
+    let field = if self.compare.is_some() {
+      input.suffix(
+        Button::new("compare-clear")
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path("icons/x.svg").size_4())
+          .tooltip("Stop comparing")
+          .on_click(cx.listener(|this, _, window, cx| this.clear_compare(window, cx))),
+      )
+    } else {
+      // The close button sits inside the field, at its right edge.
+      input.when(self.compare_open, |input| {
+        input.suffix(
+          Button::new("compare-close")
             .ghost()
             .xsmall()
             .icon(Icon::empty().path("icons/x.svg").size_4())
-            .tooltip("Stop comparing")
-            .on_click(cx.listener(|this, _, _, cx| this.clear_compare(cx))),
+            .tooltip("Close")
+            .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx))),
         )
-        .into_any_element(),
-      None => {
-        // The close button sits inside the field, at its right edge.
-        let input = crate::components::soft_input(&self.compare_filter, cx).prefix(branch_icon()).when(self.compare_open, |input| {
-          input.suffix(
-            Button::new("compare-close")
-              .ghost()
-              .xsmall()
-              .icon(Icon::empty().path("icons/x.svg").size_4())
-              .tooltip("Close")
-              .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx))),
-          )
-        });
-        div().w_full().child(input).into_any_element()
-      }
+      })
     };
+    let field = div().w_full().child(field).into_any_element();
     div().child(field).into_any_element()
   }
 
