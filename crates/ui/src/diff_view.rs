@@ -183,13 +183,14 @@ const COLORS_WAIT: Duration = Duration::from_millis(500);
 /// How soon after the Kit reports a change of size the window is drawn again.
 const REDRAW_EVERY: Duration = Duration::from_millis(16);
 
-/// Whether long lines wrap in every diff (on) or scroll sideways (off). One setting for all the places that show a diff.
+/// Whether long lines wrap in every diff (on) or scroll sideways (off, the default). One setting for all the places that show a diff.
+/// Off by default because the list cannot know a wrapped row's height before it is drawn, so the scrollbar thumb shrinks while scrolling.
 struct WrapLines(bool);
 
 impl Global for WrapLines {}
 
 pub(crate) fn wraps(cx: &App) -> bool {
-  cx.try_global::<WrapLines>().is_none_or(|wrap| wrap.0)
+  cx.try_global::<WrapLines>().is_some_and(|wrap| wrap.0)
 }
 
 pub(crate) fn set_wraps(wrap: bool, cx: &mut App) {
@@ -281,7 +282,7 @@ impl ShownDiff {
   /// Two thin rules, one between the old and the new line numbers and one after the new ones, to be laid over the diff (a `relative` parent of the same size).
   /// The Kit has no such rule, so it is placed from the Kit's own sizes: both are in rems, the columns being as wide as the digits
   /// of the longest line number plus a rem, after half a rem of padding. It stands still while the diff scrolls sideways,
-  /// which a diff that wraps long lines (the default) never does.
+  /// which a diff that wraps long lines never does.
   pub fn number_rule(&self, cx: &App) -> impl IntoElement {
     let digits = self.digits as f32;
     let column = f32::from(cx.theme().mono_font_size) / 16. * 0.7 * digits + 1.;
