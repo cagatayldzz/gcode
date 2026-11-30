@@ -26,7 +26,7 @@ The Keyboard shortcuts dialog (the keyboard button of the status bar) and the co
 | Shortcut | Action |
 | --- | --- |
 | `⌘F` | Find in the file: a widget at the top right of the editor with the selected text as the query, **Aa** (match case), the match count (`3 of 8`), previous / next (`⇧↵` / `↵`) and close (`Esc`). The matches are highlighted in the text |
-| `⌥⌘F` | Find and replace: the same widget with the replace row open (`↵` replaces one, **All** replaces every match). The arrow at its left opens or closes the row |
+| `⌥⌘F` | Find and replace: the same widget with the replace row open (`↵` in the replace field replaces one, `⌥⌘↵` or **All** replaces every match; both are off while nothing matches). The arrow at its left opens or closes the row |
 | `⇧⌘F` | Search in project, also while the editor has the focus |
 | `⌘K` `⌘C` | Add line comment to the selected lines |
 | `⌘K` `⌘U` | Remove line comment |

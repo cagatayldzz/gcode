@@ -102,6 +102,8 @@ the current commit. **Abort** restores the pre-rebase branch and discards the co
 
 ### Worktrees
 
+Turn the feature on or off in **Settings → General → Worktrees** (on by default). Off hides the button and the command.
+
 Choose **Worktrees** in the branch menu or **Git: Manage Worktrees** in the Command Palette. A worktree has its own working files
 and staging area and shares the repository's history and branches. If a branch is checked out in another worktree, open that
 worktree to make changes on the branch.

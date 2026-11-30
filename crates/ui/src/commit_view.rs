@@ -288,8 +288,8 @@ impl Render for CommitView {
     // The message as it was written (a fixed-width font keeps lists and wrapped lines as typed), in a box that scrolls.
     let body_box = (!detail.body.is_empty()).then(|| {
       let height = if unfolded { MESSAGE_UNFOLDED_HEIGHT } else { MESSAGE_FOLDED_HEIGHT };
-      div()
-        .relative()
+      // The scrollbar has a strip of its own beside the message, shown only while the message is taller than its box.
+      h_flex()
         .w_full()
         .min_w_0()
         .max_h(height)
@@ -298,7 +298,7 @@ impl Render for CommitView {
         .border_color(palette.border)
         .bg(palette.surface)
         .child(
-          div().id("commit-message").w_full().max_h(height).overflow_y_scroll().track_scroll(&self.message_scroll).child(
+          div().id("commit-message").flex_1().min_w_0().max_h(height).overflow_y_scroll().track_scroll(&self.message_scroll).child(
             div()
               .w_full()
               .min_w_0()
@@ -310,7 +310,7 @@ impl Render for CommitView {
               .child(detail.body.clone()),
           ),
         )
-        .child(div().absolute().inset_0().child(crate::components::slim_scrollbar(&self.message_scroll, "commit-message-scrollbar", cx)))
+        .child(crate::components::scrollbar_strip(&self.message_scroll, "commit-message-scrollbar", cx))
     });
     let author = |name: &str, text: String| {
       let letter: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
@@ -393,22 +393,23 @@ impl Render for CommitView {
           .border_color(palette.border),
       )
       .child(
-        div()
-          .relative()
+        h_flex()
           .flex_1()
           .min_h_0()
           .child(
-            v_virtual_list(cx.entity(), "commit-files", self.file_sizes.clone(), |this, range, _, cx| {
-              let Load::Ready(detail) = &this.detail else {
-                return Vec::new();
-              };
-              let files: Vec<ws_git::Change> = detail.files.get(range).map(<[ws_git::Change]>::to_vec).unwrap_or_default();
-              let width = this.files_scroll.bounds().size.width;
-              files.iter().map(|change| this.file_row(change, width, cx)).collect()
-            })
-            .track_scroll(&self.files_scroll),
+            div().relative().flex_1().min_w_0().h_full().child(
+              v_virtual_list(cx.entity(), "commit-files", self.file_sizes.clone(), |this, range, _, cx| {
+                let Load::Ready(detail) = &this.detail else {
+                  return Vec::new();
+                };
+                let files: Vec<ws_git::Change> = detail.files.get(range).map(<[ws_git::Change]>::to_vec).unwrap_or_default();
+                let width = this.files_scroll.bounds().size.width;
+                files.iter().map(|change| this.file_row(change, width, cx)).collect()
+              })
+              .track_scroll(&self.files_scroll),
+            ),
           )
-          .child(div().absolute().inset_0().child(crate::components::slim_scrollbar(&self.files_scroll, "commit-files-scrollbar", cx))),
+          .child(crate::components::scrollbar_strip(&self.files_scroll, "commit-files-scrollbar", cx)),
       );
     // The kind of change of the chosen file, for the mark at the end of the path.
     let selected_kind = self.selected.as_ref().and_then(|file| detail.files.iter().find(|change| &change.path == file)).map(|change| change.kind);

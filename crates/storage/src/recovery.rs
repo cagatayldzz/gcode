@@ -84,6 +84,8 @@ impl RecoveryJournal {
   }
 
   fn entry(&self, path: &Path) -> PathBuf {
-    self.0.join(format!("{:x}.json", Sha256::digest(path.as_os_str().as_encoded_bytes())))
+    // The digest has no hex formatting since sha2 0.11: each byte is written as two lowercase hex digits.
+    let name: String = Sha256::digest(path.as_os_str().as_encoded_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+    self.0.join(format!("{name}.json"))
   }
 }

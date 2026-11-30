@@ -14,7 +14,8 @@ impl Workspace {
   pub fn open_command_palette(&mut self, _: &OpenCommandPalette, window: &mut Window, cx: &mut Context<Self>) {
     let projects = self.projects.projects.iter().map(|project| (project.path.clone(), project.name())).collect();
     let open = self.projects.active.clone();
-    let palette = cx.new(|cx| CommandPalette::new(projects, open.as_deref(), window, cx));
+    let worktrees = self.settings.read(cx).preferences.worktrees;
+    let palette = cx.new(|cx| CommandPalette::new(projects, open.as_deref(), worktrees, window, cx));
     self._dialog_subscription = Some(cx.subscribe_in(&palette, window, |_, _, chosen: &CommandChosen, window, cx| {
       window.close_dialog(cx);
       let command = chosen.0.clone();

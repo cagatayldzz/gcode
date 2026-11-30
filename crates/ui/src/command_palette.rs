@@ -58,12 +58,13 @@ pub(crate) struct CommandPalette {
   state: Entity<CommandState>,
 }
 
-/// The commands that have a menu item or a key, with the words they are also found by.
-fn commands() -> Vec<Entry> {
+/// The commands that have a menu item or a key, with the words they are also found by. The worktree command is left out while the
+/// Worktrees setting is off.
+fn commands(worktrees: bool) -> Vec<Entry> {
   fn entry(label: &'static str, keywords: &'static [&'static str], action: impl Action) -> Entry {
     Entry { label: label.into(), detail: SharedString::default(), keywords, command: PaletteCommand::Action(Box::new(action)), current: false }
   }
-  vec![
+  let mut commands = vec![
     entry("Go to File", &["open", "quick", "find file"], GoToFile),
     entry("Search in Project", &["find", "grep", "replace"], SearchProject),
     entry("Add Project", &["open folder", "clone", "new"], AddProject),
@@ -102,12 +103,16 @@ fn commands() -> Vec<Entry> {
     entry("Edit Profiles", &["account", "workspace"], EditProfiles),
     entry("Settings", &["preferences", "theme", "font"], OpenSettings),
     entry("Check for Updates", &["version", "upgrade"], CheckForUpdates),
-  ]
+  ];
+  if !worktrees {
+    commands.retain(|entry| entry.label != "Git: Manage Worktrees");
+  }
+  commands
 }
 
 impl CommandPalette {
   /// `projects` are the folders the app knows with their names; `open` is the one shown now.
-  pub fn new(projects: Vec<(PathBuf, String)>, open: Option<&Path>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(projects: Vec<(PathBuf, String)>, open: Option<&Path>, worktrees: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let projects = projects
       .into_iter()
       .map(|(path, name)| Entry {
@@ -118,7 +123,7 @@ impl CommandPalette {
         command: PaletteCommand::Project(path),
       })
       .collect();
-    Self { commands: commands(), projects, state: cx.new(|cx| CommandState::new(window, cx)) }
+    Self { commands: commands(worktrees), projects, state: cx.new(|cx| CommandState::new(window, cx)) }
   }
 
   pub fn focus(&self, window: &mut Window, cx: &mut App) {

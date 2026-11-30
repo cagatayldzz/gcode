@@ -154,6 +154,8 @@ pub struct Preferences {
   pub commit_instructions: Option<String>,
   /// Ask GitHub for a newer release when the app starts.
   pub check_updates: bool,
+  /// Offer the worktree manager (the Worktrees button of the branch menu and its palette command).
+  pub worktrees: bool,
   /// The order of the activity bar's buttons and which of them are hidden.
   pub activity_bar: ActivityBarLayout,
 }
@@ -168,6 +170,7 @@ impl Default for Preferences {
       explorer_font_size: DEFAULT_EXPLORER_FONT_SIZE,
       commit_instructions: None,
       check_updates: true,
+      worktrees: true,
       activity_bar: ActivityBarLayout::default(),
     }
   }
@@ -187,6 +190,7 @@ impl Preferences {
       explorer_font_size: font_size(root.get("explorer_font_size"), DEFAULT_EXPLORER_FONT_SIZE),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
+      worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
       activity_bar: ActivityBarLayout { order: strings(root.get("activity_order")), hidden: strings(root.get("activity_hidden")) },
     }
   }
@@ -200,6 +204,7 @@ impl Preferences {
       "explorer_font_size": self.explorer_font_size,
       "commit_instructions": self.commit_instructions,
       "check_updates": self.check_updates,
+      "worktrees": self.worktrees,
       "activity_order": self.activity_bar.order,
       "activity_hidden": self.activity_bar.hidden,
     });

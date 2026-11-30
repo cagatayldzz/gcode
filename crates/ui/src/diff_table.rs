@@ -737,15 +737,12 @@ impl Render for DiffTable {
               .child(if scrolls_sideways { rows.w(self.content_width(size)).min_w_full().h_full() } else { rows.size_full() }),
           )
           .when(scrolls_sideways, |table| table.child(ScrollableMask::new(Axis::Horizontal, &self.scroll_x).id("diff-horizontal-wheel")))
-          .when(scrolls_sideways, |table| table.child(div().absolute().inset_0().child(Scrollbar::horizontal(&self.scroll_x)))),
+          .when(scrolls_sideways, |table| {
+            table.child(div().absolute().inset_0().child(Scrollbar::horizontal(&self.scroll_x).mode(ScrollbarMode::Always)))
+          }),
       )
-      // Let the scrollbar measure overflow after the list has laid out its rows.
-      .child(
-        div()
-          .absolute()
-          .inset_0()
-          .child(crate::components::slim_scrollbar(&DiffScrollbar(self.list.clone()), "diff-scrollbar", cx).mode(ScrollbarMode::Always)),
-      )
+      // The scrollbar has a strip of its own beside the diff, always there; its thumb shows only while the rows are taller than the view.
+      .child(crate::components::scrollbar_strip(&DiffScrollbar(self.list.clone()), "diff-scrollbar", cx))
       // A drag over the numbers or the text may end anywhere.
       .on_mouse_up(
         MouseButton::Left,

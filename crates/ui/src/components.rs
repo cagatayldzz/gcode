@@ -187,22 +187,6 @@ pub(crate) fn file_path_bar(id: &str, path: &str, from: Option<&str>, cx: &App) 
     )
 }
 
-/// The thickness of the thumb of a slim scrollbar, and how far it stands from the edge.
-const SLIM_THUMB_WIDTH: Pixels = px(6.);
-const SLIM_THUMB_INSET: Pixels = px(2.);
-
-/// A vertical scrollbar in the style of the system's overlay ones: a thin, round, translucent thumb with no track, which shows while
-/// the list scrolls and fades after. Put it over the list in a `relative` parent, in a `div().absolute().inset_0()`.
-pub(crate) fn slim_scrollbar<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into<ElementId>, cx: &App) -> Scrollbar {
-  let thumb = colors(cx).text_secondary;
-  Scrollbar::vertical(handle).id(id).mode(ScrollbarMode::Scrolling).viewport_from_layout().styles(move |styles| {
-    styles
-      .thumb(|style| style.bg(thumb.opacity(0.45)).width(SLIM_THUMB_WIDTH).inset(SLIM_THUMB_INSET).radius(SLIM_THUMB_WIDTH))
-      .thumb_hover(|style| style.bg(thumb.opacity(0.65)).width(SLIM_THUMB_WIDTH).inset(SLIM_THUMB_INSET).radius(SLIM_THUMB_WIDTH))
-      .thumb_active(|style| style.bg(thumb.opacity(0.8)).width(SLIM_THUMB_WIDTH).inset(SLIM_THUMB_INSET).radius(SLIM_THUMB_WIDTH))
-  })
-}
-
 /// The color of a changed file's mark: green for new, red for deleted, amber for modified and so on.
 pub(crate) fn change_kind_icon(kind: ws_git::ChangeKind) -> &'static str {
   match kind {

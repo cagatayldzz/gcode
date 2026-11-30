@@ -91,6 +91,7 @@ their original files. Force quit or a crash restores only changes that reached a
   "explorer_font_size": 14,
   "commit_instructions": null,
   "check_updates": true,
+  "worktrees": true,
   "activity_order": [],
   "activity_hidden": []
 }

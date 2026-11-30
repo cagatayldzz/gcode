@@ -38,6 +38,9 @@ enum WorktreeAction {
 
 impl Workspace {
   pub(super) fn show_worktrees(&mut self, _: &crate::ShowWorktrees, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.settings.read(cx).preferences.worktrees {
+      return;
+    }
     let Some(root) = self.projects.active.clone() else {
       window.push_notification(crate::failure("Open a Git project to see its worktrees."), cx);
       return;

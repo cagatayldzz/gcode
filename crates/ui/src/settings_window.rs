@@ -343,7 +343,20 @@ impl SettingsWindow {
 
   fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    card(&palette, vec![row("Theme", "System follows the macOS appearance.", self.theme_control(cx), &palette)])
+    let worktrees = self.store.0.read(cx).preferences.worktrees;
+    let store = self.store.clone();
+    card(
+      &palette,
+      vec![
+        row("Theme", "System follows the macOS appearance.", self.theme_control(cx), &palette),
+        row(
+          "Worktrees",
+          "Shows the Worktrees button in the branch menu and the Git: Manage Worktrees command, to work on several branches side by side.",
+          Switch::new("worktrees").checked(worktrees).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.worktrees = *value)),
+          &palette,
+        ),
+      ],
+    )
   }
 
   fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -13,6 +13,7 @@ fn preferences_survive_a_save_and_load() {
     explorer_font_size: 18,
     commit_instructions: Some("Be brief.".into()),
     check_updates: false,
+    worktrees: false,
     activity_bar: ActivityBarLayout { order: vec!["git".into(), "explorer".into()], hidden: vec!["agents".into()] },
   };
   saved.save(&file).unwrap();
@@ -117,5 +118,18 @@ fn the_font_defaults_to_geist_and_an_unknown_name_gives_it() {
   assert_eq!(Preferences::load(&file).font, FontChoice::GitHub);
   std::fs::write(&file, r#"{"font": "comic"}"#).unwrap();
   assert_eq!(Preferences::load(&file).font, FontChoice::Geist);
+  std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn worktrees_are_on_unless_turned_off() {
+  let dir = std::env::temp_dir().join(format!("ws-preferences-worktrees-{}", std::process::id()));
+  std::fs::create_dir_all(&dir).unwrap();
+  let file = dir.join("preferences.json");
+  assert!(Preferences::default().worktrees);
+  std::fs::write(&file, r#"{"theme": "dark"}"#).unwrap();
+  assert!(Preferences::load(&file).worktrees, "a file from before the setting keeps the feature");
+  std::fs::write(&file, r#"{"worktrees": false}"#).unwrap();
+  assert!(!Preferences::load(&file).worktrees);
   std::fs::remove_dir_all(dir).unwrap();
 }

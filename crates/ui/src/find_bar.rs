@@ -12,13 +12,17 @@ use gpui_kit::{
     h_flex,
     input::{EditorState, Input, InputEvent, InputState},
     label::Label,
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
   },
   *,
 };
 
 /// Sent when the widget was closed: the editor takes the focus back.
 pub(crate) struct FindClosed;
+
+/// The width of the fields, and of the block at their right (the match count and arrows, or the replace buttons): both rows share them.
+const FIELD_WIDTH: Rems = rems(15.);
+const ACTIONS_WIDTH: Rems = rems(10.);
 
 impl EventEmitter<FindClosed> for FindBar {}
 
@@ -147,13 +151,15 @@ impl Render for FindBar {
     let palette = colors(cx);
     let count = self.count(cx);
     let none = count == "No results";
-    let box_style = |element: Div| element.border_1().border_color(palette.control_border).rounded_md().bg(palette.background).px_1();
+    // Both rows share one grid: the same height, a field of the same width, and a block of the same width at the right.
+    let box_style = |element: Div| element.h_7().border_1().border_color(palette.control_border).rounded_md().bg(palette.background).px_1();
+    let row = || h_flex().h_7().gap_1().items_center();
+    let matches = self.editor.read(cx).search_session().matcher.len();
+    let can_replace = matches > 0;
 
-    let find_row = h_flex()
-      .gap_1()
-      .items_center()
+    let find_row = row()
       .child(
-        box_style(h_flex().w(rems(15.)).items_center()).child(div().flex_1().min_w_0().child(self.field(&self.query, cx))).child(
+        box_style(h_flex().w(FIELD_WIDTH).items_center()).child(div().flex_1().min_w_0().child(self.field(&self.query, cx))).child(
           Button::new("find-case")
             .xsmall()
             .when(self.case_sensitive, |button| button.custom(selected_style(cx)).bg(cx.theme().primary))
@@ -167,58 +173,74 @@ impl Render for FindBar {
         ),
       )
       .child(
-        div()
-          .w(rems(5.5))
+        h_flex()
+          .w(ACTIONS_WIDTH)
           .flex_none()
-          .px_1()
-          .text_size(FONT_SIZE_SM)
-          .text_color(if none { theme.danger } else { theme.muted_foreground })
-          .child(Label::new(count)),
-      )
-      .child(
-        Button::new("find-previous")
-          .ghost()
-          .xsmall()
-          .icon(Icon::new(IconName::ChevronUp))
-          .tooltip("Previous Match (⇧↵)")
-          .on_click(cx.listener(|this, _, window, cx| this.step(false, window, cx))),
-      )
-      .child(
-        Button::new("find-next")
-          .ghost()
-          .xsmall()
-          .icon(Icon::new(IconName::ChevronDown))
-          .tooltip("Next Match (↵)")
-          .on_click(cx.listener(|this, _, window, cx| this.step(true, window, cx))),
-      )
-      .child(
-        Button::new("find-close")
-          .ghost()
-          .xsmall()
-          .icon(Icon::new(IconName::Close))
-          .tooltip("Close (Esc)")
-          .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+          .gap_0p5()
+          .items_center()
+          .child(
+            div()
+              .flex_1()
+              .min_w_0()
+              .px_1()
+              .truncate()
+              .text_size(FONT_SIZE_SM)
+              .text_color(if none { theme.danger } else { theme.muted_foreground })
+              .child(Label::new(count)),
+          )
+          .child(
+            Button::new("find-previous")
+              .ghost()
+              .xsmall()
+              .icon(Icon::new(IconName::ChevronUp))
+              .disabled(matches == 0)
+              .tooltip("Previous Match (⇧↵)")
+              .on_click(cx.listener(|this, _, window, cx| this.step(false, window, cx))),
+          )
+          .child(
+            Button::new("find-next")
+              .ghost()
+              .xsmall()
+              .icon(Icon::new(IconName::ChevronDown))
+              .disabled(matches == 0)
+              .tooltip("Next Match (↵)")
+              .on_click(cx.listener(|this, _, window, cx| this.step(true, window, cx))),
+          )
+          .child(
+            Button::new("find-close")
+              .ghost()
+              .xsmall()
+              .icon(Icon::new(IconName::Close))
+              .tooltip("Close (Esc)")
+              .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+          ),
       );
 
-    let replace_row = h_flex()
-      .gap_1()
-      .items_center()
-      .child(box_style(h_flex().w(rems(15.)).items_center()).child(div().flex_1().min_w_0().child(self.field(&self.replacement, cx))))
-      .child(
-        Button::new("replace-one")
-          .ghost()
-          .xsmall()
-          .label("Replace")
-          .tooltip("Replace (↵)")
-          .on_click(cx.listener(|this, _, window, cx| this.replace_one(window, cx))),
-      )
-      .child(
-        Button::new("replace-all")
-          .ghost()
-          .xsmall()
-          .label("All")
-          .tooltip("Replace All")
-          .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
+    let replace_row =
+      row().child(box_style(h_flex().w(FIELD_WIDTH).items_center()).child(div().flex_1().min_w_0().child(self.field(&self.replacement, cx)))).child(
+        h_flex()
+          .w(ACTIONS_WIDTH)
+          .flex_none()
+          .gap_1()
+          .items_center()
+          .child(
+            Button::new("replace-one")
+              .outline()
+              .xsmall()
+              .label("Replace")
+              .disabled(!can_replace)
+              .tooltip("Replace (↵ in the field)")
+              .on_click(cx.listener(|this, _, window, cx| this.replace_one(window, cx))),
+          )
+          .child(
+            Button::new("replace-all")
+              .outline()
+              .xsmall()
+              .label("All")
+              .disabled(!can_replace)
+              .tooltip("Replace All (⌥⌘↵ in the field)")
+              .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
+          ),
       );
 
     h_flex()
@@ -233,24 +255,30 @@ impl Render for FindBar {
       .border_1()
       .border_color(palette.border)
       .bg(palette.surface)
-      .shadow_md()
       .text_size(FONT_SIZE_SM)
-      .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-        if event.keystroke.key == "escape" {
+      .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+        let keys = &event.keystroke;
+        if keys.key == "escape" {
           this.close(cx);
+          cx.stop_propagation();
+        } else if keys.key == "enter" && keys.modifiers.platform && keys.modifiers.alt && this.replace_open {
+          this.replace_all(window, cx);
           cx.stop_propagation();
         }
       }))
+      // The arrow sits in a box as high as the first row, so that it lines up with the find field.
       .child(
-        Button::new("find-toggle-replace")
-          .ghost()
-          .xsmall()
-          .icon(Icon::new(if self.replace_open { IconName::ChevronDown } else { IconName::ChevronRight }))
-          .tooltip("Toggle Replace")
-          .on_click(cx.listener(|this, _, _, cx| {
-            this.replace_open = !this.replace_open;
-            cx.notify();
-          })),
+        h_flex().h_7().items_center().child(
+          Button::new("find-toggle-replace")
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(if self.replace_open { IconName::ChevronDown } else { IconName::ChevronRight }))
+            .tooltip("Toggle Replace")
+            .on_click(cx.listener(|this, _, _, cx| {
+              this.replace_open = !this.replace_open;
+              cx.notify();
+            })),
+        ),
       )
       .child(v_flex().gap_1().child(find_row).when(self.replace_open, |column| column.child(replace_row)))
       .into_any_element()

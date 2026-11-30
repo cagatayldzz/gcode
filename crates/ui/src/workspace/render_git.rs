@@ -647,14 +647,6 @@ impl Workspace {
       changes.iter().enumerate().map(|(offset, change)| this.change_row(change, width, height, first + offset + 1 == total, cx)).collect()
     })
     .track_scroll(&self.changes_scroll);
-    // The scrollbar strip is shown only when the rows are taller than the list. The height of the list is known once it was drawn, so
-    // the first time a frame is asked for again.
-    let viewport = self.changes_scroll.bounds().size.height;
-    let overflows = !viewport.is_zero() && height * shown as f32 > viewport;
-    if viewport.is_zero() {
-      let this = workspace.clone();
-      cx.defer(move |cx| this.update(cx, |_, cx| cx.notify()));
-    }
     let summary_filled = !self.commit_summary.read(cx).value().trim().is_empty();
     let partial_count = git.changes.iter().filter(|change| change.staged && change.unstaged).count();
     let stage_busy = self.stage_task.is_some();
@@ -899,7 +891,7 @@ impl Workspace {
                   .size_full()
                   .bg(palette.background)
                   .child(div().relative().flex_1().min_w_0().h_full().child(changes_list))
-                  .when(overflows, |row| row.child(crate::components::scrollbar_strip(&self.changes_scroll, "changes-scrollbar", cx))),
+                  .child(crate::components::scrollbar_strip(&self.changes_scroll, "changes-scrollbar", cx)),
               )
             }),
         )
@@ -1114,10 +1106,8 @@ impl Workspace {
             .children(more),
         ),
       )
-      // The strip is shown only while the rows are taller than the list.
-      .when(self.history_scroll.max_offset().y > px(0.), |row| {
-        row.child(crate::components::scrollbar_strip(&self.history_scroll, "history-scrollbar", cx))
-      })
+      // The strip is always there; its thumb shows only while the rows are taller than the list.
+      .child(crate::components::scrollbar_strip(&self.history_scroll, "history-scrollbar", cx))
       .into_any_element()
   }
 
@@ -1215,15 +1205,13 @@ impl Workspace {
         list = list.child(heading(label)).children(branches.iter().map(|branch| row(branch, cx)).collect::<Vec<_>>());
       }
     }
-    // The scrollbar has a strip of its own beside the list, as in History, shown only while the rows are taller than the list.
+    // The scrollbar has a strip of its own beside the list, as in History, always there; its thumb shows only while the rows are taller than the list.
     h_flex()
       .flex_1()
       .min_h_0()
       .bg(palette.background)
       .child(div().flex_1().min_w_0().h_full().child(list))
-      .when(self.compare_scroll.max_offset().y > px(0.), |row| {
-        row.child(crate::components::scrollbar_strip(&self.compare_scroll, "compare-scrollbar", cx))
-      })
+      .child(crate::components::scrollbar_strip(&self.compare_scroll, "compare-scrollbar", cx))
       .into_any_element()
   }
 

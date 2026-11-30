@@ -349,12 +349,14 @@ impl Workspace {
                 .border_color(palette.border)
                 .child(div().flex_1().child(crate::components::soft_input(&filter, cx)))
                 .child(new_branch)
-                .child({
+                .when(self.settings.read(cx).preferences.worktrees, |row| {
                   let focus = self.focus_handle.clone();
-                  Button::new("branch-worktrees")
-                    .outline()
-                    .label("Worktrees")
-                    .on_click(move |_, window, cx| focus.dispatch_action(&crate::ShowWorktrees, window, cx))
+                  row.child(
+                    Button::new("branch-worktrees")
+                      .outline()
+                      .label("Worktrees")
+                      .on_click(move |_, window, cx| focus.dispatch_action(&crate::ShowWorktrees, window, cx)),
+                  )
                 }),
             )
             .child(Self::scrolling_list(
