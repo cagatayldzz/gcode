@@ -19,7 +19,7 @@ impl EditorPanel {
       .ok_or("No formatter is available. Enable a project language server that supports document formatting.")?;
     let source = file.state.read(cx).value();
     let state = file.state.entity_id();
-    let preferences = self.editor_preferences(path);
+    let preferences = file.indentation.apply(self.editor_preferences(path));
     session.sync(path, &source);
     let reply = session.request(
       "textDocument/formatting",

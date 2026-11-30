@@ -314,8 +314,8 @@ impl ProjectSettings {
       Page::Editor,
       v_flex()
         .gap_3()
-        .child(h_flex().gap_3().child(Label::new("Tab width")).child(indent))
-        .child(Checkbox::new("project-hard-tabs").label("Indent with tabs").checked(settings.hard_tabs).on_click(cx.listener(
+        .child(h_flex().gap_3().child(Label::new("Default tab width")).child(indent))
+        .child(Checkbox::new("project-hard-tabs").label("Indent with tabs by default").checked(settings.hard_tabs).on_click(cx.listener(
           |this, value: &bool, _, cx| {
             this.change_editor(|preferences| preferences.hard_tabs = *value, cx);
           },

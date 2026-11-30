@@ -37,6 +37,7 @@ use ws_index::highlight::{Highlights, Language};
 mod definitions;
 mod formatting;
 pub(crate) mod git_changes;
+mod indentation;
 mod problems;
 mod recovery;
 mod save;
@@ -44,6 +45,7 @@ mod save;
 pub(crate) use definitions::OpenLocation;
 pub(crate) use save::SaveOutcome;
 
+use indentation::FileIndentation;
 use problems::ProjectLanguage;
 use recovery::RecoveryWriter;
 use ws_language::{Problem, Server};
@@ -92,6 +94,8 @@ const WARMUP_SAMPLES: [(&str, &str); 14] = [
 /// A file whose editor is ready.
 struct ReadyFile {
   state: Entity<EditorState>,
+  indentation: FileIndentation,
+  _indentation_task: Task<()>,
   minimap: Entity<Minimap>,
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
@@ -504,7 +508,7 @@ impl EditorPanel {
   pub(crate) fn set_editor_preferences(&mut self, root: PathBuf, preferences: ProjectEditorSettings, cx: &mut Context<Self>) {
     self.editor_settings.insert(root.clone(), preferences);
     for (path, file) in self.files.iter().filter(|(path, _)| path.starts_with(&root)) {
-      file.state.update(cx, |state, cx| state.set_tab_size(project_tab_size(self.editor_preferences(path)), cx));
+      file.state.update(cx, |state, cx| state.set_tab_size(project_tab_size(file.indentation.apply(self.editor_preferences(path))), cx));
     }
     cx.notify();
   }
@@ -512,7 +516,7 @@ impl EditorPanel {
   pub(crate) fn clear_editor_preferences(&mut self, root: &Path, cx: &mut Context<Self>) {
     self.editor_settings.remove(root);
     for (path, file) in self.files.iter().filter(|(path, _)| path.starts_with(root)) {
-      file.state.update(cx, |state, cx| state.set_tab_size(project_tab_size(self.editor_preferences(path)), cx));
+      file.state.update(cx, |state, cx| state.set_tab_size(project_tab_size(file.indentation.apply(self.editor_preferences(path))), cx));
     }
     cx.notify();
   }
@@ -899,9 +903,36 @@ impl EditorPanel {
     });
     let cursor = cx.observe(&state, |_, _, cx| cx.notify());
     let minimap = cx.new(|cx| Minimap::new(state.clone(), language, cx));
+    let config_path = path.to_path_buf();
+    let state_id = state.entity_id();
+    let indentation_task = cx.spawn(async move |this, cx| {
+      let path = config_path.clone();
+      let indentation = cx.background_executor().spawn(async move { FileIndentation::read(&path) }).await;
+      let _ = this.update(cx, |this, cx| {
+        let preferences = this.editor_preferences(&config_path);
+        let Some(file) = this.files.get_mut(&config_path).filter(|file| file.state.entity_id() == state_id) else { return };
+        file.state.update(cx, |state, cx| state.set_tab_size(project_tab_size(indentation.apply(preferences)), cx));
+        file.indentation = indentation;
+        cx.notify();
+      });
+    });
     self.files.insert(
       path.to_path_buf(),
-      ReadyFile { state, minimap, git, git_preview: None, dirty: false, painted: false, crlf, disk, _changes: changes, _cursor: cursor, find: None },
+      ReadyFile {
+        state,
+        indentation: FileIndentation::default(),
+        _indentation_task: indentation_task,
+        minimap,
+        git,
+        git_preview: None,
+        dirty: false,
+        painted: false,
+        crlf,
+        disk,
+        _changes: changes,
+        _cursor: cursor,
+        find: None,
+      },
     );
     self.touch(path);
     self.evict(path);
@@ -1102,7 +1133,7 @@ impl EditorPanel {
         }
         let Some(file) = self.files.get(path) else { return Vec::new() };
         let cursor = file.state.read(cx).cursor_position();
-        let preferences = self.editor_preferences(path);
+        let preferences = file.indentation.apply(self.editor_preferences(path));
         vec![
           format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1),
           format!("{}: {}", if preferences.hard_tabs { "Tabs" } else { "Spaces" }, preferences.tab_size),
