@@ -287,6 +287,7 @@ fn merging_over_uncommitted_changes_to_the_same_file_is_refused_and_loses_nothin
   let error = ws_git::start_merge(&remote.mine, "feature", "main").unwrap_err();
 
   assert!(error.contains("overwritten"), "{error}");
+  assert!(error.contains("a.txt"), "the refusal names the file: {error}");
   assert_eq!(fs::read_to_string(remote.mine.join("a.txt")).unwrap(), "one\ntwo\nthree\nmine\n");
   assert_eq!(ws_git::summary(&remote.mine).unwrap().operation, ws_git::Operation::Idle);
 }

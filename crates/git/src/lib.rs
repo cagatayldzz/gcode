@@ -638,10 +638,25 @@ fn missing_hook_command(stderr: &str) -> Option<String> {
   })
 }
 
+/// The refusal of a merge, pull or checkout that would overwrite local changes: git lists the files on indented lines after the
+/// `error:` line, which a one-line message would lose. The message names them and says what to do.
+fn overwritten_files_message(stderr: &str) -> Option<String> {
+  let mut lines = stderr.lines();
+  let heading = lines.find(|line| line.contains("would be overwritten by"))?.trim().trim_start_matches("error:").trim().trim_end_matches(':');
+  let files: Vec<&str> = lines.take_while(|line| line.starts_with(['\t', ' '])).map(str::trim).filter(|line| !line.is_empty()).collect();
+  if files.is_empty() {
+    return None;
+  }
+  Some(format!("{heading}: {}. Commit or stash your changes, then try again.", files.join(", ")))
+}
+
 /// Why a git command failed, in a sentence. git ends its output with a line such as "failed to push some refs", which says nothing;
 /// the reason is in the line about the rejected branch or in what the remote said.
 fn failure_reason(stderr: &str, failure: &str) -> String {
   if let Some(message) = missing_hook_command(stderr) {
+    return message;
+  }
+  if let Some(message) = overwritten_files_message(stderr) {
     return message;
   }
   let lines: Vec<&str> = stderr.split(['\r', '\n']).map(str::trim).filter(|line| !line.is_empty()).collect();
