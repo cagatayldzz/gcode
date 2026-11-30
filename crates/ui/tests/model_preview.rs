@@ -34,7 +34,7 @@ fn triangle_model() -> Vec<u8> {
 #[test]
 fn binary_gltf_renders_colored_geometry_from_each_view() {
   let model = model_preview::Model::parse(triangle_model()).unwrap();
-  let views: Vec<_> = model_preview::ANGLES.iter().map(|(_, yaw)| model.render(*yaw, model_preview::DEFAULT_PITCH, 1.0).unwrap()).collect();
+  let views: Vec<_> = model_preview::ANGLES.iter().map(|(_, yaw)| model.render(384, 384, *yaw, model_preview::DEFAULT_PITCH, 1.0).unwrap()).collect();
   assert_eq!(views.len(), model_preview::ANGLES.len());
   for view in &views {
     let pixels = view.as_bytes(0).unwrap();
@@ -47,12 +47,25 @@ fn binary_gltf_renders_colored_geometry_from_each_view() {
 #[test]
 fn tilting_and_zooming_change_the_picture() {
   let model = model_preview::Model::parse(triangle_model()).unwrap();
-  let flat = model.render(0.0, 0.0, 1.0).unwrap();
-  assert_ne!(flat.as_bytes(0), model.render(0.0, 60.0, 1.0).unwrap().as_bytes(0));
-  assert_ne!(flat.as_bytes(0), model.render(0.0, 0.0, 2.0).unwrap().as_bytes(0));
+  let flat = model.render(384, 384, 0.0, 0.0, 1.0).unwrap();
+  assert_ne!(flat.as_bytes(0), model.render(384, 384, 0.0, 60.0, 1.0).unwrap().as_bytes(0));
+  assert_ne!(flat.as_bytes(0), model.render(384, 384, 0.0, 0.0, 2.0).unwrap().as_bytes(0));
 }
 
 #[test]
 fn invalid_binary_gltf_returns_an_error() {
   assert!(model_preview::Model::parse(b"glTF".to_vec()).is_err());
+}
+
+#[test]
+fn the_picture_has_the_size_asked_for_and_a_wide_one_is_not_cut_to_a_square() {
+  let model = model_preview::Model::parse(triangle_model()).unwrap();
+  let wide = model.render(640, 320, 0.0, 0.0, 1.0).unwrap();
+  assert_eq!(wide.size(0).width.0, 640);
+  assert_eq!(wide.size(0).height.0, 320);
+  // Zoomed in far, the model is cut at the edges of the picture and still covers the middle.
+  let near = model.render(640, 320, 0.0, 0.0, 6.0).unwrap();
+  let pixels = near.as_bytes(0).unwrap();
+  let middle = (160 * 640 + 320) * 4;
+  assert_eq!(pixels[middle + 3], 255);
 }

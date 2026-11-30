@@ -12,7 +12,8 @@ pub(crate) const ANGLES: [(&str, f32); 4] = [("Front", 0.0), ("Right", -90.0), (
 /// The tilt the model is first seen with, in degrees.
 pub(crate) const DEFAULT_PITCH: f32 = -15.0;
 
-const PREVIEW_SIZE: u32 = 384;
+/// The side of the first picture, drawn before the size of the view is known.
+pub(crate) const PREVIEW_SIZE: u32 = 384;
 const MAX_TRIANGLES: usize = 500_000;
 const MAX_SCENE_NODES: usize = 50_000;
 const MAX_TEXTURE_BYTES: usize = 64 * 1024 * 1024;
@@ -36,9 +37,10 @@ impl Model {
     parse(bytes).map(|triangles| Self { triangles })
   }
 
-  /// The model turned by `yaw` around the vertical axis and tilted by `pitch` (degrees), `zoom` times its fitted size.
-  pub(crate) fn render(&self, yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
-    render(&self.triangles, yaw, pitch, zoom)
+  /// The model turned by `yaw` around the vertical axis and tilted by `pitch` (degrees), `zoom` times its fitted size, in a picture of
+  /// `width` by `height` pixels: the model is centered, and only the edges of the picture cut it.
+  pub(crate) fn render(&self, width: u32, height: u32, yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
+    render(&self.triangles, width.max(1), height.max(1), yaw, pitch, zoom)
   }
 }
 
@@ -208,14 +210,18 @@ fn decode_texture(image: gltf::Image<'_>, buffer: &[u8], budget: usize) -> Resul
   reader.decode().map(|image| image.into_rgba8()).map_err(|error| error.to_string())
 }
 
-fn render(triangles: &[Triangle], yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
+fn render(triangles: &[Triangle], width: u32, height: u32, yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
   let rotation = Quat::from_rotation_x(pitch.to_radians()) * Quat::from_rotation_y(yaw.to_radians());
   let light = Vec3::new(-0.4, 0.7, 1.0).normalize();
-  let middle = PREVIEW_SIZE as f32 * 0.5;
-  let scale = middle * 0.52 * zoom;
-  let mut pixels = RgbaImage::new(PREVIEW_SIZE, PREVIEW_SIZE);
-  let mut depth = vec![f32::NEG_INFINITY; (PREVIEW_SIZE * PREVIEW_SIZE) as usize];
-  let mut pixel_checks = 0;
+  let (center_x, center_y) = (width as f32 * 0.5, height as f32 * 0.5);
+  // The fitted model takes the same share of the shorter side as it did in the square picture.
+  let scale = width.min(height) as f32 * 0.5 * 0.52 * zoom;
+  let mut pixels = RgbaImage::new(width, height);
+  let mut depth = vec![f32::NEG_INFINITY; width as usize * height as usize];
+  let mut pixel_checks = 0_u64;
+  // A larger picture has more pixels to check for the same model.
+  let max_checks =
+    (MAX_PIXEL_CHECKS as u64 * u64::from(width) * u64::from(height) / u64::from(PREVIEW_SIZE * PREVIEW_SIZE)).max(MAX_PIXEL_CHECKS as u64);
   for triangle in triangles {
     let [a, b, c] = triangle.points.map(|point| rotation * point);
     let normal = (b - a).cross(c - a);
@@ -230,15 +236,15 @@ fn render(triangles: &[Triangle], yaw: f32, pitch: f32, zoom: f32) -> Result<Arc
       Rgba([channel(2), channel(1), channel(0), 255])
     };
     let flat_color = shade([255; 4]);
-    let project = |point: Vec3| Vec3::new(middle + point.x * scale, middle - point.y * scale, point.z);
+    let project = |point: Vec3| Vec3::new(center_x + point.x * scale, center_y - point.y * scale, point.z);
     let [a, b, c] = [project(a), project(b), project(c)];
     let edge = |a: Vec3, b: Vec3, p: Vec3| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
     let area = edge(a, b, c);
-    let bounds = |low: f32, high: f32| low.floor().max(0.0) as u32..high.ceil().min(PREVIEW_SIZE as f32) as u32;
-    let xs = bounds(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x));
-    let ys = bounds(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y));
-    pixel_checks += xs.len() * ys.len();
-    if pixel_checks > MAX_PIXEL_CHECKS {
+    let bounds = |low: f32, high: f32, limit: u32| low.floor().max(0.0) as u32..high.ceil().min(limit as f32) as u32;
+    let xs = bounds(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x), width);
+    let ys = bounds(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y), height);
+    pixel_checks += (xs.len() * ys.len()) as u64;
+    if pixel_checks > max_checks {
       return Err("The model is too complex to preview.".into());
     }
     for y in ys {
@@ -249,7 +255,7 @@ fn render(triangles: &[Triangle], yaw: f32, pitch: f32, zoom: f32) -> Result<Arc
           continue;
         }
         let z = weights.dot(Vec3::new(a.z, b.z, c.z));
-        let index = (y * PREVIEW_SIZE + x) as usize;
+        let index = (y * width + x) as usize;
         if z > depth[index] {
           depth[index] = z;
           let color = triangle.texture.as_ref().map_or(flat_color, |texture| {

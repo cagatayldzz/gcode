@@ -3,7 +3,7 @@
 
 use crate::{
   change_view::{ImageChanges, PreviewVersions},
-  model_preview::{Model, ANGLES, DEFAULT_PITCH},
+  model_preview::{Model, ANGLES, DEFAULT_PITCH, PREVIEW_SIZE},
 };
 use gpui_kit::{
   base::Selectable as _,
@@ -26,13 +26,21 @@ const MAX_PITCH: f32 = 89.0;
 /// Degrees turned by one pixel of dragging.
 const DEGREES_PER_PIXEL: f32 = 0.5;
 
+/// The room around the pictures in the canvas, between them, and for the title above each (see [`ImageChanges::view`]).
+const CANVAS_PADDING: f32 = 16.0;
+const PANE_GAP: f32 = 16.0;
+const PANE_TITLE: f32 = 32.0;
+
+/// The most pixels a picture has, so that a drawing on the processor stays quick in a large window.
+const MAX_PICTURE_PIXELS: f32 = 1_000_000.0;
+
 const MIN_ZOOM: f32 = 0.25;
 const MAX_ZOOM: f32 = 8.0;
 
 /// Reads a GLB and draws its first picture.
 pub(crate) fn load_model(bytes: Vec<u8>) -> Result<(Arc<Model>, Arc<RenderImage>), String> {
   let model = Model::parse(bytes)?;
-  let image = model.render(0.0, DEFAULT_PITCH, 1.0)?;
+  let image = model.render(PREVIEW_SIZE, PREVIEW_SIZE, 0.0, DEFAULT_PITCH, 1.0)?;
   Ok((Arc::new(model), image))
 }
 
@@ -43,6 +51,10 @@ pub(crate) struct ModelViewer {
   yaw: f32,
   pitch: f32,
   zoom: f32,
+  /// The size in pixels of the pictures: that of the room one of them has in the canvas, so that they fill it.
+  picture: (u32, u32),
+  /// The canvas as it was last measured, in points.
+  canvas: Option<Size<Pixels>>,
   /// Where the pointer was when it last moved with the button down.
   drag: Option<Point<Pixels>>,
   /// The drawing in progress. The view asks for one more when it changed meanwhile, so a fast drag draws the latest view and not each one.
@@ -62,6 +74,8 @@ impl ModelViewer {
       yaw: 0.0,
       pitch: DEFAULT_PITCH,
       zoom: 1.0,
+      picture: (PREVIEW_SIZE, PREVIEW_SIZE),
+      canvas: None,
       drag: None,
       task: None,
       stale: false,
@@ -76,9 +90,10 @@ impl ModelViewer {
       return;
     }
     let (yaw, pitch, zoom) = (self.yaw, self.pitch, self.zoom);
+    let (width, height) = self.picture;
     let (original, current) = (self.original.clone(), self.current.clone());
     let work = cx.background_executor().spawn(async move {
-      let draw = |model: Option<Arc<Model>>| model.map(|model| model.render(yaw, pitch, zoom)).transpose();
+      let draw = |model: Option<Arc<Model>>| model.map(|model| model.render(width, height, yaw, pitch, zoom)).transpose();
       Ok::<_, String>((draw(original)?, draw(current)?))
     });
     self.task = Some(cx.spawn(async move |this, cx| {
@@ -100,6 +115,25 @@ impl ModelViewer {
     }));
   }
 
+  /// Draws the pictures for the room the canvas has: the model is then cut only by the edges of the canvas, not by a square.
+  fn resize(&mut self, canvas: Size<Pixels>, scale: f32, cx: &mut Context<Self>) {
+    if self.canvas == Some(canvas) {
+      return;
+    }
+    self.canvas = Some(canvas);
+    let panes = self.original.is_some() as u32 + self.current.is_some() as u32;
+    let panes = panes.max(1) as f32;
+    let width = ((f32::from(canvas.width) - 2.0 * CANVAS_PADDING - (panes - 1.0) * PANE_GAP) / panes).max(64.0);
+    let height = (f32::from(canvas.height) - 2.0 * CANVAS_PADDING - PANE_TITLE).max(64.0);
+    // One picture pixel per screen pixel, fewer when that would be too many.
+    let sharpness = scale.min((MAX_PICTURE_PIXELS / (width * height)).sqrt());
+    let picture = ((width * sharpness) as u32, (height * sharpness) as u32);
+    if picture != self.picture {
+      self.picture = picture;
+      self.redraw(cx);
+    }
+  }
+
   fn show(&mut self, yaw: f32, cx: &mut Context<Self>) {
     (self.yaw, self.pitch, self.zoom) = (yaw, DEFAULT_PITCH, 1.0);
     self.redraw(cx);
@@ -112,7 +146,7 @@ impl ModelViewer {
   }
 
   fn zoom_by(&mut self, lines: f32, cx: &mut Context<Self>) {
-    let zoom = (self.zoom * (-lines * 0.1).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
+    let zoom = (self.zoom * (lines * 0.1).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
     if zoom != self.zoom {
       self.zoom = zoom;
       self.redraw(cx);
@@ -133,6 +167,7 @@ impl Render for ModelViewer {
         Button::new(title).ghost().small().label(title).selected(at_view(yaw)).on_click(cx.listener(move |this, _, _, cx| this.show(yaw, cx)))
       }))
       .child(Label::new("Drag to rotate, scroll to zoom").text_color(theme.muted_foreground));
+    let viewer = cx.entity();
     v_flex()
       .size_full()
       .min_h_0()
@@ -141,6 +176,7 @@ impl Render for ModelViewer {
       .child(
         div()
           .id("model-canvas")
+          .relative()
           .flex()
           .flex_1()
           .min_h_0()
@@ -165,7 +201,22 @@ impl Render for ModelViewer {
           .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
             this.zoom_by(f32::from(event.delta.pixel_delta(px(16.)).y) / 16.0, cx);
           }))
-          .child(self.images.view(cx)),
+          .child(self.images.view(cx))
+          // Measures the canvas; the pictures are drawn again when its size changes.
+          .child(
+            canvas(
+              move |bounds, window, cx| {
+                let (size, scale) = (bounds.size, window.scale_factor());
+                if viewer.read(cx).canvas != Some(size) {
+                  let viewer = viewer.clone();
+                  window.defer(cx, move |_, cx| viewer.update(cx, |this, cx| this.resize(size, scale, cx)));
+                }
+              },
+              |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+          ),
       )
   }
 }
