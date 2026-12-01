@@ -76,6 +76,12 @@ pub(crate) fn register_highlights() {
   );
   registry
     .register("wgsl", &LanguageConfig::new("wgsl", tree_sitter_wgsl_bevy::LANGUAGE.into(), Vec::new(), include_str!("syntax/wgsl.scm"), "", ""));
+  // Rhai has no grammar of its own here. It reads like JavaScript (`let`, `if`, `for … in`, `//`, strings, `${}` in backtick templates, numbers),
+  // so its files use the JavaScript grammar and highlight query; `fn` is the one keyword that stays plain.
+  if let Some(mut rhai) = registry.language("javascript") {
+    rhai.name = "rhai".into();
+    registry.register("rhai", &rhai);
+  }
   // GPUI Kit gives TSX the bare grammar query and JavaScript no JSX rules, so no JSX tag is colored. Add them.
   if let (Some(mut tsx), Some(typescript)) = (registry.language("tsx"), registry.language("typescript")) {
     tsx.highlights = format!("{}\n{}", typescript.highlights, include_str!("syntax/jsx.scm")).into();

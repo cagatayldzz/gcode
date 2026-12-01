@@ -1182,6 +1182,7 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
   }
   match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
     "rs" => "rust",
+    "rhai" => "rhai",
     "toml" => "toml",
     "json" | "jsonc" | "json5" | "webmanifest" | "code-workspace" => "json",
     "md" | "markdown" | "mdx" => "markdown",
@@ -1209,6 +1210,7 @@ fn language_label(path: &Path) -> &'static str {
   }
   match language_for(path) {
     "rust" => "Rust",
+    "rhai" => "Rhai",
     "toml" => "TOML",
     "json" => "JSON",
     "gitignore" => "Git Ignore",

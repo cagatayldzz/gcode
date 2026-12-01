@@ -15,7 +15,7 @@ pub(crate) enum CommentMode {
 /// What goes before and after a commented line, for a language (`name` as `language_for` gives it); none when it has no comments.
 pub(crate) fn markers(language: &str) -> Option<(&'static str, &'static str)> {
   match language {
-    "rust" | "javascript" | "typescript" | "tsx" | "go" | "swift" | "kotlin" | "c" | "cpp" | "java" => Some(("// ", "")),
+    "rust" | "rhai" | "javascript" | "typescript" | "tsx" | "go" | "swift" | "kotlin" | "c" | "cpp" | "java" => Some(("// ", "")),
     "python" | "bash" | "yaml" | "toml" | "dotenv" | "dockerfile" | "gitignore" | "ruby" | "makefile" => Some(("# ", "")),
     "html" | "markdown" | "xml" => Some(("<!-- ", " -->")),
     "css" | "scss" => Some(("/* ", " */")),

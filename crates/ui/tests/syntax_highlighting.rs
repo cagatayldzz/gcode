@@ -164,3 +164,21 @@ fn c_colors_header_directives_types_and_declarations() {
     assert_eq!(color_of(source, "c", token), role_color(role), "{token}");
   }
 }
+
+#[test]
+fn rhai_scripts_are_colored_like_javascript() {
+  syntax::register_highlights();
+  let source = "// Counts.\nfn count(items) {\n  let total = 10;\n  for item in items { total += 1; }\n  \"done\"\n}\n";
+  let mut highlighter = SyntaxHighlighter::new("rhai");
+  assert!(highlighter.update(None, &Rope::from(source), None));
+
+  for theme in [HighlightTheme::default_light(), HighlightTheme::default_dark()] {
+    let styles = highlighter.styles(&(0..source.len()), &*theme);
+    for (token, role) in [("// Counts.", "comment"), ("let", "keyword"), ("for", "keyword"), ("\"done\"", "string"), ("10;", "number")] {
+      let offset = source.find(token).unwrap();
+      let expected = theme.style(role).and_then(|style| style.color).unwrap();
+      let actual = styles.iter().find(|(range, _)| range.contains(&offset)).and_then(|(_, style)| style.color);
+      assert_eq!(actual, Some(expected), "{token} should use the {role} color");
+    }
+  }
+}
