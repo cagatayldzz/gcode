@@ -568,14 +568,32 @@ impl Workspace {
   /// Adds rules to the repository's `.gitignore`.
   pub(super) fn ignore_patterns(&mut self, patterns: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
-    match ws_git::add_to_gitignore(&root, &patterns) {
-      Ok(()) => {
-        self.refresh_after_change(cx);
-        window.push_notification(Notification::info(format!("Added {} to .gitignore.", patterns.join(", "))), cx);
-      }
-      Err(message) => window.push_notification(crate::failure(message), cx),
-    }
-    cx.notify();
+    // Off the interface thread: the rules can be thousands.
+    let work = cx.background_executor().spawn({
+      let (root, patterns) = (root.clone(), patterns.clone());
+      async move { ws_git::add_to_gitignore(&root, &patterns) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        match result {
+          Ok(()) => {
+            if this.projects.active.as_ref() == Some(&root) {
+              this.settling = Some(this.refresh_started + 1);
+              this.refresh_after_change(cx);
+            }
+            let what = match patterns.as_slice() {
+              [one] => one.clone(),
+              many => format!("{} rules", many.len()),
+            };
+            window.push_notification(Notification::info(format!("Added {what} to .gitignore.")), cx);
+          }
+          Err(message) => window.push_notification(crate::failure(message), cx),
+        }
+        cx.notify();
+      });
+    })
+    .detach();
   }
 }
 

@@ -436,12 +436,26 @@ pub fn discard_many(path: &Path, files: &[PathBuf]) -> Result<Vec<(PathBuf, Stri
     if changed {
       index.write().map_err(|error| error.message().to_string())?;
     }
+    let mut folders = std::collections::BTreeSet::new();
     for file in &new {
       match std::fs::remove_file(workdir.join(file)) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
           failed.push(((*file).clone(), format!("Could not remove {}: {error}", file.display())))
         }
-        _ => {}
+        _ => {
+          if let Some(parent) = file.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            folders.insert(parent.to_path_buf());
+          }
+        }
+      }
+    }
+    // A folder that only held new files is gone with them (as `git clean -d` does), so the tree does not keep empty folders. A folder
+    // that still holds something stays: removing it fails. A folder sorts before the ones inside it, so the deepest come out first.
+    while let Some(folder) = folders.pop_last() {
+      if std::fs::remove_dir(workdir.join(&folder)).is_ok() {
+        if let Some(parent) = folder.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+          folders.insert(parent.to_path_buf());
+        }
       }
     }
   }

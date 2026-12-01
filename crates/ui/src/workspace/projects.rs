@@ -819,9 +819,16 @@ impl Workspace {
   fn warm_new_changes(&self, root: &Path, git: Option<&ws_git::Summary>, cx: &mut Context<Self>) {
     const MOST_FILES: usize = 12;
     let Some(git) = git else { return };
-    let known = self.git.as_ref().map(|git| git.changes.as_slice()).unwrap_or_default();
-    let files: Vec<PathBuf> =
-      git.changes.iter().filter(|change| !known.contains(change)).map(|change| change.path.clone()).take(MOST_FILES).collect();
+    // Looked up by path: asking a list of thousands of changes about each of thousands would stop the interface.
+    let known: HashMap<&Path, &ws_git::Change> =
+      self.git.iter().flat_map(|git| git.changes.iter()).map(|change| (change.path.as_path(), change)).collect();
+    let files: Vec<PathBuf> = git
+      .changes
+      .iter()
+      .filter(|change| known.get(change.path.as_path()) != Some(change))
+      .map(|change| change.path.clone())
+      .take(MOST_FILES)
+      .collect();
     if files.is_empty() {
       return;
     }

@@ -334,3 +334,33 @@ fn many_files_are_discarded_in_one_go_and_a_failure_names_only_its_own_file() {
   assert_eq!(summary(&dir).unwrap().changed(), 0);
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn discarding_new_files_removes_the_folders_they_leave_empty_and_only_those() {
+  use ws_git::discard_many;
+  let dir = committed_repository("discard-folders");
+  fs::create_dir_all(dir.join("gen/inner/deep")).unwrap();
+  fs::write(dir.join("gen/inner/deep/a.bin"), "a").unwrap();
+  fs::write(dir.join("gen/inner/b.bin"), "b").unwrap();
+  fs::create_dir_all(dir.join("shared")).unwrap();
+  fs::write(dir.join("shared/discarded.bin"), "x").unwrap();
+  fs::write(dir.join("shared/kept.bin"), "y").unwrap();
+  let files: Vec<PathBuf> = ["gen/inner/deep/a.bin", "gen/inner/b.bin", "shared/discarded.bin"].iter().map(PathBuf::from).collect();
+  assert!(discard_many(&dir, &files).unwrap().is_empty());
+  assert!(!dir.join("gen").exists(), "the folders that only held discarded files are gone");
+  assert!(dir.join("shared/kept.bin").exists(), "a folder with something else in it stays");
+  assert!(dir.join("kept.txt").exists());
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn thousands_of_ignore_rules_are_written_at_once() {
+  let dir = committed_repository("ignore-many");
+  let rules: Vec<String> = (0..30_000).map(|index| format!("/cache/file-{}.bin", index % 20_000)).collect();
+  let started = std::time::Instant::now();
+  ws_git::add_to_gitignore(&dir, &rules).unwrap();
+  assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+  let text = fs::read_to_string(dir.join(".gitignore")).unwrap();
+  assert_eq!(text.lines().count(), 20_000, "a rule given twice is written once");
+  fs::remove_dir_all(dir).unwrap();
+}

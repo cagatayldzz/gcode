@@ -224,12 +224,14 @@ pub fn add_to_gitignore(path: &Path, patterns: &[String]) -> Result<(), String> 
   let current = std::fs::read_to_string(&file).unwrap_or_default();
   let have: std::collections::HashSet<&str> = current.lines().map(str::trim).collect();
   let mut added = String::new();
+  // The rules already added are kept in a set: looking through the text for each of thousands of files would take minutes.
+  let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
   for pattern in patterns {
     let pattern = pattern.trim();
     if pattern.is_empty() || pattern.contains(['\n', '\r']) {
       return Err("This is not something to ignore.".into());
     }
-    if !have.contains(pattern) && !added.lines().any(|line| line == pattern) {
+    if !have.contains(pattern) && seen.insert(pattern) {
       added.push_str(pattern);
       added.push('\n');
     }
