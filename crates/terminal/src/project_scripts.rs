@@ -19,8 +19,17 @@ pub struct Script {
 }
 
 impl Script {
+  /// A command a project lists itself (in the `tasks.json` of its config folder): one line for the shell, started only when the user picks it.
+  pub fn shell_command(source: &'static str, name: String, command: String) -> Self {
+    Self { source, name, program: "sh", arguments: vec!["-c".into(), command], body: None }
+  }
+
   pub fn command(&self) -> String {
-    format!("{} {}", self.program, self.arguments.join(" "))
+    match (self.program, self.arguments.as_slice()) {
+      // A shell command is shown as the line it runs.
+      ("sh", [flag, line]) if flag == "-c" => line.clone(),
+      _ => format!("{} {}", self.program, self.arguments.join(" ")),
+    }
   }
 
   /// Use the login shell's PATH while keeping every script name a single literal argument.

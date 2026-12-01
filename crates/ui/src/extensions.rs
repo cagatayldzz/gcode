@@ -46,6 +46,11 @@ pub(crate) fn enabled_agents(cx: &App) -> Vec<AgentKind> {
   AgentKind::ALL.into_iter().filter(|kind| extension.manifest.agents.iter().any(|id| id == kind.id())).collect()
 }
 
+/// Whether the extension `id` is installed, switched on or not.
+pub(crate) fn is_installed(id: &str, cx: &App) -> bool {
+  cx.try_global::<InstalledExtensions>().is_some_and(|extensions| extensions.0.iter().any(|extension| extension.manifest.id == id))
+}
+
 /// The switched-on extensions that have code of their own and put a button in the activity bar.
 pub(crate) fn scripted(cx: &App) -> Vec<Installed> {
   let Some(extensions) = cx.try_global::<InstalledExtensions>() else { return Vec::new() };
@@ -103,6 +108,8 @@ pub(crate) struct ExtensionsPanel {
   list_scroll: ScrollHandle,
   /// The extension whose page shows in the main area.
   selected: Option<String>,
+  /// The extensions the open project recommends in the `extensions.json` of its config folder; they are marked in the list and never installed for the user.
+  recommended: HashSet<String>,
   _search_subscription: Subscription,
 }
 
@@ -121,7 +128,17 @@ impl ExtensionsPanel {
       list_task: None,
       list_scroll: ScrollHandle::new(),
       selected: None,
+      recommended: HashSet::new(),
       _search_subscription: subscription,
+    }
+  }
+
+  /// Sets the extensions the open project recommends.
+  pub(crate) fn set_recommended(&mut self, ids: Vec<String>, cx: &mut Context<Self>) {
+    let ids: HashSet<String> = ids.into_iter().collect();
+    if self.recommended != ids {
+      self.recommended = ids;
+      cx.notify();
     }
   }
 
@@ -298,6 +315,8 @@ impl ExtensionsPanel {
       Some(tint("Disabled", palette.text_secondary).into_any_element())
     } else if entry.installed.is_some() && entry.update.is_some() {
       Some(tint("Update", cx.theme().primary).into_any_element())
+    } else if entry.installed.is_none() && self.recommended.contains(&entry.id) {
+      Some(tint("Recommended", cx.theme().success).into_any_element())
     } else {
       None
     };

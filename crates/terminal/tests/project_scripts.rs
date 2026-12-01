@@ -38,3 +38,14 @@ fn damaged_package_manifest_produces_a_useful_error() {
   fs::write(dir.path().join("package.json"), "invalid json").unwrap();
   assert!(discover(dir.path()).unwrap_err().contains("package.json"));
 }
+
+#[test]
+fn a_command_of_the_project_runs_as_one_shell_line_and_is_shown_as_that_line() {
+  use ws_terminal::project_scripts::Script;
+  let script = Script::shell_command("project tasks", "deploy".into(), "bun run build && bun run deploy; echo \"done\"".into());
+  assert_eq!(script.command(), "bun run build && bun run deploy; echo \"done\"");
+  let (shell, arguments) = script.invocation("/bin/zsh".into());
+  assert_eq!(shell, "/bin/zsh");
+  // The line is one argument of `sh -c`, so the login shell never reads it.
+  assert_eq!(arguments, ["-lc", "exec \"$@\"", "project-script", "sh", "-c", "bun run build && bun run deploy; echo \"done\""]);
+}

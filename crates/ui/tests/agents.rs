@@ -87,3 +87,20 @@ fn every_agent_has_the_plain_id_an_extension_manifest_names_it_by() {
   let ids: Vec<&str> = AgentKind::ALL.iter().map(|kind| kind.id()).collect();
   assert_eq!(ids, ["codex", "claude"]);
 }
+
+#[test]
+fn project_instructions_reach_the_agent_as_an_argument_and_never_as_shell_text() {
+  for kind in AgentKind::ALL {
+    let line = kind.shell_line_with_message();
+    assert!(line.contains(&format!("exec {} \"$2\"", kind.command())), "{line}");
+    assert!(line.contains("was not found"));
+  }
+  let hostile = "`touch /tmp/x`; $(reboot) \"quoted\" 'single'";
+  let message = agents::instructions_message(hostile);
+  assert!(message.ends_with(hostile), "the text is passed on as it is");
+  assert!(message.contains("Do not start any work"));
+  // Run for real: the shell hands the second argument to the program as one argument, whatever it holds.
+  let script = "exec printf '%s' \"$2\"";
+  let output = std::process::Command::new("sh").args(["-c", script, "agent", "/", &message]).output().unwrap();
+  assert_eq!(String::from_utf8_lossy(&output.stdout), message);
+}

@@ -80,6 +80,7 @@ repository/
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
 | `project_settings.rs` | per-project settings: General (display name, folder rename, repository rename, Git remote), Appearance, Index, Remove; the workspace applies a save in `workspace/projects.rs` (`apply_project_settings`) |
 | `project_manager.rs` | the project list under the folder setting on the Projects page of Settings |
+| `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
 | `settings_window.rs` | the Settings view in the main area: pages grouped in a searchable list, each page cards of rows (name, description, control) |
 | `profiles.rs` | the profile list, `open_window`, profile menus |

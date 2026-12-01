@@ -291,6 +291,14 @@ impl Workspace {
   ) -> bool {
     let shell = std::env::var("SHELL").ok().filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/zsh".to_owned());
     let mut arguments = vec!["-l".into(), "-i".into(), "-c".into()];
+    // The project's own instructions for agents (`agents.md` in its config folder) are the first message of the session.
+    let message = self
+      .projects
+      .active
+      .as_ref()
+      .filter(|active| **active == root)
+      .and(self.project_config.agent_instructions.as_deref())
+      .map(crate::agents::instructions_message);
     if let Some(checkout) = &worktree {
       let Some(checkout) = checkout.to_str() else {
         window.push_notification(crate::failure("The agent worktree path is not valid UTF-8."), cx);
@@ -299,9 +307,13 @@ impl Workspace {
       // Preserve the worktree after loading login settings, which can change the directory or set Git overrides.
       arguments.push(format!(
         "unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE; cd -- \"$1\" || exit; {}",
-        kind.shell_line()
+        if message.is_some() { kind.shell_line_with_message() } else { kind.shell_line() }
       ));
       arguments.extend(["agent".into(), checkout.into()]);
+      arguments.extend(message);
+    } else if let Some(message) = message {
+      arguments.push(kind.shell_line_with_message());
+      arguments.extend(["agent".into(), root.to_string_lossy().into_owned(), message]);
     } else {
       arguments.push(kind.shell_line());
     }

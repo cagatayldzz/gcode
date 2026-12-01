@@ -715,6 +715,7 @@ impl Workspace {
       });
     }
     self.apply_language_approval(window, cx);
+    self.reload_project_config(window, cx);
     // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
     // follows from the background, so that switching projects does not wait for it.
     self.git = git_known;
@@ -857,8 +858,8 @@ impl Workspace {
           "ui",
           REFRESH_NOTABLE_MS,
           || format!("refresh {} (git status + folder tree)", root.display()),
-          || (ws_git::summary(&root), explorer::rows(&root, &expanded), ws_git::history_stamp(&root)),
-          |(git, rows, _)| match git {
+          || (ws_git::summary(&root), explorer::rows(&root, &expanded), ws_git::history_stamp(&root), ws_storage::ProjectConfig::load(&root)),
+          |(git, rows, _, _)| match git {
             Some(_) => format!("ok, {} rows", rows.len()),
             None => format!("failed: not a Git repository, {} rows", rows.len()),
           },
@@ -866,13 +867,17 @@ impl Workspace {
       }
     });
     cx.spawn(async move |this, cx| {
-      let (git, rows, stamp) = work.await;
+      let (git, rows, stamp, config) = work.await;
       let _ = this.update(cx, |this, cx| {
         // A newer read has already been shown: this one is out of date.
         if epoch < this.refresh_shown {
           return;
         }
         this.refresh_shown = epoch;
+        // A change of the config folder (a pull brings a new one, someone edits a file) is followed without opening the project again.
+        if this.projects.active.as_ref() == Some(&root) && this.project_config != config {
+          this.apply_project_config(config, cx);
+        }
         if this.settling.is_some_and(|waited| epoch >= waited) {
           this.settling = None;
           cx.notify();

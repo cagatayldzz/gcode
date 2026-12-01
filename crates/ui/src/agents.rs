@@ -56,6 +56,13 @@ impl AgentKind {
     let command = self.command();
     format!("if command -v {command} >/dev/null 2>&1; then exec {command}; else printf '%s\\n' '{command} was not found in your PATH. Install it, then open it again.'; read -r _; fi")
   }
+
+  /// Like [`AgentKind::shell_line`], with the first message of the session in the shell's second argument (`$2`). Both agents take their
+  /// first message as an argument, and it stays an argument: the text of a project file is never part of the shell's own text.
+  pub fn shell_line_with_message(self) -> String {
+    let command = self.command();
+    format!("if command -v {command} >/dev/null 2>&1; then exec {command} \"$2\"; else printf '%s\\n' '{command} was not found in your PATH. Install it, then open it again.'; read -r _; fi")
+  }
 }
 
 /// One agent session: which agent runs, and the terminal that shows it.
@@ -110,4 +117,11 @@ impl<T: PartialEq> AgentTabs<T> {
     }
     true
   }
+}
+
+/// The first message of an agent session in a project that has agent instructions in the `agents.md` of its config folder.
+pub(crate) fn instructions_message(instructions: &str) -> String {
+  format!(
+    "These are the instructions of this project. Follow them in everything you do here. Do not start any work until I ask you to.\n\n{instructions}"
+  )
 }

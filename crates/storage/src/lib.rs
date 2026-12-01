@@ -6,6 +6,7 @@ mod files;
 mod paths;
 mod preferences;
 mod profiles;
+mod project_config;
 mod projects;
 mod recent;
 mod recovery;
@@ -17,6 +18,7 @@ pub use files::{read_json, write_atomic, write_if_current, write_json, write_new
 pub use paths::{data_dir, index_dir, migrate_legacy_data_dir};
 pub use preferences::{ActivityBarLayout, FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, FONT_SIZES};
 pub use profiles::{delete_profile_files, Profile, ProfileList, DEFAULT_PROFILE};
+pub use project_config::{config_folder, ConfigTask, EditorOverrides, ProjectConfig};
 pub use projects::{Category, LineEndings, Project, ProjectEditorSettings, ProjectList};
 pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};

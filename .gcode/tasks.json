@@ -1,0 +1,6 @@
+{
+  "tasks": [
+    { "name": "check", "command": "bun run check" },
+    { "name": "dev", "command": "bun run dev" }
+  ]
+}

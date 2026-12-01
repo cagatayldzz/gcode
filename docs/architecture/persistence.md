@@ -77,6 +77,17 @@ file; `ProjectIndex::open` uses the saved one while nothing changed, else walks 
 | `preferences.json` | `Preferences` | on each settings change |
 | `editor-recovery/<path-hash>.json` | Unsaved text, file path and original disk version | background checkpoints about every 500 ms while changes are pending, and before normal quit |
 
+`preferences.json` also keeps `language_projects`, the projects whose language servers the user approved.
+
+## The config folder of a project
+
+A project may carry a folder in its own root (a dot and the product's name in lower case, `ws_storage::config_folder`) that is committed
+with the project: `settings.json`, `tasks.json`, `extensions.json` and `agents.md`. `ProjectConfig::load` reads them with a size limit,
+validates every value and reports what it left out in `problems`; it never fails as a whole. The window reads it when a project opens and in
+every refresh round, so a changed file is followed. It is data only: nothing in it starts a program or approves a language server. Tasks
+become `Script`s that start only when the user picks one, the agent instructions are passed to the agent as one argument (never as shell
+text), and the editor settings are an overlay (`EditorOverrides`) above the settings the user saved for the project.
+
 Recovery snapshots contain the draft text. They are written atomically with file mode 0600 in a directory created with mode 0700.
 Saving or explicitly discarding a draft queues its removal. Restarting a profile restores its drafts in the editor, without writing to
 their original files. Force quit or a crash restores only changes that reached a checkpoint.

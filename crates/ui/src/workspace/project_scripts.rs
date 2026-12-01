@@ -67,7 +67,15 @@ impl Workspace {
     };
     let work = cx.background_executor().spawn({
       let root = root.clone();
-      async move { discover(&root) }
+      async move {
+        // The commands of the project's own list (`tasks.json` in its config folder) come with the ones found in its manifests.
+        let config = ws_storage::ProjectConfig::load(&root);
+        discover(&root).map(|mut scripts| {
+          scripts.extend(config.tasks.into_iter().map(|task| Script::shell_command("project tasks", task.name, task.command)));
+          scripts.sort_by(|left, right| (left.source, &left.name).cmp(&(right.source, &right.name)));
+          scripts
+        })
+      }
     });
     self.scripts_discovery = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;

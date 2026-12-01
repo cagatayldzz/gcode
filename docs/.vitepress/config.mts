@@ -25,6 +25,7 @@ export default defineConfig({
           text: 'Workspace',
           items: [
             { text: 'Projects', link: '/guide/projects' },
+            { text: 'The project folder', link: '/guide/project-folder' },
             { text: 'Explorer & editor', link: '/guide/editor' },
             { text: 'Search & navigation', link: '/guide/search' }
           ]

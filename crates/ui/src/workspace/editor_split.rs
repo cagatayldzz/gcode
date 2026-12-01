@@ -85,6 +85,9 @@ impl Workspace {
       for project in &self.projects.projects {
         editor.set_editor_preferences(project.path.clone(), project.editor, cx);
       }
+      if let Some(root) = root.clone() {
+        editor.set_config_overrides(root, self.project_config.editor, cx);
+      }
       if let (Some(root), Some(trusted)) = (root, trusted) {
         editor.enable_language_servers(root, trusted, window, cx);
       }

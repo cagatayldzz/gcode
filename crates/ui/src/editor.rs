@@ -341,6 +341,8 @@ pub(crate) struct EditorPanel {
   /// The open project's folder: the breadcrumb path starts below it.
   root: Option<PathBuf>,
   editor_settings: HashMap<PathBuf, ProjectEditorSettings>,
+  /// What each project's config folder sets in `settings.json`: it counts above the settings the user saved for the project.
+  config_overrides: HashMap<PathBuf, ws_storage::EditorOverrides>,
 }
 
 impl EditorPanel {
@@ -480,6 +482,7 @@ impl EditorPanel {
       large_ok: HashSet::new(),
       root: None,
       editor_settings: HashMap::new(),
+      config_overrides: HashMap::new(),
     }
   }
 
@@ -500,12 +503,28 @@ impl EditorPanel {
   }
 
   pub(crate) fn editor_preferences(&self, path: &Path) -> ProjectEditorSettings {
-    self
-      .editor_settings
-      .iter()
-      .filter(|(root, _)| path.starts_with(root))
-      .max_by_key(|(root, _)| root.components().count())
-      .map_or_else(ProjectEditorSettings::default, |(_, preferences)| *preferences)
+    self.editor_settings.iter().filter(|(root, _)| path.starts_with(root)).max_by_key(|(root, _)| root.components().count()).map_or_else(
+      ProjectEditorSettings::default,
+      |(root, preferences)| match self.config_overrides.get(root) {
+        Some(overrides) => overrides.apply(*preferences),
+        None => *preferences,
+      },
+    )
+  }
+
+  /// Sets what the project's `settings.json` (in its config folder) says (nothing when the file is gone) and applies it to the files that are open.
+  pub(crate) fn set_config_overrides(&mut self, root: PathBuf, overrides: ws_storage::EditorOverrides, cx: &mut Context<Self>) {
+    if overrides.is_empty() {
+      if self.config_overrides.remove(&root).is_none() {
+        return;
+      }
+    } else if self.config_overrides.insert(root.clone(), overrides) == Some(overrides) {
+      return;
+    }
+    for (path, file) in self.files.iter().filter(|(path, _)| path.starts_with(&root)) {
+      file.state.update(cx, |state, cx| state.set_tab_size(project_tab_size(file.indentation.apply(self.editor_preferences(path))), cx));
+    }
+    cx.notify();
   }
 
   pub(crate) fn set_editor_preferences(&mut self, root: PathBuf, preferences: ProjectEditorSettings, cx: &mut Context<Self>) {
