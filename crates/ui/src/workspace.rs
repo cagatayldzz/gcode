@@ -263,6 +263,8 @@ struct ProjectView {
   expanded: HashSet<PathBuf>,
   selected_entry: Option<PathBuf>,
   selected_change: Option<PathBuf>,
+  /// What the Git status said when the project was left: shown at once when it is opened again, until the status is read anew.
+  git: Option<Summary>,
 }
 
 /// A push, pull or fetch that is running: what the toolbar button says, and the last progress line git reported.

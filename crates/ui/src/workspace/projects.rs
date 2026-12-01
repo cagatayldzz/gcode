@@ -649,6 +649,7 @@ impl Workspace {
         expanded: std::mem::take(&mut self.expanded),
         selected_entry: self.selected_entry.take(),
         selected_change: self.selected_change.take(),
+        git: self.git.clone(),
       };
       self.explorer_selection.clear();
       self.selection_anchor = None;
@@ -692,6 +693,7 @@ impl Workspace {
     self.split_focused = false;
     self.agent_open = view.agent_open;
     self.expanded = view.expanded;
+    let git_known = view.git;
     self.selected_entry = view.selected_entry;
     self.selected_change = view.selected_change;
     let draft = after.as_ref().map(|root| self.drafts.take(root)).unwrap_or_default();
@@ -712,7 +714,11 @@ impl Workspace {
       });
     }
     self.apply_language_approval(window, cx);
-    self.refresh_project();
+    // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
+    // follows from the background, so that switching projects does not wait for it.
+    self.git = git_known;
+    self.rows = after.as_ref().map(|root| explorer::rows(root, &self.expanded)).unwrap_or_default();
+    self.refresh_with_explorer_reveal(None, cx);
     if self.git_view == GitView::History {
       self.load_history(cx);
     }
