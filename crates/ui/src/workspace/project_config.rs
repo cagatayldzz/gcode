@@ -31,6 +31,7 @@ impl Workspace {
     }
   }
 
+  /// Show diagnostics from project configuration files that could not be fully applied.
   fn announce_config_problems(&self, config: &ProjectConfig, window: &mut Window, cx: &mut Context<Self>) {
     let Some(first) = config.problems.first() else { return };
     let more = config.problems.len() - 1;

@@ -1,3 +1,5 @@
+# Expose the native executable target used by the bundle script.
+
 [package]
 name = "ws-desktop"
 version.workspace = true

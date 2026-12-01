@@ -1,3 +1,5 @@
+//! Uses a local HTTP server to exercise provider authentication, request splitting, and retry behavior.
+
 use std::{
   io::{Read, Write},
   net::TcpListener,

@@ -1,4 +1,5 @@
 #!/bin/bash
+# Sign the release bundle with an ephemeral Keychain, then notarize and verify it.
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +21,7 @@ while IFS= read -r line; do
     original_keychains+=("${BASH_REMATCH[1]}")
   fi
 done < <(security list-keychains -d user)
+# Release temporary signing material and restore the previous user Keychain search list.
 cleanup() {
   security delete-keychain "$keychain_path" >/dev/null 2>&1 || true
   if [[ ${#original_keychains[@]} -gt 0 ]]; then
@@ -56,6 +58,7 @@ fi
 codesign --force --sign "$identity" --keychain "$keychain_path" --options runtime --timestamp "$app_dir"
 codesign --verify --deep --strict --verbose=2 "$app_dir"
 
+# Submit an archive to the notary service, then staple the accepted ticket to the distributable app.
 ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$signing_dir/notarization.zip"
 xcrun notarytool submit "$signing_dir/notarization.zip" \
   --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \

@@ -35,6 +35,7 @@ pub struct FileEntry {
 /// The files of a project, in path order, and what to check to know whether they are still the files there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectIndex {
+  /// Return the project path that owns the indexed entries.
   root: PathBuf,
   files: Vec<FileEntry>,
   /// The folders and ignore files whose change means the files may have changed, with their times of change (`-1`: absent).
@@ -137,6 +138,7 @@ impl ProjectIndex {
     self.stamps.iter().all(|(path, saved)| stamp(&self.root.join(path)) == *saved)
   }
 
+  /// Return the project path that owns the indexed entries.
   pub fn root(&self) -> &Path {
     &self.root
   }
@@ -192,6 +194,7 @@ impl ProjectIndex {
     cache_dir.join(format!("{:016x}.idx", fnv(root.as_os_str().as_bytes())))
   }
 
+  /// Persist the file list and the metadata needed to reject stale cache entries.
   pub fn save(&self, cache_dir: &Path) -> io::Result<()> {
     fs::create_dir_all(cache_dir)?;
     let mut out = Vec::with_capacity(64 + self.files.len() * 48);
@@ -250,14 +253,17 @@ fn stamp(path: &Path) -> i64 {
   fs::metadata(path).map_or(-1, |metadata| modified(&metadata))
 }
 
+/// Convert filesystem modification time into the timestamp stored in the index.
 fn modified(metadata: &fs::Metadata) -> i64 {
   metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos() as i64)
 }
 
+/// Hash cache identity bytes with a stable algorithm across runs.
 fn fnv(bytes: &[u8]) -> u64 {
   bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+/// Encode a byte field with its length so it can be decoded without delimiters.
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
   out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
   out.extend_from_slice(bytes);
@@ -267,24 +273,29 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
+  /// Consume exactly the requested number of bytes or reject a truncated index.
   fn take(&mut self, count: usize) -> Option<&'a [u8]> {
     let (head, tail) = self.0.split_at_checked(count)?;
     self.0 = tail;
     Some(head)
   }
 
+  /// Decode the next four bytes in the index's little-endian representation.
   fn u32(&mut self) -> Option<u32> {
     Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
   }
 
+  /// Decode the next unsigned 64-bit value in the cached index.
   fn u64(&mut self) -> Option<u64> {
     Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
   }
 
+  /// Decode the next signed 64-bit timestamp in the cached index.
   fn i64(&mut self) -> Option<i64> {
     Some(i64::from_le_bytes(self.take(8)?.try_into().ok()?))
   }
 
+  /// Read one length-prefixed field from the cached index.
   fn bytes(&mut self) -> Option<&'a [u8]> {
     let length = self.u32()? as usize;
     self.take(length)

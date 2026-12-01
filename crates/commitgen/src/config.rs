@@ -1,3 +1,5 @@
+//! Stores commit-message provider settings and imports preferences from an older project setup.
+
 use serde_json::{json, Map, Value};
 use std::{
   fs, io,
@@ -32,6 +34,7 @@ pub const LANGUAGES: [(&str, &str); 10] = [
   ("zh_CN", "简体中文"),
 ];
 
+/// The backend selected for commit messages, including local and HTTP-based models.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Provider {
   #[default]
@@ -66,6 +69,7 @@ pub struct Config {
 }
 
 impl Default for Config {
+  /// Supply the defaults used for a new profile and for missing settings.
   fn default() -> Self {
     Self {
       provider: Provider::default(),
@@ -89,15 +93,18 @@ pub fn config_path() -> PathBuf {
   ws_storage::data_dir().join("commit.json")
 }
 
+/// Read an optional string from the JSON settings object.
 fn text(map: &Map<String, Value>, key: &str) -> Option<String> {
   map.get(key).and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_owned)
 }
 
+/// Use the supplied default when a setting is missing or has the wrong JSON type.
 fn flag(map: &Map<String, Value>, key: &str, default: bool) -> bool {
   map.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 
 impl Config {
+  /// Tell the settings form whether the selected backend requires a credential.
   pub fn needs_api_key(&self) -> bool {
     self.provider == Provider::OpenAiCompatible && self.api_key.is_empty() && self.api_url.is_empty()
   }

@@ -33,6 +33,7 @@ pub fn commit_staged(path: &Path, summary: &str, description: &str) -> Result<Co
   build_commit(path, &[], summary, description, false, true)
 }
 
+/// Captures the commit and reference identity used to guard an index transaction.
 #[derive(PartialEq, Eq)]
 pub(crate) struct Head {
   branch: Option<Vec<u8>>,
@@ -40,6 +41,7 @@ pub(crate) struct Head {
 }
 
 impl Head {
+  /// Snapshot HEAD before starting an operation that may update the current reference.
   pub(crate) fn read(repository: &Repository) -> Result<Self, String> {
     let reference = repository.find_reference("HEAD").map_err(message)?;
     let branch = reference.symbolic_target_bytes().map(<[u8]>::to_vec);
@@ -56,6 +58,7 @@ impl Head {
 struct IndexLock(PathBuf);
 
 impl IndexLock {
+  /// Acquire Git's index lock without replacing a lock owned by another process.
   fn acquire(index: &Path) -> Result<Self, String> {
     let mut name = index.as_os_str().to_os_string();
     name.push(".lock");
@@ -72,11 +75,13 @@ impl IndexLock {
 }
 
 impl Drop for IndexLock {
+  /// Release the index lock on early returns and failure paths.
   fn drop(&mut self) {
     let _ = fs::remove_file(&self.0);
   }
 }
 
+/// Owns the lock and temporary indexes used to prepare index changes before publication.
 pub(crate) struct IndexTransaction {
   pub(crate) scratch: tempfile::TempDir,
   pub(crate) shadow: PathBuf,
@@ -85,6 +90,7 @@ pub(crate) struct IndexTransaction {
 }
 
 impl IndexTransaction {
+  /// Lock the real index and prepare private copies for the transaction.
   pub(crate) fn open(repository: &Repository, workdir: &Path) -> Result<Self, String> {
     let real = repository.path().join("index");
     let lock = IndexLock::acquire(&real)?;
@@ -100,11 +106,13 @@ impl IndexTransaction {
     Ok(Self { scratch, shadow, real, _lock: lock })
   }
 
+  /// Move the prepared index into place after the repository operation succeeds.
   pub(crate) fn publish(&self) -> Result<(), String> {
     File::open(&self.shadow).and_then(|file| file.sync_all()).and_then(|()| fs::rename(&self.shadow, &self.real)).map_err(|error| error.to_string())
   }
 }
 
+/// Reject paths outside the repository before passing them to Git.
 pub(crate) fn validate_paths(files: &[PathBuf]) -> Result<(), String> {
   if files.iter().any(|path| path.as_os_str().is_empty() || path.components().any(|part| !matches!(part, Component::Normal(_)))) {
     return Err("Select files inside the repository.".into());
@@ -112,6 +120,7 @@ pub(crate) fn validate_paths(files: &[PathBuf]) -> Result<(), String> {
   Ok(())
 }
 
+/// Prepare the requested commit in a temporary index and reconcile the real index afterward.
 fn build_commit(path: &Path, files: &[PathBuf], summary: &str, description: &str, amend: bool, staged: bool) -> Result<CommitOutcome, String> {
   let summary = summary.trim();
   if summary.is_empty() {
@@ -224,6 +233,7 @@ fn build_commit(path: &Path, files: &[PathBuf], summary: &str, description: &str
   })
 }
 
+/// Rebuild the post-commit index while preserving stage entries outside the committed selection.
 fn reconcile_index(
   workdir: &Path,
   shadow: &Path,
@@ -258,16 +268,19 @@ fn reconcile_index(
   Ok(())
 }
 
+/// Pass a repository path to Git without interpreting it as a pattern.
 pub(crate) fn literal(path: &OsStr) -> OsString {
   let mut spec = OsString::from(":(top,literal)");
   spec.push(path);
   spec
 }
 
+/// Read NUL-delimited Git output without losing non-UTF-8 path bytes.
 pub(crate) fn paths(output: &[u8]) -> impl Iterator<Item = &OsStr> {
   output.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(OsStr::from_bytes)
 }
 
+/// Produce the abbreviated commit identity reported to the interface.
 fn short(id: Oid) -> String {
   id.to_string()[..7].to_owned()
 }
@@ -276,6 +289,7 @@ fn message(error: git2::Error) -> String {
   error.message().to_owned()
 }
 
+/// Extract the Git diagnostic to display when a commit command fails.
 fn failure(output: &Output) -> String {
   let mut lines: Vec<String> = [output.stderr.as_slice(), output.stdout.as_slice()]
     .into_iter()
@@ -289,6 +303,7 @@ fn failure(output: &Output) -> String {
   }
 }
 
+/// Run a Git command with the transaction's temporary index and check its exit status.
 pub(crate) fn run(workdir: &Path, index: &Path, command: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
   let output = execute(workdir, index, command, args)?;
   if output.status.success() {
@@ -298,6 +313,7 @@ pub(crate) fn run(workdir: &Path, index: &Path, command: &str, args: impl IntoIt
   }
 }
 
+/// Point Git at the supplied index so its writes remain isolated until publication.
 fn execute(workdir: &Path, index: &Path, command: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
   ws_activity::timed(
     "git",

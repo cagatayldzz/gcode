@@ -15,6 +15,7 @@ const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_REPLACEMENT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RESULTS: usize = 10_000;
 
+/// Defines the search pattern and path filters captured for one background request.
 #[derive(Clone, Default)]
 pub(crate) struct Options {
   pub query: String,
@@ -25,6 +26,7 @@ pub(crate) struct Options {
   pub exclude: String,
 }
 
+/// Pairs a rendered snippet with the original file location and highlight range.
 #[derive(Clone)]
 pub(crate) struct Match {
   pub path: PathBuf,
@@ -34,6 +36,7 @@ pub(crate) struct Match {
   pub highlight: Range<usize>,
 }
 
+/// Keeps the displayed matches and full occurrence counts for the result header.
 #[derive(Default)]
 pub(crate) struct Results {
   pub matches: Vec<Match>,
@@ -41,6 +44,7 @@ pub(crate) struct Results {
   pub files: usize,
 }
 
+/// Compiles the text pattern and path filters once for all searched files.
 struct Matcher {
   pattern: Regex,
   include: GlobSet,
@@ -48,6 +52,7 @@ struct Matcher {
 }
 
 impl Matcher {
+  /// Build a literal or regular-expression matcher using the requested word and case rules.
   fn new(options: &Options) -> Result<Self, String> {
     let source = if options.regex { options.query.clone() } else { regex::escape(&options.query) };
     let source = if options.whole_word { format!(r"\b(?:{source})\b") } else { source };
@@ -84,6 +89,7 @@ impl Matcher {
   }
 }
 
+/// Expand comma-separated path filters to also match the contents of matching directories.
 fn globs(value: &str) -> Result<GlobSet, String> {
   let mut builder = GlobSetBuilder::new();
   for pattern in value.split(',').map(str::trim).filter(|pattern| !pattern.is_empty()) {
@@ -96,6 +102,7 @@ fn globs(value: &str) -> Result<GlobSet, String> {
   builder.build().map_err(|error| error.to_string())
 }
 
+/// Read eligible UTF-8 files and skip binary or oversized input.
 fn text_file(path: &Path) -> Option<String> {
   let mut file = fs::File::open(path).ok()?;
   let length = file.metadata().ok()?.len();
@@ -133,6 +140,7 @@ fn map_files<T: Send>(paths: &[PathBuf], work: impl Fn(&Path) -> T + Sync) -> Ve
   done.into_iter().map(|(_, value)| value).collect()
 }
 
+/// Build a bounded snippet and record the UTF-16 cursor column in the original line.
 fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usize) -> Match {
   let context_start = content[..start].char_indices().rev().nth(12).map_or(0, |(offset, _)| offset);
   let context = content[context_start..start].trim_start();
@@ -147,6 +155,7 @@ fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usi
   Match { path: path.to_owned(), line, column: content[..start].encode_utf16().count(), preview, highlight: highlight_start..highlight_end }
 }
 
+/// Search eligible files in the background while checking for cancellation.
 pub(crate) fn search(root: &Path, options: &Options, cancelled: &AtomicBool, index_dir: Option<&Path>) -> Result<Results, String> {
   if !root.is_dir() {
     return Err("The project folder is unavailable.".into());
@@ -182,6 +191,7 @@ pub(crate) fn search(root: &Path, options: &Options, cancelled: &AtomicBool, ind
   Ok(results)
 }
 
+/// Collects the data needed to preview and safely write a project-wide replacement.
 pub(crate) struct Replacement {
   pub path: PathBuf,
   original: String,
@@ -190,6 +200,7 @@ pub(crate) struct Replacement {
 
 const TOO_LARGE: &str = "The replacement is too large. Limit the search to fewer files.";
 
+/// Compute replacement text for one file without modifying it.
 fn replace_file(path: &Path, matcher: &Matcher, options: &Options, replacement: &str, preserve_case: bool) -> Result<Option<Replacement>, String> {
   let Some(original) = text_file(path) else { return Ok(None) };
   if !matcher.pattern.is_match(&original) {
@@ -226,6 +237,7 @@ fn replace_file(path: &Path, matcher: &Matcher, options: &Options, replacement: 
   Ok((updated != original).then(|| Replacement { path: path.to_owned(), original, updated }))
 }
 
+/// Prepare the changes and disk versions that the confirmation will review.
 pub(crate) fn replacement_plan(
   root: &Path,
   options: &Options,
@@ -251,6 +263,7 @@ pub(crate) fn replacement_plan(
   Ok(plan)
 }
 
+/// Replace one reviewed file only while its path and contents still match the search snapshot.
 pub(crate) fn apply_replacement(root: &Path, edit: &Replacement) -> std::io::Result<()> {
   let path = &edit.path;
   let fail = || std::io::Error::other("The file changed since the replacement was prepared. Search again.");

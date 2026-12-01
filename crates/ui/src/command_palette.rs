@@ -42,6 +42,7 @@ pub(crate) struct CommandChosen(pub PaletteCommand);
 
 impl EventEmitter<CommandChosen> for CommandPalette {}
 
+/// Associates a searchable label and keywords with the command to dispatch.
 struct Entry {
   label: SharedString,
   /// Shown dimmed after the label.
@@ -52,6 +53,7 @@ struct Entry {
   current: bool,
 }
 
+/// Owns the query, selection, and command list for the workspace palette.
 pub(crate) struct CommandPalette {
   commands: Vec<Entry>,
   projects: Vec<Entry>,
@@ -126,10 +128,12 @@ impl CommandPalette {
     Self { commands: commands(worktrees), projects, state: cx.new(|cx| CommandState::new(window, cx)) }
   }
 
+  /// Give keyboard input to the command palette query.
   pub fn focus(&self, window: &mut Window, cx: &mut App) {
     self.state.update(cx, |state, cx| state.focus(window, cx));
   }
 
+  /// Run the selected command through the callback supplied by the workspace.
   fn choose(&mut self, section: usize, row: usize, cx: &mut Context<Self>) {
     let list = if section == 0 { &self.commands } else { &self.projects };
     if let Some(entry) = list.get(row) {
@@ -165,6 +169,7 @@ fn item(entry: &Entry, muted: Hsla) -> CommandItem {
 }
 
 impl Render for CommandPalette {
+  /// Display the query and the current ranked command or project matches.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let this = cx.entity().downgrade();

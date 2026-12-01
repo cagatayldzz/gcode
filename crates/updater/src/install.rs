@@ -1,3 +1,5 @@
+//! Stages a downloaded app bundle, checks its signature, and starts the installer.
+
 use crate::{
   process::{download, get, run},
   release::checksum_for,
@@ -57,6 +59,7 @@ pub fn prepare(release: &Release, current_app: &Path, mut on_stage: impl FnMut(S
   result
 }
 
+/// Download and unpack the release into a scratch directory, then verify the staged bundle.
 fn stage(release: &Release, current_app: &Path, directory: &Path, on_stage: &mut impl FnMut(Stage)) -> Result<Staged, UpdateError> {
   on_stage(Stage::Downloading);
   let archive = directory.join(&release.archive_name);
@@ -84,6 +87,7 @@ fn stage(release: &Release, current_app: &Path, directory: &Path, on_stage: &mut
   Ok(Staged { app: replacement, directory: directory.to_path_buf() })
 }
 
+/// Check the staged bundle's version and signing identity against the installed application.
 fn verify_app(app: &Path, current_app: &Path, version: &str) -> Result<(), UpdateError> {
   let path = app.to_string_lossy();
   run("/usr/bin/codesign", &["--verify", "--deep", "--strict", &path])

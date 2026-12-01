@@ -1,3 +1,5 @@
+//! Checks atomic file updates, concurrent writes, symlinks, and preservation of file permissions.
+
 use ws_storage::{read_json, write_atomic, write_json, ProjectList};
 
 fn temp_dir(name: &str) -> std::path::PathBuf {

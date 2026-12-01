@@ -1,3 +1,5 @@
+//! Checks UTF-16 edit offsets, line ending preservation, and rejection of overlapping edits.
+
 use lsp_types::{Position, Range, TextEdit};
 use ws_language::apply_text_edits;
 

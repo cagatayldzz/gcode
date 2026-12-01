@@ -21,6 +21,7 @@ impl AgentKind {
     }
   }
 
+  /// Name the agent in the session chooser and tab strip.
   pub fn label(self) -> &'static str {
     match self {
       AgentKind::Codex => "Codex",
@@ -36,6 +37,7 @@ impl AgentKind {
     }
   }
 
+  /// Describe the provider in the agent chooser.
   pub fn description(self) -> &'static str {
     match self {
       AgentKind::Codex => "OpenAI's coding agent",
@@ -43,6 +45,7 @@ impl AgentKind {
     }
   }
 
+  /// Return the bundled icon path used for this agent.
   pub fn icon(self) -> &'static str {
     match self {
       AgentKind::Codex => "icons/bot.svg",
@@ -81,10 +84,12 @@ pub(crate) struct AgentTabs<T> {
 }
 
 impl<T: PartialEq> AgentTabs<T> {
+  /// Start with no agent sessions selected.
   pub fn new() -> Self {
     Self { tabs: Vec::new(), active: 0 }
   }
 
+  /// Tell the workspace whether there are sessions it can show.
   pub fn is_empty(&self) -> bool {
     self.tabs.is_empty()
   }

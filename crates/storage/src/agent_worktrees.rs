@@ -11,6 +11,7 @@ use std::{
 const RECORD: &str = "session.json";
 const CHECKOUT: &str = "checkout";
 
+/// Persistent metadata tying an agent checkout to its source project and base commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentWorktree {
   pub source: PathBuf,
@@ -21,6 +22,7 @@ pub struct AgentWorktree {
 }
 
 impl AgentWorktree {
+  /// Choose an unused checkout location and return the metadata for the new session.
   pub fn reserve(profile: &Profile, source: &Path, agent: &str, base: String) -> io::Result<(PathBuf, Self)> {
     let parent = profile.agent_worktrees_path();
     fs::create_dir_all(&parent)?;
@@ -33,6 +35,7 @@ impl AgentWorktree {
     Ok((directory.keep().join(CHECKOUT), record))
   }
 
+  /// Find saved checkout metadata belonging to this profile and source project.
   pub fn list(profile: &Profile, source: &Path) -> io::Result<Vec<(PathBuf, Self)>> {
     let source = source.canonicalize()?;
     let directory = match fs::read_dir(profile.agent_worktrees_path()) {

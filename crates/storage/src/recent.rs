@@ -1,3 +1,5 @@
+//! Maintains a bounded list of files and projects for recent-item menus.
+
 use crate::data_dir;
 use serde_json::{json, Value};
 use std::{
@@ -23,6 +25,7 @@ pub struct RecentList {
   pub projects: Vec<RecentEntry>,
 }
 
+/// Move a path to the front of the list for its profile and enforce the retention limit.
 fn touch(entries: &mut Vec<RecentEntry>, profile: &str, path: &Path) {
   entries.retain(|entry| !(entry.profile == profile && entry.path == path));
   entries.insert(0, RecentEntry { profile: profile.to_string(), path: path.to_path_buf() });
@@ -30,6 +33,7 @@ fn touch(entries: &mut Vec<RecentEntry>, profile: &str, path: &Path) {
 }
 
 impl RecentList {
+  /// Locate the shared recent-item database used by the application menus.
   pub fn default_path() -> PathBuf {
     data_dir().join("recent.json")
   }
@@ -54,6 +58,7 @@ impl RecentList {
     Self { files: read("files"), projects: read("projects") }
   }
 
+  /// Persist recent projects and files in their display order.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let entries = |entries: &[RecentEntry]| {
       entries.iter().map(|entry| json!({ "profile": entry.profile, "path": entry.path.to_string_lossy() })).collect::<Vec<_>>()

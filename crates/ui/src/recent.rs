@@ -10,6 +10,7 @@ struct RecentGlobal(RecentList);
 
 impl Global for RecentGlobal {}
 
+/// Load recent projects and files before building the application's menus.
 fn ensure_loaded(cx: &mut App) {
   if !cx.has_global::<RecentGlobal>() {
     cx.set_global(RecentGlobal(RecentList::load(&RecentList::default_path())));

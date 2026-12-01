@@ -27,6 +27,7 @@ use std::fmt;
 pub struct ExtensionError(String);
 
 impl ExtensionError {
+  /// Wrap a diagnostic that can be displayed by the extension manager.
   pub fn new(message: impl Into<String>) -> Self {
     Self(message.into())
   }

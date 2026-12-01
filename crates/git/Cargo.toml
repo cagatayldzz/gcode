@@ -1,3 +1,5 @@
+# Build the Git library used by the workspace, with real repositories supplied by test fixtures.
+
 [package]
 name = "ws-git"
 version.workspace = true

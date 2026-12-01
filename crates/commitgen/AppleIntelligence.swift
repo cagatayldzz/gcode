@@ -1,9 +1,11 @@
+// The desktop app passes a JSON request through stdin and reads the generated message from stdout.
 import Darwin
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
 
+// The Rust caller supplies the session instructions and the formatted patch prompt.
 private struct Request: Decodable {
   let instructions: String
   let prompt: String
@@ -12,6 +14,7 @@ private struct Request: Decodable {
 @main
 struct AppleIntelligence {
 #if canImport(FoundationModels)
+  // Check platform and model availability before decoding the request or starting generation.
   static func main() async {
     guard #available(macOS 26.0, *) else {
       fail("Apple Intelligence commit generation requires macOS 26 or later.")
@@ -53,6 +56,7 @@ struct AppleIntelligence {
   }
 #endif
 
+  // Reserve stderr and a failing exit code for diagnostics the desktop app can report.
   private static func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)

@@ -33,6 +33,7 @@ pub(crate) struct Edit {
   pub selection: Range<usize>,
 }
 
+/// Records the text boundaries used to apply comment edits line by line.
 struct Line<'a> {
   /// Byte offset of the line's start in the whole text.
   start: usize,
@@ -42,10 +43,12 @@ struct Line<'a> {
   ending: &'a str,
 }
 
+/// Measure the leading whitespace before a comment marker can be inserted.
 fn indent_len(line: &str) -> usize {
   line.len() - line.trim_start_matches([' ', '\t']).len()
 }
 
+/// Tell the comment operation whether a line has content after indentation.
 fn is_blank(line: &str) -> bool {
   line.trim().is_empty()
 }

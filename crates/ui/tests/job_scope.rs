@@ -1,3 +1,5 @@
+//! Checks that background jobs and drafts stay associated with the project that started them.
+
 #[path = "../src/job_scope.rs"]
 #[allow(dead_code)]
 mod job_scope;

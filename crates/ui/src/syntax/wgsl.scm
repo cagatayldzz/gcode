@@ -1,3 +1,5 @@
+; Map shader declarations, attributes, and expressions to the editor syntax palette.
+
 [(line_comment) (block_comment)] @comment
 
 [

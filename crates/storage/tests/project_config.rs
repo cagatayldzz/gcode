@@ -1,3 +1,5 @@
+//! Checks project configuration parsing, partial failure reporting, and command validation.
+
 use std::{fs, path::PathBuf};
 use ws_storage::{LineEndings, ProjectConfig, ProjectEditorSettings};
 

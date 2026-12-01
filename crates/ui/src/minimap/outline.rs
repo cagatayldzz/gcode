@@ -11,11 +11,13 @@ use ws_index::highlight::{Highlights, Language, Role};
 const MAX_SAMPLES: usize = 640;
 const MAX_COLUMNS: usize = 100;
 
+/// A reduced line sample with the offsets needed for minimap drawing.
 pub(super) struct Line {
   pub text: SharedString,
   pub colors: Vec<(usize, Option<Hsla>)>,
 }
 
+/// Choose a bounded set of source lines to draw at the minimap scale.
 pub(super) fn sample(text: &Rope, language: &str, theme: &HighlightTheme) -> Arc<[Line]> {
   // The line-based languages are classified once for the whole text; the others go through the syntax highlighter.
   let line_language = Language::from_name(language);

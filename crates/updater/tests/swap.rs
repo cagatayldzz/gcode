@@ -1,3 +1,5 @@
+//! Checks installer replacement and rollback with scratch application bundles.
+
 use std::{
   fs,
   path::{Path, PathBuf},

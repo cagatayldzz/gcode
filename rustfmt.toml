@@ -1,3 +1,5 @@
+# Keep Rust indentation and line width consistent with the checked-in source.
+
 tab_spaces = 2
 max_width = 150
 use_small_heuristics = "Max"

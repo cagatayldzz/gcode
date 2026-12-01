@@ -1,3 +1,5 @@
+# Build reusable file discovery, search ranking, and line-based syntax analysis.
+
 [package]
 name = "ws-index"
 version.workspace = true

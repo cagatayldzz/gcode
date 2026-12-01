@@ -1,3 +1,5 @@
+//! Checks preference round trips, missing values, and activity bar layout defaults.
+
 use std::path::PathBuf;
 use ws_storage::{ActivityBarLayout, FontChoice, Preferences, ThemeChoice};
 

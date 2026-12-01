@@ -1,3 +1,5 @@
+# Build the CLI that inspects saved screenshots at specified coordinates.
+
 [package]
 name = "ws-visual-check"
 version.workspace = true

@@ -1,3 +1,5 @@
+# Shared whitespace rules for contributors and editors, with Markdown hard line breaks preserved.
+
 root = true
 
 [*]

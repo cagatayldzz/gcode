@@ -3,6 +3,7 @@
 use super::*;
 use ws_git::{HistoryHead, Operation, ResetMode};
 
+/// Captures the repository and rewrite chosen from a Git menu.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 pub(super) struct RewriteHistory {
@@ -10,6 +11,7 @@ pub(super) struct RewriteHistory {
   pub rewrite: Rewrite,
 }
 
+/// Stores the details of a reset or rebase until confirmation and execution.
 #[derive(Clone, PartialEq)]
 pub(super) enum Rewrite {
   Reset { id: String, mode: ResetMode },
@@ -17,6 +19,7 @@ pub(super) enum Rewrite {
 }
 
 impl Rewrite {
+  /// Describe the effect of the selected rewrite for the current HEAD.
   fn confirmation(&self, head: &HistoryHead) -> (String, &'static str, &'static str) {
     let label = head.label();
     match self {
@@ -46,6 +49,7 @@ impl Rewrite {
 }
 
 impl Workspace {
+  /// Check the project, pending Git work, and unsaved buffers before a rewrite can proceed.
   fn git_rewrite_available(&self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let error = if self.projects.active.as_deref() != Some(root) {
       "The active project changed. Open the operation again."
@@ -70,10 +74,12 @@ impl Workspace {
     false
   }
 
+  /// Check for dirty buffers or in-flight saves within the repository's tree.
   pub(super) fn has_pending_editor_changes(&self, root: &Path, cx: &App) -> bool {
     self.editor_panels().any(|panel| panel.read(cx).has_unsaved_under(root)) || self.editor_saves.keys().any(|path| path.starts_with(root))
   }
 
+  /// Capture the expected HEAD before asking the user to confirm the change.
   pub(super) fn confirm_history_rewrite(&mut self, action: &RewriteHistory, window: &mut Window, cx: &mut Context<Self>) {
     if !self.git_rewrite_available(&action.root, window, cx) {
       return;
@@ -102,6 +108,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Recheck the workspace and dispatch the confirmed rewrite to the background Git worker.
   fn rewrite_history(&mut self, action: RewriteHistory, expected: HistoryHead, window: &mut Window, cx: &mut Context<Self>) {
     let RewriteHistory { root, rewrite } = action;
     if !self.git_rewrite_available(&root, window, cx) {

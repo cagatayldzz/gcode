@@ -1,3 +1,5 @@
+//! Command-line entry point for resolving a macOS window and capturing its screen region.
+
 use std::{
   fs,
   process::{Command, Stdio},
@@ -6,6 +8,7 @@ use std::{
 };
 use ws_capture::{bounds_script, default_output, parse_args, parse_bounds, screencapture_args, usage, Bounds};
 
+/// Translate capture failures into a diagnostic on stderr and a nonzero exit.
 fn main() {
   let args: Vec<String> = std::env::args().skip(1).collect();
   if args.is_empty() || args.iter().any(|arg| arg == "--help" || arg == "-h") {
@@ -18,6 +21,7 @@ fn main() {
   }
 }
 
+/// Resolve the requested window bounds before passing the capture region to the system tool.
 fn run(args: &[String]) -> Result<(), String> {
   let request = parse_args(args).map_err(|error| format!("{error}\n\n{}", usage()))?;
   if request.delay > 0 {

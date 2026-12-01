@@ -6,6 +6,7 @@ use ws_storage::AgentWorktree;
 const SESSIONS_WIDTH: Pixels = px(560.);
 const REVIEW_WIDTH: Pixels = px(1000.);
 
+/// Identifies the agent checkout selected for review.
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = app, no_json)]
 pub(super) struct ReviewAgentWorktree {
@@ -14,6 +15,7 @@ pub(super) struct ReviewAgentWorktree {
   record: AgentWorktree,
 }
 
+/// Identifies the agent checkout the user wants opened in the Git view.
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = app, no_json)]
 pub(super) struct OpenAgentGit {
@@ -22,18 +24,22 @@ pub(super) struct OpenAgentGit {
 }
 
 impl Workspace {
+  /// Start a Codex session using a separate checkout for its changes.
   pub(super) fn new_codex_worktree(&mut self, _: &crate::NewCodexWorktree, window: &mut Window, cx: &mut Context<Self>) {
     self.start_agent_worktree(AgentKind::Codex, window, cx);
   }
 
+  /// Start a Claude session using a separate checkout for its changes.
   pub(super) fn new_claude_worktree(&mut self, _: &crate::NewClaudeWorktree, window: &mut Window, cx: &mut Context<Self>) {
     self.start_agent_worktree(AgentKind::Claude, window, cx);
   }
 
+  /// Check whether a live agent session still uses this checkout.
   pub(super) fn agent_worktree_running(&self, checkout: &Path) -> bool {
     self.agent_tabs.values().any(|tabs| tabs.tabs.iter().any(|tab| tab.worktree.as_deref() == Some(checkout)))
   }
 
+  /// Prepare the isolated checkout before starting its terminal.
   fn start_agent_worktree(&mut self, kind: AgentKind, window: &mut Window, cx: &mut Context<Self>) {
     if self.agent_worktree_task.is_some() || self.agents_missing(window, cx) {
       return;
@@ -81,6 +87,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Open the current agent's changes against the base captured at launch.
   pub(super) fn show_agent_changes(&mut self, _: &crate::ShowAgentChanges, window: &mut Window, cx: &mut Context<Self>) {
     let Some(source) = self.projects.active.clone() else {
       window.push_notification(crate::failure("Open a project to review its agent worktrees."), cx);
@@ -109,6 +116,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Return from reviewing changes to the agent session list.
   fn show_agent_sessions(&self, source: PathBuf, sessions: Vec<(PathBuf, AgentWorktree)>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
     let focus = self.focus_handle.clone();
@@ -148,6 +156,7 @@ impl Workspace {
     });
   }
 
+  /// Open the requested checkout in the worktree review pane.
   pub(super) fn review_agent_worktree(&mut self, action: &ReviewAgentWorktree, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&action.source) {
       return;
@@ -190,6 +199,7 @@ impl Workspace {
     });
   }
 
+  /// Open the selected agent checkout as a project in the Git view.
   pub(super) fn open_agent_git(&mut self, action: &OpenAgentGit, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&action.source) {
       return;
@@ -213,6 +223,7 @@ impl Workspace {
   }
 }
 
+/// Resolve the display name for an agent identifier.
 fn agent_label(agent: &str) -> &'static str {
   AgentKind::ALL.into_iter().find(|kind| kind.id() == agent).map_or("Agent", AgentKind::label)
 }

@@ -28,12 +28,14 @@ use std::{
   time::Duration,
 };
 
+/// Represents either a file heading or a match in the virtualized result list.
 enum SearchListRow {
   File { first: usize, count: usize },
   Match(usize),
 }
 
 impl Workspace {
+  /// Open the Search sidebar and give focus to its query controls.
   pub fn search_project(&mut self, _: &SearchProject, window: &mut Window, cx: &mut Context<Self>) {
     self.sidebar_tab = SidebarTab::Search;
     if self.full_area_open() {
@@ -46,6 +48,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Create or attach the search controls for this workspace.
   pub(super) fn ensure_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if !self.search_open {
       self.search_state = cx.new(|cx| InputState::new(window, cx).placeholder("Search project files"));
@@ -70,6 +73,7 @@ impl Workspace {
     }
   }
 
+  /// Run a search with the captured options and cancel any superseded request.
   fn run_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.search_epoch += 1;
     let epoch = self.search_epoch;
@@ -115,6 +119,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Open the current results as a read-only report in the editor.
   pub(super) fn open_search_results(&mut self, _: &OpenSearchResults, window: &mut Window, cx: &mut Context<Self>) {
     if self.sidebar_tab != SidebarTab::Search || self.search_results.is_empty() {
       return;
@@ -133,6 +138,7 @@ impl Workspace {
     self.editor_panel.update(cx, |editor, cx| editor.show_search_report(&self.search_options.query, text, window, cx));
   }
 
+  /// Compute a replacement preview before offering to apply it.
   fn prepare_search_replacement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone().filter(|_| self.search_occurrences > 0 && self.replacement_task.is_none()) else { return };
     let options = self.search_options.clone();
@@ -183,6 +189,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Apply the reviewed plan and synchronize any affected editor buffers.
   fn apply_search_replacement(&mut self, root: PathBuf, edits: Arc<Vec<project_search::Replacement>>, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&root) || self.replacement_task.is_some() || self.file_mutation_pending() {
       return;
@@ -235,6 +242,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Leave the Search sidebar and restore the appropriate workspace view.
   pub(super) fn close_project_search(&mut self, cx: &mut Context<Self>) {
     self.search_open = false;
     self.search_subscriptions.clear();
@@ -253,11 +261,13 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Open the matched file and reveal its original position in the editor.
   fn open_search_result(&mut self, result: &project_search::Match, window: &mut Window, cx: &mut Context<Self>) {
     self.open_file(result.path.clone(), window, cx);
     self.editor_for_path(&result.path, cx).update(cx, |editor, cx| editor.reveal_search_match(&result.path, result.line, result.column, window, cx));
   }
 
+  /// Choose the status shown for the current query and its results.
   fn search_status(&self) -> String {
     let count = self.search_occurrences;
     let files = self.search_files;
@@ -277,6 +287,7 @@ impl Workspace {
     }
   }
 
+  /// Render the search and replacement controls for the active project.
   pub(super) fn render_project_search(&self, cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
     let loading = self.search_cancellation.is_some();
@@ -387,6 +398,7 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// Render the current result rows and their navigation controls.
   fn render_search_results(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let mut rows = Vec::new();
     let mut first = 0;
@@ -422,6 +434,7 @@ impl Workspace {
     )
   }
 
+  /// Build a collapsible result heading for a matching file.
   fn render_search_file(&self, first: usize, count: usize, cx: &mut Context<Self>) -> AnyElement {
     let path = self.search_results[first].path.clone();
     let root = self.projects.active.as_deref().unwrap_or_else(|| Path::new(""));
@@ -451,6 +464,7 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// Build a row around the matched text and its cursor destination.
   fn render_search_match(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
     let found = self.search_results[index].clone();
     let palette = colors(cx);

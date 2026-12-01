@@ -1,3 +1,5 @@
+//! Checks expansion, filename sorting, ignore markers, and filesystem actions in temporary directories.
+
 use std::{collections::HashSet, fs};
 
 #[path = "../src/explorer.rs"]

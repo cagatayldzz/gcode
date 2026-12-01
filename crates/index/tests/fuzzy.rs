@@ -1,3 +1,5 @@
+//! Checks filename search matching and ranking using standalone path fixtures.
+
 use ws_index::fuzzy::{rank, score};
 
 #[test]

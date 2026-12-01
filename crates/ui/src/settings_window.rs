@@ -54,6 +54,7 @@ impl Page {
     SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().find(|page| page.label() == name).unwrap_or(Self::General)
   }
 
+  /// Name the settings page in navigation and search results.
   fn label(self) -> &'static str {
     match self {
       Self::General => "General",
@@ -66,6 +67,7 @@ impl Page {
     }
   }
 
+  /// Choose a bundled icon for the settings navigation item.
   fn icon(self) -> &'static str {
     match self {
       Self::General => "icons/sliders-horizontal.svg",
@@ -78,6 +80,7 @@ impl Page {
     }
   }
 
+  /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
       Self::General => "How the app looks.".into(),
@@ -109,6 +112,7 @@ impl Page {
     }
   }
 
+  /// Check whether a settings entry matches the search query.
   fn matches(self, query: &str) -> bool {
     query.is_empty() || format!("{} {}", self.label(), self.keywords()).to_lowercase().contains(query)
   }
@@ -131,6 +135,7 @@ pub(crate) struct SettingsWindow {
 }
 
 impl SettingsWindow {
+  /// Initialize settings using the shared profile model and its workspace-owned pages.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     model: Entity<SettingsModel>,
@@ -182,6 +187,7 @@ impl SettingsWindow {
     cx.notify();
   }
 
+  /// Read the current settings search text.
   fn query(&self, cx: &App) -> String {
     self.search.read(cx).value().trim().to_lowercase()
   }
@@ -210,6 +216,7 @@ impl SettingsWindow {
       }))
   }
 
+  /// Render the settings navigation for the available pages.
   fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let query = self.query(cx);
@@ -341,6 +348,7 @@ impl SettingsWindow {
       })
   }
 
+  /// Build the profile's general preferences controls.
   fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let worktrees = self.store.0.read(cx).preferences.worktrees;
@@ -359,6 +367,7 @@ impl SettingsWindow {
     )
   }
 
+  /// Build the appearance and behavior settings for the editor.
   fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let code = self.store.0.read(cx).preferences.code_font_size;
@@ -402,6 +411,7 @@ impl SettingsWindow {
       .child(preview)
   }
 
+  /// Build the controls for visibility and order of activity buttons.
   fn activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let layout = activity_layout(&self.store.0, cx);
@@ -423,6 +433,7 @@ impl SettingsWindow {
     )
   }
 
+  /// Show the settings view used to organize projects.
   fn projects_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let chosen = self.store.0.read(cx).preferences.projects_dir.clone();
@@ -462,6 +473,7 @@ impl SettingsWindow {
     )
   }
 
+  /// Show release information and update controls.
   fn about(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let value = |text: String| div().max_w_80().truncate().text_color(palette.text_secondary).child(text);
@@ -552,6 +564,7 @@ fn card(palette: &Colors, rows: Vec<Div>) -> Div {
 }
 
 impl Render for SettingsWindow {
+  /// Lay out settings navigation and the page matching the current selection.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let content = match self.page {

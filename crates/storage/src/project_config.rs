@@ -43,6 +43,7 @@ impl EditorOverrides {
     }
   }
 
+  /// Tell callers whether the project defines any editor setting to apply.
   pub fn is_empty(&self) -> bool {
     *self == Self::default()
   }
@@ -117,6 +118,7 @@ impl ProjectConfig {
   }
 }
 
+/// Read an optional project file, distinguishing absence from an I/O failure.
 fn read_text(path: &Path) -> io::Result<Option<String>> {
   let metadata = match path.metadata() {
     Ok(metadata) => metadata,
@@ -134,6 +136,7 @@ fn read_text(path: &Path) -> io::Result<Option<String>> {
   Ok(Some(text))
 }
 
+/// Require a JSON object at the root of a project configuration file.
 fn parse_object(text: &str) -> Result<serde_json::Map<String, Value>, String> {
   match serde_json::from_str::<Value>(text) {
     Ok(Value::Object(object)) => Ok(object),
@@ -142,6 +145,7 @@ fn parse_object(text: &str) -> Result<serde_json::Map<String, Value>, String> {
   }
 }
 
+/// Read editor overrides and report invalid entries without discarding valid ones.
 fn parse_settings(object: &serde_json::Map<String, Value>, problems: &mut Vec<String>) -> EditorOverrides {
   let mut editor = EditorOverrides::default();
   if let Some(value) = object.get("tab_size") {
@@ -173,6 +177,7 @@ fn parse_settings(object: &serde_json::Map<String, Value>, problems: &mut Vec<St
   editor
 }
 
+/// Validate task names and commands before exposing them to the task picker.
 fn parse_tasks(object: &serde_json::Map<String, Value>, problems: &mut Vec<String>) -> Vec<ConfigTask> {
   let Some(items) = object.get("tasks") else { return Vec::new() };
   let Some(items) = items.as_array() else {
@@ -200,6 +205,7 @@ fn parse_tasks(object: &serde_json::Map<String, Value>, problems: &mut Vec<Strin
   tasks
 }
 
+/// Read extension recommendations and report entries with the wrong shape.
 fn parse_recommendations(object: &serde_json::Map<String, Value>, problems: &mut Vec<String>) -> Vec<String> {
   let Some(items) = object.get("recommendations") else { return Vec::new() };
   let Some(items) = items.as_array() else {

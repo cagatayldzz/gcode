@@ -1,3 +1,5 @@
+//! Verifies that an agent review compares both committed and working changes against its pinned base.
+
 use std::{fs, path::Path, process::Command};
 
 fn git(path: &Path, args: &[&str]) -> String {

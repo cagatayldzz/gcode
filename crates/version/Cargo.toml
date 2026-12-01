@@ -1,3 +1,5 @@
+# Keep version comparison independent of download and installation code.
+
 [package]
 name = "ws-version"
 version.workspace = true

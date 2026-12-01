@@ -19,6 +19,7 @@ use std::{
 };
 use ws_git::{MergeSide, MergeState};
 
+/// Reports a state change from the merge dialog to the workspace.
 pub(crate) enum MergeEvent {
   Completed,
   Aborted,
@@ -26,6 +27,7 @@ pub(crate) enum MergeEvent {
   OpenFile(SharedString),
 }
 
+/// Identifies the action requested for the active merge.
 enum Operation {
   Refresh,
   Choose(String, MergeSide),
@@ -35,8 +37,10 @@ enum Operation {
   Finish(bool),
 }
 
+/// Shows unresolved files and owns the task that updates the merge.
 pub(crate) struct MergeDialog {
   root: PathBuf,
+  /// Expose the repository path whose merge this dialog represents.
   source: SharedString,
   state: MergeState,
   paths: BTreeMap<String, Option<MergeSide>>,
@@ -48,19 +52,23 @@ pub(crate) struct MergeDialog {
 impl EventEmitter<MergeEvent> for MergeDialog {}
 
 impl MergeDialog {
+  /// Bind the conflict view to the repository and merge that caused it to open.
   pub fn new(root: PathBuf, source: SharedString, state: MergeState) -> Self {
     let paths = state.files.iter().map(|file| (file.path.clone(), None)).collect();
     Self { root, source, state, paths, deleted: Default::default(), task: None }
   }
 
+  /// Expose the repository path whose merge this dialog represents.
   pub fn source(&self) -> &SharedString {
     &self.source
   }
 
+  /// Check whether a newly observed state belongs in the existing dialog.
   pub fn same_merge(&self, state: &MergeState) -> bool {
     self.state.same_merge(state)
   }
 
+  /// Replace the conflict list with the current merge state.
   pub fn set_state(&mut self, state: MergeState, cx: &mut Context<Self>) {
     for file in &state.files {
       self.paths.insert(file.path.clone(), None);
@@ -69,10 +77,12 @@ impl MergeDialog {
     cx.notify();
   }
 
+  /// Reload conflict status while retaining the identity of the merge.
   pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.run(Operation::Refresh, window, cx);
   }
 
+  /// Apply a merge action in the background and report its result.
   fn run(&mut self, operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
     if self.task.is_some() {
       return;
@@ -129,6 +139,7 @@ impl MergeDialog {
     cx.notify();
   }
 
+  /// Ask for confirmation before aborting the current merge.
   fn confirm_abort(&self, window: &mut Window, cx: &mut Context<Self>) {
     let dialog = cx.entity().downgrade();
     window.open_alert_dialog(cx, move |alert, _, _| {
@@ -147,6 +158,7 @@ impl MergeDialog {
     });
   }
 
+  /// Draw one conflict with the side-selection actions available for it.
   fn file_row(&self, path: &str, chosen: Option<MergeSide>, cx: &mut Context<Self>) -> impl IntoElement {
     let file = self.state.files.iter().find(|file| file.path == path);
     let busy = self.task.is_some();
@@ -356,6 +368,7 @@ impl MergeDialog {
 }
 
 impl Render for MergeDialog {
+  /// Show the current merge files and the resolution actions that remain available.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let remaining = self.state.files.len();
     let busy = self.task.is_some();

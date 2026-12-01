@@ -1,3 +1,5 @@
+//! Encodes terminal mouse events in the reporting mode requested by the child process.
+
 use crate::keys::Modifiers;
 
 /// The mouse button (or wheel direction) of a mouse report.

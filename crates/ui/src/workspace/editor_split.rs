@@ -3,10 +3,12 @@
 use super::*;
 
 impl Workspace {
+  /// Enumerate the editable groups, including a retained split that is currently hidden.
   pub(super) fn editor_panels(&self) -> impl Iterator<Item = Entity<EditorPanel>> + use<> {
     std::iter::once(self.editor_panel.clone()).chain(self.split_editor.clone())
   }
 
+  /// Resolve keyboard and menu actions to the editable group that last had document focus.
   pub(super) fn focused_editor(&self, window: &Window, cx: &App) -> Entity<EditorPanel> {
     self
       .split_editor
@@ -20,10 +22,12 @@ impl Workspace {
       .unwrap_or_else(|| self.editor_panel.clone())
   }
 
+  /// Find the group that already owns the buffer for a path.
   pub(super) fn editor_for_path(&self, path: &Path, cx: &App) -> Entity<EditorPanel> {
     self.split_editor.as_ref().filter(|editor| editor.read(cx).contains_buffer(path)).cloned().unwrap_or_else(|| self.editor_panel.clone())
   }
 
+  /// Choose a destination while preserving the group that owns protected or recovered text.
   pub(super) fn target_editor(&mut self, path: &Path, window: &Window, cx: &mut Context<Self>) -> Entity<EditorPanel> {
     let owner = self.editor_for_path(path, cx);
     if owner != self.editor_panel {
@@ -41,6 +45,7 @@ impl Workspace {
     }
   }
 
+  /// Open the definition's file, reveal its range, and focus the destination editor.
   pub(super) fn open_definition(&mut self, target: &OpenLocation, window: &mut Window, cx: &mut Context<Self>) {
     let path = &target.path;
     let target_editor = self.target_editor(path, window, cx);
@@ -50,6 +55,7 @@ impl Workspace {
     target_editor.update(cx, |editor, cx| editor.focus_document(window, cx));
   }
 
+  /// Show or hide the second editable group and hand focus to the visible destination.
   pub(super) fn toggle_editor_split(&mut self, _: &crate::ToggleEditorSplit, window: &mut Window, cx: &mut Context<Self>) {
     self.split_open = !self.split_open;
     self.split_focused = self.split_open;
@@ -62,6 +68,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Return from full-area panels to the Explorer and its editable groups.
   fn reveal_editor_groups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.sidebar_tab = SidebarTab::Explorer;
     self.leave_project_settings();
@@ -72,6 +79,7 @@ impl Workspace {
     }
   }
 
+  /// Create the split on first use and initialize it from the main group's project and recovery state.
   fn ensure_split_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<EditorPanel> {
     if let Some(editor) = &self.split_editor {
       return editor.clone();
@@ -114,6 +122,7 @@ impl Workspace {
     editor
   }
 
+  /// Move a file into the secondary group only when the main group can safely release it.
   pub(super) fn edit_in_split(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.editor_panel.read(cx).recovery_is_loading() {
       window.push_notification(Notification::info("Wait for editor recovery to finish, then try again."), cx);

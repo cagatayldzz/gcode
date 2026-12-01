@@ -16,6 +16,7 @@ const MIN_SIMILARITY: f32 = 0.4;
 /// The longest line whose words are compared; a longer one is emphasized as a whole line.
 const MAX_COMPARED: usize = 1000;
 
+/// Distinguishes original, added, and removed lines for numbering and styling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineKind {
   Context,
@@ -23,6 +24,7 @@ pub(crate) enum LineKind {
   Removed,
 }
 
+/// Represents a parsed patch line with the numbers it occupies on either side.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Line {
   pub kind: LineKind,
@@ -121,6 +123,7 @@ impl Patch {
     groups
   }
 
+  /// Collect a contiguous run of changes into an editable block.
   fn group(&self, lines: Range<usize>) -> ChangeGroup {
     let span = |number: fn(&Line) -> Option<u32>| {
       let own: Vec<u32> = self.lines[lines.clone()].iter().filter_map(number).collect();
@@ -241,6 +244,7 @@ pub(crate) fn changed_runs(old: &str, new: &str, unit: Unit) -> (Vec<Range<usize
   (without_indent(old_runs, old), without_indent(new_runs, new))
 }
 
+/// Append a nonempty highlight range to the patch styling output.
 fn push_run(runs: &mut Vec<Range<usize>>, range: Range<usize>, text: &str, unit: Unit) {
   if let Some(last) = runs.last_mut() {
     let gap = &text[last.end..range.start];
@@ -252,6 +256,7 @@ fn push_run(runs: &mut Vec<Range<usize>>, range: Range<usize>, text: &str, unit:
   runs.push(range);
 }
 
+/// Clip emphasis ranges so they do not color the line's leading indentation.
 fn without_indent(runs: Vec<Range<usize>>, text: &str) -> Vec<Range<usize>> {
   let indent = text.len() - text.trim_start().len();
   runs.into_iter().map(|run| run.start.max(indent)..run.end).filter(|run| run.start < run.end).collect()
@@ -280,6 +285,7 @@ pub(crate) enum Row {
 /// How many lines of each fold were brought back, counted from the start of the fold and from its end, by the fold's `base`.
 pub(crate) type Expansion = HashMap<usize, (usize, usize)>;
 
+/// Describes the visible arrangement of patch rows and collapsed context.
 pub(crate) struct Layout {
   pub rows: Vec<Row>,
   /// The row where each run of changed lines starts.

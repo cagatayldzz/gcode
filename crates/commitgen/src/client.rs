@@ -1,3 +1,5 @@
+//! Generates commit messages through HTTP providers, including rate-limit handling and oversized diffs.
+
 use crate::{estimate_tokens, parse_message, shorten_files, split_diff, system_prompt, Config, Message, Provider};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -5,6 +7,7 @@ use std::time::Duration;
 /// The tokens kept free for the instructions and the answer in each request.
 const RESERVED_TOKENS: usize = 1_000;
 
+/// Build the chat completions URL from the selected provider configuration.
 fn endpoint(config: &Config) -> String {
   let base = config.api_url.trim().trim_end_matches('/');
   match base {
@@ -27,6 +30,7 @@ struct Failure {
 }
 
 impl Failure {
+  /// Represent a provider failure that carries no retry delay.
   fn plain(message: impl Into<String>) -> Self {
     Self { message: message.into(), wait: None }
   }
@@ -73,6 +77,7 @@ fn complete(config: &Config, system: &str, user: &str) -> Result<String, String>
   }
 }
 
+/// Time one provider attempt and log its status and text lengths.
 fn complete_once(config: &Config, system: &str, user: &str) -> Result<String, Failure> {
   ws_activity::timed(
     "http",
@@ -85,6 +90,7 @@ fn complete_once(config: &Config, system: &str, user: &str) -> Result<String, Fa
   )
 }
 
+/// Send the request, decode the provider's answer, and report retry timing for transient failures.
 fn complete_untimed(config: &Config, system: &str, user: &str) -> Result<String, Failure> {
   let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(90))).http_status_as_error(false).build().into();
   let body = json!({
@@ -151,6 +157,7 @@ pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Messa
 const MAX_PARTS: usize = 4;
 const SHORT_FILE_LINES: usize = 40;
 
+/// Summarize oversized patches in parts before asking for the final commit message.
 fn generate_openai(config: &Config, system: &str, diff: &str) -> Result<String, String> {
   let budget = (config.max_input_tokens as usize).saturating_sub(estimate_tokens(system) + RESERVED_TOKENS).max(RESERVED_TOKENS);
   let mut parts = split_diff(diff, budget);

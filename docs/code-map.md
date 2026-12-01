@@ -28,11 +28,29 @@ repository/
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection tool
-├── docs/                  this site (VitePress)
+├── docs/                  architecture source linked into the VitePress site
 ├── scripts/               build, bundle, sign, release, profile; shell tests in scripts/tests/
 ├── .github/workflows/     ci.yml · docs.yml · release.yml
 └── AGENTS.md              rules for contributors and AI agents
 ```
+
+### Configuration and generated files
+
+| File | Purpose |
+| --- | --- |
+| `package.json` | Root Bun commands for desktop builds, checks, releases, and the web workspace. |
+| `apps/gcode-web/package.json` | VitePress development, build, and preview commands with the web app's dependencies. |
+| `.gcode/settings.json` | Editor overrides for this repository, including indentation and line endings. |
+| `.gcode/tasks.json` | Project commands shown by the desktop task picker. |
+| `.gcode/extensions.json` | Extension IDs recommended when this repository is opened. |
+| `extensions/index.json` | Registry entries linking extension IDs to manifests and their SHA-256 digests. |
+| `extensions/ai-agent/manifest.json` | Declares the built-in agent actions contributed by the AI Agent extension. |
+| `extensions/issues/manifest.json` | Declares the Issues script, its file digest, permissions, and activity button. |
+| `Cargo.lock` and `bun.lock` | Generated dependency resolutions used by locked builds. |
+| `crates/ui/tests/syntax-samples/sample.json` | Strict JSON fixture for checking how keys, values, escapes, and nested objects are colored. |
+
+The package and extension files use strict JSON. Keep their explanations in the docs so parsers receive valid JSON.
+When a packaged extension file changes, refresh its digest in the manifest and then refresh the manifest digest in the registry.
 
 ## `crates/ui` — the interface
 

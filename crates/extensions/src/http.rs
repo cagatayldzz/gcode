@@ -1,3 +1,5 @@
+//! Retrieves extension index and package data with the application's user agent.
+
 use crate::ExtensionError;
 use std::process::Command;
 

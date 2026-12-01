@@ -1,3 +1,5 @@
+# Keep activity recording usable from worker threads without pulling in the desktop UI.
+
 [package]
 name = "ws-activity"
 version.workspace = true

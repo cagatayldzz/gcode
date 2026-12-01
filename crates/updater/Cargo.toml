@@ -1,3 +1,5 @@
+# Build release lookup and verified replacement of an installed app bundle.
+
 [package]
 name = "ws-updater"
 version.workspace = true

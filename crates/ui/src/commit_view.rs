@@ -64,12 +64,14 @@ fn shortened_folder(folder: &str, name: &str, width: f32) -> String {
 const MESSAGE_FOLDED_HEIGHT: Rems = rems(6.5);
 const MESSAGE_UNFOLDED_HEIGHT: Rems = rems(28.);
 
+/// Tracks the asynchronous state of the selected commit details.
 pub(crate) enum Load<T> {
   Loading,
   Ready(T),
   Failed(SharedString),
 }
 
+/// Shows commit metadata and loads a patch for the chosen changed file.
 pub(crate) struct CommitView {
   /// The settings of the profile, for the size of code.
   settings: Entity<SettingsModel>,
@@ -94,6 +96,7 @@ pub struct OpenFileRequested(pub PathBuf);
 impl EventEmitter<OpenFileRequested> for CommitView {}
 
 impl CommitView {
+  /// Create the commit detail viewer with no commit or file selected.
   pub fn new(settings: Entity<SettingsModel>) -> Self {
     Self {
       settings,
@@ -150,6 +153,7 @@ impl CommitView {
     .detach();
   }
 
+  /// Switch the detail pane to the selected path in the commit.
   fn select_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
     // Choosing the file already shown leaves its diff (and scroll position) alone, unless that diff failed to load.
     if self.selected.as_ref() == Some(&file) && !matches!(self.diff, Load::Failed(_)) {
@@ -185,6 +189,7 @@ impl CommitView {
     .detach();
   }
 
+  /// Render a changed path with its status and selected state.
   fn file_row(&self, change: &ws_git::Change, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let theme = cx.theme().clone();
@@ -239,6 +244,7 @@ impl CommitView {
 }
 
 impl Render for CommitView {
+  /// Show commit metadata above the changed-file list and its selected patch.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

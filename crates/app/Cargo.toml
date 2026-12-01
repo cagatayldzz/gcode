@@ -1,3 +1,5 @@
+# Wire the UI and persistence crates into the native app entry point.
+
 [package]
 name = "ws-app"
 version.workspace = true

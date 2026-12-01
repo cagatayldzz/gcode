@@ -1,3 +1,5 @@
+//! Checks patch parsing, folding of unchanged lines, and changed-word ranges.
+
 #[allow(dead_code)]
 #[path = "../src/diff_model.rs"]
 mod diff_model;

@@ -1,3 +1,5 @@
+//! Converts key press, paste, and file drop input into bytes for the terminal session.
+
 /// The modifier keys held with a key press.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -88,6 +90,7 @@ pub fn dropped_paths<'a>(paths: impl IntoIterator<Item = &'a std::path::Path>) -
     .collect()
 }
 
+/// Translate a key character into the terminal control byte it represents.
 fn control_byte(c: char) -> Option<u8> {
   match c.to_ascii_lowercase() {
     letter @ 'a'..='z' => Some(letter as u8 - b'a' + 1),
@@ -107,6 +110,7 @@ fn control_byte(c: char) -> Option<u8> {
   }
 }
 
+/// Encode special keys using the terminal cursor mode and modifier state.
 fn named_key(key: &str, mods: Modifiers, app_cursor: bool) -> Option<Vec<u8>> {
   let csi = |code: &str, final_byte: char| -> Vec<u8> {
     match mods.xterm() {
@@ -158,6 +162,7 @@ fn named_key(key: &str, mods: Modifiers, app_cursor: bool) -> Option<Vec<u8>> {
   })
 }
 
+/// Encode F1 through F4 with the appropriate escape sequence for their modifiers.
 fn function_low(final_byte: char, mods: Modifiers) -> Vec<u8> {
   match mods.xterm() {
     Some(modifier) => format!("\x1b[1;{modifier}{final_byte}").into_bytes(),

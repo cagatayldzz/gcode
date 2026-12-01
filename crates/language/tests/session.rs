@@ -1,3 +1,5 @@
+//! Exercises language-server startup, requests, timeouts, diagnostics, and recovery with a test server.
+
 use futures::{executor::block_on, StreamExt as _};
 use serde_json::json;
 use std::{path::Path, time::Instant};

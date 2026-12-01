@@ -9,12 +9,14 @@ use std::{
   path::{Path, PathBuf},
 };
 
+/// Distinguish index changes from changes still in the working tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StageSide {
   Unstaged,
   Staged,
 }
 
+/// Keeps the patch and selection metadata needed to apply a staging action safely.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageDiff {
   patch: Vec<u8>,
@@ -23,18 +25,22 @@ pub struct StageDiff {
 }
 
 impl StageDiff {
+  /// Return the patch as display text, preserving the stored bytes for Git operations.
   pub fn text(&self) -> String {
     String::from_utf8_lossy(&self.patch).into_owned()
   }
 
+  /// Identify a patch synthesized for a file not yet recorded in the index.
   pub fn is_untracked(&self) -> bool {
     self.untracked
   }
 
+  /// Tell the caller whether the patch contains anything to display or apply.
   pub fn has_changes(&self) -> bool {
     self.untracked || !self.patch.is_empty()
   }
 
+  /// Iterate the selectable blocks of the patch.
   pub fn hunks(&self) -> impl Iterator<Item = &str> {
     self.ranges.iter().filter_map(|range| std::str::from_utf8(&self.patch[range.clone()]).ok()?.lines().next())
   }
@@ -45,6 +51,7 @@ impl StageDiff {
     self.ranges.iter().filter_map(|range| std::str::from_utf8(&self.patch[range.clone()]).ok().map(span_of)).collect()
   }
 
+  /// Record the patch alongside the metadata used to match selected hunks later.
   fn new(patch: Vec<u8>, single_file: bool) -> Self {
     let mut starts = Vec::new();
     let mut position = 0;
@@ -136,6 +143,7 @@ fn span_of(hunk: &str) -> HunkSpan {
   HunkSpan { old: removed.unwrap_or_else(|| old_gap.map_or(0..0, |at| at..at)), new: added.unwrap_or_else(|| new_gap.map_or(0..0, |at| at..at)) }
 }
 
+/// Build a patch against the supplied index for the requested files and side.
 fn diff(workdir: &Path, index: &Path, files: &[PathBuf], side: StageSide) -> Result<StageDiff, String> {
   let mut args: Vec<OsString> =
     ["--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--full-index", "--src-prefix=a/", "--dst-prefix=b/", "-U3"]
@@ -156,6 +164,7 @@ fn diff(workdir: &Path, index: &Path, files: &[PathBuf], side: StageSide) -> Res
   Ok(diff)
 }
 
+/// Read the current patch that will be shown for staging or unstaging.
 pub fn staging_diff(path: &Path, files: &[PathBuf], side: StageSide) -> Result<StageDiff, String> {
   validate_selection(files)?;
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
@@ -244,6 +253,7 @@ pub fn change_index_hunks(path: &Path, files: &[PathBuf], side: StageSide, hunk:
   index.publish()
 }
 
+/// Require a valid file selection before reading or changing the index.
 fn validate_selection(files: &[PathBuf]) -> Result<(), String> {
   validate_paths(files)?;
   if files.is_empty() {

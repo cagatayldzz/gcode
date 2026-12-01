@@ -1,3 +1,5 @@
+//! Checks recent-item order, deduplication, menu limits, and profile isolation.
+
 use std::path::{Path, PathBuf};
 use ws_storage::RecentList;
 

@@ -60,6 +60,7 @@ impl LanguageProvider {
     });
   }
 
+  /// Capture the current editor and server document state for a language request.
   fn query(
     &self,
     method: &str,
@@ -80,6 +81,7 @@ impl LanguageProvider {
 }
 
 impl DefinitionProvider for LanguageProvider {
+  /// Ask the language server for definitions at the current position.
   fn definitions(&self, text: &Rope, offset: usize, window: &mut Window, cx: &mut App) -> Task<Result<Vec<LocationLink>>> {
     let Some(answer) = self.query("textDocument/definition", text, offset, None, cx) else {
       self.hint(window, cx);
@@ -108,6 +110,7 @@ impl DefinitionProvider for LanguageProvider {
 }
 
 impl CompletionProvider for LanguageProvider {
+  /// Collect completion items for the server document at the current cursor.
   fn completions(&self, text: &Rope, offset: usize, trigger: CompletionContext, _: &mut Window, cx: &mut App) -> Task<Result<CompletionResponse>> {
     let Some(answer) = self.query("textDocument/completion", text, offset, serde_json::to_value(trigger).ok(), cx) else {
       return Task::ready(Ok(CompletionResponse::Array(Vec::new())));
@@ -150,6 +153,7 @@ impl CompletionProvider for LanguageProvider {
     })
   }
 
+  /// Decide which typed input should trigger a completion request.
   fn is_completion_trigger(&self, _: usize, new_text: &str, cx: &mut App) -> bool {
     new_text
       .chars()
@@ -160,6 +164,7 @@ impl CompletionProvider for LanguageProvider {
 }
 
 impl HoverProvider for LanguageProvider {
+  /// Request language-server information for the text under the pointer.
   fn hover(&self, text: &Rope, offset: usize, _: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
     let Some(answer) = self.query("textDocument/hover", text, offset, None, cx) else { return Task::ready(Ok(None)) };
     let text = text.clone();
@@ -178,6 +183,7 @@ impl CodeActionProvider for LanguageProvider {
     "project-language-server".into()
   }
 
+  /// Request the fixes offered for the selected document range.
   fn code_actions(&self, state: Entity<EditorState>, range: std::ops::Range<usize>, _: &mut Window, cx: &mut App) -> Task<Result<Vec<CodeAction>>> {
     let Some(session) = self.panel.read_with(cx, |panel, _| panel.session_for(&self.path)).ok().flatten() else {
       return Task::ready(Ok(Vec::new()));
@@ -237,6 +243,7 @@ impl CodeActionProvider for LanguageProvider {
     })
   }
 
+  /// Apply a selected fix only if its document state still matches the request.
   fn perform_code_action(&self, state: Entity<EditorState>, action: CodeAction, _: bool, window: &mut Window, cx: &mut App) -> Task<Result<()>> {
     // The completion menu invokes this while its editor entity is already being updated.
     let panel = self.panel.clone();
@@ -267,6 +274,7 @@ impl CodeActionProvider for LanguageProvider {
   }
 }
 
+/// Extract the text edits that can be applied to the current document.
 fn action_edits(action: &CodeAction, target: &str) -> Option<Vec<TextEdit>> {
   let edit = action.edit.as_ref()?;
   match (&edit.changes, &edit.document_changes) {
@@ -286,15 +294,18 @@ fn action_edits(action: &CodeAction, target: &str) -> Option<Vec<TextEdit>> {
   }
 }
 
+/// Fingerprint request text so stale language responses can be detected.
 fn text_hash(text: &str) -> u64 {
   std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), text)
 }
 
+/// Convert an editor position into the language server's coordinate representation.
 fn wire_position(text: &Rope, offset: usize) -> Position {
   let point = text.offset_to_point(offset);
   Position::new(point.row as u32, text.slice_line(point.row).byte_to_utf16_idx(point.column) as u32)
 }
 
+/// Convert a language-server position to an editor position.
 pub(super) fn editor_position(text: &Rope, position: Position) -> Position {
   let row = (position.line as usize).min(text.lines_len().saturating_sub(1));
   let line = text.slice_line(row);
@@ -302,10 +313,12 @@ pub(super) fn editor_position(text: &Rope, position: Position) -> Position {
   Position::new(row as u32, line.byte_to_char_idx(byte) as u32)
 }
 
+/// Convert a language-server range to the bounds used by the editor.
 fn editor_range(text: &Rope, range: Range) -> Range {
   Range::new(editor_position(text, range.start), editor_position(text, range.end))
 }
 
+/// Convert a plain LSP location into the link shape consumed by the editor.
 fn link(location: &Location) -> Option<LocationLink> {
   let range = |start: (u32, u32), end: (u32, u32)| Range {
     start: Position { line: start.0, character: start.1 },

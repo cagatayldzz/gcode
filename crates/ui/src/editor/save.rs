@@ -1,10 +1,14 @@
+//! Prepares save requests and detects when a working file changed since it was opened.
+
 use super::*;
 
+/// Reports whether a write succeeded or needs a disk-conflict decision.
 pub(crate) enum SaveOutcome {
   Saved(FileVersion),
   Conflict(Option<FileVersion>),
 }
 
+/// Captures the text and expected disk version before a save leaves the interface thread.
 pub(crate) struct SaveRequest {
   pub state: EntityId,
   pub text: SharedString,
@@ -13,6 +17,7 @@ pub(crate) struct SaveRequest {
 }
 
 impl SaveRequest {
+  /// Write only if the observed disk version still matches the save request.
   pub fn write(&self, path: &Path) -> io::Result<SaveOutcome> {
     let current = FileVersion::read(path)?;
     if current != self.expected {
@@ -31,6 +36,7 @@ impl SaveRequest {
 }
 
 impl EditorPanel {
+  /// Snapshot a dirty editor buffer for a background write.
   pub(crate) fn prepare_save(
     &mut self,
     path: &Path,
@@ -51,6 +57,7 @@ impl EditorPanel {
     }))
   }
 
+  /// Apply the result while accounting for edits made after the request started.
   pub(crate) fn finish_save(&mut self, path: &Path, request: SaveRequest, version: FileVersion, cx: &mut Context<Self>) {
     let Some(file) = self.files.get_mut(path).filter(|file| file.state.entity_id() == request.state) else { return };
     file.disk = Some(version);
@@ -60,10 +67,12 @@ impl EditorPanel {
     cx.notify();
   }
 
+  /// Return the text currently owned by the editor for the requested path.
   pub(crate) fn buffer_text(&self, path: &Path, cx: &App) -> Option<String> {
     self.files.get(path).map(|file| file.state.read(cx).value().to_string())
   }
 
+  /// Replace a conflicted buffer with the reviewed contents from disk.
   pub(crate) fn reload_from_disk(
     &mut self,
     path: &Path,
@@ -94,6 +103,7 @@ impl EditorPanel {
     Ok(true)
   }
 
+  /// Write the current text to a separate destination.
   pub(crate) fn save_copy(&mut self, path: &Path, destination: &Path, cx: &mut Context<Self>) -> io::Result<bool> {
     let Some(text) = self.buffer_text(path, cx) else { return Ok(false) };
     if destination != path && self.is_dirty(destination) {

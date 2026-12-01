@@ -1,3 +1,5 @@
+//! Checks crash-report formatting, path redaction, and bounded retention.
+
 use ws_storage::{format_report, write_report, KEPT_REPORTS};
 
 #[test]

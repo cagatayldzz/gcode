@@ -52,9 +52,11 @@ pub(crate) struct Started {
   is_shell: bool,
 }
 
+/// Owns the onscreen terminal, input and scroll state, and tasks that observe the PTY.
 pub(crate) struct Terminal {
   session: Rc<Session>,
   title: SharedString,
+  /// Report whether the shell has handed control to a foreground job.
   has_foreground_job: bool,
   directory: Option<PathBuf>,
   focus_handle: FocusHandle,
@@ -96,6 +98,7 @@ impl Terminal {
     Ok(Started { session, receiver, pending, directory, is_shell })
   }
 
+  /// Attach a terminal view to an already-started session and subscribe to its events.
   pub fn new(started: Started, cx: &mut Context<Self>) -> Self {
     let Started { session, mut receiver, pending, directory, is_shell } = started;
     let title = std::env::var("SHELL").ok().and_then(|path| path.rsplit('/').next().map(|name| name.to_string())).unwrap_or_else(|| "shell".into());
@@ -148,14 +151,17 @@ impl Terminal {
     }
   }
 
+  /// Request interruption of the foreground process through the terminal session.
   pub(crate) fn interrupt(&self) {
     self.session.write(vec![3]);
   }
 
+  /// Close the running session and let the workspace handle its exit.
   pub(crate) fn terminate(&self) -> std::io::Result<()> {
     self.session.terminate()
   }
 
+  /// Update the title shown for this terminal pane.
   pub(crate) fn set_title(&mut self, title: SharedString, cx: &mut Context<Self>) {
     self.title = title;
     cx.notify();
@@ -178,10 +184,12 @@ impl Terminal {
     self.directory.clone()
   }
 
+  /// Report whether the shell has handed control to a foreground job.
   pub fn has_foreground_job(&self) -> bool {
     self.has_foreground_job
   }
 
+  /// Apply visible session changes and emit lifecycle events to the owning workspace.
   fn handle_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
     match event {
       SessionEvent::Wakeup => {}
@@ -194,6 +202,7 @@ impl Terminal {
     cx.notify();
   }
 
+  /// Copy the selected terminal cells to the system clipboard.
   fn copy(&mut self, cx: &mut Context<Self>) {
     let Some((anchor, end)) = self.selection.filter(|(anchor, end)| anchor != end) else { return };
     let (start, end) = if anchor < end { (anchor, end) } else { (end, anchor) };
@@ -232,6 +241,7 @@ impl Terminal {
     cx.notify();
   }
 
+  /// Send clipboard data using the terminal's current paste mode.
   fn paste(&mut self, cx: &mut Context<Self>) {
     let Some(item) = cx.read_from_clipboard() else { return };
     if item.entries.iter().any(|entry| matches!(entry, ClipboardEntry::Image(_))) {
@@ -244,6 +254,7 @@ impl Terminal {
     cx.notify();
   }
 
+  /// Dispatch selection shortcuts or forward the encoded key to the child process.
   fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
     let keystroke = &event.keystroke;
     let held = keystroke.modifiers;
@@ -336,31 +347,37 @@ impl ScrollbarHandle for TerminalScroll {
     self.bounds.get().unwrap_or_default()
   }
 
+  /// Expose the viewport offset in the coordinates expected by the scrollbar.
   fn offset(&self) -> Point<Pixels> {
     point(px(0.), -(LINE_HEIGHT * self.history.saturating_sub(self.scrolled) as f32))
   }
 
+  /// Translate a scrollbar position back to a terminal history offset.
   fn set_offset(&self, offset: Point<Pixels>) {
     let lines_above = (f32::from(-offset.y) / f32::from(LINE_HEIGHT)).round().max(0.) as usize;
     self.session.scroll_to(self.history.saturating_sub(lines_above));
   }
 
+  /// Describe the full scrollback extent as a pixel size for the scrollbar.
   fn content_size(&self) -> Size<Pixels> {
     let viewport = self.viewport_bounds().size;
     size(viewport.width, viewport.height + LINE_HEIGHT * self.history as f32)
   }
 }
 
+/// Resolve a terminal cell color against the current palette.
 fn color(rgb: Rgb) -> Hsla {
   gpui_kit::rgb(rgb.hex()).into()
 }
 
+/// Convert a pointer location into a cell of the terminal grid.
 fn cell_at(bounds: Bounds<Pixels>, position: Point<Pixels>, cell_width: f32) -> Option<(usize, usize)> {
   let x = f32::from(position.x - bounds.origin.x - PADDING);
   let y = f32::from(position.y - bounds.origin.y - PADDING);
   (bounds.contains(&position) && x >= 0. && y >= 0.).then(|| ((y / f32::from(LINE_HEIGHT)).floor() as usize, (x / cell_width).floor() as usize))
 }
 
+/// Recognize links the terminal can open through the system.
 fn is_web_link(target: &str) -> bool {
   target.starts_with("http://") || target.starts_with("https://")
 }
@@ -374,6 +391,7 @@ fn clamped_cell(bounds: Bounds<Pixels>, position: Point<Pixels>, cell_width: f32
   (line, column)
 }
 
+/// Forward the pointer event if the child requested mouse reporting.
 fn report_mouse(session: &Session, modes: Modes, button: TermButton, action: MouseAction, (line, column): (usize, usize), held: &Modifiers) {
   let modifiers = TermModifiers { control: held.control, alt: held.alt, shift: held.shift, command: false };
   if let Some(bytes) = encode_mouse(TermMouse { button, action, column, line, modifiers }, modes.sgr_mouse) {
@@ -382,6 +400,7 @@ fn report_mouse(session: &Session, modes: Modes, button: TermButton, action: Mou
 }
 
 impl Terminal {
+  /// End the reported button press and clear its held state.
   fn release_mouse(&mut self, position: Point<Pixels>, held: &Modifiers, cell_width: f32, size: (usize, usize)) {
     self.selection_dragging = false;
     let (Some(button), Some(bounds)) = (self.mouse_button.take(), self.content_bounds.get()) else { return };
@@ -392,6 +411,7 @@ impl Terminal {
 }
 
 impl Render for Terminal {
+  /// Draw the latest grid snapshot and attach keyboard, pointer, and scroll interactions.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = palette(cx);
     self.session.set_palette(palette.clone());
@@ -660,10 +680,12 @@ impl Render for Terminal {
   }
 }
 
+/// Build the terminal session's color palette from the selected application theme.
 fn palette_for(cx: &App) -> Palette {
   palette(cx)
 }
 
+/// Convert a terminal snapshot into the runs consumed by the renderer.
 fn rows(snapshot: &Snapshot, base: &Font) -> impl IntoElement {
   let bold = Font { weight: FontWeight::BOLD, ..base.clone() };
   let italic = Font { style: FontStyle::Italic, ..base.clone() };

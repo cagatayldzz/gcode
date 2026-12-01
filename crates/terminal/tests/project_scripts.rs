@@ -1,3 +1,5 @@
+//! Checks discovery and launch commands for package scripts, Cargo tasks, and Make targets.
+
 use std::fs;
 use ws_terminal::project_scripts::discover;
 

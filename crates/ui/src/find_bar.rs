@@ -26,6 +26,7 @@ const ACTIONS_WIDTH: Rems = rems(10.);
 
 impl EventEmitter<FindClosed> for FindBar {}
 
+/// Owns the editor's in-file query, replacement text, and match navigation.
 pub(crate) struct FindBar {
   editor: Entity<EditorState>,
   query: Entity<InputState>,
@@ -37,6 +38,7 @@ pub(crate) struct FindBar {
 }
 
 impl FindBar {
+  /// Create query and replacement inputs for the editor that owns this bar.
   pub fn new(editor: Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
     let replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace"));
@@ -57,6 +59,7 @@ impl FindBar {
     Self { editor, query, replacement, case_sensitive: false, replace_open: false, visible: false, _subscriptions: subscriptions }
   }
 
+  /// Tell the editor whether it should render the find controls.
   pub fn is_visible(&self) -> bool {
     self.visible
   }
@@ -78,6 +81,7 @@ impl FindBar {
     cx.notify();
   }
 
+  /// Dismiss the find controls and notify the owning editor.
   pub fn close(&mut self, cx: &mut Context<Self>) {
     if !self.visible {
       return;
@@ -101,6 +105,7 @@ impl FindBar {
     cx.notify();
   }
 
+  /// Navigate from the current match in the requested direction.
   fn step(&mut self, forward: bool, _: &mut Window, cx: &mut Context<Self>) {
     self.editor.update(cx, |editor, cx| {
       if forward {
@@ -112,12 +117,14 @@ impl FindBar {
     cx.notify();
   }
 
+  /// Apply the replacement to the current match.
   fn replace_one(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let text = self.replacement.read(cx).value().to_string();
     self.editor.update(cx, |editor, cx| editor.replace_current_search_match(&text, window, cx));
     cx.notify();
   }
 
+  /// Apply the replacement to all matching ranges in the current document.
   fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let text = self.replacement.read(cx).value().to_string();
     self.editor.update(cx, |editor, cx| editor.replace_all_search_matches(&text, window, cx));
@@ -137,12 +144,14 @@ impl FindBar {
     }
   }
 
+  /// Apply the shared styling used by the query and replacement inputs.
   fn field(&self, input: &Entity<InputState>, cx: &App) -> Input {
     Input::new(input).appearance(false).bordered(false).small().text_size(FONT_SIZE_SM).text_color(cx.theme().foreground)
   }
 }
 
 impl Render for FindBar {
+  /// Build the active find controls and reveal the replacement row when requested.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     if !self.visible {
       return div().into_any_element();

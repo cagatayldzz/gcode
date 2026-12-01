@@ -1,3 +1,5 @@
+//! Checks prompt instructions, patch chunking boundaries, and parsing of generated messages.
+
 use ws_commitgen::{estimate_tokens, parse_message, split_diff, system_prompt, Config};
 
 #[test]

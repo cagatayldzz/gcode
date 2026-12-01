@@ -1,3 +1,5 @@
+//! Owns the PTY, terminal emulator, child process, and delivery of session events.
+
 use crate::{
   palette::Palette,
   search::{find_in_row, fold_query, Highlight, Match, RowCell},
@@ -76,6 +78,7 @@ impl Modes {
 
 type Notify = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 
+/// Bridges emulator events, child status, and notifications to the session owner.
 #[derive(Clone)]
 struct Proxy {
   notify: Notify,
@@ -86,6 +89,7 @@ struct Proxy {
   foreground: Option<Arc<ForegroundActivity>>,
 }
 
+/// Tracks the foreground process group and title signals used to identify active work.
 #[cfg(unix)]
 struct ForegroundActivity {
   tty: std::fs::File,
@@ -94,10 +98,12 @@ struct ForegroundActivity {
 
 #[cfg(unix)]
 impl ForegroundActivity {
+  /// Read the PTY's foreground process group without querying the terminal view.
   fn group_id(&self) -> Option<u32> {
     rustix::termios::tcgetpgrp(&self.tty).ok().map(|group| group.as_raw_pid() as u32)
   }
 
+  /// Update the activity observation when the shell or foreground program changes its title.
   fn observe_title(&self, title: &str) {
     // Codex and Claude Code show a standalone Braille frame while working. It disappears (Codex) or becomes
     // a static mark such as "✳" (Claude Code) when the task ends, though the program keeps the foreground.
@@ -117,12 +123,14 @@ impl ForegroundActivity {
     }
   }
 
+  /// Use the tracking state for the requested group to decide whether foreground work is active.
   fn is_working(&self, group: u32) -> bool {
     self.title_activity.lock().unwrap_or_else(|error| error.into_inner()).is_none_or(|(tracked_group, working)| tracked_group != group || working)
   }
 }
 
 impl EventListener for Proxy {
+  /// Translate emulator notifications into session events and coordinate child-exit delivery.
   fn send_event(&self, event: Event) {
     match event {
       Event::Wakeup => (self.notify)(SessionEvent::Wakeup),
@@ -168,6 +176,7 @@ impl EventListener for Proxy {
 }
 
 impl Proxy {
+  /// Record a new title for activity tracking and forward it to the view.
   fn send_title(&self, title: String) {
     #[cfg(unix)]
     if let Some(foreground) = &self.foreground {
@@ -177,6 +186,7 @@ impl Proxy {
   }
 }
 
+/// Supplies the grid dimensions used when creating the terminal emulator.
 struct Size {
   columns: usize,
   lines: usize,
@@ -214,6 +224,7 @@ pub struct Session {
   directory_refresh: Arc<Mutex<DirectoryRefresh>>,
 }
 
+/// Keeps the state needed to update the shell's working directory.
 #[cfg(unix)]
 #[derive(Default)]
 struct DirectoryRefresh {
@@ -330,6 +341,7 @@ impl Session {
     }
   }
 
+  /// Queue input bytes for the terminal's PTY writer.
   pub fn write(&self, bytes: impl Into<std::borrow::Cow<'static, [u8]>>) {
     let _ = self.sender.send(Msg::Input(bytes.into()));
     // Typing returns the view to the live output.
@@ -488,6 +500,7 @@ impl Session {
     term.grid().display_offset() != previous
   }
 
+  /// Snapshot terminal modes used for input encoding.
   pub fn modes(&self) -> Modes {
     let mode = *self.term.lock().mode();
     Modes {
@@ -574,6 +587,7 @@ impl Session {
 }
 
 impl Drop for Session {
+  /// Shut down the running child and session services when their owner is released.
   fn drop(&mut self) {
     #[cfg(unix)]
     {
@@ -615,10 +629,12 @@ fn row_cells(term: &Term<Proxy>, line: i32) -> Vec<RowCell> {
     .collect()
 }
 
+/// Translate cell geometry into the dimensions supplied to the PTY.
 fn window_size(columns: usize, lines: usize) -> WindowSize {
   WindowSize { num_lines: lines as u16, num_cols: columns as u16, cell_width: 1, cell_height: 1 }
 }
 
+/// Ask the operating system for the working directory of the shell process.
 #[cfg(unix)]
 fn shell_directory(id: u32) -> Option<PathBuf> {
   #[cfg(target_os = "macos")]

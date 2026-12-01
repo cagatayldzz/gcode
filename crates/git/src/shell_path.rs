@@ -12,6 +12,7 @@ pub fn login_shell_path() -> Option<&'static str> {
   PATH.get_or_init(read_login_shell_path).as_deref()
 }
 
+/// Read the user's login shell PATH so GUI-launched Git can find helpers and hooks.
 fn read_login_shell_path() -> Option<String> {
   let shell = std::env::var("SHELL").ok().filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/zsh".to_string());
   let output =

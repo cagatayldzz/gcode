@@ -1,3 +1,5 @@
+//! Checks the repository's releases and validates version tags, assets, and checksums.
+
 use crate::{process, UpdateError};
 use std::{
   sync::Mutex,
@@ -19,6 +21,7 @@ const CHECK_COOL_DOWN: Duration = Duration::from_secs(900);
 /// The last check: when, for which running version, and what it found.
 static LAST_CHECK: Mutex<Option<LastCheck>> = Mutex::new(None);
 
+/// Keeps the displayable result of the most recent release lookup.
 struct LastCheck {
   at: Instant,
   version: String,
@@ -46,6 +49,7 @@ impl Release {
   }
 }
 
+/// Convert a release-note line into the plain text used by the update view.
 fn plain_line(line: &str) -> String {
   let line = line.trim();
   let line = line.trim_start_matches('#').trim_start();
@@ -112,6 +116,7 @@ pub fn check(current: &str) -> Result<Option<Release>, UpdateError> {
   outcome
 }
 
+/// Fetch and validate the release metadata for the current installed version.
 fn ask(current: &str) -> Result<Option<Release>, UpdateError> {
   if !cfg!(target_arch = "aarch64") {
     return Err(UpdateError::new(format!("{} releases are published for Apple Silicon Macs only.", ws_product::NAME)));
@@ -154,6 +159,7 @@ pub fn parse_release(json: &str, slug: &str) -> Result<Release, UpdateError> {
   })
 }
 
+/// Require a safe release version before using it in artifact names.
 fn is_plain_version(version: &str) -> bool {
   let parts: Vec<_> = version.split('.').collect();
   parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() < 10 && p.chars().all(|c| c.is_ascii_digit()))

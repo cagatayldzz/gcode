@@ -10,6 +10,7 @@ if [[ ! "$pid" =~ ^[1-9][0-9]*$ || ! "$duration" =~ ^[1-9][0-9]*$ || $# -gt 2 ]]
   exit 2
 fi
 
+# Keep process samples machine-readable regardless of the shell locale.
 export LC_ALL=C
 printf 'elapsed_seconds,cpu_percent,rss_kib\n'
 SECONDS=0

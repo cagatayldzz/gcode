@@ -1,3 +1,5 @@
+//! Checks hunk-level staging and unstaging against the working tree and Git index.
+
 use std::{
   fs,
   path::{Path, PathBuf},

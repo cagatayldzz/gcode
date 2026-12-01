@@ -27,18 +27,21 @@ struct DraggedRow(PathBuf);
 struct DragLabel(SharedString);
 
 impl Render for DragLabel {
+  /// Draw the project label that follows the pointer during a drag.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme();
     div().px_3().py_1().rounded_md().border_1().border_color(theme.border).bg(theme.popover).text_color(theme.foreground).child(self.0.clone())
   }
 }
 
+/// Owns the Settings page for sorting projects, editing their names, and managing their categories.
 pub(crate) struct ProjectManager {
   workspace: Entity<Workspace>,
   _observer: Subscription,
 }
 
 impl ProjectManager {
+  /// Observe the workspace so reordering and category edits refresh the projects page.
   pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
     // The menus change whenever the workspace does (a menu, this list), so the list redraws with it.
     let observer = cx.observe(&workspace, |_, _, cx| cx.notify());
@@ -112,6 +115,7 @@ impl ProjectManager {
     row
   }
 
+  /// Render one project with the controls used to move or edit it.
   fn project_row(&self, project: &Project, categories: &[(String, SharedString)], cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
@@ -229,6 +233,7 @@ impl ProjectManager {
 }
 
 impl Render for ProjectManager {
+  /// Lay out project categories and the drop targets used to reorder projects.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let list = self.workspace.read(cx).project_list().clone();

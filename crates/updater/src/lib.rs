@@ -15,6 +15,7 @@ use std::fmt;
 pub struct UpdateError(String);
 
 impl UpdateError {
+  /// Create an updater diagnostic suitable for display in settings.
   pub(crate) fn new(message: impl Into<String>) -> Self {
     Self(message.into())
   }

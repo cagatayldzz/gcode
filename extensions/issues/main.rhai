@@ -1,12 +1,14 @@
-// Issues: the issues of the open project's repository on GitHub or GitLab, or the work items of its Azure DevOps project. The app runs this
+// Issues: the issues of the open project's repository on GitHub, or the work items of its Azure DevOps project. The app runs this
 // script in a sandbox and draws what `view` returns; it reaches the service only through `request`, which is limited to the open project's repository and signs in with the user's account.
 
+// Initialize the serializable state shared by event handling and view rendering.
 fn init() {
   #{ filter: "open", issues: [], query: "", selected: (), composing: false, kind: "Task", error: "", form_error: "", loaded: false }
 }
 
 // ---- elements -------------------------------------------------------------------------------------------------------------------
 
+// These builders return host view nodes and leave rendering to the desktop application.
 fn column(children, gap, pad) { #{ kind: "column", children: children, gap: gap, pad: pad } }
 fn row(children) { #{ kind: "row", children: children, gap: "small" } }
 fn between(children) { #{ kind: "row", children: children, between: true } }
@@ -16,6 +18,7 @@ fn icon_button(id, icon, tooltip) { #{ kind: "button", id: id, icon: icon, toolt
 
 // ---- reading and changing ---------------------------------------------------------------------------------------------------------
 
+// Normalize the GitHub payload before handing it to the shared list and detail views.
 fn issue(item) {
   let labels = [];
   for tag in item.labels {
@@ -37,6 +40,7 @@ fn issue(item) {
 
 // ---- Azure DevOps Boards -------------------------------------------------------------------------------------------------------------
 
+// Pin the Boards API version and request only the fields used by the view.
 fn AZURE() { "api-version=7.1" }
 fn AZURE_FIELDS() { "System.Id,System.Title,System.State,System.WorkItemType,System.CreatedBy,System.CreatedDate,System.Description,System.Tags,System.CommentCount" }
 
@@ -71,6 +75,7 @@ fn plain(html) {
   text
 }
 
+// Map Boards fields to the shared issue shape, including open state and visible labels.
 fn work_item(item) {
   let fields = item.fields;
   let state = fields["System.State"] ?? "";
@@ -95,6 +100,7 @@ fn work_item(item) {
   }
 }
 
+// Find IDs with WIQL, then fetch their display fields in one bounded request.
 fn azure_load(state, repo) {
   let closed = "('Closed', 'Done', 'Removed', 'Resolved')";
   let test = if state.filter == "open" { "NOT IN" } else { "IN" };
@@ -117,17 +123,20 @@ fn azure_load(state, repo) {
   issues
 }
 
+// Create a Boards work item using the required JSON Patch request body.
 fn azure_create(state, title, body) {
   let ops = [#{ op: "add", path: "/fields/System.Title", value: title }];
   if body != "" { ops.push(#{ op: "add", path: "/fields/System.Description", value: body }); }
   work_item(request("POST", `${repository().path}/_apis/wit/workitems/$${state.kind}?${AZURE()}`, ops))
 }
 
+// Update the Boards state and normalize the resulting work item.
 fn azure_toggle(current) {
   let next = if current.open { "Closed" } else { "Active" };
   work_item(request("PATCH", `${repository().path}/_apis/wit/workitems/${current.number}?${AZURE()}`, [#{ op: "add", path: "/fields/System.State", value: next }]))
 }
 
+// Load the selected open or closed list through the repository host connection.
 fn load(state) {
   state.loaded = true;
   let repo = repository();
@@ -168,6 +177,7 @@ fn load(state) {
   state
 }
 
+// Validate the draft title, create the item, and select it in the refreshed open list.
 fn create(state, values) {
   let title = values.title ?? "";
   title.trim();
@@ -193,6 +203,7 @@ fn create(state, values) {
   state
 }
 
+// Change the selected item's open state and refresh the visible list.
 fn toggle(state) {
   let current = state.selected;
   try {
@@ -209,6 +220,7 @@ fn toggle(state) {
   state
 }
 
+// Route host events by control ID and return the next extension state.
 fn update(state, event) {
   let kind = event.kind;
   let id = event.id ?? "";
@@ -248,6 +260,7 @@ fn update(state, event) {
 
 // ---- what is shown ------------------------------------------------------------------------------------------------------------------
 
+// Build the issue subtitle from the fields that are available.
 fn meta(item) {
   let text = `#${item.number}`;
   if item.author != "" { text += ` · ${item.author}`; }
@@ -258,6 +271,7 @@ fn meta(item) {
   text
 }
 
+// Hide local filter misses and keep row identities tied to issue numbers.
 fn rows(state) {
   let query = state.query.to_lower();
   let rows = [];
@@ -299,6 +313,7 @@ fn nothing(state) {
   column([empty("icons/circle-check.svg", "No closed " + noun, "What is closed shows up here.")], "none", false)
 }
 
+// Build the persistent issue controls above the scrollable results list.
 fn sidebar(state) {
   let found = rows(state);
   let azure = repository() != () && repository().provider == "azure-devops";
@@ -325,6 +340,7 @@ fn sidebar(state) {
   ], "none", false)
 }
 
+// Render the provider-specific creation form and preserve any validation error.
 fn form(state) {
   let children = [
     label(if repository().provider == "azure-devops" { "New work item" } else { "New issue" }, "title", "normal"),
@@ -339,6 +355,7 @@ fn form(state) {
   #{ kind: "scroll", id: "page", children: [column(children, "large", true)] }
 }
 
+// Choose the creation form or selected issue details for the main pane.
 fn page(state) {
   if state.composing { return form(state); }
   if state.selected == () { return (); }
@@ -360,6 +377,7 @@ fn page(state) {
   }
 }
 
+// Return both workspace regions to the host after each state update.
 fn view(state) {
   #{ sidebar: sidebar(state), page: page(state) }
 }

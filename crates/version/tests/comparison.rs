@@ -1,3 +1,5 @@
+//! Checks how release versions and prerelease suffixes affect update detection.
+
 use ws_version::is_newer;
 
 #[test]

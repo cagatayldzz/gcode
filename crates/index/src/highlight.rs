@@ -41,6 +41,7 @@ impl Language {
     }
   }
 
+  /// Resolve an editor language name to a line-based highlighter.
   pub fn from_name(name: &str) -> Option<Self> {
     match name {
       "dotenv" => Some(Self::Dotenv),
@@ -84,6 +85,7 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 /// The runs of one text: ordered, not overlapping, with no gap from byte 0 to the end of the text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Highlights {
+  /// Expose the ordered runs computed for the full document.
   runs: Vec<Run>,
   length: usize,
 }
@@ -113,6 +115,7 @@ impl Highlights {
     self.length
   }
 
+  /// Expose the ordered runs computed for the full document.
   pub fn runs(&self) -> &[Run] {
     &self.runs
   }
@@ -146,11 +149,13 @@ impl Highlights {
 /// Collects styled spans in text order and fills the plain text between them.
 #[derive(Default)]
 struct Builder {
+  /// Expose the ordered runs computed for the full document.
   runs: Vec<Run>,
   end: usize,
 }
 
 impl Builder {
+  /// Append a role range and cover any intervening text with the plain style.
   fn push(&mut self, span: Range<usize>, role: Role) {
     if span.start >= span.end || span.start < self.end {
       return;
@@ -160,6 +165,7 @@ impl Builder {
     self.runs.push((span, Some(role)));
   }
 
+  /// Extend plain coverage to the next highlighted offset.
   fn plain_until(&mut self, offset: usize) {
     if offset > self.end {
       match self.runs.last_mut() {
@@ -170,12 +176,14 @@ impl Builder {
     }
   }
 
+  /// Cover the remaining text and return the completed runs.
   fn finish(mut self, length: usize) -> Highlights {
     self.plain_until(length);
     Highlights { runs: self.runs, length }
   }
 }
 
+/// Identify a comment only where Git treats a leading hash as one.
 fn gitignore_line(line: &str, offset: usize, builder: &mut Builder) {
   // Git treats a hash as a comment only at the very start of a line.
   if line.starts_with('#') {
@@ -347,6 +355,7 @@ fn variables(line: &str) -> Vec<Range<usize>> {
   found
 }
 
+/// Color the assignment key, value, and optional comment of an environment line.
 fn dotenv_line(line: &str, offset: usize, builder: &mut Builder) {
   let indent = line.len() - line.trim_start().len();
   let body = &line[indent..];

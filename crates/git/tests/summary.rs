@@ -1,3 +1,5 @@
+//! Checks repository discovery, status summaries, paths, and working-tree diffs.
+
 use std::{fs, path::PathBuf};
 use ws_git::summary;
 

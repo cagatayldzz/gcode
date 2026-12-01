@@ -143,6 +143,7 @@ impl Workspace {
     });
   }
 
+  /// Remove the profile from the registry and release its saved files and credentials.
   fn delete_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(removed) = update_profiles(cx, |list| list.remove(id)) else { return };
     release_settings(&removed.id, cx);

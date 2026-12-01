@@ -1,3 +1,5 @@
+//! Handles provider metadata, account persistence, credential storage, and token lookup.
+
 use serde_json::{json, Value};
 use std::{
   collections::HashMap,
@@ -18,6 +20,7 @@ pub enum Provider {
 impl Provider {
   pub const ALL: [Provider; 3] = [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps];
 
+  /// Provide the stable provider identifier stored in configuration.
   pub fn id(self) -> &'static str {
     match self {
       Self::GitHub => "github",
@@ -26,10 +29,12 @@ impl Provider {
     }
   }
 
+  /// Decode a provider identifier from persisted data or configuration.
   pub fn from_id(id: &str) -> Option<Self> {
     Self::ALL.into_iter().find(|provider| provider.id() == id)
   }
 
+  /// Name the hosting provider in account and repository controls.
   pub fn label(self) -> &'static str {
     match self {
       Self::GitHub => "GitHub",
@@ -202,6 +207,7 @@ impl KeychainStore {
     Self { namespace }
   }
 
+  /// Scope a credential key to this store's namespace.
   fn entry(&self, key: &str) -> String {
     match &self.namespace {
       Some(namespace) => format!("{namespace}:{key}"),
@@ -216,12 +222,14 @@ fn find_password(service: &str, account: &str) -> Option<String> {
   output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim_end_matches('\n').to_string()).filter(|token| !token.is_empty())
 }
 
+/// Delete the matching service and account entry from the macOS Keychain.
 fn delete_password(service: &str, account: &str) {
   let _ =
     Command::new("security").args(["delete-generic-password", "-s", service, "-a", account]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 impl TokenStore for KeychainStore {
+  /// Look up the account token through the macOS Keychain.
   fn get(&self, key: &str) -> Option<String> {
     let entry = self.entry(key);
     if let Some(token) = find_password(SERVICE, &entry) {
@@ -235,6 +243,7 @@ impl TokenStore for KeychainStore {
     Some(token)
   }
 
+  /// Store the token under the profile's Keychain namespace.
   fn set(&self, key: &str, token: &str) -> Result<(), String> {
     if token.chars().any(char::is_control) {
       return Err("The token contains characters that cannot be stored.".into());
@@ -258,6 +267,7 @@ impl TokenStore for KeychainStore {
     }
   }
 
+  /// Remove a token from this profile's Keychain entries.
   fn delete(&self, key: &str) {
     let entry = self.entry(key);
     delete_password(SERVICE, &entry);
@@ -270,15 +280,18 @@ impl TokenStore for KeychainStore {
 pub struct MemoryStore(Mutex<HashMap<String, String>>);
 
 impl TokenStore for MemoryStore {
+  /// Read a test or in-memory credential without involving the system Keychain.
   fn get(&self, key: &str) -> Option<String> {
     self.0.lock().ok()?.get(key).cloned()
   }
 
+  /// Replace the credential stored under the account key.
   fn set(&self, key: &str, token: &str) -> Result<(), String> {
     self.0.lock().map_err(|_| "The token store is unavailable.".to_string())?.insert(key.to_string(), token.to_string());
     Ok(())
   }
 
+  /// Remove the credential from the in-memory store.
   fn delete(&self, key: &str) {
     if let Ok(mut tokens) = self.0.lock() {
       tokens.remove(key);
@@ -294,6 +307,7 @@ pub struct Connection {
 }
 
 impl std::fmt::Debug for Connection {
+  /// Show connection metadata in diagnostics without exposing its token.
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     formatter.debug_struct("Connection").field("account", &self.account).field("token", &"…").finish()
   }
@@ -355,6 +369,7 @@ impl Accounts {
     Self { items, namespace }
   }
 
+  /// Store account metadata separately from the credentials held in the token store.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({
       "accounts": self.items.iter().map(|account| json!({

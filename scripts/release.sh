@@ -17,6 +17,7 @@ release_targets=("macos-arm64.zip")
 product_name="$("$(dirname "${BASH_SOURCE[0]}")/product.sh" name)"
 sections=("New Features" "Bug Fixes" "Documentation" "Chores")
 
+# Report invalid inputs or release preconditions to the caller.
 fail() {
   echo "$1" >&2
   exit 1
@@ -97,6 +98,7 @@ render_notes() {
   fi
 }
 
+# Emit only the digest on both Linux and macOS runners.
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | cut -d ' ' -f 1
@@ -159,14 +161,17 @@ finalize_assets() {
 
 # Commands.
 
+# Order the stable release tags newest first while excluding prereleases.
 stable_tags() {
   git tag --list 'v*' --sort=-version:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true
 }
 
+# Keep artifact preparation tied to the release workflow environment.
 require_ci() {
   [[ "${GITHUB_ACTIONS:-}" == true ]] || fail "This command runs only in GitHub Actions. Use scripts/release.sh without arguments."
 }
 
+# Verify that the local branch is published before dispatching the workflow.
 request_release() {
   command -v gh >/dev/null 2>&1 || fail "Install GitHub CLI (brew install gh), then run gh auth login."
   [[ -z "$(git status --porcelain)" ]] || fail "Commit and push all changes before releasing."
@@ -182,6 +187,7 @@ request_release() {
   echo "Follow progress: https://github.com/$repository/actions/workflows/release.yml"
 }
 
+# Calculate the release version and save the stamped inputs for later CI jobs.
 prepare() {
   require_ci
   local sha previous range current bump version tag count
@@ -209,6 +215,7 @@ prepare() {
   echo "Preparing $tag ($bump) from $count commits."
 }
 
+# Render the changelog from the same version boundaries chosen at preparation.
 notes() {
   require_ci
   [[ -f dist/release-context.env ]] || fail "Run prepare before notes."
@@ -220,6 +227,7 @@ notes() {
   git log --reverse --format='%H%x09%s' "$range" | render_notes "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" "$TAG" "$PREVIOUS_TAG" >dist/RELEASE_NOTES.md
 }
 
+# Archive the notarized macOS bundle while preserving resource forks.
 package() {
   local tag="${RELEASE_TAG:-}"
   artifact_names "$tag" >/dev/null
@@ -228,6 +236,7 @@ package() {
   ditto -c -k --sequesterRsrc --keepParent "dist/$product_name.app" "dist/$product_name-$tag-macos-arm64.zip"
 }
 
+# Prefix the installer template with the verified release and bundle identifiers.
 write_installer() {
   local directory="$1" tag="$2" repository="$3" archive bundle_id
   [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Invalid release repository."
@@ -242,11 +251,13 @@ write_installer() {
   chmod +x "$directory/install.sh"
 }
 
+# Validate the release asset matrix before generating the installer.
 finalize() {
   finalize_assets dist "${RELEASE_TAG:-}"
   write_installer dist "$RELEASE_TAG" "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 }
 
+# Dispatch the selected release operation for CLI and workflow callers.
 main() {
   cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   [[ $# -le 1 ]] || fail "$usage"

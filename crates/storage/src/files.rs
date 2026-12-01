@@ -1,3 +1,5 @@
+//! Provides atomic writes, disk-version checks, and JSON helpers for persistent app data and editor saves.
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -26,15 +28,18 @@ pub struct FileVersion {
 }
 
 impl FileVersion {
+  /// Capture the disk identity that corresponds to the supplied file contents.
   pub fn from_contents(path: &Path, bytes: &[u8]) -> Self {
     let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     Self { target: target.as_os_str().as_encoded_bytes().to_vec(), digest: Sha256::digest(bytes).into() }
   }
 
+  /// Keep the file identity while replacing the stored contents fingerprint.
   pub fn with_contents(&self, bytes: &[u8]) -> Self {
     Self { target: self.target.clone(), digest: Sha256::digest(bytes).into() }
   }
 
+  /// Read the current disk identity and contents fingerprint if the file exists.
   pub fn read(path: &Path) -> io::Result<Option<Self>> {
     let target = match path.canonicalize() {
       Ok(target) => target,
@@ -79,6 +84,7 @@ pub fn write_if_current(path: &Path, bytes: &[u8], expected: Option<&FileVersion
   })
 }
 
+/// Prepare the replacement beside the destination and check the target before publishing.
 fn write_atomic_checked(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> io::Result<bool>) -> io::Result<bool> {
   let (target, permissions) = match fs::symlink_metadata(path) {
     Ok(_) => {
@@ -111,6 +117,7 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
   Ok(())
 }
 
+/// Create a temporary file on the destination filesystem with the appropriate permissions.
 pub(crate) fn temporary_for(path: &Path, public: bool) -> io::Result<tempfile::NamedTempFile> {
   let parent = path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
   let mut builder = Builder::new();
@@ -149,6 +156,7 @@ pub fn read_json(path: &Path) -> Option<Value> {
   }
 }
 
+/// Build a path beside the destination by appending a suffix to its filename.
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
   let mut name: OsString = path.file_name().map(OsString::from).unwrap_or_default();
   name.push(suffix);

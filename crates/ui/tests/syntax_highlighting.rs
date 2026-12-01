@@ -1,3 +1,5 @@
+//! Checks Tree-sitter capture roles after the application registers its syntax queries.
+
 #[path = "../src/syntax.rs"]
 mod syntax;
 

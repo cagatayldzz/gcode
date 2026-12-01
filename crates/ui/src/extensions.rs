@@ -33,6 +33,7 @@ pub(crate) fn init(cx: &mut App) {
   cx.set_global(InstalledExtensions(ws_extensions::installed()));
 }
 
+/// Read the installed extensions exposed to the rest of the interface.
 fn installed(cx: &App) -> Vec<Installed> {
   cx.try_global::<InstalledExtensions>().map(|extensions| extensions.0.clone()).unwrap_or_default()
 }
@@ -117,6 +118,7 @@ impl EventEmitter<ExtensionsChanged> for ExtensionsPanel {}
 impl EventEmitter<ExtensionSelected> for ExtensionsPanel {}
 
 impl ExtensionsPanel {
+  /// Initialize the extension sidebar and the state used to load its registry.
   pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search extensions in the marketplace"));
     let subscription = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
@@ -192,6 +194,7 @@ impl ExtensionsPanel {
     self.finished(result, window, cx);
   }
 
+  /// Remove the selected extension and refresh the available and installed lists.
   pub(crate) fn uninstall(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     if !self.busy.insert(id.clone()) {
       return;
@@ -282,10 +285,12 @@ impl ExtensionsPanel {
     have.into_iter().chain(more).find(|entry| entry.id == id)
   }
 
+  /// Determine whether the extension detail area has an active item.
   pub(crate) fn has_selection(&self) -> bool {
     self.selected.is_some()
   }
 
+  /// Prevent conflicting extension actions while an operation is in flight.
   pub(crate) fn is_busy(&self, id: &str) -> bool {
     self.busy.contains(id)
   }
@@ -363,6 +368,7 @@ impl ExtensionsPanel {
       .on_click(cx.listener(move |this, _, _, cx| this.select(Some(id.clone()), cx)))
   }
 
+  /// Build the heading for the selected extension's details.
   fn heading(&self, title: &'static str, count: usize, cx: &App) -> impl IntoElement {
     let palette = colors(cx);
     h_flex()
@@ -377,6 +383,7 @@ impl ExtensionsPanel {
 }
 
 impl Render for ExtensionsPanel {
+  /// Render the extension list, including recommended and installed entries.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let theme = cx.theme().clone();
@@ -466,6 +473,7 @@ pub(crate) struct ExtensionPage {
 }
 
 impl ExtensionPage {
+  /// Observe the sidebar selection so the main detail region updates with it.
   pub fn new(panel: Entity<ExtensionsPanel>, cx: &mut Context<Self>) -> Self {
     let observer = cx.observe(&panel, |_, _, cx| cx.notify());
     Self { panel, _observer: observer }
@@ -490,6 +498,7 @@ impl ExtensionPage {
 }
 
 impl Render for ExtensionPage {
+  /// Present the selected extension and its installation or activation controls.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let theme = cx.theme().clone();

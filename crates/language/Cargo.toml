@@ -1,3 +1,5 @@
+# Build the editor language client and the stand-in server used by integration tests.
+
 [package]
 name = "ws-language"
 version.workspace = true

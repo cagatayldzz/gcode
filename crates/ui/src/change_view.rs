@@ -30,6 +30,7 @@ use ws_git::{StageDiff, StageSide};
 
 const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 
+/// Owns the state of the selected file's textual diff.
 enum ChangeDiff {
   Text(Entity<DiffTable>),
   Image(ImageChanges),
@@ -63,6 +64,7 @@ impl IndexInfo {
     }
   }
 
+  /// Relate visible change groups to matching staged and unstaged hunks.
   fn new(unstaged: StageDiff, staged: StageDiff, groups: &[Spans]) -> Self {
     let (unstaged_spans, staged_spans) = (unstaged.changed_spans(), staged.changed_spans());
     let states = groups
@@ -102,6 +104,7 @@ impl IndexInfo {
   }
 }
 
+/// Carries the image versions used for before-and-after previews.
 pub(crate) struct PreviewVersions<T> {
   pub(crate) original: Option<T>,
   pub(crate) current: Option<T>,
@@ -110,6 +113,7 @@ pub(crate) struct PreviewVersions<T> {
 pub(crate) type ImageChanges = PreviewVersions<Arc<RenderImage>>;
 
 impl ImageChanges {
+  /// Choose a supported image preview format from the changed path.
   fn format(path: &Path) -> Option<ImageFormat> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
       "png" => Some(ImageFormat::Png),
@@ -121,6 +125,7 @@ impl ImageChanges {
     }
   }
 
+  /// Render the available before and after image versions for a changed file.
   pub(crate) fn view(&self, cx: &App) -> impl IntoElement {
     let palette = colors(cx);
     let pane = |id, title, image: &Arc<RenderImage>, color| {
@@ -148,6 +153,7 @@ impl ImageChanges {
 }
 
 impl<T> PreviewVersions<T> {
+  /// Load the two versions needed by the preview without opening an editor buffer.
   fn load(root: &Path, file: &Path, from: Option<&Path>, decode: impl Fn(Vec<u8>) -> Result<T, String>) -> Result<Self, String> {
     let versions = ws_git::file_versions_with_original(root, file, from.unwrap_or(file), MAX_IMAGE_BYTES)?;
     let preview = Self { original: versions.original.map(&decode).transpose()?, current: versions.current.map(decode).transpose()? };
@@ -158,6 +164,7 @@ impl<T> PreviewVersions<T> {
   }
 }
 
+/// Coordinates the selected file's diff, staging controls, and optional image preview.
 pub(crate) struct ChangeView {
   /// The settings of the profile, for the size of code.
   settings: Entity<SettingsModel>,
@@ -182,6 +189,7 @@ pub(crate) struct ChangeView {
   _table_subscriptions: Vec<Subscription>,
 }
 
+/// Carries the selected paths or hunks back to the workspace for staging.
 pub(crate) struct StageRequest {
   pub root: PathBuf,
   pub files: Vec<PathBuf>,
@@ -192,6 +200,7 @@ pub(crate) struct StageRequest {
 impl EventEmitter<StageRequest> for ChangeView {}
 
 impl ChangeView {
+  /// Create the selected-file viewer with the profile's diff preferences.
   pub fn new(settings: Entity<SettingsModel>) -> Self {
     Self {
       settings,
@@ -231,10 +240,12 @@ impl ChangeView {
     cx.notify();
   }
 
+  /// Ask the workspace to stage or unstage the selected whole paths.
   fn stage_paths(&self) -> Vec<PathBuf> {
     std::iter::once(self.file.clone()).chain(self.from.clone()).collect()
   }
 
+  /// Dispatch a staging action using the current patch selection.
   fn stage(&self, side: StageSide, hunk: Option<HunkChoice>, cx: &mut Context<Self>) {
     cx.emit(StageRequest { root: self.root.clone(), files: self.stage_paths(), side, hunk });
   }
@@ -361,6 +372,7 @@ impl ChangeView {
     }
   }
 
+  /// Decode the available SVG versions off the interface thread.
   fn load_svg_preview(&mut self, cx: &mut Context<Self>) {
     let (root, file, from) = (self.root.clone(), self.file.clone(), self.from.clone());
     let renderer = cx.svg_renderer();
@@ -383,6 +395,7 @@ impl ChangeView {
 }
 
 impl Render for ChangeView {
+  /// Choose the text diff or file preview and present the actions available for the selection.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

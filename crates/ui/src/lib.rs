@@ -61,22 +61,35 @@ pub use workspace::{Workspace, TOOLBAR_HEIGHT};
 actions!(
   app,
   [
+    // Exits after the profile windows finish writing editor recovery drafts.
     Quit,
+    // Opens the project setup flow for adding, creating, or cloning a project.
     AddProject,
+    // Shows the current profile's application preferences.
     OpenSettings,
+    // Requests a release lookup and shows update status.
     CheckForUpdates,
+    // Opens the active project's text search controls.
     SearchProject,
     // Go to file: the dialog that opens a file by a few letters of its path.
     GoToFile,
     // The list of every command and project, searchable.
     OpenCommandPalette,
+    // Opens the current project search results as an editor report.
     OpenSearchResults,
+    // Adds a shell tab to the active project's terminals.
     NewTerminal,
+    // Saves the file owned by the focused editor group.
     SaveFile,
+    // Asks the approved language server to format the focused document.
     FormatDocument,
+    // Shows or hides the second editable file group.
     ToggleEditorSplit,
+    // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
+    // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
+    // Opens the repository's linked checkout manager.
     ShowWorktrees,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
     AddLineComment,
@@ -87,32 +100,46 @@ actions!(
     // In the editor: the find widget, and the same with the replace row open.
     FindInFile,
     ReplaceInFile,
+    // Closes the selected editor tab.
     CloseTab,
     // In a terminal: close the pane that has the keyboard. Only from menus: ⌘W never closes a terminal.
     ClosePane,
+    // Inserts paths selected from the project mention picker into the terminal.
     MentionProjects,
     // In the Changes and History lists: ↑ and ↓ choose the row above or below the chosen one.
     SelectPreviousRow,
     SelectNextRow,
     // The status bar's keyboard button: the shortcuts, in a dialog.
     ShowShortcuts,
+    // Toggles the terminal area for the active project.
     ToggleTerminal,
+    // Toggles the agent sessions view for the active project.
     ToggleAgents,
     // The activity bar's project settings button: the settings of the open project take the main area, or give it back.
     ToggleProjectSettings,
+    // Opens the saved changes associated with the current branch.
     ShowBranchStashes,
+    // Commits what is already staged in Git's index.
     CommitStagedChanges,
+    // Resumes the current Git operation after the user reviews the decision.
     ContinueGitOperation,
+    // Skips the current step of a Git operation that supports skipping.
     SkipGitOperation,
+    // Requests cancellation of the active Git operation.
     AbortGitOperation,
+    // Asks the user to approve running the active project's language server.
     EnableProjectLanguageServers,
+    // Stops the language session and removes the project's approval.
     DisableProjectLanguageServers,
     // The AI view: a new Codex or Claude session in the open project.
     NewCodex,
     NewClaude,
+    // Starts the selected agent in a separate Git worktree for review.
     NewCodexWorktree,
     NewClaudeWorktree,
+    // Shows the agent checkout's changes against its saved base.
     ShowAgentChanges,
+    // Switches between a combined patch and the selected file's patch.
     ToggleAllChanges,
     // Terminal panes: split side by side, split one above the other.
     SplitRight,
@@ -126,6 +153,7 @@ actions!(
     // Profiles menu: ask for a name and open a window with a new profile; open Settings on the Profiles page.
     AddProfile,
     EditProfiles,
+    // Closes the active profile window after saving editor recovery drafts.
     LogOutProfile
   ]
 );
@@ -134,6 +162,7 @@ actions!(
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = app, no_json)]
 pub struct SwitchProfile {
+  /// Stable profile ID used to find or open its window.
   pub id: String,
 }
 
@@ -141,7 +170,9 @@ pub struct SwitchProfile {
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = app, no_json)]
 pub struct OpenRecentFile {
+  /// Profile that owns the recent entry.
   pub profile: String,
+  /// Absolute path of the file to reveal.
   pub path: String,
 }
 
@@ -149,7 +180,9 @@ pub struct OpenRecentFile {
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = app, no_json)]
 pub struct OpenRecentProject {
+  /// Profile that contains the project in its list.
   pub profile: String,
+  /// Root path recorded in the recent-project list.
   pub path: String,
 }
 

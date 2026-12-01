@@ -143,6 +143,7 @@ impl View {
 }
 
 impl Node {
+  /// Decode a supported view node while respecting the shared size and nesting limits.
   fn parse(value: &Value, depth: usize, budget: &mut usize) -> Option<Node> {
     if !value.is_object() || depth > MAX_DEPTH || *budget == 0 {
       return None;
@@ -239,6 +240,7 @@ impl Node {
 }
 
 impl Tone {
+  /// Map a script's tone to a host palette role and fall back for unknown names.
   fn from_name(name: &str) -> Tone {
     match name {
       "muted" => Tone::Muted,
@@ -252,6 +254,7 @@ impl Tone {
 }
 
 impl Gap {
+  /// Map a script's spacing name to a supported layout gap.
   fn from_name(name: &str) -> Gap {
     match name {
       "none" => Gap::None,

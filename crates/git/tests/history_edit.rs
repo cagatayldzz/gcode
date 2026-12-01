@@ -1,3 +1,5 @@
+//! Tests reset modes, rebase recovery, and worktree isolation with real repositories.
+
 use std::{fs, path::Path, process::Command};
 
 use ws_git::{Operation, OperationStep, ResetMode};

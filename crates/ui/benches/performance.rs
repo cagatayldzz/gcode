@@ -34,6 +34,7 @@ struct Run {
 }
 
 impl Run {
+  /// Prepare each sample outside the timed operation and collect a distribution for the reported metric.
   fn measure<T>(&mut self, name: &str, mut prepare: impl FnMut(), mut operation: impl FnMut() -> T) {
     if self.filter.as_ref().is_some_and(|filter| !name.contains(filter)) {
       return;
@@ -64,6 +65,7 @@ impl Run {
   }
 }
 
+/// Populate a scratch tree with representative source files and record its expanded folders.
 fn create_project(root: &Path) -> HashSet<PathBuf> {
   let mut expanded = HashSet::new();
   let source = SOURCE.repeat(80);
@@ -93,6 +95,7 @@ fn create_project(root: &Path) -> HashSet<PathBuf> {
   expanded
 }
 
+/// Build the scratch Git history used by the repository benchmarks.
 fn create_history(root: &Path) {
   let repository = git2::Repository::init_opts(root, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
   let signature = git2::Signature::now("Benchmark", "benchmark@example.test").unwrap();
@@ -114,6 +117,7 @@ fn create_history(root: &Path) {
   fs::write(root.join(timeline), "// Unsaved in Git\n").unwrap();
 }
 
+/// Measure Git, indexing, search, and Explorer operations against the prepared project.
 fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   let scratch = root.join("scratch");
   fs::create_dir(&scratch).unwrap();
@@ -201,6 +205,7 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   );
 }
 
+/// Create the benchmark fixture, make measurements, and write the report.
 fn main() {
   let mut args = std::env::args().skip(1).filter(|arg| arg != "--bench");
   let first = args.next();

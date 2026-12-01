@@ -115,6 +115,7 @@ struct ReadyFile {
   find: Option<(Entity<FindBar>, Subscription)>,
 }
 
+/// The file types opened through a preview instead of the text editor.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PreviewFormat {
   Png,
@@ -124,6 +125,7 @@ enum PreviewFormat {
 }
 
 impl PreviewFormat {
+  /// Classify the preview format by extension without depending on letter case.
   fn for_path(path: &Path) -> Option<Self> {
     let extension = path.extension()?.to_str()?;
     if extension.eq_ignore_ascii_case("png") {
@@ -139,6 +141,7 @@ impl PreviewFormat {
     }
   }
 
+  /// Convert a supported image into the render data consumed by the editor preview.
   fn decode(self, path: &Path, source: Option<String>, renderer: SvgRenderer) -> Result<Arc<RenderImage>, String> {
     match self {
       Self::Png => {
@@ -183,6 +186,7 @@ impl PreviewFormat {
   }
 }
 
+/// Tracks asynchronous loading, decoded render data, or a recoverable preview failure.
 enum ImagePreview {
   Loading { _task: Task<()> },
   Ready(Arc<RenderImage>),
@@ -204,6 +208,7 @@ struct Tabs {
 }
 
 impl Tabs {
+  /// Resolve the active tab index to a file when the group has one.
   fn current(&self) -> Option<&PathBuf> {
     self.items.get(self.active)
   }
@@ -268,6 +273,7 @@ impl Tabs {
   }
 }
 
+/// Identifies how a file tab menu changes the tab layout.
 #[derive(Clone, Copy, PartialEq)]
 enum TabCommand {
   Close,
@@ -280,10 +286,12 @@ enum TabCommand {
   Unpin,
 }
 
+/// Pairs a tab command with a stable file path.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 struct EditorTabAction(TabCommand, PathBuf);
 
+/// Identifies actions available from a file's location in the editor.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum FileLocationCommand {
   CopyPath,
@@ -292,6 +300,7 @@ pub(crate) enum FileLocationCommand {
   RevealInExplorer,
 }
 
+/// Identifies a location command and the path it acts on.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 pub(crate) struct FileLocation(pub FileLocationCommand, pub PathBuf);
@@ -304,6 +313,7 @@ pub(crate) enum ActiveTab {
 
 impl EventEmitter<ActiveTab> for EditorPanel {}
 
+/// Owns one group of editor tabs, buffers, previews, and file-specific background work.
 pub(crate) struct EditorPanel {
   tabs: Tabs,
   read_only: bool,
@@ -359,46 +369,56 @@ pub(crate) struct EditorPanel {
 }
 
 impl EditorPanel {
+  /// Initialize the editor group and retain the tasks that warm and refresh its buffers.
   pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     Self::with_read_only(false, window, cx)
   }
 
+  /// Build a read-only editor group used for the Explorer side preview.
   pub fn side_preview(window: &mut Window, cx: &mut Context<Self>) -> Self {
     Self::with_read_only(true, window, cx)
   }
 
+  /// Tell the window which editor group already owns the path.
   pub(crate) fn contains_buffer(&self, path: &Path) -> bool {
     self.files.contains_key(path) || self.images.contains_key(path)
   }
 
+  /// Identify a buffer that should not be moved out of this group.
   pub(crate) fn protects_buffer(&self, path: &Path) -> bool {
     self.tabs.items.iter().any(|item| item == path)
       || self.saved.values().any(|tabs| tabs.items.iter().any(|item| item == path))
       || self.is_dirty(path)
   }
 
+  /// Guard actions that would change tab ownership while drafts are being restored.
   pub(crate) fn recovery_is_loading(&self) -> bool {
     self.recovery_loading
   }
 
+  /// Send keyboard focus to the current editor document when one is available.
   pub(crate) fn focus_document(&self, window: &mut Window, cx: &mut App) {
     let focus =
       self.active_file().and_then(|file| self.files.get(file)).map_or_else(|| self.focus_handle.clone(), |file| file.state.read(cx).focus_handle(cx));
     window.defer(cx, move |window, cx| focus.focus(window, cx));
   }
 
+  /// Expose the approved project root to another editor group in the same window.
   pub(crate) fn trusted_root(&self) -> Option<PathBuf> {
     self.trusted_language_root.clone()
   }
 
+  /// Tell the workspace whether this group has visible documents.
   pub fn has_tabs(&self) -> bool {
     !self.tabs.items.is_empty()
   }
 
+  /// Check for dirty editor buffers before replacing or closing the group.
   pub(crate) fn has_unsaved_tabs(&self) -> bool {
     self.tabs.items.iter().any(|path| self.is_dirty(path))
   }
 
+  /// Configure a group so preview tabs cannot edit their buffers.
   fn with_read_only(read_only: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let warmup_task = cx.spawn_in(window, async move |this, cx| {
       cx.background_executor().timer(WARMUP_DELAY).await;
@@ -515,6 +535,7 @@ impl EditorPanel {
     self.announce(cx);
   }
 
+  /// Resolve the project options used to initialize an editor buffer.
   pub(crate) fn editor_preferences(&self, path: &Path) -> ProjectEditorSettings {
     self.editor_settings.iter().filter(|(root, _)| path.starts_with(root)).max_by_key(|(root, _)| root.components().count()).map_or_else(
       ProjectEditorSettings::default,
@@ -540,6 +561,7 @@ impl EditorPanel {
     cx.notify();
   }
 
+  /// Update the settings for files belonging to the supplied project.
   pub(crate) fn set_editor_preferences(&mut self, root: PathBuf, preferences: ProjectEditorSettings, cx: &mut Context<Self>) {
     self.editor_settings.insert(root.clone(), preferences);
     for (path, file) in self.files.iter().filter(|(path, _)| path.starts_with(&root)) {
@@ -548,6 +570,7 @@ impl EditorPanel {
     cx.notify();
   }
 
+  /// Drop cached settings when the project is removed.
   pub(crate) fn clear_editor_preferences(&mut self, root: &Path, cx: &mut Context<Self>) {
     self.editor_settings.remove(root);
     for (path, file) in self.files.iter().filter(|(path, _)| path.starts_with(root)) {
@@ -578,6 +601,7 @@ impl EditorPanel {
     self.announce(cx);
   }
 
+  /// Return the current file unless a non-file view is active.
   pub fn active_file(&self) -> Option<&Path> {
     self.tabs.current().filter(|_| !self.report_active).map(PathBuf::as_path)
   }
@@ -667,6 +691,7 @@ impl EditorPanel {
     self.announce(cx);
   }
 
+  /// Remove the tab and update its retained buffer and preview state.
   fn remove_tab(&mut self, index: usize) {
     if let Some(path) = self.tabs.items.get(index) {
       self.images.remove(path);
@@ -675,6 +700,7 @@ impl EditorPanel {
     self.tabs.remove(index);
   }
 
+  /// Find the tab indices affected by a tab close command.
   fn matching_tabs(&self, command: TabCommand, target: usize) -> impl DoubleEndedIterator<Item = usize> + '_ {
     self.tabs.items.iter().enumerate().filter_map(move |(index, path)| {
       if command == TabCommand::Close {
@@ -694,10 +720,12 @@ impl EditorPanel {
     })
   }
 
+  /// Decide whether the current close action also dismisses the search report.
   fn closes_search_report(&self, command: TabCommand) -> bool {
     self.search_report.is_some() && matches!(command, TabCommand::CloseOthers | TabCommand::CloseToRight | TabCommand::CloseAll)
   }
 
+  /// Apply the command to the path identified in the tab menu.
   fn run_tab_action(&mut self, action: &EditorTabAction, _: &mut Window, cx: &mut Context<Self>) {
     let EditorTabAction(command, path) = action;
     let Some(index) = self.tabs.items.iter().position(|open| open == path) else { return };
@@ -748,6 +776,7 @@ impl EditorPanel {
     }
   }
 
+  /// Choose between text and a preview before making the requested tab active.
   fn open(&mut self, path: PathBuf, preview: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
     if let Some(format) = PreviewFormat::for_path(&path) {
       if !self.images.contains_key(&path) {
@@ -773,6 +802,7 @@ impl EditorPanel {
     Ok(())
   }
 
+  /// Decode an image off the interface thread and update this tab when the task completes.
   fn load_image(&mut self, path: PathBuf, format: PreviewFormat, cx: &mut Context<Self>) {
     if format == PreviewFormat::Glb {
       return self.load_model(path, cx);
@@ -821,6 +851,7 @@ impl EditorPanel {
     self.images.insert(path, ImagePreview::Loading { _task: task });
   }
 
+  /// Prepare the editable SVG buffer and switch its tab to source.
   fn show_svg_source(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
     if let Err(message) = self.prepare(path, window, cx) {
       window.push_notification(crate::failure(message), cx);
@@ -831,6 +862,7 @@ impl EditorPanel {
     true
   }
 
+  /// Move an open text buffer to a requested line and column.
   pub fn reveal_position(&mut self, path: &Path, line: usize, column: usize, window: &mut Window, cx: &mut Context<Self>) {
     if PreviewFormat::for_path(path) == Some(PreviewFormat::Svg) && !self.show_svg_source(path, window, cx) {
       return;
@@ -842,6 +874,7 @@ impl EditorPanel {
     }
   }
 
+  /// Reveal a search result and retain the location used by the editor.
   pub fn reveal_search_match(&mut self, path: &Path, line: usize, column: usize, window: &mut Window, cx: &mut Context<Self>) {
     self.search_reveal = None;
     if self.active_file() != Some(path) {
@@ -882,6 +915,7 @@ impl EditorPanel {
     .detach();
   }
 
+  /// Load an eligible file once before creating its editor state.
   fn prepare(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
     if self.files.contains_key(path) {
       return Ok(());
@@ -896,6 +930,7 @@ impl EditorPanel {
     Ok(())
   }
 
+  /// Build an editor buffer with file-specific highlighting, indentation, and subscriptions.
   fn install_text(&mut self, path: &Path, text: String, disk: Option<FileVersion>, window: &mut Window, cx: &mut Context<Self>) {
     let language = language_for(path);
     let preferences = self.editor_preferences(path);
@@ -977,11 +1012,13 @@ impl EditorPanel {
     }
   }
 
+  /// Prevent editor writes to files while a project replacement is being applied.
   pub fn lock_replacement_files(&mut self, paths: impl IntoIterator<Item = PathBuf>, cx: &mut Context<Self>) {
     self.replacement_files = paths.into_iter().collect();
     cx.notify();
   }
 
+  /// Bring an open editor buffer in sync with a completed project replacement.
   pub fn update_replaced_text(&mut self, path: &Path, text: &str, window: &mut Window, cx: &mut Context<Self>) {
     if self.files.contains_key(path) && !self.is_dirty(path) {
       let version = FileVersion::from_contents(path, text.as_bytes());
@@ -993,6 +1030,7 @@ impl EditorPanel {
     }
   }
 
+  /// Show the project search report in a read-only editor view.
   pub fn show_search_report(&mut self, query: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
     let title: SharedString = format!("Search: {query}").into();
     let editor = cx.new(|cx| EditorState::new(window, cx).default_value(text));
@@ -1001,6 +1039,7 @@ impl EditorPanel {
     self.announce(cx);
   }
 
+  /// Dismiss the report so the current file becomes active again.
   fn close_report(&mut self, cx: &mut Context<Self>) {
     self.search_report = None;
     self.report_active = false;
@@ -1138,6 +1177,7 @@ impl EditorPanel {
     self.files.keys().chain(self.images.keys()).cloned().collect()
   }
 
+  /// Tell callers whether the path has unsaved text in this group.
   pub fn is_dirty(&self, path: &Path) -> bool {
     self.files.get(path).is_some_and(|file| file.dirty)
   }
@@ -1187,10 +1227,12 @@ impl EditorPanel {
   }
 }
 
+/// Convert project indentation settings to GPUI Kit's tab size.
 fn project_tab_size(settings: ProjectEditorSettings) -> TabSize {
   TabSize { tab_size: settings.tab_size, hard_tabs: settings.hard_tabs }
 }
 
+/// Read a file and return the disk version that later saves must check.
 pub(crate) fn read_editor_text(path: &Path) -> io::Result<(String, FileVersion)> {
   let target = path.canonicalize()?;
   if !fs::metadata(&target)?.is_file() {
@@ -1205,6 +1247,7 @@ pub(crate) fn read_editor_text(path: &Path) -> io::Result<(String, FileVersion)>
   Ok((text, version))
 }
 
+/// Choose the short file label used by tabs and failure messages.
 fn display_name(path: &Path) -> String {
   path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
@@ -1289,6 +1332,7 @@ impl InputHighlighter for LineHighlighter {
     self.language.name().into()
   }
 
+  /// Recompute cached syntax runs when a line-based document changes.
   fn update(&mut self, edit: Option<InputEdit>, text: &Rope, _: bool, _: &mut Window, _: &mut Context<EditorState>) {
     // The first call hands over the text the runs were made for.
     if edit.is_some() || self.highlights.text_len() != text.len() {
@@ -1296,6 +1340,7 @@ impl InputHighlighter for LineHighlighter {
     }
   }
 
+  /// Slice the cached role runs to the byte range requested by the renderer.
   fn styles(&self, range: &Range<usize>, resolver: &dyn HighlightStyleResolver) -> Vec<(Range<usize>, HighlightStyle)> {
     line_styles(self.language, &self.highlights, range, resolver)
   }
@@ -1417,6 +1462,7 @@ impl Panel for EditorPanel {
 }
 
 impl Render for EditorPanel {
+  /// Arrange the tab strip and choose the current file, report, or preview body.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let content = if let Some((_, editor)) = self.search_report.as_ref().filter(|_| self.report_active) {
       Editor::new(editor).readonly(true).appearance(false).bordered(false).size_full().into_any_element()

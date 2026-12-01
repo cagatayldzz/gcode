@@ -1,3 +1,5 @@
+//! Checks migration of previous application data without replacing newer data.
+
 use std::fs;
 use ws_storage::migrate_legacy_data_dir;
 

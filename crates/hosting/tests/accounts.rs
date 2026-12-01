@@ -1,3 +1,5 @@
+//! Tests account persistence, provider metadata, and token lookup with an in-memory credential store.
+
 use std::fs;
 use ws_hosting::{Account, Accounts, MemoryStore, Provider, TokenStore};
 

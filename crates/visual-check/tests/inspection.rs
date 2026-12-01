@@ -1,3 +1,5 @@
+//! Checks pixel bounds and screenshot coordinate conversion without opening the application.
+
 use image::{DynamicImage, Rgba, RgbaImage};
 use ws_visual_check::{pixel, window_point};
 

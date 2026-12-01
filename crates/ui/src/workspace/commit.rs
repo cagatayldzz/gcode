@@ -236,6 +236,7 @@ impl Workspace {
     });
   }
 
+  /// Capture the current patch and provider settings before requesting a message in the background.
   pub(super) fn generate_commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.generating {

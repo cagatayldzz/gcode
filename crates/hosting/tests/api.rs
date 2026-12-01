@@ -1,3 +1,5 @@
+//! Checks provider requests, authentication headers, and response parsing through a local HTTP server.
+
 use std::{
   io::{Read, Write},
   net::TcpListener,

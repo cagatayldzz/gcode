@@ -62,6 +62,7 @@ fn git(path: &Path, arguments: &[&str]) -> Result<Output, String> {
   )
 }
 
+/// Return stdout on success and retain Git's diagnostic when the command fails.
 fn checked(output: Output) -> Result<String, String> {
   if output.status.success() {
     return Ok(String::from_utf8_lossy(&output.stdout).to_string());
@@ -235,6 +236,7 @@ pub fn create_branch_with(path: &Path, name: &str, changes: Changes) -> Result<(
   Ok(())
 }
 
+/// Mark app-created stashes with the branch that owns the saved changes.
 fn stash_message(branch: &str) -> String {
   format!("{STASH_MARK}{branch}>")
 }
@@ -244,6 +246,7 @@ pub fn stash_changes(path: &Path, branch: &str) -> Result<(), String> {
   push_stash(path, branch).map(|_| ())
 }
 
+/// Save changes before a branch switch and return the identity of the new stash if one was created.
 fn push_stash(path: &Path, branch: &str) -> Result<Option<String>, String> {
   use std::sync::atomic::{AtomicU64, Ordering};
   use std::time::SystemTime;
@@ -258,12 +261,14 @@ fn push_stash(path: &Path, branch: &str) -> Result<Option<String>, String> {
   Ok(stash_list(path)?.into_iter().find(|entry| entry.subject.ends_with(&suffix)).map(|entry| entry.id))
 }
 
+/// A stack selector paired with its commit identity and identifying message.
 struct Stash {
   id: String,
   selector: String,
   subject: String,
 }
 
+/// Read the current stash selectors so a later operation can use a stable commit identity.
 fn stash_list(path: &Path) -> Result<Vec<Stash>, String> {
   let listing = checked(git(path, &["stash", "list", "--format=%H%x09%gd%x09%s"])?)?;
   Ok(
@@ -277,6 +282,7 @@ fn stash_list(path: &Path) -> Result<Vec<Stash>, String> {
   )
 }
 
+/// Find only the stashes tagged for this branch.
 fn branch_stashes(path: &Path, branch: &str) -> Result<Vec<Stash>, String> {
   let wanted = stash_message(branch);
   Ok(stash_list(path)?.into_iter().filter(|entry| entry.subject.ends_with(&wanted)).collect())
@@ -287,22 +293,27 @@ pub fn stash_ids(path: &Path, branch: &str) -> Result<Vec<String>, String> {
   Ok(branch_stashes(path, branch)?.into_iter().map(|entry| entry.id).collect())
 }
 
+/// Tell the branch view whether it has saved changes to restore.
 pub fn has_stash(path: &Path, branch: &str) -> bool {
   stash_ids(path, branch).is_ok_and(|ids| !ids.is_empty())
 }
 
+/// Resolve the newest saved changes for the requested branch.
 fn latest_stash(path: &Path, branch: &str) -> Result<String, String> {
   stash_ids(path, branch)?.into_iter().next().ok_or("There are no stashed changes on this branch.".into())
 }
 
+/// Restore the latest stash created for this branch.
 pub fn restore_stash(path: &Path, branch: &str) -> Result<(), String> {
   restore_stash_by_id(path, branch, &latest_stash(path, branch)?)
 }
 
+/// Drop the latest app-created stash for this branch.
 pub fn discard_stash(path: &Path, branch: &str) -> Result<(), String> {
   discard_stash_by_id(path, branch, &latest_stash(path, branch)?)
 }
 
+/// Verify that the stash belongs to this branch, then apply it by commit ID.
 pub fn restore_stash_by_id(path: &Path, branch: &str, id: &str) -> Result<(), String> {
   find_stash(path, branch, id)?;
   let repository = Repository::discover(path).map_err(message)?;
@@ -317,12 +328,14 @@ pub fn restore_stash_by_id(path: &Path, branch: &str, id: &str) -> Result<(), St
     .map_err(|error| format!("Applied the changes to the working tree, but could not remove the stash entry. {error}"))
 }
 
+/// Drop the exact stash chosen in the UI, even if its stack position changed.
 pub fn discard_stash_by_id(path: &Path, branch: &str, id: &str) -> Result<(), String> {
   let entry = find_stash(path, branch, id)?;
   // Resolve the current selector from the object ID, since a terminal command may have moved the stash stack.
   checked(git(path, &["stash", "drop", &entry.selector])?).map(|_| ())
 }
 
+/// Find a stash by commit identity within the branch's own saved changes.
 fn find_stash(path: &Path, branch: &str, id: &str) -> Result<Stash, String> {
   branch_stashes(path, branch)?
     .into_iter()
@@ -330,6 +343,7 @@ fn find_stash(path: &Path, branch: &str, id: &str) -> Result<Stash, String> {
     .ok_or("That stash is no longer on this branch. Refresh the stash list.".into())
 }
 
+/// Try to return the saved changes after a failed switch and include recovery details on error.
 fn restore_after_failure(path: &Path, branch: &str, stashed: Option<&str>, error: String) -> String {
   if let Some(id) = stashed {
     let on_source = Repository::discover(path)

@@ -1,3 +1,5 @@
+//! Represents visible terminal cells, cursor state, and runs of cells with matching styles.
+
 use crate::palette::{Palette, Rgb};
 use std::collections::HashMap;
 use unicode_width::UnicodeWidthChar as _;
@@ -150,6 +152,7 @@ pub(crate) struct Glyph {
 }
 
 impl Glyph {
+  /// Supply the default cell used for empty terminal space.
   pub fn blank() -> Self {
     Self { character: ' ', foreground: Rgb::default(), background: None, bold: false, italic: false, underline: false, strikeout: false }
   }
@@ -161,6 +164,7 @@ impl Glyph {
     self.foreground = background;
   }
 
+  /// Compare the attributes that determine whether adjacent cells can share a draw run.
   fn same_style(&self, other: &Glyph) -> bool {
     self.foreground == other.foreground
       && self.background == other.background

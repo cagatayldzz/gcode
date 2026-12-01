@@ -16,6 +16,7 @@ const COMPACT_CHANGE_ROW_HEIGHT: Pixels = px(28.);
 const AVATAR_OVERLAP: Rems = rems(-0.4);
 
 impl Workspace {
+  /// Resolve the shared row height used by the Changes list and its scroll logic.
   fn change_row_height(&self, rem_size: Pixels) -> Pixels {
     if self.all_changes_open {
       crate::all_changes::first_file_header_height(rem_size)
@@ -33,6 +34,7 @@ impl Workspace {
     cached.clone()
   }
 
+  /// Lay out favorite projects in the title bar and attach their switch controls.
   pub(super) fn render_favorite_projects(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let palette = colors(cx);
     let theme = cx.theme().clone();
@@ -637,6 +639,7 @@ impl Workspace {
       })
   }
 
+  /// Lay out Git's Changes or History controls for the active sidebar.
   pub(super) fn render_git(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let palette = colors(cx);
     let git = self.git.as_ref()?;

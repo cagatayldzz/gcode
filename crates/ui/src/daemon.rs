@@ -72,6 +72,7 @@ fn clear_stuck_daemon(home: Option<&Path>) {
   std::thread::sleep(Duration::from_millis(500));
 }
 
+/// Run one daemon restart command with a deadline.
 fn restart_once(program: &Path) -> std::io::Result<Outcome> {
   run_with_timeout(program, &["app-server", "daemon", "restart"], RESTART_TIMEOUT)
 }

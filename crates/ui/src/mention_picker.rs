@@ -31,6 +31,7 @@ pub struct ProjectsChosen(pub Vec<PathBuf>);
 
 impl EventEmitter<ProjectsChosen> for MentionPicker {}
 
+/// Maintains the filtered project list and selection used for terminal mentions.
 pub struct MentionPicker {
   choices: Vec<MentionChoice>,
   ticked: HashSet<PathBuf>,
@@ -42,6 +43,7 @@ pub struct MentionPicker {
 }
 
 impl MentionPicker {
+  /// Initialize a mention search using the projects supplied by the workspace.
   pub fn new(choices: Vec<MentionChoice>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project to mention"));
     let subscription = cx.subscribe(&filter, |this, _, event: &InputEvent, cx| match event {
@@ -79,12 +81,14 @@ impl MentionPicker {
     cx.notify();
   }
 
+  /// Change the selection of the item currently highlighted by the keyboard.
   fn toggle_active(&mut self, cx: &mut Context<Self>) {
     if let Some(path) = self.visible(cx).get(self.active).map(|choice| choice.path.clone()) {
       self.toggle(&path, cx);
     }
   }
 
+  /// Select or deselect the project represented by this row.
   fn toggle(&mut self, path: &PathBuf, cx: &mut Context<Self>) {
     if !self.ticked.remove(path) {
       self.ticked.insert(path.clone());
@@ -106,6 +110,7 @@ impl MentionPicker {
 }
 
 impl Render for MentionPicker {
+  /// Draw the query and filtered projects with their selection state.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

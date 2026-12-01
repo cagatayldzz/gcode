@@ -9,6 +9,7 @@ use std::{
 
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
+/// A discovered project command with the runner information needed to launch it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Script {
   pub source: &'static str,
@@ -24,6 +25,7 @@ impl Script {
     Self { source, name, program: "sh", arguments: vec!["-c".into(), command], body: None }
   }
 
+  /// Build the shell command shown and run for this task.
   pub fn command(&self) -> String {
     match (self.program, self.arguments.as_slice()) {
       // A shell command is shown as the line it runs.
@@ -40,6 +42,7 @@ impl Script {
   }
 }
 
+/// Inspect supported project manifests to find available script commands.
 pub fn discover(root: &Path) -> Result<Vec<Script>, String> {
   let mut scripts = Vec::new();
   if let Some(text) = read_manifest(&root.join("package.json")).map_err(|error| format!("Could not read package.json: {error}"))? {
@@ -114,6 +117,7 @@ pub fn discover(root: &Path) -> Result<Vec<Script>, String> {
   Ok(scripts)
 }
 
+/// Read a script manifest if present while preserving real filesystem errors.
 fn read_manifest(path: &Path) -> io::Result<Option<String>> {
   let metadata = match path.metadata() {
     Ok(metadata) => metadata,

@@ -101,6 +101,7 @@ pub struct Sync {
   pub has_commits: bool,
 }
 
+/// Compare the current branch with its upstream to count commits ahead and behind.
 fn sync_status(repository: &Repository) -> Option<Sync> {
   let remotes = repository.remotes().ok()?;
   let head = repository.head().ok().filter(|head| head.is_branch());
@@ -127,6 +128,7 @@ fn sync_status(repository: &Repository) -> Option<Sync> {
 }
 
 impl Summary {
+  /// Count tracked and untracked changes for the project badge.
   pub fn changed(&self) -> usize {
     self.changes.len()
   }
@@ -162,6 +164,7 @@ impl IgnoreRules {
   }
 }
 
+/// Collect the current branch, status counts, and sync state for a working project.
 pub fn summary(path: &Path) -> Option<Summary> {
   let repository = Repository::discover(path).ok()?;
   let branch = match repository.head() {
@@ -297,6 +300,7 @@ pub fn changes_since(path: &Path, base: &str) -> Result<String, String> {
 /// between and around the changes (it collapses them to a few lines at first).
 const WHOLE_FILE: u32 = u32::MAX;
 
+/// Build a patch against the requested baseline, optionally limited to a file or rename.
 fn working_tree_patch(path: &Path, file: Option<&Path>, from: Option<&Path>, base: Option<git2::Oid>) -> Result<String, String> {
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
   let head = match base {
@@ -570,6 +574,7 @@ pub struct Credentials {
 }
 
 impl std::fmt::Debug for Credentials {
+  /// Keep secrets out of debug output while displaying the credential metadata.
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     formatter.debug_struct("Credentials").field("username", &self.username).field("password", &"…").finish()
   }
@@ -605,6 +610,7 @@ fn run_git(path: &Path, arguments: &[&str], credentials: Option<&Credentials>, o
   )
 }
 
+/// Stream Git output to progress listeners while retaining the command result.
 fn run_git_untimed(
   path: &Path,
   arguments: &[&str],
@@ -759,6 +765,7 @@ fn failure_reason(stderr: &str, failure: &str) -> String {
   message
 }
 
+/// Turn a Git exit result into output or a diagnostic with a fallback message.
 fn finish(result: (bool, String), failure: &str) -> Result<String, String> {
   let (success, output) = result;
   if success {
@@ -1086,6 +1093,7 @@ fn co_authors(message: &str, author_email: &str) -> Vec<(String, String)> {
   people
 }
 
+/// Build the history row with author, time, tags, and unpublished status.
 fn commit_info(
   commit: &git2::Commit,
   unpushed: &std::collections::HashSet<git2::Oid>,
@@ -1196,6 +1204,7 @@ pub fn file_history(path: &Path, limit: usize) -> Result<Vec<CommitInfo>, String
   Ok(history)
 }
 
+/// Compare the commit with its first parent or the empty tree for an initial commit.
 fn commit_diff<'a>(repository: &'a Repository, commit: &git2::Commit, file: Option<&Path>) -> Result<git2::Diff<'a>, String> {
   let tree = commit.tree().map_err(|error| error.message().to_string())?;
   let parent = commit.parent(0).ok().and_then(|parent| parent.tree().ok());

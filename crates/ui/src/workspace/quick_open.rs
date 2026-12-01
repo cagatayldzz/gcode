@@ -14,6 +14,7 @@ use gpui_kit::{
 const DIALOG_WIDTH: Pixels = px(560.);
 
 impl Workspace {
+  /// Open the file picker against the active project's path index.
   pub fn go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
       window.push_notification(Notification::info("Open a project to go to one of its files."), cx);

@@ -1,3 +1,5 @@
+# Build desktop views, register additional grammars, and expose the performance benchmark.
+
 [package]
 name = "ws-ui"
 version.workspace = true

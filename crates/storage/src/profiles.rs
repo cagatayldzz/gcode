@@ -1,3 +1,5 @@
+//! Tracks local profile identities, their data paths, and the last profile used.
+
 use crate::data_dir;
 use serde_json::{json, Value};
 use std::{
@@ -23,6 +25,7 @@ impl Profile {
     Self { id: DEFAULT_PROFILE.to_string(), name: "Default".to_string() }
   }
 
+  /// Identify the built-in profile, whose storage and deletion rules differ.
   pub fn is_default(&self) -> bool {
     self.id == DEFAULT_PROFILE
   }
@@ -41,14 +44,17 @@ impl Profile {
     data_dir().join("agent-worktrees").join(&self.id)
   }
 
+  /// Locate the project list owned by this profile.
   pub fn projects_path(&self) -> PathBuf {
     self.dir().join("projects.json")
   }
 
+  /// Locate the preferences file owned by this profile.
   pub fn preferences_path(&self) -> PathBuf {
     self.dir().join("preferences.json")
   }
 
+  /// Locate the account metadata owned by this profile.
   pub fn accounts_path(&self) -> PathBuf {
     self.dir().join("accounts.json")
   }
@@ -69,12 +75,14 @@ pub struct ProfileList {
 }
 
 impl Default for ProfileList {
+  /// Start with the built-in profile selected.
   fn default() -> Self {
     Self { profiles: vec![Profile::default_profile()], last: DEFAULT_PROFILE.to_string() }
   }
 }
 
 impl ProfileList {
+  /// Locate the profile registry shared by the application's windows.
   pub fn default_path() -> PathBuf {
     data_dir().join("profiles.json")
   }
@@ -101,6 +109,7 @@ impl ProfileList {
     Self { last: last.to_string(), profiles }
   }
 
+  /// Persist profile identities and the last profile used.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({
       "profiles": self.profiles.iter().map(|profile| json!({ "id": profile.id, "name": profile.name })).collect::<Vec<_>>(),
@@ -109,6 +118,7 @@ impl ProfileList {
     crate::write_json(path, &value)
   }
 
+  /// Find a profile by stable ID rather than by its editable display name.
   pub fn get(&self, id: &str) -> Option<&Profile> {
     self.profiles.iter().find(|profile| profile.id == id)
   }

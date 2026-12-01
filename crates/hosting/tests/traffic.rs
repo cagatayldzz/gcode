@@ -1,3 +1,5 @@
+//! Checks request coalescing, conditional reads, cache invalidation, and service backoff.
+
 use std::{
   io::{Read, Write},
   net::TcpListener,

@@ -85,6 +85,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Change expansion by folder path and rebuild the visible Explorer rows.
   pub(super) fn toggle_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
     if !self.expanded.remove(&path) {
       self.expanded.insert(path);
@@ -152,6 +153,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Resolve a diff path against the working tree before opening the file.
   pub(super) fn open_changed_file(&mut self, action: &OpenChangedFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let Some(path) = Self::changed_file_path(&root, action.0.as_str()) else {
@@ -190,6 +192,7 @@ impl Workspace {
     }
   }
 
+  /// Expand parents and reveal the requested file in the Explorer.
   pub(super) fn show_explorer_entry(&mut self, root: &Path, path: PathBuf, strategy: ScrollStrategy, cx: &mut Context<Self>) {
     if !path.starts_with(root) {
       return;
@@ -205,6 +208,7 @@ impl Workspace {
     }
   }
 
+  /// Apply the requested scroll strategy to a visible Explorer row.
   pub(super) fn scroll_to_explorer_entry(&self, path: &Path, strategy: ScrollStrategy) {
     if let Some(index) = self.rows.iter().position(|row| row.path == path) {
       if strategy == ScrollStrategy::Center {

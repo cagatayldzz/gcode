@@ -46,6 +46,7 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
+  /// Determine whether this project needs a retained commit-message draft.
   pub(crate) fn is_empty(&self) -> bool {
     self.summary.is_empty() && self.description.is_empty()
   }

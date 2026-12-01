@@ -1,3 +1,5 @@
+//! Compiles and runs the native Apple Intelligence helper through a bounded subprocess interface.
+
 use crate::prompt::split_diff_with_budget;
 use serde_json::json;
 use std::{
@@ -10,6 +12,7 @@ use std::{
 const PROMPT_BUDGET: usize = 3_000;
 const MERGE_BATCH_SIZE: usize = 3;
 
+/// Pass the request to the Swift helper and collect its generated text or diagnostic.
 fn complete(helper: &Path, instructions: &str, prompt: &str) -> Result<String, String> {
   let input = json!({ "instructions": instructions, "prompt": prompt }).to_string();
   let mut child = Command::new(helper)
@@ -36,6 +39,7 @@ fn complete(helper: &Path, instructions: &str, prompt: &str) -> Result<String, S
   Ok(answer)
 }
 
+/// Use the local model to produce a commit message from the configured instructions and patch.
 pub(crate) fn generate(instructions: &str, diff: &str) -> Result<String, String> {
   let helper = std::env::current_exe()
     .map_err(|error| format!("Could not locate the Apple Intelligence helper: {error}"))?

@@ -1,3 +1,5 @@
+# Validate, stamp, sign, notarize, and publish matching release assets.
+
 name: Release
 
 on:
@@ -11,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Validate inputs and headless packages before consuming a macOS build runner.
   validate:
     name: 1 · Validate
     if: github.ref_name == github.event.repository.default_branch
@@ -42,6 +45,7 @@ jobs:
       - name: Test core packages
         run: cargo test --locked -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
 
+  # Derive one version and share its stamped source files with the build matrix.
   prepare:
     name: 2 · Prepare version
     if: github.ref_name == github.event.repository.default_branch
@@ -102,6 +106,7 @@ jobs:
 
   # The lint and the tests run beside the build, not after it, on the unstamped code: they do not need the new version, and
   # their cache key stays the same from one release to the next.
+  # Lint and test the desktop workspace against the release platform.
   macos_checks:
     name: 3 · macOS lint and tests
     needs: prepare
@@ -120,6 +125,7 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
 
+  # Verify the uploaded artifacts and prepare their checksum manifest and installer.
   verify:
     name: 4 · Verify packages
     if: success()
@@ -152,6 +158,7 @@ jobs:
             dist/install.sh
             dist/RELEASE_NOTES.md
 
+  # Create the GitHub release only after build outputs and checks have been verified.
   publish:
     name: 5 · Publish
     if: success()

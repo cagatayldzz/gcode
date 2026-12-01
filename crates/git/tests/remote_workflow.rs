@@ -1,3 +1,5 @@
+//! Uses local remotes to exercise pull, push, hooks, conflicts, and tracking branches.
+
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
 fn git(dir: &Path, arguments: &[&str]) -> String {

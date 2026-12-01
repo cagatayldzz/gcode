@@ -9,12 +9,14 @@ use gpui_kit::component::{h_flex, label::Label, Disableable as _};
 use ws_git::conflict_markers::{conflict_regions, ConflictRegion};
 use ws_git::editor_diff::{apply_editor_hunk, editor_diff, EditorChange, EditorDiff, HunkAction};
 
+/// Keeps the selected editor change preview and its source comparison.
 pub(super) struct GitPreview {
   shown: diff_view::ShownDiff,
   patch: String,
   staged: bool,
 }
 
+/// Owns the editor's Git change markers and callbacks for selected hunks.
 pub(super) struct GitChanges {
   gutter: GutterDecorationCollection,
   diff: EditorDiff,
@@ -23,6 +25,7 @@ pub(super) struct GitChanges {
 }
 
 impl GitChanges {
+  /// Attach the editor state needed to show Git markers and change actions.
   pub(super) fn new(state: &mut EditorState, cx: &mut Context<EditorState>) -> Self {
     Self {
       gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
@@ -47,6 +50,7 @@ impl GitChanges {
     self.conflicts = conflicts;
   }
 
+  /// Refresh the recorded Git comparison used by gutter controls.
   pub(super) fn update(&mut self, diff: EditorDiff, state: &Entity<EditorState>, cx: &mut App) {
     if self.diff == diff {
       return;
@@ -59,6 +63,7 @@ impl GitChanges {
   }
 }
 
+/// Select a gutter marker color for the change kind.
 pub(crate) fn change_color(change: &EditorChange, cx: &App) -> Hsla {
   let palette = colors(cx);
   if change.lines.is_empty() {
@@ -71,6 +76,7 @@ pub(crate) fn change_color(change: &EditorChange, cx: &App) -> Hsla {
 }
 
 impl EditorPanel {
+  /// Refresh editor Git markers from the current buffer and repository state.
   pub(super) fn watch_git_changes(cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| loop {
       cx.background_executor().timer(Duration::from_millis(700)).await;
@@ -110,6 +116,7 @@ impl EditorPanel {
     })
   }
 
+  /// Build the editor's change navigation and patch actions.
   pub(super) fn git_controls(&self, path: &Path, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let file = self.files.get(path)?;
     let git = &file.git.diff;
@@ -165,6 +172,7 @@ impl EditorPanel {
     Some(controls)
   }
 
+  /// Open the preview for the change marker selected in the gutter.
   pub(super) fn open_gutter_change(&mut self, path: &Path, point: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.files.get(path) else { return };
     let state = file.state.read(cx);
@@ -197,6 +205,7 @@ impl EditorPanel {
     }
   }
 
+  /// Move the editor selection to the next or previous conflict block.
   fn jump_conflict(&mut self, path: &Path, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.files.get(path) else { return };
     let line = file.state.read(cx).cursor_position().line as usize;
@@ -211,6 +220,7 @@ impl EditorPanel {
     }
   }
 
+  /// Navigate to an adjacent Git change boundary.
   fn jump_git_change(&mut self, path: &Path, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.files.get(path) else { return };
     let state = file.state.read(cx);
@@ -226,6 +236,7 @@ impl EditorPanel {
     }
   }
 
+  /// Open a comparison based on the current editor contents.
   fn open_buffer_diff(&mut self, path: &Path, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.files.get_mut(path) else { return };
     let staged = label == "Staged";
@@ -258,6 +269,7 @@ impl EditorPanel {
     cx.notify();
   }
 
+  /// Display the current change block and its available actions.
   pub(super) fn render_git_preview(&self, path: &Path, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let file = self.files.get(path)?;
     let preview = file.git_preview.as_ref()?;
@@ -299,6 +311,7 @@ impl EditorPanel {
     )))
   }
 
+  /// Capture the selected block before requesting a Git change to it.
   fn request_hunk_action(&mut self, path: &Path, action: HunkAction, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.files.get(path) else { return };
     if self.git_operation.is_some() || (file.dirty && !matches!(action, HunkAction::Unstage)) {
@@ -334,6 +347,7 @@ impl EditorPanel {
     }
   }
 
+  /// Apply the selected action using the current buffer comparison.
   fn run_hunk_action(
     &mut self,
     path: PathBuf,

@@ -1,3 +1,5 @@
+//! Checks that dropped paths arrive at the shell as literal arguments and respect bracketed paste.
+
 use std::{path::Path, process::Command};
 use ws_terminal::{dropped_paths, paste_bytes};
 

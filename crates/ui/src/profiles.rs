@@ -24,6 +24,7 @@ struct ProfilesGlobal(ProfileList);
 
 impl Global for ProfilesGlobal {}
 
+/// Initialize the shared profile list before the first profile lookup.
 fn ensure_loaded(cx: &mut App) {
   if !cx.has_global::<ProfilesGlobal>() {
     cx.set_global(ProfilesGlobal(ProfileList::load(&ProfileList::default_path())));
@@ -226,6 +227,7 @@ pub(crate) struct ProfileManager {
 }
 
 impl ProfileManager {
+  /// Observe profile changes and load project and account counts in the background.
   pub fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
     let observer = cx.observe(&workspace, |this, workspace, cx| {
       let seen = (profile_list(cx).profiles, workspace.read(cx).project_list().projects.len());
@@ -266,6 +268,7 @@ impl ProfileManager {
   }
 }
 
+/// Format a profile summary count with the appropriate singular or plural label.
 fn count(number: usize, noun: &str) -> String {
   format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
 }
@@ -276,6 +279,7 @@ fn chip(text: &'static str, tint: Hsla) -> Div {
 }
 
 impl Render for ProfileManager {
+  /// Present each profile with its open-window state and available actions.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

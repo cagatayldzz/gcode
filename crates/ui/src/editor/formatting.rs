@@ -1,8 +1,11 @@
+//! Requests whole-document formatting and applies the resulting text through the editor state.
+
 use super::*;
 use gpui_kit::base::input::RopeExt as _;
 use lsp_types::TextEdit;
 use serde_json::json;
 
+/// Pairs the server's formatting answer with the document identity used to request it.
 pub(crate) struct FormatResult {
   state: EntityId,
   source: SharedString,
@@ -11,6 +14,7 @@ pub(crate) struct FormatResult {
 }
 
 impl EditorPanel {
+  /// Request formatting for the current document through its language session.
   pub(crate) fn request_format(&self, path: &Path, cx: &App) -> Result<Task<Result<FormatResult, String>>, String> {
     let file = self.files.get(path).ok_or("Open a text file to format it.")?;
     let session = self
@@ -36,6 +40,7 @@ impl EditorPanel {
     }))
   }
 
+  /// Check the original buffer before applying the returned formatter edits.
   pub(crate) fn apply_format(&mut self, path: &Path, result: FormatResult, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let Some(file) = self.files.get(path).filter(|file| file.state.entity_id() == result.state && !self.replacement_files.contains(path)) else {
       return false;
@@ -48,6 +53,7 @@ impl EditorPanel {
   }
 }
 
+/// Replace the buffer through the editor so its normal edit tracking still runs.
 pub(super) fn replace_document(state: &Entity<EditorState>, source: &str, replacement: String, window: &mut Window, cx: &mut App) {
   if replacement == source {
     return;

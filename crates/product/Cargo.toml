@@ -1,3 +1,5 @@
+# Generate product constants at build time from the repository-level product configuration.
+
 [package]
 name = "ws-product"
 version.workspace = true

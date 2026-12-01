@@ -1,3 +1,5 @@
+//! Checks remote URL parsing and host matching across providers and Git URL formats.
+
 use ws_hosting::{remote_host, Account, Provider, RepoRef};
 
 fn account(provider: Provider, host: &str, organization: Option<&str>) -> Account {

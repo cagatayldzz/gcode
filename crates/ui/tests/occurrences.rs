@@ -1,3 +1,5 @@
+//! Checks word boundaries and navigation between occurrences using UTF-8 byte offsets.
+
 #[path = "../src/occurrences.rs"]
 mod occurrences;
 

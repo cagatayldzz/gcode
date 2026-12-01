@@ -1,3 +1,5 @@
+# Ignore Cargo output, local app bundles, and generated Bun and VitePress files.
+
 /target/
 /dist/
 .DS_Store

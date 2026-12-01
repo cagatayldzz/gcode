@@ -32,6 +32,7 @@ pub(crate) fn parse_patch(patch: &str) -> Result<Vec<DiffFile>, String> {
   Ok(files.into_iter().map(with_editor_language).collect())
 }
 
+/// Set the diff's syntax language from the same filename mapping used by the editor.
 fn with_editor_language(file: DiffFile) -> DiffFile {
   let language = language_for(Path::new(file.path().as_ref()));
   if language == "text" {
@@ -60,6 +61,7 @@ thread_local! {
   static PARSERS: RefCell<HashMap<String, SyntaxHighlighter>> = RefCell::new(HashMap::new());
 }
 
+/// Acquire the shared hunk-style cache even if a previous owner panicked.
 fn cache() -> MutexGuard<'static, Option<Cache>> {
   CACHE.lock().unwrap_or_else(|error| error.into_inner())
 }
@@ -68,6 +70,7 @@ fn cache() -> MutexGuard<'static, Option<Cache>> {
 /// and drawing a color run for each token freezes the interface, so such a hunk is shown as plain text.
 const MAX_COLORED_LINE: usize = 5_000;
 
+/// Compute or reuse syntax runs for one side of a hunk, with a cutoff for extremely long lines.
 pub(crate) fn styles_of(theme: &Arc<HighlightTheme>, language: &str, text: &str) -> Styles {
   if text.split('\n').any(|line| line.len() > MAX_COLORED_LINE) {
     return Styles::default();
@@ -100,6 +103,7 @@ pub(crate) fn styles_of(theme: &Arc<HighlightTheme>, language: &str, text: &str)
   styles
 }
 
+/// Capture the current theme for the callback installed on a Kit diff.
 fn diff_highlighter(cx: &App) -> impl Fn(&str, &str) -> Vec<(Range<usize>, HighlightStyle)> + Send + Sync + 'static {
   let theme = cx.theme().highlight_theme.clone();
   move |language, text| styles_of(&theme, language, text).to_vec()
@@ -189,16 +193,19 @@ struct WrapLines(bool);
 
 impl Global for WrapLines {}
 
+/// Report the diff view's current line-wrapping preference.
 pub(crate) fn wraps(cx: &App) -> bool {
   cx.try_global::<WrapLines>().is_some_and(|wrap| wrap.0)
 }
 
+/// Apply the wrapping preference to the diff presentation.
 pub(crate) fn set_wraps(wrap: bool, cx: &mut App) {
   cx.set_global(WrapLines(wrap));
 }
 
 /// A parsed patch with the lines it changes.
 pub(crate) struct ShownDiff {
+  /// Expose the retained Kit state to code that needs to reveal part of its patch.
   state: Entity<DiffState>,
   changed: Vec<ChangedRange>,
   /// The digits of the longest line number, which sets the width of the line-number columns.
@@ -261,16 +268,19 @@ impl ShownDiff {
     self.waiting.get() == 0
   }
 
+  /// Replace the patch shown by the underlying diff component.
   pub fn set_files(&mut self, files: Vec<DiffFile>, patch: &str, cx: &mut App) {
     self.changed = changed_ranges(patch, &files);
     self.digits = widest_line_digits(patch);
     self.state.update(cx, |state, cx| state.set_files(files, cx));
   }
 
+  /// Expose the retained Kit state to code that needs to reveal part of its patch.
   pub fn state(&self) -> &Entity<DiffState> {
     &self.state
   }
 
+  /// Add the shared diff controls to the viewer.
   pub fn with_controls(&self, diff: Diff, cx: &App) -> impl IntoElement {
     v_flex()
       .size_full()
@@ -308,6 +318,7 @@ impl ShownDiff {
   }
 }
 
+/// Build the shared controls for the current Kit diff presentation.
 pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
   let previous = state.clone();
   let next = state.clone();
@@ -425,6 +436,7 @@ pub(crate) fn visit_patch_lines(patch: &str, files: &[DiffFile], mut visit: impl
   }
 }
 
+/// Locate the start of a hunk from its change range.
 fn hunk_start(header: &str) -> Option<(usize, usize)> {
   let mut ranges = header.split_whitespace().skip(1);
   let start = |range: &str, prefix| range.strip_prefix(prefix)?.split(',').next()?.parse::<usize>().ok();

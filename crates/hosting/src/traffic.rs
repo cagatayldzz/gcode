@@ -32,6 +32,7 @@ pub(crate) fn agent() -> ureq::Agent {
   AGENT.get_or_init(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).http_status_as_error(false).build().into()).clone()
 }
 
+/// Recover the protected traffic state if another worker panicked while holding the lock.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
   mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
@@ -44,6 +45,7 @@ pub(crate) struct Answer {
 }
 
 impl Answer {
+  /// Look up a response header without depending on its capitalization.
   pub fn header(&self, name: &str) -> Option<String> {
     self.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone())
   }
@@ -63,6 +65,7 @@ impl Slot {
     self.fetched.filter(|at| at.elapsed() < FRESH_FOR).and(self.answer.as_ref())
   }
 
+  /// Keep a completed response in the entry shared by matching requests.
   pub fn store(&mut self, answer: Answer) {
     self.etag = answer.header("etag");
     self.answer = Some(answer);
@@ -124,6 +127,7 @@ pub(crate) fn block(host: &str, wait: Duration) {
   lock(&LIMITS).get_or_insert_with(HashMap::new).insert(host.to_string(), SystemTime::now() + wait.min(MAX_WAIT));
 }
 
+/// Read the value of an HTTP header using a case-insensitive name match.
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
   headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
 }

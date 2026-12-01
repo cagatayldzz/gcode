@@ -44,6 +44,7 @@ pub(crate) fn load_model(bytes: Vec<u8>) -> Result<(Arc<Model>, Arc<RenderImage>
   Ok((Arc::new(model), image))
 }
 
+/// Owns the camera and render state of an interactive model preview.
 pub(crate) struct ModelViewer {
   original: Option<Arc<Model>>,
   current: Option<Arc<Model>>,
@@ -64,6 +65,7 @@ pub(crate) struct ModelViewer {
 }
 
 impl ModelViewer {
+  /// Initialize preview state for the supplied original or current models.
   pub(crate) fn new(models: LoadedModels) -> Self {
     let (original, original_image) = models.original.unzip();
     let (current, current_image) = models.current.unzip();
@@ -134,17 +136,20 @@ impl ModelViewer {
     }
   }
 
+  /// Update the models displayed by the preview.
   fn show(&mut self, yaw: f32, cx: &mut Context<Self>) {
     (self.yaw, self.pitch, self.zoom) = (yaw, DEFAULT_PITCH, 1.0);
     self.redraw(cx);
   }
 
+  /// Change the camera orientation in response to a drag.
   fn rotate(&mut self, from: Point<Pixels>, to: Point<Pixels>, cx: &mut Context<Self>) {
     self.yaw = (self.yaw + f32::from(to.x - from.x) * DEGREES_PER_PIXEL).rem_euclid(360.0);
     self.pitch = (self.pitch + f32::from(to.y - from.y) * DEGREES_PER_PIXEL).clamp(-MAX_PITCH, MAX_PITCH);
     self.redraw(cx);
   }
 
+  /// Adjust the view distance from the zoom gesture.
   fn zoom_by(&mut self, lines: f32, cx: &mut Context<Self>) {
     let zoom = (self.zoom * (lines * 0.1).exp()).clamp(MIN_ZOOM, MAX_ZOOM);
     if zoom != self.zoom {
@@ -155,6 +160,7 @@ impl ModelViewer {
 }
 
 impl Render for ModelViewer {
+  /// Display the most recent render and route camera gestures back to the viewer.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let at_view = |yaw: f32| self.yaw.rem_euclid(360.0) == yaw.rem_euclid(360.0) && self.pitch == DEFAULT_PITCH && self.zoom == 1.0;

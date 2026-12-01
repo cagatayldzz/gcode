@@ -20,6 +20,7 @@ pub(crate) struct FileChosen(pub PathBuf);
 
 impl EventEmitter<FileChosen> for QuickOpen {}
 
+/// Owns the file query, fuzzy results, and active row for Go to File.
 pub(crate) struct QuickOpen {
   root: PathBuf,
   /// Every file of the project as a path below the project folder; empty until the project index has been read.
@@ -34,6 +35,7 @@ pub(crate) struct QuickOpen {
 }
 
 impl QuickOpen {
+  /// Prepare the file picker and its query input for the captured project root.
   pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let state = cx.new(|cx| CommandState::new(window, cx));
     let index_root = root.clone();
@@ -51,10 +53,12 @@ impl QuickOpen {
     Self { root, files: Arc::new(Vec::new()), results: Vec::new(), query: SharedString::default(), state, epoch: 0, _load: load, search: None }
   }
 
+  /// Give keyboard input to the file query.
   pub fn focus(&self, window: &mut Window, cx: &mut App) {
     self.state.update(cx, |state, cx| state.focus(window, cx));
   }
 
+  /// Update the file filter and selection for the edited query.
   fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
     self.query = query.to_owned().into();
     self.run_search(cx);
@@ -81,6 +85,7 @@ impl QuickOpen {
     }));
   }
 
+  /// Send the chosen file back to the workspace.
   fn confirm(&mut self, row: usize, cx: &mut Context<Self>) {
     if let Some(path) = self.results.get(row) {
       cx.emit(FileChosen(self.root.join(path.as_ref() as &str)));
@@ -89,6 +94,7 @@ impl QuickOpen {
 }
 
 impl Render for QuickOpen {
+  /// Display ranked matching paths beneath the file query.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let this = cx.entity().downgrade();

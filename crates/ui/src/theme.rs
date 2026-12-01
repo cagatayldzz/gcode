@@ -85,6 +85,7 @@ pub(crate) fn row_divider(palette: &Colors) -> Hsla {
   palette.border.opacity(0.5)
 }
 
+/// Encode a theme color for the syntax theme configuration.
 fn hex(value: u32) -> Hsla {
   rgb(value).into()
 }
@@ -112,6 +113,7 @@ pub(crate) fn project_color(value: &str) -> Option<Hsla> {
 }
 
 impl Colors {
+  /// Build the application palette for dark appearance.
   fn dark() -> Self {
     Self {
       background: hex(0x0d1117),
@@ -159,6 +161,7 @@ impl Colors {
     }
   }
 
+  /// Build the application palette for light appearance.
   fn light() -> Self {
     let text = hex(0x1f2328);
     let rail_hover = hex(0xeaeef2);
@@ -218,10 +221,12 @@ pub(crate) fn colors(cx: &App) -> Colors {
   }
 }
 
+/// Look up the color assigned to a syntax role.
 fn syntax_color(color: Hsla) -> Option<ThemeStyle> {
   syntax_json(serde_json::json!({ "color": color }))
 }
 
+/// Build the Kit syntax theme from application-defined semantic colors.
 fn syntax_json(value: serde_json::Value) -> Option<ThemeStyle> {
   serde_json::from_value(value).ok()
 }

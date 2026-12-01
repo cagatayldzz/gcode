@@ -22,6 +22,7 @@ use ws_storage::{Preferences, Profile};
 pub(crate) struct SettingsModel {
   /// The profile whose files these settings are read from and saved to.
   pub profile: Profile,
+  /// Read the current settings from the profile that owns the view.
   pub preferences: Preferences,
   /// The commit message settings (`commit.json`) that commit message generation uses.
   pub commitgen: Config,
@@ -167,6 +168,7 @@ pub(crate) fn release_settings(profile_id: &str, cx: &mut App) {
 pub(crate) struct Store(pub Entity<SettingsModel>);
 
 impl Store {
+  /// Read the current settings from the profile that owns the view.
   pub(crate) fn preferences(&self, cx: &App) -> Preferences {
     self.0.read(cx).preferences.clone()
   }

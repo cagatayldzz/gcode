@@ -1,3 +1,5 @@
+//! Checks the order in which the editor closes active and neighboring tabs.
+
 #[path = "../src/close_order.rs"]
 mod close_order;
 

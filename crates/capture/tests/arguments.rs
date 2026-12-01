@@ -1,3 +1,5 @@
+//! Tests capture argument parsing and window bounds using simulated system-script output.
+
 use std::path::{Path, PathBuf};
 use ws_capture::{bounds_script, parse_args, parse_bounds, screencapture_args, Bounds, Request};
 

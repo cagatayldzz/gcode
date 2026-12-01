@@ -1,6 +1,9 @@
+//! Command-line entry point for sampling pixels and converting coordinates in saved screenshots.
+
 use std::{env, error::Error, io};
 use ws_visual_check::{pixel, window_point};
 
+/// Exit with a diagnostic when screenshot inspection fails.
 fn main() {
   if let Err(error) = run() {
     eprintln!("{error}");
@@ -8,6 +11,7 @@ fn main() {
   }
 }
 
+/// Parse the requested inspection operation and format its result for command-line use.
 fn run() -> Result<(), Box<dyn Error>> {
   let args: Vec<_> = env::args().skip(1).collect();
   if args.len() != 1 && args.len() != 3 && args.len() != 5 {

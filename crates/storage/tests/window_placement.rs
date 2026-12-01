@@ -1,3 +1,5 @@
+//! Checks window placement persistence and rejection of malformed dimensions.
+
 use ws_storage::{WindowMode, WindowPlacement};
 
 fn temp_file(name: &str) -> std::path::PathBuf {

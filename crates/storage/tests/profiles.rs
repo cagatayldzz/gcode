@@ -1,3 +1,5 @@
+//! Checks profile identity, default-profile protection, persistence, and removal.
+
 use std::{fs, path::PathBuf};
 use ws_storage::{Profile, ProfileList, DEFAULT_PROFILE};
 

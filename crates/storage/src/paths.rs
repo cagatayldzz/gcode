@@ -1,3 +1,5 @@
+//! Resolves the application data directory and migrates files left by an earlier product name.
+
 use std::path::PathBuf;
 
 /// The application data directory (`<prefix>_DATA_DIR` overrides it, mainly for tests).
@@ -8,6 +10,7 @@ pub fn data_dir() -> PathBuf {
   application_support().join(ws_product::NAME)
 }
 
+/// Resolve the platform application-support location used for product data.
 fn application_support() -> PathBuf {
   let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
   home.join("Library").join("Application Support")

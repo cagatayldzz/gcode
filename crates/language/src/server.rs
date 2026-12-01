@@ -1,3 +1,5 @@
+//! Owns TypeScript language-server discovery, JSON-RPC sessions, and the lifecycle of open documents.
+
 use crate::{file_path, file_uri, Location, Problem, Severity};
 use futures::channel::{
   mpsc::{channel, Receiver, Sender},
@@ -92,21 +94,25 @@ const MAX_PENDING: usize = 64;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(12);
 
+/// Keeps the latest text, language, and version reported for an open file.
 struct Document {
   version: i64,
   text: String,
 }
 
+/// Records the response expected for an outstanding JSON-RPC request.
 enum Reply {
   Request(oneshot::Sender<Result<Value, String>>),
   Diagnostic(PathBuf, i64),
 }
 
+/// Associates an outstanding request with its reply handler and timeout.
 struct Pending {
   deadline: Instant,
   reply: Reply,
 }
 
+/// Tracks initialization, open documents, capabilities, and outstanding work under the session lock.
 #[derive(Default)]
 struct State {
   ready: bool,
@@ -120,12 +126,14 @@ struct State {
 }
 
 impl State {
+  /// Mark the session stopped and release callers waiting for outstanding responses.
   fn stop(&mut self) {
     self.stopped = true;
     self.pending.clear();
     self.documents.clear();
   }
 
+  /// Allocate and track a request only while the session can send it.
   fn request_id(&mut self, reply: Reply) -> Option<i64> {
     if self.stopped || self.pending.len() >= MAX_PENDING {
       return None;
@@ -136,24 +144,28 @@ impl State {
   }
 }
 
+/// Shares the child transport and synchronized session state between worker threads.
 struct Shared {
   outgoing: mpsc::SyncSender<Value>,
   state: Mutex<State>,
 }
 
 impl Shared {
+  /// Stop both the transport and the state that accepts requests.
   fn stop(&self) {
     if let Ok(mut state) = self.state.lock() {
       state.stop();
     }
   }
 
+  /// Write a framed JSON-RPC message and stop the session if the transport fails.
   fn write(&self, state: &mut State, message: Value) {
     if !state.stopped && self.outgoing.try_send(message).is_err() {
       state.stop();
     }
   }
 
+  /// Request diagnostics against the version of the document known to the server.
   fn diagnostics(&self, state: &mut State, path: &Path, version: i64) {
     if !state.supports_pull_diagnostics {
       return;
@@ -312,6 +324,7 @@ impl Session {
     receiver
   }
 
+  /// Reject a response if the document was changed or replaced since the request.
   pub fn matches_document(&self, path: &Path, version: i64, text: &str) -> bool {
     self
       .shared
@@ -320,14 +333,17 @@ impl Session {
       .is_ok_and(|state| !state.stopped && state.documents.get(path).is_some_and(|document| document.version == version && document.text == text))
   }
 
+  /// Expose the formatting capability reported at initialization.
   pub fn supports_formatting(&self) -> bool {
     self.shared.state.lock().is_ok_and(|state| state.ready && !state.stopped && state.formatting)
   }
 
+  /// Tell callers whether the transport still accepts work.
   pub fn is_running(&self) -> bool {
     self.shared.state.lock().is_ok_and(|state| !state.stopped)
   }
 
+  /// Stop the child and release outstanding request waiters.
   pub fn shutdown(&self) {
     self.shared.stop();
     if let Ok(mut child) = self.child.lock() {
@@ -337,6 +353,7 @@ impl Session {
     }
   }
 
+  /// Drop the open document state and notify the server when appropriate.
   pub fn close(&self, path: &Path) {
     let Ok(mut state) = self.shared.state.lock() else { return };
     if state.documents.remove(path).is_some() && state.ready {
@@ -352,11 +369,13 @@ impl Session {
 }
 
 impl Drop for Session {
+  /// Shut down the transport when its owner is released.
   fn drop(&mut self) {
     self.shutdown();
   }
 }
 
+/// Send the initial language, version, and full document contents to the server.
 fn open_message(path: &Path, language: &str, version: i64, text: &str) -> Value {
   json!({
     "jsonrpc": "2.0", "method": "textDocument/didOpen",
@@ -364,6 +383,7 @@ fn open_message(path: &Path, language: &str, version: i64, text: &str) -> Value 
   })
 }
 
+/// Read bounded protocol frames until EOF or a malformed message stops the session.
 fn read_messages(mut input: BufReader<impl Read>, shared: &Shared, updates: &mut Sender<Update>) {
   loop {
     let mut length = None;
@@ -401,6 +421,7 @@ fn read_messages(mut input: BufReader<impl Read>, shared: &Shared, updates: &mut
   }
 }
 
+/// Route a JSON-RPC reply, request, or notification to its session handler.
 fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
   let Ok(mut state) = shared.state.lock() else { return };
   if state.stopped {
@@ -487,12 +508,14 @@ fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
   }
 }
 
+/// Convert diagnostics to an update associated with the document version.
 fn report(updates: &mut Sender<Update>, path: PathBuf, version: i64, diagnostics: &Value) -> bool {
   const MAX_DIAGNOSTICS: usize = 5000;
   let problems = diagnostics.as_array().map(|items| items.iter().take(MAX_DIAGNOSTICS).filter_map(problem).collect()).unwrap_or_default();
   updates.try_send(Update { path, version, problems }).is_ok()
 }
 
+/// Decode a server diagnostic into the range and severity shown by the editor.
 fn problem(item: &Value) -> Option<Problem> {
   let number = |pointer: &str| item.pointer(pointer).and_then(Value::as_u64).and_then(|value| u32::try_from(value).ok());
   Some(Problem {

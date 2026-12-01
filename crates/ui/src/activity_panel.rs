@@ -33,6 +33,7 @@ pub(crate) struct ActivityClosed;
 
 impl EventEmitter<ActivityClosed> for ActivityLog {}
 
+/// Controls which entries are included in the activity display.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Filter {
   All,
@@ -41,6 +42,7 @@ enum Filter {
 }
 
 impl Filter {
+  /// Provide the filter name used by the activity menu.
   fn label(self) -> &'static str {
     match self {
       Self::All => "All",
@@ -49,6 +51,7 @@ impl Filter {
     }
   }
 
+  /// Check whether a recorded entry should appear under the current filter.
   fn matches(self, entry: &Entry) -> bool {
     match self {
       Self::All => true,
@@ -58,6 +61,7 @@ impl Filter {
   }
 }
 
+/// Owns the log editor, filter, and follow-to-end behavior of the activity panel.
 pub(crate) struct ActivityLog {
   entries: Vec<Entry>,
   seen: u64,
@@ -69,6 +73,7 @@ pub(crate) struct ActivityLog {
 }
 
 impl ActivityLog {
+  /// Create the read-only editor and subscribe to changes in the activity buffer.
   pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     let entries = ws_activity::entries();
     let text = Self::text_of(&entries, Filter::All);
@@ -84,10 +89,12 @@ impl ActivityLog {
     log
   }
 
+  /// Format the visible entries for the panel's read-only editor.
   fn text_of(entries: &[Entry], filter: Filter) -> String {
     entries.iter().filter(|entry| filter.matches(entry)).map(Entry::text).collect::<Vec<_>>().join("\n")
   }
 
+  /// Bring the latest activity into view when the panel is following the log.
   fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
     // The editor clamps the offset to the end of the text once it has laid the new text out.
     self.editor.update(cx, |editor, cx| editor.set_scroll_y_f64(-1.0e9, cx));
@@ -127,11 +134,13 @@ impl ActivityLog {
     cx.notify();
   }
 
+  /// Change which recorded entries the editor displays.
   fn set_filter(&mut self, filter: Filter, window: &mut Window, cx: &mut Context<Self>) {
     self.filter = filter;
     self.refresh(true, window, cx);
   }
 
+  /// Clear both the shared recording buffer and the text shown in the panel.
   fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     ws_activity::clear();
     self.refresh(true, window, cx);
@@ -153,6 +162,7 @@ impl ActivityLog {
 }
 
 impl Render for ActivityLog {
+  /// Display the log editor and controls for filtering, following, and clearing recorded activity.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let (errors, slow) = self.entries.iter().fold((0, 0), |(errors, slow), entry| match entry.level {

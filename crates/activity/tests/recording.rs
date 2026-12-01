@@ -1,3 +1,5 @@
+//! Exercises recording toggles, the bounded activity buffer, and filtering of fast recurring work.
+
 use std::{fs, sync::Mutex};
 
 /// The log is shared by the whole process, so the tests take turns.

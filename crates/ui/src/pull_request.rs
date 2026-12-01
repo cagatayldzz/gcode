@@ -24,6 +24,7 @@ pub(crate) enum PullRequestEvent {
 
 impl EventEmitter<PullRequestEvent> for PullRequestForm {}
 
+/// Collects the fields needed to create a pull request on the repository host.
 pub(crate) struct PullRequestForm {
   remote_url: String,
   accounts: Accounts,
@@ -54,6 +55,7 @@ impl PullRequestForm {
     &self.remote_url
   }
 
+  /// Initialize request fields and the repository target selected by the workspace.
   pub fn new(accounts: Accounts, target: PullRequestTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title (required)").default_value(target.suggested_title.clone()));
     let description = cx.new(|cx| TextareaState::new(window, cx).placeholder("Description"));
@@ -92,6 +94,7 @@ impl PullRequestForm {
     this
   }
 
+  /// Validate and submit the pull request form to its owner.
   fn create(&mut self, cx: &mut Context<Self>) {
     if self.busy {
       return;
@@ -141,6 +144,7 @@ impl PullRequestForm {
 }
 
 impl Render for PullRequestForm {
+  /// Display the branches and fields that will be sent when the request is submitted.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let warning = if !self.published {

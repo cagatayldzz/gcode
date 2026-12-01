@@ -54,6 +54,7 @@ pub(crate) struct AccountsList {
 }
 
 impl AccountsList {
+  /// Connect the accounts page to the profile model and the workspace actions.
   pub fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
     // The list changes when an account is connected or removed in any window of the profile.
     let observe = cx.observe(&model, |_, _, cx| cx.notify());
@@ -62,6 +63,7 @@ impl AccountsList {
 }
 
 impl Render for AccountsList {
+  /// Display connected accounts and the actions available for each provider.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

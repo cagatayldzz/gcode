@@ -4,6 +4,7 @@ use super::*;
 use gpui_kit::component::dialog::DialogFooter;
 use ws_terminal::project_scripts::{discover, Script};
 
+/// Identifies a script within the project that discovered it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ScriptKey {
   root: PathBuf,
@@ -12,11 +13,13 @@ pub(super) struct ScriptKey {
 }
 
 impl ScriptKey {
+  /// Key a script by both its task identity and project root.
   fn new(root: PathBuf, script: &Script) -> Self {
     Self { root, source: script.source, name: script.name.clone() }
   }
 }
 
+/// Tracks whether a task is active or has exited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScriptStatus {
   Running,
@@ -25,6 +28,7 @@ enum ScriptStatus {
   Exited(Option<i32>),
 }
 
+/// Associates a script invocation with its terminal and current state.
 pub(super) struct ScriptRun {
   terminal: Option<Entity<Terminal>>,
   status: ScriptStatus,
@@ -32,6 +36,7 @@ pub(super) struct ScriptRun {
   stop_task: Option<Task<()>>,
 }
 
+/// Identifies a command to run or manage a script.
 #[derive(Clone, Copy, PartialEq)]
 enum Control {
   Run,
@@ -41,6 +46,7 @@ enum Control {
 }
 
 impl Control {
+  /// Name the requested script action in the task controls.
   fn label(self) -> &'static str {
     match self {
       Self::Run => "Run",
@@ -51,6 +57,7 @@ impl Control {
   }
 }
 
+/// Identifies the requested control and its original project task.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 pub(super) struct ControlScript {
@@ -60,6 +67,7 @@ pub(super) struct ControlScript {
 }
 
 impl Workspace {
+  /// Open the task picker for the active project.
   pub(super) fn show_project_scripts(&mut self, _: &crate::ShowProjectScripts, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
       window.push_notification(Notification::info("Open a project to see its scripts."), cx);
@@ -92,6 +100,7 @@ impl Workspace {
     }));
   }
 
+  /// Refresh the available scripts before displaying them.
   fn show_scripts(&self, root: PathBuf, scripts: Vec<Script>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
     let focus = self.focus_handle.clone();
@@ -157,6 +166,7 @@ impl Workspace {
     });
   }
 
+  /// Dispatch the requested script operation for the project that owns it.
   pub(super) fn control_script(&mut self, action: &ControlScript, window: &mut Window, cx: &mut Context<Self>) {
     let key = &action.key;
     if self.projects.active.as_ref() != Some(&key.root) {
@@ -170,6 +180,7 @@ impl Workspace {
     }
   }
 
+  /// Create a terminal to run the selected project script.
   fn start_script(&mut self, key: ScriptKey, script: Script, window: &mut Window, cx: &mut Context<Self>) {
     if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
       return;
@@ -194,6 +205,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Reveal the terminal that belongs to the selected invocation.
   fn show_script_terminal(&mut self, key: &ScriptKey, window: &mut Window, cx: &mut Context<Self>) {
     let Some(terminal) = self.script_runs.get(key).and_then(|run| run.terminal.clone()) else { return };
     let Some(tabs) = self.terminal_tabs.get_mut(&key.root) else { return };
@@ -207,6 +219,7 @@ impl Workspace {
     self.focus_pane(&terminal, window, cx);
   }
 
+  /// Stop the process associated with the task's terminal.
   fn stop_script(&mut self, key: &ScriptKey, restart: Option<Script>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(run) = self.script_runs.get_mut(key).filter(|run| run.status == ScriptStatus::Running) else { return };
     let Some(terminal) = &run.terminal else { return };
@@ -231,6 +244,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Record completion without discarding the task output.
   pub(super) fn script_exited(&mut self, terminal: &Entity<Terminal>, code: Option<i32>, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let Some((key, run)) = self.script_runs.iter_mut().find(|(_, run)| run.terminal.as_ref() == Some(terminal)) else { return false };
     let key = key.clone();
@@ -243,6 +257,7 @@ impl Workspace {
     true
   }
 
+  /// Remove the association when its terminal closes.
   pub(super) fn script_terminal_closed(&mut self, terminal: &Entity<Terminal>, cx: &App) {
     if let Some(run) = self.script_runs.values_mut().find(|run| run.terminal.as_ref() == Some(terminal)) {
       run.terminal = None;
@@ -255,6 +270,7 @@ impl Workspace {
     }
   }
 
+  /// Drop script state when the owning project is removed.
   pub(super) fn clear_project_scripts(&mut self, root: &Path, cx: &App) {
     self.script_runs.retain(|key, run| {
       if key.root != root {

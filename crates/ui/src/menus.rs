@@ -7,6 +7,7 @@ use crate::{
 use gpui_kit::*;
 use ws_storage::{Profile, RecentEntry, RecentList};
 
+/// Build the native profile menu item with its current selection state.
 fn profile_item(profile: &Profile) -> MenuItem {
   MenuItem::action(profile.name.clone(), SwitchProfile { id: profile.id.clone() })
 }
@@ -15,10 +16,12 @@ fn profile_item(profile: &Profile) -> MenuItem {
 const DOCK_RECENT: usize = 10;
 const DOCK_MIN_PROJECTS: usize = 5;
 
+/// Resolve the display name needed for a native menu entry.
 fn name_of(entry: &RecentEntry) -> String {
   entry.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| entry.path.display().to_string())
 }
 
+/// Build the Dock menu from profiles and their recent items.
 pub(crate) fn dock_menu(profiles: &[Profile], recent: &RecentList) -> Vec<MenuItem> {
   // What is gone from the disk is not offered.
   let present = |entries: &[RecentEntry]| entries.iter().filter(|entry| entry.path.exists()).cloned().collect::<Vec<_>>();

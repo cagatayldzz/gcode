@@ -1,3 +1,5 @@
+//! Runs the Issues extension against a fake host to check provider behavior and sandbox limits.
+
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use ws_extensions::{parse_manifest, Effect, Host, Node, Script};

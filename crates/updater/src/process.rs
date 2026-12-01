@@ -1,3 +1,5 @@
+//! Runs updater subprocesses and transfers release data with the application user agent.
+
 use crate::UpdateError;
 use std::{path::Path, process::Command};
 

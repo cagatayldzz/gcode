@@ -1,3 +1,5 @@
+//! Validates extension manifests, declared files, activity buttons, and version comparisons.
+
 use crate::{index::is_plain_id, ExtensionError};
 
 /// The longest a manifest is read as; the answer of the registry is already limited, this guards the files on disk.

@@ -13,6 +13,7 @@ fn value(text: &str, key: &str) -> String {
     .unwrap_or_else(|| panic!("product.toml has no `{key}`"))
 }
 
+/// Generate Rust product constants from the shared configuration and watch it for changes.
 fn main() {
   let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets the manifest directory"));
   let file = manifest.join("../../product.toml");

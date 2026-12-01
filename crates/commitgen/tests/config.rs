@@ -1,3 +1,5 @@
+//! Checks commit settings defaults, persistence, file permissions, and legacy import.
+
 use std::{fs, path::PathBuf};
 use ws_commitgen::{Config, Provider, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, DEFAULT_MODEL};
 

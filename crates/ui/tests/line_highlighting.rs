@@ -1,3 +1,5 @@
+//! Checks that line-based syntax roles become styled runs in both editor themes.
+
 #[allow(dead_code)]
 #[path = "../src/minimap/outline.rs"]
 mod outline;

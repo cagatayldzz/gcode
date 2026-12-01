@@ -6,6 +6,7 @@ use std::{
   process::{Command, Output, Stdio},
 };
 
+/// A conflicting path and its available index sides.
 #[derive(Clone, Debug)]
 pub struct MergeFile {
   pub path: String,
@@ -15,6 +16,7 @@ pub struct MergeFile {
   pub can_choose_side: bool,
 }
 
+/// The head identities and outstanding files of one in-progress merge.
 #[derive(Clone, Debug)]
 pub struct MergeState {
   head: git2::Oid,
@@ -23,12 +25,14 @@ pub struct MergeState {
   pub files: Vec<MergeFile>,
 }
 
+/// Select the current or incoming version of a conflicted file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MergeSide {
   Current,
   Incoming,
 }
 
+/// Report whether starting a merge succeeded or left conflicts to resolve.
 #[derive(Debug)]
 pub enum MergeOutcome {
   Finished,
@@ -61,6 +65,7 @@ fn git(path: &Path, args: &[&str]) -> Result<Output, String> {
   )
 }
 
+/// Preserve the Git error text when a merge subcommand fails.
 fn checked(output: Output) -> Result<(), String> {
   if output.status.success() {
     return Ok(());
@@ -77,6 +82,7 @@ fn checked(output: Output) -> Result<(), String> {
   })
 }
 
+/// Read unresolved paths and their side information from the merge index.
 fn merge_files(repository: &Repository, index: &git2::Index) -> Result<Vec<MergeFile>, String> {
   let mut files = std::collections::BTreeMap::new();
   for conflict in index.conflicts().map_err(error)? {
@@ -110,6 +116,7 @@ fn merge_files(repository: &Repository, index: &git2::Index) -> Result<Vec<Merge
   Ok(files.into_values().collect())
 }
 
+/// Count the conflicts in a prospective merge without updating the working tree.
 pub(crate) fn preview(repository: &Repository, head: git2::Oid, other: git2::Oid) -> Result<usize, String> {
   let head = repository.find_commit(head).map_err(error)?;
   let other = repository.find_commit(other).map_err(error)?;
@@ -122,6 +129,7 @@ pub(crate) fn preview(repository: &Repository, head: git2::Oid, other: git2::Oid
   Ok(paths.len())
 }
 
+/// Read Git's merge metadata and conflicts into the state shown by the merge view.
 pub fn read_merge(path: &Path) -> Result<MergeState, String> {
   let repository = Repository::discover(path).map_err(error)?;
   if repository.state() != RepositoryState::Merge {
@@ -135,6 +143,7 @@ pub fn read_merge(path: &Path) -> Result<MergeState, String> {
   Ok(MergeState { head, incoming, current_branch, files })
 }
 
+/// Begin merging the chosen branch after confirming the current branch still matches.
 pub fn start_merge(path: &Path, branch: &str, current_branch: &str) -> Result<MergeOutcome, String> {
   if branch.starts_with('-') || branch.trim().is_empty() {
     return Err("Select a branch to merge.".into());
@@ -156,10 +165,12 @@ pub fn start_merge(path: &Path, branch: &str, current_branch: &str) -> Result<Me
 }
 
 impl MergeState {
+  /// Compare the endpoints so an earlier dialog cannot act on a different merge.
   pub fn same_merge(&self, other: &Self) -> bool {
     (self.head, &self.incoming, &self.current_branch) == (other.head, &other.incoming, &other.current_branch)
   }
 
+  /// Read the latest conflict state while verifying the merge identity.
   pub fn refresh(&self, path: &Path) -> Result<Self, String> {
     let current = read_merge(path)?;
     if !self.same_merge(&current) {
@@ -168,6 +179,7 @@ impl MergeState {
     Ok(current)
   }
 
+  /// Stage the chosen side for a conflict, then reload the remaining conflicts.
   pub fn resolve(&self, path: &Path, file: &str, side: MergeSide) -> Result<Self, String> {
     let current = self.refresh(path)?;
     let item = current
@@ -187,6 +199,7 @@ impl MergeState {
     self.refresh(path)
   }
 
+  /// Restore the conflict for a file from the recorded merge sides.
   pub fn undo(&self, path: &Path, file: &str) -> Result<Self, String> {
     self.refresh(path)?;
     let workdir = super::workdir_file(path, Path::new("")).ok_or("Could not find the repository working directory.")?;
@@ -201,6 +214,7 @@ impl MergeState {
     self.refresh(path)
   }
 
+  /// Continue or abort only the merge represented by this state.
   pub fn finish(&self, path: &Path, abort: bool) -> Result<(), String> {
     let current = self.refresh(path)?;
     if !abort && !current.files.is_empty() {

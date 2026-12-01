@@ -1,3 +1,5 @@
+//! Checks extraction of a login shell's PATH from output that may contain unrelated text.
+
 use ws_git::shell_path::extract_path;
 
 #[test]

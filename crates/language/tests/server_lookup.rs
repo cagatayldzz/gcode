@@ -1,3 +1,5 @@
+//! Checks language identification, trusted server discovery, URI conversion, and definition locations.
+
 use std::fs;
 use ws_language::{file_path, file_uri, find_server, language_id};
 

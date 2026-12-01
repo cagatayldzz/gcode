@@ -1,3 +1,5 @@
+//! Owns a profile window's project, editor, terminal, Git, and settings state and routes its actions.
+
 use crate::job_scope::{self, Draft, Drafts};
 use crate::line_comments::CommentMode;
 use crate::{
@@ -179,6 +181,7 @@ const ACTIVITY_LOG_HEIGHT: Pixels = px(280.);
 const ACTIVITY_LOG_MIN_HEIGHT: Pixels = px(120.);
 const ACTIVITY_LOG_MAX_HEIGHT: Pixels = px(720.);
 
+/// Initial sidebar width before the user drags the divider.
 const SIDEBAR_WIDTH: Pixels = px(280.);
 
 /// How narrow and how wide the sidebar can be dragged.
@@ -214,6 +217,7 @@ impl SidebarTab {
 
   const ALL: [SidebarTab; 4] = [SidebarTab::Explorer, SidebarTab::Search, SidebarTab::Git, SidebarTab::Extensions];
 
+  /// Choose the default icon for the sidebar tab in the activity rail.
   fn icon(self) -> Icon {
     match self {
       SidebarTab::Explorer => Icon::empty().path("icons/folder-tree.svg"),
@@ -224,6 +228,7 @@ impl SidebarTab {
     }
   }
 
+  /// Provide the sidebar tab's name for user-facing controls.
   fn label(self) -> &'static str {
     match self {
       SidebarTab::Explorer => "Explorer",
@@ -244,9 +249,11 @@ struct ProjectStatus {
   push: bool,
 }
 
+/// Owns the flag used to stop a superseded background search.
 struct SearchCancellation(Arc<AtomicBool>);
 
 impl Drop for SearchCancellation {
+  /// Signal cancellation when the window drops or replaces this search.
   fn drop(&mut self) {
     self.0.store(true, Ordering::Relaxed);
   }
@@ -590,6 +597,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
+  /// Initialize and wire the editor, panels, and persisted state for a profile window.
   pub fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
     // The first window of a profile loads its settings; later windows of it share them.
     let settings = settings_for(&profile, cx);
@@ -1000,12 +1008,14 @@ impl Workspace {
     self.focused_editor(window, cx).update(cx, |editor, cx| editor.open_find(true, window, cx));
   }
 
+  /// Apply the requested comment operation to the currently focused editor group.
   fn comment_lines(&mut self, mode: CommentMode, window: &mut Window, cx: &mut Context<Self>) {
     if let Err(message) = self.focused_editor(window, cx).update(cx, |editor, cx| editor.comment_lines(mode, window, cx)) {
       window.push_notification(Notification::info(message), cx);
     }
   }
 
+  /// Wait for recovery writes before allowing the application or a profile window to close.
   pub(crate) fn flush_editor_recovery(&self, cx: &mut Context<Self>) -> std::io::Result<()> {
     if !self.editor_saves.is_empty() || !self.editor_formats.is_empty() {
       return Err(std::io::Error::other("Wait for the current save to finish"));
@@ -1018,6 +1028,7 @@ impl Workspace {
 }
 
 impl Render for Workspace {
+  /// Compose the window layout using the visible sidebar, project view, and active overlays.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
@@ -1252,6 +1263,7 @@ struct DraggedProjectTab(PathBuf);
 struct NoDragPreview;
 
 impl Render for NoDragPreview {
+  /// Provide an empty drag entity when the project uses its own drag feedback.
   fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
     div()
   }

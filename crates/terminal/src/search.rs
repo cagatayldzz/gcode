@@ -1,3 +1,5 @@
+//! Finds text in terminal snapshots and reports the cell ranges to highlight.
+
 /// A hit in the whole buffer. `line` counts from the top of the live screen, so history lines are negative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Match {
@@ -30,6 +32,7 @@ pub(crate) fn fold_query(query: &str, case_sensitive: bool) -> Vec<char> {
   query.chars().map(|character| fold(character, case_sensitive)).collect()
 }
 
+/// Normalize a character for case-insensitive terminal search while preserving the matching cell.
 fn fold(character: char, case_sensitive: bool) -> char {
   if case_sensitive {
     character

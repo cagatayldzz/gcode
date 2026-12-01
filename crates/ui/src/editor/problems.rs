@@ -22,12 +22,14 @@ pub(crate) struct FileProblems {
 }
 
 impl EditorPanel {
+  /// Keep the language server in sync with the file currently shown in the editor.
   pub(crate) fn sync_shown_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
     if !self.servers.contains_key(path) {
       self.sync_problems(path, window, cx);
     }
   }
 
+  /// Associate the project with its approved server path and start language support.
   pub(crate) fn enable_language_servers(&mut self, project: PathBuf, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     self.set_root(Some(project), cx);
     if self.trusted_language_root.as_ref() == Some(&root) {
@@ -42,6 +44,7 @@ impl EditorPanel {
     cx.notify();
   }
 
+  /// Close the language session and clear its editor diagnostics.
   pub(crate) fn disable_language_servers(&mut self, cx: &mut Context<Self>) {
     self.trusted_language_root = None;
     self.sync_tasks.clear();
@@ -115,6 +118,7 @@ impl EditorPanel {
     }
   }
 
+  /// Start the server and retain the task that receives document updates.
   fn start_language(server: &Server, window: &mut Window, cx: &mut Context<Self>) -> Option<ProjectLanguage> {
     let (session, mut updates) = match Session::start(server) {
       Ok(started) => started,
@@ -169,10 +173,12 @@ impl EditorPanel {
     Some(ProjectLanguage { session, _task: task })
   }
 
+  /// Collect the project buffers that can be reported to the server.
   fn language_files(&self, root: &Path) -> Vec<PathBuf> {
     self.servers.iter().filter_map(|(path, server)| server.as_ref().filter(|server| server.root == root).map(|_| path.clone())).collect()
   }
 
+  /// Clear stale server state and decide whether to retry the connection.
   fn language_disconnected(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let files = self.language_files(root);
     if files.is_empty() {
@@ -262,6 +268,7 @@ impl EditorPanel {
   }
 }
 
+/// Apply a diagnostic update only where its document version still matches.
 fn diagnostic(problem: &Problem) -> Diagnostic {
   Diagnostic {
     range: Position { line: problem.line, character: problem.column }..Position { line: problem.end_line, character: problem.end_column },

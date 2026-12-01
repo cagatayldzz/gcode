@@ -29,6 +29,7 @@ pub(crate) const UPDATES_ENABLED: bool = !cfg!(debug_assertions) && cfg!(target_
 /// How tall the release notes get before they scroll.
 const NOTES_MAX_HEIGHT: Pixels = px(160.);
 
+/// Tracks release lookup and installation state across the settings view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AppUpdate {
   Idle,
@@ -43,6 +44,7 @@ pub(crate) enum AppUpdate {
 }
 
 impl AppUpdate {
+  /// Report whether checking or installing an update is still in progress.
   fn is_working(&self) -> bool {
     matches!(self, Self::Checking | Self::Working(..))
   }
@@ -61,11 +63,13 @@ pub(crate) struct UpdateState {
 }
 
 impl UpdateState {
+  /// Initialize the profile's release state before any lookup is attempted.
   pub fn new() -> Self {
     Self { update: AppUpdate::Idle, checked: None, announced: None, restart_when_ready: false, last_release: None, staged: None }
   }
 }
 
+/// The update status text shown by the settings panel.
 enum Message<T> {
   Stage(Stage),
   Done(T),
@@ -194,6 +198,7 @@ pub(crate) struct UpdatePanel {
 }
 
 impl UpdatePanel {
+  /// Observe the profile model so release status changes update the settings panel.
   pub fn new(model: Entity<SettingsModel>, cx: &mut Context<Self>) -> Self {
     Self { _observe: cx.observe(&model, |_, _, cx| cx.notify()), model }
   }
@@ -210,6 +215,7 @@ fn local_time(time: SystemTime) -> String {
 }
 
 impl Render for UpdatePanel {
+  /// Present update availability, release notes, and the relevant installation controls.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

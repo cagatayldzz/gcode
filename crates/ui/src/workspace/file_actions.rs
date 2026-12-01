@@ -4,6 +4,7 @@ use super::*;
 use gpui_kit::component::menu::PopupMenu;
 use std::{fs, process::Command};
 
+/// Lists commands shared by the Explorer and file context menus.
 #[derive(Clone, Copy, PartialEq)]
 enum CommandKind {
   Preview,
@@ -21,6 +22,7 @@ enum CommandKind {
   Delete,
 }
 
+/// Captures the selected root and path so a delayed menu action can revalidate its destination.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 pub(super) struct FileCommand {
@@ -30,6 +32,7 @@ pub(super) struct FileCommand {
   directory: bool,
 }
 
+/// Records the copied or cut path and marker that tie it to the system clipboard.
 #[derive(Clone)]
 struct FileClipboard {
   path: PathBuf,
@@ -37,6 +40,7 @@ struct FileClipboard {
   cut: bool,
 }
 
+/// Retains file-manipulation tasks and the optional side preview for the workspace.
 #[derive(Default)]
 pub(super) struct FileActions {
   clipboard: Option<FileClipboard>,
@@ -48,20 +52,24 @@ pub(super) struct FileActions {
 }
 
 impl FileActions {
+  /// Release the side panel and work owned by its contents.
   pub(super) fn clear_side(&mut self) {
     self.side = None;
     self.side_observer = None;
     self.timeline = None;
   }
 
+  /// Return the side panel only while it has tabs to display.
   pub(super) fn visible_side(&self, cx: &App) -> Option<Entity<EditorPanel>> {
     self.side.clone().filter(|editor| editor.read(cx).has_tabs())
   }
 
+  /// Check whether keyboard focus belongs to the read-only side panel.
   pub(super) fn focused_side(&self, window: &Window, cx: &App) -> Option<Entity<EditorPanel>> {
     self.visible_side(cx).filter(|editor| editor.read(cx).focus_handle(cx).contains_focused(window, cx))
   }
 
+  /// Verify that the system clipboard still refers to the recorded file operation.
   fn clipboard_file(&self, cx: &App) -> Option<&FileClipboard> {
     let file = self.clipboard.as_ref()?;
     (cx.read_from_clipboard()?.metadata() == Some(&file.marker)).then_some(file)
@@ -69,6 +77,7 @@ impl FileActions {
 }
 
 impl Workspace {
+  /// Build a menu for a specific entry or for the root when invoked on empty space.
   pub(super) fn explorer_menu(
     &self,
     target: Option<&explorer::Row>,
@@ -86,10 +95,12 @@ impl Workspace {
     }
   }
 
+  /// Tell callers whether a previous filesystem change is still running.
   pub(super) fn file_mutation_pending(&self) -> bool {
     self.file_actions.mutation.is_some()
   }
 
+  /// Run a path action after verifying that the path belongs to the active project.
   pub(super) fn run_file_location(&mut self, action: &FileLocation, window: &mut Window, cx: &mut Context<Self>) {
     let FileLocation(command, path) = action;
     let Some(root) = self.projects.active.clone().filter(|root| path.starts_with(root)) else { return };
@@ -107,6 +118,7 @@ impl Workspace {
     }
   }
 
+  /// Dispatch a file-menu command after checking its captured project.
   pub(super) fn run_file_command(&mut self, command: &FileCommand, window: &mut Window, cx: &mut Context<Self>) {
     use CommandKind::*;
     let FileCommand { kind, root, path, directory } = command;
@@ -200,6 +212,7 @@ impl Workspace {
     }
   }
 
+  /// Confirm the operation and send the selected items to the system Trash.
   fn delete_entries(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
     if let [only] = paths.as_slice() {
       self.edit_file(only.clone(), FileEdit::Delete, window, cx);
@@ -263,6 +276,7 @@ impl Workspace {
     }));
   }
 
+  /// Apply a filesystem edit and update the Explorer and editor state afterward.
   fn edit_file(&mut self, path: PathBuf, edit: FileEdit, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_mutation_pending() || self.replacement_task.is_some() {
       window.push_notification(Notification::info("Wait for the current file operation to finish."), cx);
@@ -329,6 +343,7 @@ impl Workspace {
     }));
   }
 
+  /// Open a read-only copy of the file beside the editor groups.
   fn open_side_preview(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     self.split_open = false;
     let panel = self.file_actions.side.get_or_insert_with(|| {
@@ -347,6 +362,7 @@ impl Workspace {
     }
   }
 
+  /// Hand the path to the system's file-opening service.
   fn open_in_system(&mut self, path: PathBuf, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_actions.system_open.is_some() {
       return;
@@ -388,6 +404,7 @@ impl Workspace {
     }));
   }
 
+  /// Load the Git history of the selected path.
   fn open_file_timeline(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let title = SharedString::from(format!("Timeline · {}", display_path(&path)));
     let work = cx.background_executor().spawn(async move { ws_git::file_history(&path, 100) });
@@ -420,6 +437,7 @@ impl Workspace {
   }
 }
 
+/// Build the actions available for the target kind and clipboard state.
 fn file_menu(menu: PopupMenu, root: &Path, path: &Path, directory: bool, can_paste: bool) -> PopupMenu {
   use CommandKind::*;
   let item = |label, kind| PopupMenuItem::new(label).action(Box::new(FileCommand { kind, root: root.into(), path: path.into(), directory }));
@@ -457,6 +475,7 @@ fn file_menu(menu: PopupMenu, root: &Path, path: &Path, directory: bool, can_pas
     .item(item("Delete…", Delete))
 }
 
+/// Tracks the filesystem operation and paths that the Explorer may need to refresh.
 enum FileEdit {
   Move { target: PathBuf, clipboard: Option<String> },
   Copy { target: PathBuf, duplicate: bool },
@@ -464,6 +483,7 @@ enum FileEdit {
 }
 
 impl FileEdit {
+  /// Apply the requested change to the filesystem off the interface thread.
   fn apply(self, source: &Path) -> std::io::Result<(Option<PathBuf>, Option<String>)> {
     let metadata = fs::symlink_metadata(source)?;
     if !(metadata.is_file() || metadata.is_symlink() || metadata.is_dir()) {

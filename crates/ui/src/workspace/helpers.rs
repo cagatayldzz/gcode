@@ -11,6 +11,7 @@ pub(super) fn terminal_activity_icon(cx: &App) -> impl IntoElement {
   )
 }
 
+/// Build the shared button used for project tabs in the title bar.
 pub(super) fn project_bar_button(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
   let palette = colors(cx);
   let hover = if selected { palette.project_tab_selected } else { palette.rail_hover };
@@ -206,10 +207,12 @@ pub(super) fn status_dot(cx: &App) -> Div {
   div().size_3().flex_none().rounded_full().bg(palette.new).border_2().border_color(palette.rail)
 }
 
+/// Show a count using the compact badge shared by workspace controls.
 pub(super) fn count_badge(count: usize, cx: &App) -> Div {
   status_badge(cx).px_1().text_size(BADGE_FONT_SIZE).child(if count > 99 { "99+".to_string() } else { count.to_string() })
 }
 
+/// Choose the Explorer icon and color from the entry's name or language.
 pub(super) fn explorer_file_icon(path: &Path, palette: &crate::theme::Colors) -> Icon {
   let (icon, color) = match path.file_name().and_then(|name| name.to_str()) {
     Some(".editorconfig") => ("icons/settings.svg", palette.text_secondary),
@@ -238,6 +241,7 @@ pub(super) fn explorer_file_icon(path: &Path, palette: &crate::theme::Colors) ->
   Icon::empty().path(icon).size_3().text_color(color)
 }
 
+/// Build an activity bar button with the shared icon, selected state, and click target.
 pub(super) fn rail_button(
   id: impl Into<ElementId>,
   icon: Icon,

@@ -3,6 +3,7 @@
 
 failures=0
 
+# Record mismatches while allowing the script to report its other assertions.
 assert_eq() {
   local expected="$1" actual="$2" label="$3"
   if [[ "$expected" != "$actual" ]]; then
@@ -13,6 +14,7 @@ assert_eq() {
   fi
 }
 
+# Require a literal fragment in generated text or workflow configuration.
 assert_contains() {
   local needle="$1" haystack="$2" label="$3"
   if [[ "$haystack" != *"$needle"* ]]; then
@@ -22,6 +24,7 @@ assert_contains() {
 }
 
 # assert_fails <label> <command...>: the command must exit non-zero.
+# Check that an operation refuses the supplied invalid input.
 assert_fails() {
   local label="$1"
   shift
@@ -31,6 +34,7 @@ assert_fails() {
   fi
 }
 
+# Return a failing status if any assertion failed.
 finish() {
   [[ "$failures" -eq 0 ]]
 }

@@ -1,3 +1,5 @@
+//! Checks revert, cherry-pick, and branch creation from history, including rollback on conflicts.
+
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
 fn git(dir: &Path, arguments: &[&str]) -> String {

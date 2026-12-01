@@ -1,3 +1,5 @@
+# Build the landing page and documentation at the base path supplied by GitHub Pages.
+
 name: Deploy website
 
 on:

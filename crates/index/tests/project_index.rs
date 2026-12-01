@@ -1,3 +1,5 @@
+//! Checks file collection, saved index validation, and invalidation after project changes.
+
 use std::{fs, path::Path, thread, time::Duration};
 use ws_index::ProjectIndex;
 

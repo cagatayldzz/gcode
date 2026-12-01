@@ -1,3 +1,5 @@
+# Build the Rhai extension host and the installer that verifies registry packages.
+
 [package]
 name = "ws-extensions"
 version.workspace = true

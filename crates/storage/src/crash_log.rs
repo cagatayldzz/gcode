@@ -51,6 +51,7 @@ pub fn install_panic_hook() {
   }));
 }
 
+/// Produce a Unix timestamp for naming and ordering crash reports.
 fn now_seconds() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
 }

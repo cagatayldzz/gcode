@@ -1,3 +1,5 @@
+//! Checks release metadata, asset URLs, checksums, and app bundle validation.
+
 use std::path::Path;
 use ws_updater::{bundle_of, checksum_for, parse_release, repository_slug, team_identifier};
 

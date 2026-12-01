@@ -68,6 +68,7 @@ impl Workspace {
     }
   }
 
+  /// Run branch creation in the background and refresh branch state when it completes.
   fn run_create(&mut self, name: String, changes: Option<Changes>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let work = cx.background_executor().spawn({
@@ -186,6 +187,7 @@ impl Workspace {
     });
   }
 
+  /// Dispatch the selected branch or stash handling strategy to the Git layer.
   fn run_switch(&mut self, name: String, changes: Option<Changes>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     if self.stash_task.is_some() {
@@ -234,6 +236,7 @@ impl Workspace {
     .detach();
   }
 
+  /// Show the changes saved for the branch in the current project.
   pub(super) fn show_branch_stashes(&mut self, _: &crate::ShowBranchStashes, window: &mut Window, cx: &mut Context<Self>) {
     if self.stash_task.is_some() || self.switching_branch.is_some() {
       return;
@@ -260,6 +263,7 @@ impl Workspace {
     }));
   }
 
+  /// Let the user choose what to do with saved changes when opening a branch.
   fn ask_stashed_changes(&self, root: PathBuf, branch: String, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
     use gpui_kit::component::dialog::DialogFooter;
     use gpui_kit::component::scroll::ScrollableElement as _;
@@ -292,6 +296,7 @@ impl Workspace {
     });
   }
 
+  /// Apply the selected restore or discard action to a specific branch stash.
   fn stash_action(&mut self, root: PathBuf, branch: String, id: String, restore: bool, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&root) || self.stash_task.is_some() {
       return;
@@ -398,6 +403,7 @@ impl Workspace {
     });
   }
 
+  /// Run the branch deletion requested from the branch menu.
   fn delete_branch(&mut self, name: String, local: bool, remote: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let accounts = self.settings.read(cx).accounts.clone();
@@ -457,6 +463,7 @@ impl Workspace {
     });
   }
 
+  /// Request a revert for the commit selected in history.
   fn revert_commit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     self.run_commit_action("Reverted", id, window, cx, ws_git::revert_commit);
   }
@@ -466,6 +473,7 @@ impl Workspace {
     self.run_commit_action(&format!("Cherry-picked onto {branch} as"), id, window, cx, move |root, id| ws_git::cherry_pick(root, id, &branch));
   }
 
+  /// Run a history action and route success or failure back to the owning project.
   fn run_commit_action(
     &mut self,
     done: &str,

@@ -1,3 +1,5 @@
+//! Checks terminal tab selection, split identities, and how surviving panes fill empty space.
+
 #[path = "../src/terminal_layout.rs"]
 mod terminal_layout;
 

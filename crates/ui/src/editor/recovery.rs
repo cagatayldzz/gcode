@@ -1,3 +1,5 @@
+//! Queues editor recovery drafts and applies saved drafts when their projects are opened.
+
 use super::*;
 use std::sync::Mutex;
 use ws_storage::{Draft, RecoveryJournal};
@@ -12,10 +14,12 @@ pub(super) struct RecoveryWriter {
 }
 
 impl RecoveryWriter {
+  /// Create the writer that serializes updates to a profile's draft journal.
   pub(super) fn new(journal: RecoveryJournal) -> Self {
     Self { journal, pending: Mutex::default(), writing: Mutex::default() }
   }
 
+  /// Write queued journal entries under the writer lock and retain failed entries for retry.
   fn flush(&self) -> io::Result<()> {
     let _writing = self.writing.lock().unwrap();
     let batch = std::mem::take(&mut *self.pending.lock().unwrap());
@@ -35,6 +39,7 @@ impl RecoveryWriter {
 }
 
 impl EditorPanel {
+  /// Start loading the saved drafts for this editor's profile.
   pub(crate) fn start_recovery(
     &mut self,
     profile: &ws_storage::Profile,
@@ -87,6 +92,7 @@ impl EditorPanel {
     self.start_checkpointing(window, cx);
   }
 
+  /// Connect another editor group to the same journal and writer.
   pub(crate) fn share_recovery(&mut self, primary: &Entity<EditorPanel>, window: &mut Window, cx: &mut Context<Self>) {
     let primary = primary.read(cx);
     self.recovery = primary.recovery.clone();
@@ -94,6 +100,7 @@ impl EditorPanel {
     self.start_checkpointing(window, cx);
   }
 
+  /// Keep draft checkpoints running for the lifetime of the owning editor.
   fn start_checkpointing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(writer) = self.recovery.clone() else { return };
     self._checkpoint_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -121,6 +128,7 @@ impl EditorPanel {
     }));
   }
 
+  /// Install recoverable buffers for the appropriate project and leave other drafts pending.
   fn restore_drafts(&mut self, drafts: Vec<Draft>, roots: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) -> usize {
     let shown = self.active_file().map(Path::to_path_buf);
     let mut restored = 0;
@@ -155,6 +163,7 @@ impl EditorPanel {
     restored
   }
 
+  /// Send the current file draft to the background writer.
   fn queue_recovery(&mut self, cx: &App) -> bool {
     let Some(writer) = &self.recovery else { return false };
     if self.recovery_pending.is_empty() {
@@ -173,11 +182,13 @@ impl EditorPanel {
     true
   }
 
+  /// Checkpoint dirty buffers and wait for the corresponding journal work.
   pub(crate) fn flush_recovery(&mut self, cx: &App) -> io::Result<()> {
     self.queue_recovery(cx);
     self.recovery.as_ref().map_or(Ok(()), |writer| writer.flush())
   }
 
+  /// Clear the saved draft after the file no longer needs editor recovery.
   pub(super) fn remove_recovery_for(&mut self, path: &Path, cx: &App) {
     if self.recovery.is_some() {
       self.recovery_pending.insert(path.to_path_buf());

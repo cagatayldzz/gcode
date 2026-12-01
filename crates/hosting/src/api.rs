@@ -1,3 +1,5 @@
+//! Normalizes repository and pull request operations across GitHub, GitLab, and Azure DevOps.
+
 use crate::traffic::{self, Answer};
 use crate::{Connection, Provider, RepoRef};
 use serde_json::{json, Value};
@@ -43,6 +45,7 @@ const AZURE_VERSION: &str = "7.1";
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: usize = 3;
 
+/// Encode the credentials used by the Azure DevOps Basic authorization header.
 fn base64(input: &[u8]) -> String {
   const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   let mut out = String::new();
@@ -72,6 +75,7 @@ pub(crate) fn encode(text: &str) -> String {
 }
 
 impl Connection {
+  /// Resolve the REST API base URL for the provider and account host.
   pub(crate) fn api(&self) -> String {
     let account = &self.account;
     match account.provider {
@@ -82,6 +86,7 @@ impl Connection {
     }
   }
 
+  /// Choose the provider's authorization and content headers.
   fn headers(&self) -> Vec<(&'static str, String)> {
     let mut headers = vec![("User-Agent", ws_product::NAME.to_string()), ("Accept", "application/json".to_string())];
     match self.account.provider {
@@ -242,6 +247,7 @@ impl Connection {
     })
   }
 
+  /// Read JSON through the shared traffic coordinator.
   pub(crate) fn get(&self, url: &str) -> Result<Value, String> {
     self.request("GET", url, None)
   }
@@ -435,6 +441,7 @@ pub fn repositories(connection: &Connection) -> Result<Vec<Repository>, String> 
   Ok(found)
 }
 
+/// Normalize the provider response into the pull request model shown by the app.
 fn parse_request(provider: Provider, item: &Value, repository: &RepoRef, base: &str) -> PullRequest {
   let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
   match provider {
@@ -472,6 +479,7 @@ fn parse_request(provider: Provider, item: &Value, repository: &RepoRef, base: &
   }
 }
 
+/// Build the Azure DevOps API path from organization, project, and repository identifiers.
 fn azure_repository_path(api: &str, repository: &RepoRef) -> String {
   format!("{api}/{}/_apis/git/repositories/{}", encode(repository.project.as_deref().unwrap_or_default()), encode(&repository.name))
 }

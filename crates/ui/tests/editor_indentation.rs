@@ -1,3 +1,5 @@
+//! Checks EditorConfig precedence and falls back to project indentation defaults.
+
 #[path = "../src/editor/indentation.rs"]
 mod indentation;
 

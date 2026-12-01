@@ -4,6 +4,7 @@ use crate::commit_actions::{failure, git};
 use git2::{Oid, Repository};
 use std::path::Path;
 
+/// The reference and commit displayed when the user opens a history confirmation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryHead {
   reference: String,
@@ -11,11 +12,13 @@ pub struct HistoryHead {
 }
 
 impl HistoryHead {
+  /// Present the expected HEAD in a confirmation or stale-state diagnostic.
   pub fn label(&self) -> String {
     self.reference.strip_prefix("refs/heads/").map(str::to_owned).unwrap_or_else(|| format!("detached HEAD at {:.7}", self.id.to_string()))
   }
 }
 
+/// Identify the current branch or detached HEAD along with its commit.
 fn read_head(repository: &Repository) -> Result<HistoryHead, String> {
   let head = repository.head().map_err(|error| error.to_string())?;
   let id = head.peel_to_commit().map_err(|error| error.to_string())?.id();
@@ -23,11 +26,13 @@ fn read_head(repository: &Repository) -> Result<HistoryHead, String> {
   Ok(HistoryHead { reference, id })
 }
 
+/// Read the reference and commit that the history UI must confirm.
 pub fn history_head(path: &Path) -> Result<HistoryHead, String> {
   let repository = Repository::discover(path).map_err(|error| error.to_string())?;
   read_head(&repository)
 }
 
+/// Reopen and revalidate the repository before acting on an earlier confirmation.
 fn checked_repository(path: &Path, expected: &HistoryHead) -> Result<Repository, String> {
   let repository = Repository::discover(path).map_err(|error| error.to_string())?;
   crate::operation::require_idle(&repository)?;
@@ -37,6 +42,7 @@ fn checked_repository(path: &Path, expected: &HistoryHead) -> Result<Repository,
   Ok(repository)
 }
 
+/// Select how much of the reference, index, and working tree a reset may update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResetMode {
   Soft,
@@ -44,6 +50,7 @@ pub enum ResetMode {
   Hard,
 }
 
+/// Reset using the confirmed mode and reject a stale HEAD snapshot.
 pub fn reset_to_commit(path: &Path, expected: &HistoryHead, id: &str, mode: ResetMode) -> Result<(), String> {
   let repository = checked_repository(path, expected)?;
   let id = Oid::from_str(id).map_err(|error| error.to_string())?;
@@ -60,6 +67,7 @@ pub fn reset_to_commit(path: &Path, expected: &HistoryHead, id: &str, mode: Rese
   Ok(())
 }
 
+/// Replay commits onto the selected target and report whether Git needs further input.
 pub fn rebase_onto(path: &Path, expected: &HistoryHead, branch: &str, remote: Option<&str>) -> Result<crate::Operation, String> {
   let repository = checked_repository(path, expected)?;
   if !expected.reference.starts_with("refs/heads/") {

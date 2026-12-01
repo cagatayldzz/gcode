@@ -1,3 +1,5 @@
+# Keep terminal emulation and operating-system process integration below the interface layer.
+
 [package]
 name = "ws-terminal"
 version.workspace = true

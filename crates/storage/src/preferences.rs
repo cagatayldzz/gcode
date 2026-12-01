@@ -1,3 +1,5 @@
+//! Defines profile preferences and the defaults used when stored values are missing or invalid.
+
 use serde_json::{json, Value};
 use std::{
   io,
@@ -15,6 +17,7 @@ pub enum ThemeChoice {
 }
 
 impl ThemeChoice {
+  /// Encode the theme choice as its persisted setting name.
   fn name(self) -> &'static str {
     match self {
       Self::System => "system",
@@ -23,6 +26,7 @@ impl ThemeChoice {
     }
   }
 
+  /// Decode a theme setting and use the default for unknown values.
   fn from_name(name: &str) -> Self {
     match name {
       "light" => Self::Light,
@@ -45,6 +49,7 @@ pub enum FontChoice {
 }
 
 impl FontChoice {
+  /// Encode the font choice with its stable setting name.
   fn name(self) -> &'static str {
     match self {
       Self::Geist => "geist",
@@ -53,6 +58,7 @@ impl FontChoice {
     }
   }
 
+  /// Decode a font setting and use the default for unknown values.
   fn from_name(name: &str) -> Self {
     match name {
       "inter" => Self::Inter,
@@ -115,10 +121,12 @@ impl ActivityBarLayout {
     self.arranged(all).into_iter().filter(|id| !self.is_hidden(id)).collect()
   }
 
+  /// Check whether the user hid the activity button identified by this key.
   pub fn is_hidden(&self, id: &str) -> bool {
     self.hidden.iter().any(|hidden| hidden == id)
   }
 
+  /// Update the stored visibility of an activity button.
   pub fn set_hidden(&mut self, id: &str, hidden: bool) {
     self.hidden.retain(|other| other != id);
     if hidden {
@@ -164,6 +172,7 @@ pub struct Preferences {
 }
 
 impl Default for Preferences {
+  /// Supply the initial settings and fallback values for incomplete files.
   fn default() -> Self {
     Self {
       theme: ThemeChoice::default(),
@@ -200,6 +209,7 @@ impl Preferences {
     }
   }
 
+  /// Persist the profile preferences through the atomic JSON writer.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({
       "theme": self.theme.name(),
@@ -218,6 +228,7 @@ impl Preferences {
   }
 }
 
+/// Clamp a stored size to the editor's supported range and fall back when missing.
 fn font_size(value: Option<&Value>, default: u32) -> u32 {
   value.and_then(Value::as_u64).map_or(default, |size| size.clamp(*FONT_SIZES.start() as u64, *FONT_SIZES.end() as u64) as u32)
 }

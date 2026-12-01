@@ -1,3 +1,5 @@
+//! Checks mouse report coordinates, modifiers, and actions in terminal reporting modes.
+
 use ws_terminal::{encode_mouse, Modifiers, MouseAction, MouseButton, MouseEvent};
 
 fn event(button: MouseButton, action: MouseAction, column: usize, line: usize) -> MouseEvent {

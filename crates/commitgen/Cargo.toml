@@ -1,3 +1,5 @@
+# Build the commit-message providers. The macOS bundle script compiles the separate Swift helper.
+
 [package]
 name = "ws-commitgen"
 version.workspace = true

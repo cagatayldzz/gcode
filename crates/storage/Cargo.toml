@@ -1,3 +1,5 @@
+# Build profile and project persistence without a dependency on the desktop interface.
+
 [package]
 name = "ws-storage"
 version.workspace = true

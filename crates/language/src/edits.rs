@@ -1,3 +1,5 @@
+//! Applies language-server text edits using UTF-16 positions and validates their ranges before changing text.
+
 use lsp_types::{Position, TextEdit};
 
 /// Applies a server's edits to a single unchanged document. LSP coordinates are UTF-16.

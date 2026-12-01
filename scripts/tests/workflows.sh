@@ -13,6 +13,7 @@ for job in Checks Lint Test; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
 assert_contains "cargo test \$CI_CARGO_FLAGS -p ws-ui --test window_render" "$ci" "CI exercises the interface headlessly"
+# Catch configuration fragments that would violate the release workflow contract.
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
 assert_contains "runs-on: macos-15" "$ci" "CI builds on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"

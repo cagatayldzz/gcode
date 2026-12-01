@@ -1,3 +1,5 @@
+//! Checks compact formatting of file sizes and elapsed times in the interface.
+
 #[path = "../src/labels.rs"]
 mod labels;
 

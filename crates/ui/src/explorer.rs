@@ -30,6 +30,7 @@ pub(crate) fn rows(root: &Path, expanded: &HashSet<PathBuf>) -> Vec<Row> {
   out
 }
 
+/// Read and sort siblings, then recurse only into folders expanded in the Explorer.
 fn collect(dir: &Path, depth: usize, inherited: bool, rules: Option<&ws_git::IgnoreRules>, expanded: &HashSet<PathBuf>, out: &mut Vec<Row>) {
   let Ok(entries) = fs::read_dir(dir) else { return };
   let mut children: Vec<(String, Row)> = entries
@@ -89,6 +90,7 @@ fn compare_names(mut left: &[u8], mut right: &[u8]) -> Ordering {
   left.cmp(right)
 }
 
+/// Separate the leading digit run and strip zero padding before comparing its value.
 fn number_prefix(name: &[u8]) -> (&[u8], &[u8]) {
   let (digits, rest) = name.split_at(name.iter().position(|byte| !byte.is_ascii_digit()).unwrap_or(name.len()));
   let significant = digits.iter().position(|&byte| byte != b'0').unwrap_or(digits.len());
@@ -142,6 +144,7 @@ pub(crate) fn copy_file(source: &Path, target: &Path, metadata: &fs::Metadata, d
   Err(std::io::Error::other("No available name for a copy."))
 }
 
+/// Generate a sibling filename for the next available copy number.
 fn duplicate_path(path: &Path, index: u32) -> PathBuf {
   let mut name = path.file_stem().unwrap_or_default().to_os_string();
   name.push(" copy");
@@ -155,6 +158,7 @@ fn duplicate_path(path: &Path, index: u32) -> PathBuf {
   path.with_file_name(name)
 }
 
+/// Copy a file while preserving an existing destination if one is already present.
 fn copy_to_new_file(source: &Path, target: &Path, metadata: &fs::Metadata) -> std::io::Result<()> {
   if metadata.is_symlink() {
     return std::os::unix::fs::symlink(fs::read_link(source)?, target);
@@ -171,6 +175,7 @@ fn copy_to_new_file(source: &Path, target: &Path, metadata: &fs::Metadata) -> st
   result
 }
 
+/// Reproduce directory contents at a new destination.
 fn copy_directory(source: &Path, target: &Path, metadata: &fs::Metadata) -> std::io::Result<()> {
   if target.starts_with(source) {
     return Err(std::io::Error::other("A folder cannot be copied into itself."));

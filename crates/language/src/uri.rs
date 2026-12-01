@@ -1,3 +1,5 @@
+//! Converts local paths to language-server file URIs and back.
+
 use std::path::{Path, PathBuf};
 
 /// The `file://` address of an absolute path.

@@ -1,3 +1,5 @@
+//! Checks conflict marker parsing on complete blocks and incomplete text.
+
 use ws_git::conflict_markers::conflict_regions;
 
 #[test]

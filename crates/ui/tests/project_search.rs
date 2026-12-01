@@ -1,3 +1,5 @@
+//! Checks project text search and conflict-safe replacements using local files.
+
 #[path = "../src/project_search.rs"]
 mod project_search;
 

@@ -5,6 +5,7 @@ use ws_git::Worktree;
 
 const WORKTREE_DIALOG_WIDTH: Pixels = px(600.);
 
+/// Tracks the linked checkouts displayed by the worktree manager.
 pub(super) struct WorktreeList {
   root: PathBuf,
   current: PathBuf,
@@ -12,6 +13,7 @@ pub(super) struct WorktreeList {
 }
 
 impl WorktreeList {
+  /// Load the repository's registered worktrees to refresh the manager.
   fn read(root: PathBuf) -> Result<Self, String> {
     let current = ws_git::workdir_file(&root, Path::new(""))
       .ok_or("Open a Git working folder to manage its worktrees.")?
@@ -22,6 +24,7 @@ impl WorktreeList {
   }
 }
 
+/// Carries a worktree command and the checkout selected in the dialog.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 pub(super) struct ManageWorktree {
@@ -29,6 +32,7 @@ pub(super) struct ManageWorktree {
   operation: WorktreeAction,
 }
 
+/// Identifies which worktree operation was chosen by the user.
 #[derive(Clone, PartialEq)]
 enum WorktreeAction {
   Open(PathBuf),
@@ -37,6 +41,7 @@ enum WorktreeAction {
 }
 
 impl Workspace {
+  /// Open the worktree manager for the active repository.
   pub(super) fn show_worktrees(&mut self, _: &crate::ShowWorktrees, window: &mut Window, cx: &mut Context<Self>) {
     if !self.settings.read(cx).preferences.worktrees {
       return;
@@ -73,6 +78,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Draw available checkouts and their worktree actions.
   fn render_worktree_dialog(&self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let branch = cx.new(|cx| InputState::new(window, cx).placeholder("Local branch name"));
     let path = cx.new(|cx| InputState::new(window, cx).placeholder("Absolute path to a new folder"));
@@ -148,6 +154,7 @@ impl Workspace {
     });
   }
 
+  /// Resolve the requested worktree action against the repository that opened the dialog.
   pub(super) fn manage_worktree(&mut self, action: &ManageWorktree, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&action.root) || self.worktree_task.is_some() {
       return;
@@ -185,6 +192,7 @@ impl Workspace {
     }
   }
 
+  /// Run the requested update and refresh the worktree list when the task completes.
   fn change_worktree(&mut self, action: ManageWorktree, window: &mut Window, cx: &mut Context<Self>) {
     let ManageWorktree { root, operation } = action;
     if self.projects.active.as_ref() != Some(&root) || self.worktree_task.is_some() {

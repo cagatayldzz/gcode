@@ -1,3 +1,5 @@
+//! Runs commits against real Git hooks and verifies index isolation, signing failures, and rollback.
+
 use std::{
   fs,
   os::unix::fs::PermissionsExt as _,

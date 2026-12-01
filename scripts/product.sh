@@ -10,6 +10,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 key="${1:?Usage: scripts/product.sh name|slug|env_prefix|bundle_id|legacy_name}"
 
+# Read a scalar product value without requiring a separate TOML parser in shell scripts.
 value() {
   sed -n "s/^$1 = \"\([^\"]*\)\".*/\1/p" "$root/product.toml" | head -n 1
 }

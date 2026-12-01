@@ -1,3 +1,5 @@
+# Build and upload a macOS archive using inputs stamped by the release workflow.
+
 name: Build native release
 description: Build, sign, notarize, and package the macOS application.
 inputs:

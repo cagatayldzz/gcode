@@ -11,6 +11,7 @@ use gpui_kit::{component::WindowExt as _, *};
 const DIALOG_WIDTH: Pixels = px(560.);
 
 impl Workspace {
+  /// Attach the command and project list to the active workspace when opening the palette.
   pub fn open_command_palette(&mut self, _: &OpenCommandPalette, window: &mut Window, cx: &mut Context<Self>) {
     let projects = self.projects.projects.iter().map(|project| (project.path.clone(), project.name())).collect();
     let open = self.projects.active.clone();

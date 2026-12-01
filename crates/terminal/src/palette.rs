@@ -1,3 +1,5 @@
+//! Defines terminal RGB colors and the ANSI palette used for indexed and dimmed text.
+
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
 /// An sRGB color.
@@ -18,6 +20,7 @@ impl Rgb {
     ((self.r as u32) << 16) | ((self.g as u32) << 8) | self.b as u32
   }
 
+  /// Reduce color intensity for the terminal's faint rendition.
   fn dimmed(self) -> Self {
     let dim = |channel: u8| (channel as u16 * 2 / 3) as u8;
     Self::new(dim(self.r), dim(self.g), dim(self.b))
@@ -65,6 +68,7 @@ impl Palette {
     }
   }
 
+  /// Provide the default palette for a terminal session with no custom colors.
   pub fn dark() -> Self {
     Self {
       foreground: Rgb::new(0xd4, 0xd4, 0xd4),
@@ -113,6 +117,7 @@ impl Palette {
     }
   }
 
+  /// Resolve an ANSI color index to its palette entry, color cube, or gray ramp.
   pub(crate) fn indexed(&self, index: u8) -> Rgb {
     match index {
       0..=15 => self.ansi[index as usize],

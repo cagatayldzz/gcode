@@ -29,6 +29,7 @@ pub enum Level {
 }
 
 impl Level {
+  /// Provide the short severity label used by activity log entries.
   pub fn label(self) -> &'static str {
     match self {
       Self::Info => "INFO",
@@ -123,6 +124,7 @@ fn clock() -> String {
 /// A step that takes longer than this (in milliseconds) is marked `SLOW`.
 pub const SLOW_MS: u128 = 500;
 
+/// Keep a timestamped entry in memory and mirror it to the file sink while recording.
 fn write_line(level: Level, category: &str, message: &str) {
   let entry =
     Entry { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), time: clock(), level, category: category.to_string(), message: message.to_string() };

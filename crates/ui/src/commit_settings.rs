@@ -31,6 +31,7 @@ pub(crate) struct CommitSettingsSaved {
 
 type Choice = Entity<SelectState<Vec<SharedString>>>;
 
+/// Edits the commit-message generator's provider, credentials, and prompt options.
 pub(crate) struct CommitSettings {
   config: Config,
   provider: Choice,
@@ -46,6 +47,7 @@ pub(crate) struct CommitSettings {
 
 impl EventEmitter<CommitSettingsSaved> for CommitSettings {}
 
+/// Choose the credential field label for the selected provider.
 fn token_label(tokens: u32) -> String {
   let mut digits = tokens.to_string();
   if digits.len() > 3 {
@@ -57,12 +59,14 @@ fn token_label(tokens: u32) -> String {
   }
 }
 
+/// Build an entry in the provider selector.
 fn choice(items: Vec<String>, selected: usize, window: &mut Window, cx: &mut Context<CommitSettings>) -> Choice {
   let items: Vec<SharedString> = items.into_iter().map(SharedString::from).collect();
   cx.new(|cx| SelectState::new(items, Some(IndexPath::default().row(selected)), window, cx))
 }
 
 impl CommitSettings {
+  /// Seed the form with the saved provider and prompt preferences.
   pub fn new(config: Config, instructions: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let mut models: Vec<String> = MODELS.iter().map(|model| model.to_string()).collect();
     if !models.contains(&config.model) {
@@ -103,6 +107,7 @@ impl CommitSettings {
     Self { config, provider, _provider_observer: provider_observer, api_key, api_url, models, model, tokens, language, instructions }
   }
 
+  /// Resolve the provider currently chosen in the form.
   fn selected_provider(&self, cx: &App) -> Provider {
     match self.provider.read(cx).selected_index(cx).map(|index| index.row) {
       Some(1) => Provider::AppleIntelligence,
@@ -110,6 +115,7 @@ impl CommitSettings {
     }
   }
 
+  /// Validate the form before emitting the settings for the workspace to persist.
   fn save(&mut self, cx: &mut Context<Self>) {
     let mut config = self.config.clone();
     config.provider = self.selected_provider(cx);
@@ -156,10 +162,12 @@ impl CommitSettings {
       .when_some(help, |section, help| section.child(Label::new(help).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
   }
 
+  /// Use the same label and control layout throughout commit settings.
   fn row(label: &'static str, control: impl IntoElement) -> AnyElement {
     h_flex().gap_3().items_center().justify_between().child(Label::new(label)).child(control).into_any_element()
   }
 
+  /// Build a settings switch that writes its change to the in-progress configuration.
   fn toggle(&self, id: &'static str, label: &'static str, checked: bool, change: fn(&mut Config, bool), cx: &mut Context<Self>) -> AnyElement {
     Self::row(
       label,
@@ -172,6 +180,7 @@ impl CommitSettings {
 }
 
 impl Render for CommitSettings {
+  /// Display the selected provider's fields and the prompt configuration controls.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let apple = self.selected_provider(cx) == Provider::AppleIntelligence;

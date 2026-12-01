@@ -4,6 +4,7 @@ use super::*;
 use std::cell::Cell;
 
 impl Workspace {
+  /// Ask before trusting a project's own language server executable.
   pub(super) fn confirm_enable_language_servers(&mut self, _: &EnableProjectLanguageServers, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.active.clone() else {
       window.push_notification(crate::failure("Open a project before enabling language servers."), cx);
@@ -38,6 +39,7 @@ impl Workspace {
     });
   }
 
+  /// Revoke language-server approval and stop the project's editor sessions.
   pub(super) fn disable_language_servers(&mut self, _: &DisableProjectLanguageServers, window: &mut Window, cx: &mut Context<Self>) {
     for panel in self.editor_panels() {
       panel.update(cx, |editor, cx| editor.disable_language_servers(cx));
@@ -268,12 +270,14 @@ impl Workspace {
     });
   }
 
+  /// Remove the project group from the profile's organization.
   pub(crate) fn delete_category(&mut self, id: &str, cx: &mut Context<Self>) {
     self.projects.remove_category(id);
     self.persist_projects();
     cx.notify();
   }
 
+  /// Update the project ordering or category when a row is moved.
   pub(crate) fn move_project(&mut self, path: &Path, category: Option<&str>, cx: &mut Context<Self>) {
     self.projects.set_category(path, category);
     self.persist_projects();
@@ -625,6 +629,7 @@ impl Workspace {
     Ok(target)
   }
 
+  /// Switch the window to the selected project and restore its view state.
   pub(super) fn select_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&path) {
       self.switch_project(window, cx, move |projects| projects.active = Some(path));
@@ -845,6 +850,7 @@ impl Workspace {
       .detach();
   }
 
+  /// Refresh project data while preserving the path that should be shown in the Explorer.
   pub(super) fn refresh_with_explorer_reveal(&mut self, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let expanded = self.expanded.clone();

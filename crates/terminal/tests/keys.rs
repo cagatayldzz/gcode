@@ -1,3 +1,5 @@
+//! Checks terminal key encoding, modifiers, path escaping, and bracketed paste.
+
 use ws_terminal::{dropped_paths, encode_key, paste_bytes, Modifiers};
 
 #[test]

@@ -1,3 +1,5 @@
+//! Checks draft recovery and prevents overwriting files that changed after review.
+
 use std::{fs, os::unix::fs::PermissionsExt as _};
 use ws_storage::{write_if_current, Draft, FileVersion, RecoveryJournal};
 

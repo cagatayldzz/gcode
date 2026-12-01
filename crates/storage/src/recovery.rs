@@ -1,3 +1,5 @@
+//! Persists unsaved editor drafts with the disk versions needed for safe recovery.
+
 use crate::{files::temporary_for, FileVersion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -12,16 +14,19 @@ use std::{
 /// Unsaved text and the disk version it was edited from.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Draft {
+  /// Recover the original target path from the stored draft record.
   path: Vec<u8>,
   pub text: String,
   pub base: Option<FileVersion>,
 }
 
 impl Draft {
+  /// Capture unsaved text together with the disk version it was edited from.
   pub fn new(path: &Path, text: String, base: Option<FileVersion>) -> Self {
     Self { path: path.as_os_str().as_encoded_bytes().to_vec(), text, base }
   }
 
+  /// Recover the original target path from the stored draft record.
   pub fn path(&self) -> PathBuf {
     OsString::from_vec(self.path.clone()).into()
   }
@@ -31,10 +36,12 @@ impl Draft {
 pub struct RecoveryJournal(PathBuf);
 
 impl RecoveryJournal {
+  /// Point the journal at the recovery directory for one profile.
   pub fn new(profile_dir: &Path) -> Self {
     Self(profile_dir.join("editor-recovery"))
   }
 
+  /// Read recoverable drafts and report how many records could not be decoded.
   pub fn load(&self) -> io::Result<(Vec<Draft>, usize)> {
     let entries = match fs::read_dir(&self.0) {
       Ok(entries) => entries,
@@ -66,6 +73,7 @@ impl RecoveryJournal {
     Ok((drafts, unreadable))
   }
 
+  /// Replace the draft entry for this file with the most recent unsaved text.
   pub fn store(&self, draft: &Draft) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(&self.0)?;
     let path = self.entry(&draft.path());
@@ -76,6 +84,7 @@ impl RecoveryJournal {
     Ok(())
   }
 
+  /// Clear the stored draft when the file no longer needs recovery.
   pub fn remove(&self, path: &Path) -> io::Result<()> {
     match fs::remove_file(self.entry(path)) {
       Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -83,6 +92,7 @@ impl RecoveryJournal {
     }
   }
 
+  /// Derive the journal filename from the original target path.
   fn entry(&self, path: &Path) -> PathBuf {
     // The digest has no hex formatting since sha2 0.11: each byte is written as two lowercase hex digits.
     let name: String = Sha256::digest(path.as_os_str().as_encoded_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();

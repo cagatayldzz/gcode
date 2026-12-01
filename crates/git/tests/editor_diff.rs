@@ -1,3 +1,5 @@
+//! Exercises editor diff actions against Git and checks that stale selections are rejected.
+
 use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, process::Command};
 use ws_git::editor_diff::{apply_editor_hunk, editor_diff, HunkAction};
 

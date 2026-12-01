@@ -1,3 +1,5 @@
+//! Tests the extension package lifecycle with local fixtures and verifies manifest and checksum rejection.
+
 use sha2::{Digest, Sha256};
 use ws_extensions::{install_from, installed_in, parse_index, parse_manifest, set_enabled_in, uninstall_in, Available, ExtensionError};
 

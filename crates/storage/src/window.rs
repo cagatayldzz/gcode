@@ -1,3 +1,5 @@
+//! Validates and saves window bounds and presentation mode.
+
 use crate::data_dir;
 use serde_json::{json, Value};
 use std::{
@@ -15,6 +17,7 @@ pub enum WindowMode {
 }
 
 impl WindowMode {
+  /// Encode the window presentation mode in the saved placement.
   fn name(self) -> &'static str {
     match self {
       Self::Windowed => "windowed",
@@ -23,6 +26,7 @@ impl WindowMode {
     }
   }
 
+  /// Decode the saved mode with a fallback for unknown values.
   fn from_name(name: &str) -> Self {
     match name {
       "maximized" => Self::Maximized,
@@ -63,6 +67,7 @@ impl WindowPlacement {
     (placement.width >= 100. && placement.height >= 100.).then_some(placement)
   }
 
+  /// Persist the window bounds and presentation mode for the next launch.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({ "x": self.x, "y": self.y, "width": self.width, "height": self.height, "mode": self.mode.name() });
     crate::write_json(path, &value)

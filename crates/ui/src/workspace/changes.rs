@@ -3,6 +3,7 @@
 use super::*;
 
 impl Workspace {
+  /// Switch between an individual file diff and the combined patch.
   pub(super) fn toggle_all_changes(&mut self, _: &ToggleAllChanges, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     self.all_changes_open = !self.all_changes_open;
@@ -50,6 +51,7 @@ impl Workspace {
     }
   }
 
+  /// Reveal the selected working-tree path through the system file manager.
   pub(super) fn show_change_in_finder(root: PathBuf, file: PathBuf, window: &mut Window, cx: &mut App) {
     let work = cx.background_executor().spawn(async move {
       let path = ws_git::workdir_file(&root, &file).ok_or("The repository's working folder is unavailable.")?;
@@ -156,6 +158,7 @@ impl Workspace {
     });
   }
 
+  /// Confirm and discard the selected paths in the active project.
   pub(super) fn discard_changes(&mut self, root: PathBuf, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
     if self.committing || self.discarding || self.projects.active.as_ref() != Some(&root) {
       return;
@@ -219,6 +222,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Collect the paths currently checked for a selected-file commit.
   pub(super) fn selected_commit_files(&self, git: &ws_git::Summary) -> Vec<PathBuf> {
     git
       .changes
@@ -228,6 +232,7 @@ impl Workspace {
       .collect()
   }
 
+  /// Apply the selected staging or unstaging request and refresh the Git view.
   pub(super) fn stage_change(&mut self, request: &crate::change_view::StageRequest, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&request.root)
       || self.stage_task.is_some()
@@ -261,6 +266,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Start a commit using the contents already in Git's index.
   pub(super) fn commit_staged_changes(&mut self, _: &crate::CommitStagedChanges, window: &mut Window, cx: &mut Context<Self>) {
     self.run_commit(true, window, cx);
   }
@@ -270,6 +276,7 @@ impl Workspace {
     self.run_commit(false, window, cx);
   }
 
+  /// Run the commit operation for this project and apply its result when it completes.
   fn run_commit(&mut self, staged: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.committing || self.discarding || self.stage_task.is_some() || git.operation != ws_git::Operation::Idle || self.merge_task.is_some() {

@@ -7,10 +7,13 @@ import workspaceLight from '../images/workspace-light.svg'
 import gitDark from '../images/git-dark.svg'
 import gitLight from '../images/git-light.svg'
 
+// Use the site configuration for the product name and release download URL.
 const { site, theme } = useData<{ downloadUrl: string }>()
+// Keep the preview controls independent of the surrounding site appearance.
 const currentPreview = ref(0)
 const lightPreview = ref(false)
 
+// The two screenshots have paired light and dark assets with matching descriptions.
 const previews = [
   {
     label: 'Editor & terminal',
@@ -26,6 +29,7 @@ const previews = [
   }
 ]
 
+// Each feature links to its walkthrough through the configured Pages base path.
 const features = [
   {
     title: 'Projects that stay ready',
@@ -49,10 +53,12 @@ const features = [
   }
 ]
 
+// Resolve the displayed asset from the selected preview without recreating the options.
 const preview = computed(() => previews[currentPreview.value])
 </script>
 
 <template>
+  <!-- The shared VitePress layout supplies navigation around this landing content. -->
   <main class="landing" aria-labelledby="landing-title">
     <section class="hero">
       <div class="wrap hero-content">
@@ -66,6 +72,7 @@ const preview = computed(() => previews[currentPreview.value])
         </div>
         <p class="requirements">Apple Silicon · macOS 15 or later</p>
 
+        <!-- Keep preview controls grouped for keyboard and assistive technology navigation. -->
         <figure class="showcase">
           <div class="preview-bar">
             <div class="preview-tabs" role="group" aria-label="Workspace previews">
@@ -106,6 +113,7 @@ const preview = computed(() => previews[currentPreview.value])
 </template>
 
 <style scoped>
+/* Keep landing styles local so the documentation uses the standard VitePress typography. */
 .landing {
   --accent: #aecbff;
   --hero-text: #f1f5ff;
@@ -236,6 +244,7 @@ h2 {
 .next { text-align: center; }
 .next h2 { max-width: none; }
 .landing :focus-visible { outline: 2px solid #769df5; outline-offset: 3px; }
+/* Stack the feature links where a two-column layout would crowd their descriptions. */
 @media (max-width: 37.5rem) {
   .wrap { width: calc(100% - 2rem); }
   .feature-grid { grid-template-columns: 1fr; }

@@ -1,3 +1,5 @@
+//! Coordinates disk saves, overwrite review, and recovery state for the editor panes in a window.
+
 use super::*;
 use crate::{
   editor::{read_editor_text, SaveOutcome},
@@ -10,6 +12,7 @@ use gpui_kit::component::{
 use ws_storage::FileVersion;
 
 impl Workspace {
+  /// Route Save to the editor group that owns the focused document.
   pub fn save_file(&mut self, _: &SaveFile, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_actions.focused_side(window, cx).is_some() {
       return;
@@ -23,6 +26,7 @@ impl Workspace {
     }
   }
 
+  /// Route the formatting command to the active editor and its language session.
   pub(super) fn format_document(&mut self, _: &crate::FormatDocument, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_actions.focused_side(window, cx).is_none() {
       if let Some(path) = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf) {
@@ -31,6 +35,7 @@ impl Workspace {
     }
   }
 
+  /// Keep the formatting task tied to the buffer that requested it.
   fn run_formatter(&mut self, path: PathBuf, save_after: bool, window: &mut Window, cx: &mut Context<Self>) {
     if self.editor_formats.contains_key(&path) || self.editor_saves.contains_key(&path) {
       return;
@@ -70,6 +75,7 @@ impl Workspace {
     );
   }
 
+  /// Validate and snapshot a buffer before dispatching its disk write.
   fn save_editor_file(&mut self, path: PathBuf, approval: Option<&Option<FileVersion>>, window: &mut Window, cx: &mut Context<Self>) {
     if self.editor_saves.contains_key(&path) {
       return;
@@ -113,6 +119,7 @@ impl Workspace {
     );
   }
 
+  /// Offer recovery choices after a save discovers different contents on disk.
   fn show_disk_conflict(
     &self,
     path: PathBuf,
@@ -166,6 +173,7 @@ impl Workspace {
     });
   }
 
+  /// Show the buffer and disk contents before the user chooses how to proceed.
   fn compare_disk_conflict(&mut self, path: PathBuf, approved: Option<FileVersion>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(local) = self.editor_for_path(&path, cx).read(cx).buffer_text(&path, cx) else { return };
     let input = path.clone();
@@ -199,6 +207,7 @@ impl Workspace {
     }));
   }
 
+  /// Replace the editor contents with the disk version chosen in the conflict view.
   fn reload_conflict(&mut self, path: PathBuf, version: Option<&FileVersion>, window: &mut Window, cx: &mut Context<Self>) {
     match self.editor_for_path(&path, cx).update(cx, |editor, cx| editor.reload_from_disk(&path, version, window, cx)) {
       Ok(true) => {}
@@ -210,6 +219,7 @@ impl Workspace {
     };
   }
 
+  /// Offer a separate destination for preserving the editor contents.
   fn save_conflict_copy(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let Some(folder) = path.parent() else { return };
     let selected = cx.prompt_for_new_path(folder, path.file_name().and_then(|name| name.to_str()));

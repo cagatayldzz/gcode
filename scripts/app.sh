@@ -18,6 +18,7 @@ product_slug="$("$project_dir/scripts/product.sh" slug)"
 product_bundle_id="$("$project_dir/scripts/product.sh" bundle_id)"
 app_dir="$project_dir/dist/$product_name.app"
 
+# Print an actionable build diagnostic and stop the selected operation.
 fail() {
   echo "$1" >&2
   exit 1
@@ -99,6 +100,7 @@ compile() {
   cargo build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
 }
 
+# Assemble the executable, metadata, and resources at the selected bundle path.
 bundle() {
   rm -rf "$app_dir"
   mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
@@ -154,6 +156,7 @@ stop_running_app() {
   sleep 0.5
 }
 
+# Build and sign the bundle without starting the desktop application.
 build_app() {
   compile
   bundle

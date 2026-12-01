@@ -8,6 +8,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
+/// A registered checkout with the branch and status needed by the worktree manager.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Worktree {
   pub path: PathBuf,
@@ -17,6 +18,7 @@ pub struct Worktree {
   pub prunable: bool,
 }
 
+/// List the main checkout and linked worktrees registered by Git.
 pub fn worktrees(root: &Path) -> Result<Vec<Worktree>, String> {
   let output = git(root, &["worktree", "list", "--porcelain", "-z"])?;
   if !output.status.success() {
@@ -37,6 +39,7 @@ pub fn worktrees(root: &Path) -> Result<Vec<Worktree>, String> {
   Ok(trees)
 }
 
+/// Reject a branch already checked out in another worktree.
 pub(crate) fn require_branch_available(repository: &Repository, branch: &str) -> Result<(), String> {
   if !repository.is_worktree() && repository.worktrees().map_err(|error| error.to_string())?.is_empty() {
     return Ok(());
@@ -50,20 +53,24 @@ pub(crate) fn require_branch_available(repository: &Repository, branch: &str) ->
   Ok(())
 }
 
+/// Resolve the source checkout's HEAD for a new worktree or agent review.
 pub fn head_commit_id(root: &Path) -> Result<String, String> {
   let repository = Repository::discover(root).map_err(|error| error.to_string())?;
   crate::operation::require_idle(&repository)?;
   repository.head().and_then(|head| head.peel_to_commit()).map(|commit| commit.id().to_string()).map_err(|error| error.to_string())
 }
 
+/// Create the checkout for an existing branch at the requested path.
 pub fn add_worktree(root: &Path, path: &Path, branch: &str) -> Result<PathBuf, String> {
   create_worktree(root, path, branch, None)
 }
 
+/// Start a new branch and linked checkout from an explicit base commit.
 pub fn add_worktree_at_commit(root: &Path, path: &Path, branch: &str, base: &str) -> Result<PathBuf, String> {
   create_worktree(root, path, branch, Some(base))
 }
 
+/// Validate the destination and pass branch creation or checkout arguments to Git.
 fn create_worktree(root: &Path, path: &Path, branch: &str, base: Option<&str>) -> Result<PathBuf, String> {
   if !path.is_absolute() || path.file_name().is_none() {
     return Err("Enter an absolute path to a new worktree folder.".into());
@@ -101,6 +108,7 @@ fn create_worktree(root: &Path, path: &Path, branch: &str, base: Option<&str>) -
   Ok(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
 }
 
+/// Revalidate the selected worktree before asking Git to remove its checkout.
 pub fn remove_worktree(root: &Path, expected: &Worktree) -> Result<(), String> {
   let repository = Repository::discover(root).map_err(|error| error.to_string())?;
   let active = repository.workdir().ok_or("The repository has no working folder.")?;

@@ -1,3 +1,5 @@
+//! Checks cell selections for clicks, word ranges, modifier clicks, and keyboard movement.
+
 #[path = "../src/selection.rs"]
 mod selection;
 

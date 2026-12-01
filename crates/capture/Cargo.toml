@@ -1,3 +1,5 @@
+# Build the screenshot capture CLI and its argument-parsing library.
+
 [package]
 name = "ws-capture"
 version.workspace = true

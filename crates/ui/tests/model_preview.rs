@@ -1,3 +1,5 @@
+//! Checks GLB loading and rendered previews using model data constructed in the test.
+
 #[path = "../src/model_preview.rs"]
 mod model_preview;
 

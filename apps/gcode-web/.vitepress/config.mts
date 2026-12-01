@@ -1,8 +1,10 @@
+// Build the website and its documentation from the same VitePress configuration.
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
+// Read the site title from the same product metadata as the desktop build.
 const productName = execFileSync('bash', ['scripts/product.sh', 'name'], {
   cwd: repositoryRoot,
   encoding: 'utf8'
@@ -13,6 +15,7 @@ export default defineConfig({
   title: productName,
   description: 'A native macOS workspace for code, terminals, Git, and AI agents.',
   lang: 'en',
+  // Keep page and asset URLs valid when GitHub Pages serves the site under a repository prefix.
   base: `${(process.env.DOCS_BASE ?? '/').replace(/\/$/, '')}/`,
   cleanUrls: true,
   outDir: 'dist',
@@ -46,6 +49,7 @@ export default defineConfig({
       { text: 'Development', link: '/development/', activeMatch: '^/development/' },
       { text: 'Releases', link: `${repositoryUrl}/releases` }
     ],
+    // Keep separate tables of contents for the user guide, architecture, and contributor docs.
     sidebar: {
       '/guide/': [
         {

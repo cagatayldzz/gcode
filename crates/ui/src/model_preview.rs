@@ -14,11 +14,16 @@ pub(crate) const DEFAULT_PITCH: f32 = -15.0;
 
 /// The side of the first picture, drawn before the size of the view is known.
 pub(crate) const PREVIEW_SIZE: u32 = 384;
+/// Ceiling for the geometry retained by the software preview.
 const MAX_TRIANGLES: usize = 500_000;
+/// Bound the amount of scene-tree traversal for a single model.
 const MAX_SCENE_NODES: usize = 50_000;
+/// Cap decoded texture pixels retained by the preview.
 const MAX_TEXTURE_BYTES: usize = 64 * 1024 * 1024;
+/// Limit the amount of per-pixel rasterization work for one frame.
 const MAX_PIXEL_CHECKS: usize = 40_000_000;
 
+/// The geometry and material information needed to draw one projected face.
 struct Triangle {
   points: [Vec3; 3],
   color: [f32; 4],
@@ -33,6 +38,7 @@ pub(crate) struct Model {
 }
 
 impl Model {
+  /// Read and normalize embedded GLB geometry for repeated camera renders.
   pub(crate) fn parse(bytes: Vec<u8>) -> Result<Self, String> {
     parse(bytes).map(|triangles| Self { triangles })
   }
@@ -44,6 +50,7 @@ impl Model {
   }
 }
 
+/// Walk the selected scene, collect bounded triangle and texture data, and fit its bounds to the preview.
 fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
   if !bytes.starts_with(b"glTF") {
     return Err("Expected a binary glTF file. If it uses Git LFS, fetch the model data first.".into());
@@ -186,6 +193,7 @@ fn validate_geometry(gltf: &gltf::Gltf, buffer_len: usize) -> Result<(), String>
   Ok(())
 }
 
+/// Load texture pixels for a supported embedded model image.
 fn decode_texture(image: gltf::Image<'_>, buffer: &[u8], budget: usize) -> Result<RgbaImage, String> {
   let gltf::image::Source::View { view, mime_type } = image.source() else { return Err("Expected an embedded texture.".into()) };
   let format = match mime_type {
@@ -210,6 +218,7 @@ fn decode_texture(image: gltf::Image<'_>, buffer: &[u8], budget: usize) -> Resul
   reader.decode().map(|image| image.into_rgba8()).map_err(|error| error.to_string())
 }
 
+/// Render the model view into the image used by the editor preview.
 fn render(triangles: &[Triangle], width: u32, height: u32, yaw: f32, pitch: f32, zoom: f32) -> Result<Arc<RenderImage>, String> {
   let rotation = Quat::from_rotation_x(pitch.to_radians()) * Quat::from_rotation_y(yaw.to_radians());
   let light = Vec3::new(-0.4, 0.7, 1.0).normalize();

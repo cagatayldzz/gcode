@@ -1,3 +1,5 @@
+# Build hosted repository APIs and account storage independently of window state.
+
 [package]
 name = "ws-hosting"
 version.workspace = true

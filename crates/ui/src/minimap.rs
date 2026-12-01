@@ -18,23 +18,27 @@ mod outline;
 pub(crate) use outline::line_styles;
 use outline::{sample, Line};
 
+/// Tracks the reduced document preview and its relation to the editor viewport.
 pub(crate) struct Minimap {
   editor: Entity<EditorState>,
   lines: Arc<[Line]>,
   git_changes: Arc<[ws_git::editor_diff::EditorChange]>,
   language: &'static str,
   drag_anchor: Rc<Cell<Option<Pixels>>>,
+  /// Refresh the cached sample using the current editor contents and viewport.
   refresh: Option<Task<()>>,
   _changes: Subscription,
   _theme: Subscription,
 }
 
 impl Minimap {
+  /// Update the diff marks visible beside the sampled source lines.
   pub fn set_git_changes(&mut self, changes: &[ws_git::editor_diff::EditorChange], cx: &mut Context<Self>) {
     self.git_changes = Arc::from(changes);
     cx.notify();
   }
 
+  /// Attach a minimap to its editor and prepare the initial line sample.
   pub fn new(editor: Entity<EditorState>, language: &'static str, cx: &mut Context<Self>) -> Self {
     let changes = cx.subscribe(&editor, |this: &mut Self, _, event: &InputEvent, cx| {
       if matches!(event, InputEvent::Change) {
@@ -56,6 +60,7 @@ impl Minimap {
     minimap
   }
 
+  /// Refresh the cached sample using the current editor contents and viewport.
   fn refresh(&mut self, debounce: bool, cx: &mut Context<Self>) {
     let text = self.editor.read(cx).text().clone();
     let language = self.language;
@@ -75,6 +80,7 @@ impl Minimap {
   }
 }
 
+/// Compute the range of positions the editor viewport can represent.
 fn scroll_range(editor: &EditorState) -> Option<Pixels> {
   let line_height = editor.line_height()?;
   let viewport = editor.input_bounds().size.height;
@@ -84,22 +90,27 @@ fn scroll_range(editor: &EditorState) -> Option<Pixels> {
   Some((content - viewport).max(Pixels::ZERO))
 }
 
+/// Normalize the current editor scroll offset for the minimap indicator.
 fn scroll_progress(editor: &EditorState, range: Pixels) -> f32 {
   (f32::from(-editor.scroll_offset().y) / f32::from(range)).clamp(0., 1.)
 }
 
+/// Size the minimap indicator relative to the visible editor region.
 fn indicator_height(track: Bounds<Pixels>, window: &Window) -> Pixels {
   (window.rem_size() * INDICATOR_HEIGHT_REMS).min(track.size.height)
 }
 
+/// Determine the spacing needed to draw the sampled lines.
 fn line_step(track: Bounds<Pixels>, lines: usize, window: &Window) -> Pixels {
   (track.size.height / lines.max(1) as f32).min(window.rem_size() * MAX_LINE_STEP_REMS)
 }
 
+/// Return how far the viewport indicator can move in the minimap.
 fn indicator_travel(track: Bounds<Pixels>, height: Pixels, lines: usize, window: &Window) -> Pixels {
   (track.size.height - height).min(line_step(track, lines, window) * lines)
 }
 
+/// Map a minimap gesture back to an editor scroll offset.
 fn scroll(editor: &Entity<EditorState>, position: Pixels, travel: Pixels, cx: &mut App) {
   if travel <= Pixels::ZERO {
     return;
@@ -112,6 +123,7 @@ fn scroll(editor: &Entity<EditorState>, position: Pixels, travel: Pixels, cx: &m
 }
 
 impl Render for Minimap {
+  /// Draw the cached source sample, Git marks, and scroll indicator.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = crate::theme::colors(cx);
     let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));

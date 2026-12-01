@@ -1,3 +1,5 @@
+//! Exercises real PTY sessions, including output, viewport scrolling, process activity, and terminal events.
+
 use std::{
   sync::mpsc,
   time::{Duration, Instant},

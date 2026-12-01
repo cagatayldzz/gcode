@@ -1,3 +1,5 @@
+//! Checks comment edits and selection mapping for line and block comment syntax.
+
 #[path = "../src/line_comments.rs"]
 mod line_comments;
 

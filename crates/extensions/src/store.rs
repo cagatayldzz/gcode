@@ -1,3 +1,5 @@
+//! Installs, enables, and removes extension packages in the application data directory.
+
 use crate::{http, manifest::parse_manifest, Available, ExtensionError, Manifest};
 use sha2::{Digest, Sha256};
 use std::{
@@ -177,6 +179,7 @@ pub fn uninstall_in(dir: &Path, id: &str) -> Result<(), ExtensionError> {
   }
 }
 
+/// Encode a package digest in the same lowercase format used by the registry.
 fn hex(bytes: &[u8]) -> String {
   bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

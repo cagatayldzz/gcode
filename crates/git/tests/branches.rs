@@ -1,3 +1,5 @@
+//! Exercises branch creation, switching, branch-specific stashes, and file history in temporary repositories.
+
 use std::{fs, path::PathBuf};
 use ws_git::{branches, create_branch, diff_files, summary, switch_branch};
 

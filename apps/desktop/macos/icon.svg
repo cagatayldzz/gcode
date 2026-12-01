@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Shared vector source for the release and development icon bundles. -->
   <defs>
     <linearGradient id="body" x2="0%" y2="100%">
       <stop stop-color="#1c2532"/>

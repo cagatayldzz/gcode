@@ -1,3 +1,5 @@
+# Define desktop Rust packages and shared build profiles. The web application is managed by Bun.
+
 [workspace]
 resolver = "2"
 members = ["apps/*", "crates/*"]

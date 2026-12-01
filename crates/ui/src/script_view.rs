@@ -42,10 +42,12 @@ struct HostContext {
 struct WorkspaceHost(Mutex<HostContext>);
 
 impl WorkspaceHost {
+  /// Update the remote and accounts exposed to the running extension.
   fn set(&self, remote: Option<String>, accounts: Accounts) {
     *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = HostContext { remote, accounts };
   }
 
+  /// Read a consistent snapshot of the current extension host connection.
   fn current(&self) -> (Option<String>, Accounts) {
     let context = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     (context.remote.clone(), context.accounts.clone())
@@ -53,6 +55,7 @@ impl WorkspaceHost {
 }
 
 impl Host for WorkspaceHost {
+  /// Resolve the open project to the repository available to the extension host.
   fn repository(&self) -> Option<Value> {
     let (remote, accounts) = self.current();
     let url = remote?;
@@ -68,6 +71,7 @@ impl Host for WorkspaceHost {
     })
   }
 
+  /// Route an allowed extension request through the hosting account for the project.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let (remote, accounts) = self.current();
     let url = remote.ok_or("This project has no repository on a connected account.")?;
@@ -85,6 +89,7 @@ enum Field {
 }
 
 impl Field {
+  /// Read the host input represented by a field before dispatching an extension event.
   fn value(&self, cx: &App) -> String {
     match self {
       Field::Line(input) => input.read(cx).value().to_string(),
@@ -138,6 +143,7 @@ impl Prepared {
 }
 
 impl ScriptView {
+  /// Create the extension view from its prepared script and workspace context.
   pub fn new(prepared: Prepared, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let mut this = Self {
       key: prepared.key,
@@ -209,6 +215,7 @@ impl ScriptView {
     .detach();
   }
 
+  /// Apply a completed script update to the appropriate view.
   fn finish(&mut self, result: Result<(Update, View), String>, window: &mut Window, cx: &mut Context<Self>) {
     self.busy = false;
     match result {
@@ -439,6 +446,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
 }
 
 impl Render for ScriptView {
+  /// Render the extension's sidebar with the controls permitted by its view model.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let view = cx.entity();
     let palette = colors(cx);
@@ -470,6 +478,7 @@ pub(crate) struct ScriptPage {
 }
 
 impl ScriptPage {
+  /// Observe the scripted sidebar state for updates to the main page.
   pub fn new(view: Entity<ScriptView>, cx: &mut Context<Self>) -> Self {
     let observer = cx.observe(&view, |_, _, cx| cx.notify());
     Self { view, _observer: observer }
@@ -477,6 +486,7 @@ impl ScriptPage {
 }
 
 impl Render for ScriptPage {
+  /// Render the extension's contribution to the workspace main area.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let data = self.view.read(cx);
     let palette = colors(cx);

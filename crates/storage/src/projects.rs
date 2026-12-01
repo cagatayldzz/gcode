@@ -1,3 +1,5 @@
+//! Stores a profile's project list, categories, active project, and project editor preferences.
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -5,6 +7,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
+/// Select whether saves preserve the file's existing line endings or use an explicit convention.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LineEndings {
@@ -15,6 +18,7 @@ pub enum LineEndings {
 }
 
 impl LineEndings {
+  /// Resolve the editor's effective line ending from the setting and original file.
   pub fn crlf(self, original: bool) -> bool {
     match self {
       Self::Preserve => original,
@@ -23,6 +27,7 @@ impl LineEndings {
     }
   }
 
+  /// Apply the selected line ending policy before writing editor text to disk.
   pub fn encode(self, text: &str) -> std::borrow::Cow<'_, str> {
     if self == Self::Preserve {
       return std::borrow::Cow::Borrowed(text);
@@ -36,6 +41,7 @@ impl LineEndings {
   }
 }
 
+/// Stores per-project options used by the editor in the absence of file-level overrides.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct ProjectEditorSettings {
@@ -46,6 +52,7 @@ pub struct ProjectEditorSettings {
 }
 
 impl Default for ProjectEditorSettings {
+  /// Provide the editor options used for a newly added project.
   fn default() -> Self {
     Self { tab_size: 2, hard_tabs: false, line_endings: LineEndings::Preserve, format_on_save: false }
   }
@@ -73,6 +80,7 @@ pub struct Project {
 }
 
 impl Project {
+  /// Initialize an entry for a directory with the default project settings.
   pub fn new(path: PathBuf) -> Self {
     Self {
       path,
@@ -180,6 +188,7 @@ impl ProjectList {
     list
   }
 
+  /// Persist project entries, categories, and active selection for the profile.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({
       "projects": self.projects.iter().map(|project| json!({

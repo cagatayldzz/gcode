@@ -94,6 +94,7 @@ pub(crate) struct AppearanceChosen {
   pub rename_repository: bool,
 }
 
+/// Reports changes and actions from the project settings view to its workspace.
 pub(crate) enum ProjectSettingsEvent {
   Save(AppearanceChosen),
   EditorChanged(PathBuf, ProjectEditorSettings),
@@ -118,6 +119,7 @@ enum Page {
 impl Page {
   const ALL: [Self; 5] = [Self::General, Self::Appearance, Self::Editor, Self::Index, Self::Remove];
 
+  /// Name the project settings section in its navigation.
   fn label(self) -> &'static str {
     match self {
       Self::General => "General",
@@ -128,6 +130,7 @@ impl Page {
     }
   }
 
+  /// Choose the bundled icon that accompanies a settings section.
   fn icon(self) -> &'static str {
     match self {
       Self::General => "icons/sliders-horizontal.svg",
@@ -138,6 +141,7 @@ impl Page {
     }
   }
 
+  /// Describe the scope of the section in its header.
   fn description(self) -> &'static str {
     match self {
       Self::General => "The name shown in the project menu and on the project's tab, and the address of its Git repository.",
@@ -149,6 +153,7 @@ impl Page {
   }
 }
 
+/// Edits settings scoped to the selected project.
 pub(crate) struct ProjectSettings {
   page: Page,
   project: Project,
@@ -176,6 +181,7 @@ pub(crate) struct ProjectSettings {
 impl EventEmitter<ProjectSettingsEvent> for ProjectSettings {}
 
 impl ProjectSettings {
+  /// Initialize the form from the selected project, hosting details, and editor preferences.
   pub fn new(
     project: &Project,
     hosted: Option<HostedRepository>,
@@ -288,6 +294,7 @@ impl ProjectSettings {
     cx.notify();
   }
 
+  /// Build the controls for that project's editor preferences.
   fn editor_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let settings = self.project.editor;
     let owner = cx.entity().downgrade();
@@ -330,12 +337,14 @@ impl ProjectSettings {
     )
   }
 
+  /// Apply an editor preference change to the form and notify its owner.
   fn change_editor(&mut self, apply: impl FnOnce(&mut ProjectEditorSettings), cx: &mut Context<Self>) {
     apply(&mut self.project.editor);
     cx.emit(ProjectSettingsEvent::EditorChanged(self.project.path.clone(), self.project.editor));
     cx.notify();
   }
 
+  /// Submit the current project settings to the workspace.
   fn save(&self, cx: &mut Context<Self>) {
     let name = self.input.read(cx).value().to_string();
     let remote = self.remote_input.read(cx).value().trim().to_string();
@@ -377,6 +386,7 @@ impl ProjectSettings {
       || (self.rename_folder && self.folder_differs(cx))
   }
 
+  /// Display a selectable project accent color.
   fn swatch(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
     let (name, value) = PROJECT_COLORS[index];
     let chosen = self.color.as_deref() == Some(value);
@@ -693,6 +703,7 @@ fn section(page: Page, content: impl IntoElement, cx: &App) -> Div {
 }
 
 impl Render for ProjectSettings {
+  /// Render the selected page of project preferences.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let dirty = self.is_dirty(cx);

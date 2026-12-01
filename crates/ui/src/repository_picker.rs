@@ -28,12 +28,14 @@ pub(crate) struct RepositoryChosen(pub String);
 
 impl EventEmitter<RepositoryChosen> for RepositoryPicker {}
 
+/// Tracks the loading state of the repository list for a connected account.
 enum Listing {
   Loading,
   Loaded(Vec<Repository>),
   Failed(SharedString),
 }
 
+/// Loads repositories the user can choose as a clone source.
 pub(crate) struct RepositoryPicker {
   accounts: Vec<Account>,
   /// Where the accounts' tokens are.
@@ -49,6 +51,7 @@ pub(crate) struct RepositoryPicker {
 }
 
 impl RepositoryPicker {
+  /// Initialize the clone source picker from the profile's connected accounts.
   pub fn new(accounts: Vec<Account>, keychain: KeychainStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter repositories"));
     let subscription = cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify());
@@ -64,6 +67,7 @@ impl RepositoryPicker {
     }
   }
 
+  /// Fetch the selected account's repository list before refreshing the picker.
   fn load(&mut self, cx: &mut Context<Self>) {
     let Some(account) = self.accounts.get(self.selected).cloned() else { return };
     self.listing = Listing::Loading;
@@ -94,6 +98,7 @@ impl RepositoryPicker {
 }
 
 impl Render for RepositoryPicker {
+  /// Build the account selector and the current loading, error, or repository list view.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

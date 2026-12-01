@@ -11,6 +11,7 @@ pub(super) struct ExplorerMarks {
 }
 
 impl Workspace {
+  /// Compute the working-tree status marks shown beside Explorer entries.
   fn explorer_marks(&self) -> ExplorerMarks {
     let mut marks = ExplorerMarks::default();
     let (Some(root), Some(git)) = (self.projects.active.as_ref(), self.git.as_ref()) else { return marks };
@@ -144,6 +145,7 @@ impl Workspace {
       .context_menu(menu)
   }
 
+  /// Render the visible rows of the active project's Explorer and their actions.
   pub(super) fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
     // Only the lines in view are built, laid out and drawn: a project can have thousands of entries.
     let marks = self.explorer_marks();
@@ -526,6 +528,7 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// Build the session selector for the project that owns the active agent.
   fn agent_picker(&self, only_worktrees: bool, cx: &App) -> AnyElement {
     let focus = self.focus_handle.clone();
     let busy = self.agent_worktree_task.is_some();
@@ -555,6 +558,7 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// Build the control that opens the agent session's Git comparison.
   fn agent_review_button(&self) -> Button {
     let focus = self.focus_handle.clone();
     Button::new("agent-review")

@@ -9,6 +9,7 @@ impl Workspace {
     self.projects.active.as_ref().and_then(|root| self.terminal_tabs.get(root))
   }
 
+  /// Check whether a terminal in the project has foreground work.
   pub(super) fn project_has_terminal_activity(&self, root: &Path, cx: &App) -> bool {
     self.terminal_tabs.get(root).is_some_and(|tabs| tabs.panes().iter().any(|terminal| terminal.read(cx).has_foreground_job()))
   }
@@ -110,6 +111,7 @@ impl Workspace {
     }
   }
 
+  /// Change whether project terminals occupy the main area or sit below the editor.
   pub(super) fn toggle_terminal_dock(&mut self, _: &crate::ToggleTerminalDock, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {
       window.push_notification(Notification::info("Open a project to show its terminal."), cx);
@@ -262,10 +264,12 @@ impl Workspace {
     true
   }
 
+  /// Open a Codex session in the active project.
   pub fn new_codex(&mut self, _: &NewCodex, window: &mut Window, cx: &mut Context<Self>) {
     self.new_agent(AgentKind::Codex, window, cx);
   }
 
+  /// Open a Claude session in the active project.
   pub fn new_claude(&mut self, _: &NewClaude, window: &mut Window, cx: &mut Context<Self>) {
     self.new_agent(AgentKind::Claude, window, cx);
   }
@@ -280,6 +284,7 @@ impl Workspace {
     self.start_agent_tab(root, kind, None, window, cx);
   }
 
+  /// Start the selected agent and retain its terminal in the project session list.
   pub(super) fn start_agent_tab(
     &mut self,
     root: PathBuf,
@@ -406,6 +411,7 @@ impl Workspace {
     window.defer(cx, move |window, cx| focus.focus(window, cx));
   }
 
+  /// Activate an agent session and give its terminal keyboard focus.
   pub(super) fn select_agent_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(root) = self.projects.active.clone() {
       if let Some(tabs) = self.agent_tabs.get_mut(&root) {

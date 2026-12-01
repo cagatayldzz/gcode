@@ -1,4 +1,5 @@
 # Appended to the generated release installer's configuration.
+# Report a failed precondition or verification step as an installer failure.
 fail() {
   printf '%s\n' "$*" >&2
   exit 1
@@ -12,6 +13,7 @@ workspace="$(mktemp -d)"
 trap 'rm -rf "$workspace"' EXIT
 cd "$workspace"
 
+# Download both release artifacts before verifying the archive and app signature.
 for file in "$archive" "SHA256SUMS.txt"; do
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$file" "$release_url/$file"
 done
@@ -24,6 +26,7 @@ bundle="unpacked/$product_name.app"
 codesign --verify --deep --strict -R "identifier \"$bundle_id\" and anchor apple generic" "$bundle"
 spctl --assess --type execute "$bundle"
 mkdir -p "$HOME/Applications"
+# Reserve the final directory before copying in the verified bundle.
 mkdir "$destination" || fail "Could not reserve $destination."
 if ! ditto "$bundle" "$destination"; then
   rm -rf "$destination"

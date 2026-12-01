@@ -32,6 +32,7 @@ impl<T: PartialEq + Clone> Node<T> {
     }
   }
 
+  /// Find out whether the pane is part of this split subtree.
   pub fn contains(&self, target: &T) -> bool {
     self.panes().into_iter().any(|pane| pane == target)
   }
@@ -82,10 +83,12 @@ pub(crate) struct Arrangement<T> {
 }
 
 impl<T: PartialEq + Clone> Arrangement<T> {
+  /// Initialize the terminal tab layout before any panes are added.
   pub fn new() -> Self {
     Self { tabs: Vec::new(), active: 0, next_id: 0 }
   }
 
+  /// Tell the workspace when the terminal tab collection has no remaining tabs.
   pub fn is_empty(&self) -> bool {
     self.tabs.is_empty()
   }

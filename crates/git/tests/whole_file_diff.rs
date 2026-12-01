@@ -1,3 +1,5 @@
+//! Checks that a file diff includes unchanged context far from its edits.
+
 use std::{fs, path::Path, process::Command};
 use ws_git::{commit_file_diff, file_diff};
 

@@ -1,3 +1,5 @@
+//! Checks the byte ranges and syntax roles emitted by the line-based highlighters.
+
 use std::ops::Range;
 use ws_index::highlight::{Highlights, Language, Role, Run};
 

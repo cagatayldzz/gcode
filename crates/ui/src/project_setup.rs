@@ -25,6 +25,7 @@ pub(crate) struct ProjectReady(pub PathBuf);
 
 impl EventEmitter<ProjectReady> for ProjectSetup {}
 
+/// Identifies whether the setup form adds, creates, or clones a project.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
   New,
@@ -35,6 +36,7 @@ enum Mode {
 const MODES: [Mode; 3] = [Mode::New, Mode::Clone, Mode::Import];
 
 impl Mode {
+  /// Name the project setup option in the mode selector.
   fn label(self) -> &'static str {
     match self {
       Mode::New => "New",
@@ -43,6 +45,7 @@ impl Mode {
     }
   }
 
+  /// Give each setup mode an icon matching its entry action.
   fn icon(self) -> Icon {
     Icon::empty().path(match self {
       Mode::New => "icons/folder-plus.svg",
@@ -61,6 +64,7 @@ impl Mode {
   }
 }
 
+/// Owns the form and validation for opening a new project.
 pub(crate) struct ProjectSetup {
   mode: Mode,
   /// The project name (New) or repository URL (Clone).
@@ -88,6 +92,7 @@ impl ProjectSetup {
     Self { mode: Mode::New, input, location, busy: false, error: None, accounts, picker: None, _subscription: subscription }
   }
 
+  /// Switch the form to the controls for the chosen setup mode.
   fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
     if self.busy {
       return;
@@ -141,6 +146,7 @@ impl ProjectSetup {
     self.picker = Some((picker, subscription));
   }
 
+  /// Collect the current setup fields and dispatch the matching project action.
   fn submit(&mut self, cx: &mut Context<Self>) {
     if self.busy || self.mode == Mode::Import {
       return;
@@ -188,6 +194,7 @@ impl ProjectSetup {
     Some(self.location.join(name))
   }
 
+  /// Render the option that switches project setup modes.
   fn mode_card(&self, mode: Mode, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
@@ -225,6 +232,7 @@ impl ProjectSetup {
 }
 
 impl Render for ProjectSetup {
+  /// Show the form fields for the active setup mode.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

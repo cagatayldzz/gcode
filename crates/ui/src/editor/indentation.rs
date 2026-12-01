@@ -1,3 +1,5 @@
+//! Resolves file-level EditorConfig indentation and project defaults.
+
 use ec4rs::property::IndentStyle;
 use std::path::Path;
 use ws_storage::ProjectEditorSettings;
@@ -5,6 +7,7 @@ use ws_storage::ProjectEditorSettings;
 // GPUI Kit allocates one space per column when inserting a soft tab.
 const MAX_TAB_WIDTH: usize = 32;
 
+/// Stores the file-specific indentation overrides resolved from EditorConfig.
 #[derive(Default)]
 pub(super) struct FileIndentation {
   width: Option<usize>,
@@ -12,6 +15,7 @@ pub(super) struct FileIndentation {
 }
 
 impl FileIndentation {
+  /// Look up EditorConfig options for the path.
   pub(super) fn read(path: &Path) -> Self {
     let Ok(mut config) = ec4rs::properties_of(path) else { return Self::default() };
     config.use_fallbacks();
@@ -23,6 +27,7 @@ impl FileIndentation {
     Self { width, hard_tabs }
   }
 
+  /// Merge file overrides into the project's editor defaults.
   pub(super) fn apply(&self, mut settings: ProjectEditorSettings) -> ProjectEditorSettings {
     settings.tab_size = self.width.unwrap_or(settings.tab_size);
     settings.hard_tabs = self.hard_tabs.unwrap_or(settings.hard_tabs);

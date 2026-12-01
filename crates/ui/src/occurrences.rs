@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+/// Identify characters that can extend an editor word selection.
 fn is_word(character: char) -> bool {
   character.is_alphanumeric() || character == '_'
 }

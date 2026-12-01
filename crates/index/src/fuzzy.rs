@@ -12,6 +12,7 @@ const CONSECUTIVE: i32 = 6;
 const WORD_START: i32 = 8;
 const IN_FILE_NAME: i32 = 3;
 
+/// Identify filename and path boundaries that improve a fuzzy match's score.
 fn is_separator(character: char) -> bool {
   matches!(character, '/' | '\\' | '_' | '-' | '.' | ' ')
 }

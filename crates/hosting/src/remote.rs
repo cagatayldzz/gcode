@@ -1,3 +1,5 @@
+//! Parses Git remote URLs into provider-specific repository identifiers and links.
+
 use crate::{Account, Provider};
 
 /// A repository on a hosting service, as its remote URL names it.

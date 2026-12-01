@@ -39,6 +39,7 @@ pub(crate) fn first_file_header_height(rem_size: Pixels) -> Pixels {
   rem_size * 2. + FILE_HEADER_SEPARATOR
 }
 
+/// Tracks file header positions used when revealing a file in a combined diff.
 #[derive(Default)]
 struct FileHeaderLayout {
   above: Option<SharedString>,
@@ -46,10 +47,12 @@ struct FileHeaderLayout {
   first_line: Option<(SharedString, Pixels)>,
 }
 
+/// Identifies the working-tree file requested from a diff header.
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = app, no_json)]
 pub(crate) struct OpenChangedFile(pub SharedString);
 
+/// Owns one combined diff and the task that loads or refreshes it.
 pub(crate) struct AllChanges {
   /// The settings of the profile, for the size of code.
   settings: Entity<SettingsModel>,
@@ -67,6 +70,7 @@ pub(crate) struct AllChanges {
 }
 
 impl AllChanges {
+  /// Create an empty working-tree viewer that uses the profile's diff settings.
   pub fn new(settings: Entity<SettingsModel>) -> Self {
     Self {
       settings,
@@ -82,23 +86,28 @@ impl AllChanges {
     }
   }
 
+  /// Clear the shown patch and cancel the current view's pending work.
   pub fn reset(&mut self, cx: &mut Context<Self>) {
     *self = Self::new(self.settings.clone());
     cx.notify();
   }
 
+  /// Create a diff view that follows an agent worktree rather than the main checkout.
   pub fn for_agent(settings: Entity<SettingsModel>) -> Self {
     Self { open_in_explorer: false, ..Self::new(settings) }
   }
 
+  /// Refresh the working-tree patch for the selected project.
   pub fn reload(&mut self, root: PathBuf, cx: &mut Context<Self>) {
     self.read_patch(root, None, cx);
   }
 
+  /// Refresh the patch from an agent worktree against its pinned base.
   pub fn reload_agent(&mut self, root: PathBuf, base: String, cx: &mut Context<Self>) {
     self.read_patch(root, Some(base), cx);
   }
 
+  /// Load the patch before updating the view on the interface thread.
   fn read_patch(&mut self, root: PathBuf, base: Option<String>, cx: &mut Context<Self>) {
     if self.task.is_some() {
       return;
@@ -260,6 +269,7 @@ impl AllChanges {
   }
 }
 
+/// Bring the requested file's header into view in the combined diff.
 fn reveal_file(state: &Entity<DiffState>, path: &str, cx: &mut App) {
   state.update(cx, |state, cx| {
     state.set_file_collapsed(path, false, cx);
@@ -268,6 +278,7 @@ fn reveal_file(state: &Entity<DiffState>, path: &str, cx: &mut App) {
 }
 
 impl Render for AllChanges {
+  /// Display the combined patch or the state of its current read.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     if let Some(error) = &self.error {

@@ -23,6 +23,7 @@ pub(crate) struct AccountConnected(pub Account, pub Vec<String>, pub Option<Stri
 
 impl EventEmitter<AccountConnected> for ConnectAccount {}
 
+/// Owns the provider and credential form until an account is connected.
 pub(crate) struct ConnectAccount {
   /// Where the token goes: the Keychain entries of the profile.
   keychain: KeychainStore,
@@ -38,6 +39,7 @@ pub(crate) struct ConnectAccount {
 }
 
 impl ConnectAccount {
+  /// Initialize a provider form for a new connection or an existing account.
   pub fn new(keychain: KeychainStore, existing: Option<Account>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let host = cx.new(|cx| InputState::new(window, cx).placeholder(Provider::GitHub.default_host()));
     let organization = cx.new(|cx| InputState::new(window, cx).placeholder("your-organization"));
@@ -55,6 +57,7 @@ impl ConnectAccount {
     Self { keychain, provider, reconnecting: existing.is_some(), host, organization, token, busy: false, error: None, _subscription: subscription }
   }
 
+  /// Change the provider shown by the connection form.
   fn choose(&mut self, provider: Provider, window: &mut Window, cx: &mut Context<Self>) {
     if self.busy || self.reconnecting || self.provider == provider {
       return;
@@ -68,6 +71,7 @@ impl ConnectAccount {
     cx.notify();
   }
 
+  /// Submit account details and report the connection outcome to settings.
   fn connect(&mut self, cx: &mut Context<Self>) {
     if self.busy {
       return;
@@ -140,6 +144,7 @@ impl ConnectAccount {
       .child(Label::new(guide.note).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
   }
 
+  /// Create the selector control for one supported hosting provider.
   fn provider_button(&self, provider: Provider, cx: &mut Context<Self>) -> impl IntoElement {
     let chosen = self.provider == provider;
     Button::new(provider.id())
@@ -152,6 +157,7 @@ impl ConnectAccount {
 }
 
 impl Render for ConnectAccount {
+  /// Show only the connection fields used by the selected hosting provider.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let azure = self.provider == Provider::AzureDevOps;

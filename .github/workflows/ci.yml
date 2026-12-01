@@ -1,3 +1,5 @@
+# Run release-script checks and keep independent macOS lint and test results visible on each change.
+
 name: CI
 
 on:

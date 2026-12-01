@@ -3,6 +3,7 @@
 use super::*;
 
 impl Workspace {
+  /// Offer to resume the operation currently blocking the repository.
   pub(super) fn continue_git_operation(&mut self, _: &crate::ContinueGitOperation, window: &mut Window, cx: &mut Context<Self>) {
     if let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) {
       if git.operation == ws_git::Operation::Merge {
@@ -13,14 +14,17 @@ impl Workspace {
     }
   }
 
+  /// Offer to skip the current commit where Git supports that step.
   pub(super) fn skip_git_operation(&mut self, _: &crate::SkipGitOperation, window: &mut Window, cx: &mut Context<Self>) {
     self.confirm_git_operation(ws_git::OperationStep::Skip, window, cx);
   }
 
+  /// Offer to abandon the active repository operation.
   pub(super) fn abort_git_operation(&mut self, _: &crate::AbortGitOperation, window: &mut Window, cx: &mut Context<Self>) {
     self.confirm_git_operation(ws_git::OperationStep::Abort, window, cx);
   }
 
+  /// Capture the active operation and ask the user to confirm the requested step.
   fn confirm_git_operation(&self, step: ws_git::OperationStep, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     let operation = git.operation;
@@ -49,6 +53,7 @@ impl Workspace {
     });
   }
 
+  /// Run a confirmed step and reload the resulting repository state.
   fn run_git_operation(
     &mut self,
     root: PathBuf,
@@ -612,6 +617,7 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Show the conflict controls for the active project's merge state.
   pub(super) fn show_merge_dialog(dialog: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |surface, window, _| {
       surface
@@ -625,6 +631,7 @@ impl Workspace {
     });
   }
 
+  /// Refresh Git and project views after the active merge changes state.
   pub(super) fn merge_completed(&mut self, source: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
     let target = self.git.as_ref().map_or("the current branch", |git| git.branch.as_str());
     let source = source.unwrap_or("incoming changes");

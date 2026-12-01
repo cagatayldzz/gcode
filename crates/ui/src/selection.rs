@@ -1,5 +1,8 @@
+//! Maps clicks and keyboard movement to terminal selection ranges in screen-cell coordinates.
+
 use unicode_width::UnicodeWidthChar as _;
 
+/// Find the terminal cells that belong to the word at the clicked position.
 pub(crate) fn word_range(text: &str, column: usize) -> Option<(usize, usize)> {
   let mut cells = Vec::new();
   let mut position = 0;
@@ -51,6 +54,7 @@ pub(crate) fn extend_selection(
   }
 }
 
+/// Move the selection endpoint across rows and wide terminal cells.
 pub(crate) fn move_endpoint(lines: &[String], (line, column): (usize, usize), key: &str) -> (usize, usize) {
   if lines.is_empty() {
     return (0, 0);

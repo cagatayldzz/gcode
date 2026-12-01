@@ -1,3 +1,5 @@
+//! Checks agent session selection, tab closing order, and shell argument construction.
+
 #[path = "../src/agents.rs"]
 mod agents;
 

@@ -198,6 +198,7 @@ pub(crate) fn change_kind_icon(kind: ws_git::ChangeKind) -> &'static str {
   }
 }
 
+/// Choose the palette color associated with a Git change kind.
 pub(crate) fn kind_color(kind: ws_git::ChangeKind, palette: &crate::theme::Colors) -> Hsla {
   match kind {
     ws_git::ChangeKind::New => palette.new,

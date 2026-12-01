@@ -1,5 +1,8 @@
+//! Registers project syntax queries and adjusts GPUI Kit highlight roles for the editor and diffs.
+
 use gpui_kit::component::highlighter::{LanguageConfig, LanguageRegistry};
 
+/// Install the application syntax registrations shared by editor buffers and Git diffs.
 pub(crate) fn register_highlights() {
   let registry = LanguageRegistry::singleton();
   if let Some(mut vue) = registry.language("html") {

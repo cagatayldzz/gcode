@@ -2,4 +2,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# Keep context and event parameters explicit in workspace and rendering functions.
 too-many-arguments-threshold = 10

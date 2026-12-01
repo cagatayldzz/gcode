@@ -3,12 +3,14 @@
 use git2::{ApplyLocation, ApplyOptions, Diff, DiffOptions, Patch, Repository};
 use std::{ops::Range, path::Path};
 
+/// A patch block and its location in the editor's current text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorChange {
   pub lines: Range<usize>,
   pub removed: bool,
 }
 
+/// The Git changes and comparison data needed to verify a later block action.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EditorDiff {
   pub changes: Vec<EditorChange>,
@@ -16,6 +18,7 @@ pub struct EditorDiff {
   pub staged: String,
 }
 
+/// Compare the editor buffer with Git's baseline without saving the buffer to disk.
 pub fn editor_diff(file: &Path, text: &str) -> Result<EditorDiff, git2::Error> {
   let metadata = std::fs::symlink_metadata(file).map_err(|error| git2::Error::from_str(&error.to_string()))?;
   if !metadata.is_file() {
@@ -59,6 +62,7 @@ pub fn editor_diff(file: &Path, text: &str) -> Result<EditorDiff, git2::Error> {
   Ok(EditorDiff { changes, unstaged: preview(indexed, text.as_bytes())?, staged: preview(committed, indexed)? })
 }
 
+/// The action the editor applies to a selected change block.
 #[derive(Clone, Copy)]
 pub enum HunkAction {
   Stage,

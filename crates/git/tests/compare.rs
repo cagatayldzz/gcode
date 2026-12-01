@@ -1,3 +1,5 @@
+//! Exercises branch comparison and merges, including divergent history and conflict resolution.
+
 use std::{fs, path::PathBuf};
 use ws_git::{compare, compare_choices, merge_branch};
 

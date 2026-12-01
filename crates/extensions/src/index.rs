@@ -1,3 +1,5 @@
+//! Resolves registry entries and restricts package URLs to the extension repository.
+
 use crate::{http, ExtensionError};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -34,6 +36,7 @@ pub fn repository_slug() -> Option<&'static str> {
   REPOSITORY.strip_prefix("https://github.com/").map(|slug| slug.trim_end_matches('/').trim_end_matches(".git")).filter(|s| s.contains('/'))
 }
 
+/// Resolve links to files on the registry repository's main branch.
 fn raw_prefix(slug: &str) -> String {
   format!("https://raw.githubusercontent.com/{slug}/{BRANCH}/{FOLDER}/")
 }

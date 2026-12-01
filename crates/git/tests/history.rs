@@ -1,3 +1,5 @@
+//! Checks history ordering, commit details, per-file patches, and undo behavior in temporary repositories.
+
 use std::{fs, path::PathBuf};
 use ws_git::{commit_detail, commit_file_diff, history, history_stamp, ChangeKind};
 

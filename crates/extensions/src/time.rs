@@ -1,3 +1,5 @@
+//! Parses service timestamps and formats their age for extension views.
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Seconds since the Unix epoch for a service's timestamp (`2026-12-01T09:30:00Z`, with or without fractions); `None` if it is not one.

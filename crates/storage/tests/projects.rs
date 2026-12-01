@@ -1,3 +1,5 @@
+//! Checks project ordering, categories, active selection, and storage round trips.
+
 use std::path::PathBuf;
 use ws_storage::ProjectList;
 

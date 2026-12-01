@@ -1,3 +1,5 @@
+; Color lowercase JSX tags as markup and capitalized component names as types.
+
 (jsx_opening_element name: (identifier) @tag (#match? @tag "^[a-z][^.]*$"))
 (jsx_closing_element name: (identifier) @tag (#match? @tag "^[a-z][^.]*$"))
 (jsx_self_closing_element name: (identifier) @tag (#match? @tag "^[a-z][^.]*$"))

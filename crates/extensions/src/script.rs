@@ -48,6 +48,7 @@ pub struct Update {
   pub effects: Vec<Effect>,
 }
 
+/// Turn a host diagnostic into a Rhai error that reaches the running extension.
 fn failure(message: impl Into<String>) -> Box<EvalAltResult> {
   Box::new(EvalAltResult::ErrorRuntime(message.into().into(), Position::NONE))
 }
@@ -100,6 +101,7 @@ impl Script {
     Ok(Script { engine, ast, effects })
   }
 
+  /// Invoke an extension entry point and decode its result into host data.
   fn call(&self, name: &str, arguments: impl rhai::FuncArgs) -> Result<Value, String> {
     let result: Dynamic = self.engine.call_fn(&mut Scope::new(), &self.ast, name, arguments).map_err(|error| describe(&error))?;
     from_dynamic(&result).map_err(|error| error.to_string())

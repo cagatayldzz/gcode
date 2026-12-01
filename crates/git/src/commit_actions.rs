@@ -36,6 +36,7 @@ pub(crate) fn git(path: &Path, arguments: &[impl AsRef<OsStr>]) -> Result<Output
   )
 }
 
+/// Accept a commit identity that can be passed to Git without interpreting it as an option.
 fn id_is_safe(id: &str) -> bool {
   !id.is_empty() && id.chars().all(|character| character.is_ascii_hexdigit())
 }
@@ -46,11 +47,13 @@ fn conflicted_files(output: &Output) -> Vec<String> {
   text.lines().filter_map(|line| line.split_once("Merge conflict in ").map(|(_, file)| file.trim().to_string())).collect()
 }
 
+/// Prefer the command's diagnostic and use the operation-specific fallback when Git provides none.
 pub(crate) fn failure(output: &Output, fallback: &str) -> String {
   let text = format!("{}\n{}", String::from_utf8_lossy(&output.stderr), String::from_utf8_lossy(&output.stdout));
   text.lines().rev().find(|line| !line.trim().is_empty()).map(|line| line.trim().to_string()).unwrap_or_else(|| fallback.to_string())
 }
 
+/// Abort only the expected operation so recovery cannot stop an unrelated Git action.
 fn stop(path: &Path, expected: Operation) -> Result<(), String> {
   match crate::operation(path)? {
     Operation::Idle => Ok(()),
@@ -65,6 +68,7 @@ fn stop(path: &Path, expected: Operation) -> Result<(), String> {
   }
 }
 
+/// Remembers the branch and commit needed to roll back a history action.
 #[derive(PartialEq, Eq)]
 struct Head {
   branch: Option<String>,
@@ -72,12 +76,14 @@ struct Head {
 }
 
 impl Head {
+  /// Capture the reference state before changing history.
   fn read(repository: &Repository) -> Result<Self, String> {
     let head = repository.head().map_err(message)?;
     let branch = if head.is_branch() { Some(head.shorthand().map_err(message)?.to_owned()) } else { None };
     Ok(Self { branch, id: head.peel_to_commit().map_err(message)?.id() })
   }
 
+  /// Check that the repository still matches the state expected by the action.
   fn verify(&self, path: &Path, repository: &Repository) -> Result<(), String> {
     crate::operation::require_idle(repository)?;
     if *self != Self::read(repository)? || !crate::quick_status(path).is_some_and(|(changed, _)| changed == 0) {
@@ -86,6 +92,7 @@ impl Head {
     Ok(())
   }
 
+  /// Return to the saved branch and commit after a failed operation.
   fn restore(&self, path: &Path, repository: &Repository) -> Result<(), String> {
     if let Some(branch) = &self.branch {
       let id = repository.find_branch(branch, git2::BranchType::Local).map_err(message)?.get().peel_to_commit().map_err(message)?.id();
@@ -102,6 +109,7 @@ impl Head {
   }
 }
 
+/// Keep the original failure visible and append any error that occurred during rollback.
 fn report_rollback(error: String, rollback: Result<(), String>) -> String {
   match rollback {
     Ok(()) => format!("{error} Nothing was changed."),
@@ -109,6 +117,7 @@ fn report_rollback(error: String, rollback: Result<(), String>) -> String {
   }
 }
 
+/// Require an idle repository with a clean tree before starting a history action.
 fn require_clean(path: &Path, action: &str) -> Result<Repository, String> {
   let repository = Repository::discover(path).map_err(message)?;
   super::operation::require_idle(&repository)?;

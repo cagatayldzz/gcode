@@ -205,6 +205,7 @@ pub(crate) struct DiffTable {
 }
 
 impl DiffTable {
+  /// Initialize the virtualized table and its shared settings from a prepared patch.
   pub fn new(prepared: PreparedDiff, settings: Entity<SettingsModel>, cx: &mut Context<Self>) -> Self {
     let PreparedDiff { patch, language, styles } = prepared;
     let expansion = Expansion::new();
@@ -276,6 +277,7 @@ impl DiffTable {
     self.list.scroll_to(ListOffset { item_ix: top.item_ix.min(self.layout.rows.len().saturating_sub(1)), offset_in_item: top.offset_in_item });
   }
 
+  /// Reveal context adjacent to the specified collapsed block.
   fn expand(&mut self, base: usize, hidden: &Range<usize>, up: bool, cx: &mut Context<Self>) {
     diff_model::expand(&mut self.expansion, base, hidden, up);
     self.relayout(cx);
@@ -296,6 +298,7 @@ impl DiffTable {
     }
   }
 
+  /// Begin or change the current patch selection.
   fn select(&mut self, line: usize, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
     let anchor = match (extend, self.selection) {
       (true, Some((anchor, _))) => anchor,
@@ -308,6 +311,7 @@ impl DiffTable {
     cx.notify();
   }
 
+  /// Extend the active selection to the row under the pointer.
   fn drag_to(&mut self, line: usize, cx: &mut Context<Self>) {
     if let (true, Some((anchor, head))) = (self.dragging, self.selection) {
       if head != line {
@@ -326,6 +330,7 @@ impl DiffTable {
     cx.notify();
   }
 
+  /// Extend the text selection from its anchor to the requested position.
   fn extend_text(&mut self, line: usize, at: usize, cx: &mut Context<Self>) {
     if let (true, Some((anchor, head))) = (self.selecting_text, self.text_selection) {
       if head != (line, at) {
@@ -335,6 +340,7 @@ impl DiffTable {
     }
   }
 
+  /// Check whether a patch row belongs to the current selection.
   fn is_selected(&self, line: usize) -> bool {
     self.selection.is_some_and(|(anchor, head)| (anchor.min(head)..=anchor.max(head)).contains(&line))
   }
@@ -370,12 +376,14 @@ impl DiffTable {
     Some(self.patch.lines[range].iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n"))
   }
 
+  /// Put the selected patch text on the clipboard.
   fn copy(&mut self, cx: &mut Context<Self>) {
     if let Some(text) = self.copy_text(None) {
       cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
   }
 
+  /// Switch the diff table between unified and split presentation.
   fn set_split(&mut self, split: bool, cx: &mut Context<Self>) {
     if self.split != split {
       self.split = split;
@@ -384,11 +392,13 @@ impl DiffTable {
     }
   }
 
+  /// Change how the table emphasizes edits within changed lines.
   fn set_emphasis(&mut self, emphasis: Emphasis, cx: &mut Context<Self>) {
     self.emphasis = emphasis;
     cx.notify();
   }
 
+  /// Draw a visible patch line or a fold at the position provided by the virtual list.
   fn row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
     let size = code_font_size(&self.settings, cx);
     match self.layout.rows[ix].clone() {
@@ -577,6 +587,7 @@ impl DiffTable {
       .into_any_element()
   }
 
+  /// Draw the control for restoring lines hidden by a context fold.
   fn fold_row(&self, hidden: Range<usize>, base: usize, edge: Edge, label: String, size: Pixels, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let theme = cx.theme().clone();
@@ -638,6 +649,7 @@ enum Numbers {
   New = 2,
 }
 
+/// Adapts the virtualized diff table's scroll state to the Kit scrollbar.
 #[derive(Clone)]
 struct DiffScrollbar(ListState);
 
@@ -664,16 +676,19 @@ impl ScrollbarHandle for DiffScrollbar {
     self.0.content_size()
   }
 
+  /// Tell the underlying scroll handle that thumb dragging has started.
   fn start_drag(&self) {
     self.0.scrollbar_drag_started();
   }
 
+  /// Finish the scrollbar gesture on the underlying scroll handle.
   fn end_drag(&self) {
     self.0.scrollbar_drag_ended();
   }
 }
 
 impl Render for DiffTable {
+  /// Render only the visible patch rows and attach selection and scrolling behavior.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let size = code_font_size(&self.settings, cx);

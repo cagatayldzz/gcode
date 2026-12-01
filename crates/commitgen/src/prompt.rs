@@ -1,3 +1,5 @@
+//! Builds commit-message prompts, splits large patches, and extracts the subject and body from replies.
+
 use crate::Config;
 
 /// The commit message split into what goes in the summary field and what goes in the description field.
@@ -58,6 +60,7 @@ pub fn split_diff(diff: &str, max_tokens: usize) -> Vec<String> {
   split_diff_with_budget(diff, max_tokens, estimate_tokens)
 }
 
+/// Pack whole file patches into prompts, truncating only a file that exceeds the budget by itself.
 pub(crate) fn split_diff_with_budget(diff: &str, budget: usize, size: fn(&str) -> usize) -> Vec<String> {
   let budget = budget.max(1);
   let mut files: Vec<String> = Vec::new();
@@ -84,6 +87,7 @@ pub(crate) fn split_diff_with_budget(diff: &str, budget: usize, size: fn(&str) -
   parts
 }
 
+/// Fit an oversized file patch into the provider's budget and mark the omitted text.
 fn truncate(file: &str, budget: usize, size: fn(&str) -> usize) -> String {
   let mut kept = String::new();
   for line in file.split_inclusive('\n') {
