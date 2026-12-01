@@ -433,8 +433,8 @@ impl Session {
     if term.columns() == columns && term.screen_lines() == lines {
       return false;
     }
-    if columns > term.columns() {
-      unwrap_padding(&mut term);
+    if columns > term.columns() && !term.mode().contains(TermMode::ALT_SCREEN) {
+      unwrap_shell_prompt_padding(&mut term);
     }
     term.resize(Size { columns, lines });
     drop(term);
@@ -668,18 +668,20 @@ fn macos_shell_id(id: u32) -> u32 {
   run("/usr/bin/pgrep", &["-P", &id.to_string()]).and_then(|text| text.lines().next().and_then(|line| line.trim().parse().ok())).unwrap_or(id)
 }
 
-/// Cuts the soft wrap after rows that end in blank padding.
+/// Cuts soft wraps caused by a shell's inverse-video end-of-line prompt marker.
 ///
-/// Shells pad a row with spaces to push a stray prompt marker aside (zsh does this after `^C`), which
-/// can spill a few blanks onto the next row. Joining those rows when the pane grows would leave the
-/// next prompt in the middle of the line, so they stay separate rows.
-fn unwrap_padding<T>(term: &mut Term<T>) {
+/// The spaces after the marker can wrap before zsh writes the next prompt at column zero.
+/// Ordinary spacing inside formatted output keeps its soft wrap so the emulator can reflow it.
+fn unwrap_shell_prompt_padding<T>(term: &mut Term<T>) {
   let last = Column(term.columns() - 1);
   let top = -(term.grid().history_size() as i32);
   for line in top..term.screen_lines() as i32 {
     let row = &mut term.grid_mut()[Line(line)];
-    let padded = row[last].flags.contains(Flags::WRAPLINE) && row[last].c == ' ' && row[Column(last.0.saturating_sub(1))].c == ' ';
-    if padded {
+    if !row[last].flags.contains(Flags::WRAPLINE) || row[last].c != ' ' {
+      continue;
+    }
+    let marker = (0..last.0).rev().map(|column| &row[Column(column)]).find(|cell| cell.c != ' ');
+    if marker.is_some_and(|cell| matches!(cell.c, '%' | '#') && cell.flags.contains(Flags::INVERSE)) {
       row[last].flags.remove(Flags::WRAPLINE);
     }
   }

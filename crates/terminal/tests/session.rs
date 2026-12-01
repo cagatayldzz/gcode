@@ -420,14 +420,29 @@ fn search_measures_wide_characters_in_cells() {
 
 #[test]
 fn growing_keeps_a_prompt_that_followed_padded_row_on_its_own_line() {
-  // The shell pads the row after "^C%" with spaces; they overflow onto the next row, then the prompt is drawn there.
-  let (session, receiver) = run("printf '^C%%%40s\\r%39s\\rPROMPT' '' ''");
+  // The shell shows an inverse prompt marker and fills the rest of the row with spaces.
+  let (session, receiver) = run("printf '^C\\033[7m%%\\033[27m%40s\\r%39s\\rPROMPT' '' ''");
   wait_for_exit(&receiver);
   wait_for_screen(&session, |snapshot| snapshot.line_text(1).starts_with("PROMPT"));
   assert!(session.resize(80, 5));
   let snapshot = session.snapshot(&Palette::light());
   assert!(!snapshot.line_text(0).contains("PROMPT"), "{:?}", snapshot.line_text(0));
   assert!(snapshot.line_text(1).starts_with("PROMPT"), "{:?}", snapshot.line_text(1));
+}
+
+#[test]
+fn repeated_resizes_reflow_padded_terminal_output_as_one_line() {
+  let (session, receiver) = run("printf '%-40s%s' 'left column' 'right column'");
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.line_text(1).starts_with("right column"));
+  let expected = format!("{:<40}right column", "left column");
+  for width in [72, 40, 80, 32, 72] {
+    assert!(session.resize(width, 5));
+    let snapshot = session.snapshot(&Palette::light());
+    if width >= expected.len() {
+      assert_eq!(snapshot.line_text(0), expected);
+    }
+  }
 }
 
 #[test]
