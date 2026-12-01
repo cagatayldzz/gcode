@@ -1,8 +1,13 @@
 <div align="center">
-  <img src="apps/desktop/macos/icon.png" width="88" alt="">
+  <img src="apps/desktop/macos/icon.png" width="96" alt="">
   <h1>gCode</h1>
   <p><strong>A native macOS workspace for code, terminals, Git, and AI agents.</strong></p>
-  <p>Built with Rust and GPUI Kit · macOS 15+ · Apple Silicon</p>
+  <p>
+    <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white">
+    <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-arm64-555555">
+    <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-b7410e?logo=rust&logoColor=white">
+    <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-1f6feb">
+  </p>
   <p>
     <a href="https://github.com/cagatayldzz/gcode/releases/latest"><strong>Download for macOS</strong></a>
     &nbsp;·&nbsp;
@@ -12,20 +17,86 @@
   </p>
 </div>
 
-![Light mode showing the project explorer and a Rust file open in the editor](docs/images/workspace-light.png)
+<br>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/workspace-light.svg" alt="Light theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
+    <td width="50%"><img src="docs/images/workspace-dark.svg" alt="Dark theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Light</sub></td>
+    <td align="center"><sub>Dark</sub></td>
+  </tr>
+</table>
+
+Everything a project needs lives in one window: an editor, terminals that keep running while you switch projects, a Git client with
+hunk-level staging, and AI agents that work in their own worktrees. It follows the system appearance.
 
 ## Your workspace
 
-| Area | What you can do |
-| --- | --- |
-| **Editor** | Open files quickly, edit side by side, search and replace across a project, and use JavaScript and TypeScript completion and Quick Fix. [Editor guide](docs/guide/editor.md) |
-| **Terminals** | Dock a terminal below the editor or switch to a full terminal workspace. Split panes and run project scripts from the Command Palette. [Terminal guide](docs/guide/terminals.md) |
-| **Git** | Review diffs, stage individual hunks, and commit selected changes. Compare branches, rebase, and manage linked worktrees. [Git guide](docs/guide/git-changes.md) |
-| **AI agents** | Run Codex and Claude in separate Git worktrees. Review each session’s changes against its starting commit and open its Git panel to commit. [Agent guide](docs/guide/agents.md) |
-| **Projects** | Create, clone, or import projects. Group and star them, then switch between projects while their terminals keep running. [Project guide](docs/guide/projects.md) |
-| **Accounts** | Connect GitHub, GitLab, or Azure DevOps to browse repositories and work with pull requests. [Accounts guide](docs/guide/accounts.md) |
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>Editor</h3>
+      Open files instantly, edit side by side, and search and replace across a project. JavaScript and TypeScript get completion, hover,
+      go to definition and Quick Fix from the project's own language server.<br><br>
+      <a href="docs/guide/editor.md">Editor guide →</a>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Terminals</h3>
+      Dock a terminal under the editor or switch to a full terminal workspace. Split panes, and run project scripts from the Command
+      Palette.<br><br>
+      <a href="docs/guide/terminals.md">Terminal guide →</a>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Git</h3>
+      Review diffs, stage single hunks and commit what you picked. Compare branches, rebase, and manage linked worktrees. Commit
+      messages can be written for you.<br><br>
+      <a href="docs/guide/git-changes.md">Git guide →</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>AI agents</h3>
+      Run Codex and Claude in separate Git worktrees. Review each session's changes against its starting commit and commit from its own
+      Git panel.<br><br>
+      <a href="docs/guide/agents.md">Agent guide →</a>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Projects</h3>
+      Create, clone or import projects. Group and star them, and switch between them while their terminals and agents keep running.<br><br>
+      <a href="docs/guide/projects.md">Project guide →</a>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Accounts and issues</h3>
+      Connect GitHub, GitLab or Azure DevOps to browse repositories and open pull requests. The Issues extension shows the issues or work
+      items of the open repository.<br><br>
+      <a href="docs/guide/accounts.md">Accounts guide →</a>
+    </td>
+  </tr>
+</table>
 
-![Dark mode showing changed files, commit controls, and an inline Git diff](docs/images/workspace-dark.png)
+## Git, the way you read a diff
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/git-light.svg" alt="Light theme: changed files with checkboxes, commit controls and an inline diff"></td>
+    <td width="50%"><img src="docs/images/git-dark.svg" alt="Dark theme: changed files with checkboxes, commit controls and an inline diff"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Light</sub></td>
+    <td align="center"><sub>Dark</sub></td>
+  </tr>
+</table>
+
+Tick the files, pick single lines or hunks, write the message and commit. History, branch comparison, rebase and worktrees are one click
+away in the same panel.
+
+## Extensions
+
+Features that not everyone needs are extensions with their own code, installed from the Extensions view and removed completely when you
+switch them off: their button leaves the activity bar and their settings disappear. [How extensions work](docs/architecture/extensions.md)
 
 ## Start with the keyboard
 
@@ -40,7 +111,7 @@ See the [full shortcut list](docs/guide/shortcuts.md).
 
 ## Run from source
 
-On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, stable Rust, Bun, and Git. [Development setup](docs/development/index.md)
+On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, stable Rust, Bun and Git. [Development setup](docs/development/index.md)
 
 ```sh
 git clone https://github.com/cagatayldzz/gcode.git
@@ -49,4 +120,7 @@ bun install
 bun run dev
 ```
 
-[Architecture](docs/architecture/index.md) · [Development](docs/development/index.md) · [Contributor conventions](AGENTS.md)
+<div align="center">
+  <br>
+  <a href="docs/guide/index.md">User guide</a> · <a href="docs/architecture/index.md">Architecture</a> · <a href="docs/development/index.md">Development</a> · <a href="AGENTS.md">Contributor conventions</a>
+</div>

@@ -52,4 +52,4 @@ features:
 | build it, test it, ship it | [Development](/development/) |
 | follow the project's rules | [Conventions](/development/conventions) |
 
-![gCode in Light mode with the file explorer and a Rust file open in the editor](./images/workspace-light.png)
+![gCode in Light mode with the file explorer and a Rust file open in the editor](./images/workspace-light.svg)
