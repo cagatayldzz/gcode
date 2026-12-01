@@ -312,3 +312,25 @@ fn a_conflicted_file_shows_its_conflict_markers_in_the_diff() {
   assert!(patch.contains("+<<<<<<<") && patch.contains("+>>>>>>>"), "{patch}");
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn many_files_are_discarded_in_one_go_and_a_failure_names_only_its_own_file() {
+  use ws_git::discard_many;
+  let dir = committed_repository("discard-many");
+  fs::write(dir.join("kept.txt"), "edited").unwrap();
+  fs::remove_file(dir.join("other.txt")).unwrap();
+  let mut files = vec![PathBuf::from("kept.txt"), PathBuf::from("other.txt")];
+  for index in 0..300 {
+    let name = format!("fresh-{index}.txt");
+    fs::write(dir.join(&name), "new").unwrap();
+    files.push(PathBuf::from(name));
+  }
+  assert_eq!(summary(&dir).unwrap().changed(), 302);
+  let failed = discard_many(&dir, &files).unwrap();
+  assert!(failed.is_empty(), "{failed:?}");
+  assert_eq!(fs::read_to_string(dir.join("kept.txt")).unwrap(), "original");
+  assert_eq!(fs::read_to_string(dir.join("other.txt")).unwrap(), "other");
+  assert!(!dir.join("fresh-0.txt").exists() && !dir.join("fresh-299.txt").exists());
+  assert_eq!(summary(&dir).unwrap().changed(), 0);
+  fs::remove_dir_all(dir).unwrap();
+}

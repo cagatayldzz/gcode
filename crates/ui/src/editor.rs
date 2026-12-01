@@ -1101,6 +1101,11 @@ impl EditorPanel {
     true
   }
 
+  /// The files and images that are open in this editor.
+  pub fn open_paths(&self) -> Vec<PathBuf> {
+    self.files.keys().chain(self.images.keys()).cloned().collect()
+  }
+
   pub fn is_dirty(&self, path: &Path) -> bool {
     self.files.get(path).is_some_and(|file| file.dirty)
   }

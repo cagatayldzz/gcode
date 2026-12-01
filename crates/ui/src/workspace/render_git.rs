@@ -654,7 +654,7 @@ impl Workspace {
     let height = self.change_row_height(window.rem_size());
     // While a job runs (a commit, say) and until the status that follows it is read, the list is not what the repository has: a loader
     // stands in for it, so the old files do not sit there and then vanish.
-    let waiting = self.switching_branch.is_some() || self.settling.is_some() || self.committing;
+    let waiting = self.switching_branch.is_some() || self.settling.is_some() || self.committing || self.discarding;
     let changes_list = v_virtual_list(workspace.clone(), "git-changes", self.change_sizes(shown, height), move |this, range, _, cx| {
       let query = this.changes_filter.read(cx).value().trim().to_lowercase();
       let all = this.visible_changes(&query);

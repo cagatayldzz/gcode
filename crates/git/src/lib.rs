@@ -398,24 +398,54 @@ pub fn file_versions_with_original(path: &Path, file: &Path, original_file: &Pat
 /// goes back to its committed content, also when it was deleted; a file that is not (a new one) is removed from the index
 /// and from the disk. `file` is relative to the repository.
 pub fn discard_changes(path: &Path, file: &Path) -> Result<(), String> {
+  match discard_many(path, &[file.to_path_buf()])?.pop() {
+    Some((_, error)) => Err(error),
+    None => Ok(()),
+  }
+}
+
+/// Throws away the changes to many files at once, like [`discard_changes`] does for one: the repository is opened once, the committed
+/// files are restored in one checkout and the new ones leave the index in one write, so thousands of files take a moment and not
+/// minutes. Returns the files that could not be discarded with why; an `Err` means nothing was tried (a merge is running, say).
+pub fn discard_many(path: &Path, files: &[PathBuf]) -> Result<Vec<(PathBuf, String)>, String> {
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
   operation::require_idle(&repository)?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?.to_path_buf();
-  let committed = repository.head().ok().and_then(|head| head.peel_to_tree().ok()).is_some_and(|tree| tree.get_path(file).is_ok());
-  if committed {
+  let tree = repository.head().ok().and_then(|head| head.peel_to_tree().ok());
+  let (committed, new): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|file| tree.as_ref().is_some_and(|tree| tree.get_path(file).is_ok()));
+  let mut failed = Vec::new();
+  if !committed.is_empty() {
     let mut checkout = CheckoutBuilder::new();
-    checkout.path(file).force();
-    return repository.checkout_head(Some(&mut checkout)).map_err(|error| error.message().to_string());
+    checkout.force();
+    for file in &committed {
+      checkout.path(file);
+    }
+    if let Err(error) = repository.checkout_head(Some(&mut checkout)) {
+      let message = error.message().to_string();
+      failed.extend(committed.iter().map(|file| ((*file).clone(), message.clone())));
+    }
   }
-  let mut index = repository.index().map_err(|error| error.message().to_string())?;
-  if index.get_path(file, 0).is_some() {
-    index.remove_path(file).map_err(|error| error.message().to_string())?;
-    index.write().map_err(|error| error.message().to_string())?;
+  if !new.is_empty() {
+    let mut index = repository.index().map_err(|error| error.message().to_string())?;
+    let mut changed = false;
+    for file in &new {
+      if index.get_path(file, 0).is_some() && index.remove_path(file).is_ok() {
+        changed = true;
+      }
+    }
+    if changed {
+      index.write().map_err(|error| error.message().to_string())?;
+    }
+    for file in &new {
+      match std::fs::remove_file(workdir.join(file)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+          failed.push(((*file).clone(), format!("Could not remove {}: {error}", file.display())))
+        }
+        _ => {}
+      }
+    }
   }
-  match std::fs::remove_file(workdir.join(file)) {
-    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(format!("Could not remove {}: {error}", file.display())),
-    _ => Ok(()),
-  }
+  Ok(failed)
 }
 
 /// The local branches of the repository containing `path`, sorted by name (the current one is not moved to the front).

@@ -104,6 +104,8 @@ impl Workspace {
     };
     let workspace = cx.entity();
     let (title, description) = (SharedString::from(title), SharedString::from(description));
+    // The dialog is built again at every frame: it shares the list (which can hold thousands of files) instead of copying it.
+    let files = std::rc::Rc::new(files);
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, root, files) = (workspace.clone(), root.clone(), files.clone());
       alert
@@ -115,7 +117,7 @@ impl Workspace {
         .ok_text("Discard")
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
-          workspace.update(cx, |this, cx| this.discard_changes(root.clone(), files.clone(), window, cx));
+          workspace.update(cx, |this, cx| this.discard_changes(root.clone(), files.to_vec(), window, cx));
           true
         })
     });
@@ -161,42 +163,51 @@ impl Workspace {
     self.discarding = true;
     let work_root = root.clone();
     let work = cx.background_executor().spawn(async move {
-      let mut discarded = Vec::new();
-      let mut failures = Vec::new();
-      for file in files {
-        match ws_git::discard_changes(&work_root, &file) {
-          Ok(()) => discarded.push((ws_git::workdir_file(&work_root, &file), file)),
-          Err(error) => failures.push(format!("{}: {error}", file.display())),
-        }
-      }
-      (discarded, failures)
+      let result = ws_git::discard_many(&work_root, &files);
+      let workdir = ws_git::workdir_file(&work_root, Path::new(""));
+      (files, result, workdir)
     });
     cx.spawn_in(window, async move |this, cx| {
-      let (discarded, failures) = work.await;
+      let (files, result, workdir) = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         this.discarding = false;
         let active = this.projects.active.as_ref() == Some(&root);
-        for (path, file) in &discarded {
-          if let Some(path) = path {
-            this.editor_for_path(path, cx).update(cx, |editor, cx| {
-              if !editor.is_dirty(path) {
-                editor.forget(path, cx);
+        let failures = match result {
+          Ok(failures) => failures,
+          Err(error) => {
+            window.push_notification(crate::failure(this.say_where(&root, error)), cx);
+            cx.notify();
+            return;
+          }
+        };
+        let failed: HashSet<&PathBuf> = failures.iter().map(|(file, _)| file).collect();
+        let discarded: HashSet<PathBuf> = files.iter().filter(|file| !failed.contains(file)).cloned().collect();
+        // Only the files that are open need their editors told: going through every discarded file would stop the interface for as long as
+        // there are files.
+        if let Some(workdir) = &workdir {
+          for panel in this.editor_panels() {
+            let open = panel.read(cx).open_paths();
+            panel.update(cx, |editor, cx| {
+              for path in open {
+                let Ok(relative) = path.strip_prefix(workdir) else { continue };
+                if discarded.contains(relative) && !editor.is_dirty(&path) {
+                  editor.forget(&path, cx);
+                }
               }
             });
           }
-          if active {
-            this.excluded.remove(file);
-            if this.selected_change.as_ref() == Some(file) {
-              this.selected_change = None;
-            }
-          }
         }
         if active {
-          this.refresh_in_background(cx);
+          this.excluded.retain(|file| !discarded.contains(file));
+          if this.selected_change.as_ref().is_some_and(|file| discarded.contains(file)) {
+            this.selected_change = None;
+          }
         }
+        // The list of changes shows a loader until the status that follows is read, so the old files do not stay.
+        this.settle_job(&root, cx);
         let count = discarded.len();
-        if let Some(error) = failures.first() {
-          window.push_notification(crate::failure(format!("Discarded {count} of {} files. {error}", count + failures.len())), cx);
+        if let Some((file, error)) = failures.first() {
+          window.push_notification(crate::failure(format!("Discarded {count} of {} files. {}: {error}", count + failures.len(), file.display())), cx);
         } else {
           let message = if count == 1 { "Discarded changes to 1 file.".to_owned() } else { format!("Discarded changes to {count} files.") };
           window.push_notification(Notification::info(message), cx);
