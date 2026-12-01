@@ -340,7 +340,7 @@ impl Workspace {
       move |this, new_name, window, cx| {
         let root = this.projects.active.clone().ok_or("Open a project first.")?;
         ws_git::rename_branch(&root, &name, new_name)?;
-        this.refresh_project();
+        this.refresh_after_change(cx);
         window.push_notification(Notification::info(format!("Renamed {name} to {}.", new_name.trim())), cx);
         Ok(())
       },
@@ -512,7 +512,7 @@ impl Workspace {
       move |this, name, _, cx| {
         let root = this.projects.active.clone().ok_or("Open a project first.")?;
         ws_git::branch_from_commit(&root, &id, name)?;
-        this.refresh_project();
+        this.refresh_after_change(cx);
         this.load_history(cx);
         Ok(())
       },
@@ -570,7 +570,7 @@ impl Workspace {
     let Some(root) = self.projects.active.clone() else { return };
     match ws_git::add_to_gitignore(&root, &patterns) {
       Ok(()) => {
-        self.refresh_project();
+        self.refresh_after_change(cx);
         window.push_notification(Notification::info(format!("Added {} to .gitignore.", patterns.join(", "))), cx);
       }
       Err(message) => window.push_notification(crate::failure(message), cx),

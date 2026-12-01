@@ -106,7 +106,7 @@ impl Workspace {
       // With no project open before, the first one just opened.
       if self.terminal_tabs.is_empty() {
         self.ensure_terminal(window, cx);
-        self.refresh_project();
+        self.refresh_after_change(cx);
       }
     }
     window.push_notification(Notification::info(message), cx);
@@ -473,7 +473,7 @@ impl Workspace {
     }
     self.renamed_remotes.remove(&path);
     if self.projects.active.as_ref() == Some(&path) {
-      self.refresh_project();
+      self.refresh_after_change(cx);
     }
     window.push_notification(Notification::info(format!("Synced with the new repository name {}.", renamed.new_name)), cx);
     self.hide_terminal(window, cx);
@@ -573,7 +573,7 @@ impl Workspace {
       self.views.remove(&chosen.path);
     }
     if self.projects.active.as_ref() == Some(&path) {
-      self.refresh_project();
+      self.refresh_after_change(cx);
       if chosen.rename_folder {
         self.ensure_terminal(window, cx);
       }
@@ -636,6 +636,7 @@ impl Workspace {
   /// and comes back when it is opened again; its shells keep running.
   pub(super) fn switch_project(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut ProjectList)) {
     self.hovered_folder = None;
+    self.settling = None;
     self.leave_project_settings();
     let before = self.projects.active.clone();
     if let Some(root) = &before {
@@ -751,19 +752,11 @@ impl Workspace {
     self.index_task = cx.spawn(async move |_, _| work.await);
   }
 
-  /// Reads the repository summary and the folder tree of the active project.
-  pub(super) fn refresh_project(&mut self) {
-    match &self.projects.active {
-      Some(root) => {
-        self.git = ws_git::summary(root);
-        self.rows = explorer::rows(root, &self.expanded);
-        self.remember_remote();
-      }
-      None => {
-        self.git = None;
-        self.rows.clear();
-      }
-    }
+  /// Shows what a change made (a file moved or deleted, a branch renamed, a merge) without waiting for the Git status: the folder tree is
+  /// read at once and the status follows from the background.
+  pub(super) fn refresh_after_change(&mut self, cx: &mut Context<Self>) {
+    self.reload_rows(cx);
+    self.refresh_with_explorer_reveal(None, cx);
   }
 
   /// Reads only the folder tree again, off the interface thread, for a folder that was opened or closed: it needs neither the Git status
@@ -807,7 +800,7 @@ impl Workspace {
         let returned = this.projects.active.as_ref().is_some_and(|root| this.missing_projects.contains(root) && !missing.contains(root));
         this.missing_projects = missing;
         if returned {
-          this.refresh_project();
+          this.refresh_after_change(cx);
           this.ensure_terminal(window, cx);
         }
         cx.notify();
@@ -847,6 +840,8 @@ impl Workspace {
   pub(super) fn refresh_with_explorer_reveal(&mut self, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let expanded = self.expanded.clone();
+    self.refresh_started += 1;
+    let epoch = self.refresh_started;
     let work = cx.background_executor().spawn({
       let (root, expanded) = (root.clone(), expanded.clone());
       async move {
@@ -866,6 +861,15 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       let (git, rows, stamp) = work.await;
       let _ = this.update(cx, |this, cx| {
+        // A newer read has already been shown: this one is out of date.
+        if epoch < this.refresh_shown {
+          return;
+        }
+        this.refresh_shown = epoch;
+        if this.settling.is_some_and(|waited| epoch >= waited) {
+          this.settling = None;
+          cx.notify();
+        }
         // The user may have switched projects or opened a folder while this was reading.
         if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && (this.git != git || this.rows != rows) {
           this.warm_new_changes(&root, git.as_ref(), cx);

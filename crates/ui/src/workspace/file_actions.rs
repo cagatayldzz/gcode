@@ -253,7 +253,7 @@ impl Workspace {
           if this.selected_entry.as_ref().is_some_and(|selected| deleted.iter().any(|path| selected.starts_with(path))) {
             this.selected_entry = None;
           }
-          this.refresh_project();
+          this.refresh_after_change(cx);
         }
         if let Some(error) = error {
           window.push_notification(crate::failure(format!("File operation failed: {error}")), cx);
@@ -316,10 +316,10 @@ impl Workspace {
               if this.selected_entry.as_ref() == Some(&path) || target.is_some() {
                 this.selected_entry = target;
               }
-              this.refresh_project();
+              this.refresh_after_change(cx);
             } else if moves_source && this.selected_entry.as_ref() == Some(&path) {
               this.selected_entry = None;
-              this.refresh_project();
+              this.refresh_after_change(cx);
             }
             cx.notify();
           }

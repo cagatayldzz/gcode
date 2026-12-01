@@ -593,7 +593,7 @@ impl Workspace {
               let source = dialog.read(cx).source().clone();
               window.close_dialog(cx);
               this.merge_dialog = None;
-              this.refresh_project();
+              this.refresh_after_change(cx);
               match event {
                 MergeEvent::Completed => this.merge_completed(Some(source.as_str()), window, cx),
                 MergeEvent::Aborted => window.push_notification(Notification::info("Merge aborted."), cx),
@@ -819,7 +819,11 @@ impl Workspace {
   pub(super) fn settle_job(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
     let here = job_scope::lands_here(self.projects.active.as_deref(), root);
     if here {
-      self.refresh_project();
+      // The status of a big repository takes long to read: it is read in the background, and the list of changes shows a loader until
+      // it arrives, instead of the interface standing still.
+      self.settling = Some(self.refresh_started + 1);
+      self.refresh_with_explorer_reveal(None, cx);
+      cx.notify();
     } else {
       self.refresh_status_of(root.to_path_buf(), cx);
     }

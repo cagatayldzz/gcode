@@ -642,6 +642,9 @@ impl Workspace {
     let query = self.changes_filter.read(cx).value().trim().to_lowercase();
     let shown = self.visible_changes(&query).len();
     let height = self.change_row_height(window.rem_size());
+    // While a job runs (a commit, say) and until the status that follows it is read, the list is not what the repository has: a loader
+    // stands in for it, so the old files do not sit there and then vanish.
+    let waiting = self.switching_branch.is_some() || self.settling.is_some() || self.committing;
     let changes_list = v_virtual_list(workspace.clone(), "git-changes", self.change_sizes(shown, height), move |this, range, _, cx| {
       let query = this.changes_filter.read(cx).value().trim().to_lowercase();
       let all = this.visible_changes(&query);
@@ -888,8 +891,8 @@ impl Workspace {
             .min_h_0()
             .key_context("ChangesList")
             .track_focus(&self.changes_focus)
-            .when(self.switching_branch.is_some(), |area| area.child(crate::components::skeleton_list(8)))
-            .when(git.changed() > 0 && self.switching_branch.is_none(), |list| {
+            .when(waiting, |area| area.child(crate::components::skeleton_list(8)))
+            .when(git.changed() > 0 && !waiting, |list| {
               // The scrollbar has a column of its own beside the list, so that it never covers the status icons of the rows; it is there
               // only while the rows overflow.
               list.child(v_flex().size_full().child(crate::components::scrolling_row(

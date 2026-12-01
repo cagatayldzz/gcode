@@ -416,6 +416,13 @@ pub struct Workspace {
   commit_description: Entity<TextareaState>,
   /// A commit is being made.
   committing: bool,
+  /// The number of the last read of the Git status and folder tree that was started, and of the last one whose result is shown: an older
+  /// read that ends after a newer one is dropped, so a stale status never replaces a fresh one.
+  refresh_started: u64,
+  refresh_shown: u64,
+  /// The read a finished job (commit, push, discard, …) waits for: until it arrives the changed files are not shown, because they are the
+  /// ones from before the job.
+  settling: Option<u64>,
   discarding: bool,
   /// The open pull requests the branch menu lists.
   /// Which tab of the branch menu is shown.
@@ -665,6 +672,9 @@ impl Workspace {
       commit_summary: commit_summary.clone(),
       commit_description: commit_description.clone(),
       committing: false,
+      refresh_started: 0,
+      refresh_shown: 0,
+      settling: None,
       discarding: false,
       branch_tab: BranchTab::Branches,
       git_view: GitView::Changes,
@@ -908,7 +918,7 @@ impl Workspace {
     this.apply_language_approval(window, cx);
     this.sync_projects(window, cx);
     this.check_remote_rename(cx);
-    this.refresh_project();
+    this.refresh_after_change(cx);
     this.ensure_terminal(window, cx);
     this
   }
