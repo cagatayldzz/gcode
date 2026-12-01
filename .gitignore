@@ -1,7 +1,6 @@
 /target/
 /dist/
 .DS_Store
-/node_modules/
-/docs/.vitepress/cache/
-/docs/.vitepress/dist/
-/docs-site/
+node_modules/
+/apps/gcode-web/.vitepress/cache/
+/apps/gcode-web/dist/

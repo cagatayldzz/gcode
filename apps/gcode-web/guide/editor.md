@@ -16,7 +16,7 @@ Behavior worth knowing:
 - Files Git ignores are dimmed. The tree shows folders and files from the **index** of the project, not a fresh walk on every click.
 - **Single click** on a file *previews* it (the tab is replaced by the next preview); **double click** keeps it open.
 - Hovering a file for a moment prepares its editor out of sight, so the click that follows opens instantly
-  (see [Opening files quickly](../architecture/editor.md#opening-files-quickly)).
+  (see [Opening files quickly](../../../docs/editor.md#opening-files-quickly)).
 - Indent guides mark the folder you are pointing at.
 - Right-click a file or folder for its menu: open as a preview or in a read-only side preview, **Open With** the system's default app, **Reveal in Finder**, a file **Timeline** (the commits that touched it), **Cut / Copy / Paste**, **Copy Path** / **Copy Relative Path**, **Rename** and **Delete** (the file moves to the Trash).
 - Text size follows **Settings → Editor → Explorer font size** (14 px by default).
@@ -61,7 +61,7 @@ Highlighting comes from tree-sitter grammars through GPUI Kit, plus a few line-b
 
 | Source | Languages |
 | --- | --- |
-| Grammars | Rust, TOML, JSON / JSONC, Markdown, TypeScript, TSX, JavaScript, HTML, CSS, Python, Bash / zsh, YAML, Swift, Go, **Kotlin**. Also by extension: `.mts` / `.cts`, `.scss`, `.mdx`, `.xml` / `.svg` / `.plist`, `.pyi`, `.json5`; and by name: `Cargo.lock`, `bun.lock`, `.zshrc`, `.bashrc`, `.babelrc` |
+| Grammars | Rust, TOML, JSON / JSONC, Markdown, TypeScript, TSX, JavaScript, Vue, HTML, CSS, Python, Bash / zsh, YAML, Swift, Go, **Kotlin**. Also by extension: `.mts` / `.cts`, `.scss`, `.mdx`, `.xml` / `.svg` / `.plist`, `.pyi`, `.json5`; and by name: `Cargo.lock`, `bun.lock`, `.zshrc`, `.bashrc`, `.babelrc` |
 | Line-based | `.env`, `.gitignore`, Dockerfile |
 | Anything else | Plain text |
 
@@ -76,7 +76,7 @@ or a separate completion-resolution request are outside this workflow.
 
 ### Images
 
-SVG and macOS ICNS files show an image preview. For an SVG, use **Source** to edit it and **Preview** to see the result.
+PNG, SVG, and macOS ICNS files show an image preview. For an SVG, use **Source** to edit it and **Preview** to see the result.
 
 ### Minimap
 

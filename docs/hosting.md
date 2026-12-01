@@ -94,7 +94,7 @@ organization. `Credentials` redacts the token from `Debug` output.
 `rename_repository` uses `PATCH /repos/{owner}/{repo}` (GitHub), `PUT /projects/{id}` with a name and a path (GitLab) and `PATCH …/_apis/git/repositories/{repo}`
 (Azure DevOps), and returns the name the service ended up with. `renamed_url` then rewrites the project's remote address in whatever form it
 has (`https`, `ssh://`, `git@host:…`, with or without `.git`). The interface renames the repository **before** touching anything local, and asks
-first: see [Projects → Renaming the repository with the project](../guide/projects.md#renaming-the-repository-with-the-project).
+first: see [Projects → Renaming the repository with the project](../apps/gcode-web/guide/projects.md#renaming-the-repository-with-the-project).
 
 A repository renamed on the service itself (in the browser) is found by `current_name`: `Workspace::check_remote_rename` asks for the open project
 when it starts, when the project changes and when its settings open. A different answer is kept in `renamed_remotes`, puts a warning badge on the

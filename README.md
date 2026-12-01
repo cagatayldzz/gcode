@@ -11,7 +11,7 @@
   <p>
     <a href="https://github.com/cagatayldzz/gcode/releases/latest"><strong>Download for macOS</strong></a>
     &nbsp;·&nbsp;
-    <a href="docs/guide/index.md">User guide</a>
+    <a href="apps/gcode-web/guide/index.md">User guide</a>
     &nbsp;·&nbsp;
     <a href="#run-from-source">Run from source</a>
   </p>
@@ -21,8 +21,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/workspace-light.svg" alt="Light theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
-    <td width="50%"><img src="docs/images/workspace-dark.svg" alt="Dark theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
+    <td width="50%"><img src="apps/gcode-web/images/workspace-light.svg" alt="Light theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
+    <td width="50%"><img src="apps/gcode-web/images/workspace-dark.svg" alt="Dark theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
   </tr>
   <tr>
     <td align="center"><sub>Light</sub></td>
@@ -41,19 +41,19 @@ hunk-level staging, and AI agents that work in their own worktrees. It follows t
       <h3>Editor</h3>
       Open files instantly, edit side by side, and search and replace across a project. JavaScript and TypeScript get completion, hover,
       go to definition and Quick Fix from the project's own language server.<br><br>
-      <a href="docs/guide/editor.md">Editor guide →</a>
+      <a href="apps/gcode-web/guide/editor.md">Editor guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Terminals</h3>
       Dock a terminal under the editor or switch to a full terminal workspace. Split panes, and run project scripts from the Command
       Palette.<br><br>
-      <a href="docs/guide/terminals.md">Terminal guide →</a>
+      <a href="apps/gcode-web/guide/terminals.md">Terminal guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Git</h3>
       Review diffs, stage single hunks and commit what you picked. Compare branches, rebase, and manage linked worktrees. Commit
       messages can be written for you.<br><br>
-      <a href="docs/guide/git-changes.md">Git guide →</a>
+      <a href="apps/gcode-web/guide/git-changes.md">Git guide →</a>
     </td>
   </tr>
   <tr>
@@ -61,18 +61,18 @@ hunk-level staging, and AI agents that work in their own worktrees. It follows t
       <h3>AI agents</h3>
       Run Codex and Claude in separate Git worktrees. Review each session's changes against its starting commit and commit from its own
       Git panel.<br><br>
-      <a href="docs/guide/agents.md">Agent guide →</a>
+      <a href="apps/gcode-web/guide/agents.md">Agent guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Projects</h3>
       Create, clone or import projects. Group and star them, and switch between them while their terminals and agents keep running.<br><br>
-      <a href="docs/guide/projects.md">Project guide →</a>
+      <a href="apps/gcode-web/guide/projects.md">Project guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Accounts and issues</h3>
       Connect GitHub, GitLab or Azure DevOps to browse repositories and open pull requests. The Issues extension shows the issues or work
       items of the open repository.<br><br>
-      <a href="docs/guide/accounts.md">Accounts guide →</a>
+      <a href="apps/gcode-web/guide/accounts.md">Accounts guide →</a>
     </td>
   </tr>
 </table>
@@ -81,8 +81,8 @@ hunk-level staging, and AI agents that work in their own worktrees. It follows t
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/git-light.svg" alt="Light theme: changed files with checkboxes, commit controls and an inline diff"></td>
-    <td width="50%"><img src="docs/images/git-dark.svg" alt="Dark theme: changed files with checkboxes, commit controls and an inline diff"></td>
+    <td width="50%"><img src="apps/gcode-web/images/git-light.svg" alt="Light theme: changed files with checkboxes, commit controls and an inline diff"></td>
+    <td width="50%"><img src="apps/gcode-web/images/git-dark.svg" alt="Dark theme: changed files with checkboxes, commit controls and an inline diff"></td>
   </tr>
   <tr>
     <td align="center"><sub>Light</sub></td>
@@ -96,7 +96,7 @@ away in the same panel.
 ## Extensions
 
 Features that not everyone needs are extensions with their own code, installed from the Extensions view and removed completely when you
-switch them off: their button leaves the activity bar and their settings disappear. [How extensions work](docs/architecture/extensions.md)
+switch them off: their button leaves the activity bar and their settings disappear. [How extensions work](docs/extensions.md)
 
 ## Start with the keyboard
 
@@ -107,11 +107,11 @@ switch them off: their button leaves the activity bar and their settings disappe
 | `⌘J` | Toggle the terminal |
 | `⇧⌘A` | Toggle the AI view |
 
-See the [full shortcut list](docs/guide/shortcuts.md).
+See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
 
 ## Run from source
 
-On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, stable Rust, Bun and Git. [Development setup](docs/development/index.md)
+On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, stable Rust, Bun and Git. [Development setup](apps/gcode-web/development/index.md)
 
 ```sh
 git clone https://github.com/cagatayldzz/gcode.git
@@ -122,5 +122,5 @@ bun run dev
 
 <div align="center">
   <br>
-  <a href="docs/guide/index.md">User guide</a> · <a href="docs/architecture/index.md">Architecture</a> · <a href="docs/development/index.md">Development</a> · <a href="AGENTS.md">Contributor conventions</a>
+  <a href="apps/gcode-web/guide/index.md">User guide</a> · <a href="docs/index.md">Architecture</a> · <a href="apps/gcode-web/development/index.md">Development</a> · <a href="AGENTS.md">Contributor conventions</a>
 </div>

@@ -1,25 +1,59 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitepress'
 
+const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
+const productName = execFileSync('bash', ['scripts/product.sh', 'name'], {
+  cwd: repositoryRoot,
+  encoding: 'utf8'
+}).trim()
+const repositoryUrl = 'https://github.com/cagatayldzz/gcode'
+
 export default defineConfig({
-  title: 'gCode',
-  description: 'User and developer documentation for the gCode macOS app.',
+  title: productName,
+  description: 'A native macOS workspace for code, terminals, Git, and AI agents.',
   lang: 'en',
   base: `${(process.env.DOCS_BASE ?? '/').replace(/\/$/, '')}/`,
   cleanUrls: true,
-  // Not a dot-directory: the Pages artifact upload skips hidden folders and would publish nothing.
-  outDir: '../docs-site',
+  outDir: 'dist',
+  vite: {
+    // Keep the linked architecture pages at /architecture/ during both builds and local development.
+    resolve: { preserveSymlinks: true, dedupe: ['vue'] },
+    server: { fs: { allow: [repositoryRoot] } }
+  },
+  markdown: {
+    config(md) {
+      const renderLink = md.renderer.rules.link_open!
+      md.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+        // Cross-directory Markdown links point to the tracked files when read on GitHub.
+        const token = tokens[index]
+        const href = token.attrGet('href')
+        if (href?.startsWith('../apps/gcode-web/')) {
+          token.attrSet('href', href.replace('../apps/gcode-web/', '/'))
+        } else if (href?.startsWith('../../../docs/')) {
+          token.attrSet('href', href.replace('../../../docs/', '/architecture/'))
+        }
+        return renderLink(tokens, index, options, env, renderer)
+      }
+    }
+  },
   themeConfig: {
+    downloadUrl: `${repositoryUrl}/releases/latest`,
+    footer: { message: productName },
     nav: [
-      { text: 'Guide', link: '/guide/', activeMatch: '^/guide/' },
+      { text: 'Guide', link: '/guide/', activeMatch: '^/(guide/|overview)' },
       { text: 'Architecture', link: '/architecture/', activeMatch: '^/architecture/' },
       { text: 'Development', link: '/development/', activeMatch: '^/development/' },
-      { text: 'Releases', link: 'https://github.com/cagatayldzz/vekro/releases' }
+      { text: 'Releases', link: `${repositoryUrl}/releases` }
     ],
     sidebar: {
       '/guide/': [
         {
           text: 'Start',
-          items: [{ text: 'Getting started', link: '/guide/' }]
+          items: [
+            { text: 'Getting started', link: '/guide/' },
+            { text: 'Documentation overview', link: '/overview' }
+          ]
         },
         {
           text: 'Workspace',
@@ -94,6 +128,6 @@ export default defineConfig({
     },
     outline: { level: [2, 3] },
     search: { provider: 'local' },
-    socialLinks: [{ icon: 'github', link: 'https://github.com/cagatayldzz/vekro' }]
+    socialLinks: [{ icon: 'github', link: repositoryUrl }]
   }
 })

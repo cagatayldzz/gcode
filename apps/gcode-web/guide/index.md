@@ -9,7 +9,7 @@ macOS 15 or later on Apple Silicon. Intel Macs, Linux and Windows are not suppor
 
 ## Install
 
-Download the latest `gCode-<tag>-macos-arm64.zip` from [GitHub Releases](https://github.com/cagatayldzz/vekro/releases),
+Download the latest `gCode-<tag>-macos-arm64.zip` from [GitHub Releases](https://github.com/cagatayldzz/gcode/releases),
 unzip it and move `gCode.app` to Applications. Releases are signed and notarized, and gCode can update itself
 (see [Settings → About](./settings.md#updates)).
 

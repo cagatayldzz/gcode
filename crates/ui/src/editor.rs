@@ -53,6 +53,7 @@ use ws_storage::{FileVersion, ProjectEditorSettings};
 
 /// Files larger than this are not opened: the editor reads the whole text.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_MODEL_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The limit for a file a definition leads to: declaration files of large libraries are several megabytes.
@@ -74,12 +75,13 @@ const PREVIEW_TIME: Duration = Duration::from_millis(500);
 
 const WARMUP_DELAY: Duration = Duration::from_millis(1000);
 const WARMUP_STEP: Duration = Duration::from_millis(250);
-const WARMUP_SAMPLES: [(&str, &str); 14] = [
+const WARMUP_SAMPLES: [(&str, &str); 15] = [
   ("rust", "// a\nfn main() {\n  let x: Vec<u8> = vec![1];\n  println!(\"{x:?}\");\n}\n"),
   ("toml", "# a\n[package]\nname = \"a\"\nversion = \"1.0\"\n"),
   ("markdown", "# Title\n\nText with `code` and [a link](https://a.b).\n\n- item\n"),
   ("json", "{\n  \"a\": [1, true, null],\n  \"b\": \"c\"\n}\n"),
   ("typescript", "// a\nconst x: number = 1;\nfunction f(a: string): void {}\n"),
+  ("vue", "<script setup lang=\"ts\">\nconst message: string = 'Hello'\n</script>\n<template><p>{{ message }}</p></template>\n"),
   ("javascript", "// a\nconst x = 1;\nfunction f(a) { return `${a}`; }\n"),
   ("html", "<!doctype html>\n<div class=\"a\">text</div>\n"),
   ("css", "/* a */\n.a { color: #fff; margin: 0 }\n"),
@@ -115,6 +117,7 @@ struct ReadyFile {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PreviewFormat {
+  Png,
   Svg,
   Icns,
   Glb,
@@ -123,7 +126,9 @@ enum PreviewFormat {
 impl PreviewFormat {
   fn for_path(path: &Path) -> Option<Self> {
     let extension = path.extension()?.to_str()?;
-    if extension.eq_ignore_ascii_case("svg") {
+    if extension.eq_ignore_ascii_case("png") {
+      Some(Self::Png)
+    } else if extension.eq_ignore_ascii_case("svg") {
       Some(Self::Svg)
     } else if extension.eq_ignore_ascii_case("icns") {
       Some(Self::Icns)
@@ -136,6 +141,14 @@ impl PreviewFormat {
 
   fn decode(self, path: &Path, source: Option<String>, renderer: SvgRenderer) -> Result<Arc<RenderImage>, String> {
     match self {
+      Self::Png => {
+        let mut bytes = Vec::new();
+        fs::File::open(path).and_then(|file| file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > MAX_IMAGE_BYTES {
+          return Err("The PNG is too large to preview (64 MiB limit).".into());
+        }
+        Image::from_bytes(ImageFormat::Png, bytes).to_image_data(renderer).map_err(|error| error.to_string())
+      }
       Self::Svg => {
         let bytes = match source {
           Some(source) => source.into_bytes(),
@@ -1152,6 +1165,7 @@ impl EditorPanel {
       Some(path) => {
         if let Some(format) = PreviewFormat::for_path(path).filter(|_| !self.svg_source.contains(path)) {
           return vec![match format {
+            PreviewFormat::Png => "PNG preview",
             PreviewFormat::Svg => "SVG preview",
             PreviewFormat::Icns => "ICNS preview",
             PreviewFormat::Glb => "3D model preview",
@@ -1215,6 +1229,7 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
     "md" | "markdown" | "mdx" => "markdown",
     "ts" | "mts" | "cts" => "typescript",
     "tsx" => "tsx",
+    "vue" => "vue",
     "js" | "jsx" | "mjs" | "cjs" => "javascript",
     "html" | "htm" | "xhtml" | "xml" | "svg" | "plist" => "html",
     "css" | "scss" => "css",
@@ -1246,6 +1261,7 @@ fn language_label(path: &Path) -> &'static str {
     "markdown" => "Markdown",
     "typescript" => "TypeScript",
     "tsx" => "TypeScript JSX",
+    "vue" => "Vue",
     "javascript" => "JavaScript",
     "html" => "HTML",
     "css" => "CSS",

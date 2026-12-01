@@ -20,7 +20,7 @@ agents; this page explains the *why*.
 - Keep `apps/desktop` a thin entry point; put application logic in `crates/*`.
 - `terminal`, `git`, `storage`, `index` (and the other library crates) **never depend on the interface**.
 - Update the documentation when the architecture changes: crate boundaries, the window layout, the files in the data directory
-  (`docs/architecture/`).
+  (`docs/`).
 
 ## Interface rules (GPUI Kit)
 
@@ -73,7 +73,7 @@ any run you intend to show. Tokens are never written to files or logs.
  4. Can it fail?                                 → a notification with a sentence the user can act on
  5. Can it change the user's data?               → only on an explicit action; roll back on failure
  6. New view or list?                            → Kit component; virtualize long lists
- 7. Touched crate boundaries / layout / files?   → update docs/architecture/
+ 7. Touched crate boundaries / layout / files?   → update docs/
  8. Done?                                        → cargo fmt --all, then bun run check
 ```
 

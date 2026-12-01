@@ -73,4 +73,4 @@ and inspect the following frames, including those spent waiting for the first vi
 | Project switching | each project's views, tabs and shells are put away and brought back, never rebuilt |
 | Go to File over big projects | a saved index, validated with one `stat` per folder, and ranking on a background thread |
 
-See [Editor & performance](../architecture/editor.md).
+See [Editor & performance](../../../docs/editor.md).

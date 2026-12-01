@@ -115,4 +115,4 @@ windows of the same profile share their settings, windows of different profiles 
 - Tokens of a non-default profile live in their own Keychain entries, so accounts are never shared between profiles.
 
 The default profile keeps its files directly in the data directory; others live in `profiles/<id>/`
-(see [Persistence](../architecture/persistence.md)).
+(see [Persistence](../../../docs/persistence.md)).

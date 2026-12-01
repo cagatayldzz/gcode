@@ -1,55 +1,76 @@
----
-layout: home
+# Architecture overview
 
-hero:
-  name: gCode
-  text: Projects, editor, terminals and Git — one native macOS window
-  tagline: Built with Rust and GPUI Kit. Fast to open, safe with your repositories.
-  actions:
-    - theme: brand
-      text: Get started
-      link: /guide/
-    - theme: alt
-      text: How it is built
-      link: /architecture/
-    - theme: alt
-      text: Download
-      link: https://github.com/cagatayldzz/vekro/releases/latest
+gCode is a Cargo workspace of small libraries and one thin executable. The rule that shapes everything:
 
-features:
-  - icon: 🗂️
-    title: Projects
-    details: Create, clone or import repositories. Group them, star favorites and switch while their terminals keep running.
-    link: /guide/projects
-  - icon: ✍️
-    title: Editor
-    details: A tabbed editor with syntax highlighting, a minimap, image previews and instant file opening.
-    link: /guide/editor
-  - icon: ⚡
-    title: Terminals & AI agents
-    details: Tabs and split panes per project, plus Codex and Claude sessions in the project folder.
-    link: /guide/terminals
-  - icon: 🌿
-    title: Git
-    details: Review diffs, commit, amend, branch, stash, merge and resolve conflicts, revert and cherry-pick without leaving the window.
-    link: /guide/git-changes
-  - icon: 🔎
-    title: Search & navigation
-    details: Go to File, a command palette, and project-wide search and replace with regex.
-    link: /guide/search
-  - icon: 🔐
-    title: Accounts
-    details: Connect GitHub, GitLab or Azure DevOps. Tokens stay in the macOS Keychain and never reach a file or a log.
-    link: /guide/accounts
----
+> **Dependencies flow one way, from the interface down. Nothing below `ui` ever knows the interface exists.**
 
-## Find your way around
+```text
+ apps/desktop          the executable: calls ws_app::run(), nothing else
+     │
+     ▼
+ crates/app          startup · key bindings · quit · Dock menu · first window
+     │
+     ▼
+ crates/ui           every view, built with GPUI Kit  (the only crate that draws)
+     │
+     ├──► terminal   PTY, terminal emulation, key & mouse encoding
+     ├──► git        repository summary, diffs, history, branches, merge, sync
+     ├──► storage    data directory, projects, preferences, profiles, window
+     ├──► index      project file index, fuzzy ranking, line-based highlighting
+     ├──► hosting    GitHub / GitLab / Azure DevOps accounts, repositories, PRs
+     ├──► commitgen   commit message generation, commit.json
+     ├──► language    language server client: problems of JavaScript and TypeScript files
+     ├──► activity    the activity log (Git commands, requests), shown in a panel at the bottom of the window
+     ├──► updater ──► version    release lookup, verified self-update
+     └──► product    the product's name (generated from product.toml); the lower crates use it too
 
-| I want to… | Read |
+ crates/visual-check   a standalone development tool; the app does not depend on it
+```
+
+`terminal`, `git`, `storage`, `index`, `hosting`, `commitgen`, `language`, `activity`, `updater` and `version` **never depend on the interface**. They contain
+no GPUI types, so they are tested without a window and (for the plain-Rust ones) on Linux in CI.
+
+## Design principles
+
+| Principle | What it means in the code |
 | --- | --- |
-| use gCode | [User guide](/guide/) |
-| understand the code and where things live | [Architecture](/architecture/) and the [code map](/architecture/code-map) |
-| build it, test it, ship it | [Development](/development/) |
-| follow the project's rules | [Conventions](/development/conventions) |
+| **Thin entry point** | `apps/desktop/src/main.rs` calls `ws_app::run`. Application logic lives in `crates/*`. |
+| **Speed is a feature** | Opening a file, switching projects and typing must feel instant. Slow work (Git, search, indexing, network, Keychain) runs on background tasks; the interface thread only applies results. Measure before optimizing. |
+| **Safe by default** | Nothing changes a user's repository (commit, checkout, reset…) without an explicit action. A failed multi-step operation is rolled back: merges, reverts and cherry-picks abort instead of leaving half-done state. |
+| **Atomic persistence** | Files gCode owns are written to a temporary file and swapped in; the previous version is kept as `.bak`. |
+| **One command, one action** | A command is a single `Action` shared by buttons, menus and keys. Key bindings are made in `crates/app`. |
+| **Kit first** | Interface parts come from GPUI Kit (`Dock`, `Editor`, `Diff`, `Empty`, `StatusBar`, `Settings`, `Command`…) instead of hand-built elements. |
+| **No `unsafe`** | The workspace sets `unsafe_code = "deny"`. |
+| **One name, one place** | The product's name is written in `product.toml` only. Crates, types, files and tests are named without it, so renaming the product is a one-file change (see [Persistence → The product's name](./persistence.md#the-product-s-name)). |
+| **Private by default** | Tokens live in the Keychain and travel through environment variables, never through command lines, files or logs. |
 
-![gCode in Light mode with the file explorer and a Rust file open in the editor](./images/workspace-light.svg)
+## How a user action flows
+
+Take "switch branch" as an example — every feature follows the same shape:
+
+```text
+ click on a branch row (render_menus.rs)
+   │  workspace.update(cx, |this, cx| this.switch_branch(name, window, cx))
+   ▼
+ Workspace::switch_branch (workspace/branches.rs)       ← interface thread: decide, maybe ask
+   │  changes exist?  → dialog: Leave / Bring / Cancel
+   ▼
+ cx.background_executor().spawn(async { ws_git::switch_branch_with(...) })
+   │                                                    ← background thread: the slow, blocking work
+   ▼
+ cx.spawn_in(window, async move |this, cx| { … this.update_in(cx, |this, window, cx| { … }) })
+   │                                                    ← back on the interface thread
+   ▼
+ refresh_project()  +  notification  +  cx.notify()      ← state applied, view redrawn
+```
+
+Rendering is a pure function of state: **no state changes and no focus requests happen inside `render`**.
+
+## Where to read next
+
+- [Code map](./code-map.md) — what lives where, file by file
+- [Window layout](./window-layout.md) — how the window is composed
+- [Workspace & state](./workspace.md) — projects, switching, the refresh loop
+- [Terminals](./terminal.md) · [Git](./git.md) · [Editor & performance](./editor.md)
+- [Hosting & accounts](./hosting.md) · [Commit messages](./commit-messages.md) · [Updates](./updates.md) · [Extensions](./extensions.md)
+- [Persistence](./persistence.md) — every file gCode writes

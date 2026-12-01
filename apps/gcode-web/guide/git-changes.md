@@ -98,7 +98,7 @@ operation is in progress.
 
 The sparkle button beside the description writes the summary and description from the diff of the **ticked** files, as a
 Conventional Commits message. Nothing is committed by generating. Configure the provider, model and style with the settings button beside it
-(see [Commit messages](../architecture/commit-messages.md)). With **Push after commit** on, the commit button pushes right after committing.
+(see [Commit messages](../../../docs/commit-messages.md)). With **Push after commit** on, the commit button pushes right after committing.
 
 ## Keeping it fresh
 

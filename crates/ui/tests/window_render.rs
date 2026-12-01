@@ -59,6 +59,46 @@ fn a_new_window_draws_without_a_project(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_explorer_click_opens_a_png_in_a_preview_tab(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let path = project.join("preview.PNG");
+  image::RgbaImage::from_pixel(2, 2, image::Rgba([20, 40, 60, 255])).save_with_format(&path, image::ImageFormat::Png).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", path.display())));
+    let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("PNG in the Explorer").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tab = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("editor-tab:{}", path.display())));
+    assert!(window.elements().into_iter().any(|element| element.path().contains(&tab)));
+  })
+  .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_window_with_a_project_draws_its_explorer(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let project = data.path().join("project");

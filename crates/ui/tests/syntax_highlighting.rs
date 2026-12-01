@@ -83,6 +83,20 @@ fn color_of(source: &str, language: &str, token: &str) -> Option<gpui_kit::Hsla>
   styles.iter().find(|(range, _)| range.contains(&offset)).and_then(|(_, style)| style.color)
 }
 
+#[test]
+fn vue_colors_template_tags_typescript_javascript_and_css() {
+  let component = "<script setup lang=\"ts\">\nimport { ref } from 'vue'\nconst label: string = 'Hello'\n</script>\n<template><button :title=\"label\">{{ label }}</button></template>\n<style scoped>.button { color: red; }</style>";
+  for (token, role) in [("button :title", "tag"), (":title", "attribute"), ("import", "keyword"), ("string", "type")] {
+    assert_eq!(color_of(component, "vue", token), role_color(role), "{token}");
+  }
+  let declaration = ".button { color: red; }";
+  let expected = color_of(declaration, "css", "color");
+  assert!(expected.is_some());
+  assert_eq!(color_of(component, "vue", "color"), expected);
+  assert_eq!(color_of("<script>const count = 0;</script>", "vue", "const"), role_color("keyword"));
+  assert_eq!(color_of("<script setup lang=\"ts\">\nconst label: string = 'Hello'\n", "vue", "string"), role_color("type"));
+}
+
 fn role_color(role: &str) -> Option<gpui_kit::Hsla> {
   test_theme().style(role).and_then(|style| style.color)
 }

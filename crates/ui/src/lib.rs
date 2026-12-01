@@ -125,7 +125,8 @@ actions!(
     ViewOnHost,
     // Profiles menu: ask for a name and open a window with a new profile; open Settings on the Profiles page.
     AddProfile,
-    EditProfiles
+    EditProfiles,
+    LogOutProfile
   ]
 );
 

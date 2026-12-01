@@ -74,7 +74,7 @@ changes. The VitePress dependency is managed separately through Bun.
 | `ws-index` | lib | project file index, fuzzy ranking and highlighting of `.env`, `.gitignore` and Dockerfiles |
 | `ws-visual-check` | tool | inspect screenshot pixels and map them to window coordinates |
 
-Code map: [Architecture → Code map](../architecture/code-map.md).
+Code map: [Architecture → Code map](../../../docs/code-map.md).
 
 ## Scripts
 
@@ -97,7 +97,7 @@ GCODE_DATA_DIR=/tmp/scratch-data ./target/debug/ws-desktop
 ```
 
 Seed `GCODE_DATA_DIR/projects.json` to start with chosen projects (a plain list of paths also loads); see the format in
-[Persistence](../architecture/persistence.md#projects-json).
+[Persistence](../../../docs/persistence.md#projects-json).
 
 ## Formatting
 

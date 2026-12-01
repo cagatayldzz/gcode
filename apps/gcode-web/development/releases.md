@@ -36,7 +36,7 @@ Required Actions secrets:
 | `APPLE_APP_SPECIFIC_PASSWORD` | notarization |
 
 The updater's required assets are `gCode-<tag>-macos-arm64.zip` and `SHA256SUMS.txt`: the in-app updater only trusts those names under the
-repository's own download URLs (see [Updates](../architecture/updates.md)).
+repository's own download URLs (see [Updates](../../../docs/updates.md)).
 
 ## Continuous integration
 
@@ -52,22 +52,22 @@ The release workflow also lints and tests the full workspace on macOS.
 
 ## Documentation site
 
-The site is [VitePress](https://vitepress.dev) in `docs/`.
+The landing page and documentation use [VitePress](https://vitepress.dev) in `apps/gcode-web/`. The site reads the architecture pages from `docs/`.
 
 ```sh
 bun install
 bun run docs:dev        # edit locally with hot reload
-bun run docs:build      # static site in docs-site/
+bun run docs:build      # static site in apps/gcode-web/dist/
 bun run docs:preview    # serve that build
 ```
 
-For GitHub Pages set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The **Deploy documentation** workflow
-(`.github/workflows/docs.yml`) builds and publishes the site when `docs/**` changes on `main`, and can be run by hand from **Actions**. The base
+For GitHub Pages set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The **Deploy website** workflow
+(`.github/workflows/docs.yml`) builds and publishes the site when site or architecture sources change on `main`, and can be run by hand from **Actions**. The base
 path comes from `DOCS_BASE` (default `/`; the workflow passes the repository's Pages path).
 
 ## Screenshots
 
-The images in `docs/images` show a **staged demo project** ("atlas"), so that no real name, machine name, path or terminal history appears.
+The images in `apps/gcode-web/images/` show a **staged demo project** ("atlas"), so that no real name, machine name, path or terminal history appears.
 To redo them:
 
 1. Make a scratch home with a few small Git repositories (one with uncommitted changes) in `~/Developer`.

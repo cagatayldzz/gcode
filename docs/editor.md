@@ -41,10 +41,12 @@ Two systems cover all languages:
               (newlines included); drawing only slices the runs
 ```
 
-- **Grammars** come from GPUI Kit's features (`tree-sitter-rust`, …). gCode adds two registrations in `crates/ui/src/syntax.rs`: the Swift
+- **Grammars** come from GPUI Kit's features (`tree-sitter-rust`, …). The registrations in `crates/ui/src/syntax.rs` include the Swift
   highlight query (Kit registers the grammar with an empty one), and **Kotlin**, whose grammar crate (`tree-sitter-kotlin-ng`) ships no
   query, so `crates/ui/src/syntax/kotlin.scm` is written for gCode. In that grammar `true`, `false` and `null` are plain identifiers, so
   they are matched by text predicates.
+- **Vue** uses the HTML grammar for markup and injects JavaScript, TypeScript, or CSS into component blocks. The editor and Git diffs
+  share this registration.
 - **Line-based languages** are classified by `ws-index` with no interface dependency, which is why they are unit-tested alone.
 - A **language label** for the status bar comes from `language_label` (for example `"kotlin" → "Kotlin"`).
 
@@ -120,7 +122,7 @@ once per frame from the repository summary (`ExplorerMarks`).
 
 ## Image previews
 
-SVG and ICNS previews are decoded **off the interface thread**. For an SVG in Changes, Preview renders the last-commit and working-tree
+PNG, SVG, and ICNS previews are decoded **off the interface thread**. For an SVG in Changes, Preview renders the last-commit and working-tree
 versions side by side on demand (`ws_git::file_versions`, capped at 16 MB per image).
 
 ## Lists that stay smooth
@@ -140,5 +142,5 @@ and an explicit width** taken from the list's last measured bounds. Row sizes ar
 
 ## Measuring
 
-Do not guess; measure the step, then the frames after it. See [Development → Performance](../development/performance.md) for the benchmark
+Do not guess; measure the step, then the frames after it. See [Development → Performance](../apps/gcode-web/development/performance.md) for the benchmark
 suite and the profiling recipes.

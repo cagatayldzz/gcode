@@ -1,10 +1,17 @@
-name: Deploy documentation
+name: Deploy website
 
 on:
   push:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'apps/gcode-web/**'
+      - 'apps/desktop/macos/icon.png'
+      - 'product.toml'
+      - 'scripts/product.sh'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 concurrency:
@@ -41,7 +48,7 @@ jobs:
           DOCS_BASE: ${{ steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: docs-site
+          path: apps/gcode-web/dist
 
   deploy:
     needs: build

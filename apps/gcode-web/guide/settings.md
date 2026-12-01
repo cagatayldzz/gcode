@@ -24,7 +24,7 @@ the commit instructions are kept in `preferences.json`.
 - **Instructions** — extra rules appended to the built-in ones. Empty text means none at all; *reset* returns to the built-in text.
 - **Push after commit** — the commit button also pushes.
 
-Details: [Commit messages](../architecture/commit-messages.md).
+Details: [Commit messages](../../../docs/commit-messages.md).
 
 ## Updates
 
@@ -55,4 +55,4 @@ Only what is needed:
 ## Where things are stored
 
 `~/Library/Application Support/gCode` — override with the `GCODE_DATA_DIR` environment variable. The files and when they are written are
-listed in [Persistence](../architecture/persistence.md).
+listed in [Persistence](../../../docs/persistence.md).

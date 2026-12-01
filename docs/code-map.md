@@ -6,6 +6,7 @@ A directory-level tour of the repository, then each crate in detail.
 repository/
 ├── product.toml           the ONE place the product's name is written
 ├── apps/desktop/          executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
+├── apps/gcode-web/        VitePress landing page, user guide, and development docs
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate

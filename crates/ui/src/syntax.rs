@@ -2,6 +2,11 @@ use gpui_kit::component::highlighter::{LanguageConfig, LanguageRegistry};
 
 pub(crate) fn register_highlights() {
   let registry = LanguageRegistry::singleton();
+  if let Some(mut vue) = registry.language("html") {
+    vue.name = "vue".into();
+    vue.injections = include_str!("syntax/vue-injections.scm").into();
+    registry.register("vue", &vue);
+  }
   if let Some(mut json) = registry.language("json") {
     json.highlights = r#"
       (comment) @comment

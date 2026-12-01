@@ -10,7 +10,7 @@ English for all project-owned identifiers, comments, UI text, logs, tests, docs 
 
 The product's name is written in `product.toml` only; code, scripts and workflows read it from there (`ws-product` in Rust, `scripts/product.sh` in shell). Never write the product name in code, identifiers, file names or tests: crates and types are named without it.
 
-Workspace: `apps/*` (executables), `crates/*` (libraries). Dependencies: `apps/desktop` → `app` → `ui` → `terminal`, `git`, `storage`, `index`. Keep `apps/desktop` a thin entry point; put application logic in `crates/*`. `terminal`, `git`, `storage` and `index` never depend on the interface. No `unsafe` (`unsafe_code = "deny"`). Update `docs/architecture/` when architecture changes (crate boundaries, window layout, files in the data directory).
+Workspace: `apps/*` (executables), `crates/*` (libraries). Dependencies: `apps/desktop` → `app` → `ui` → `terminal`, `git`, `storage`, `index`. Keep `apps/desktop` a thin entry point; put application logic in `crates/*`. `terminal`, `git`, `storage` and `index` never depend on the interface. No `unsafe` (`unsafe_code = "deny"`). Update `docs/` when architecture changes (crate boundaries, window layout, files in the data directory).
 
 # Interface
 

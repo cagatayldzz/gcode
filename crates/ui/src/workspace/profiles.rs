@@ -51,8 +51,23 @@ impl Workspace {
           let checked = current == profile.id;
           menu = menu.menu_with_check(profile.name, checked, Box::new(SwitchProfile { id: profile.id }));
         }
-        menu.separator().menu("Edit…", Box::new(EditProfiles)).menu("Add Profile…", Box::new(AddProfile))
+        menu
+          .separator()
+          .menu("Edit…", Box::new(EditProfiles))
+          .menu("Add Profile…", Box::new(AddProfile))
+          .separator()
+          .menu_with_icon("Settings", Icon::empty().path("icons/settings.svg"), Box::new(OpenSettings))
+          .menu_with_icon("Log out", Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile))
       })
+  }
+
+  /// Leaves the current profile by closing its window after preserving unsaved edits.
+  pub(super) fn log_out_profile(&mut self, _: &LogOutProfile, window: &mut Window, cx: &mut Context<Self>) {
+    if let Err(error) = self.flush_editor_recovery(cx) {
+      window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before logging out.")), cx);
+      return;
+    }
+    window.remove_window();
   }
 
   /// Profiles → Edit…: Settings on the Profiles page.

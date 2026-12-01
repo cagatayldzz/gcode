@@ -26,9 +26,9 @@ use crate::{
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM},
   updates::{AppUpdate, UpdatePanel},
   AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, DisableProjectLanguageServers, EditProfiles,
-  EnableProjectLanguageServers, FindInFile, MentionProjects, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile,
-  SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleLineComment, ToggleProjectSettings,
-  ToggleTerminal, ViewOnHost,
+  EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment,
+  ReplaceInFile, SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleLineComment,
+  ToggleProjectSettings, ToggleTerminal, ViewOnHost,
 };
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
@@ -1155,6 +1155,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::open_settings))
       .on_action(cx.listener(Self::add_profile))
       .on_action(cx.listener(Self::edit_profiles))
+      .on_action(cx.listener(Self::log_out_profile))
       .on_action(cx.listener(Self::check_for_updates))
       .on_action(cx.listener(Self::search_project))
       .on_action(cx.listener(Self::go_to_file))
