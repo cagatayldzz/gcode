@@ -127,7 +127,7 @@ impl Workspace {
           })
       });
       let (branch, path, focus, root) = (branch.clone(), path.clone(), focus.clone(), root.clone());
-      dialog.title("Worktrees").width(WORKTREE_DIALOG_WIDTH).child(
+      dialog.centered().title("Worktrees").width(WORKTREE_DIALOG_WIDTH).child(
         v_flex().gap_3().child(v_flex().gap_2().children(rows).max_h_64().overflow_y_scrollbar()).child(
           v_flex()
             .gap_2()
@@ -174,7 +174,7 @@ impl Workspace {
         let workspace = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, action) = (workspace.clone(), action.clone());
-          alert.title(title.clone()).description(description.clone()).confirm().ok_text("Remove").ok_variant(ButtonVariant::Danger).on_ok(
+          alert.centered().title(title.clone()).description(description.clone()).confirm().ok_text("Remove").ok_variant(ButtonVariant::Danger).on_ok(
             move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| this.change_worktree(action.clone(), window, cx));
               true

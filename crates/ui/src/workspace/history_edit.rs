@@ -92,10 +92,12 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, action, head) = (workspace.clone(), action.clone(), head.clone());
-      alert.title(title.clone()).description(description).confirm().ok_text(button).ok_variant(ButtonVariant::Danger).on_ok(move |_, window, cx| {
-        let _ = workspace.update(cx, |this, cx| this.rewrite_history(action.clone(), head.clone(), window, cx));
-        true
-      })
+      alert.centered().title(title.clone()).description(description).confirm().ok_text(button).ok_variant(ButtonVariant::Danger).on_ok(
+        move |_, window, cx| {
+          let _ = workspace.update(cx, |this, cx| this.rewrite_history(action.clone(), head.clone(), window, cx));
+          true
+        },
+      )
     });
     cx.notify();
   }

@@ -1,8 +1,8 @@
-// Issues: the issues of the open project's repository on GitHub. The app runs this script in a sandbox and draws what `view` returns;
-// it reaches GitHub only through `request`, which is limited to the open project's repository and signs in with the user's account.
+// Issues: the issues of the open project's repository on GitHub or GitLab, or the work items of its Azure DevOps project. The app runs this
+// script in a sandbox and draws what `view` returns; it reaches the service only through `request`, which is limited to the open project's repository and signs in with the user's account.
 
 fn init() {
-  #{ filter: "open", issues: [], query: "", selected: (), composing: false, error: "", form_error: "", loaded: false }
+  #{ filter: "open", issues: [], query: "", selected: (), composing: false, kind: "Task", error: "", form_error: "", loaded: false }
 }
 
 // ---- elements -------------------------------------------------------------------------------------------------------------------
@@ -34,6 +34,100 @@ fn issue(item) {
   }
 }
 
+
+// ---- Azure DevOps Boards -------------------------------------------------------------------------------------------------------------
+
+fn AZURE() { "api-version=7.1" }
+fn AZURE_FIELDS() { "System.Id,System.Title,System.State,System.WorkItemType,System.CreatedBy,System.CreatedDate,System.Description,System.Tags,System.CommentCount" }
+
+// Work item descriptions are HTML: keep the text.
+fn plain(html) {
+  let text = "";
+  let tag = "";
+  let inside = false;
+  for ch in html.chars() {
+    if ch == '<' { inside = true; tag = ""; continue; }
+    if ch == '>' {
+      inside = false;
+      tag.to_lower();
+      // Line breaks and the ends of blocks start a new line; inline tags (bold, links) do not.
+      let name = if tag.starts_with("/") { tag.sub_string(1) } else { tag };
+      for block in ["br", "div", "p", "li", "h1", "h2", "h3", "tr"] {
+        if name == block || name.starts_with(block + " ") || name.starts_with(block + "/") {
+          if text != "" && !text.ends_with("\n") { text += "\n"; }
+        }
+      }
+      continue;
+    }
+    if inside { tag += ch; } else { text += ch; }
+  }
+  text.replace("&nbsp;", " ");
+  text.replace("&lt;", "<");
+  text.replace("&gt;", ">");
+  text.replace("&quot;", "\"");
+  text.replace("&#39;", "'");
+  text.replace("&amp;", "&");
+  text.trim();
+  text
+}
+
+fn work_item(item) {
+  let fields = item.fields;
+  let state = fields["System.State"] ?? "";
+  let tags = [];
+  for tag in (fields["System.Tags"] ?? "").split(";") {
+    tag.trim();
+    if tag != "" { tags.push(tag); }
+  }
+  let kind = fields["System.WorkItemType"] ?? "";
+  if kind != "" { tags.insert(0, kind); }
+  #{
+    number: item.id,
+    title: fields["System.Title"] ?? "",
+    body: plain(fields["System.Description"] ?? ""),
+    author: (fields["System.CreatedBy"] ?? #{}).displayName ?? "",
+    url: item._links.html.href,
+    open: !(state in ["Closed", "Done", "Removed", "Resolved"]),
+    state: state,
+    labels: tags,
+    comments: fields["System.CommentCount"] ?? 0,
+    created: fields["System.CreatedDate"] ?? ""
+  }
+}
+
+fn azure_load(state, repo) {
+  let closed = "('Closed', 'Done', 'Removed', 'Resolved')";
+  let test = if state.filter == "open" { "NOT IN" } else { "IN" };
+  let query = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.State] ${test} ${closed} ORDER BY [System.ChangedDate] DESC`;
+  let found = request("POST", `${repo.path}/_apis/wit/wiql?${AZURE()}&$top=100`, #{ query: query });
+  let ids = "";
+  let count = 0;
+  for item in found.workItems {
+    if count > 0 { ids += ","; }
+    ids += item.id.to_string();
+    count += 1;
+  }
+  let issues = [];
+  if count > 0 {
+    // Azure DevOps answers for at most 200 items at a time.
+    let items = request("GET", `${repo.path}/_apis/wit/workitems?ids=${ids}&fields=${AZURE_FIELDS()}&${AZURE()}`);
+    for item in items.value { issues.push(work_item(item)); }
+    issues.sort(|a, b| if a.number > b.number { -1 } else if a.number < b.number { 1 } else { 0 });
+  }
+  issues
+}
+
+fn azure_create(state, title, body) {
+  let ops = [#{ op: "add", path: "/fields/System.Title", value: title }];
+  if body != "" { ops.push(#{ op: "add", path: "/fields/System.Description", value: body }); }
+  work_item(request("POST", `${repository().path}/_apis/wit/workitems/$${state.kind}?${AZURE()}`, ops))
+}
+
+fn azure_toggle(current) {
+  let next = if current.open { "Closed" } else { "Active" };
+  work_item(request("PATCH", `${repository().path}/_apis/wit/workitems/${current.number}?${AZURE()}`, [#{ op: "add", path: "/fields/System.State", value: next }]))
+}
+
 fn load(state) {
   state.loaded = true;
   let repo = repository();
@@ -42,9 +136,19 @@ fn load(state) {
     state.error = "Connect the account of this repository's host in Settings → Accounts to see its issues.";
     return state;
   }
+  if repo.provider == "azure-devops" {
+    try {
+      state.issues = azure_load(state, repo);
+      state.error = "";
+    } catch (err) {
+      state.issues = [];
+      state.error = err.to_string();
+    }
+    return state;
+  }
   if repo.provider != "github" {
     state.issues = [];
-    state.error = "Issues are available for GitHub repositories.";
+    state.error = "Issues are available for GitHub and Azure DevOps repositories.";
     return state;
   }
   try {
@@ -72,7 +176,11 @@ fn create(state, values) {
     return state;
   }
   try {
-    let created = issue(request("POST", `${repository().path}/issues`, #{ title: title, body: values.body ?? "" }));
+    let created = if repository().provider == "azure-devops" {
+      azure_create(state, title, values.body ?? "")
+    } else {
+      issue(request("POST", `${repository().path}/issues`, #{ title: title, body: values.body ?? "" }))
+    };
     notify(`Opened issue #${created.number}: ${created.title}`);
     state.composing = false;
     state.form_error = "";
@@ -88,6 +196,10 @@ fn create(state, values) {
 fn toggle(state) {
   let current = state.selected;
   try {
+    if repository().provider == "azure-devops" {
+      state.selected = azure_toggle(current);
+      return load(state);
+    }
     let changed = issue(request("PATCH", `${repository().path}/issues/${current.number}`, #{ state: if current.open { "closed" } else { "open" } }));
     state.selected = changed;
     return load(state);
@@ -102,6 +214,10 @@ fn update(state, event) {
   let id = event.id ?? "";
   if kind == "init" || (kind == "click" && id == "refresh") {
     return load(state);
+  }
+  if kind == "tab" && id == "kind" {
+    state.kind = event.value;
+    return state;
   }
   if kind == "tab" && id == "filter" {
     state.filter = event.value;
@@ -189,10 +305,13 @@ fn sidebar(state) {
 
 fn form(state) {
   let children = [
-    label("New issue", "title", "normal"),
+    label(if repository().provider == "azure-devops" { "New work item" } else { "New issue" }, "title", "normal"),
     #{ kind: "input", id: "title", placeholder: "Title (required)" },
     #{ kind: "input", id: "body", placeholder: "Description", lines: 8 }
   ];
+  if repository().provider == "azure-devops" {
+    children.insert(1, #{ kind: "tabs", id: "kind", value: state.kind, items: [#{ id: "Task", label: "Task" }, #{ id: "Bug", label: "Bug" }] });
+  }
   if state.form_error != "" { children.push(label(state.form_error, "body", "danger")); }
   children.push(row([button("create", "Create issue", "primary"), button("cancel", "Cancel", "outline")]));
   #{ kind: "scroll", id: "page", children: [column(children, "large", true)] }

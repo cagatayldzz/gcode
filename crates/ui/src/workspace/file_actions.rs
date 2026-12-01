@@ -185,7 +185,7 @@ impl Workspace {
         let title = SharedString::from(title);
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, root, targets) = (workspace.clone(), root.clone(), targets.clone());
-          alert.title(title.clone()).description(description).confirm().ok_text("Delete").ok_variant(ButtonVariant::Danger).on_ok(
+          alert.centered().title(title.clone()).description(description).confirm().ok_text("Delete").ok_variant(ButtonVariant::Danger).on_ok(
             move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| {
                 if this.projects.active.as_ref() == Some(&root) {
@@ -397,7 +397,7 @@ impl Workspace {
         this.file_actions.timeline = None;
         match result {
           Ok(commits) => window.open_dialog(cx, move |dialog, window, _| {
-            dialog.title(title.clone()).width(window.rem_size() * 36.).p_5().child(
+            dialog.centered().title(title.clone()).width(window.rem_size() * 36.).p_5().child(
               v_flex()
                 .id("file-timeline")
                 .max_h(rems(24.))

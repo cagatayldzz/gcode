@@ -167,12 +167,16 @@ impl Workspace {
         let workspace = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, root, edits) = (workspace.clone(), root.clone(), edits.clone());
-          alert.title(title.clone()).description("This writes the replacement to the project files on disk.").confirm().ok_text("Replace all").on_ok(
-            move |_, window, cx| {
+          alert
+            .centered()
+            .title(title.clone())
+            .description("This writes the replacement to the project files on disk.")
+            .confirm()
+            .ok_text("Replace all")
+            .on_ok(move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| this.apply_search_replacement(root.clone(), edits.clone(), window, cx));
               true
-            },
-          )
+            })
         });
       });
     }));

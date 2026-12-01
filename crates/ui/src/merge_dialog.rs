@@ -134,6 +134,7 @@ impl MergeDialog {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let dialog = dialog.clone();
       alert
+        .centered()
         .title("Abort this merge?")
         .description("The repository will return to its state before the merge. Conflict resolutions from this merge will be discarded.")
         .confirm()

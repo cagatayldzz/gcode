@@ -412,3 +412,27 @@ fn an_extension_can_only_reach_the_open_repository_with_the_accounts_token() {
   let azure = connection(Provider::AzureDevOps, &base, Some("org"));
   assert!(repository_request(&azure, &repo, "GET", "/x", None).is_err());
 }
+
+#[test]
+fn an_extension_reaches_only_the_work_items_of_the_open_azure_project() {
+  let (base, requests) = serve(|method, target| match (method, target) {
+    ("POST", "/contoso/Shop%20Board/_apis/wit/workitems/$Task?api-version=7.1") => (200, r#"{"id":1}"#.into()),
+    _ => (404, "{}".into()),
+  });
+  let azure = connection(Provider::AzureDevOps, &base, Some("contoso"));
+  let repository = RepoRef { provider: Provider::AzureDevOps, namespace: "contoso".into(), name: "shop".into(), project: Some("Shop Board".into()) };
+  let patch = serde_json::json!([{"op": "add", "path": "/fields/System.Title", "value": "T"}]);
+  assert!(repository_request(&azure, &repository, "POST", "/Shop%20Board/_apis/wit/workitems/$Task?api-version=7.1", Some(patch)).is_ok());
+  let sent = requests.recv().unwrap();
+  assert!(sent.headers.contains("content-type: application/json-patch+json"), "work items are changed with patch operations: {}", sent.headers);
+  for path in [
+    "/Shop%20Board/_apis/git/repositories/shop",
+    "/Shop%20Board/_apis/wit/../git/x",
+    "/Other/_apis/wit/workitems/1",
+    "/Shop%20Board/_apis/wit/%2e%2e/git",
+    "/_apis/projects",
+  ] {
+    assert!(repository_request(&azure, &repository, "GET", path, None).is_err(), "{path} is refused");
+  }
+  assert!(requests.try_recv().is_err(), "nothing else reached the service");
+}

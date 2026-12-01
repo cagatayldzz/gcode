@@ -148,3 +148,65 @@ fn a_manifest_lists_its_files_and_refuses_paths_outside_the_package() {
   assert!(parse_manifest(&manifest(r#"[{"path":"main.rhai","sha256":"short"}]"#, "main.rhai")).is_err());
   assert!(parse_manifest(&manifest("[]", "main.rhai")).is_err(), "the script must be one of the files");
 }
+
+/// An Azure DevOps project with canned answers for the work item requests.
+struct Boards {
+  asked: Mutex<Vec<(String, String, Option<Value>)>>,
+}
+
+impl Host for Boards {
+  fn repository(&self) -> Option<Value> {
+    Some(json!({"provider": "azure-devops", "owner": "org", "name": "app", "url": "https://dev.azure.com/org/Proj/_git/app", "path": "/Proj"}))
+  }
+
+  fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    self.asked.lock().unwrap().push((method.into(), path.into(), body.clone()));
+    let item = |id: u64, state: &str| {
+      json!({"id": id, "_links": {"html": {"href": format!("https://dev.azure.com/org/Proj/_workitems/edit/{id}")}}, "fields": {
+        "System.Title": "Sockets", "System.State": state, "System.WorkItemType": "Task", "System.Tags": "Frontend; Web",
+        "System.Description": "<div>Wait for <b>the socket</b>&nbsp;message</div>", "System.CreatedBy": {"displayName": "Ada"},
+        "System.CreatedDate": "2026-12-01T09:30:00Z", "System.CommentCount": 1}})
+    };
+    match (method, path) {
+      ("POST", p) if p.starts_with("/Proj/_apis/wit/wiql?api-version=7.1") => {
+        assert!(body.unwrap()["query"].as_str().unwrap().contains("NOT IN"), "the open items are asked for");
+        Ok(json!({"workItems": [{"id": 11252}, {"id": 11250}]}))
+      }
+      ("GET", p) if p.starts_with("/Proj/_apis/wit/workitems?ids=11252,11250&") => {
+        Ok(json!({"value": [item(11250, "Active"), item(11252, "Active")]}))
+      }
+      ("POST", "/Proj/_apis/wit/workitems/$Bug?api-version=7.1") => Ok(item(11300, "New")),
+      ("PATCH", "/Proj/_apis/wit/workitems/11252?api-version=7.1") => Ok(item(11252, "Closed")),
+      _ => Err(format!("unexpected {method} {path}")),
+    }
+  }
+}
+
+#[test]
+fn the_issues_script_lists_creates_and_closes_azure_work_items() {
+  let (manifest, source) = issues_package();
+  let host = Arc::new(Boards { asked: Mutex::default() });
+  let script = Script::load(&manifest, &source, host.clone()).unwrap();
+  let state = script.init().unwrap();
+  let state = script.update(&state, &event("init", "")).unwrap().state;
+  assert_eq!(state["error"], "");
+  assert_eq!(state["issues"][0]["number"], 11252, "newest first");
+  assert_eq!(state["issues"][0]["body"], "Wait for the socket message", "the HTML of the description is turned into text");
+  assert_eq!(state["issues"][0]["labels"], json!(["Task", "Frontend", "Web"]));
+  assert_eq!(state["issues"][0]["author"], "Ada");
+
+  let chosen = script.update(&state, &event("select", "issue-11252")).unwrap().state;
+  let closed = script.update(&chosen, &event("click", "toggle")).unwrap().state;
+  let patch = host.asked.lock().unwrap().iter().find(|(method, ..)| method == "PATCH").cloned().unwrap();
+  assert_eq!(patch.2.unwrap(), json!([{"op": "add", "path": "/fields/System.State", "value": "Closed"}]));
+  assert_eq!(closed["selected"]["open"], false);
+
+  let mut form = event("tab", "kind");
+  form["value"] = json!("Bug");
+  let state = script.update(&state, &form).unwrap().state;
+  let mut create = event("click", "create");
+  create["values"] = json!({"title": "Broken", "body": "Details"});
+  let created = script.update(&state, &create).unwrap().state;
+  assert_eq!(created["form_error"], "");
+  assert!(host.asked.lock().unwrap().iter().any(|(method, path, _)| method == "POST" && path.contains("workitems/$Bug")));
+}

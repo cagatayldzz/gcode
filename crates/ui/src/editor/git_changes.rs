@@ -318,6 +318,7 @@ impl EditorPanel {
       window.open_alert_dialog(cx, move |alert, _, _| {
         let (editor, path, patch, lines) = (editor.clone(), path.clone(), patch.clone(), lines.clone());
         alert
+          .centered()
           .title("Revert this block?")
           .description("This removes the selected block of unstaged changes from the file.")
           .confirm()

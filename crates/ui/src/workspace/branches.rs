@@ -127,10 +127,13 @@ impl Workspace {
             window.refresh();
           })))
           .child(
+            // `min_w_0` lets the column shrink to the dialog and a `div` wraps its text, so a long line never runs out of the box.
             v_flex()
+              .flex_1()
+              .min_w_0()
               .gap_0p5()
               .child(Label::new(title).font_weight(FontWeight::MEDIUM))
-              .child(Label::new(detail).text_color(palette.text_secondary).text_size(FONT_SIZE_SM)),
+              .child(div().text_color(palette.text_secondary).text_size(FONT_SIZE_SM).child(detail)),
           )
           .on_click(move |_, window, _| {
             choice.set(value);
@@ -139,13 +142,13 @@ impl Workspace {
       };
       let (switch_workspace, switch_run, switch_choice) = (workspace.clone(), run.clone(), choice.clone());
       dialog
+        .centered()
         .title(title)
         .width(px(480.))
-        .p_0()
+        .p_5()
         .child(
           v_flex()
             .gap_4()
-            .px_5()
             .pt_2()
             .pb_5()
             .child(Label::new("You have changes on this branch. What would you like to do with them?").text_color(palette.text_secondary))
@@ -170,21 +173,16 @@ impl Workspace {
                 )),
             ),
         )
-        .child(
-          h_flex()
-            .gap_2()
-            .px_5()
-            .py_3()
-            .justify_end()
-            .border_t_1()
-            .border_color(palette.border)
-            .child(dialog_button("switch-cancel", "Cancel", false, |_, _| {}))
-            .child(dialog_button("switch-confirm", confirm, true, move |window, cx| {
-              let changes = switch_choice.get();
-              let run = switch_run.clone();
-              switch_workspace.update(cx, |this, cx| run(this, changes, window, cx));
-            })),
-        )
+        .child(h_flex().gap_2().justify_end().child(dialog_button("switch-cancel", "Cancel", false, |_, _| {})).child(dialog_button(
+          "switch-confirm",
+          confirm,
+          true,
+          move |window, cx| {
+            let changes = switch_choice.get();
+            let run = switch_run.clone();
+            switch_workspace.update(cx, |this, cx| run(this, changes, window, cx));
+          },
+        )))
     });
   }
 
@@ -285,6 +283,7 @@ impl Workspace {
           .child(button("Discard", false))
       });
       dialog
+        .centered()
         .title("Stashed changes")
         .description(description.clone())
         .confirm()
@@ -391,6 +390,7 @@ impl Workspace {
         }
       };
       dialog
+        .centered()
         .title(format!("Delete {name}?"))
         .width(px(480.))
         .p_5()
@@ -444,6 +444,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
+        .centered()
         .title(format!("Revert {short}?"))
         .description("A new commit is added that undoes the changes of this one. Nothing is rewritten.")
         .width(px(430.))

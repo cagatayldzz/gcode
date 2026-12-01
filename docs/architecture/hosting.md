@@ -109,6 +109,7 @@ display name when it was the old repository name; the folder on disk is left alo
 ## Requests of extensions
 
 An extension's script (see [Extensions](./extensions.md#the-script)) reaches a service only through `repository_request`: the path must continue the
-open repository's API path (`/repos/{owner}/{name}` on GitHub, `/projects/{path}` on GitLab; `repository_api_path`), the method is one of
-`GET`/`POST`/`PATCH`/`PUT`/`DELETE`, and `..`, `//`, `%`, `#` and spaces are refused. The account's token is added here, so the script never sees it,
-and the request goes through the same cache, rate-limit handling and activity log as the app's own. Azure DevOps is not offered yet.
+open repository's API path (`/repos/{owner}/{name}` on GitHub, `/projects/{path}` on GitLab, `/{project}` on Azure DevOps, where only
+`/_apis/wit/…`, the work items, can be reached; `repository_api_path`), the method is one of `GET`/`POST`/`PATCH`/`PUT`/`DELETE`, and `..`, `//`,
+`#` and spaces are refused, and `%` after the app's own prefix. Work item changes are sent as `application/json-patch+json`. The account's token is added here, so the script never sees it,
+and the request goes through the same cache, rate-limit handling and activity log as the app's own.

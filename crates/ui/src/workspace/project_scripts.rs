@@ -140,6 +140,7 @@ impl Workspace {
         );
       }
       dialog
+        .centered()
         .title("Project Scripts")
         .w(rems(44.))
         .confirm()

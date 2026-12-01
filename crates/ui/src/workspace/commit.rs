@@ -149,7 +149,7 @@ impl Workspace {
         window.push_notification(Notification::info(format!("Connected {described}.")), cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.title(title).width(px(580.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered().title(title).width(px(580.)).p_5().child(form.clone()));
   }
 
   /// Disconnects an account: it leaves the list and its token leaves the Keychain.
@@ -193,7 +193,7 @@ impl Workspace {
       });
       window.close_dialog(cx);
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("commit message settings").width(px(600.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered().title("commit message settings").width(px(600.)).p_5().child(form.clone()));
   }
 
   /// Writes the summary and description of the commit from the ticked files' changes, with AI.
@@ -203,6 +203,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let panel = panel.clone();
       alert
+        .centered()
         .title("Remove AI Agent?")
         .description("The AI view with Codex and Claude, and the AI commit messages, stop working until you install it again from Extensions.")
         .width(px(430.))
@@ -222,6 +223,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let panel = panel.clone();
       alert
+        .centered()
         .title("Disable AI Agent?")
         .description("The AI view with Codex and Claude, and the AI commit messages, are switched off. You can enable it again in Extensions.")
         .width(px(430.))

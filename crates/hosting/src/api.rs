@@ -182,6 +182,10 @@ impl Connection {
     let agent = traffic::agent();
     let mut headers = self.headers();
     headers.extend(extra.iter().map(|(name, value)| (*name, value.clone())));
+    // Azure DevOps changes a work item with a list of patch operations, which it wants named as such.
+    if self.account.provider == Provider::AzureDevOps && method != "GET" && url.contains("/_apis/wit/workitems") {
+      headers.push(("Content-Type", "application/json-patch+json".into()));
+    }
     macro_rules! with_headers {
       ($request:expr) => {{
         let mut request = $request;
@@ -684,7 +688,8 @@ pub fn repository_api_path(provider: Provider, repository: &RepoRef) -> Option<S
   match provider {
     Provider::GitHub => Some(format!("/repos/{}/{}", encode(&repository.namespace), encode(&repository.name))),
     Provider::GitLab => Some(format!("/projects/{}", encode(&repository.full_name()))),
-    Provider::AzureDevOps => None,
+    // The project holds the work items; what an extension may ask for is narrowed to them in `repository_request`.
+    Provider::AzureDevOps => Some(format!("/{}", encode(repository.project.as_deref()?))),
   }
 }
 
@@ -696,12 +701,17 @@ pub fn repository_request(connection: &Connection, repository: &RepoRef, method:
     return Err(format!("{method} is not a request an extension can make."));
   }
   let rest = path.strip_prefix(&prefix).unwrap_or(path);
+  // The prefix is the app's own and may hold encoded characters (a GitLab path, a project name with spaces); the rest may not.
+  let reachable = match connection.account.provider {
+    Provider::AzureDevOps => rest.starts_with("/_apis/wit/"),
+    _ => rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'),
+  };
   let allowed = path.starts_with(&prefix)
-    && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+    && reachable
     && !path.contains(['\\', ' ', '#', '\n', '\r'])
     && !path.contains("..")
     && !path.contains("//")
-    && !path.contains('%');
+    && !rest.contains('%');
   if !allowed {
     return Err("An extension can only reach the repository that is open.".into());
   }

@@ -40,10 +40,12 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, root) = (workspace.clone(), root.clone());
-      alert.title(title.clone()).description(description).confirm().ok_text(button).ok_variant(ButtonVariant::Danger).on_ok(move |_, window, cx| {
-        let _ = workspace.update(cx, |this, cx| this.run_git_operation(root.clone(), operation, step, window, cx));
-        true
-      })
+      alert.centered().title(title.clone()).description(description).confirm().ok_text(button).ok_variant(ButtonVariant::Danger).on_ok(
+        move |_, window, cx| {
+          let _ = workspace.update(cx, |this, cx| this.run_git_operation(root.clone(), operation, step, window, cx));
+          true
+        },
+      )
     });
   }
 
@@ -613,6 +615,7 @@ impl Workspace {
   pub(super) fn show_merge_dialog(dialog: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |surface, window, _| {
       surface
+        .centered()
         .title("Resolve merge conflicts")
         .width(window.rem_size() * 42.)
         .close_button(false)
@@ -713,7 +716,7 @@ impl Workspace {
         this.flag_account_issue(&url, IssueKind::PullRequests, cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("Create a pull request").width(px(600.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered().title("Create a pull request").width(px(600.)).p_5().child(form.clone()));
   }
 
   /// Opens or closes the branch menu; opening reads the local branches and clears the filter.
@@ -753,6 +756,7 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, _, cx| {
       let (create, name) = (workspace.clone(), field.clone());
       dialog
+        .centered()
         .title("Create a Branch")
         .width(px(480.))
         .p_5()

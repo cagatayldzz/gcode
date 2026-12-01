@@ -156,6 +156,7 @@ impl Workspace {
         }
       });
       alert
+        .centered()
         .title(title)
         .description(description.clone())
         .confirm()
