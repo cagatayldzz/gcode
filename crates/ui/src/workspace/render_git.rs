@@ -37,10 +37,15 @@ impl Workspace {
     let palette = colors(cx);
     let theme = cx.theme().clone();
     let workspace = cx.entity();
+    // The starred projects, and the open one when it is not starred: it stays in the bar while it is the open one, and leaves it when
+    // another project is chosen.
+    let open = self.projects.active.as_ref();
     self
       .projects
       .favorites()
+      .chain(self.projects.projects.iter().filter(|project| !project.favorite && open == Some(&project.path)))
       .map(|project| {
+        let starred = project.favorite;
         let path = project.path.clone();
         let selected = self.projects.active.as_ref() == Some(&path);
         let look = avatar_look(project, selected, cx);
@@ -120,6 +125,11 @@ impl Workspace {
             let (dragged, target) = (dragged, target.clone());
             swapper.update(cx, |this, cx| {
               let position = |path: &Path| this.projects.projects.iter().position(|project| project.path == path);
+              let starred = |path: &Path| this.projects.projects.iter().any(|project| project.path == path && project.favorite);
+              // The tab of an open project that is not starred has no place among the starred ones.
+              if !starred(&dragged) || !starred(&target) {
+                return;
+              }
               if let (Some(from), Some(to)) = (position(&dragged), position(&target)) {
                 let crossed = if from < to { pointer > center } else { pointer < center };
                 if crossed {
@@ -132,7 +142,7 @@ impl Workspace {
           .context_menu(move |menu, _, _| {
             let (workspace, path) = (menu_workspace.clone(), menu_path.clone());
             menu.item(
-              PopupMenuItem::new("Remove from favorites")
+              PopupMenuItem::new(if starred { "Remove from favorites" } else { "Add to favorites" })
                 .icon(Icon::empty().path("icons/star.svg"))
                 .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle_favorite(&path, cx))),
             )
