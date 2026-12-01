@@ -278,26 +278,48 @@ fn rows(state) {
   rows
 }
 
+fn empty(icon, title, description) { #{ kind: "empty", icon: icon, title: title, description: description } }
+
+// What the list says when it has nothing to list: a short picture, what it means and what to do about it.
+fn nothing(state) {
+  let azure = repository() != () && repository().provider == "azure-devops";
+  let noun = if azure { "work items" } else { "issues" };
+  if state.error != "" {
+    return column([empty("icons/info.svg", "Cannot show the " + noun, state.error)], "none", false);
+  }
+  if state.query != "" {
+    return column([empty("icons/circle-dot.svg", "No match", `Nothing in the list has "${state.query}" in its title, number or author.`)], "none", false);
+  }
+  if state.filter == "open" {
+    return column([
+      empty("icons/circle-dot.svg", "No open " + noun, "Everything is done, or nothing was opened yet."),
+      #{ kind: "row", center: true, children: [button("new", if azure { "New work item" } else { "New issue" }, "primary")] }
+    ], "none", false);
+  }
+  column([empty("icons/circle-check.svg", "No closed " + noun, "What is closed shows up here.")], "none", false)
+}
+
 fn sidebar(state) {
   let found = rows(state);
+  let azure = repository() != () && repository().provider == "azure-devops";
   let body = if state.error != "" {
-    column([label(state.error, "body", "muted")], "none", true)
+    nothing(state)
   } else if !state.loaded {
-    #{ kind: "spinner", text: "Loading the issues…" }
+    #{ kind: "spinner", text: "Loading…" }
   } else if found.len() == 0 {
-    column([label(if state.filter == "open" { "No open issues." } else { "No closed issues." }, "body", "muted")], "none", true)
+    nothing(state)
   } else {
     #{ kind: "list", children: found }
   };
   column([
     column([
       between([
-        label("Issues", "bold", "normal"),
-        row([icon_button("new", "icons/plus.svg", "New issue"), icon_button("refresh", "icons/refresh-cw.svg", "Refresh")])
-      ]),
-      #{ kind: "tabs", id: "filter", value: state.filter, items: [#{ id: "open", label: "Open" }, #{ id: "closed", label: "Closed" }] },
-      #{ kind: "input", id: "query", placeholder: "Filter issues", live: true }
+        label(if azure { "Work items" } else { "Issues" }, "bold", "normal"),
+        row([icon_button("new", "icons/plus.svg", if azure { "New work item" } else { "New issue" }), icon_button("refresh", "icons/refresh-cw.svg", "Refresh")])
+      ])
     ], "small", true),
+    #{ kind: "tabs", id: "filter", value: state.filter, items: [#{ id: "open", label: "Open" }, #{ id: "closed", label: "Closed" }] },
+    column([#{ kind: "input", id: "query", placeholder: if azure { "Filter work items" } else { "Filter issues" }, live: true }], "small", true),
     #{ kind: "divider" },
     #{ kind: "scroll", id: "issues", children: [body] }
   ], "none", false)

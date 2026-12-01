@@ -57,11 +57,12 @@ pub enum Node {
     gap: Gap,
     pad: bool,
   },
-  /// `between`: the first child at the left edge and the last at the right edge.
+  /// `between`: the first child at the left edge and the last at the right edge. `center`: the children in the middle.
   Row {
     children: Vec<Node>,
     gap: Gap,
     between: bool,
+    center: bool,
     wrap: bool,
   },
   Text {
@@ -113,6 +114,8 @@ pub enum Node {
   Empty {
     title: String,
     description: String,
+    /// The path of an icon of the extension shown above the title; empty for none.
+    icon: String,
   },
   /// A region that scrolls; its `id` keeps the scroll position between redraws.
   Scroll {
@@ -160,6 +163,7 @@ impl Node {
         children: children("children", budget),
         gap: Gap::from_name(value["gap"].as_str().unwrap_or_default()),
         between: flag("between"),
+        center: flag("center"),
         wrap: flag("wrap"),
       },
       "text" => Node::Text {
@@ -215,7 +219,7 @@ impl Node {
         selected: flag("selected"),
       },
       "spinner" => Node::Spinner { text: text("text") },
-      "empty" => Node::Empty { title: text("title"), description: text("description") },
+      "empty" => Node::Empty { title: text("title"), description: text("description"), icon: text("icon") },
       "scroll" => Node::Scroll { id: text("id"), children: children("children", budget) },
       "divider" => Node::Divider,
       other => Node::Text { text: format!("(unknown element: {other})"), style: TextStyle::Small, tone: Tone::Danger },

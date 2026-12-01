@@ -7,16 +7,17 @@ use crate::{
   components::{scrollbar_strip, soft_input, soft_textarea},
   theme::{colors, row_divider, FONT_SIZE, FONT_SIZE_SM},
 };
-use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
     input::{InputEvent, InputState, TextareaState},
     label::Label,
     notification::Notification,
     spinner::Spinner,
+    tab::{Tab, TabBar},
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
@@ -306,7 +307,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       };
       column.when(*pad, |column| if *gap == Gap::Large { column.p_6() } else { column.p_3() }).into_any_element()
     }
-    Node::Row { children, gap, between, wrap } => {
+    Node::Row { children, gap, between, center, wrap } => {
       let row = h_flex().items_center().children(children.iter().map(|child| draw(child, view, data, cx)));
       let row = match gap {
         Gap::None => row,
@@ -314,7 +315,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
         Gap::Medium => row.gap_3(),
         Gap::Large => row.gap_4(),
       };
-      row.when(*between, |row| row.justify_between()).when(*wrap, |row| row.flex_wrap()).into_any_element()
+      row.when(*between, |row| row.justify_between()).when(*center, |row| row.justify_center()).when(*wrap, |row| row.flex_wrap()).into_any_element()
     }
     Node::Text { text, style, tone } => {
       let label = Label::new(text.clone());
@@ -350,17 +351,22 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       Some(Field::Area(input)) => soft_textarea(input, cx).into_any_element(),
       None => div().into_any_element(),
     },
-    Node::Tabs { id, items, value } => h_flex()
-      .gap_1()
-      .children(items.iter().map(|(item, label)| {
-        Button::new(SharedString::from(format!("{}-{id}-{item}", data.key)))
-          .ghost()
-          .xsmall()
-          .label(label.clone())
-          .selected(item == value)
-          .on_click(send(json!({"kind": "tab", "id": id, "value": item})))
-      }))
-      .into_any_element(),
+    Node::Tabs { id, items, value } => {
+      // The tabs of the Git panel: underlined, each as wide as the others.
+      let ids: Vec<String> = items.iter().map(|(item, _)| item.clone()).collect();
+      let (view, id) = (view.clone(), id.clone());
+      TabBar::new(SharedString::from(format!("{}-{id}", data.key)))
+        .underline()
+        .selected_index(items.iter().position(|(item, _)| item == value).unwrap_or(0))
+        .on_click(move |index: &usize, _, cx| {
+          if let Some(item) = ids.get(*index) {
+            let event = json!({"kind": "tab", "id": id, "value": item});
+            view.update(cx, |this, cx| this.dispatch(event, cx));
+          }
+        })
+        .children(items.iter().map(|(_, label)| Tab::new().cursor_pointer().flex_1().justify_center().label(label.clone())))
+        .into_any_element()
+    }
     Node::List { children } => v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx))).into_any_element(),
     Node::Item { id, title, subtitle, icon, tone, selected } => h_flex()
       .id(SharedString::from(format!("{}-item-{id}", data.key)))
@@ -396,9 +402,17 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       .child(Spinner::new().small())
       .child(Label::new(text.clone()).text_color(palette.text_secondary))
       .into_any_element(),
-    Node::Empty { title, description } => Empty::new()
-      .size_full()
-      .child(EmptyHeader::new().title(EmptyTitle::new().child(title.clone())).description(EmptyDescription::new().child(description.clone())))
+    Node::Empty { title, description, icon } => Empty::new()
+      .w_full()
+      .py_8()
+      .child(
+        EmptyHeader::new()
+          .when(!icon.is_empty(), |header| {
+            header.media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path(SharedString::from(icon.clone()))))
+          })
+          .title(EmptyTitle::new().child(title.clone()))
+          .when(!description.is_empty(), |header| header.description(EmptyDescription::new().child(description.clone()))),
+      )
       .into_any_element(),
     Node::Scroll { id, children } => {
       let handle = data.scrolls.get(id).cloned().unwrap_or_default();
