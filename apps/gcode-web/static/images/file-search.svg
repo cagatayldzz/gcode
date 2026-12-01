@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 156" role="img" aria-labelledby="title">
+  <title id="title">Go to File matches wsr against file paths with letters in order, even when separated.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="498" height="154" rx="6" class="panel"/>
+  <rect x="2" y="2" width="496" height="40" rx="6" class="bar"/>
+  <rect x="8" y="46" width="484" height="33" rx="6" class="selected"/>
+  <text x="17" y="28" class="code">⌕  wsr</text>
+  <text x="17" y="68" class="code">crates/ui/src/workspace/render_git.rs</text>
+  <text x="17" y="102" class="code">crates/ui/src/workspace.rs</text>
+  <text x="17" y="135" class="code">crates/storage/src/window.rs</text>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 182" role="img" aria-labelledby="title">
+  <title id="title">If main has local changes, cancel the switch, bring the changes to feature, or stash them on main.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="618" height="180" rx="6" class="panel"/>
+  <rect x="2" y="2" width="616" height="42" rx="6" class="bar"/>
+  <rect x="206" y="134" width="74" height="33" rx="6" class="bar"/>
+  <rect x="288" y="134" width="148" height="33" rx="6" class="selected"/>
+  <rect x="444" y="134" width="158" height="33" rx="6" class="bar"/>
+  <text x="18" y="28">Switch to feature</text>
+  <text x="18" y="65">You have 3 changed files on main.</text>
+  <text x="18" y="91" class="muted">Bring my changes to feature · Apply them on feature</text>
+  <text x="18" y="115" class="muted">Leave my changes on main · Stash them on main</text>
+  <text x="219" y="156">Cancel</text>
+  <text x="299" y="156">Bring My Changes</text>
+  <text x="455" y="156">Leave My Changes</text>
+</svg>

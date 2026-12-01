@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 153" role="img" aria-labelledby="title">
+  <title id="title">The History panel can compare branches. An up arrow marks an unpushed commit and tags appear on the right.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="478" height="151" rx="6" class="panel"/>
+  <rect x="2" y="2" width="476" height="40" rx="6" class="bar"/>
+  <rect x="414" y="107" width="53" height="30" rx="6" class="selected"/>
+  <text x="17" y="28">Select Branch to Compare…  ▾</text>
+  <text x="17" y="65">Fix sync button state</text>
+  <text x="17" y="86" class="muted">Ada · 2 hours ago</text>
+  <text x="436" y="77">↑</text>
+  <text x="17" y="113">Add branch rename</text>
+  <text x="17" y="135" class="muted">Yesterday</text>
+  <text x="423" y="129">v1.2</text>
+</svg>

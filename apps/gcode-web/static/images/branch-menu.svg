@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 263" role="img" aria-labelledby="title">
+  <title id="title">Find or create a branch, or choose from favorites, default, recent or other branches. Other branches may exist only on the remote.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="498" height="261" rx="6" class="panel"/>
+  <rect x="11" y="10" width="343" height="33" rx="6" class="bar"/>
+  <rect x="361" y="10" width="127" height="33" rx="6" class="selected"/>
+  <text x="22" y="32" class="muted">Find or create a branch</text>
+  <text x="378" y="32">New Branch</text>
+  <text x="17" y="68">Favorites</text>
+  <text x="30" y="91" class="code">★ ✓ feature/search</text>
+  <text x="356" y="91" class="muted">3 days ago</text>
+  <text x="17" y="117">Default Branch</text>
+  <text x="30" y="140" class="code">main</text>
+  <text x="356" y="140" class="muted">4 hours ago</text>
+  <text x="17" y="166">Recent Branches</text>
+  <text x="30" y="189" class="code">hotfix</text>
+  <text x="356" y="189" class="muted">7 days ago</text>
+  <text x="17" y="215">Other Branches</text>
+  <text x="30" y="238" class="code">teammate-work</text>
+  <text x="356" y="238" class="muted">5 months ago</text>
+</svg>

@@ -22,15 +22,7 @@ shows the exit code, and **Show Output** reopens the terminal tab with its last 
 
 ## Tabs and panes
 
-```text
- ┌ zsh ──────┬ server ─┬ + ┐            ← tab strip (shown once there are 2+ tabs)
- ├───────────┴─────────┴───┤
- │ ❯ bun run dev     │ ❯ cargo test │
- │ …                 │ …            │   ← ⌘D splits side by side
- │                   ├──────────────┤
- │                   │ ❯ git status │   ← ⇧⌘D splits one above the other
- └───────────────────┴──────────────┘
-```
+![Terminal tabs appear above split panes. Command-D splits side by side and Shift-Command-D splits one above the other.](../static/images/terminal-splits.svg)
 
 | Action | Shortcut | Notes |
 | --- | --- | --- |

@@ -94,7 +94,4 @@ Drag the sidebar's edge to resize it (200–960 px). It keeps that width when th
 
 The thin **status bar** under the editor appears in the Explorer view only, not in the Git view or under the terminals:
 
-```text
- main · 3 changed        ~/Developer/atlas          Ln 12, Col 5  Spaces: 2  UTF-8  LF  Rust
- └ branch & changes      └ project folder           └ cursor, indentation, encoding, line ending, language
-```
+![The status bar shows the branch and changed files, project folder, cursor position, indentation, encoding, line endings and language.](../static/images/editor-status-bar.svg)

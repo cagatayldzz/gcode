@@ -2,20 +2,7 @@
 
 The Git view has two tabs, **Changes** and **History**. This page covers **Changes**.
 
-```text
- ┌ Changes ②1 ┬ History ┐
- │ [ Filter                ]            ← narrow the list by path
- │ ☑ 21 changed files          ▤        ← select all · "show all changes"
- ├────────────────────────────────┤
- │ ☑ lib.rs        crates/git/src  M    │
- │ ☑ branch.rs     crates/git/src  A    │  ← click a file: its diff opens in the main area
- │ ☐ notes.md                      A    │  ← unticked: not in the next commit
- ├────────────────────────────────┤
- │ Summary (required)                   │
- │ Description                      ✦ ⚙ │  ← ✦ writes both with AI
- │ [ Commit 20 files to main ]          │
- └────────────────────────────────┘
-```
+![The Changes panel filters files and selects which ones go into the commit. Click a file to open its diff. The AI button writes the summary and description.](../static/images/changes-panel.svg)
 
 ## The list of changes
 

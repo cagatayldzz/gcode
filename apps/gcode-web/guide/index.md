@@ -28,22 +28,7 @@ bun run dev
 
 ## The window at a glance
 
-```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●  [📁▾]  │ atlas ●  │ wfhub │ appforge │ +              title bar     │
-├────┬───────────────────┬─────────────────────────────────────────────────┤
-│ ▤  │  SIDEBAR          │  MAIN AREA                                      │
-│ 🔍 │  ───────────────  │  ┌ main.rs ─┬ lib.rs ─┬ …           editor tabs  │
-│ ⑂  │  Explorer         │  │                                              │
-│ ›_ │    src/           │  │   fn main() {                                │
-│ 📁 │      main.rs      │  │       …                                      │
-│    │  Search           │  │   }                                          │
-│    │  Git (changes /   │  │                                              │
-│    │       history)    │  ├──────────────────────────────────────────────┤
-│ D  │                   │  │ main · 3 changed     ~/dev/atlas   Ln 12, Col 5│
-└────┴───────────────────┴──┴──────────────────────────────────────────────┘
- activity bar   sidebar          main area                   status bar
-```
+![The title bar switches projects, the activity bar selects the sidebar view, the editor occupies the main area, and the status bar shows Git, folder and cursor details.](../static/images/window-layout.svg)
 
 | Part | What it does |
 | --- | --- |

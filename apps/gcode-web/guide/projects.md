@@ -19,16 +19,7 @@ The new project opens at once.
 
 Choose a project from the **project menu** at the left of the title bar, or click one of the favorite projects shown as tabs.
 
-```text
- project A                       project B
- ┌───────────────┐   switch      ┌───────────────┐
- │ Explorer tree │ ───────────►  │ Explorer tree │
- │ editor tabs   │   A is put    │ editor tabs   │
- │ Git summary   │   away, B is  │ Git summary   │
- │ shells  ●●●   │   brought     │ shells  ●     │
- └───────────────┘   back        └───────────────┘
-      shells of A keep running while B is open
-```
+![Switching from project A to project B restores B’s explorer, editor tabs and Git summary while A’s shells keep running.](../static/images/project-switching.svg)
 
 Everything in the window belongs to the open project: the Git summary, the folder tree (with the folders you had opened and the
 file you had selected), the file in the editor, the commit message you were typing and the terminals. A dev server running in project A is still running when you come back to it.

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 79" role="img" aria-labelledby="title">
+  <title id="title">The toolbar shows the current branch and the last fetch from origin. Resolve merge appears during merges.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="598" height="77" rx="6" class="panel"/>
+  <rect x="5" y="5" width="190" height="69" rx="6" class="bar"/>
+  <rect x="205" y="5" width="190" height="69" rx="6" class="bar"/>
+  <rect x="405" y="5" width="190" height="69" rx="6" class="bar"/>
+  <text x="17" y="31">Current branch ▾</text>
+  <text x="17" y="57" class="code muted">main</text>
+  <text x="217" y="31">↻ Fetch origin</text>
+  <text x="217" y="57" class="muted">Last fetched 9m ago</text>
+  <text x="417" y="31">⚠ Resolve merge</text>
+  <text x="417" y="57" class="muted">Only during a merge</text>
+</svg>

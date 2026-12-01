@@ -6,15 +6,7 @@ Three tools help you move around quickly. All of them work on the **open project
 
 Type a few letters of a file name or path and press Enter to open it.
 
-```text
- ┌──────────────────────────────────────┐
- │ ⌕  wsr                                │
- ├──────────────────────────────────────┤
- │ crates/ui/src/workspace/render_git.rs │   ← letters match in order,
- │ crates/ui/src/workspace.rs            │     not necessarily next to each other
- │ crates/storage/src/window.rs          │
- └──────────────────────────────────────┘
-```
+![Go to File matches wsr against file paths with letters in order, even when separated.](../static/images/file-search.svg)
 
 - The project's file list comes from its saved **index** (every file the ignore rules let through), read in the background.
 - Each keystroke is ranked off the interface thread, so typing never stalls; the 50 best matches are shown.

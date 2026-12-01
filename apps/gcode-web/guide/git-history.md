@@ -3,15 +3,7 @@
 The **History** tab lists the commits of the current branch, newest first, **50 at a time**. Scroll to the end of the list, or press
 **Load 50 more commits**, for the next page.
 
-```text
- ┌ Select Branch to Compare…  ▾ ┐
- ├──────────────────────────────┤
- │ Fix sync button state        │
- │ ◉ Ada · 2 hours ago       ↑  │   ← ↑ : the remote does not have this commit yet
- │ Add branch rename            │
- │ ◉ Çağatay · yesterday  [v1.2]│   ← tags are shown on the right
- └──────────────────────────────┘
-```
+![The History panel can compare branches. An up arrow marks an unpushed commit and tags appear on the right.](../static/images/history-panel.svg)
 
 Each row shows the subject, who made it and when, its tags, and an arrow while the remote does not have it.
 

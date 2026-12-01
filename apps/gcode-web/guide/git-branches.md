@@ -2,13 +2,7 @@
 
 A bar above the editor in the Git view holds the **current branch** and the **sync button**.
 
-```text
- ┌──────────────────────────┬───────────────────────────────┬──────────────────┐
- │ ⑂ Current branch      ▾  │ ⟳ Fetch origin                │ ⚠ Resolve merge  │
- │   main                   │   Last fetched 9m ago         │   (only mid-merge)│
- └──────────────────────────┴───────────────────────────────┴──────────────────┘
-        branch menu                  sync button
-```
+![The toolbar shows the current branch and the last fetch from origin. Resolve merge appears during merges.](../static/images/branch-toolbar.svg)
 
 ## The sync button
 
@@ -35,18 +29,7 @@ Click the current branch. The menu has two tabs: **Branches** and, when a connec
 
 ### Branches
 
-```text
- ┌ [ Find or create a branch   ] [New Branch] ┐
- │ Favorites                                    │
- │ ★ ✓ feature/search          3 days ago       │
- │ Default Branch                               │
- │   main                      4 hours ago      │
- │ Recent Branches                              │
- │   hotfix                    7 days ago       │
- │ Other Branches                               │
- │   teammate-work              5 months ago     │  ← may exist only on the remote
- └──────────────────────────────────────────────┘
-```
+![Find or create a branch, or choose from favorites, default, recent or other branches. Other branches may exist only on the remote.](../static/images/branch-menu.svg)
 
 The list has four sections, as in GitHub Desktop: **Favorites** (starred branches), the **Default Branch** (where the remote's `HEAD`
 points), the five **Recent Branches** (the latest commits), and **Other Branches**. Recent and Other are sorted from the newest commit to the oldest. Each row says when the branch's **latest commit**
@@ -70,16 +53,7 @@ was made. The menu reaches from the button down to the bottom of the window, and
 
 If the working tree has changes, choosing another branch asks what to do with them:
 
-```text
- ┌ Switch to feature ─────────────────────────────────────────┐
- │ You have changes on main (3 changed files).                 │
- │                                                             │
- │ Leave my changes on main  → stashed, waiting on main        │
- │ Bring my changes to feature → applied on feature            │
- │                                                             │
- │              [ Cancel ] [ Bring My Changes ] [ Leave My Changes ] │
- └─────────────────────────────────────────────────────────────┘
-```
+![If main has local changes, cancel the switch, bring the changes to feature, or stash them on main.](../static/images/switch-branch.svg)
 
 | Choice | What happens |
 | --- | --- |

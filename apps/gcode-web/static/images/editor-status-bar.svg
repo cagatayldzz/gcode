@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 770 91" role="img" aria-labelledby="title">
+  <title id="title">The status bar shows the branch and changed files, project folder, cursor position, indentation, encoding, line endings and language.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="768" height="89" rx="6" class="panel"/>
+  <rect x="2" y="2" width="766" height="42" rx="6" class="bar"/>
+  <text x="16" y="29" class="code">main · 3 changed</text>
+  <text x="225" y="29" class="code">~/Developer/atlas</text>
+  <text x="405" y="29" class="code">Ln 12, Col 5  Spaces: 2  UTF-8  LF  Rust</text>
+  <text x="16" y="72" class="muted">Branch &amp; changes</text>
+  <text x="225" y="72" class="muted">Project folder</text>
+  <text x="405" y="72" class="muted">Cursor &amp; file settings</text>
+</svg>

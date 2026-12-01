@@ -3,14 +3,7 @@
 The last button of the activity bar (`⇧⌘A`) opens the **AI view**. It fills the same area as the terminals — the two never show at
 the same time — but it is organized around coding agents instead of shells.
 
-```text
- ┌ ✦ Codex ─┬ ✦ Claude ─┬ ▾ ┬ project: atlas ─┐
- ├──────────┴───────────┴───┴─────────────────┤
- │  an interactive agent running in the         │
- │  project folder                              │
- └──────────────────────────────────────────────┘
-   tab per session │ menu to start another │ no splits
-```
+![Codex and Claude each have a session tab. The menu starts a new session in the project folder. The agent panel has no splits.](../static/images/agent-sessions.svg)
 
 ## Sessions
 

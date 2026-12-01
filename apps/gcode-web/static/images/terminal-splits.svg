@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 202" role="img" aria-labelledby="title">
+  <title id="title">Terminal tabs appear above split panes. Command-D splits side by side and Shift-Command-D splits one above the other.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="618" height="200" rx="6" class="panel"/>
+  <rect x="2" y="2" width="616" height="40" rx="6" class="bar"/>
+  <rect x="5" y="5" width="85" height="34" rx="6" class="selected"/>
+  <rect x="7" y="47" width="300" height="147" rx="6" class="bar"/>
+  <rect x="313" y="47" width="300" height="71" rx="6" class="bar"/>
+  <rect x="313" y="123" width="300" height="71" rx="6" class="bar"/>
+  <text x="20" y="28">zsh</text>
+  <text x="105" y="28">server</text>
+  <text x="195" y="28">+</text>
+  <text x="20" y="78" class="code">❯ bun run dev</text>
+  <text x="326" y="78" class="code">❯ cargo test</text>
+  <text x="326" y="151" class="code">❯ git status</text>
+  <text x="20" y="107" class="muted">⌘D splits side by side</text>
+  <text x="326" y="179" class="muted">⇧⌘D splits above and below</text>
+</svg>

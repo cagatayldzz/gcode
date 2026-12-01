@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 342" role="img" aria-labelledby="title">
+  <title id="title">The title bar switches projects, the activity bar selects the sidebar view, the editor occupies the main area, and the status bar shows Git, folder and cursor details.</title>
+  <style>
+    .panel { fill: #151d2a; stroke: #43536b }
+    .bar { fill: #222e41 }
+    .selected { fill: #30486b }
+    text { fill: #eff4ff; font: 16px system-ui, sans-serif }
+    .muted { fill: #b9c7da }
+    .code { font-family: monospace }
+  </style>
+  <rect x="1" y="1" width="758" height="340" rx="6" class="panel"/>
+  <rect x="2" y="2" width="756" height="45" rx="6" class="bar"/>
+  <rect x="2" y="49" width="52" height="290" rx="6" class="bar"/>
+  <rect x="56" y="49" width="177" height="290" rx="6" class="bar"/>
+  <rect x="234" y="49" width="524" height="39" rx="6" class="bar"/>
+  <rect x="234" y="49" width="101" height="39" rx="6" class="selected"/>
+  <rect x="234" y="298" width="524" height="41" rx="6" class="bar"/>
+  <rect x="165" y="9" width="62" height="31" rx="6" class="selected"/>
+  <rect x="8" y="59" width="40" height="32" rx="6" class="selected"/>
+  <text x="15" y="29">● ● ●</text>
+  <text x="73" y="29">Projects ▾</text>
+  <text x="176" y="30">atlas</text>
+  <text x="243" y="30">wfhub</text>
+  <text x="318" y="30">appforge</text>
+  <text x="411" y="30">+</text>
+  <text x="681" y="30" class="muted">Title bar</text>
+  <text x="20" y="82">▤</text>
+  <text x="20" y="117">⌕</text>
+  <text x="20" y="152">⑂</text>
+  <text x="20" y="187">›_</text>
+  <text x="20" y="222">▱</text>
+  <text x="20" y="320">D</text>
+  <text x="72" y="78">Explorer</text>
+  <text x="72" y="111">▾ src</text>
+  <text x="92" y="140" class="code">main.rs</text>
+  <text x="72" y="321" class="muted">Sidebar</text>
+  <text x="250" y="74" class="code">main.rs</text>
+  <text x="353" y="74" class="code">lib.rs</text>
+  <text x="664" y="74" class="muted">Editor tabs</text>
+  <text x="252" y="122" class="muted">Main area</text>
+  <text x="252" y="160" class="code">1   fn main() {</text>
+  <text x="252" y="186" class="code">2       // …</text>
+  <text x="252" y="212" class="code">3   }</text>
+  <text x="249" y="324" class="code">main · 3 changed</text>
+  <text x="435" y="324" class="code">~/dev/atlas</text>
+  <text x="628" y="324" class="code">Ln 12, Col 5</text>
+</svg>
