@@ -5,8 +5,8 @@ use std::{
   thread,
 };
 use ws_hosting::{
-  check_access, create_issue, create_pull_request, current_name, default_branch, issues, pull_requests, repositories, set_issue_open, verify,
-  Account, Connection, IssueState, NewIssue, NewPullRequest, Provider, RepoRef, TokenAccess,
+  check_access, create_pull_request, current_name, default_branch, pull_requests, repositories, repository_request, verify, Account, Connection,
+  NewPullRequest, Provider, RepoRef, TokenAccess,
 };
 
 struct Request {
@@ -385,67 +385,30 @@ fn a_renamed_repository_is_found_through_the_redirect_of_its_old_name() {
 }
 
 #[test]
-fn github_issues_leave_out_pull_requests_and_can_be_opened_and_closed() {
-  let (base, requests) = serve(|method, target| {
-    match (method, target) {
-    ("GET", t) if t.starts_with("/api/v3/repos/octo/app/issues?state=open") => (
-      200,
-      r#"[{"number":3,"title":"Crash","body":"It crashes","state":"open","user":{"login":"octocat"},"html_url":"https://h/octo/app/issues/3","labels":[{"name":"bug"}],"comments":2,"created_at":"2026-12-01T09:30:00Z"},
-          {"number":4,"title":"A pull request","state":"open","user":{"login":"octocat"},"html_url":"https://h/octo/app/pull/4","pull_request":{}}]"#
-        .into(),
-    ),
-    ("POST", "/api/v3/repos/octo/app/issues") => {
-      (201, r#"{"number":5,"title":"New","state":"open","user":{"login":"me"},"html_url":"https://h/octo/app/issues/5","labels":[]}"#.into())
-    }
-    ("PATCH", "/api/v3/repos/octo/app/issues/3") => {
-      (200, r#"{"number":3,"title":"Crash","state":"closed","user":{"login":"octocat"},"html_url":"https://h/octo/app/issues/3","labels":[]}"#.into())
-    }
+fn an_extension_can_only_reach_the_open_repository_with_the_accounts_token() {
+  let (base, requests) = serve(|method, target| match (method, target) {
+    ("GET", "/api/v3/repos/octo/app/issues?state=open") => (200, "[]".into()),
+    ("PATCH", "/api/v3/repos/octo/app/issues/3") => (200, r#"{"number":3}"#.into()),
     _ => (404, "{}".into()),
-  }
   });
   let github = connection(Provider::GitHub, &base, None);
-  let listed = issues(&github, &github_repo(), IssueState::Open).unwrap();
-  assert_eq!(listed.len(), 1, "the pull request is not an issue");
-  assert_eq!((listed[0].number, listed[0].title.as_str(), listed[0].author.as_str(), listed[0].comments), (3, "Crash", "octocat", 2));
-  assert_eq!((listed[0].labels.as_slice(), listed[0].open), (["bug".to_string()].as_slice(), true));
-  assert_eq!(listed[0].created, 1_796_117_400, "2026-12-01T09:30:00Z");
-
-  let created = create_issue(&github, &github_repo(), &NewIssue { title: "New".into(), description: "Body".into() }).unwrap();
-  assert_eq!((created.number, created.url.as_str()), (5, "https://h/octo/app/issues/5"));
-  let closed = set_issue_open(&github, &github_repo(), 3, false).unwrap();
-  assert!(!closed.open);
-  let sent: Vec<Request> = std::iter::from_fn(|| requests.try_recv().ok()).collect();
-  let patch = sent.iter().find(|request| request.method == "PATCH").unwrap();
-  assert_eq!(serde_json::from_str::<serde_json::Value>(&patch.body).unwrap()["state"], "closed");
-}
-
-#[test]
-fn gitlab_issues_use_the_encoded_project_path_and_state_events() {
-  let (base, requests) = serve(|method, target| {
-    match (method, target) {
-    ("GET", t) if t.starts_with("/api/v4/projects/group%2Fapp/issues?state=closed") => (
-      200,
-      r#"[{"iid":9,"title":"Old","description":"Done","state":"closed","author":{"username":"me"},"web_url":"https://h/group/app/-/issues/9","labels":["bug"],"user_notes_count":1}]"#
-        .into(),
-    ),
-    ("PUT", "/api/v4/projects/group%2Fapp/issues/9") => {
-      (200, r#"{"iid":9,"title":"Old","state":"opened","author":{"username":"me"},"web_url":"https://h/group/app/-/issues/9","labels":[]}"#.into())
-    }
-    _ => (404, "{}".into()),
+  let repo = github_repo();
+  assert!(repository_request(&github, &repo, "GET", "/repos/octo/app/issues?state=open", None).is_ok());
+  let sent = requests.recv().unwrap();
+  assert!(sent.headers.contains("authorization: bearer pat"));
+  assert!(repository_request(&github, &repo, "PATCH", "/repos/octo/app/issues/3", Some(serde_json::json!({"state": "closed"}))).is_ok());
+  for (method, path) in [
+    ("GET", "/repos/octo/other/issues"),
+    ("GET", "/repos/octo/app2/issues"),
+    ("GET", "/repos/octo/app/../other/issues"),
+    ("GET", "/user"),
+    ("GET", "/repos/octo/app//issues"),
+    ("TRACE", "/repos/octo/app/issues"),
+  ] {
+    assert!(repository_request(&github, &repo, method, path, None).is_err(), "{method} {path} is refused");
   }
-  });
-  let gitlab = connection(Provider::GitLab, &base, None);
-  let repository = RepoRef { provider: Provider::GitLab, namespace: "group".into(), name: "app".into(), project: None };
-  let listed = issues(&gitlab, &repository, IssueState::Closed).unwrap();
-  assert_eq!((listed[0].number, listed[0].open, listed[0].labels.as_slice()), (9, false, ["bug".to_string()].as_slice()));
-  assert!(set_issue_open(&gitlab, &repository, 9, true).unwrap().open);
-  let put = std::iter::from_fn(|| requests.try_recv().ok()).find(|request| request.method == "PUT").unwrap();
-  assert_eq!(serde_json::from_str::<serde_json::Value>(&put.body).unwrap()["state_event"], "reopen");
-}
-
-#[test]
-fn azure_devops_says_issues_are_not_available() {
-  let azure = connection(Provider::AzureDevOps, "http://127.0.0.1:1", Some("org"));
-  let repository = RepoRef { provider: Provider::AzureDevOps, namespace: "org".into(), name: "app".into(), project: Some("p".into()) };
-  assert!(issues(&azure, &repository, IssueState::Open).unwrap_err().contains("not available"));
+  assert!(requests.try_recv().is_ok(), "only the two allowed requests reached the service");
+  assert!(requests.try_recv().is_err());
+  let azure = connection(Provider::AzureDevOps, &base, Some("org"));
+  assert!(repository_request(&azure, &repo, "GET", "/x", None).is_err());
 }

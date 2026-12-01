@@ -45,29 +45,42 @@ pub fn installed_in(dir: &Path) -> Vec<Installed> {
   found
 }
 
-/// Downloads the package of `available`, checks it and installs it.
+/// Downloads the package of `available` (its manifest, then every file the manifest lists), checks it and installs it.
 pub fn install(available: &Available) -> Result<Installed, ExtensionError> {
   if available.draft {
     return Err(ExtensionError::new(format!("{} is not available yet.", available.name)));
   }
-  let (status, body) = ws_activity::timed(
-    "http",
-    || format!("GET {} (install an extension)", available.package_url),
-    || http::get(&available.package_url),
-    |result| match result {
-      Ok((status, _)) => format!("status {status}"),
-      Err(error) => format!("failed: {error}"),
-    },
-  )?;
-  if status != 200 {
-    return Err(ExtensionError::new(format!("Could not download {} (status {status}).", available.name)));
-  }
-  install_from(&extensions_dir(), available, &body)
+  let name = available.name.clone();
+  let download = |url: &str| -> Result<String, ExtensionError> {
+    let (status, body) = ws_activity::timed(
+      "http",
+      || format!("GET {url} (install an extension)"),
+      || http::get(url),
+      |result| match result {
+        Ok((status, _)) => format!("status {status}"),
+        Err(error) => format!("failed: {error}"),
+      },
+    )?;
+    if status != 200 {
+      return Err(ExtensionError::new(format!("Could not download {name} (status {status}).")));
+    }
+    Ok(body)
+  };
+  let manifest = download(&available.package_url)?;
+  // The files sit next to the manifest, in the same folder of the repository.
+  let base = available.package_url.rsplit_once('/').map(|(base, _)| base.to_string()).unwrap_or_default();
+  install_from(&extensions_dir(), available, &manifest, |path| download(&format!("{base}/{path}")))
 }
 
-/// Installs the downloaded manifest `text` of `available` in `dir`: the text must be what the index says (its SHA-256), and say it is
-/// the extension the index named. Written as a whole or not at all.
-pub fn install_from(dir: &Path, available: &Available, text: &str) -> Result<Installed, ExtensionError> {
+/// Installs the downloaded manifest `text` of `available` in `dir`. The text must be what the index says (its SHA-256) and say it is the
+/// extension the index named; `fetch` gives the text of each file the manifest lists, and each must have the checksum the manifest names.
+/// Written as a whole or not at all: a failed file leaves the folder as it was.
+pub fn install_from(
+  dir: &Path,
+  available: &Available,
+  text: &str,
+  fetch: impl Fn(&str) -> Result<String, ExtensionError>,
+) -> Result<Installed, ExtensionError> {
   if available.draft {
     return Err(ExtensionError::new(format!("{} is not available yet.", available.name)));
   }
@@ -78,17 +91,54 @@ pub fn install_from(dir: &Path, available: &Available, text: &str) -> Result<Ins
   if manifest.id != available.id {
     return Err(ExtensionError::new("The download is not the extension that was asked for."));
   }
+  let mut contents = Vec::new();
+  for file in &manifest.files {
+    let body = fetch(&file.path)?;
+    if hex(&Sha256::digest(body.as_bytes())) != file.sha256 {
+      return Err(ExtensionError::new(format!("{} does not match its published checksum.", file.path)));
+    }
+    contents.push((file.path.clone(), body));
+  }
   let folder = dir.join(&manifest.id);
+  let staging = dir.join(format!(".{}.part", manifest.id));
   let write = || -> std::io::Result<()> {
-    fs::create_dir_all(&folder)?;
-    let temporary = folder.join(format!("{MANIFEST_NAME}.part"));
-    fs::write(&temporary, text)?;
-    fs::rename(temporary, folder.join(MANIFEST_NAME))
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)?;
+    for (path, body) in &contents {
+      let target = staging.join(path);
+      if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+      }
+      fs::write(target, body)?;
+    }
+    fs::write(staging.join(MANIFEST_NAME), text)?;
+    // An update keeps whether the extension was switched off only until it is installed again: a fresh install is switched on.
+    let _ = fs::remove_dir_all(&folder);
+    fs::rename(&staging, &folder)
   };
-  write().map_err(|error| ExtensionError::new(format!("Could not save {}: {error}", manifest.name)))?;
-  // A fresh install, or an update, is switched on.
-  let _ = fs::remove_file(folder.join(DISABLED_MARK));
+  write().map_err(|error| {
+    let _ = fs::remove_dir_all(&staging);
+    ExtensionError::new(format!("Could not save {}: {error}", manifest.name))
+  })?;
   Ok(Installed { manifest, enabled: true })
+}
+
+/// The source of the script of the installed extension `id`, read from `dir` and checked against the checksum its manifest names, so a
+/// file changed on disk after it was installed is not run.
+pub fn script_source_in(dir: &Path, manifest: &Manifest) -> Result<String, ExtensionError> {
+  let main = manifest.main.as_ref().ok_or_else(|| ExtensionError::new("This extension has no script."))?;
+  let file = manifest.files.iter().find(|file| &file.path == main).ok_or_else(|| ExtensionError::new("The script is not listed in the manifest."))?;
+  let source =
+    fs::read_to_string(dir.join(&manifest.id).join(main)).map_err(|error| ExtensionError::new(format!("Could not read {main}: {error}")))?;
+  if hex(&Sha256::digest(source.as_bytes())) != file.sha256 {
+    return Err(ExtensionError::new(format!("{main} was changed after {} was installed. Install it again.", manifest.name)));
+  }
+  Ok(source)
+}
+
+/// The script of an installed extension.
+pub fn script_source(manifest: &Manifest) -> Result<String, ExtensionError> {
+  script_source_in(&extensions_dir(), manifest)
 }
 
 /// Switches an installed extension on or off.

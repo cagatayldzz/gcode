@@ -15,9 +15,7 @@ pub fn verify(connection: &Connection) -> Result<String, String>;
 pub fn repositories(connection: &Connection) -> Result<Vec<Repository>, String>;
 pub fn pull_requests(connection: &Connection, repository: &RepoRef) -> Result<Vec<PullRequest>, String>;
 pub fn create_pull_request(connection: &Connection, repository: &RepoRef, new: &NewPullRequest) -> Result<PullRequest, String>;
-pub fn issues(connection: &Connection, repository: &RepoRef, state: IssueState) -> Result<Vec<Issue>, String>;                // GitHub, GitLab; pull requests are left out
-pub fn create_issue(connection: &Connection, repository: &RepoRef, new: &NewIssue) -> Result<Issue, String>;
-pub fn set_issue_open(connection: &Connection, repository: &RepoRef, number: u64, open: bool) -> Result<Issue, String>;  // close, or reopen
+pub fn repository_request(connection: &Connection, repository: &RepoRef, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;  // what an extension may ask: that repository only
 pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name: &str) -> Result<String, String>;  // the name it has afterwards
 pub fn current_name(connection: &Connection, repository: &RepoRef) -> Result<String, String>;                        // the name it has now (follows GitHub's redirect)
 pub fn renamed_url(url: &str, old: &str, new: &str) -> Option<String>;                                             // the same remote form, new name
@@ -108,11 +106,9 @@ display name when it was the old repository name; the folder on disk is left alo
 `Workspace::load_pull_requests` lists open PRs for the branch menu (state `PullRequests::{Idle, Loading, Failed, Loaded}`);
 `PullRequestForm` creates one, and the repository's default branch comes from `default_branch`. The branch must be published first.
 
-## Issues in the interface
+## Requests of extensions
 
-The **Issues** extension (see [Extensions](./extensions.md)) adds a view to the activity bar. `IssuesPanel` (`issues.rs`) lists the issues of the open
-project's repository in the sidebar, **Open** or **Closed**, filtered by a search field; the chosen issue's page (`IssuePage`) is in the main area, with
-**Close issue** / **Reopen issue** and **Open in browser**, and **New issue** opens `IssueForm`. Nothing is stored locally: every read and change goes to
-the host through the account that serves the repository (`Workspace::sync_issues` hands the panel the remote), so an issue opened in the browser shows
-after **Refresh** (or when the view is shown for another repository), and one opened here is on the host at once. Azure DevOps has no issues here: the
-view says so.
+An extension's script (see [Extensions](./extensions.md#the-script)) reaches a service only through `repository_request`: the path must continue the
+open repository's API path (`/repos/{owner}/{name}` on GitHub, `/projects/{path}` on GitLab; `repository_api_path`), the method is one of
+`GET`/`POST`/`PATCH`/`PUT`/`DELETE`, and `..`, `//`, `%`, `#` and spaces are refused. The account's token is added here, so the script never sees it,
+and the request goes through the same cache, rate-limit handling and activity log as the app's own. Azure DevOps is not offered yet.

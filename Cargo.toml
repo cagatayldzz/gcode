@@ -49,6 +49,7 @@ ws-hosting = { path = "crates/hosting" }
 ws-version = { path = "crates/version" }
 ws-updater = { path = "crates/updater" }
 ws-extensions = { path = "crates/extensions" }
+rhai = { version = "1.27.0", features = ["sync", "serde", "no_module"] }
 ureq = { version = "3.5.2", features = ["json"] }
 
 [workspace.lints.rust]

@@ -1,5 +1,10 @@
 use sha2::{Digest, Sha256};
-use ws_extensions::{install_from, installed_in, parse_index, parse_manifest, set_enabled_in, uninstall_in, Available};
+use ws_extensions::{install_from, installed_in, parse_index, parse_manifest, set_enabled_in, uninstall_in, Available, ExtensionError};
+
+/// A registry with no files besides the manifest.
+fn nothing_else(path: &str) -> Result<String, ExtensionError> {
+  panic!("unexpected download of {path}")
+}
 
 const MANIFEST: &str = r#"{"id":"ai-agent","name":"AI Agent","version":"0.1.0","description":"Codex and Claude sessions","publisher":"gcode","contributes":{"agents":["codex","claude"]}}"#;
 
@@ -71,12 +76,12 @@ fn installing_checks_the_checksum_and_the_id_and_uninstalling_removes_it() {
   assert!(installed_in(dir.path()).is_empty());
 
   let wrong_hash = Available { sha256: sha256("something else"), ..available(MANIFEST) };
-  assert!(install_from(dir.path(), &wrong_hash, MANIFEST).unwrap_err().to_string().contains("checksum"));
+  assert!(install_from(dir.path(), &wrong_hash, MANIFEST, nothing_else).unwrap_err().to_string().contains("checksum"));
   let other = Available { id: "other".into(), ..available(MANIFEST) };
-  assert!(install_from(dir.path(), &other, MANIFEST).unwrap_err().to_string().contains("not the extension"));
+  assert!(install_from(dir.path(), &other, MANIFEST, nothing_else).unwrap_err().to_string().contains("not the extension"));
   assert!(installed_in(dir.path()).is_empty());
 
-  install_from(dir.path(), &available(MANIFEST), MANIFEST).unwrap();
+  install_from(dir.path(), &available(MANIFEST), MANIFEST, nothing_else).unwrap();
   let found = installed_in(dir.path());
   assert_eq!(found.len(), 1);
   assert_eq!(found[0].manifest.agents, ["codex", "claude"]);
@@ -108,8 +113,15 @@ fn the_published_index_matches_the_manifests_in_the_repository() {
     let text = std::fs::read_to_string(root.join(&available.id).join("manifest.json")).unwrap();
     // Installing into a scratch folder checks the hash and the id, as a download would.
     let dir = tempfile::tempdir().unwrap();
-    install_from(dir.path(), &available, &text)
-      .unwrap_or_else(|error| panic!("{}: {error} (update the hash in extensions/index.json)", available.id));
+    let folder = root.join(&available.id);
+    let installed = install_from(dir.path(), &available, &text, |path| {
+      std::fs::read_to_string(folder.join(path)).map_err(|error| ExtensionError::new(format!("{path}: {error}")))
+    })
+    .unwrap_or_else(|error| panic!("{}: {error} (update the hashes in extensions/index.json and the manifest)", available.id));
+    // The script that was installed is the one the manifest names, and it compiles.
+    if installed.manifest.main.is_some() {
+      ws_extensions::script_source_in(dir.path(), &installed.manifest).unwrap_or_else(|error| panic!("{}: {error}", available.id));
+    }
   }
 }
 
@@ -124,7 +136,7 @@ fn a_draft_is_listed_without_a_package_and_cannot_be_installed() {
   assert_eq!(listed.iter().map(|available| available.id.as_str()).collect::<Vec<_>>(), ["spotify"]);
   assert!(listed[0].draft && listed[0].package_url.is_empty() && listed[0].sha256.is_empty());
   let dir = tempfile::tempdir().unwrap();
-  assert!(install_from(dir.path(), &listed[0], MANIFEST).unwrap_err().to_string().contains("not available yet"));
+  assert!(install_from(dir.path(), &listed[0], MANIFEST, nothing_else).unwrap_err().to_string().contains("not available yet"));
   assert!(installed_in(dir.path()).is_empty());
 }
 
@@ -132,7 +144,7 @@ fn a_draft_is_listed_without_a_package_and_cannot_be_installed() {
 fn a_disabled_extension_stays_installed_and_is_enabled_again_by_the_switch_or_an_update() {
   let dir = tempfile::tempdir().unwrap();
   assert!(set_enabled_in(dir.path(), "ai-agent", false).is_err());
-  install_from(dir.path(), &available(MANIFEST), MANIFEST).unwrap();
+  install_from(dir.path(), &available(MANIFEST), MANIFEST, nothing_else).unwrap();
   assert!(installed_in(dir.path())[0].enabled);
 
   set_enabled_in(dir.path(), "ai-agent", false).unwrap();
@@ -145,7 +157,7 @@ fn a_disabled_extension_stays_installed_and_is_enabled_again_by_the_switch_or_an
   assert!(installed_in(dir.path())[0].enabled);
 
   set_enabled_in(dir.path(), "ai-agent", false).unwrap();
-  install_from(dir.path(), &available(MANIFEST), MANIFEST).unwrap();
+  install_from(dir.path(), &available(MANIFEST), MANIFEST, nothing_else).unwrap();
   assert!(installed_in(dir.path())[0].enabled);
   assert!(set_enabled_in(dir.path(), "../x", false).is_err());
 }

@@ -4,5 +4,23 @@
   "version": "0.1.0",
   "description": "The issues of the repository's host: browse, open and close them without leaving the app.",
   "publisher": "gcode",
-  "contributes": {}
+  "main": "main.rhai",
+  "files": [
+    {
+      "path": "main.rhai",
+      "sha256": "2f30727e7e61decb1238a1757bb36af081948d93696c3aad79287d5c5ff858c2"
+    }
+  ],
+  "permissions": [
+    "repository"
+  ],
+  "contributes": {
+    "activity_bar": [
+      {
+        "id": "issues",
+        "title": "Issues",
+        "icon": "icons/circle-dot.svg"
+      }
+    ]
+  }
 }

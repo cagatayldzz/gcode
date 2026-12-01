@@ -485,3 +485,39 @@ fn an_agent_starts_in_its_own_worktree_and_its_changes_open_in_git(cx: &mut Test
   assert_eq!(projects.active.as_ref(), Some(checkout));
   drop(previous_shell);
 }
+
+/// Installs an extension with its own script into the scratch data directory, as the Extensions view would.
+fn install_scripted_extension(data: &Scratch) {
+  use sha2::{Digest, Sha256};
+  let hash = |text: &str| Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+  let script = "fn update(state, event) { state }\nfn view(state) { #{ sidebar: #{ kind: \"text\", text: \"Hello\" }, page: #{ kind: \"text\", text: \"A page\" } } }";
+  let manifest = format!(
+    r#"{{"id":"demo","name":"Demo","version":"0.1.0","main":"main.rhai","files":[{{"path":"main.rhai","sha256":"{}"}}],"contributes":{{"activity_bar":[{{"id":"demo","title":"Demo","icon":"icons/package.svg"}}]}}}}"#,
+    hash(script)
+  );
+  let available = ws_extensions::Available {
+    id: "demo".into(),
+    name: "Demo".into(),
+    description: String::new(),
+    publisher: String::new(),
+    version: "0.1.0".into(),
+    icon: "icons/package.svg".into(),
+    package_url: String::new(),
+    sha256: hash(&manifest),
+    draft: false,
+  };
+  ws_extensions::install_from(&data.path().join("extensions"), &available, &manifest, |_| Ok(script.to_string())).expect("install the extension");
+}
+
+#[gpui_kit::test]
+fn a_window_draws_the_view_of_an_installed_extension(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  install_scripted_extension(&data);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  assert_eq!(cx.windows().len(), 1);
+}

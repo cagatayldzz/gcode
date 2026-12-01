@@ -677,3 +677,33 @@ pub fn verify_permissions(connection: &Connection, repository: &RepoRef, clone_u
   };
   PermissionReport { push, pull_requests }
 }
+
+/// The path prefix of a repository in its service's API, for the services whose repository paths can be named that way: what a request
+/// of [`repository_request`] has to start with.
+pub fn repository_api_path(provider: Provider, repository: &RepoRef) -> Option<String> {
+  match provider {
+    Provider::GitHub => Some(format!("/repos/{}/{}", encode(&repository.namespace), encode(&repository.name))),
+    Provider::GitLab => Some(format!("/projects/{}", encode(&repository.full_name()))),
+    Provider::AzureDevOps => None,
+  }
+}
+
+/// A request that an extension makes to the repository's service: `path` continues `repository_api_path` (`/issues?state=open`), so it
+/// can reach that repository and nothing else, and the account's token is added here, where the extension cannot see it.
+pub fn repository_request(connection: &Connection, repository: &RepoRef, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+  let prefix = repository_api_path(connection.account.provider, repository).ok_or("This service does not offer that to extensions yet.")?;
+  if !matches!(method, "GET" | "POST" | "PATCH" | "PUT" | "DELETE") {
+    return Err(format!("{method} is not a request an extension can make."));
+  }
+  let rest = path.strip_prefix(&prefix).unwrap_or(path);
+  let allowed = path.starts_with(&prefix)
+    && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+    && !path.contains(['\\', ' ', '#', '\n', '\r'])
+    && !path.contains("..")
+    && !path.contains("//")
+    && !path.contains('%');
+  if !allowed {
+    return Err("An extension can only reach the repository that is open.".into());
+  }
+  connection.request(method, &format!("{}{path}", connection.api()), body)
+}

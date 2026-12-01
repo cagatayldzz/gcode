@@ -219,11 +219,10 @@ impl Workspace {
       SidebarTab::Explorer => self.render_explorer(cx).into_any_element(),
       SidebarTab::Search => self.render_project_search(cx),
       SidebarTab::Extensions => self.extensions_panel.clone().into_any_element(),
-      SidebarTab::Issues if extensions::is_enabled(ws_extensions::ISSUES, cx) => self.issues_panel.clone().into_any_element(),
-      SidebarTab::Issues => Label::new("Install the Issues extension to see the issues of this repository.")
-        .text_color(cx.theme().muted_foreground)
-        .p_3()
-        .into_any_element(),
+      SidebarTab::Contributed => match self.active_contributed() {
+        Some(view) => view.view.clone().into_any_element(),
+        None => Label::new("This extension is not available.").text_color(cx.theme().muted_foreground).p_3().into_any_element(),
+      },
       SidebarTab::Git => match self.render_git(window, cx) {
         Some(git) => git.into_any_element(),
         None => Label::new("Not a Git repository").text_color(cx.theme().muted_foreground).p_3().into_any_element(),
@@ -246,7 +245,7 @@ impl Workspace {
     let palette = colors(cx);
     let workspace = cx.entity();
     let changed = self.git.as_ref().map_or(0, Summary::changed);
-    let mut buttons: HashMap<&'static str, AnyElement> = SidebarTab::ALL
+    let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
       .into_iter()
       .map(|tab| {
         let workspace = workspace.clone();
@@ -270,9 +269,6 @@ impl Workspace {
               if tab == SidebarTab::Extensions {
                 this.extensions_panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
               }
-              if tab == SidebarTab::Issues {
-                this.sync_issues(cx);
-              }
               if entering_explorer {
                 let active_file = this.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf);
                 if let (Some(root), Some(path)) = (this.projects.active.clone(), active_file) {
@@ -289,7 +285,7 @@ impl Workspace {
         );
         // The Git button shows how many files have changes, in a small blue circle at its top right.
         let badge = (tab == SidebarTab::Git && changed > 0).then(|| count_badge(changed, cx).absolute().top_0().right(-BADGE_OVERHANG));
-        (tab.id(), div().relative().child(button).children(badge).into_any_element())
+        (tab.id().to_string(), div().relative().child(button).children(badge).into_any_element())
       })
       .collect();
     let attention = self.settings.read(cx).accounts.items.iter().any(|account| account.issue.is_some());
@@ -370,7 +366,7 @@ impl Workspace {
         )
       });
     buttons.insert(
-      "terminal",
+      "terminal".to_string(),
       div()
         .relative()
         .child(terminal)
@@ -403,13 +399,39 @@ impl Workspace {
     );
     // The AI view has a button only while the AI Agent extension is installed.
     if !extensions::enabled_agents(cx).is_empty() {
-      buttons.insert("agents", agents.into_any_element());
+      buttons.insert("agents".to_string(), agents.into_any_element());
     }
-    // The Issues view has a button only while the Issues extension is installed.
-    if !extensions::is_enabled(ws_extensions::ISSUES, cx) {
-      buttons.remove("issues");
+    // Each button an extension adds, while the extension is switched on.
+    for contributed in &self.contributed {
+      let (workspace, id) = (workspace.clone(), contributed.id.clone());
+      let chosen = self.sidebar_tab == SidebarTab::Contributed && self.contributed_tab.as_ref() == Some(&contributed.id) && !self.full_area_open();
+      let button = rail_button(
+        SharedString::from(format!("extension-{}", contributed.id)),
+        Icon::empty().path(contributed.icon.clone()),
+        contributed.title.clone(),
+        chosen,
+        true,
+        &palette,
+        move |_, window, cx| {
+          let id = id.clone();
+          workspace.update(cx, |this, cx| {
+            this.sidebar_tab = SidebarTab::Contributed;
+            this.contributed_tab = Some(id);
+            this.hovered_folder = None;
+            this.sync_contributed(cx);
+            // The view of the sidebar and the editor come back when the terminals or the AI view were taking the main area.
+            if this.full_area_open() {
+              this.hide_terminal(window, cx);
+            }
+            cx.notify();
+          })
+        },
+      );
+      buttons.insert(contributed.id.clone(), button.into_any_element());
     }
     let layout = self.settings.read(cx).preferences.activity_bar.clone();
+    let ids = activity_ids(cx);
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     v_flex()
       .w(ACTIVITY_BAR_WIDTH)
       .h_full()
@@ -420,7 +442,7 @@ impl Workspace {
       .bg(palette.rail)
       .border_r_1()
       .border_color(palette.border)
-      .children(layout.visible(&activity_ids()).into_iter().filter_map(|id| buttons.remove(id)))
+      .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
       .child(settings)
       .child(div().flex_1())
       .child(self.render_profile_picker(cx))

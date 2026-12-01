@@ -239,19 +239,20 @@ pub(super) fn explorer_file_icon(path: &Path, palette: &crate::theme::Colors) ->
 }
 
 pub(super) fn rail_button(
-  id: &'static str,
+  id: impl Into<ElementId>,
   icon: Icon,
-  tooltip: &'static str,
+  tooltip: impl Into<SharedString>,
   selected: bool,
   large: bool,
   palette: &crate::theme::Colors,
   on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
   let hover = palette.rail_hover;
+  let tooltip: SharedString = tooltip.into();
   div()
     .id(id)
     .role(gpui_kit::accesskit::Role::Button)
-    .aria_label(tooltip)
+    .aria_label(tooltip.clone())
     .map(|button| if large { button.size_10() } else { button.size_8() })
     .flex()
     .flex_none()
@@ -263,7 +264,7 @@ pub(super) fn rail_button(
     .when(selected, |button| button.bg(hover))
     .hover(move |button| button.bg(hover))
     .child(icon.size_5())
-    .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
     .on_click(on_click)
 }
 

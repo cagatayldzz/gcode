@@ -33,31 +33,51 @@ pub(crate) struct SettingsModel {
   pub rechecking: Vec<String>,
 }
 
-/// The buttons of the activity bar, by id and name, in their default order.
-pub(crate) const ACTIVITY_ITEMS: [(&str, &str); 7] = [
-  ("explorer", "Explorer"),
-  ("search", "Search"),
-  ("git", "Git"),
-  ("issues", "Issues"),
-  ("extensions", "Extensions"),
-  ("terminal", "Terminal"),
-  ("agents", "AI agents"),
-];
-
-/// The ids of [`ACTIVITY_ITEMS`].
-pub(crate) fn activity_ids() -> Vec<&'static str> {
-  ACTIVITY_ITEMS.iter().map(|(id, _)| *id).collect()
+/// The id an extension's button has in the activity bar.
+pub(crate) fn contributed_id(extension: &str, button: &str) -> String {
+  format!("{extension}:{button}")
 }
 
-/// The activity bar's buttons in the order the user chose, with whether each is shown.
-pub(crate) fn activity_layout(model: &Entity<SettingsModel>, cx: &App) -> Vec<(&'static str, bool)> {
+/// The buttons of the activity bar that exist now, by id and name, in their default order: the app's own, and the ones the switched-on
+/// extensions add. A button of an extension that is switched off or removed is not here, so it is in no list of the interface.
+pub(crate) fn activity_items(cx: &App) -> Vec<(String, String)> {
+  let own = |id: &str, name: &str| (id.to_string(), name.to_string());
+  let mut items = vec![own("explorer", "Explorer"), own("search", "Search"), own("git", "Git")];
+  for extension in crate::extensions::scripted(cx) {
+    for button in &extension.manifest.activity_bar {
+      items.push((contributed_id(&extension.manifest.id, &button.id), button.title.clone()));
+    }
+  }
+  items.push(own("extensions", "Extensions"));
+  items.push(own("terminal", "Terminal"));
+  if !crate::extensions::enabled_agents(cx).is_empty() {
+    items.push(own("agents", "AI agents"));
+  }
+  items
+}
+
+/// The ids of [`activity_items`].
+pub(crate) fn activity_ids(cx: &App) -> Vec<String> {
+  activity_items(cx).into_iter().map(|(id, _)| id).collect()
+}
+
+/// The activity bar's buttons in the order the user chose, with their names and whether each is shown.
+pub(crate) fn activity_layout(model: &Entity<SettingsModel>, cx: &App) -> Vec<(String, String, bool)> {
   let layout = model.read(cx).preferences.activity_bar.clone();
-  layout.arranged(&activity_ids()).into_iter().map(|id| (id, !layout.is_hidden(id))).collect()
+  let items = activity_items(cx);
+  let ids: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
+  layout
+    .arranged(&ids)
+    .into_iter()
+    .map(|id| {
+      let name = items.iter().find(|(known, _)| known == id).map(|(_, name)| name.clone()).unwrap_or_default();
+      (id.to_string(), name, !layout.is_hidden(id))
+    })
+    .collect()
 }
 
 /// One row of the activity bar page: the name, the arrows that move the button and the switch that shows or hides it.
-pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: &'static str, shown: bool, cx: &App) -> impl IntoElement {
-  let name = ACTIVITY_ITEMS.iter().find(|(known, _)| *known == id).map_or(id, |(_, name)| *name);
+pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: String, name: String, shown: bool, cx: &App) -> impl IntoElement {
   let muted = cx.theme().muted_foreground;
   h_flex()
     .gap_2()
@@ -72,8 +92,12 @@ pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: &'stat
         .tooltip("Move up")
         .disabled(index == 0)
         .on_click({
-          let store = store.clone();
-          move |_, _, cx| store.update(cx, |preferences| preferences.activity_bar.move_by(&activity_ids(), id, -1))
+          let (store, id) = (store.clone(), id.clone());
+          move |_, _, cx| {
+            let ids = activity_ids(cx);
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            store.update(cx, |preferences| preferences.activity_bar.move_by(&ids, &id, -1))
+          }
         }),
     )
     .child(
@@ -84,13 +108,17 @@ pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: &'stat
         .tooltip("Move down")
         .disabled(index + 1 == count)
         .on_click({
-          let store = store.clone();
-          move |_, _, cx| store.update(cx, |preferences| preferences.activity_bar.move_by(&activity_ids(), id, 1))
+          let (store, id) = (store.clone(), id.clone());
+          move |_, _, cx| {
+            let ids = activity_ids(cx);
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            store.update(cx, |preferences| preferences.activity_bar.move_by(&ids, &id, 1))
+          }
         }),
     )
     .child(Switch::new(SharedString::from(format!("activity-show-{id}"))).checked(shown).on_click({
       let store = store.clone();
-      move |checked, _, cx| store.update(cx, |preferences| preferences.activity_bar.set_hidden(id, !*checked))
+      move |checked, _, cx| store.update(cx, |preferences| preferences.activity_bar.set_hidden(&id, !*checked))
     }))
 }
 

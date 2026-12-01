@@ -6,7 +6,8 @@
    "Uninstall"   ─► ws_extensions::uninstall(id)         remove the folder
 ```
 
-An **extension** is optional: nothing is installed on a fresh start. The first one is **AI Agent** (Codex and Claude sessions in their own
+An **extension** is optional: nothing is installed on a fresh start. **Issues** is an extension with its own script: it lists the issues of the
+open project's repository on GitHub, and opens, closes and reopens them (see [The script](#the-script)). The first extension is **AI Agent** (Codex and Claude sessions in their own
 view). Until it is installed, the AI agents activity button is hidden, and the AI commands (menu, palette, shortcut) open the Extensions
 view with a note instead of starting a session.
 
@@ -21,15 +22,59 @@ update or soon). Choosing a row shows the extension's page in the main area (`Ex
 An installed extension can be **disabled**: an empty `disabled` file in its folder (`set_enabled`). It stays installed and does nothing; the Extensions
 view shows it as disabled with an **Enable** button, and installing or updating it switches it on again.
 
-**Issues** adds the Issues view to the activity bar: the open project's repository issues on its host (GitHub and GitLab, through the account that
-serves the repository; see [Hosting](./hosting.md#issues-in-the-interface)). Until it is installed the button is hidden.
-
 ## What a package is
 
-The app is compiled, so a package **carries no code**: it is a `manifest.json` that switches on a feature that is already in the app and
-chooses among what that feature offers. For AI Agent it names the agents to show (`contributes.agents`: `codex`, `claude`). Which command an
-agent runs is decided by the app (`AgentKind::shell_line`), **never by a manifest**: a package published online must not choose what a shell
-runs. A new agent therefore needs an app release; a new *choice* of agents only needs a new manifest.
+A package is a folder of the registry: a `manifest.json` and, for an extension that has code of its own, the files it lists. The app is
+compiled and nothing is loaded into it: the extension's **script** is source text that the app runs in a sandbox and draws.
+
+```json
+{
+  "id": "issues", "name": "Issues", "version": "0.1.0", "publisher": "gcode",
+  "main": "main.rhai",
+  "files": [{ "path": "main.rhai", "sha256": "…" }],
+  "permissions": ["repository"],
+  "contributes": { "activity_bar": [{ "id": "issues", "title": "Issues", "icon": "icons/circle-dot.svg" }] }
+}
+```
+
+| Part | What it is |
+| --- | --- |
+| `files` | every file of the package with its SHA-256; installing downloads each and refuses a mismatch, and the script is checked again each time it is loaded |
+| `permissions` | what the script may call. Only the functions a permission names exist for it (`repository`: the open project's repository and requests to it) |
+| `contributes` | where the extension shows in the interface. Today: `activity_bar` (a button, its sidebar view and its page in the main area), and for AI Agent `agents` |
+
+**AI Agent** is the exception that has no script: it switches on a feature that is in the app (`contributes.agents`) and chooses among what it
+offers. Which command an agent runs is decided by the app (`AgentKind::shell_line`), never by a manifest.
+
+## The script
+
+A script is [Rhai](https://rhai.rs), run by `ws_extensions::Script`. It has **no files, no network, no processes and no access to the
+interface**; `eval` is off and one call stops after a bounded number of operations. It is a state machine of two functions, and the app keeps
+the state:
+
+```text
+ event (shown, clicked, typed) ─► update(state, event) ─► new state ─► view(state) ─► elements ─► the app draws them
+                                   runs on a background thread, one event at a time
+```
+
+`view` returns `#{ sidebar: element, page: element | () }`; the sidebar fills the sidebar and the page the main area. An element is a map with a
+`kind` (`column`, `row`, `text`, `badge`, `button`, `input`, `tabs`, `list`, `item`, `spinner`, `empty`, `scroll`, `divider`; see
+`crates/extensions/src/view.rs`), drawn with the app's own components, so every extension looks like the app and none can draw outside the
+places it was given. Events are `init` (the view is shown, or another repository is open), `click`, `select`, `tab` and `input`, each with the
+`values` of the text fields.
+
+| Function the script can call | Needs | What it does |
+| --- | --- | --- |
+| `repository()` | `repository` | the open project's repository: `provider`, `owner`, `name`, `url`, `path` (what its API paths start with), or `()` when no connected account serves it |
+| `request(method, path[, body])` | `repository` | a request to **that repository** on its service (`ws_hosting::repository_request`): the path must continue `repository().path`, and the account's token is added by the app, never shown to the script |
+| `notify(text)`, `open_url(https_url)` | none | done by the app after the call ends |
+| `ago(timestamp)` | none | "5m ago" for a service's timestamp |
+
+## Switching off
+
+The views are made from what is installed **and switched on** (`Workspace::reconcile_extension_views`, run when the installed set changes in any
+window). Disabling or removing an extension drops its views, so its button leaves the activity bar and the **Activity bar** page of Settings,
+its sidebar and page go, and a view that was open falls back to the Explorer. Nothing of it is drawn or run any more.
 
 ## The registry
 
@@ -42,13 +87,15 @@ app at another place).
 | --- | --- |
 | the manifest's SHA-256 is the one in the index | `install_from` |
 | the manifest's `id` is the one that was asked for | `install_from` |
+| every file's SHA-256 is the one the manifest lists, and the folder is written as a whole | `install_from` |
 | the id is a plain folder name | `parse_manifest`, `uninstall_in` |
 
-A test (`the_published_index_matches_the_manifests_in_the_repository`) reads `extensions/` and installs every listed extension into a scratch
-folder, so changing a manifest without updating its hash in `index.json` fails CI.
+A test (`the_published_index_matches_the_manifests_in_the_repository`) reads `extensions/` and installs every listed extension, files included,
+into a scratch folder, so changing a file without updating its hash fails CI.
 
-**To publish a change:** edit `extensions/<id>/manifest.json`, raise its `version`, update `sha256` in `index.json` (`shasum -a 256`). The
-Extensions view then offers **Update** for installed copies whose version differs.
+**To publish a change:** edit the package, raise `version` in the manifest and in `index.json`, update the SHA-256 of every changed file in the
+manifest's `files`, then the SHA-256 of the manifest in `index.json` (`shasum -a 256`). The Extensions view then offers **Update** for installed
+copies whose version differs.
 
 ## Drafts
 

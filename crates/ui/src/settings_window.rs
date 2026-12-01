@@ -409,7 +409,7 @@ impl SettingsWindow {
     let rows: Vec<Div> = layout
       .into_iter()
       .enumerate()
-      .map(|(index, (id, shown))| div().px_4().py_1p5().child(activity_row(&self.store, index, count, id, shown, cx)))
+      .map(|(index, (id, name, shown))| div().px_4().py_1p5().child(activity_row(&self.store, index, count, id, name, shown, cx)))
       .collect();
     let store = self.store.clone();
     v_flex().gap_3().child(card(&palette, rows)).child(

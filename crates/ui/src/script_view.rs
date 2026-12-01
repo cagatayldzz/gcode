@@ -1,0 +1,475 @@
+//! The views of extensions that have their own code. An extension's script (see `ws-extensions`) keeps a state, reacts to events and
+//! returns what to show as plain elements; this file runs it off the interface thread and draws those elements with the app's own
+//! components, in the sidebar and the main area. The script never touches the interface, so an extension that is switched off or
+//! removed simply has no view any more.
+
+use crate::{
+  components::{scrollbar_strip, soft_input, soft_textarea},
+  theme::{colors, row_divider, FONT_SIZE, FONT_SIZE_SM},
+};
+use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
+use gpui_kit::{
+  component::{
+    button::{Button, ButtonVariants as _},
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
+    h_flex,
+    input::{InputEvent, InputState, TextareaState},
+    label::Label,
+    notification::Notification,
+    spinner::Spinner,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
+  },
+  *,
+};
+use serde_json::{json, Value};
+use std::{
+  collections::{HashMap, VecDeque},
+  sync::{Arc, Mutex},
+};
+use ws_extensions::{ButtonStyle, Effect, Gap, Host, Manifest, Node, Script, TextStyle, Tone, Update, View};
+use ws_hosting::{Accounts, Provider, RepoRef};
+
+/// What the host of a script knows: the open project's remote and the accounts that can serve it.
+#[derive(Default)]
+struct HostContext {
+  remote: Option<String>,
+  accounts: Accounts,
+}
+
+/// The app's side of what a script may ask for (see [`Host`]): the open project's repository, and requests to it with the user's account.
+#[derive(Default)]
+struct WorkspaceHost(Mutex<HostContext>);
+
+impl WorkspaceHost {
+  fn set(&self, remote: Option<String>, accounts: Accounts) {
+    *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = HostContext { remote, accounts };
+  }
+
+  fn current(&self) -> (Option<String>, Accounts) {
+    let context = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    (context.remote.clone(), context.accounts.clone())
+  }
+}
+
+impl Host for WorkspaceHost {
+  fn repository(&self) -> Option<Value> {
+    let (remote, accounts) = self.current();
+    let url = remote?;
+    accounts.items.iter().find_map(|account| {
+      let repository = RepoRef::for_account(account, &url)?;
+      let path = ws_hosting::repository_api_path(account.provider, &repository)?;
+      let provider = match account.provider {
+        Provider::GitHub => "github",
+        Provider::GitLab => "gitlab",
+        Provider::AzureDevOps => "azure-devops",
+      };
+      Some(json!({"provider": provider, "owner": repository.namespace, "name": repository.name, "url": url, "path": path}))
+    })
+  }
+
+  fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    let (remote, accounts) = self.current();
+    let url = remote.ok_or("This project has no repository on a connected account.")?;
+    let (connection, repository) = accounts
+      .for_remote(&url, &accounts.keychain())
+      .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Accounts.")?;
+    ws_hosting::repository_request(&connection, &repository, method, path, body)
+  }
+}
+
+/// A text field of a view, kept between redraws so that what the user typed stays.
+enum Field {
+  Line(Entity<InputState>),
+  Area(Entity<TextareaState>),
+}
+
+impl Field {
+  fn value(&self, cx: &App) -> String {
+    match self {
+      Field::Line(input) => input.read(cx).value().to_string(),
+      Field::Area(input) => input.read(cx).value().to_string(),
+    }
+  }
+}
+
+/// One view of an extension: its script, the state the script keeps, and what it last drew.
+pub(crate) struct ScriptView {
+  /// `extension/button`, so that every element id is unique in the window.
+  key: SharedString,
+  /// The id of the button in the manifest, which the script is told in every event.
+  button: String,
+  script: Arc<Script>,
+  host: Arc<WorkspaceHost>,
+  window: AnyWindowHandle,
+  state: Value,
+  view: Option<View>,
+  /// Events waiting for the script, which handles one at a time.
+  queue: VecDeque<Value>,
+  busy: bool,
+  /// The remote the script was last told about; `Some(None)` is a project without one.
+  remote: Option<Option<String>>,
+  fields: HashMap<String, Field>,
+  /// What the script last put in each field, so that a field is only overwritten when the script says something new.
+  supplied: HashMap<String, String>,
+  scrolls: HashMap<String, ScrollHandle>,
+  _subscriptions: HashMap<String, Subscription>,
+}
+
+/// A script that has been read and has drawn its first view, before it has a place in a window.
+pub(crate) struct Prepared {
+  key: SharedString,
+  button: String,
+  script: Arc<Script>,
+  host: Arc<WorkspaceHost>,
+  state: Value,
+  view: View,
+}
+
+impl Prepared {
+  /// Compiles `source` for the button `button` of the extension `manifest` and draws its first view.
+  pub fn new(manifest: &Manifest, button: &str, source: &str) -> Result<Self, String> {
+    let host = Arc::new(WorkspaceHost::default());
+    let script = Arc::new(Script::load(manifest, source, host.clone())?);
+    let state = script.init()?;
+    let view = script.view(&state)?;
+    Ok(Self { key: format!("{}/{button}", manifest.id).into(), button: button.to_string(), script, host, state, view })
+  }
+}
+
+impl ScriptView {
+  pub fn new(prepared: Prepared, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let mut this = Self {
+      key: prepared.key,
+      button: prepared.button,
+      script: prepared.script,
+      host: prepared.host,
+      window: window.window_handle(),
+      view: Some(prepared.view),
+      state: prepared.state,
+      queue: VecDeque::new(),
+      busy: false,
+      remote: None,
+      fields: HashMap::new(),
+      supplied: HashMap::new(),
+      scrolls: HashMap::new(),
+      _subscriptions: HashMap::new(),
+    };
+    this.sync_fields(window, cx);
+    this
+  }
+
+  /// The page for the main area, if the script has one right now.
+  pub fn page(&self) -> Option<&Node> {
+    self.view.as_ref().and_then(|view| view.page.as_ref())
+  }
+
+  /// Tells the script which repository is open (it is asked to start when that is a different one than before).
+  pub fn sync(&mut self, remote: Option<String>, accounts: Accounts, cx: &mut Context<Self>) {
+    self.host.set(remote.clone(), accounts);
+    if self.remote.as_ref() != Some(&remote) {
+      self.remote = Some(remote);
+      self.dispatch(json!({"kind": "init"}), cx);
+    }
+  }
+
+  /// Sends the script an event. Typing replaces the typing that is still waiting, so a quick typist does not build a queue.
+  fn dispatch(&mut self, mut event: Value, cx: &mut Context<Self>) {
+    event["view"] = json!(self.button);
+    if event.get("values").is_none() {
+      event["values"] = Value::Object(self.fields.iter().map(|(id, field)| (id.clone(), json!(field.value(cx)))).collect());
+    }
+    if event["kind"] == "input" {
+      self.queue.retain(|waiting| !(waiting["kind"] == "input" && waiting["id"] == event["id"]));
+    }
+    self.queue.push_back(event);
+    self.pump(cx);
+  }
+
+  /// Runs the next waiting event on a background thread; its result comes back to `finish`.
+  fn pump(&mut self, cx: &mut Context<Self>) {
+    if self.busy {
+      return;
+    }
+    let Some(event) = self.queue.pop_front() else { return };
+    self.busy = true;
+    cx.notify();
+    let (script, state) = (self.script.clone(), self.state.clone());
+    let work = cx.background_executor().spawn(async move {
+      let update = script.update(&state, &event)?;
+      let view = script.view(&update.state)?;
+      Ok::<_, String>((update, view))
+    });
+    let handle = self.window;
+    cx.spawn(async move |this, cx| {
+      let result = work.await;
+      let Some(view) = this.upgrade() else { return };
+      let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.finish(result, window, cx)));
+    })
+    .detach();
+  }
+
+  fn finish(&mut self, result: Result<(Update, View), String>, window: &mut Window, cx: &mut Context<Self>) {
+    self.busy = false;
+    match result {
+      Ok((update, view)) => {
+        self.state = update.state;
+        self.view = Some(view);
+        self.sync_fields(window, cx);
+        for effect in update.effects {
+          match effect {
+            Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
+            Effect::OpenUrl(url) => cx.open_url(&url),
+          }
+        }
+      }
+      Err(message) => window.push_notification(crate::failure(message), cx),
+    }
+    cx.notify();
+    self.pump(cx);
+  }
+
+  /// Makes the text fields and scroll regions the view has, and sets the ones the script gave a new value.
+  fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(view) = self.view.clone() else { return };
+    let mut nodes = Vec::new();
+    for root in [Some(&view.sidebar), view.page.as_ref()].into_iter().flatten() {
+      root.walk(&mut |node| nodes.push(node.clone()));
+    }
+    for node in nodes {
+      match node {
+        Node::Scroll { id, .. } => {
+          self.scrolls.entry(id).or_default();
+        }
+        Node::Input { id, placeholder, value, lines, live } => {
+          if !self.fields.contains_key(&id) {
+            let field = if lines > 1 {
+              Field::Area(cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder.clone())))
+            } else {
+              let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.clone()));
+              if live {
+                let field_id = id.clone();
+                let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                  if let InputEvent::Change = event {
+                    let value = input.read(cx).value().to_string();
+                    this.dispatch(json!({"kind": "input", "id": field_id, "value": value}), cx);
+                  }
+                });
+                self._subscriptions.insert(id.clone(), subscription);
+              }
+              Field::Line(input)
+            };
+            self.fields.insert(id.clone(), field);
+          }
+          if self.supplied.get(&id) != Some(&value) {
+            self.supplied.insert(id.clone(), value.clone());
+            match self.fields.get(&id) {
+              Some(Field::Line(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
+              Some(Field::Area(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
+              None => {}
+            }
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+}
+
+/// The color of a tone.
+fn tone_color(tone: Tone, cx: &App) -> Option<Hsla> {
+  let theme = cx.theme();
+  match tone {
+    Tone::Normal => None,
+    Tone::Muted => Some(theme.muted_foreground),
+    Tone::Success => Some(theme.success),
+    Tone::Danger => Some(theme.danger),
+    Tone::Warning => Some(theme.warning),
+    Tone::Accent => Some(theme.primary),
+  }
+}
+
+/// Draws an element. Every handler sends the script an event through `view`.
+fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> AnyElement {
+  let palette = colors(cx);
+  let send = |event: Value| {
+    let view = view.clone();
+    move |_: &ClickEvent, _: &mut Window, cx: &mut App| view.update(cx, |this, cx| this.dispatch(event.clone(), cx))
+  };
+  match node {
+    Node::Column { children, gap, pad } => {
+      let column = v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx)));
+      let column = match gap {
+        Gap::None => column,
+        Gap::Small => column.gap_1p5(),
+        Gap::Medium => column.gap_3(),
+        Gap::Large => column.gap_4(),
+      };
+      column.when(*pad, |column| if *gap == Gap::Large { column.p_6() } else { column.p_3() }).into_any_element()
+    }
+    Node::Row { children, gap, between, wrap } => {
+      let row = h_flex().items_center().children(children.iter().map(|child| draw(child, view, data, cx)));
+      let row = match gap {
+        Gap::None => row,
+        Gap::Small => row.gap_1p5(),
+        Gap::Medium => row.gap_3(),
+        Gap::Large => row.gap_4(),
+      };
+      row.when(*between, |row| row.justify_between()).when(*wrap, |row| row.flex_wrap()).into_any_element()
+    }
+    Node::Text { text, style, tone } => {
+      let label = Label::new(text.clone());
+      let label = match style {
+        TextStyle::Body => label,
+        TextStyle::Title => label.text_2xl().font_weight(FontWeight::SEMIBOLD),
+        TextStyle::Bold => label.font_weight(FontWeight::SEMIBOLD),
+        TextStyle::Small => label.text_size(FONT_SIZE_SM),
+      };
+      label.when_some(tone_color(*tone, cx), |label, color| label.text_color(color)).into_any_element()
+    }
+    Node::Badge { text, tone } => {
+      let color = tone_color(*tone, cx).unwrap_or(palette.text_secondary);
+      div().flex_none().px_1p5().rounded_md().bg(color.opacity(0.14)).text_size(FONT_SIZE_SM).text_color(color).child(text.clone()).into_any_element()
+    }
+    Node::Button { id, label, icon, style, disabled, tooltip } => {
+      let button = Button::new(SharedString::from(format!("{}-{id}", data.key))).disabled(*disabled);
+      let button = if label.is_empty() { button.ghost().xsmall() } else { button.small().label(label.clone()) };
+      let button = match style {
+        ButtonStyle::Primary => button.primary(),
+        ButtonStyle::Outline if label.is_empty() => button,
+        ButtonStyle::Outline => button.outline(),
+        ButtonStyle::Ghost => button.ghost(),
+      };
+      button
+        .when_some(icon.clone(), |button, icon| button.icon(Icon::empty().path(SharedString::from(icon)).size_4()))
+        .when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()))
+        .on_click(send(json!({"kind": "click", "id": id})))
+        .into_any_element()
+    }
+    Node::Input { id, .. } => match data.fields.get(id) {
+      Some(Field::Line(input)) => soft_input(input, cx).bg(palette.background).into_any_element(),
+      Some(Field::Area(input)) => soft_textarea(input, cx).into_any_element(),
+      None => div().into_any_element(),
+    },
+    Node::Tabs { id, items, value } => h_flex()
+      .gap_1()
+      .children(items.iter().map(|(item, label)| {
+        Button::new(SharedString::from(format!("{}-{id}-{item}", data.key)))
+          .ghost()
+          .xsmall()
+          .label(label.clone())
+          .selected(item == value)
+          .on_click(send(json!({"kind": "tab", "id": id, "value": item})))
+      }))
+      .into_any_element(),
+    Node::List { children } => v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx))).into_any_element(),
+    Node::Item { id, title, subtitle, icon, tone, selected } => h_flex()
+      .id(SharedString::from(format!("{}-item-{id}", data.key)))
+      .w_full()
+      .gap_2p5()
+      .px_3()
+      .py_2()
+      .items_start()
+      .border_b_1()
+      .border_color(row_divider(&palette))
+      .cursor_pointer()
+      .when(*selected, |row| row.bg(palette.selected))
+      .hover(|row| row.bg(if *selected { palette.selected_hover } else { palette.hover }))
+      .when_some(icon.clone(), |row, icon| {
+        let icon = Icon::empty().path(SharedString::from(icon)).size_4();
+        row.child(div().flex_none().pt_0p5().child(icon.when_some(tone_color(*tone, cx), |icon, color| icon.text_color(color))))
+      })
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(Label::new(title.clone()).font_weight(FontWeight::SEMIBOLD).truncate())
+          .when(!subtitle.is_empty(), |column| {
+            column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
+          }),
+      )
+      .on_click(send(json!({"kind": "select", "id": id})))
+      .into_any_element(),
+    Node::Spinner { text } => h_flex()
+      .gap_2()
+      .p_3()
+      .items_center()
+      .child(Spinner::new().small())
+      .child(Label::new(text.clone()).text_color(palette.text_secondary))
+      .into_any_element(),
+    Node::Empty { title, description } => Empty::new()
+      .size_full()
+      .child(EmptyHeader::new().title(EmptyTitle::new().child(title.clone())).description(EmptyDescription::new().child(description.clone())))
+      .into_any_element(),
+    Node::Scroll { id, children } => {
+      let handle = data.scrolls.get(id).cloned().unwrap_or_default();
+      let overflows = handle.max_offset().y > px(0.);
+      h_flex()
+        .flex_1()
+        .min_h_0()
+        .bg(palette.background)
+        .child(
+          div().flex_1().min_w_0().h_full().child(
+            v_flex()
+              .id(SharedString::from(format!("{}-scroll-{id}", data.key)))
+              .size_full()
+              .overflow_y_scroll()
+              .track_scroll(&handle)
+              .children(children.iter().map(|child| draw(child, view, data, cx))),
+          ),
+        )
+        .when(overflows, |row| row.child(scrollbar_strip(&handle, SharedString::from(format!("{}-scrollbar-{id}", data.key)), cx)))
+        .into_any_element()
+    }
+    Node::Divider => div().w_full().h_px().flex_none().bg(palette.border).into_any_element(),
+  }
+}
+
+impl Render for ScriptView {
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let view = cx.entity();
+    let palette = colors(cx);
+    let content = match &self.view {
+      Some(rendered) => draw(&rendered.sidebar, &view, self, cx),
+      None => Label::new("Nothing to show.").text_color(cx.theme().muted_foreground).p_3().into_any_element(),
+    };
+    v_flex().size_full().text_size(FONT_SIZE).child(content).when(self.busy, |column| {
+      column.child(
+        h_flex()
+          .flex_none()
+          .gap_2()
+          .px_3()
+          .py_1p5()
+          .items_center()
+          .border_t_1()
+          .border_color(palette.border)
+          .child(Spinner::new().xsmall())
+          .child(Label::new("Working…").text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+      )
+    })
+  }
+}
+
+/// The page of a view, in the main area.
+pub(crate) struct ScriptPage {
+  view: Entity<ScriptView>,
+  _observer: Subscription,
+}
+
+impl ScriptPage {
+  pub fn new(view: Entity<ScriptView>, cx: &mut Context<Self>) -> Self {
+    let observer = cx.observe(&view, |_, _, cx| cx.notify());
+    Self { view, _observer: observer }
+  }
+}
+
+impl Render for ScriptPage {
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let data = self.view.read(cx);
+    let palette = colors(cx);
+    let content = match data.page() {
+      Some(page) => draw(page, &self.view, data, cx),
+      None => Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child("Nothing selected"))).into_any_element(),
+    };
+    v_flex().size_full().bg(palette.background).text_size(FONT_SIZE).child(content)
+  }
+}

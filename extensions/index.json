@@ -36,7 +36,7 @@
       "version": "0.1.0",
       "icon": "icons/circle-dot.svg",
       "package": "issues/manifest.json",
-      "sha256": "01f21abc88a07abfbea27b19f64548f55f7d777572c01b33ccd1d9630d3e4383"
+      "sha256": "3d647a5af88ede1ff253fa9e760b96e5351194334181a50dc83984ec0810fd13"
     },
     {
       "id": "actions",

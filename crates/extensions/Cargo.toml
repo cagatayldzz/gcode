@@ -19,6 +19,7 @@ ws-activity.workspace = true
 ws-product.workspace = true
 ws-storage.workspace = true
 serde_json.workspace = true
+rhai.workspace = true
 sha2 = "0.11.2"
 
 [dev-dependencies]

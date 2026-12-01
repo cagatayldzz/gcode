@@ -796,8 +796,9 @@ impl Workspace {
           this.git = git;
           this.rows = rows;
           this.remember_remote();
-          if this.sidebar_tab == SidebarTab::Issues {
-            this.sync_issues(cx);
+          // The view of an extension shows the repository that is open.
+          if this.sidebar_tab == SidebarTab::Contributed {
+            this.sync_contributed(cx);
           }
           cx.notify();
         }

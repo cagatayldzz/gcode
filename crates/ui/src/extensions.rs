@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use ws_extensions::{Available, Installed};
 
 /// The extensions that are installed, for every window: installing or removing one in a window shows in all of them.
-struct InstalledExtensions(Vec<Installed>);
+pub(crate) struct InstalledExtensions(Vec<Installed>);
 
 impl Global for InstalledExtensions {}
 
@@ -44,6 +44,17 @@ pub(crate) fn enabled_agents(cx: &App) -> Vec<AgentKind> {
     return Vec::new();
   };
   AgentKind::ALL.into_iter().filter(|kind| extension.manifest.agents.iter().any(|id| id == kind.id())).collect()
+}
+
+/// The switched-on extensions that have code of their own and put a button in the activity bar.
+pub(crate) fn scripted(cx: &App) -> Vec<Installed> {
+  let Some(extensions) = cx.try_global::<InstalledExtensions>() else { return Vec::new() };
+  extensions
+    .0
+    .iter()
+    .filter(|extension| extension.enabled && extension.manifest.main.is_some() && !extension.manifest.activity_bar.is_empty())
+    .cloned()
+    .collect()
 }
 
 /// Whether the extension `id` is installed and switched on.
@@ -75,6 +86,8 @@ pub(crate) struct Entry {
   pub update: Option<Available>,
   /// The agents the extension switches on, by their names.
   pub agents: Vec<String>,
+  /// The places in the interface where the extension's own code shows (the buttons it adds to the activity bar).
+  pub places: Vec<String>,
 }
 
 /// The Extensions view: what is installed, and what the marketplace offers.
@@ -221,6 +234,7 @@ impl ExtensionsPanel {
           installed: Some(extension.enabled),
           update: known.filter(|available| ws_extensions::is_newer(&available.version, &manifest.version)).cloned(),
           agents: agent_names(&manifest.agents),
+          places: manifest.activity_bar.iter().map(|button| format!("Activity bar: {}", button.title)).collect(),
         }
       })
       .collect();
@@ -238,6 +252,7 @@ impl ExtensionsPanel {
         installed: None,
         update: (!available.draft).then(|| available.clone()),
         agents: Vec::new(),
+        places: Vec::new(),
       })
       .collect();
     (have, more)
@@ -574,17 +589,15 @@ impl Render for ExtensionPage {
           .items_start()
           .gap_8()
           .p_6()
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .gap_3()
-              .child(Self::heading("About"))
-              .child(Label::new(entry.description.clone()))
-              .when(!entry.agents.is_empty(), |column| {
-                column.child(Self::heading("Contributes")).child(Label::new(format!("Agents: {}", entry.agents.join(", "))))
-              }),
-          )
+          .child(v_flex().flex_1().min_w_0().gap_3().child(Self::heading("About")).child(Label::new(entry.description.clone())).when(
+            !entry.agents.is_empty() || !entry.places.is_empty(),
+            |column| {
+              column
+                .child(Self::heading("Contributes"))
+                .when(!entry.agents.is_empty(), |column| column.child(Label::new(format!("Agents: {}", entry.agents.join(", ")))))
+                .children(entry.places.iter().map(|place| Label::new(place.clone())))
+            },
+          ))
           .child(
             v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading("Installation")).child(
               v_flex()

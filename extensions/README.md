@@ -9,7 +9,10 @@ for a new capability (a new agent in the manifest, say) and the major for a chan
 manifest must say the same version (a test checks it), and the app offers an *Update* only when the index's version is higher than the installed one.
 A draft stays at `0.0.0` until it has a package.
 
-A package carries no code. It switches on a feature that is in the app and chooses among what that feature offers (for the AI Agent:
-which agents to show). What a command runs is decided by the app, never by a manifest.
+A package is a `manifest.json` and the files it lists (`files`, each with its SHA-256). An extension with code of its own has a `main` script
+(Rhai, run by the app in a sandbox; see `docs/architecture/extensions.md`) and says in `contributes` where it shows in the interface and in
+`permissions` what the script may use. Changing a file means updating its hash in the manifest, and the manifest's hash in `index.json`
+(`shasum -a 256 <file>`); a test checks all of it. The AI Agent has no script: it switches on a feature of the app, and what a command runs is
+decided by the app, never by a manifest.
 
 An entry with `"status": "draft"` and no `package`/`sha256` is listed as *Coming soon* and cannot be installed (Spotify, YouTube Music, Actions and Scanning are drafts).
