@@ -179,6 +179,21 @@ fn a_repository_without_a_remote_has_no_sync_status() {
 }
 
 #[test]
+fn a_repository_without_commits_has_nothing_to_publish() {
+  let dir = repository("unborn-sync");
+  git2::Repository::open(&dir).unwrap().remote("origin", "https://example.com/x.git").unwrap();
+  fs::write(dir.join("a.txt"), "a").unwrap();
+  let before = summary(&dir).unwrap();
+  assert!(!before.sync.as_ref().unwrap().has_commits);
+  assert!(!before.status().1);
+  commit_all(&dir, "first");
+  let after = summary(&dir).unwrap();
+  assert!(after.sync.as_ref().unwrap().has_commits);
+  assert!(after.status().1);
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_branch_not_yet_pushed_has_no_upstream_and_then_counts_commits_ahead() {
   let (dir, remote) = remote_pair("ahead");
   let before = summary(&dir).unwrap().sync.unwrap();

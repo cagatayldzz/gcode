@@ -103,6 +103,9 @@ impl Workspace {
   /// As [`Self::sync_remote`]; with `stash` a pull first sets the uncommitted changes aside and puts them back after.
   pub(super) fn sync_remote_with(&mut self, stash: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(sync)) = (self.projects.active.clone(), self.git.as_ref().and_then(|git| git.sync.clone())) else { return };
+    if !sync.has_commits {
+      return;
+    }
     if self.remote_work.is_some() || self.merge_task.is_some() || self.git.as_ref().is_some_and(|git| git.operation != ws_git::Operation::Idle) {
       return;
     }

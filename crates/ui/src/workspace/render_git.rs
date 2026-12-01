@@ -172,6 +172,8 @@ impl Workspace {
       };
       let detail = if let Some(work) = self.remote_work_here() {
         work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+      } else if !sync.has_commits {
+        "Commit your changes first".to_string()
       } else if !sync.upstream {
         format!("Publish this branch to {}", sync.remote)
       } else {
@@ -187,7 +189,7 @@ impl Workspace {
         .h_12()
         .w_56()
         .rounded_none()
-        .disabled(self.remote_work.is_some() || git.operation != ws_git::Operation::Idle || self.merge_task.is_some())
+        .disabled(!sync.has_commits || self.remote_work.is_some() || git.operation != ws_git::Operation::Idle || self.merge_task.is_some())
         .child(
           h_flex()
             .w_full()

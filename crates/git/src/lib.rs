@@ -97,6 +97,8 @@ pub struct Sync {
   pub behind: usize,
   /// When the remote was last fetched, from the time of `FETCH_HEAD`; `None` if never.
   pub last_fetched: Option<std::time::SystemTime>,
+  /// The branch has at least one commit; a fresh repository has nothing to publish or push yet.
+  pub has_commits: bool,
 }
 
 fn sync_status(repository: &Repository) -> Option<Sync> {
@@ -120,7 +122,8 @@ fn sync_status(repository: &Repository) -> Option<Sync> {
   };
   let last_fetched = std::fs::metadata(repository.path().join("FETCH_HEAD")).and_then(|meta| meta.modified()).ok();
   let url = repository.find_remote(&remote).ok().and_then(|found| found.url().ok().map(str::to_string)).unwrap_or_default();
-  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched })
+  let has_commits = repository.head().ok().and_then(|head| head.target()).is_some();
+  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched, has_commits })
 }
 
 impl Summary {
@@ -131,7 +134,7 @@ impl Summary {
   /// How many files have changes, and whether commits are waiting to be pushed (the branch is ahead of its remote, or was
   /// never published while the repository has a remote).
   pub fn status(&self) -> (usize, bool) {
-    let push = self.sync.as_ref().is_some_and(|sync| sync.ahead > 0 || !sync.upstream);
+    let push = self.sync.as_ref().is_some_and(|sync| sync.has_commits && (sync.ahead > 0 || !sync.upstream));
     (self.changed(), push)
   }
 }
