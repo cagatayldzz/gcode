@@ -14,20 +14,78 @@ fn endpoint(config: &Config) -> String {
   }
 }
 
-/// One request to the chat API; the answer's text.
+/// How often a request that the service turned away for a moment (a rate limit, an overloaded server) is sent again.
+const ATTEMPTS: usize = 5;
+
+/// The longest the service may ask to be left alone before the request is sent again; asking for more is reported instead.
+const LONGEST_WAIT: Duration = Duration::from_secs(20);
+
+/// Why a request failed, and whether the service said when to try again.
+struct Failure {
+  message: String,
+  wait: Option<Duration>,
+}
+
+impl Failure {
+  fn plain(message: impl Into<String>) -> Self {
+    Self { message: message.into(), wait: None }
+  }
+}
+
+/// How long the service asks to wait: the `Retry-After` header (seconds), else the "try again in 37ms" / "in 1.5s" its message carries.
+pub(crate) fn asked_wait(header: Option<&str>, detail: &str) -> Option<Duration> {
+  if let Some(seconds) = header.and_then(|value| value.trim().parse::<f64>().ok()).filter(|seconds| seconds.is_finite() && *seconds >= 0.) {
+    return Some(Duration::from_secs_f64(seconds.min(3600.)));
+  }
+  let rest = detail.split("try again in ").nth(1)?;
+  let number: String = rest.chars().take_while(|character| character.is_ascii_digit() || *character == '.').collect();
+  let value: f64 = number.parse().ok()?;
+  let unit = rest[number.len()..].trim_start();
+  let seconds = if unit.starts_with("ms") {
+    value / 1000.
+  } else if unit.starts_with('s') {
+    value
+  } else if unit.starts_with('m') {
+    value * 60.
+  } else {
+    return None;
+  };
+  Some(Duration::from_secs_f64(seconds.clamp(0., 3600.)))
+}
+
+/// One request to the chat API; the answer's text. A request the service turns away for a moment is sent again after the time it asks
+/// for (a little longer each time when it names none), so a busy minute does not end in an error.
 fn complete(config: &Config, system: &str, user: &str) -> Result<String, String> {
+  let mut attempt = 0;
+  loop {
+    attempt += 1;
+    match complete_once(config, system, user) {
+      Ok(text) => return Ok(text),
+      Err(Failure { message, wait: Some(asked) }) if attempt < ATTEMPTS => {
+        let wait = asked.max(Duration::from_millis(250 * (1 << attempt)));
+        if wait > LONGEST_WAIT {
+          return Err(format!("{message} Try again in {} seconds.", wait.as_secs()));
+        }
+        std::thread::sleep(wait);
+      }
+      Err(failure) => return Err(failure.message),
+    }
+  }
+}
+
+fn complete_once(config: &Config, system: &str, user: &str) -> Result<String, Failure> {
   ws_activity::timed(
     "http",
     || format!("POST {} model={} prompt={} chars", endpoint(config), config.model, system.len() + user.len()),
     || complete_untimed(config, system, user),
     |result| match result {
       Ok(text) => format!("ok, answer {} chars", text.len()),
-      Err(error) => format!("failed: {error}"),
+      Err(error) => format!("failed: {}", error.message),
     },
   )
 }
 
-fn complete_untimed(config: &Config, system: &str, user: &str) -> Result<String, String> {
+fn complete_untimed(config: &Config, system: &str, user: &str) -> Result<String, Failure> {
   let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(90))).http_status_as_error(false).build().into();
   let body = json!({
     "model": config.model,
@@ -37,23 +95,26 @@ fn complete_untimed(config: &Config, system: &str, user: &str) -> Result<String,
   if !config.api_key.is_empty() {
     request = request.header("Authorization", format!("Bearer {}", config.api_key));
   }
-  let mut response = request.send_json(&body).map_err(|error| format!("Could not reach the commit message service: {error}"))?;
+  let mut response = request.send_json(&body).map_err(|error| Failure::plain(format!("Could not reach the commit message service: {error}")))?;
   let status = response.status().as_u16();
-  let text = response.body_mut().read_to_string().map_err(|error| format!("Could not read the answer: {error}"))?;
+  let retry_after = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).map(str::to_owned);
+  let text = response.body_mut().read_to_string().map_err(|error| Failure::plain(format!("Could not read the answer: {error}")))?;
   let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
   if status != 200 {
     let detail = value["error"]["message"].as_str().unwrap_or("");
-    return Err(match status {
-      401 => "The API key was rejected. Check it in the commit message settings.".into(),
+    let wait = matches!(status, 429 | 502 | 503 | 504).then(|| asked_wait(retry_after.as_deref(), detail).unwrap_or_default());
+    let message = match status {
+      401 => "The API key was rejected. Check it in the commit message settings.".to_string(),
       429 => format!("The service is rate limiting requests or the quota is used up. {detail}").trim().into(),
       _ => format!("The service answered with HTTP {status}. {detail}").trim().into(),
-    });
+    };
+    return Err(Failure { message, wait });
   }
   value["choices"][0]["message"]["content"]
     .as_str()
     .map(str::to_owned)
     .filter(|content| !content.trim().is_empty())
-    .ok_or_else(|| "The service sent no commit message.".into())
+    .ok_or_else(|| Failure::plain("The service sent no commit message."))
 }
 
 /// Writes a commit message for `diff` (a unified diff). A diff larger than the configured limit is split per file, each part

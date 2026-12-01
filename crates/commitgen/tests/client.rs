@@ -106,3 +106,20 @@ fn no_changes_and_no_key_fail_before_any_request() {
   assert!(generate(&Config { api_key: "k".into(), ..Config::default() }, "", "  ").unwrap_err().contains("no changes"));
   assert!(generate(&Config::default(), "", DIFF).unwrap_err().contains("API key"));
 }
+
+#[test]
+fn a_rate_limit_that_lasts_a_moment_is_waited_out_and_the_request_sent_again() {
+  let limited = (429, r#"{"error":{"message":"Rate limit reached for gpt-4o-mini on tokens per min (TPM). Please try again in 37ms."}}"#.to_string());
+  let (url, requests) = serve(vec![limited.clone(), limited, answer("feat: after the wait")]);
+  let message = generate(&config(&url), "Be brief.", DIFF).unwrap();
+  assert_eq!(message.summary, "feat: after the wait");
+  assert_eq!(requests.iter().take(3).count(), 3, "the request was sent three times");
+}
+
+#[test]
+fn a_rate_limit_that_asks_for_a_long_wait_is_reported_with_the_time() {
+  let (url, requests) = serve(vec![(429, r#"{"error":{"message":"Rate limit reached. Please try again in 90s."}}"#.into())]);
+  let error = generate(&config(&url), "Be brief.", DIFF).unwrap_err();
+  assert!(error.contains("rate limiting") && error.contains("Try again in 90 seconds"), "{error}");
+  assert_eq!(requests.iter().take(1).count(), 1, "it did not wait for a minute and a half");
+}
