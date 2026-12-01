@@ -525,8 +525,9 @@ impl Render for ExtensionPage {
         None => Label::new("Not available").text_color(palette.text_secondary).into_any_element(),
       }
     };
+    let update_status = entry.update.as_ref().map(|available| format!("Installed, update to v{} is available", available.version));
     let status = match entry.installed {
-      Some(true) if entry.update.is_some() => "Installed, an update is available",
+      Some(true) if update_status.is_some() => update_status.as_deref().unwrap_or_default(),
       Some(true) => "Installed",
       Some(false) => "Installed, disabled",
       None if entry.draft => "In development",
