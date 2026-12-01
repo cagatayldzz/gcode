@@ -1,3 +1,7 @@
+---
+slug: /development/
+---
+
 # Setup & commands
 
 ## Platform
@@ -51,7 +55,7 @@ These checks run **without bundling or opening gCode**. Use `bun run dev` only w
 
 `bun run update` runs `cargo upgrade --incompatible` followed by `cargo update`. Direct Cargo dependencies use full version requirements, so
 compatible upgrades can also raise their minimum versions in the manifests. When only indirect dependencies have updates, only `Cargo.lock`
-changes. The VitePress dependency is managed separately through Bun.
+changes. The Docusaurus dependency is managed separately through Bun.
 
 ## Packages
 
@@ -78,7 +82,7 @@ Code map: [Architecture → Code map](../../../docs/code-map.md).
 
 ## Scripts
 
-App and release automation use shell and Rust. The documentation workflow uses Bun and VitePress.
+App and release automation use shell and Rust. The documentation workflow uses Bun and Docusaurus.
 
 | Path | Purpose |
 | --- | --- |

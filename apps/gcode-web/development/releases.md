@@ -52,7 +52,7 @@ The release workflow also lints and tests the full workspace on macOS.
 
 ## Documentation site
 
-The landing page and documentation use [VitePress](https://vitepress.dev) in `apps/gcode-web/`. Architecture documentation is maintained in the repository under `docs/`.
+The landing page and documentation use [Docusaurus](https://docusaurus.io) in `apps/gcode-web/`. Architecture documentation is maintained in the repository under `docs/`.
 
 ```sh
 bun install

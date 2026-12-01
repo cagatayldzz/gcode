@@ -1,8 +1,9 @@
-# Ignore Cargo output, local app bundles, and generated Bun and VitePress files.
+# Ignore Cargo output, local app bundles, and generated Bun and Docusaurus files.
 
 /target/
 /dist/
 .DS_Store
 node_modules/
+/apps/gcode-web/.docusaurus/
 /apps/gcode-web/.vitepress/cache/
 /apps/gcode-web/dist/

@@ -1,10 +1,16 @@
+---
+slug: /guide/
+---
+
 # Getting started
 
 gCode is a native macOS window that keeps **projects, a code editor, terminals and Git** together. One window shows one
 project at a time, and switching projects never stops the shells of the others.
 
-::: tip Requirements
+:::tip[Requirements]
+
 macOS 15 or later on Apple Silicon. Intel Macs, Linux and Windows are not supported.
+
 :::
 
 ## Install

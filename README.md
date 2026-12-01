@@ -21,8 +21,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="apps/gcode-web/images/workspace-light.svg" alt="Light theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
-    <td width="50%"><img src="apps/gcode-web/images/workspace-dark.svg" alt="Dark theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
+    <td width="50%"><img src="apps/gcode-web/static/images/workspace-light.svg" alt="Light theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
+    <td width="50%"><img src="apps/gcode-web/static/images/workspace-dark.svg" alt="Dark theme: the project explorer, a Rust file in the editor and a docked terminal"></td>
   </tr>
   <tr>
     <td align="center"><sub>Light</sub></td>
@@ -81,8 +81,8 @@ hunk-level staging, and AI agents that work in their own worktrees. It follows t
 
 <table>
   <tr>
-    <td width="50%"><img src="apps/gcode-web/images/git-light.svg" alt="Light theme: changed files with checkboxes, commit controls and an inline diff"></td>
-    <td width="50%"><img src="apps/gcode-web/images/git-dark.svg" alt="Dark theme: changed files with checkboxes, commit controls and an inline diff"></td>
+    <td width="50%"><img src="apps/gcode-web/static/images/git-light.svg" alt="Light theme: changed files with checkboxes, commit controls and an inline diff"></td>
+    <td width="50%"><img src="apps/gcode-web/static/images/git-dark.svg" alt="Dark theme: changed files with checkboxes, commit controls and an inline diff"></td>
   </tr>
   <tr>
     <td align="center"><sub>Light</sub></td>

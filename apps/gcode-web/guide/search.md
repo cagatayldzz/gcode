@@ -48,6 +48,8 @@ The magnifier in the activity bar opens the project search. It searches file *co
   *"The replacement is too large. Limit the search to fewer files."*
 - Searching runs on a background thread and a new query cancels the old one, so you can type freely.
 
-::: tip Ignored files
+:::tip[Ignored files]
+
 Search respects `.gitignore` and `.git/info/exclude`, so `target/` and `node_modules/` stay out of results. Hidden files such as `.github/` are searched.
+
 :::

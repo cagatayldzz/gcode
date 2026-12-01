@@ -6,7 +6,7 @@ A directory-level tour of the repository, then each crate in detail.
 repository/
 ├── product.toml           the ONE place the product's name is written
 ├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
-├── apps/gcode-web/        VitePress landing page, user guide, and development docs
+├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate
@@ -39,7 +39,7 @@ repository/
 | File | Purpose |
 | --- | --- |
 | `package.json` | Root Bun commands for desktop builds, checks, releases, and the web workspace. |
-| `apps/gcode-web/package.json` | VitePress development, build, and preview commands with the web app's dependencies. |
+| `apps/gcode-web/package.json` | Docusaurus development, build, and preview commands with the web app's dependencies. |
 | `.gcode/settings.json` | Editor overrides for this repository, including indentation and line endings. |
 | `.gcode/tasks.json` | Project commands shown by the desktop task picker. |
 | `.gcode/extensions.json` | Extension IDs recommended when this repository is opened. |

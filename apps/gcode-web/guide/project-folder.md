@@ -16,10 +16,12 @@ Every file is optional. gCode reads the folder when the project opens and reads 
 version, or an edit in any editor, shows up without reopening the project. A file that cannot be used (invalid JSON, a value that makes no
 sense, a file that is too large) is named in a notification and left out; the other files still count.
 
-::: warning Nothing here runs by itself
+:::warning[Nothing here runs by itself]
+
 A file in the folder can change how the editor behaves and add entries to lists. It never starts a command, never approves language
 servers for the project, and never installs an extension. Commands run only when you pick one, and you still approve language servers
 yourself ([Editor guide](./editor.md)).
+
 :::
 
 ## `settings.json`
