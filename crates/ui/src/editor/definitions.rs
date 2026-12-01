@@ -20,6 +20,16 @@ pub(crate) struct OpenLocation {
 
 impl EventEmitter<OpenLocation> for EditorPanel {}
 
+/// Sent once, when ⌘-click or hover asks for a language server that is not there: the project is not approved yet, or has no server.
+pub(crate) enum LanguageHint {
+  /// The user has not approved language servers for this project.
+  NotApproved,
+  /// The project is approved, but no TypeScript server was found in it or on the path.
+  NoServer,
+}
+
+impl EventEmitter<LanguageHint> for EditorPanel {}
+
 /// Asks the language server of the file's project where a name is defined.
 struct LanguageProvider {
   pub panel: WeakEntity<EditorPanel>,
@@ -27,6 +37,29 @@ struct LanguageProvider {
 }
 
 impl LanguageProvider {
+  /// Tells the user, once, why there is no definition to go to.
+  fn hint(&self, window: &mut Window, cx: &mut App) {
+    let panel = self.panel.clone();
+    let path = self.path.clone();
+    window.defer(cx, move |_, cx| {
+      let _ = panel.update(cx, |panel, cx| {
+        if panel.language_hint_given {
+          return;
+        }
+        let hint = if panel.trusted_root().is_none() {
+          LanguageHint::NotApproved
+        } else if matches!(panel.servers.get(&path), Some(None)) {
+          LanguageHint::NoServer
+        } else {
+          // The server is starting or the file is not synced yet: nothing to say.
+          return;
+        };
+        panel.language_hint_given = true;
+        cx.emit(hint);
+      });
+    });
+  }
+
   fn query(
     &self,
     method: &str,
@@ -47,8 +80,11 @@ impl LanguageProvider {
 }
 
 impl DefinitionProvider for LanguageProvider {
-  fn definitions(&self, text: &Rope, offset: usize, _: &mut Window, cx: &mut App) -> Task<Result<Vec<LocationLink>>> {
-    let Some(answer) = self.query("textDocument/definition", text, offset, None, cx) else { return Task::ready(Ok(Vec::new())) };
+  fn definitions(&self, text: &Rope, offset: usize, window: &mut Window, cx: &mut App) -> Task<Result<Vec<LocationLink>>> {
+    let Some(answer) = self.query("textDocument/definition", text, offset, None, cx) else {
+      self.hint(window, cx);
+      return Task::ready(Ok(Vec::new()));
+    };
     let text = text.clone();
     let path = self.path.clone();
     cx.background_executor().spawn(async move {

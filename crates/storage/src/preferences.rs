@@ -158,6 +158,9 @@ pub struct Preferences {
   pub worktrees: bool,
   /// The order of the activity bar's buttons and which of them are hidden.
   pub activity_bar: ActivityBarLayout,
+  /// The projects (their canonical folders) whose language servers the user approved: a server can run code from the project, so each
+  /// project is approved once, and this list is how it is remembered.
+  pub language_projects: Vec<PathBuf>,
 }
 
 impl Default for Preferences {
@@ -172,6 +175,7 @@ impl Default for Preferences {
       check_updates: true,
       worktrees: true,
       activity_bar: ActivityBarLayout::default(),
+      language_projects: Vec::new(),
     }
   }
 }
@@ -192,6 +196,7 @@ impl Preferences {
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
       activity_bar: ActivityBarLayout { order: strings(root.get("activity_order")), hidden: strings(root.get("activity_hidden")) },
+      language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
     }
   }
 
@@ -207,6 +212,7 @@ impl Preferences {
       "worktrees": self.worktrees,
       "activity_order": self.activity_bar.order,
       "activity_hidden": self.activity_bar.hidden,
+      "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
     });
     crate::write_json(path, &value)
   }

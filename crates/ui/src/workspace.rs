@@ -9,7 +9,7 @@ use crate::{
   components::{avatar_look, display_path, selected_style, strip, strip_tab},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
-  editor::{ActiveTab, EditorPanel, FileLocation, FileLocationCommand, OpenLocation},
+  editor::{ActiveTab, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
   explorer, extensions,
   mention_picker::{MentionChoice, MentionPicker, ProjectsChosen},
   merge_dialog::{MergeDialog, MergeEvent},
@@ -546,6 +546,8 @@ pub struct Workspace {
   _active_tab: Subscription,
   /// Opens the file a ⌘-click on a name led to.
   _open_location: Subscription,
+  /// Explains why ⌘-click found nothing when language servers are not approved or not found.
+  _language_hint: Subscription,
   _refresh_task: Task<()>,
   /// Counts the fades of the terminal's activity dot; a new count restarts its animation.
   terminal_pulse: usize,
@@ -853,6 +855,9 @@ impl Workspace {
       _open_location: cx.subscribe_in(&editor_panel, window, |this, _, target: &OpenLocation, window, cx| {
         this.open_definition(target, window, cx);
       }),
+      _language_hint: cx.subscribe_in(&editor_panel, window, |this, _, hint: &LanguageHint, window, cx| {
+        this.explain_language_servers(hint, window, cx);
+      }),
       _activation: cx.observe_window_activation(window, |this, window, cx| {
         this.window_active = window.is_window_active();
         if window.is_window_active() {
@@ -898,6 +903,7 @@ impl Workspace {
       recovering: false,
     };
     this.reconcile_extension_views(window, cx);
+    this.apply_language_approval(window, cx);
     this.sync_projects(window, cx);
     this.check_remote_rename(cx);
     this.refresh_project();

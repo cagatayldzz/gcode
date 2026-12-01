@@ -27,6 +27,7 @@ impl Workspace {
             for panel in this.editor_panels() {
               panel.update(cx, |editor, cx| editor.enable_language_servers(project.clone(), root.clone(), window, cx));
             }
+            this.remember_language_approval(root.clone(), true, cx);
             window.push_notification(Notification::info("Language servers enabled for this project."), cx);
           } else {
             window.push_notification(crate::failure("The project folder changed. Enable language servers again for the current project."), cx);
@@ -41,7 +42,50 @@ impl Workspace {
     for panel in self.editor_panels() {
       panel.update(cx, |editor, cx| editor.disable_language_servers(cx));
     }
+    if let Some(root) = self.projects.active.as_ref().and_then(|project| project.canonicalize().ok()) {
+      self.remember_language_approval(root, false, cx);
+    }
     window.push_notification(Notification::info("Project language servers disabled."), cx);
+  }
+
+  /// Keeps the approval of a project's language servers (or takes it back), so that it is asked once and not at every start.
+  fn remember_language_approval(&mut self, root: PathBuf, approved: bool, cx: &mut Context<Self>) {
+    self.settings.update(cx, |model, cx| {
+      model.preferences.language_projects.retain(|known| *known != root);
+      if approved {
+        model.preferences.language_projects.push(root);
+      }
+      cx.notify();
+    });
+  }
+
+  /// Starts the language servers of the open project when the user approved them before.
+  pub(super) fn apply_language_approval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(project) = self.projects.active.clone() else { return };
+    let Ok(root) = project.canonicalize() else { return };
+    if !self.settings.read(cx).preferences.language_projects.contains(&root) {
+      return;
+    }
+    for panel in self.editor_panels() {
+      panel.update(cx, |editor, cx| editor.enable_language_servers(project.clone(), root.clone(), window, cx));
+    }
+  }
+
+  /// Says why ⌘-click found no definition: the project's language servers are not approved yet (with a button for it), or none was found.
+  pub(super) fn explain_language_servers(&mut self, hint: &LanguageHint, window: &mut Window, cx: &mut Context<Self>) {
+    let notification = match hint {
+      LanguageHint::NotApproved => Notification::info("Go to definition needs the project's language server, which runs code from the project. Approve it once for this project.")
+        .id::<EnableProjectLanguageServers>()
+        .action(|_, _, _| {
+          Button::new("enable-language-servers").primary().small().label("Enable").on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
+          })
+        }),
+      LanguageHint::NoServer => Notification::info(
+        "No TypeScript language server was found. Install typescript or typescript-language-server in the project, or typescript-language-server globally.",
+      ),
+    };
+    window.push_notification(notification, cx);
   }
 
   /// Adds the repositories directly inside the projects folder that are not listed yet, and says how many.
@@ -667,6 +711,7 @@ impl Workspace {
         editor.switch_project(before.clone(), after.clone(), cx);
       });
     }
+    self.apply_language_approval(window, cx);
     self.refresh_project();
     if self.git_view == GitView::History {
       self.load_history(cx);

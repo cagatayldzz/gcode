@@ -34,6 +34,7 @@ impl EditorPanel {
       return;
     }
     self.disable_language_servers(cx);
+    self.language_hint_given = false;
     self.trusted_language_root = Some(root);
     if let Some(path) = self.active_file().map(Path::to_path_buf) {
       self.sync_problems(&path, window, cx);

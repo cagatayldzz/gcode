@@ -42,7 +42,7 @@ mod problems;
 mod recovery;
 mod save;
 
-pub(crate) use definitions::OpenLocation;
+pub(crate) use definitions::{LanguageHint, OpenLocation};
 pub(crate) use save::SaveOutcome;
 
 use indentation::FileIndentation;
@@ -325,6 +325,8 @@ pub(crate) struct EditorPanel {
   occurrences: Option<(PathBuf, Range<usize>, usize)>,
   /// The canonical root approved for language servers while this project is active.
   trusted_language_root: Option<PathBuf>,
+  /// Whether the user was told, in this window, that a language server is needed for what they tried.
+  language_hint_given: bool,
   /// The language server of each project (by its root) that has one, or `None` when it would not start.
   languages: HashMap<PathBuf, Option<ProjectLanguage>>,
   retried_languages: HashSet<PathBuf>,
@@ -469,6 +471,7 @@ impl EditorPanel {
       recovery_loading: false,
       occurrences: None,
       trusted_language_root: None,
+      language_hint_given: false,
       languages: HashMap::new(),
       retried_languages: HashSet::new(),
       servers: HashMap::new(),

@@ -73,8 +73,10 @@ the editor's scroll position, so dragging it never blocks typing.
 ## Problems
 
 `EditorPanel` tells a language server about JavaScript and TypeScript files (`ws-language`) after the user approves the active project's
-canonical root. That approval is local to the window and ends on project switch or explicit revocation. Revocation drops the sessions,
-pending sync tasks and diagnostics. `find_server` requires the file to resolve inside the approved root and looks up to that root for the
+canonical root. The approval is remembered per profile (`language_projects` in `preferences.json`), so it is asked once for a project; a
+project switch drops the sessions of the project left and starts those of the one entered when it was approved. Revocation (Disable
+Language Servers) forgets the approval and drops the sessions, pending sync tasks and diagnostics. A ⌘-click or hover that finds no server tells the
+user once why (`LanguageHint`): the project is not approved yet (with an Enable button), or no TypeScript server was found. `find_server` requires the file to resolve inside the approved root and looks up to that root for the
 project's own TypeScript (`node_modules/@typescript/typescript-<platform>/lib/tsc --lsp --stdio`, then `node_modules/.bin/typescript-language-server`),
 then for a `typescript-language-server` on the path. One server runs per discovered project folder
 (`languages`), with a FIFO writer, a framed reader and a watchdog. The transport limits incoming frame size, queued writes,

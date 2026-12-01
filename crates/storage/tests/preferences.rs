@@ -15,6 +15,7 @@ fn preferences_survive_a_save_and_load() {
     check_updates: false,
     worktrees: false,
     activity_bar: ActivityBarLayout { order: vec!["git".into(), "explorer".into()], hidden: vec!["agents".into()] },
+    language_projects: vec![PathBuf::from("/work/app")],
   };
   saved.save(&file).unwrap();
   assert_eq!(Preferences::load(&file), saved);
@@ -131,5 +132,16 @@ fn worktrees_are_on_unless_turned_off() {
   assert!(Preferences::load(&file).worktrees, "a file from before the setting keeps the feature");
   std::fs::write(&file, r#"{"worktrees": false}"#).unwrap();
   assert!(!Preferences::load(&file).worktrees);
+  std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn no_project_has_approved_language_servers_until_the_user_does() {
+  assert!(Preferences::default().language_projects.is_empty());
+  let dir = std::env::temp_dir().join(format!("ws-language-approval-{}", std::process::id()));
+  let file = dir.join("preferences.json");
+  std::fs::create_dir_all(&dir).unwrap();
+  std::fs::write(&file, "{}").unwrap();
+  assert!(Preferences::load(&file).language_projects.is_empty());
   std::fs::remove_dir_all(dir).unwrap();
 }
