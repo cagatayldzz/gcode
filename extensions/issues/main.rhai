@@ -3,7 +3,7 @@
 
 // Initialize the serializable state shared by event handling and view rendering.
 fn init() {
-  #{ filter: "open", issues: [], query: "", selected: (), composing: false, kind: "Task", error: "", form_error: "", loaded: false }
+  #{ filter: "open", issues: [], query: "", selected: (), composing: false, reviewing: false, draft: #{ title: "", body: "" }, kind: "Task", error: "", form_error: "", loaded: false }
 }
 
 // ---- elements -------------------------------------------------------------------------------------------------------------------
@@ -124,10 +124,10 @@ fn azure_load(state, repo) {
 }
 
 // Create a Boards work item using the required JSON Patch request body.
-fn azure_create(state, title, body) {
+fn azure_create(repo, kind, title, body) {
   let ops = [#{ op: "add", path: "/fields/System.Title", value: title }];
   if body != "" { ops.push(#{ op: "add", path: "/fields/System.Description", value: body }); }
-  work_item(request("POST", `${repository().path}/_apis/wit/workitems/$${state.kind}?${AZURE()}`, ops))
+  work_item(request("POST", `${repo.path}/_apis/wit/workitems/$${kind}?${AZURE()}`, ops))
 }
 
 // Update the Boards state and normalize the resulting work item.
@@ -177,22 +177,45 @@ fn load(state) {
   state
 }
 
-// Validate the draft title, create the item, and select it in the refreshed open list.
-fn create(state, values) {
+// Freeze the reviewed text and destination before showing the publish action.
+fn review(state, values) {
   let title = values.title ?? "";
   title.trim();
+  state.draft = #{ title: title, body: values.body ?? "" };
   if title == "" {
     state.form_error = "Enter a title for the issue.";
     return state;
   }
+  let repo = repository();
+  if repo == () || !(repo.provider in ["github", "azure-devops"]) {
+    state.form_error = "Connect a GitHub or Azure DevOps account for this repository in Settings → Accounts.";
+    return state;
+  }
+  state.draft.target = repo.url;
+  state.draft.kind = state.kind;
+  state.form_error = "";
+  state.reviewing = true;
+  state
+}
+
+// Publish the reviewed draft and select the result after refreshing the open list.
+fn create(state) {
+  let repo = repository();
+  if repo == () || repo.url != state.draft.target {
+    state.reviewing = false;
+    state.form_error = "The repository connection changed. Review the draft again before publishing.";
+    return state;
+  }
+  let draft = state.draft;
   try {
-    let created = if repository().provider == "azure-devops" {
-      azure_create(state, title, values.body ?? "")
+    let created = if repo.provider == "azure-devops" {
+      azure_create(repo, draft.kind, draft.title, draft.body)
     } else {
-      issue(request("POST", `${repository().path}/issues`, #{ title: title, body: values.body ?? "" }))
+      issue(request("POST", `${repo.path}/issues`, #{ title: draft.title, body: draft.body }))
     };
     notify(`Opened issue #${created.number}: ${created.title}`);
     state.composing = false;
+    state.reviewing = false;
     state.form_error = "";
     state.filter = "open";
     state.selected = created;
@@ -246,12 +269,21 @@ fn update(state, event) {
       if item.number == number { state.selected = item; }
     }
     state.composing = false;
+    state.reviewing = false;
     return state;
   }
   if kind == "click" {
-    if id == "new" { state.composing = true; state.selected = (); state.form_error = ""; }
-    if id == "cancel" || id == "close" { state.composing = false; state.selected = (); }
-    if id == "create" { return create(state, event.values); }
+    if id == "new" && !state.composing {
+      state.composing = true;
+      state.reviewing = false;
+      state.selected = ();
+      state.draft = #{ title: "", body: "" };
+      state.form_error = "";
+    }
+    if id == "cancel" || id == "close" { state.composing = false; state.reviewing = false; state.selected = (); }
+    if id == "review" && state.composing && !state.reviewing { return review(state, event.values); }
+    if id == "edit" && state.reviewing { state.reviewing = false; state.form_error = ""; }
+    if id == "publish" && state.composing && state.reviewing { return create(state); }
     if id == "toggle" && state.selected != () { return toggle(state); }
     if id == "browser" && state.selected != () { open_url(state.selected.url); }
   }
@@ -342,22 +374,40 @@ fn sidebar(state) {
 
 // Render the provider-specific creation form and preserve any validation error.
 fn form(state) {
+  let repo = repository();
+  let azure = repo != () && repo.provider == "azure-devops";
   let children = [
-    label(if repository().provider == "azure-devops" { "New work item" } else { "New issue" }, "title", "normal"),
-    #{ kind: "input", id: "title", placeholder: "Title (required)" },
-    #{ kind: "input", id: "body", placeholder: "Description", lines: 8 }
+    label(if azure { "New work item" } else { "New issue" }, "title", "normal"),
+    #{ kind: "input", id: "title", placeholder: "Title (required)", value: state.draft.title },
+    #{ kind: "input", id: "body", placeholder: "Description", lines: 8, value: state.draft.body }
   ];
-  if repository().provider == "azure-devops" {
+  if azure {
     children.insert(1, #{ kind: "tabs", id: "kind", value: state.kind, items: [#{ id: "Task", label: "Task" }, #{ id: "Bug", label: "Bug" }] });
   }
   if state.form_error != "" { children.push(label(state.form_error, "body", "danger")); }
-  children.push(row([button("create", "Create issue", "primary"), button("cancel", "Cancel", "outline")]));
+  children.push(row([button("review", "Preview", "primary"), button("cancel", "Cancel", "outline")]));
+  #{ kind: "scroll", id: "page", children: [column(children, "large", true)] }
+}
+
+// Show exactly what will be sent, with an edit path back to the draft.
+fn preview(state) {
+  let draft = state.draft;
+  let children = [
+    label("Review before publishing", "title", "normal"),
+    label(draft.target, "body", "muted"),
+    label(draft.title, "bold", "normal"),
+    label(if draft.body == "" { "No description provided." } else { draft.body }, "body", "normal")
+  ];
+  let repo = repository();
+  if repo != () && repo.provider == "azure-devops" { children.insert(2, label(draft.kind, "body", "muted")); }
+  if state.form_error != "" { children.push(label(state.form_error, "body", "danger")); }
+  children.push(row([button("publish", "Publish", "primary"), button("edit", "Edit draft", "outline"), button("cancel", "Cancel", "outline")]));
   #{ kind: "scroll", id: "page", children: [column(children, "large", true)] }
 }
 
 // Choose the creation form or selected issue details for the main pane.
 fn page(state) {
-  if state.composing { return form(state); }
+  if state.composing { return if state.reviewing { preview(state) } else { form(state) }; }
   if state.selected == () { return (); }
   let item = state.selected;
   let tags = [];

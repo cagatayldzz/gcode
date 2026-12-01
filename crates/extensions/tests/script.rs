@@ -76,27 +76,45 @@ fn the_issues_script_lists_issues_without_pull_requests_and_draws_them() {
 }
 
 #[test]
-fn the_issues_script_creates_an_issue_and_asks_for_a_title() {
+fn the_issues_script_only_publishes_reviewed_text() {
   let (manifest, source) = issues_package();
   let host = Fake::github();
   let script = Script::load(&manifest, &source, host.clone()).unwrap();
   let state = script.update(&script.init().unwrap(), &event("init", "")).unwrap().state;
   let composing = script.update(&state, &event("click", "new")).unwrap().state;
-  assert!(format!("{:?}", script.view(&composing).unwrap().page).contains("Create issue"));
+  assert!(format!("{:?}", script.view(&composing).unwrap().page).contains("Preview"));
+  let publish = event("click", "publish");
+  assert!(script.update(&composing, &publish).unwrap().effects.is_empty());
 
-  let mut empty = event("click", "create");
+  let mut empty = event("click", "review");
   empty["values"] = json!({"title": "  ", "body": ""});
   let refused = script.update(&composing, &empty).unwrap().state;
   assert_eq!(refused["form_error"], "Enter a title for the issue.");
   assert!(host.asked.lock().unwrap().iter().all(|(method, _, _)| method == "GET"), "nothing was sent");
 
-  let mut filled = event("click", "create");
+  let mut filled = event("click", "review");
   filled["values"] = json!({"title": "New bug", "body": "Details"});
-  let created = script.update(&composing, &filled).unwrap();
+  let preview = script.update(&composing, &filled).unwrap().state;
+  let page = format!("{:?}", script.view(&preview).unwrap().page);
+  for text in ["New bug", "Details", "https://github.com/octo/app", "Publish"] {
+    assert!(page.contains(text), "{text} is missing from the preview");
+  }
+  let editing = script.update(&preview, &event("click", "edit")).unwrap().state;
+  assert_eq!(editing["draft"]["body"], "Details");
+  assert_eq!(editing["reviewing"], false);
+  let cancelled = script.update(&preview, &event("click", "cancel")).unwrap().state;
+  script.update(&cancelled, &publish).unwrap();
+  assert!(host.asked.lock().unwrap().iter().all(|(method, _, _)| method == "GET"));
+
+  let mut publish = publish;
+  publish["values"] = json!({"title": "Unreviewed", "body": ""});
+  let created = script.update(&preview, &publish).unwrap();
   assert_eq!(created.state["composing"], false);
   assert_eq!(created.effects, [Effect::Notify("Opened issue #5: New bug".into())]);
-  let post = host.asked.lock().unwrap().iter().find(|(method, _, _)| method == "POST").cloned().unwrap();
-  assert_eq!(post.2, Some(json!({"title": "New bug", "body": "Details"})));
+  script.update(&created.state, &publish).unwrap();
+  let posts: Vec<_> = host.asked.lock().unwrap().iter().filter(|(method, _, _)| method == "POST").cloned().collect();
+  assert_eq!(posts.len(), 1);
+  assert_eq!(posts[0].2, Some(json!({"title": "New bug", "body": "Details"})));
 }
 
 #[test]
@@ -206,9 +224,12 @@ fn the_issues_script_lists_creates_and_closes_azure_work_items() {
   let mut form = event("tab", "kind");
   form["value"] = json!("Bug");
   let state = script.update(&state, &form).unwrap().state;
-  let mut create = event("click", "create");
+  let state = script.update(&state, &event("click", "new")).unwrap().state;
+  let mut create = event("click", "review");
   create["values"] = json!({"title": "Broken", "body": "Details"});
-  let created = script.update(&state, &create).unwrap().state;
+  let preview = script.update(&state, &create).unwrap().state;
+  assert_eq!(preview["draft"]["kind"], "Bug");
+  let created = script.update(&preview, &event("click", "publish")).unwrap().state;
   assert_eq!(created["form_error"], "");
   assert!(host.asked.lock().unwrap().iter().any(|(method, path, _)| method == "POST" && path.contains("workitems/$Bug")));
 }

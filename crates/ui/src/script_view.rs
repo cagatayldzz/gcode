@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 use serde_json::{json, Value};
 use std::{
-  collections::{HashMap, VecDeque},
+  collections::{HashMap, HashSet, VecDeque},
   sync::{Arc, Mutex},
 };
 use ws_extensions::{ButtonStyle, Effect, Gap, Host, Manifest, Node, Script, TextStyle, Tone, Update, View};
@@ -236,13 +236,17 @@ impl ScriptView {
     self.pump(cx);
   }
 
-  /// Makes the text fields and scroll regions the view has, and sets the ones the script gave a new value.
+  /// Synchronize visible fields, retiring their values and subscriptions when the script removes them.
   fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(view) = self.view.clone() else { return };
     let mut nodes = Vec::new();
     for root in [Some(&view.sidebar), view.page.as_ref()].into_iter().flatten() {
       root.walk(&mut |node| nodes.push(node.clone()));
     }
+    let visible: HashSet<_> = nodes.iter().filter_map(|node| if let Node::Input { id, .. } = node { Some(id) } else { None }).collect();
+    self.fields.retain(|id, _| visible.contains(id));
+    self.supplied.retain(|id, _| visible.contains(id));
+    self._subscriptions.retain(|id, _| visible.contains(id));
     for node in nodes {
       match node {
         Node::Scroll { id, .. } => {
