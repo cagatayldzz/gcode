@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
-import appIcon from '../../desktop/macos/icon.png'
+import appIcon from '../../gcode-desktop/macos/icon.png'
 import workspaceDark from '../images/workspace-dark.svg'
 import workspaceLight from '../images/workspace-light.svg'
 import gitDark from '../images/git-dark.svg'
 import gitLight from '../images/git-light.svg'
 
 // Use the site configuration for the product name and release download URL.
-const { site, theme } = useData<{ downloadUrl: string }>()
+const { site, theme } = useData<{ downloadUrl: string; architectureUrl: string }>()
 // Keep the preview controls independent of the surrounding site appearance.
 const currentPreview = ref(0)
 const lightPreview = ref(false)
@@ -106,7 +106,7 @@ const preview = computed(() => previews[currentPreview.value])
       <p>Install the latest release or explore how the workspace is built.</p>
       <div class="actions">
         <a class="button primary" :href="theme.downloadUrl">Get the latest release</a>
-        <a class="button outline" :href="withBase('/architecture/')">Explore the architecture</a>
+        <a class="button outline" :href="theme.architectureUrl">Explore the architecture</a>
       </div>
     </section>
   </main>

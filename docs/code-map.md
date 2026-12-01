@@ -5,7 +5,7 @@ A directory-level tour of the repository, then each crate in detail.
 ```text
 repository/
 ├── product.toml           the ONE place the product's name is written
-├── apps/desktop/          executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
+├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        VitePress landing page, user guide, and development docs
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
@@ -28,7 +28,7 @@ repository/
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection tool
-├── docs/                  architecture source linked into the VitePress site
+├── docs/                  architecture and subsystem documentation
 ├── scripts/               build, bundle, sign, release, profile; shell tests in scripts/tests/
 ├── .github/workflows/     ci.yml · docs.yml · release.yml
 └── AGENTS.md              rules for contributors and AI agents

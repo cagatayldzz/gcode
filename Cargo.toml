@@ -4,7 +4,7 @@
 resolver = "2"
 members = ["apps/*", "crates/*"]
 exclude = ["apps/gcode-web"]
-default-members = ["apps/desktop"]
+default-members = ["apps/gcode-desktop"]
 
 [workspace.package]
 version = "0.1.0"

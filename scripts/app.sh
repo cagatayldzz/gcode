@@ -11,7 +11,7 @@ project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$project_dir"
 
 usage="Usage: scripts/app.sh --dev | [debug|release] --build | --check | --icon"
-resources="$project_dir/apps/desktop/macos"
+resources="$project_dir/apps/gcode-desktop/macos"
 # The product's name comes from product.toml and appears nowhere else in the build.
 product_name="$("$project_dir/scripts/product.sh" name)"
 product_slug="$("$project_dir/scripts/product.sh" slug)"

@@ -6,9 +6,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/**'
       - 'apps/gcode-web/**'
-      - 'apps/desktop/macos/icon.png'
+      - 'apps/gcode-desktop/macos/icon.png'
       - 'product.toml'
       - 'scripts/product.sh'
       - 'package.json'

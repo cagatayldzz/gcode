@@ -52,7 +52,7 @@ The release workflow also lints and tests the full workspace on macOS.
 
 ## Documentation site
 
-The landing page and documentation use [VitePress](https://vitepress.dev) in `apps/gcode-web/`. The site reads the architecture pages from `docs/`.
+The landing page and documentation use [VitePress](https://vitepress.dev) in `apps/gcode-web/`. Architecture documentation is maintained in the repository under `docs/`.
 
 ```sh
 bun install
@@ -62,7 +62,7 @@ bun run docs:preview    # serve that build
 ```
 
 For GitHub Pages set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The **Deploy website** workflow
-(`.github/workflows/docs.yml`) builds and publishes the site when site or architecture sources change on `main`, and can be run by hand from **Actions**. The base
+(`.github/workflows/docs.yml`) builds and publishes the site when site sources change on `main`, and can be run by hand from **Actions**. The base
 path comes from `DOCS_BASE` (default `/`; the workflow passes the repository's Pages path).
 
 ## Screenshots

@@ -10,6 +10,7 @@ const productName = execFileSync('bash', ['scripts/product.sh', 'name'], {
   encoding: 'utf8'
 }).trim()
 const repositoryUrl = 'https://github.com/cagatayldzz/gcode'
+const architectureUrl = `${repositoryUrl}/blob/main/docs/`
 
 export default defineConfig({
   title: productName,
@@ -20,21 +21,19 @@ export default defineConfig({
   cleanUrls: true,
   outDir: 'dist',
   vite: {
-    // Keep the linked architecture pages at /architecture/ during both builds and local development.
-    resolve: { preserveSymlinks: true, dedupe: ['vue'] },
+    resolve: { dedupe: ['vue'] },
     server: { fs: { allow: [repositoryRoot] } }
   },
   markdown: {
     config(md) {
       const renderLink = md.renderer.rules.link_open!
       md.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
-        // Cross-directory Markdown links point to the tracked files when read on GitHub.
+        // Keep relative links valid on GitHub and send website readers to the repository's architecture docs.
         const token = tokens[index]
         const href = token.attrGet('href')
-        if (href?.startsWith('../apps/gcode-web/')) {
-          token.attrSet('href', href.replace('../apps/gcode-web/', '/'))
-        } else if (href?.startsWith('../../../docs/')) {
-          token.attrSet('href', href.replace('../../../docs/', '/architecture/'))
+        const architectureLink = href?.match(/^(?:\.\.\/){2,3}docs\/(.+)$/)
+        if (architectureLink) {
+          token.attrSet('href', architectureUrl + architectureLink[1])
         }
         return renderLink(tokens, index, options, env, renderer)
       }
@@ -42,14 +41,15 @@ export default defineConfig({
   },
   themeConfig: {
     downloadUrl: `${repositoryUrl}/releases/latest`,
+    architectureUrl: `${architectureUrl}index.md`,
     footer: { message: productName },
     nav: [
       { text: 'Guide', link: '/guide/', activeMatch: '^/(guide/|overview)' },
-      { text: 'Architecture', link: '/architecture/', activeMatch: '^/architecture/' },
+      { text: 'Architecture', link: `${architectureUrl}index.md` },
       { text: 'Development', link: '/development/', activeMatch: '^/development/' },
       { text: 'Releases', link: `${repositoryUrl}/releases` }
     ],
-    // Keep separate tables of contents for the user guide, architecture, and contributor docs.
+    // Keep separate tables of contents for the user guide and contributor docs.
     sidebar: {
       '/guide/': [
         {
@@ -90,30 +90,6 @@ export default defineConfig({
             { text: 'Accounts', link: '/guide/accounts' },
             { text: 'Settings', link: '/guide/settings' },
             { text: 'Keyboard shortcuts', link: '/guide/shortcuts' }
-          ]
-        }
-      ],
-      '/architecture/': [
-        {
-          text: 'Architecture',
-          items: [
-            { text: 'Overview', link: '/architecture/' },
-            { text: 'Code map', link: '/architecture/code-map' },
-            { text: 'Window layout', link: '/architecture/window-layout' },
-            { text: 'Workspace & state', link: '/architecture/workspace' }
-          ]
-        },
-        {
-          text: 'Subsystems',
-          items: [
-            { text: 'Terminals', link: '/architecture/terminal' },
-            { text: 'Git', link: '/architecture/git' },
-            { text: 'Editor & performance', link: '/architecture/editor' },
-            { text: 'Hosting & accounts', link: '/architecture/hosting' },
-            { text: 'Commit messages', link: '/architecture/commit-messages' },
-            { text: 'Updates', link: '/architecture/updates' },
-            { text: 'Extensions', link: '/architecture/extensions' },
-            { text: 'Persistence', link: '/architecture/persistence' }
           ]
         }
       ],

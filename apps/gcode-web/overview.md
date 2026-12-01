@@ -11,7 +11,7 @@ hero:
       link: /guide/
     - theme: alt
       text: How it is built
-      link: /architecture/
+      link: https://github.com/cagatayldzz/gcode/blob/main/docs/index.md
     - theme: alt
       text: Download
       link: https://github.com/cagatayldzz/gcode/releases/latest
@@ -48,7 +48,7 @@ features:
 | I want to… | Read |
 | --- | --- |
 | use gCode | [User guide](/guide/) |
-| understand the code and where things live | [Architecture](/architecture/) and the [code map](/architecture/code-map) |
+| understand the code and where things live | [Architecture](../../docs/index.md) and the [code map](../../docs/code-map.md) |
 | build it, test it, ship it | [Development](/development/) |
 | follow the project's rules | [Conventions](/development/conventions) |
 

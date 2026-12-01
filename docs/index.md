@@ -5,7 +5,7 @@ gCode is a Cargo workspace of small libraries and one thin executable. The rule 
 > **Dependencies flow one way, from the interface down. Nothing below `ui` ever knows the interface exists.**
 
 ```text
- apps/desktop          the executable: calls ws_app::run(), nothing else
+ apps/gcode-desktop          the executable: calls ws_app::run(), nothing else
      │
      ▼
  crates/app          startup · key bindings · quit · Dock menu · first window
@@ -34,7 +34,7 @@ no GPUI types, so they are tested without a window and (for the plain-Rust ones)
 
 | Principle | What it means in the code |
 | --- | --- |
-| **Thin entry point** | `apps/desktop/src/main.rs` calls `ws_app::run`. Application logic lives in `crates/*`. |
+| **Thin entry point** | `apps/gcode-desktop/src/main.rs` calls `ws_app::run`. Application logic lives in `crates/*`. |
 | **Speed is a feature** | Opening a file, switching projects and typing must feel instant. Slow work (Git, search, indexing, network, Keychain) runs on background tasks; the interface thread only applies results. Measure before optimizing. |
 | **Safe by default** | Nothing changes a user's repository (commit, checkout, reset…) without an explicit action. A failed multi-step operation is rolled back: merges, reverts and cherry-picks abort instead of leaving half-done state. |
 | **Atomic persistence** | Files gCode owns are written to a temporary file and swapped in; the previous version is kept as `.bak`. |

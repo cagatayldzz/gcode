@@ -138,7 +138,7 @@ stamp_version() {
   grep -q '^  "version": ' "$root/package.json" || fail "Could not stamp package.json."
   sed -E -i.bak "s/^(  \"version\": \")[^\"]+/\1$version/" "$root/package.json"
 
-  local plist="$root/apps/desktop/macos/Info.plist"
+  local plist="$root/apps/gcode-desktop/macos/Info.plist"
   sed -E -i.bak \
     -e "s#(<key>CFBundleShortVersionString</key><string>)[^<]+#\1$version#" \
     -e "s#(<key>CFBundleVersion</key><string>)[^<]+#\1$build#" "$plist"

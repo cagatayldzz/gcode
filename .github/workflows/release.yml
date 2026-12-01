@@ -83,7 +83,7 @@ jobs:
             Cargo.toml
             Cargo.lock
             package.json
-            apps/desktop/macos/Info.plist
+            apps/gcode-desktop/macos/Info.plist
             dist/RELEASE_NOTES.md
 
   macos_arm64:
