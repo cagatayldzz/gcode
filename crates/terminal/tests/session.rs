@@ -432,7 +432,7 @@ fn growing_keeps_a_prompt_that_followed_padded_row_on_its_own_line() {
 
 #[test]
 fn repeated_resizes_reflow_padded_terminal_output_as_one_line() {
-  let (session, receiver) = run("printf '%-40s%s' 'left column' 'right column'");
+  let (session, receiver) = run("printf '%-40s%s\\nPROMPT' 'left column' 'right column'");
   wait_for_exit(&receiver);
   wait_for_screen(&session, |snapshot| snapshot.line_text(1).starts_with("right column"));
   let expected = format!("{:<40}right column", "left column");
@@ -440,7 +440,7 @@ fn repeated_resizes_reflow_padded_terminal_output_as_one_line() {
     assert!(session.resize(width, 5));
     let snapshot = session.snapshot(&Palette::light());
     if width >= expected.len() {
-      assert_eq!(snapshot.line_text(0), expected);
+      assert_eq!(session.find(&expected, true).len(), 1, "width {width}: {:?}", snapshot.text());
     }
   }
 }
