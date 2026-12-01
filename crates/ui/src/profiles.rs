@@ -181,6 +181,30 @@ pub(crate) fn init(cx: &mut App) {
     let id = action.id.clone();
     cx.defer(move |cx| switch_profile(&id, cx));
   });
+  // The menu greys an item whose action nothing in the focused part of the window handles, and a window whose focus is nowhere (a
+  // dialog just closed, a click on a bare area) handles none: so the item that does not depend on what is focused is handled here too.
+  cx.on_action(|action: &crate::ViewOnHost, cx| {
+    let mut windows = cx.windows();
+    // The window in front first.
+    if let Some(active) = cx.active_window() {
+      windows.sort_by_key(|handle| *handle != active);
+    }
+    for handle in windows {
+      let Some(root) = handle.downcast::<gpui_kit::base::Root>() else { continue };
+      let handled = root
+        .update(cx, |root, window, cx| match root.view().clone().downcast::<Workspace>() {
+          Ok(workspace) => {
+            workspace.update(cx, |workspace, cx| workspace.view_on_host(action, window, cx));
+            true
+          }
+          Err(_) => false,
+        })
+        .unwrap_or(false);
+      if handled {
+        break;
+      }
+    }
+  });
 }
 
 /// How many projects and connected accounts a profile has.

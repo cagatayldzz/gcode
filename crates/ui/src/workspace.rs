@@ -869,6 +869,10 @@ impl Workspace {
       _activation: cx.observe_window_activation(window, |this, window, cx| {
         this.window_active = window.is_window_active();
         if window.is_window_active() {
+          // Menu items and shortcuts reach the window through what has the keyboard: with nothing focused they would find no handler.
+          if window.focused(cx).is_none() {
+            this.focus_handle.focus(window, cx);
+          }
           let id = this.profile.id.clone();
           crate::profiles::update_profiles(cx, |list| list.set_last(&id));
           this.sync_menus(true, cx);
