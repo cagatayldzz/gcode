@@ -204,21 +204,7 @@ pub(crate) struct DiffTable {
   staging: Option<Vec<Staging>>,
 }
 
-/// A double click on a line: its line number in the new version of the file, to open the file there.
-pub(crate) struct OpenLine(pub u32);
-
-impl EventEmitter<OpenLine> for DiffTable {}
-
 impl DiffTable {
-  /// Asks to open the file at the line `ix` is on. A removed line has none of its own: the next line that is still there stands for it.
-  fn open_line(&mut self, ix: usize, cx: &mut Context<Self>) {
-    let lines = &self.patch.lines;
-    let line = lines[ix..].iter().find_map(|line| line.new).or_else(|| lines[..ix].iter().rev().find_map(|line| line.new));
-    if let Some(line) = line {
-      cx.emit(OpenLine(line));
-    }
-  }
-
   pub fn new(prepared: PreparedDiff, settings: Entity<SettingsModel>, cx: &mut Context<Self>) -> Self {
     let PreparedDiff { patch, language, styles } = prepared;
     let expansion = Expansion::new();
@@ -520,12 +506,7 @@ impl DiffTable {
         .child(value.map(|value| value.to_string()).unwrap_or_default())
         .on_mouse_down(
           MouseButton::Left,
-          cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-            if event.click_count >= 2 {
-              this.open_line(ix, cx);
-            }
-            this.select(ix, event.modifiers.shift, window, cx)
-          }),
+          cx.listener(move |this, event: &MouseDownEvent, window, cx| this.select(ix, event.modifiers.shift, window, cx)),
         )
     };
     let sign = match line.kind {
@@ -575,12 +556,7 @@ impl DiffTable {
           .child(styled)
           .on_mouse_down(MouseButton::Left, {
             let layout = layout.clone();
-            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-              if event.click_count >= 2 {
-                this.open_line(ix, cx);
-              }
-              this.begin_text(ix, at(&layout, event.position), window, cx)
-            })
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| this.begin_text(ix, at(&layout, event.position), window, cx))
           }),
       )
       .on_mouse_move({

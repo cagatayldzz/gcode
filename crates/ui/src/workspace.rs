@@ -775,10 +775,6 @@ impl Workspace {
         cx.subscribe_in(&commit_view, window, |this, _, event: &crate::commit_view::OpenFileRequested, window, cx| {
           this.open_change_in_editor(&event.0, window, cx);
         }),
-        // A double click on a line of a diff opens the file at that line.
-        cx.subscribe_in(&change_view, window, |this, _, event: &crate::change_view::OpenInEditor, window, cx| {
-          this.open_change_line_in_editor(&event.file, event.line, window, cx);
-        }),
         cx.subscribe_in(&change_view, window, |this, _, request: &crate::change_view::StageRequest, window, cx| {
           this.stage_change(request, window, cx);
         }),

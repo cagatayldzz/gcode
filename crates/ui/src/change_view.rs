@@ -3,7 +3,7 @@
 
 use crate::{
   commit_view::Load,
-  diff_table::{prepare, table_controls, DiffTable, OpenLine, Staging, ToggleGroup},
+  diff_table::{prepare, table_controls, DiffTable, Staging, ToggleGroup},
   model_viewer::{load_model, LoadedModels, ModelViewer},
   settings::SettingsModel,
   theme::colors,
@@ -182,13 +182,6 @@ pub(crate) struct ChangeView {
   _table_subscriptions: Vec<Subscription>,
 }
 
-/// A double click on a line of the diff: open the file in the editor at that line.
-pub(crate) struct OpenInEditor {
-  pub file: PathBuf,
-  /// The line in the new version of the file, counted from 1.
-  pub line: u32,
-}
-
 pub(crate) struct StageRequest {
   pub root: PathBuf,
   pub files: Vec<PathBuf>,
@@ -197,8 +190,6 @@ pub(crate) struct StageRequest {
 }
 
 impl EventEmitter<StageRequest> for ChangeView {}
-
-impl EventEmitter<OpenInEditor> for ChangeView {}
 
 impl ChangeView {
   pub fn new(settings: Entity<SettingsModel>) -> Self {
@@ -338,12 +329,7 @@ impl ChangeView {
                 Some(Ok(prepared)) => {
                   let settings = this.settings.clone();
                   let table = cx.new(|cx| DiffTable::new(prepared, settings, cx));
-                  this._table_subscriptions = vec![
-                    cx.subscribe(&table, |this, _, event: &OpenLine, cx| {
-                      cx.emit(OpenInEditor { file: this.file.clone(), line: event.0 });
-                    }),
-                    cx.subscribe(&table, |this, _, event: &ToggleGroup, cx| this.toggle_group(event.0, cx)),
-                  ];
+                  this._table_subscriptions = vec![cx.subscribe(&table, |this, _, event: &ToggleGroup, cx| this.toggle_group(event.0, cx))];
                   Load::Ready(ChangeDiff::Text(table))
                 }
                 Some(Err(message)) => Load::Failed(message.into()),
