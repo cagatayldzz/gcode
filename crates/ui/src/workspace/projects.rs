@@ -760,6 +760,28 @@ impl Workspace {
     }
   }
 
+  /// Reads only the folder tree again, off the interface thread, for a folder that was opened or closed: it needs neither the Git status
+  /// (which takes long in a repository with many changes) nor to wait for it. The chevron turns at once; the rows follow.
+  pub(super) fn reload_rows(&mut self, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let expanded = self.expanded.clone();
+    let work = cx.background_executor().spawn({
+      let (root, expanded) = (root.clone(), expanded.clone());
+      async move { explorer::rows(&root, &expanded) }
+    });
+    cx.spawn(async move |this, cx| {
+      let rows = work.await;
+      let _ = this.update(cx, |this, cx| {
+        // Another folder may have been opened or closed, or the project changed, while this was reading: that read is the one that counts.
+        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.rows != rows {
+          this.rows = rows;
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+  }
+
   /// Finds the projects whose folder was deleted or moved, off the interface thread. They stay in the list: opening one shows what can be
   /// done (locate the folder, clone it again, remove the project). A project whose folder came back is shown again.
   pub(super) fn sync_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {

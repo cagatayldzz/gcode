@@ -66,7 +66,11 @@ impl Workspace {
         self.expanded.insert(folder.to_path_buf());
       }
     }
-    self.refresh_project();
+    // The new entry is in the tree at once; the Git status follows in the background.
+    if let Some(root) = self.projects.active.clone() {
+      self.rows = explorer::rows(&root, &self.expanded);
+    }
+    self.refresh_with_explorer_reveal(None, cx);
     if is_dir {
       cx.notify();
     } else {
@@ -77,7 +81,7 @@ impl Workspace {
   /// Folds every folder of the tree.
   pub(super) fn collapse_folders(&mut self, cx: &mut Context<Self>) {
     self.expanded.clear();
-    self.refresh_project();
+    self.reload_rows(cx);
     cx.notify();
   }
 
@@ -85,7 +89,7 @@ impl Workspace {
     if !self.expanded.remove(&path) {
       self.expanded.insert(path);
     }
-    self.refresh_project();
+    self.reload_rows(cx);
     cx.notify();
   }
 

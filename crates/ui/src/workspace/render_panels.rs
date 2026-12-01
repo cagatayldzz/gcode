@@ -203,8 +203,7 @@ impl Workspace {
           .on_click(cx.listener(|this, _, window, cx| this.new_entry(true, window, cx))),
       )
       .child(action("explorer-refresh", "icons/refresh-cw.svg", "Refresh").on_click(cx.listener(|this, _, _, cx| {
-        this.refresh_project();
-        cx.notify();
+        this.refresh_with_explorer_reveal(None, cx);
       })))
       .child(
         action("explorer-collapse", "icons/list-chevrons-down-up.svg", "Collapse folders")
