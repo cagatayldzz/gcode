@@ -231,6 +231,32 @@ pub(crate) fn scrollbar_strip<H: ScrollbarHandle + Clone>(handle: &H, id: impl I
   )
 }
 
+/// A list with the strip of [`scrollbar_strip`] beside it only while its rows are taller than the box, so a short list has no empty column.
+/// The strip comes and goes with the content: when that changes after a frame was laid out, `owner` is drawn again.
+pub(crate) fn scrolling_row<V: 'static, H: ScrollbarHandle + Clone>(
+  body: impl IntoElement,
+  handle: &H,
+  id: impl Into<ElementId>,
+  owner: &Entity<V>,
+  cx: &App,
+) -> Div {
+  let overflows = |handle: &H| handle.content_size().height > handle.viewport_bounds().size.height;
+  let shown = overflows(handle);
+  let (handle_now, owner) = (handle.clone(), owner.clone());
+  h_flex()
+    .flex_1()
+    .min_h_0()
+    .items_stretch()
+    .bg(colors(cx).background)
+    .child(div().flex_1().min_w_0().h_full().child(body).on_children_prepainted(move |_, window, cx| {
+      if shown != overflows(&handle_now) {
+        let owner = owner.clone();
+        window.defer(cx, move |_, cx| owner.update(cx, |_, cx| cx.notify()));
+      }
+    }))
+    .when(shown, |row| row.child(scrollbar_strip(handle, id, cx)))
+}
+
 /// The strip of [`scrollbar_strip`], and the thumb in it: a little narrower than the Kit's 16 pixels.
 const STRIP_WIDTH: Pixels = px(13.);
 const STRIP_THUMB_WIDTH: Pixels = px(6.);

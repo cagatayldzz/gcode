@@ -890,14 +890,15 @@ impl Workspace {
             .track_focus(&self.changes_focus)
             .when(self.switching_branch.is_some(), |area| area.child(crate::components::skeleton_list(8)))
             .when(git.changed() > 0 && self.switching_branch.is_none(), |list| {
-              // The scrollbar has a column of its own beside the list, so that it never covers the status icons of the rows.
-              list.child(
-                h_flex()
-                  .size_full()
-                  .bg(palette.background)
-                  .child(div().relative().flex_1().min_w_0().h_full().child(changes_list))
-                  .child(crate::components::scrollbar_strip(&self.changes_scroll, "changes-scrollbar", cx)),
-              )
+              // The scrollbar has a column of its own beside the list, so that it never covers the status icons of the rows; it is there
+              // only while the rows overflow.
+              list.child(v_flex().size_full().child(crate::components::scrolling_row(
+                changes_list,
+                &self.changes_scroll,
+                "changes-scrollbar",
+                &cx.entity(),
+                cx,
+              )))
             }),
         )
         .child(commit_box)
@@ -1111,35 +1112,27 @@ impl Workspace {
         .label(format!("Load {HISTORY_PAGE} more commits"))
         .on_click(cx.listener(|this, _, _, cx| this.load_more_history(false, cx)))
     });
-    // The scrollbar has a strip of its own beside the list, so that it never covers the rows.
-    h_flex()
-      .flex_1()
-      .min_h_0()
-      .bg(colors(cx).background)
-      .child(
-        div().relative().flex_1().min_w_0().h_full().key_context("HistoryList").track_focus(&self.history_focus).child(
-          v_flex()
-            .id("history-list")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.history_scroll)
-            .on_scroll(cx.listener(move |_, _: &ScrollEvent, _, cx| {
-              if !paged {
-                return;
-              }
-              cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(HISTORY_SCROLL_SETTLE).await;
-                let _ = this.update(cx, |this, cx| this.load_more_history(true, cx));
-              })
-              .detach();
-            }))
-            .children(rows)
-            .children(more),
-        ),
-      )
-      // The strip is always there; its thumb shows only while the rows are taller than the list.
-      .child(crate::components::scrollbar_strip(&self.history_scroll, "history-scrollbar", cx))
-      .into_any_element()
+    // The scrollbar has a strip of its own beside the list, so that it never covers the rows; it is there only while the rows overflow.
+    let list = div().relative().size_full().key_context("HistoryList").track_focus(&self.history_focus).child(
+      v_flex()
+        .id("history-list")
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(&self.history_scroll)
+        .on_scroll(cx.listener(move |_, _: &ScrollEvent, _, cx| {
+          if !paged {
+            return;
+          }
+          cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HISTORY_SCROLL_SETTLE).await;
+            let _ = this.update(cx, |this, cx| this.load_more_history(true, cx));
+          })
+          .detach();
+        }))
+        .children(rows)
+        .children(more),
+    );
+    crate::components::scrolling_row(list, &self.history_scroll, "history-scrollbar", &cx.entity(), cx).into_any_element()
   }
 
   /// The field above the History list: choose a branch to compare with, or the branch chosen, with a button to stop comparing.
@@ -1225,14 +1218,8 @@ impl Workspace {
         list = list.child(heading(label)).children(branches.iter().map(|branch| row(branch, cx)).collect::<Vec<_>>());
       }
     }
-    // The scrollbar has a strip of its own beside the list, as in History, always there; its thumb shows only while the rows are taller than the list.
-    h_flex()
-      .flex_1()
-      .min_h_0()
-      .bg(palette.background)
-      .child(div().flex_1().min_w_0().h_full().child(list))
-      .child(crate::components::scrollbar_strip(&self.compare_scroll, "compare-scrollbar", cx))
-      .into_any_element()
+    // The scrollbar has a strip of its own beside the list, as in History, there only while the rows are taller than the list.
+    crate::components::scrolling_row(list, &self.compare_scroll, "compare-scrollbar", &cx.entity(), cx).into_any_element()
   }
 
   /// The comparison with the chosen branch: its two sides as tabs, the commits of the shown side, and what merging would do.
