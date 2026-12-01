@@ -34,8 +34,15 @@ pub(crate) struct SettingsModel {
 }
 
 /// The buttons of the activity bar, by id and name, in their default order.
-pub(crate) const ACTIVITY_ITEMS: [(&str, &str); 6] =
-  [("explorer", "Explorer"), ("search", "Search"), ("git", "Git"), ("extensions", "Extensions"), ("terminal", "Terminal"), ("agents", "AI agents")];
+pub(crate) const ACTIVITY_ITEMS: [(&str, &str); 7] = [
+  ("explorer", "Explorer"),
+  ("search", "Search"),
+  ("git", "Git"),
+  ("issues", "Issues"),
+  ("extensions", "Extensions"),
+  ("terminal", "Terminal"),
+  ("agents", "AI agents"),
+];
 
 /// The ids of [`ACTIVITY_ITEMS`].
 pub(crate) fn activity_ids() -> Vec<&'static str> {

@@ -796,6 +796,9 @@ impl Workspace {
           this.git = git;
           this.rows = rows;
           this.remember_remote();
+          if this.sidebar_tab == SidebarTab::Issues {
+            this.sync_issues(cx);
+          }
           cx.notify();
         }
         if let Some((path, strategy)) = &reveal {

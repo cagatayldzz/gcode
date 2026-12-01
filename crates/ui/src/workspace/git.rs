@@ -223,6 +223,16 @@ impl Workspace {
     accounts.items.iter().find_map(|account| RepoRef::for_account(account, &url)).map(|repository| (url, repository))
   }
 
+  /// Tells the Issues view which repository is open, so that it lists that repository's issues.
+  pub(super) fn sync_issues(&mut self, cx: &mut Context<Self>) {
+    if !extensions::is_enabled(ws_extensions::ISSUES, cx) {
+      return;
+    }
+    let remote = self.hosted_remote(cx).map(|(url, _)| url);
+    let accounts = self.settings.read(cx).accounts.clone();
+    self.issues_panel.update(cx, |panel, cx| panel.sync(remote, accounts, cx));
+  }
+
   /// Switches the Git tab between the files to commit and the commits already made.
   pub(super) fn set_git_view(&mut self, view: GitView, cx: &mut Context<Self>) {
     if self.git_view == view {

@@ -33,7 +33,8 @@ export default defineConfig({
           text: 'Terminals',
           items: [
             { text: 'Terminals', link: '/guide/terminals' },
-            { text: 'AI agents', link: '/guide/agents' }
+            { text: 'AI agents', link: '/guide/agents' },
+            { text: 'Issues', link: '/guide/issues' }
           ]
         },
         {

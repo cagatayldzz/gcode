@@ -219,6 +219,11 @@ impl Workspace {
       SidebarTab::Explorer => self.render_explorer(cx).into_any_element(),
       SidebarTab::Search => self.render_project_search(cx),
       SidebarTab::Extensions => self.extensions_panel.clone().into_any_element(),
+      SidebarTab::Issues if extensions::is_enabled(ws_extensions::ISSUES, cx) => self.issues_panel.clone().into_any_element(),
+      SidebarTab::Issues => Label::new("Install the Issues extension to see the issues of this repository.")
+        .text_color(cx.theme().muted_foreground)
+        .p_3()
+        .into_any_element(),
       SidebarTab::Git => match self.render_git(window, cx) {
         Some(git) => git.into_any_element(),
         None => Label::new("Not a Git repository").text_color(cx.theme().muted_foreground).p_3().into_any_element(),
@@ -264,6 +269,9 @@ impl Workspace {
               this.hovered_folder = None;
               if tab == SidebarTab::Extensions {
                 this.extensions_panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
+              }
+              if tab == SidebarTab::Issues {
+                this.sync_issues(cx);
               }
               if entering_explorer {
                 let active_file = this.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf);
@@ -396,6 +404,10 @@ impl Workspace {
     // The AI view has a button only while the AI Agent extension is installed.
     if !extensions::enabled_agents(cx).is_empty() {
       buttons.insert("agents", agents.into_any_element());
+    }
+    // The Issues view has a button only while the Issues extension is installed.
+    if !extensions::is_enabled(ws_extensions::ISSUES, cx) {
+      buttons.remove("issues");
     }
     let layout = self.settings.read(cx).preferences.activity_bar.clone();
     v_flex()

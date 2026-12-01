@@ -4,6 +4,7 @@
 
 mod accounts;
 mod api;
+mod issues;
 mod remote;
 mod traffic;
 
@@ -12,4 +13,5 @@ pub use api::{
   check_access, create_pull_request, current_name, default_branch, is_permission_problem, pull_requests, rename_repository, repositories, verify,
   verify_permissions, NewPullRequest, PermissionReport, PullRequest, Repository, TokenAccess,
 };
+pub use issues::{create_issue, issues, set_issue_open, Issue, IssueState, NewIssue};
 pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};

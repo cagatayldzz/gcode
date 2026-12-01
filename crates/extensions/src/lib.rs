@@ -34,3 +34,6 @@ impl std::error::Error for ExtensionError {}
 
 /// The id of the extension that provides the AI agents (Codex and Claude sessions).
 pub const AI_AGENT: &str = "ai-agent";
+
+/// The id of the extension that provides the Issues view (the issues of the repository's host).
+pub const ISSUES: &str = "issues";

@@ -1,0 +1,8 @@
+{
+  "id": "issues",
+  "name": "Issues",
+  "version": "0.1.0",
+  "description": "The issues of the repository's host: browse, open and close them without leaving the app.",
+  "publisher": "gcode",
+  "contributes": {}
+}

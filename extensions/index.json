@@ -31,11 +31,12 @@
     {
       "id": "issues",
       "name": "Issues",
-      "description": "The issues of the repository's host: browse, filter and open them without leaving the app. In development.",
+      "description": "The issues of the repository's host: browse, open and close them without leaving the app.",
       "publisher": "gcode",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "icon": "icons/circle-dot.svg",
-      "status": "draft"
+      "package": "issues/manifest.json",
+      "sha256": "01f21abc88a07abfbea27b19f64548f55f7d777572c01b33ccd1d9630d3e4383"
     },
     {
       "id": "actions",

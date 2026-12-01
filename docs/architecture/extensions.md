@@ -21,6 +21,9 @@ update or soon). Choosing a row shows the extension's page in the main area (`Ex
 An installed extension can be **disabled**: an empty `disabled` file in its folder (`set_enabled`). It stays installed and does nothing; the Extensions
 view shows it as disabled with an **Enable** button, and installing or updating it switches it on again.
 
+**Issues** adds the Issues view to the activity bar: the open project's repository issues on its host (GitHub and GitLab, through the account that
+serves the repository; see [Hosting](./hosting.md#issues-in-the-interface)). Until it is installed the button is hidden.
+
 ## What a package is
 
 The app is compiled, so a package **carries no code**: it is a `manifest.json` that switches on a feature that is already in the app and
@@ -50,7 +53,7 @@ Extensions view then offers **Update** for installed copies whose version differ
 ## Drafts
 
 An index entry with `"status": "draft"` (and no `package` or `sha256`) is only a sketch: the Marketplace lists it with **Coming soon** and
-`install` refuses it. Spotify, YouTube Music, Issues, Actions and Scanning (code analysis, dependency updates, security alerts) are drafts. To make one real, add its `<id>/manifest.json`, replace `status` with `package` and `sha256`,
+`install` refuses it. Spotify, YouTube Music, Actions and Scanning (code analysis, dependency updates, security alerts) are drafts. To make one real, add its `<id>/manifest.json`, replace `status` with `package` and `sha256`,
 and build the feature in the app that the manifest switches on.
 
 ## In the interface

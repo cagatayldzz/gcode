@@ -60,7 +60,7 @@ fn base64(input: &[u8]) -> String {
 }
 
 /// Percent-encodes a path segment: GitLab names a project by its encoded path.
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
   text.bytes().fold(String::new(), |mut out, byte| {
     if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
       out.push(byte as char);
@@ -72,7 +72,7 @@ fn encode(text: &str) -> String {
 }
 
 impl Connection {
-  fn api(&self) -> String {
+  pub(crate) fn api(&self) -> String {
     let account = &self.account;
     match account.provider {
       Provider::GitHub if account.hostname().eq_ignore_ascii_case("github.com") => "https://api.github.com".into(),
@@ -96,7 +96,7 @@ impl Connection {
   }
 
   /// One request; the JSON answer. Failures say what to do about them.
-  fn request(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value, String> {
+  pub(crate) fn request(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value, String> {
     self.request_with(method, url, body, &[]).map(|(value, _)| value)
   }
 
@@ -238,7 +238,7 @@ impl Connection {
     })
   }
 
-  fn get(&self, url: &str) -> Result<Value, String> {
+  pub(crate) fn get(&self, url: &str) -> Result<Value, String> {
     self.request("GET", url, None)
   }
 }

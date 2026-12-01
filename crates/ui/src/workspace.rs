@@ -11,6 +11,7 @@ use crate::{
   connections::{credentials_for_repository, describe, AccountsList},
   editor::{ActiveTab, EditorPanel, FileLocation, FileLocationCommand, OpenLocation},
   explorer, extensions,
+  issues::{IssuePage, IssueSelected, IssuesPanel},
   mention_picker::{MentionChoice, MentionPicker, ProjectsChosen},
   merge_dialog::{MergeDialog, MergeEvent},
   profiles::ProfileManager,
@@ -193,6 +194,7 @@ enum SidebarTab {
   Explorer,
   Search,
   Git,
+  Issues,
   Extensions,
 }
 
@@ -203,17 +205,19 @@ impl SidebarTab {
       SidebarTab::Explorer => "explorer",
       SidebarTab::Search => "search",
       SidebarTab::Git => "git",
+      SidebarTab::Issues => "issues",
       SidebarTab::Extensions => "extensions",
     }
   }
 
-  const ALL: [SidebarTab; 4] = [SidebarTab::Explorer, SidebarTab::Search, SidebarTab::Git, SidebarTab::Extensions];
+  const ALL: [SidebarTab; 5] = [SidebarTab::Explorer, SidebarTab::Search, SidebarTab::Git, SidebarTab::Issues, SidebarTab::Extensions];
 
   fn icon(self) -> Icon {
     match self {
       SidebarTab::Explorer => Icon::empty().path("icons/folder-tree.svg"),
       SidebarTab::Search => Icon::new(IconName::Search),
       SidebarTab::Git => Icon::empty().path("icons/git-branch.svg"),
+      SidebarTab::Issues => Icon::empty().path("icons/circle-dot.svg"),
       SidebarTab::Extensions => Icon::empty().path("icons/blocks.svg"),
     }
   }
@@ -223,6 +227,7 @@ impl SidebarTab {
       SidebarTab::Explorer => "Explorer",
       SidebarTab::Search => "Search",
       SidebarTab::Git => "Git",
+      SidebarTab::Issues => "Issues",
       SidebarTab::Extensions => "Extensions",
     }
   }
@@ -514,6 +519,10 @@ pub struct Workspace {
   extensions_panel: Entity<extensions::ExtensionsPanel>,
   /// The page of the extension chosen in the Extensions view.
   extension_page: Entity<extensions::ExtensionPage>,
+  /// The Issues view of the sidebar, shown while the Issues extension is installed.
+  issues_panel: Entity<IssuesPanel>,
+  /// The page of the issue chosen in the Issues view.
+  issue_page: Entity<IssuePage>,
   /// The repository menu of the title bar is open.
   projects_menu_open: bool,
   project_filter: Entity<InputState>,
@@ -598,6 +607,8 @@ impl Workspace {
     let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
+    let issues_panel = cx.new(|cx| IssuesPanel::new(window, cx));
+    let issue_page = cx.new(|cx| IssuePage::new(issues_panel.clone(), cx));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project"));
     let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Select Branch to Compare…"));
     let mut this = Self {
@@ -719,6 +730,8 @@ impl Workspace {
       changes_filter: changes_filter.clone(),
       extensions_panel: extensions_panel.clone(),
       extension_page,
+      issues_panel: issues_panel.clone(),
+      issue_page,
       projects_menu_open: false,
       project_filter: project_filter.clone(),
       projects_menu_scroll: ScrollHandle::new(),
@@ -768,6 +781,8 @@ impl Workspace {
         }),
         // Choosing an extension shows its page in the main area.
         cx.subscribe(&extensions_panel, |_, _, _: &extensions::ExtensionSelected, cx| cx.notify()),
+        // Choosing an issue shows its page in the main area.
+        cx.subscribe(&issues_panel, |_, _, _: &IssueSelected, cx| cx.notify()),
         cx.subscribe(&project_filter, |_, _, _: &InputEvent, cx| cx.notify()),
         // Choosing the field lists the branches; typing narrows them; Enter takes the first one.
         cx.subscribe_in(&compare_filter, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -990,6 +1005,8 @@ impl Render for Workspace {
       self.commit_view.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Extensions && self.extensions_panel.read(cx).has_selection() {
       self.extension_page.clone().into_any_element()
+    } else if self.sidebar_tab == SidebarTab::Issues && self.issues_panel.read(cx).selected().is_some() {
+      self.issue_page.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes && self.all_changes_open {
       self.all_changes.clone().into_any_element()
     } else if change_shown {

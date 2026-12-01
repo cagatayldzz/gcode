@@ -20,6 +20,7 @@ mod editor;
 mod explorer;
 mod extensions;
 mod find_bar;
+mod issues;
 mod job_scope;
 mod labels;
 mod line_comments;
