@@ -289,7 +289,6 @@ impl Workspace {
       .collect();
     let attention = self.settings.read(cx).accounts.items.iter().any(|account| account.issue.is_some());
     let remote_renamed = self.projects.active.as_ref().is_some_and(|root| self.renamed_remotes.contains_key(root));
-    let terminal_attention = self.terminal_tabs.values().any(|tabs| tabs.panes().iter().any(|terminal| terminal.read(cx).needs_attention()));
     let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
     let terminal = rail_button(
       "terminal-toggle",
@@ -377,22 +376,6 @@ impl Workspace {
             |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
           );
           button.child(dot)
-        })
-        .when(terminal_attention, |button| {
-          button.child(
-            div()
-              .absolute()
-              .bottom_0()
-              .right_0()
-              .size_4()
-              .flex()
-              .items_center()
-              .justify_center()
-              .rounded_full()
-              // A bell on the accent color: the program asks for a look, which is not an error.
-              .bg(theme.primary)
-              .child(Icon::empty().path("icons/bell.svg").size_3().text_color(palette.on_accent)),
-          )
         })
         .into_any_element(),
     );

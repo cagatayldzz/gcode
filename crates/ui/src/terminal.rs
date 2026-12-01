@@ -40,9 +40,6 @@ const LINK_UNDERLINE_THICKNESS: Pixels = px(1.);
 /// Sent when the shell of a terminal exits.
 pub(crate) struct TerminalExited(pub Option<i32>);
 
-/// Sent when the terminal attention indicator changes.
-pub(crate) struct TerminalAttentionChanged;
-
 /// Sent when a foreground job starts or gives the terminal back to the shell.
 pub(crate) struct TerminalActivityChanged;
 
@@ -58,7 +55,6 @@ pub(crate) struct Started {
 pub(crate) struct Terminal {
   session: Rc<Session>,
   title: SharedString,
-  attention: bool,
   has_foreground_job: bool,
   directory: Option<PathBuf>,
   focus_handle: FocusHandle,
@@ -78,8 +74,6 @@ pub(crate) struct Terminal {
 }
 
 impl EventEmitter<TerminalExited> for Terminal {}
-
-impl EventEmitter<TerminalAttentionChanged> for Terminal {}
 
 impl EventEmitter<TerminalActivityChanged> for Terminal {}
 
@@ -139,7 +133,6 @@ impl Terminal {
     Self {
       session: Rc::new(session),
       title: title.into(),
-      attention: false,
       has_foreground_job: false,
       directory: Some(directory),
       focus_handle: cx.focus_handle(),
@@ -170,7 +163,6 @@ impl Terminal {
 
   /// Types `text` into the program as if it was pasted.
   pub fn insert_text(&mut self, text: &str, cx: &mut Context<Self>) {
-    self.clear_attention(cx);
     self.session.write(paste_bytes(text, self.session.modes().bracketed_paste));
     self.selection = None;
     cx.notify();
@@ -186,28 +178,14 @@ impl Terminal {
     self.directory.clone()
   }
 
-  pub fn needs_attention(&self) -> bool {
-    self.attention
-  }
-
   pub fn has_foreground_job(&self) -> bool {
     self.has_foreground_job
-  }
-
-  fn clear_attention(&mut self, cx: &mut Context<Self>) {
-    if self.attention {
-      self.attention = false;
-      cx.emit(TerminalAttentionChanged);
-    }
   }
 
   fn handle_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
     match event {
       SessionEvent::Wakeup => {}
-      SessionEvent::Bell => {
-        self.attention = true;
-        cx.emit(TerminalAttentionChanged);
-      }
+      SessionEvent::Bell => return,
       SessionEvent::Title(title) => self.title = title.into(),
       SessionEvent::Directory(path) => self.directory = Some(path),
       SessionEvent::ClipboardStore(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
@@ -256,7 +234,6 @@ impl Terminal {
 
   fn paste(&mut self, cx: &mut Context<Self>) {
     let Some(item) = cx.read_from_clipboard() else { return };
-    self.clear_attention(cx);
     if item.entries.iter().any(|entry| matches!(entry, ClipboardEntry::Image(_))) {
       // Programs such as Codex read image data from the clipboard themselves.
       self.session.write(vec![0x16]);
@@ -318,7 +295,6 @@ impl Terminal {
     }
     let modifiers = TermModifiers { control: held.control, alt: held.alt, shift: held.shift, command: held.platform };
     let Some(bytes) = encode_key(&keystroke.key, keystroke.key_char.as_deref(), modifiers, self.session.modes().app_cursor) else { return };
-    self.clear_attention(cx);
     self.session.write(bytes);
     self.selection = None;
     cx.stop_propagation();

@@ -21,7 +21,7 @@ use crate::{
   pull_request::{PullRequestEvent, PullRequestForm, PullRequestTarget},
   settings::{activity_ids, settings_for, SettingsModel},
   settings_window::SettingsWindow,
-  terminal::{Terminal, TerminalActivityChanged, TerminalAttentionChanged, TerminalExited},
+  terminal::{Terminal, TerminalActivityChanged, TerminalExited},
   terminal_layout::{Arrangement, Direction, Node},
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM},
   updates::{AppUpdate, UpdatePanel},

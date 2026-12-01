@@ -54,7 +54,6 @@ impl Workspace {
         this.close_pane(terminal.clone(), window, cx);
       }
     }));
-    self._terminal_subscriptions.push(cx.subscribe(&terminal, |_, _, _: &TerminalAttentionChanged, cx| cx.notify()));
     self._terminal_subscriptions.push(cx.subscribe(&terminal, |_, _, _: &TerminalActivityChanged, cx| cx.notify()));
     Some(terminal)
   }
