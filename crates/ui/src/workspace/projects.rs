@@ -812,9 +812,11 @@ impl Workspace {
           }
         }
         // The commits are read again only when HEAD or its upstream moved, not every round.
-        if this.projects.active.as_ref() == Some(&root) && this.history_stamp != stamp {
+        if this.projects.active.as_ref() == Some(&root) {
+          let moved = this.history_stamp != stamp;
           this.history_stamp = stamp;
-          if this.sidebar_tab == SidebarTab::Git && this.git_view == GitView::History {
+          // A read that failed is tried again every round, not only when HEAD moves.
+          if (moved || this.history_error.is_some()) && this.sidebar_tab == SidebarTab::Git && this.git_view == GitView::History {
             this.refresh_history(cx);
           }
         }

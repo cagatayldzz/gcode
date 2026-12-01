@@ -1063,8 +1063,13 @@ fn commit_info(
 /// The last `limit` commits reachable from HEAD, newest first, with which of them are not on the remote yet and their tags.
 pub fn history(path: &Path, limit: usize) -> Result<Vec<CommitInfo>, String> {
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
-  if repository.head().is_err() {
-    return Ok(Vec::new());
+  // Only a branch without commits has an empty history; any other failure (a ref locked by a running fetch, say) is reported, so
+  // that it is not shown as "no commits" and can be tried again.
+  if let Err(error) = repository.head() {
+    return match error.code() {
+      git2::ErrorCode::UnbornBranch | git2::ErrorCode::NotFound => Ok(Vec::new()),
+      _ => Err(error.message().to_string()),
+    };
   }
   // Commits the remote does not have: from HEAD without what the upstream (else every remote branch) reaches.
   let mut unpushed = std::collections::HashSet::new();

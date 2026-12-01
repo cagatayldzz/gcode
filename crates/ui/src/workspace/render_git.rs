@@ -935,6 +935,23 @@ impl Workspace {
         .child(Spinner::new().small())
         .child(Label::new("Loading commits…").text_color(muted))
         .into_any_element()
+    } else if let (Some(error), true) = (&self.history_error, self.history.is_empty()) {
+      let muted = cx.theme().muted_foreground;
+      v_flex()
+        .gap_1()
+        .px_3()
+        .py_2()
+        .child(Label::new("The commits could not be read").text_color(muted))
+        .child(Label::new(error.clone()).text_xs().text_color(muted))
+        .child(
+          Button::new("history-reload")
+            .ghost()
+            .small()
+            .icon(Icon::new(IconName::Redo))
+            .label("Reload")
+            .on_click(cx.listener(|this, _, _, cx| this.load_history(cx))),
+        )
+        .into_any_element()
     } else {
       self.commit_list(&self.history, true, cx)
     };

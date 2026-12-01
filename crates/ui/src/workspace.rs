@@ -452,6 +452,8 @@ pub struct Workspace {
   history_loaded: Option<(PathBuf, usize, String)>,
   /// Whether the commits are being read, so that the History list shows a loader.
   history_loading: bool,
+  /// Why the last read of the commits failed; the list shown is the one before it.
+  history_error: Option<SharedString>,
   /// The branch being switched to, while the switch runs: the branch button, the changes and the commits show a loader until it is done.
   switching_branch: Option<String>,
   /// How many commits the History view asks for now, and its scroll position (to load more near the end).
@@ -688,6 +690,7 @@ impl Workspace {
       history_stamp: None,
       history_loaded: None,
       history_loading: false,
+      history_error: None,
       switching_branch: None,
       history_limit: HISTORY_PAGE,
       history_scroll: ScrollHandle::new(),

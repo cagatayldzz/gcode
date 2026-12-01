@@ -285,13 +285,25 @@ impl Workspace {
     });
     cx.spawn(async move |this, cx| {
       let (stamp, found) = work.await;
-      let read = found.is_ok();
-      let found = found.unwrap_or_default();
       let _ = this.update(cx, |this, cx| {
         if this.history_epoch != epoch || this.projects.active.as_ref() != Some(&root) {
           return;
         }
-        this.history_loaded = if read { stamp.map(|stamp| (root.clone(), limit, stamp)) } else { None };
+        // A failed read keeps the list that is shown and says why; the next refresh tries again.
+        let found = match found {
+          Ok(found) => {
+            this.history_error = None;
+            found
+          }
+          Err(error) => {
+            this.history_error = Some(error.into());
+            this.history_loaded = None;
+            this.history_loading = false;
+            cx.notify();
+            return;
+          }
+        };
+        this.history_loaded = stamp.map(|stamp| (root.clone(), limit, stamp));
         if this.history_loading {
           this.history_loading = false;
           cx.notify();
