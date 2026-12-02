@@ -7,7 +7,6 @@ use crate::{
 };
 use std::{
   fs,
-  os::unix::{fs::DirBuilderExt, process::CommandExt},
   path::{Path, PathBuf},
   process::{Command, Stdio},
 };
@@ -49,7 +48,17 @@ pub fn prepare(release: &Release, current_app: &Path, mut on_stage: impl FnMut(S
   let parent = current_app.parent().ok_or_else(|| UpdateError::new(format!("Could not locate the {} folder.", ws_product::NAME)))?;
   let directory = parent.join(format!(".{}-update-{}", ws_product::NAME, std::process::id()));
   let _ = fs::remove_dir_all(&directory);
-  fs::DirBuilder::new().mode(0o700).create(&directory).map_err(|_| {
+  // Restrict staging permissions on Unix, where the bundle installer runs.
+  let builder = fs::DirBuilder::new();
+  #[cfg(unix)]
+  let builder = {
+    use std::os::unix::fs::DirBuilderExt as _;
+
+    let mut builder = builder;
+    builder.mode(0o700);
+    builder
+  };
+  builder.create(&directory).map_err(|_| {
     UpdateError::new(format!("{} cannot write to {}. Move it to Applications or fix the folder permissions.", ws_product::NAME, parent.display()))
   })?;
   let result = stage(release, current_app, &directory, &mut on_stage);
@@ -130,7 +139,8 @@ pub fn discard(staged: &Staged) {
 pub fn install(staged: &Staged, current_app: &Path) -> Result<(), UpdateError> {
   let script = staged.directory.join("swap.sh");
   fs::write(&script, SWAP_SCRIPT).map_err(|e| UpdateError::new(format!("Could not prepare the installer: {e}")))?;
-  Command::new("/bin/bash")
+  let mut installer = Command::new("/bin/bash");
+  installer
     .arg(&script)
     .arg(std::process::id().to_string())
     .arg(current_app)
@@ -138,12 +148,15 @@ pub fn install(staged: &Staged, current_app: &Path) -> Result<(), UpdateError> {
     .arg(&staged.directory)
     .stdin(Stdio::null())
     .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    // Its own process group, so it outlives this app.
-    .process_group(0)
-    .spawn()
-    .map(|_| ())
-    .map_err(|e| UpdateError::new(format!("Could not start the installer: {e}")))
+    .stderr(Stdio::null());
+  // Give the installer its own Unix process group so it outlives the application.
+  #[cfg(unix)]
+  {
+    use std::os::unix::process::CommandExt as _;
+
+    installer.process_group(0);
+  }
+  installer.spawn().map(|_| ()).map_err(|e| UpdateError::new(format!("Could not start the installer: {e}")))
 }
 
 /// The installer script: waits for the app to quit, swaps the verified app in, and reopens it; a failed swap restores the old app.

@@ -20,6 +20,8 @@ fn an_atomic_write_replaces_the_file_and_leaves_no_temporary_file() {
   std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Exercise Unix filesystem behavior without requiring Windows symlink privileges or Unix mode bits.
+#[cfg(unix)]
 #[test]
 fn an_atomic_write_leaves_an_existing_temporary_sibling_untouched() {
   let dir = tempfile::tempdir().unwrap();
@@ -61,6 +63,8 @@ fn concurrent_atomic_writes_leave_one_complete_file() {
   assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
+// Exercise Unix filesystem behavior without requiring Windows symlink privileges or Unix mode bits.
+#[cfg(unix)]
 #[test]
 fn an_atomic_write_keeps_the_permissions_of_the_file() {
   use std::os::unix::fs::PermissionsExt;
@@ -73,6 +77,8 @@ fn an_atomic_write_keeps_the_permissions_of_the_file() {
   std::fs::remove_dir_all(dir).unwrap();
 }
 
+// Exercise Unix filesystem behavior without requiring Windows symlink privileges or Unix mode bits.
+#[cfg(unix)]
 #[test]
 fn an_atomic_write_keeps_a_symbolic_link_a_link() {
   let dir = temp_dir("link");

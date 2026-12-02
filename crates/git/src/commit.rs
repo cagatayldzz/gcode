@@ -6,7 +6,6 @@ use std::{
   ffi::{OsStr, OsString},
   fs::{self, File, OpenOptions},
   io,
-  os::unix::ffi::OsStrExt as _,
   path::{Component, Path, PathBuf},
   process::{Command, Output, Stdio},
 };
@@ -275,9 +274,23 @@ pub(crate) fn literal(path: &OsStr) -> OsString {
   spec
 }
 
-/// Read NUL-delimited Git output without losing non-UTF-8 path bytes.
+/// Read NUL-delimited Git output using the platform path encoding.
 pub(crate) fn paths(output: &[u8]) -> impl Iterator<Item = &OsStr> {
-  output.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(OsStr::from_bytes)
+  output.split(|byte| *byte == 0).filter(|path| !path.is_empty()).filter_map(git_path)
+}
+
+/// Preserve native path bytes from Git on Unix.
+#[cfg(unix)]
+pub(crate) fn git_path(bytes: &[u8]) -> Option<&OsStr> {
+  use std::os::unix::ffi::OsStrExt as _;
+
+  Some(OsStr::from_bytes(bytes))
+}
+
+/// Decode the UTF-8 paths emitted by Git for Windows.
+#[cfg(windows)]
+pub(crate) fn git_path(bytes: &[u8]) -> Option<&OsStr> {
+  std::str::from_utf8(bytes).ok().map(OsStr::new)
 }
 
 /// Produce the abbreviated commit identity reported to the interface.

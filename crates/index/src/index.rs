@@ -7,7 +7,6 @@
 use ignore::{WalkBuilder, WalkState};
 use std::{
   fs, io,
-  os::unix::ffi::{OsStrExt as _, OsStringExt as _},
   path::{Path, PathBuf},
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -191,7 +190,7 @@ impl ProjectIndex {
 
   /// Where the index of `root` is kept inside `cache_dir`.
   pub fn cache_file(cache_dir: &Path, root: &Path) -> PathBuf {
-    cache_dir.join(format!("{:016x}.idx", fnv(root.as_os_str().as_bytes())))
+    cache_dir.join(format!("{:016x}.idx", fnv(&path_bytes(root))))
   }
 
   /// Persist the file list and the metadata needed to reject stale cache entries.
@@ -200,15 +199,15 @@ impl ProjectIndex {
     let mut out = Vec::with_capacity(64 + self.files.len() * 48);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
-    put_bytes(&mut out, self.root.as_os_str().as_bytes());
+    put_bytes(&mut out, &path_bytes(&self.root));
     out.extend_from_slice(&(self.stamps.len() as u32).to_le_bytes());
     for (path, time) in &self.stamps {
-      put_bytes(&mut out, path.as_os_str().as_bytes());
+      put_bytes(&mut out, &path_bytes(path));
       out.extend_from_slice(&time.to_le_bytes());
     }
     out.extend_from_slice(&(self.files.len() as u32).to_le_bytes());
     for file in &self.files {
-      put_bytes(&mut out, file.path.as_os_str().as_bytes());
+      put_bytes(&mut out, &path_bytes(&file.path));
       out.extend_from_slice(&file.size.to_le_bytes());
       out.extend_from_slice(&file.modified.to_le_bytes());
     }
@@ -229,19 +228,19 @@ impl ProjectIndex {
     if input.take(4)? != MAGIC || u32::from_le_bytes(input.take(4)?.try_into().ok()?) != VERSION {
       return None;
     }
-    if Path::new(&std::ffi::OsString::from_vec(input.bytes()?.to_vec())) != root {
+    if read_path(input.bytes()?)? != root {
       return None;
     }
     let stamp_count = input.u32()? as usize;
     let mut stamps = Vec::with_capacity(stamp_count.min(1 << 20));
     for _ in 0..stamp_count {
-      let path = PathBuf::from(std::ffi::OsString::from_vec(input.bytes()?.to_vec()));
+      let path = read_path(input.bytes()?)?;
       stamps.push((path, input.i64()?));
     }
     let file_count = input.u32()? as usize;
     let mut files = Vec::with_capacity(file_count.min(1 << 22));
     for _ in 0..file_count {
-      let path = PathBuf::from(std::ffi::OsString::from_vec(input.bytes()?.to_vec()));
+      let path = read_path(input.bytes()?)?;
       files.push(FileEntry { path, size: input.u64()?, modified: input.i64()? });
     }
     input.0.is_empty().then_some(Self { root: root.to_path_buf(), files, stamps })
@@ -300,4 +299,39 @@ impl<'a> Reader<'a> {
     let length = self.u32()? as usize;
     self.take(length)
   }
+}
+
+/// Keep the Unix cache format and borrow its native path bytes.
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> std::borrow::Cow<'_, [u8]> {
+  path.as_os_str().as_encoded_bytes().into()
+}
+
+/// Reconstruct a Unix cache path, including bytes outside UTF-8.
+#[cfg(unix)]
+fn read_path(bytes: &[u8]) -> Option<PathBuf> {
+  use std::os::unix::ffi::OsStringExt as _;
+
+  Some(std::ffi::OsString::from_vec(bytes.to_vec()).into())
+}
+
+/// Store Windows cache paths as little-endian native UTF-16 code units.
+#[cfg(windows)]
+fn path_bytes(path: &Path) -> Vec<u8> {
+  use std::os::windows::ffi::OsStrExt as _;
+
+  path.as_os_str().encode_wide().flat_map(u16::to_le_bytes).collect()
+}
+
+/// Decode a complete sequence of Windows path code units.
+#[cfg(windows)]
+fn read_path(bytes: &[u8]) -> Option<PathBuf> {
+  use std::os::windows::ffi::OsStringExt as _;
+
+  let (units, remainder) = bytes.as_chunks::<2>();
+  if !remainder.is_empty() {
+    return None;
+  }
+  let wide: Vec<_> = units.iter().copied().map(u16::from_le_bytes).collect();
+  Some(std::ffi::OsString::from_wide(&wide).into())
 }

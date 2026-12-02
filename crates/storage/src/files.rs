@@ -120,13 +120,17 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// Create a temporary file on the destination filesystem with the appropriate permissions.
 pub(crate) fn temporary_for(path: &Path, public: bool) -> io::Result<tempfile::NamedTempFile> {
   let parent = path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
-  let mut builder = Builder::new();
+  // Unix editor files use the normal creation mode filtered by the process umask.
+  #[cfg(unix)]
   if public {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::PermissionsExt as _;
 
-    builder.permissions(fs::Permissions::from_mode(0o666));
+    return Builder::new().permissions(fs::Permissions::from_mode(0o666)).tempfile_in(parent);
   }
-  builder.tempfile_in(parent)
+  // Windows uses the directory's inherited permissions.
+  #[cfg(windows)]
+  let _ = public;
+  Builder::new().tempfile_in(parent)
 }
 
 /// Writes a JSON file atomically. The file it replaces stays beside it as `<name>.bak`, so a bad write can be recovered.

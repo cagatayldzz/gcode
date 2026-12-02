@@ -1,10 +1,12 @@
 //! Management of native Git linked worktrees.
 
-use crate::commit_actions::{failure, git};
+use crate::{
+  commit::git_path,
+  commit_actions::{failure, git},
+};
 use git2::{Oid, Repository};
 use std::{
-  ffi::{OsStr, OsString},
-  os::unix::ffi::OsStringExt,
+  ffi::OsStr,
   path::{Path, PathBuf},
 };
 
@@ -27,7 +29,9 @@ pub fn worktrees(root: &Path) -> Result<Vec<Worktree>, String> {
   let mut trees: Vec<Worktree> = Vec::new();
   for field in output.stdout.split(|byte| *byte == 0) {
     if let Some(path) = field.strip_prefix(b"worktree ") {
-      trees.push(Worktree { path: OsString::from_vec(path.to_vec()).into(), branch: None, main: trees.is_empty(), locked: false, prunable: false });
+      // Stop on invalid paths so the remaining fields cannot attach to the wrong checkout.
+      let path = git_path(path).ok_or("Git returned an invalid worktree path.")?;
+      trees.push(Worktree { path: PathBuf::from(path), branch: None, main: trees.is_empty(), locked: false, prunable: false });
     } else if let Some(tree) = trees.last_mut() {
       if let Some(branch) = field.strip_prefix(b"branch refs/heads/") {
         tree.branch = Some(String::from_utf8_lossy(branch).into_owned());

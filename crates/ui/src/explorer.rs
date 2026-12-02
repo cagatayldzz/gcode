@@ -161,7 +161,16 @@ fn duplicate_path(path: &Path, index: u32) -> PathBuf {
 /// Copy a file while preserving an existing destination if one is already present.
 fn copy_to_new_file(source: &Path, target: &Path, metadata: &fs::Metadata) -> std::io::Result<()> {
   if metadata.is_symlink() {
-    return std::os::unix::fs::symlink(fs::read_link(source)?, target);
+    // Preserve the link itself, including the directory-link type recorded by Windows.
+    let destination = fs::read_link(source)?;
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(destination, target);
+    #[cfg(windows)]
+    {
+      use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt as _};
+
+      return if metadata.file_type().is_symlink_dir() { symlink_dir(destination, target) } else { symlink_file(destination, target) };
+    }
   }
   if metadata.is_dir() {
     return copy_directory(source, target, metadata);

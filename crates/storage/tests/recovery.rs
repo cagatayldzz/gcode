@@ -1,13 +1,13 @@
 //! Checks draft recovery and prevents overwriting files that changed after review.
 
-use std::{fs, os::unix::fs::PermissionsExt as _};
+use std::fs;
 use ws_storage::{write_if_current, Draft, FileVersion, RecoveryJournal};
 
 #[test]
 fn a_private_profile_journal_restores_the_latest_draft_and_its_original_disk_version() {
   let dir = tempfile::tempdir().unwrap();
   let profile = dir.path().join("profile");
-  let path = dir.path().join("document.txt");
+  let path = dir.path().join("document-ç-📄.txt");
   fs::write(&path, "base").unwrap();
   let base = FileVersion::read(&path).unwrap();
   let journal = RecoveryJournal::new(&profile);
@@ -22,10 +22,16 @@ fn a_private_profile_journal_restores_the_latest_draft_and_its_original_disk_ver
   assert_eq!(drafts[0].text, "latest edit");
   assert_eq!(drafts[0].base, base);
   assert!(RecoveryJournal::new(dir.path()).load().unwrap().0.is_empty());
-  let recovery = profile.join("editor-recovery");
-  let snapshot = fs::read_dir(&recovery).unwrap().next().unwrap().unwrap().path();
-  assert_eq!(recovery.metadata().unwrap().permissions().mode() & 0o777, 0o700);
-  assert_eq!(snapshot.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+  // Unix journal permissions protect drafts independently of the parent directory.
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let recovery = profile.join("editor-recovery");
+    let snapshot = fs::read_dir(&recovery).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(recovery.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(snapshot.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+  }
 
   journal.remove(&path).unwrap();
   assert!(journal.load().unwrap().0.is_empty());

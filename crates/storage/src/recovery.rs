@@ -7,7 +7,6 @@ use std::{
   ffi::OsString,
   fs::{self, DirBuilder, File},
   io,
-  os::unix::{ffi::OsStringExt as _, fs::DirBuilderExt as _},
   path::{Path, PathBuf},
 };
 
@@ -23,12 +22,13 @@ pub struct Draft {
 impl Draft {
   /// Capture unsaved text together with the disk version it was edited from.
   pub fn new(path: &Path, text: String, base: Option<FileVersion>) -> Self {
-    Self { path: path.as_os_str().as_encoded_bytes().to_vec(), text, base }
+    Self { path: encode_path(path), text, base }
   }
 
   /// Recover the original target path from the stored draft record.
   pub fn path(&self) -> PathBuf {
-    OsString::from_vec(self.path.clone()).into()
+    // Malformed records decode to an empty path and are rejected by the journal's absolute path check.
+    decode_path(&self.path).unwrap_or_default()
   }
 }
 
@@ -75,7 +75,16 @@ impl RecoveryJournal {
 
   /// Replace the draft entry for this file with the most recent unsaved text.
   pub fn store(&self, draft: &Draft) -> io::Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(&self.0)?;
+    let mut directory = DirBuilder::new();
+    directory.recursive(true);
+    // Unix needs an explicit private mode. Windows inherits access from the profile directory.
+    #[cfg(unix)]
+    {
+      use std::os::unix::fs::DirBuilderExt as _;
+
+      directory.mode(0o700);
+    }
+    directory.create(&self.0)?;
     let path = self.entry(&draft.path());
     let mut temporary = temporary_for(&path, false)?;
     serde_json::to_writer(&mut temporary, draft)?;
@@ -95,7 +104,42 @@ impl RecoveryJournal {
   /// Derive the journal filename from the original target path.
   fn entry(&self, path: &Path) -> PathBuf {
     // The digest has no hex formatting since sha2 0.11: each byte is written as two lowercase hex digits.
-    let name: String = Sha256::digest(path.as_os_str().as_encoded_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+    let name: String = Sha256::digest(encode_path(path)).iter().map(|byte| format!("{byte:02x}")).collect();
     self.0.join(format!("{name}.json"))
   }
+}
+
+/// Preserve the original Unix journal representation, including non-UTF-8 paths.
+#[cfg(unix)]
+fn encode_path(path: &Path) -> Vec<u8> {
+  path.as_os_str().as_encoded_bytes().to_vec()
+}
+
+/// Reconstruct the original Unix path from its raw bytes.
+#[cfg(unix)]
+fn decode_path(bytes: &[u8]) -> Option<PathBuf> {
+  use std::os::unix::ffi::OsStringExt as _;
+
+  Some(OsString::from_vec(bytes.to_vec()).into())
+}
+
+/// Store native Windows path units in little-endian order for lossless recovery.
+#[cfg(windows)]
+fn encode_path(path: &Path) -> Vec<u8> {
+  use std::os::windows::ffi::OsStrExt as _;
+
+  path.as_os_str().encode_wide().flat_map(u16::to_le_bytes).collect()
+}
+
+/// Reconstruct Windows paths and reject records with an incomplete code unit.
+#[cfg(windows)]
+fn decode_path(bytes: &[u8]) -> Option<PathBuf> {
+  use std::os::windows::ffi::OsStringExt as _;
+
+  let (units, remainder) = bytes.as_chunks::<2>();
+  if !remainder.is_empty() {
+    return None;
+  }
+  let wide: Vec<_> = units.iter().copied().map(u16::from_le_bytes).collect();
+  Some(OsString::from_wide(&wide).into())
 }
