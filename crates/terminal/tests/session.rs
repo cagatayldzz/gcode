@@ -52,6 +52,26 @@ fn scrolling_tracks_history_and_reports_viewport_changes() {
 }
 
 #[test]
+/// Select across more rows than the screen can show, then copy from both history and the live screen.
+fn a_selection_keeps_its_anchor_when_the_viewport_scrolls() {
+  let (session, receiver) = run("i=0; while [ $i -lt 30 ]; do echo line$i; i=$((i + 1)); done");
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("line29"));
+
+  let (top, _, _) = session.selection_viewport();
+  let end = (top + 3, "line29".len());
+  assert!(session.scroll(8));
+  let (top, _, rows) = session.selection_viewport();
+  let start = (top, 2);
+  assert!(end.0 >= top + rows);
+
+  let copied = session.selection_text(start, end);
+  assert_eq!(copied.lines().next(), Some("ne18"));
+  assert_eq!(copied.lines().last(), Some("line29"));
+  assert!(copied.contains("\nline24\n"));
+}
+
+#[test]
 fn program_output_reaches_the_snapshot() {
   let (session, receiver) = run("printf 'hello\\n\\033[31mred\\033[0m'");
   wait_for_exit(&receiver);

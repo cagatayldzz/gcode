@@ -1231,7 +1231,7 @@ impl Render for Workspace {
             .gap_2()
             .pr_3()
             .child(self.render_repository_switcher(cx))
-            .child(div().w_px().h_5().bg(palette.border))
+            .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
             .children(self.render_favorite_projects(cx))
             .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, false, &palette, |_, window, cx| {
               window.dispatch_action(Box::new(AddProject), cx)

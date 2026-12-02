@@ -4,6 +4,7 @@ use super::*;
 use crate::{SelectNextRow, SelectPreviousRow};
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::separator::Separator;
 use gpui_kit::component::ElementExt as _;
 
 /// The fixed height of a line in the Changes list: the virtualized list needs every row's height before it draws.
@@ -39,13 +40,12 @@ impl Workspace {
     let palette = colors(cx);
     let theme = cx.theme().clone();
     let workspace = cx.entity();
-    // The starred projects, and the open one when it is not starred: it stays in the bar while it is the open one, and leaves it when
-    // another project is chosen.
+    // Lead with the open project if it is outside favorites, then keep favorites in their saved order.
     let open = self.projects.active.as_ref();
-    self
-      .projects
-      .favorites()
-      .chain(self.projects.projects.iter().filter(|project| !project.favorite && open == Some(&project.path)))
+    let unstarred = self.projects.projects.iter().find(|project| !project.favorite && open == Some(&project.path));
+    let mut tabs: Vec<_> = unstarred
+      .into_iter()
+      .chain(self.projects.favorites())
       .map(|project| {
         let starred = project.favorite;
         let path = project.path.clone();
@@ -161,7 +161,12 @@ impl Workspace {
           None => tab.into_any_element(),
         }
       })
-      .collect()
+      .collect();
+    // Separate the temporary tab from the favorites only when both are present.
+    if unstarred.is_some() && tabs.len() > 1 {
+      tabs.insert(1, Separator::vertical().w_px().h_5().flex_none().color(palette.border).into_any_element());
+    }
+    tabs
   }
 
   /// The bar above the editor in the Git tab: the branch with its menu, and the one button that keeps the branch in step with

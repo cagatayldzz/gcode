@@ -9,7 +9,7 @@ use alacritty_terminal::{
   event::{Event, EventListener, WindowSize},
   event_loop::{EventLoop, EventLoopSender, Msg},
   grid::{Dimensions, Scroll},
-  index::{Column, Line},
+  index::{Column, Line, Point},
   sync::FairMutex,
   term::{cell::Flags, Config, Term, TermMode},
   tty::{self, Options, Shell},
@@ -448,6 +448,29 @@ impl Session {
     let previous = term.grid().display_offset();
     term.scroll_display(Scroll::Delta(lines));
     term.grid().display_offset() != previous
+  }
+
+  /// Locate the viewport in the full history without building a render snapshot.
+  pub fn selection_viewport(&self) -> (usize, usize, usize) {
+    let term = self.term.lock();
+    let grid = term.grid();
+    (grid.history_size() - grid.display_offset(), term.columns(), term.screen_lines())
+  }
+
+  /// Read selected cells from the full history, with an exclusive end column.
+  pub fn selection_text(&self, (first, from): (usize, usize), (last, to): (usize, usize)) -> String {
+    let term = self.term.lock();
+    let history = term.grid().history_size();
+    let rows = history + term.screen_lines();
+    let columns = term.columns();
+    let start = first.min(rows) * columns + from.min(columns);
+    let end = (last.min(rows) * columns + to.min(columns)).min(rows * columns);
+    if start >= end {
+      return String::new();
+    }
+    // Alacritty uses an inclusive endpoint and negative row numbers for history.
+    let point = |cell| Point::new(Line((cell / columns) as i32 - history as i32), Column(cell % columns));
+    term.bounds_to_string(point(start), point(end - 1)).trim_end_matches('\n').to_owned()
   }
 
   /// Finds `query` in the whole buffer, history included, oldest hit first.

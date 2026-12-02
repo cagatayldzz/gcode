@@ -36,6 +36,8 @@ const LINE_HEIGHT: Pixels = px(18.);
 const PADDING: Pixels = px(10.);
 const LINK_UNDERLINE_OFFSET: Pixels = px(14.);
 const LINK_UNDERLINE_THICKNESS: Pixels = px(1.);
+/// Scroll one row per tick while a selection is held at the edge.
+const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(35);
 
 /// Sent when the shell of a terminal exits.
 pub(crate) struct TerminalExited(pub Option<i32>);
@@ -61,9 +63,11 @@ pub(crate) struct Terminal {
   directory: Option<PathBuf>,
   focus_handle: FocusHandle,
   content_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-  /// Anchor and end of the selection, as (line, column) cells of the screen.
+  /// Anchor and end of the selection, as (line, column) cells counted from the start of history.
   selection: Option<((usize, usize), (usize, usize))>,
   selection_dragging: bool,
+  /// Runs edge scrolling while a local text selection is held.
+  selection_scroll: Option<Task<()>>,
   /// Fractional lines left over from smooth scrolling.
   scroll_remainder: f32,
   /// The button held while the program receives mouse events, to report its release.
@@ -80,6 +84,53 @@ impl EventEmitter<TerminalExited> for Terminal {}
 impl EventEmitter<TerminalActivityChanged> for Terminal {}
 
 impl Terminal {
+  /// Extend the selection to the pointer in the current viewport while keeping its history anchor.
+  fn extend_drag(&mut self, bounds: Bounds<Pixels>, position: Point<Pixels>, cell_width: f32, cx: &mut Context<Self>) {
+    let Some((anchor, previous)) = self.selection else { return };
+    let (top, columns, rows) = self.session.selection_viewport();
+    let (row, _) = clamped_cell(bounds, position, cell_width, columns, rows);
+    let x = f32::from(position.x - bounds.left() - PADDING);
+    let end = (top + row, ((x / cell_width).round().max(0.) as usize).min(columns));
+    if end != previous {
+      self.selection = Some((anchor, end));
+      cx.notify();
+    }
+  }
+
+  /// Start edge scrolling for a local left-button selection, including beyond the pane.
+  fn drag_selection(&mut self, event: &MouseMoveEvent, cell_width: f32, window: &mut Window, cx: &mut Context<Self>) {
+    if event.pressed_button != Some(MouseButton::Left) || cx.has_active_drag() || self.selection.is_none() {
+      self.selection_dragging = false;
+      self.selection_scroll = None;
+      return;
+    }
+    let Some(bounds) = self.content_bounds.get() else { return };
+    self.extend_drag(bounds, event.position, cell_width, cx);
+    if selection_scroll_direction(bounds, event.position) == 0 {
+      self.selection_scroll = None;
+    } else if self.selection_scroll.is_none() {
+      let executor = cx.background_executor().clone();
+      // Continue while the pointer is stationary so reaching history does not require more mouse moves.
+      self.selection_scroll = Some(cx.spawn_in(window, async move |this, cx| loop {
+        executor.timer(SELECTION_SCROLL_INTERVAL).await;
+        if this
+          .update_in(cx, |this, window, cx| {
+            let Some(bounds) = this.content_bounds.get() else { return };
+            let position = window.mouse_position();
+            let direction = selection_scroll_direction(bounds, position);
+            if this.selection_dragging && this.selection.is_some() && direction != 0 && this.session.scroll(direction) {
+              this.extend_drag(bounds, position, cell_width, cx);
+              cx.notify();
+            }
+          })
+          .is_err()
+        {
+          break;
+        }
+      }));
+    }
+  }
+
   /// Starts `program` (with its arguments) in `directory`, or the login shell for `None`. Kept apart from [`Terminal::new`] so a
   /// failure can be reported before an entity exists.
   pub fn start(directory: PathBuf, program: Option<(String, Vec<String>)>, cx: &App) -> std::io::Result<Started> {
@@ -142,6 +193,7 @@ impl Terminal {
       content_bounds: Rc::new(Cell::new(None)),
       selection: None,
       selection_dragging: false,
+      selection_scroll: None,
       scroll_remainder: 0.,
       mouse_button: None,
       mouse_cell: None,
@@ -206,32 +258,7 @@ impl Terminal {
   fn copy(&mut self, cx: &mut Context<Self>) {
     let Some((anchor, end)) = self.selection.filter(|(anchor, end)| anchor != end) else { return };
     let (start, end) = if anchor < end { (anchor, end) } else { (end, anchor) };
-    let snapshot = self.session.snapshot(&palette(cx));
-    let last = end.0.min(snapshot.lines.len().saturating_sub(1));
-    let mut copied = String::new();
-    for line in start.0..=last {
-      let text: String = snapshot.lines[line].iter().map(|span| span.text.as_str()).collect();
-      let from = if line == start.0 { start.1 } else { 0 };
-      let to = if line == end.0 { end.1 } else { snapshot.columns };
-      let mut column = 0;
-      let selected: String = text
-        .chars()
-        .filter(|character| {
-          let width = character.width().unwrap_or(0);
-          let include = column < to && column + width > from;
-          column += width;
-          include
-        })
-        .collect();
-      // A line that only wrapped at the screen edge is one line of text: keep it whole.
-      if line < last && snapshot.wrapped.get(line).copied().unwrap_or(false) {
-        copied.push_str(&selected);
-      } else {
-        copied.push_str(selected.trim_end());
-        copied.push('\n');
-      }
-    }
-    cx.write_to_clipboard(ClipboardItem::new_string(copied.trim_end_matches('\n').to_owned()));
+    cx.write_to_clipboard(ClipboardItem::new_string(self.session.selection_text(start, end)));
   }
 
   /// Clears the history above the screen.
@@ -298,7 +325,11 @@ impl Terminal {
       if let Some((anchor, end)) = self.selection {
         let snapshot = self.session.snapshot(&palette(cx));
         let lines: Vec<_> = (0..snapshot.lines.len()).map(|line| snapshot.line_text(line)).collect();
-        self.selection = Some((anchor, move_endpoint(&lines, end, &keystroke.key)));
+        // The keyboard helper works in viewport coordinates; retain the history anchor.
+        let top = snapshot.history_size - snapshot.scrolled;
+        let local_end = (end.0.saturating_sub(top), end.1);
+        let (row, column) = move_endpoint(&lines, local_end, &keystroke.key);
+        self.selection = Some((anchor, (top + row, column)));
         cx.stop_propagation();
         cx.notify();
         return;
@@ -403,10 +434,22 @@ impl Terminal {
   /// End the reported button press and clear its held state.
   fn release_mouse(&mut self, position: Point<Pixels>, held: &Modifiers, cell_width: f32, size: (usize, usize)) {
     self.selection_dragging = false;
+    self.selection_scroll = None;
     let (Some(button), Some(bounds)) = (self.mouse_button.take(), self.content_bounds.get()) else { return };
     self.mouse_cell = None;
     let cell = clamped_cell(bounds, position, cell_width, size.0, size.1);
     report_mouse(&self.session, self.session.modes(), button, MouseAction::Release, cell, held);
+  }
+}
+
+/// Scroll toward the history at the top and toward the live screen at the bottom.
+fn selection_scroll_direction(bounds: Bounds<Pixels>, position: Point<Pixels>) -> i32 {
+  if position.y < bounds.top() + PADDING {
+    1
+  } else if position.y >= bounds.bottom() - PADDING {
+    -1
+  } else {
+    0
   }
 }
 
@@ -444,6 +487,7 @@ impl Render for Terminal {
       is_web_link(&target).then_some((line, start, end))
     });
     let clicked_snapshot = snapshot.clone();
+    let drag_owner = cx.entity().downgrade();
 
     div()
       .id("terminal")
@@ -476,6 +520,7 @@ impl Render for Terminal {
         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
           this.focus_handle.focus(window, cx);
           this.selection_dragging = false;
+          this.selection_scroll = None;
           let modes = this.session.modes();
           let Some(bounds) = this.content_bounds.get() else { return };
           if modes.mouse_reporting() && !event.modifiers.shift && !event.modifiers.platform {
@@ -494,8 +539,10 @@ impl Render for Terminal {
               return;
             }
           }
-          let position = (line.min(line_count.saturating_sub(1)), column.min(columns));
-          let text = this.session.snapshot(&palette_for(cx)).line_text(position.0);
+          let viewport = this.session.snapshot(&palette_for(cx));
+          let row = line.min(viewport.lines.len().saturating_sub(1));
+          let position = (viewport.history_size - viewport.scrolled + row, column.min(viewport.columns));
+          let text = viewport.line_text(row);
           let extend = event.modifiers.shift && event.click_count < 2;
           this.selection = if let (true, Some(selection)) = (extend, this.selection) {
             Some(extend_selection(&text, selection, position))
@@ -517,19 +564,7 @@ impl Render for Terminal {
         if cell != link_cell {
           cx.notify();
         }
-        if event.pressed_button == Some(MouseButton::Left) && !cx.has_active_drag() {
-          if let Some((anchor, _)) = this.selection.filter(|_| this.selection_dragging) {
-            let x = f32::from(event.position.x - bounds.origin.x - PADDING);
-            let y = f32::from(event.position.y - bounds.origin.y - PADDING);
-            let line = (y / f32::from(LINE_HEIGHT)).floor().max(0.) as usize;
-            let column = (x / cell_width).round().max(0.) as usize;
-            this.selection = Some((anchor, (line.min(line_count.saturating_sub(1)), column.min(columns))));
-            cx.notify();
-          }
-        } else {
-          this.selection_dragging = false;
-        }
-        if reporting && !event.modifiers.shift && (!event.modifiers.platform || this.mouse_button.is_some()) {
+        if reporting && !this.selection_dragging && !event.modifiers.shift && (!event.modifiers.platform || this.mouse_button.is_some()) {
           let modes = this.session.modes();
           let wanted = if this.mouse_button.is_some() { modes.mouse_drag || modes.mouse_motion } else { modes.mouse_motion };
           let cell = clamped_cell(bounds, event.position, cell_width, columns, line_count);
@@ -586,8 +621,12 @@ impl Render for Terminal {
             }
           }
         } else if this.session.scroll(lines as i32) {
-          // The selection is tied to screen positions, which just moved.
-          this.selection = None;
+          // A held selection follows the pointer as the viewport moves under it.
+          if this.selection_dragging {
+            if let Some(bounds) = this.content_bounds.get() {
+              this.extend_drag(bounds, event.position, cell_width, cx);
+            }
+          }
           cx.notify();
         }
       }))
@@ -602,7 +641,15 @@ impl Render for Terminal {
               window.refresh();
             }
           },
-          |_, _, _, _| {},
+          move |_, _, window, _| {
+            // Capture movement even when the held pointer leaves the terminal hitbox.
+            let owner = drag_owner.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+              if phase == DispatchPhase::Capture && owner.read_with(cx, |this, _| this.selection_dragging).unwrap_or(false) {
+                let _ = owner.update(cx, |this, cx| this.drag_selection(event, cell_width, window, cx));
+              }
+            });
+          },
         )
         .absolute()
         .size_full(),
@@ -622,10 +669,13 @@ impl Render for Terminal {
       )
       .when_some(selection, |this, (anchor, end)| {
         let (start, end) = if anchor < end { (anchor, end) } else { (end, anchor) };
-        this.children((start.0..=end.0).filter_map(|line| {
+        // Intersect the history selection with the visible rows before painting.
+        let top = snapshot.history_size - snapshot.scrolled;
+        this.children((start.0.max(top)..end.0.saturating_add(1).min(top + line_count)).filter_map(|row| {
+          let line = row - top;
           let text_width: usize = snapshot.line_text(line).chars().map(|character| character.width().unwrap_or(0)).sum();
-          let from = if line == start.0 { start.1 } else { 0 };
-          let to = (if line == end.0 { end.1 } else { columns }).min(text_width);
+          let from = if row == start.0 { start.1 } else { 0 };
+          let to = (if row == end.0 { end.1 } else { columns }).min(text_width);
           (to > from).then(|| {
             div()
               .absolute()
