@@ -1,4 +1,5 @@
-# Run release-script checks and keep independent macOS lint and test results visible on each change.
+# Run release-script checks and keep independent lint, test and interface results visible on each change. Only the interface job
+# needs a macOS runner.
 
 name: CI
 
@@ -36,7 +37,7 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -44,13 +45,30 @@ jobs:
       - run: rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ci-lint-macos
+          shared-key: ci-lint-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Lint core packages
         run: cargo clippy $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index --all-targets -- -D warnings
 
   test:
     name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: core-linux
+          cache-on-failure: true
+          cache-workspace-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test core packages
+        run: cargo test $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
+
+  # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner.
+  interface:
+    name: Interface
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -62,8 +80,6 @@ jobs:
           cache-on-failure: true
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test core packages
-        run: cargo test $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
       # One build profile for both steps: `cargo check` would compile every dependency a second time.
       - name: Build the interface crates
         run: cargo test $CI_CARGO_FLAGS -p ws-ui -p ws-app --no-run

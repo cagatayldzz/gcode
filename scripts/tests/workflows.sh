@@ -9,13 +9,14 @@ release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 
 assert_contains "pull_request:" "$ci" "CI runs on pull requests"
-for job in Checks Lint Test; do
+for job in Checks Lint Test Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
 assert_contains "cargo test \$CI_CARGO_FLAGS -p ws-ui --test window_render" "$ci" "CI exercises the interface headlessly"
 # Catch configuration fragments that would violate the release workflow contract.
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
-assert_contains "runs-on: macos-15" "$ci" "CI builds on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"
+assert_contains "runs-on: macos-15" "$ci" "CI builds the interface on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"
+assert_contains "runs-on: ubuntu-24.04" "$ci" "CI lints and tests the core crates on Linux, where runners start at once"
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"
 assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
