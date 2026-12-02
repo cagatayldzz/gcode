@@ -18,7 +18,7 @@ use gpui_kit::{
     h_flex,
     highlighter::HighlightTheme,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
-    scroll::{ScrollableMask, Scrollbar, ScrollbarHandle, ScrollbarMode},
+    scroll::{ScrollableMask, ScrollbarHandle},
     tooltip::Tooltip,
     ActiveTheme as _, Icon, IconName, Sizable as _, Theme,
   },
@@ -703,7 +703,9 @@ impl Render for DiffTable {
     }
     let rows = list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.row(ix, cx)));
     let scrolls_sideways = !self.wrap;
-    h_flex()
+    div()
+      .flex()
+      .flex_col()
       .id("diff-table")
       .key_context("DiffTable")
       .track_focus(&self.focus)
@@ -713,27 +715,39 @@ impl Render for DiffTable {
       .overflow_hidden()
       .bg(palette.background)
       .child(
-        div()
-          .relative()
+        h_flex()
           .flex_1()
-          .min_w_0()
-          .h_full()
+          .min_h_0()
+          .w_full()
           .overflow_hidden()
           .child(
             div()
-              .id("diff-horizontal")
-              .size_full()
-              .when(scrolls_sideways, |body| body.overflow_x_hidden())
-              .track_scroll(&self.scroll_x)
-              .child(if scrolls_sideways { rows.w(self.content_width(size)).min_w_full().h_full() } else { rows.size_full() }),
+              .relative()
+              .flex_1()
+              .min_w_0()
+              .h_full()
+              .overflow_hidden()
+              .child(
+                div()
+                  .id("diff-horizontal")
+                  .size_full()
+                  .when(scrolls_sideways, |body| body.overflow_x_hidden())
+                  .track_scroll(&self.scroll_x)
+                  .child(if scrolls_sideways { rows.w(self.content_width(size)).min_w_full().h_full() } else { rows.size_full() }),
+              )
+              .when(scrolls_sideways, |table| table.child(ScrollableMask::new(Axis::Horizontal, &self.scroll_x).id("diff-horizontal-wheel"))),
           )
-          .when(scrolls_sideways, |table| table.child(ScrollableMask::new(Axis::Horizontal, &self.scroll_x).id("diff-horizontal-wheel")))
-          .when(scrolls_sideways, |table| {
-            table.child(div().absolute().inset_0().child(Scrollbar::horizontal(&self.scroll_x).mode(ScrollbarMode::Always)))
-          }),
+          // End the vertical strip at the content viewport so its thumb reflects the visible rows.
+          .child(crate::components::scrollbar_strip(&DiffScrollbar(self.list.clone()), "diff-scrollbar", cx)),
       )
-      // The scrollbar has a strip of its own beside the diff, always there; its thumb shows only while the rows are taller than the view.
-      .child(crate::components::scrollbar_strip(&DiffScrollbar(self.list.clone()), "diff-scrollbar", cx))
+      .when(scrolls_sideways, |table| {
+        // Keep the horizontal track the same width as the code viewport, leaving a corner under the vertical strip.
+        table.child(div().flex_none().bg(palette.surface).pr(crate::components::STRIP_WIDTH).child(crate::components::horizontal_scrollbar_strip(
+          &self.scroll_x,
+          "diff-horizontal-scrollbar",
+          cx,
+        )))
+      })
       // A drag over the numbers or the text may end anywhere.
       .on_mouse_up(
         MouseButton::Left,

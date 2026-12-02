@@ -12,7 +12,7 @@ use gpui_kit::{
     dialog::{AlertDialog, Dialog, DialogEntrance},
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
-    scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
+    scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     v_flex, ActiveTheme as _, Icon,
@@ -240,9 +240,27 @@ pub(crate) fn change_kind_mark(kind: ws_git::ChangeKind, cx: &App) -> Icon {
 /// The strip of a scrollbar that stays in view: a column of its own beside a list, a shade darker than the list, with a thin round thumb,
 /// so that it never covers what the list shows. Put it after the list in a row; the list is the part with `flex_1`.
 pub(crate) fn scrollbar_strip<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into<ElementId>, cx: &App) -> Div {
+  scrollbar_strip_on_axis(handle, id, ScrollbarAxis::Vertical, cx)
+}
+
+/// Reserve a horizontal strip below scrollable content with the same appearance as the vertical strip.
+pub(crate) fn horizontal_scrollbar_strip<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into<ElementId>, cx: &App) -> Div {
+  scrollbar_strip_on_axis(handle, id, ScrollbarAxis::Horizontal, cx)
+}
+
+/// Keep the track and thumb styling identical on both axes.
+fn scrollbar_strip_on_axis<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into<ElementId>, axis: ScrollbarAxis, cx: &App) -> Div {
   let palette = colors(cx);
-  div().relative().flex_none().w(STRIP_WIDTH).h_full().bg(palette.surface).border_l_1().border_color(palette.border).child(
-    Scrollbar::vertical(handle).id(id).mode(ScrollbarMode::Always).viewport_from_layout().styles(|styles| {
+  div()
+    .relative()
+    .flex_none()
+    .bg(palette.surface)
+    .border_color(palette.border)
+    .map(|strip| match axis {
+      ScrollbarAxis::Horizontal => strip.w_full().h(STRIP_WIDTH).border_t_1(),
+      _ => strip.w(STRIP_WIDTH).h_full().border_l_1(),
+    })
+    .child(Scrollbar::new(handle).axis(axis).id(id).mode(ScrollbarMode::Always).viewport_from_layout().styles(|styles| {
       let thumb = |style: ScrollbarThumbStyle| style.width(STRIP_THUMB_WIDTH).inset(STRIP_THUMB_INSET).radius(STRIP_THUMB_WIDTH);
       styles
         .track(|track| track.width(STRIP_WIDTH))
@@ -251,8 +269,7 @@ pub(crate) fn scrollbar_strip<H: ScrollbarHandle + Clone>(handle: &H, id: impl I
         .thumb(thumb)
         .thumb_hover(thumb)
         .thumb_active(thumb)
-    }),
-  )
+    }))
 }
 
 /// A list with the strip of [`scrollbar_strip`] beside it only while its rows are taller than the box, so a short list has no empty column.
@@ -282,6 +299,6 @@ pub(crate) fn scrolling_row<V: 'static, H: ScrollbarHandle + Clone>(
 }
 
 /// The strip of [`scrollbar_strip`], and the thumb in it: a little narrower than the Kit's 16 pixels.
-const STRIP_WIDTH: Pixels = px(13.);
+pub(crate) const STRIP_WIDTH: Pixels = px(13.);
 const STRIP_THUMB_WIDTH: Pixels = px(6.);
 const STRIP_THUMB_INSET: Pixels = px(3.);
