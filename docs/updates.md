@@ -42,7 +42,7 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 
 ## Release workflow
 
-`release.yml` runs **Tests** (`scripts/app.sh --check`), then **Prepare** (secret checks, version, notes). Once preparation succeeds,
+`release.yml` runs **Tests** on Linux (the release scripts' tests, formatting, and lint and tests of the core packages; the interface crates and the headless window test run on macOS in `ci.yml` for every push, so a release does not wait for a second macOS runner), then **Prepare** (secret checks, version, notes). Once preparation succeeds,
 the **Build** matrix packages every platform. **Verify and publish** checks the packages, generates the checksum manifest,
 and publishes the GitHub release in the same job so the downloaded packages can be reused. The assets are
 `<name>-<tag>-macos-arm64.zip` (signed and notarized), `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip`

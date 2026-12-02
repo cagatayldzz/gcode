@@ -32,7 +32,9 @@ prepare_job="$(sed -n '/^  prepare:$/,/^  release:$/p' <<<"$release")"
 assert_contains "needs: test" "$prepare_job" "preparation starts after tests pass"
 assert_contains "needs: [prepare, test]" "$release" "platform builds wait for preparation and tests"
 assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
-assert_contains "bash scripts/app.sh --check" "$release" "the release runs every project check"
+assert_contains "runs-on: ubuntu-24.04" "$test_job" "the release tests run on Linux, so they do not queue for a second macOS runner"
+assert_contains "cargo test" "$test_job" "the release tests run the core package tests"
+assert_contains "bash scripts/tests/run.sh" "$test_job" "the release tests run the release automation tests"
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
   assert_contains "platform: $platform" "$release" "the release matrix builds $platform"
 done
