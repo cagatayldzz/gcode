@@ -42,7 +42,8 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 
 ## Release workflow
 
-`release.yml` runs four steps: **1 · Prepare** (secret checks, version, notes), **2 · Tests** (`scripts/app.sh --check`), **3 · Release** (a
-matrix that builds and packages every platform) and **4 · Verify and publish** (checksums, installer, GitHub release). The assets are
+`release.yml` runs **Prepare** (secret checks, version, notes) and **Tests** (`scripts/app.sh --check`) in parallel. Once both pass,
+the **Build** matrix packages every platform. **Verify and publish** checks the packages, generates the checksums and installer,
+and publishes the GitHub release in the same job so the downloaded packages can be reused. The assets are
 `<name>-<tag>-macos-arm64.zip` (signed and notarized), `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip`
 (unsigned), plus `SHA256SUMS.txt` and the macOS `install.sh`.
