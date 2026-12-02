@@ -428,7 +428,9 @@ impl Render for ExtensionsPanel {
             .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
         ),
       )
-      .child(div().flex_none().px_3().pb_1().border_b_1().border_color(palette.border).child(soft_input(&self.search, cx).bg(palette.background)))
+      .child(
+        div().flex_none().px_3().pt_1().pb_3().border_b_1().border_color(palette.border).child(soft_input(&self.search, cx).bg(palette.background)),
+      )
       // The scrollbar has a strip of its own beside the list, as in History, shown only while the rows are taller than the list.
       .child(
         h_flex()
@@ -616,9 +618,11 @@ impl Render for ExtensionPage {
           .min_h_0()
           .overflow_y_scroll()
           .items_start()
+          // When the page is narrow the facts move under the text instead of squeezing it.
+          .flex_wrap()
           .gap_8()
           .p_6()
-          .child(v_flex().flex_1().min_w_0().gap_3().child(Self::heading("About")).child(Label::new(entry.description.clone())).when(
+          .child(v_flex().flex_1().min_w(rems(20.)).gap_3().child(Self::heading("About")).child(Label::new(entry.description.clone())).when(
             !entry.agents.is_empty() || !entry.places.is_empty(),
             |column| {
               column

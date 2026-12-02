@@ -384,6 +384,8 @@ impl Workspace {
       .items_center()
       .bg(palette.rail)
       .w_full()
+      // The height includes the line under the row, so the row is as tall as the tab strip beside it and the two lines meet.
+      .h_9()
       .border_b_1()
       .border_color(palette.border)
       .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
