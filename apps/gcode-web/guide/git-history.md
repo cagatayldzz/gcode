@@ -1,7 +1,6 @@
 # Git: History
 
-The **History** tab lists the commits of the current branch, newest first, **50 at a time**. Scroll to the end of the list, or press
-**Load 50 more commits**, for the next page.
+Open **Git → History** to review the current branch’s commits. Select a commit to inspect its message and diff, or choose **Select Branch to Compare…** to compare with another branch. The newest commits come first. Select **Load 50 more commits** or scroll to the end to see the next page.
 
 ![The History panel can compare branches. An up arrow marks an unpushed commit and tags appear on the right.](../static/images/history-panel.svg)
 

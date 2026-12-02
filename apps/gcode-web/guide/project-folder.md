@@ -1,8 +1,6 @@
 # The project folder
 
-A project can keep a small folder of its own, named after the product with a dot in front (`.gcode`), in its root, the way many tools keep
-`.vscode`. Commit it, and everybody who opens the project gets the same editor settings, the same commands, the same suggestions and the same
-instructions for agents.
+Put shared editor settings, tasks, extension recommendations, and agent instructions in a `.gcode` folder at the repository root. Commit the files your team should share. Each file is optional.
 
 ```text
 .gcode/

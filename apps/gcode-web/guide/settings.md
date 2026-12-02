@@ -1,7 +1,6 @@
 # Settings
 
-`⌘,` (or the gear at the bottom of the activity bar) opens **Settings**, with a page list and a search field on the left. Changes are
-saved as soon as you make them and apply at once.
+Press `⌘,` or click the gear in the activity bar to open Settings. Choose a page or use the search field to find an option. Changes save and apply immediately.
 
 | Page | Contains |
 | --- | --- |

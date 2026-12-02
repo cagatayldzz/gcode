@@ -1,6 +1,6 @@
 # Git: Changes & commits
 
-The Git view has two tabs, **Changes** and **History**. This page covers **Changes**.
+Open **Git → Changes** to review your working tree. Select a file to see its diff, check the files you want to include, then enter a summary and commit. To select individual hunks, use [partial staging](#staging-part-of-a-file).
 
 ![The Changes panel filters files and selects which ones go into the commit. Click a file to open its diff. The AI button writes the summary and description.](../static/images/changes-panel.svg)
 

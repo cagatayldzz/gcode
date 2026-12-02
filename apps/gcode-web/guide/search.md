@@ -1,6 +1,6 @@
 # Search & navigation
 
-Three tools help you move around quickly. All of them work on the **open project**.
+Use `⌘P` to find a file by name, `⇧⌘P` to find a command or switch projects, and `⇧⌘F` to find text in the open project.
 
 ## Go to File — `⌘P`
 
@@ -24,21 +24,12 @@ Choosing a command runs it exactly as the menu item or shortcut would; the palet
 
 ## Search in project — `⇧⌘F`
 
-The magnifier in the activity bar opens the project search. It searches file *contents*.
+1. Press `⇧⌘F` or select the magnifier in the activity bar. Enter the text you want to find.
+2. Add an **Include** or **Exclude** glob such as `crates/**/*.rs` to narrow the search. Use **Case sensitive**, **Whole word**, or **Regex** to control what matches.
+3. Click a match to open its file at that line. Press `⌘↵` to open all results in a read-only editor tab.
+4. To update matches, enter replacement text and choose **Replace**. Regex replacements can use capture groups. **Preserve case** keeps the case pattern of the original, such as `foo` → `bar` and `FOO` → `BAR`.
 
-| Option | Meaning |
-| --- | --- |
-| Case sensitive | Match letter case exactly. |
-| Whole word | Match only whole words. |
-| Regex | Treat the query as a regular expression. Replacements can use capture groups. |
-| Include / Exclude | Glob patterns that narrow the files searched, such as `crates/**/*.rs`. |
-
-- Results are grouped by file with the matching lines; click one to open the file there.
-- `⌘↵` opens all results as a **read-only editor tab**.
-- **Replace** plans the whole replacement first, then writes it; **preserve case** keeps the case pattern of each match
-  (`foo` → `bar`, `Foo` → `Bar`, `FOO` → `BAR`). A replacement that would grow files past the limit is refused with
-  *"The replacement is too large. Limit the search to fewer files."*
-- Searching runs on a background thread and a new query cancels the old one, so you can type freely.
+The app plans the replacement before writing files. If it reports that the replacement is too large, narrow the search to fewer files and try again.
 
 :::tip[Ignored files]
 

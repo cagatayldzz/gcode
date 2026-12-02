@@ -1,5 +1,7 @@
 # Explorer & editor
 
+Use **Explorer** to browse the open project. Single-click a file for a preview, double-click to keep its tab open, and press `⌘S` to save. Use [Go to File](./search.md) when you know part of the filename.
+
 ## Explorer
 
 The **Explorer** is the sidebar's folder tree for the open project. A row at the top shows the project's name and four buttons:
@@ -23,18 +25,12 @@ Behavior worth knowing:
 
 ## The editor
 
-Click a file to open it in a tab. The tabs sit in a row on top, and the shown one is raised.
+- **Open and close files.** Click an existing tab to switch to it. The Explorer follows the active file. Click **×** or press `⌘W` to close the current editor tab.
+- **Save your work.** A dot beside the filename marks unsaved edits. Press `⌘S` to save.
+- **Handle changes from another process.** Choose **Compare Changes** to inspect the difference, **Reload and Discard Edits** to use the disk version, or **Save As…** to keep your edits in a new file. **Overwrite** and **Recreate File** write to the original path. A later disk change asks for a new decision.
+- **Recover a draft.** Closing a tab keeps its unsaved text. Restarting restores drafts in the project where you edited them, including drafts for deleted files. After a crash, the latest background checkpoint is restored. `⌘Q` saves pending drafts before quitting.
 
-- **Tabs** — click to show, **×** to close. A click on a file that is already open shows its tab. The Explorer selects the file of the
-  shown tab.
-- **Saving** — `⌘S` writes the shown file. A `•` after the name means unsaved changes. If another process changes or deletes the file,
-  use **Compare Changes**, **Reload and Discard Edits**, **Save As…**, or explicitly choose **Overwrite** or **Recreate File**. Save As
-  creates a new file. A later disk change requires a fresh decision.
-- **Recovering edits** — closing a tab keeps its unsaved text. On restart, the profile reopens drafts in their project tabs, including
-  drafts for files deleted from disk. The app checkpoints edits in the background and flushes pending drafts on `⌘Q`. After a crash,
-  the most recent checkpoint is recovered.
-- **Limits** — other than images, files must be text and at most 2 MB, or they are refused with a notification.
-- `⌘W` closes the shown tab; pressed again, the remaining tabs from the last to the first. It never closes the window. The red close button minimizes the window instead, so terminals and agents keep running; `⌘Q` quits the app.
+Text files can be up to 2 MB. [Supported images](#images) open in a preview. The red window button minimizes the window and keeps terminals and agents running. Use `⌘Q` to quit the app.
 
 ### Split editor
 

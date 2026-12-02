@@ -4,57 +4,46 @@ slug: /guide/
 
 # Getting started
 
-gCode is a native macOS window that keeps **projects, a code editor, terminals and Git** together. One window shows one
-project at a time, and switching projects never stops the shells of the others.
-
-:::tip[Requirements]
-
-macOS 15 or later on Apple Silicon. Intel Macs, Linux and Windows are not supported.
-
-:::
+Open a project, edit a file, run a command, and review your changes in one macOS window. Each project keeps its own editor tabs and terminal sessions when you switch to another one.
 
 ## Install
 
-Download the latest `gCode-<tag>-macos-arm64.zip` from [GitHub Releases](https://github.com/cagatayldzz/gcode/releases),
-unzip it and move `gCode.app` to Applications. Releases are signed and notarized, and gCode can update itself
-(see [Settings → About](./settings.md#updates)).
+You need an Apple Silicon Mac running macOS 15 or later.
 
-To run it from source instead, see [Development → Setup](../development/index.md):
+1. Download the latest macOS ZIP from [GitHub Releases](https://github.com/cagatayldzz/gcode/releases/latest).
+2. Unzip the download and move the app to **Applications**.
+3. Open the app. To check for a newer release later, go to [**Settings → About**](./settings.md#updates).
 
-```sh
-bun install
-bun run dev
-```
+The release is signed and notarized. To build from source, follow the [development setup](../development/index.md).
+
+## Your first five minutes
+
+1. Click **+** in the title bar. Choose **Import** to open an existing folder, **Clone** to download a repository, or **New** to create a project. See [adding a project](./projects.md#adding-a-project) for clone credentials and folder options.
+2. Double-click a file in **Explorer** to keep its tab open, or press `⌘P` to find it by name. Edit the file and press `⌘S` to save.
+3. Press `⌘J` to open the terminal in the project folder. To keep the terminal and editor visible together, press `⌥⌘J` to dock the terminal below the editor.
+4. Open **Git → Changes** in the activity bar. Click the edited file to review its diff. Select the files you want in the commit, enter a summary, and click **Commit**. See [committing changes](./git-changes.md#committing) for partial staging and other options.
+5. Press `⇧⌘P` whenever you need to find a command by name.
 
 ## The window at a glance
 
 ![The title bar switches projects, the activity bar selects the sidebar view, the editor occupies the main area, and the status bar shows Git, folder and cursor details.](../static/images/window-layout.svg)
 
-| Part | What it does |
+| Area | What you can do there |
 | --- | --- |
-| **Title bar** | The project switcher (a menu of every project, grouped by category), your favorite projects as tabs, and the `+` button to add a project. |
-| **Activity bar** | A narrow strip with one button per view: Explorer, Search, Git (with a badge counting changed files), Terminals, AI agents, and project settings. Your profile's avatar sits at the bottom. |
-| **Sidebar** | The view the activity bar chose. It is plain workspace content, 200–960 px wide, and you can drag its edge. |
-| **Main area** | Editor tabs. In the Git view it shows the diff of the chosen file or commit instead. Terminals and AI agents take over the whole area right of the activity bar while they are shown. |
-| **Status bar** | Branch and changed-file count on the left, the project folder in the middle, the cursor position, indentation, encoding, line ending and language on the right. |
-
-## Your first five minutes
-
-1. Press `+` in the title bar and **Import** a folder, **Clone** a repository, or create a **New** one
-   ([Projects](./projects.md)).
-2. Open a file from the Explorer. `⌘P` jumps to any file by typing a few letters
-   ([Search & navigation](./search.md)).
-3. Press `⌘J` for a terminal in the project folder ([Terminals](./terminals.md)).
-4. Edit something and open the Git view: tick files, write a summary and commit
-   ([Changes](./git-changes.md)).
-5. Press `⇧⌘P` any time to search every command.
+| **Title bar** | Switch projects from the project menu or a favorite tab. Click **+** to add a project. |
+| **Activity bar** | Open Explorer, Search, Git, Terminals, AI agents, or project settings. Your profile avatar sits at the bottom. |
+| **Sidebar** | Browse the selected view, such as Explorer or Git. Drag the divider to resize it. |
+| **Main area** | Edit a file, review a diff, or work in a terminal or agent session. |
+| **Status bar** | Check the branch, changed-file count, project folder, cursor position, and file settings. |
 
 ## Where to go next
 
-- [Projects](./projects.md) — adding, grouping, favorites, profiles
-- [Explorer & editor](./editor.md) — files, tabs, previews, minimap
-- [Search & navigation](./search.md) — Go to File, command palette, project search and replace
-- [Terminals](./terminals.md) and [AI agents](./agents.md)
-- Git: [Changes & commits](./git-changes.md) · [History](./git-history.md) · [Branches, sync & merging](./git-branches.md)
-- [Accounts](./accounts.md) — GitHub, GitLab, Azure DevOps
-- [Settings](./settings.md) · [Keyboard shortcuts](./shortcuts.md)
+| I want to… | Read |
+| --- | --- |
+| Organize several repositories or keep work and personal projects separate | [Projects and profiles](./projects.md) |
+| Edit side by side, format a file, or search across a repository | [Explorer & editor](./editor.md) and [Search & navigation](./search.md) |
+| Run a project script or give an agent its own worktree | [Terminals](./terminals.md) and [AI agents](./agents.md) |
+| Review, commit, or sync my changes | [Changes & commits](./git-changes.md), [History](./git-history.md), and [Branches, sync & merging](./git-branches.md) |
+| Connect a hosting account or manage work items | [Accounts](./accounts.md) and [Issues](./issues.md) |
+| Share editor settings and tasks with my team | [The project folder](./project-folder.md) |
+| Customize the workspace or look up a key binding | [Settings](./settings.md) and [Keyboard shortcuts](./shortcuts.md) |

@@ -1,7 +1,6 @@
 # Keyboard shortcuts
 
-All shortcuts are bound in one place (`crates/app/src/lib.rs`), and the menus, buttons and the command palette use the same actions.
-The Keyboard shortcuts dialog (the keyboard button of the status bar) and the command palette read the live keymap, so what they show is always accurate.
+Use the keyboard button in the status bar to see the active shortcuts. You can also press `⇧⌘P` to find a command and see its key binding beside it.
 
 ## Everywhere
 

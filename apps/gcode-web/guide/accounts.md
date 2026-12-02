@@ -1,7 +1,6 @@
 # Accounts
 
-Connect **GitHub**, **GitLab** or **Azure DevOps** to browse and clone your repositories, work with pull requests, and give Git a
-token for HTTPS remotes. Open **Settings → Accounts → Connect an account…**.
+Connect a hosting account to browse private repositories, authenticate Git over HTTPS, and work with pull requests. Open **Settings → Accounts → Connect an account…** and have a personal access token ready for GitHub, GitLab, or Azure DevOps.
 
 ## Connecting
 

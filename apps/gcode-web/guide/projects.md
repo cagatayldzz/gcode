@@ -1,19 +1,19 @@
 # Projects
 
-A **project** is a folder on your Mac. gCode lists it, remembers how you grouped it, and gives it its own Explorer state,
-editor tabs and terminals. Nothing gCode does ever deletes a project's folder.
+Add an existing folder, clone a repository, or start a new project. Each project keeps its own Explorer state, editor tabs, and terminal sessions. Removing a project from the list leaves its folder on disk.
 
 ## Adding a project
 
-Press `+` in the title bar (or **File → Add Project…**) to open the **Add project** dialog.
+Open **File → Add Project…** or click **+** in the title bar. The selected project opens as soon as the operation finishes.
 
-| Tab | What it does |
+| If you have… | Choose |
 | --- | --- |
-| **New** | Creates a folder with the given name in the chosen location and starts an empty Git repository on `main`. It fails if the folder already exists. |
-| **Clone** | Runs `git clone` for a repository URL such as `https://github.com/user/repo.git`, into a folder named after the repository. A connected [account](./accounts.md) supplies its token for the host, otherwise your own Git login is used (SSH key or credential helper). It never asks for input: a repository that needs a login you do not have fails with Git's message. **Browse my repositories…** lists the connected account's repositories and fills in the address. |
-| **Import** | Adds a folder that already exists on this Mac. |
+| A folder on this Mac | **Import**, then select that folder. |
+| A repository URL | **Clone**, then enter the URL and choose a local location. |
+| A repository in a connected account | **Clone → Browse my repositories…**, then select the repository to fill in its URL. |
+| A project you want to start from scratch | **New**, then enter a name and location. The app creates a folder and an empty Git repository on `main`. Choose a location where that folder name is available. |
 
-The new project opens at once.
+Cloning uses a [connected account](./accounts.md) when its host matches the repository. Otherwise it uses your SSH key or Git credential helper. If authentication fails, the dialog shows Git’s error.
 
 ## Switching projects
 

@@ -1,8 +1,6 @@
 # Terminals
 
-The terminal button in the activity bar (or `⌘J`) makes the terminals fill the main area: everything right of the activity bar,
-with no sidebar and no status bar. Choosing Explorer or Git, or pressing the button or `⌘J` again, gives the area back to the
-editor. **The shells keep running while the editor is shown.**
+Press `⌘J` to open or hide the terminal, or `⌥⌘J` to dock it below the editor. Docking, hiding, and switching projects keep your shells running. Each project has its own tabs and panes.
 
 Choose **Dock Terminal** in the terminal header or press **⌥⌘J** to put the terminal below the editor. Drag the divider to
 resize it. **Maximize Terminal** restores the full view and **Hide Terminal** or **⌘J** hides it. The same shells, tabs and

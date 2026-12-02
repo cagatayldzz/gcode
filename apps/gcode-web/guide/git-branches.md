@@ -1,6 +1,6 @@
 # Git: Branches, sync & merging
 
-A bar above the editor in the Git view holds the **current branch** and the **sync button**.
+Open **Git** to find the current branch and sync controls above the editor. Use the branch menu to switch branches or create a worktree. The sync button chooses an action based on how the current branch compares with its remote.
 
 ![The toolbar shows the current branch and the last fetch from origin. Resolve merge appears during merges.](../static/images/branch-toolbar.svg)
 

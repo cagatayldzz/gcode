@@ -1,7 +1,6 @@
 # AI agents
 
-The last button of the activity bar (`⇧⌘A`) opens the **AI view**. It fills the same area as the terminals — the two never show at
-the same time — but it is organized around coding agents instead of shells.
+Open **AI agents** from the activity bar or press `⇧⌘A`. Choose the project folder for a session that works directly with your files, or start an [agent worktree](#agent-worktrees) to review its changes separately. The AI view and terminal view share the same space.
 
 ![Codex and Claude each have a session tab. The menu starts a new session in the project folder. The agent panel has no splits.](../static/images/agent-sessions.svg)
 

@@ -1,7 +1,6 @@
 # Issues
 
-**Issues** is an extension (Extensions view → Marketplace → Issues → **Install**) with its own code. It adds a button to the activity bar that shows
-the issues of the open project's repository on **GitHub**, or the work items of its project on **Azure DevOps Boards**, so what is on the repository's Issues tab (or Board) is here too, and the other way round.
+Open **Extensions → Marketplace → Issues** and choose **Install**. Then select **Issues** in the activity bar to browse or update GitHub issues or Azure DevOps work items for the open project. Edits are saved on the hosting service.
 
 - Connect an account for the repository's host in [Accounts](./accounts.md). For a fine-grained GitHub token, grant **Issues: Read and write** on the repository.
 - **Open** and **Closed** switch the list; the field filters by title, number or author.
