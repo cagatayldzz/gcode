@@ -71,7 +71,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | `workspace/accounts.rs` | account menus and checks |
 | `workspace/profiles.rs` | adding, renaming, deleting profiles from a window |
 | `workspace/quick_open.rs`, `command_palette.rs` | the Go to File and command palette entry points |
-| `workspace/render_panels.rs` | Explorer, sidebar, activity bar, terminal and agent panes |
+| `workspace/render_panels.rs` | Explorer, sidebar, activity row, terminal and agent panes |
 | `workspace/render_git.rs` | the Git toolbar, the changes list, history and compare views |
 | `workspace/render_menus.rs` | status bar and pickers: the branch and project menus |
 | `workspace/helpers.rs` | free helpers shared by the workspace views |

@@ -70,7 +70,6 @@ impl Workspace {
         Icon::empty().path("icons/bug.svg"),
         "Log Git commands and requests",
         self.activity_log.is_some(),
-        false,
         &palette,
         cx.listener(|this, _, window, cx| this.toggle_activity_log(window, cx)),
       )

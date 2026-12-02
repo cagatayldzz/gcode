@@ -72,8 +72,12 @@ impl Workspace {
       bar = bar.right(item);
     }
     if self.terminal_open && self.project_settings.is_none() && self.app_settings.is_none() {
-      let (icon, tooltip) =
-        if self.terminal_docked { ("icons/maximize-2.svg", "Maximize Terminal") } else { ("icons/panel-bottom.svg", "Dock Terminal") };
+      // The button moves the terminals to the next place, so it shows where they go.
+      let (icon, tooltip) = match self.terminal_place {
+        TerminalPlace::Bottom => ("icons/maximize-2.svg", "Maximize Terminal"),
+        TerminalPlace::Full => ("icons/panel-right-open.svg", "Dock Terminal at the Right"),
+        TerminalPlace::Right => ("icons/panel-bottom.svg", "Dock Terminal at the Bottom"),
+      };
       bar = bar
         .right(
           Button::new("terminal-dock-toggle")
@@ -113,7 +117,7 @@ impl Workspace {
     let current = SharedString::from(current.to_string());
     let open = self.branch_menu_open;
     Button::new("branch-trigger")
-      .custom(ButtonCustomVariant::new(cx).color(palette.surface).foreground(palette.text).hover(palette.hover).active(palette.hover))
+      .custom(ButtonCustomVariant::new(cx).color(palette.rail).foreground(palette.text).hover(palette.hover).active(palette.hover))
       .selected(open)
       .disabled(switching.is_some())
       .cursor_pointer()

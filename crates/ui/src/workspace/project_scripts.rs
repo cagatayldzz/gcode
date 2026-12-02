@@ -212,7 +212,7 @@ impl Workspace {
     let Some(index) = tabs.tabs.iter().position(|tab| tab.contains(&terminal)) else { return };
     tabs.select(index);
     if !self.terminal_open {
-      self.terminal_docked = true;
+      self.terminal_place = TerminalPlace::Bottom;
     }
     self.app_settings = None;
     self.show_terminal(window, cx);

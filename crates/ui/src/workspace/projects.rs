@@ -411,7 +411,8 @@ impl Workspace {
     // The project list dialog may be what asked.
     window.close_all_dialogs(cx);
     let hosted = self.hosted_repository(&project.path, cx);
-    let settings = cx.new(|cx| ProjectSettings::new(&project, hosted, self.renamed_remotes.get(&project.path).cloned(), window, cx));
+    let settings =
+      cx.new(|cx| ProjectSettings::new(&project, hosted, self.renamed_remotes.get(&project.path).cloned(), self.settings.clone(), window, cx));
     self._project_settings_subscription = Some(cx.subscribe_in(&settings, window, |this, _, event: &ProjectSettingsEvent, window, cx| {
       let chosen = match event {
         ProjectSettingsEvent::RemoveRequested(path) => {
@@ -678,7 +679,7 @@ impl Workspace {
         sidebar_tab: self.sidebar_tab,
         git_view: self.git_view,
         terminal_open: self.terminal_open,
-        terminal_docked: self.terminal_docked,
+        terminal_place: self.terminal_place,
         split_open: self.split_open,
         agent_open: self.agent_open,
         expanded: std::mem::take(&mut self.expanded),
@@ -723,7 +724,7 @@ impl Workspace {
     self.sidebar_tab = view.sidebar_tab;
     self.git_view = view.git_view;
     self.terminal_open = view.terminal_open;
-    self.terminal_docked = view.terminal_docked;
+    self.terminal_place = view.terminal_place;
     self.split_open = view.split_open;
     self.split_focused = false;
     self.agent_open = view.agent_open;

@@ -245,6 +245,13 @@ pub(super) fn status_dot(cx: &App) -> Div {
   div().size_3().flex_none().rounded_full().bg(palette.new).border_2().border_color(palette.rail)
 }
 
+/// A blue dot without a number: it only says that something there needs a look. The ring in the rail's color separates it from the
+/// icon under it.
+pub(super) fn attention_dot(cx: &App) -> Div {
+  let palette = colors(cx);
+  div().size_3().flex_none().rounded_full().bg(cx.theme().primary).border_2().border_color(palette.rail)
+}
+
 /// Show a count using the compact badge shared by workspace controls.
 pub(super) fn count_badge(count: usize, cx: &App) -> Div {
   status_badge(cx).px_1().text_size(BADGE_FONT_SIZE).child(if count > 99 { "99+".to_string() } else { count.to_string() })
@@ -279,13 +286,12 @@ pub(super) fn explorer_file_icon(path: &Path, palette: &crate::theme::Colors) ->
   Icon::empty().path(icon).size_3().text_color(color)
 }
 
-/// Build an activity bar button with the shared icon, selected state, and click target.
+/// Build a small button of the title band with the shared icon, selected state, and click target.
 pub(super) fn rail_button(
   id: impl Into<ElementId>,
   icon: Icon,
   tooltip: impl Into<SharedString>,
   selected: bool,
-  large: bool,
   palette: &crate::theme::Colors,
   on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -295,7 +301,7 @@ pub(super) fn rail_button(
     .id(id)
     .role(gpui_kit::accesskit::Role::Button)
     .aria_label(tooltip.clone())
-    .map(|button| if large { button.size_10() } else { button.size_8() })
+    .size_8()
     .flex()
     .flex_none()
     .items_center()
@@ -305,6 +311,37 @@ pub(super) fn rail_button(
     .text_color(palette.rail_text)
     .when(selected, |button| button.bg(hover))
     .hover(move |button| button.bg(hover))
+    .child(icon.size_5())
+    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+    .on_click(on_click)
+}
+
+/// Build one button of the activity row: square, with the shared icon, selected state and click target. In the sidebar it fills its
+/// cell, which splits the row evenly, and is as tall as the tab strips beside it.
+pub(super) fn activity_tab(
+  id: impl Into<ElementId>,
+  icon: Icon,
+  tooltip: impl Into<SharedString>,
+  selected: bool,
+  palette: &crate::theme::Colors,
+  on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+  let hover = palette.rail_hover;
+  let tooltip: SharedString = tooltip.into();
+  div()
+    .id(id)
+    .role(gpui_kit::accesskit::Role::Button)
+    .aria_label(tooltip.clone())
+    .w_full()
+    .h_9()
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .cursor_pointer()
+    .text_color(palette.rail_text)
+    .when(selected, |tab| tab.bg(hover))
+    .hover(move |tab| tab.bg(hover))
     .child(icon.size_5())
     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
     .on_click(on_click)

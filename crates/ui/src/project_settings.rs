@@ -4,6 +4,7 @@
 use crate::{
   components::{avatar_look, display_path, size_label, time_ago},
   project_setup::field,
+  settings::SettingsModel,
   theme::{colors, project_color, FONT_SIZE, FONT_SIZE_SM, PROJECT_COLORS},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -169,6 +170,8 @@ pub(crate) struct ProjectSettings {
   icon: Option<String>,
   color: Option<String>,
   scroll: ScrollHandle,
+  /// The profile's settings, which hold the width of the sidebar the menu follows.
+  settings: Entity<SettingsModel>,
   /// The saved index of the project; `None` while it is being read.
   index: Option<IndexInfo>,
   /// What the index is being made or deleted for, while that runs.
@@ -186,6 +189,7 @@ impl ProjectSettings {
     project: &Project,
     hosted: Option<HostedRepository>,
     renamed: Option<RenamedRemote>,
+    settings: Entity<SettingsModel>,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Self {
@@ -212,6 +216,7 @@ impl ProjectSettings {
       icon: project.icon.clone(),
       color: project.color.clone(),
       scroll: ScrollHandle::new(),
+      settings,
       index: None,
       index_work: None,
       index_error: None,
@@ -717,12 +722,10 @@ impl Render for ProjectSettings {
       Page::Remove => self.danger(cx).into_any_element(),
     };
     let sidebar = v_flex()
-      .w_64()
-      .flex_none()
-      .h_full()
-      .bg(cx.theme().sidebar)
-      .border_r_1()
-      .border_color(palette.border)
+      // Room for the activity row that floats over the top of the menu.
+      .pt_9()
+      .size_full()
+      .bg(palette.rail)
       .child(self.header(cx))
       .child(v_flex().pt_2().children(Page::ALL.map(|page| self.nav_item(page, cx))));
     let body = div()
@@ -747,6 +750,6 @@ impl Render for ProjectSettings {
             .viewport_from_layout(),
         ),
       );
-    h_flex().size_full().bg(palette.background).text_size(FONT_SIZE).child(sidebar).child(body)
+    div().size_full().bg(palette.background).text_size(FONT_SIZE).child(crate::settings::settings_split(&self.settings, sidebar, body, cx))
   }
 }

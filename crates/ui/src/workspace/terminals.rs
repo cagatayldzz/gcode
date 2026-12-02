@@ -101,8 +101,8 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The activity bar's terminal button and its shortcut: the terminals take the main area, or give it back to the editor.
-  /// The shells keep running.
+  /// The title band's terminal button and its shortcut: the terminals open where they were last placed (at the right at first), or
+  /// close again. The shells keep running.
   pub fn toggle_terminal(&mut self, _: &ToggleTerminal, window: &mut Window, cx: &mut Context<Self>) {
     if self.terminal_open {
       self.hide_terminal(window, cx);
@@ -111,13 +111,22 @@ impl Workspace {
     }
   }
 
-  /// Change whether project terminals occupy the main area or sit below the editor.
+  /// Move the terminals to the next place: from the bottom to the whole area, from there to the right, and from the right to the bottom.
+  /// Closed terminals open at the bottom.
   pub(super) fn toggle_terminal_dock(&mut self, _: &crate::ToggleTerminalDock, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {
       window.push_notification(Notification::info("Open a project to show its terminal."), cx);
       return;
     }
-    self.terminal_docked = !self.terminal_open || !self.terminal_docked;
+    self.terminal_place = if !self.terminal_open {
+      TerminalPlace::Bottom
+    } else {
+      match self.terminal_place {
+        TerminalPlace::Bottom => TerminalPlace::Full,
+        TerminalPlace::Full => TerminalPlace::Right,
+        TerminalPlace::Right => TerminalPlace::Bottom,
+      }
+    };
     self.app_settings = None;
     self.show_terminal(window, cx);
   }
@@ -223,10 +232,56 @@ impl Workspace {
     self.projects.active.as_ref().and_then(|root| self.agent_tabs.get(root))
   }
 
-  /// A full-width view is showing: the terminals, the AI view or the project settings. The sidebar, the editor and the status bar
+  /// Puts a panel over the right side of the editor, without making the editor narrower. The panel has its own background and a line
+  /// at its left, and takes the mouse so that clicks do not reach the editor under it. Its left edge is a grip: dragging it changes the
+  /// width of the panel.
+  pub(super) fn over_editor(&self, editor: AnyElement, panel: AnyElement, palette: &crate::theme::Colors, cx: &mut Context<Self>) -> AnyElement {
+    div()
+      .relative()
+      .size_full()
+      // The pointer decides the width: the panel reaches from it to the right edge of the area, within the limits.
+      .on_drag_move::<DraggedPanelEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedPanelEdge>, _, cx| {
+        let widest = event.bounds.size.width * 0.9;
+        let width = (event.bounds.right() - event.event.position.x).clamp(RIGHT_PANEL_MIN_WIDTH, widest.max(RIGHT_PANEL_MIN_WIDTH));
+        if this.right_panel_width != width {
+          this.right_panel_width = width;
+          cx.notify();
+        }
+      }))
+      .child(editor)
+      .child(
+        div()
+          .absolute()
+          .top_0()
+          .right_0()
+          .bottom_0()
+          .w(self.right_panel_width)
+          .max_w_full()
+          .bg(palette.background)
+          .border_l_1()
+          .border_color(palette.border)
+          .occlude()
+          .child(panel)
+          .child(
+            div()
+              .id("right-panel-grip")
+              .absolute()
+              .top_0()
+              .bottom_0()
+              .left_0()
+              .w_1()
+              .cursor_col_resize()
+              .hover(|grip| grip.bg(palette.accent))
+              .on_drag(DraggedPanelEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
+          ),
+      )
+      .into_any_element()
+  }
+
+  /// A full-width view is showing: the maximized terminals or the project settings. The sidebar, the editor and the status bar
   /// are hidden then.
   pub(super) fn full_area_open(&self) -> bool {
-    (self.terminal_open && !self.terminal_docked) || self.agent_open || self.project_settings.is_some() || self.app_settings.is_some()
+    (self.terminal_open && self.terminal_place == TerminalPlace::Full) || self.project_settings.is_some() || self.app_settings.is_some()
   }
 
   /// Gives the keyboard to the shown agent session, once it is drawn.

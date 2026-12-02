@@ -34,6 +34,45 @@ pub(crate) struct SettingsModel {
   pub rechecking: Vec<String>,
 }
 
+/// Initial sidebar width before the user drags the divider.
+pub(crate) const SIDEBAR_WIDTH: Pixels = px(280.);
+
+/// How narrow the sidebar can be dragged.
+pub(crate) const SIDEBAR_MIN_WIDTH: Pixels = px(200.);
+
+/// How wide the sidebar can be dragged.
+pub(crate) const SIDEBAR_MAX_WIDTH: Pixels = px(960.);
+
+/// The menu and the page of a settings view in the same resizable group the sidebar has (the same id, so both share the width): the
+/// Kit's divider is the grip, and dragging it saves the width like a drag of the sidebar does.
+pub(crate) fn settings_split(model: &Entity<SettingsModel>, menu: impl IntoElement, body: impl IntoElement, cx: &App) -> impl IntoElement {
+  let saved = model.clone();
+  gpui_kit::component::resizable::h_resizable("sidebar-split")
+    .on_resize(move |state, _, cx| {
+      let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
+      if saved.read(cx).preferences.sidebar_width != Some(width) {
+        saved.update(cx, |model, cx| {
+          model.preferences.sidebar_width = Some(width);
+          cx.notify();
+        });
+      }
+    })
+    .child(
+      gpui_kit::component::resizable::resizable_panel()
+        .size(sidebar_width(model, cx))
+        .size_range(SIDEBAR_MIN_WIDTH..SIDEBAR_MAX_WIDTH)
+        .fixed()
+        .child(menu),
+    )
+    .child(gpui_kit::component::resizable::resizable_panel().child(body))
+}
+
+/// The width of the sidebar the user chose, kept inside the range the panel allows. The menus of the settings views and the activity
+/// row over them have the same width, so the vertical lines stay in one place when the view changes.
+pub(crate) fn sidebar_width(model: &Entity<SettingsModel>, cx: &App) -> Pixels {
+  model.read(cx).preferences.sidebar_width.map_or(SIDEBAR_WIDTH, |width| px(width as f32)).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+}
+
 /// The id an extension's button has in the activity bar.
 pub(crate) fn contributed_id(extension: &str, button: &str) -> String {
   format!("{extension}:{button}")
@@ -49,8 +88,6 @@ pub(crate) fn activity_items(cx: &App) -> Vec<(String, String)> {
       items.push((contributed_id(&extension.manifest.id, &button.id), button.title.clone()));
     }
   }
-  items.push(own("extensions", "Extensions"));
-  items.push(own("terminal", "Terminal"));
   if !crate::extensions::enabled_agents(cx).is_empty() {
     items.push(own("agents", "AI agents"));
   }

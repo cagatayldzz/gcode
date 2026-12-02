@@ -202,7 +202,7 @@ impl Workspace {
         }
       };
       Button::new("sync-remote")
-        .custom(ButtonCustomVariant::new(cx).color(palette.surface).foreground(palette.text).hover(palette.hover).active(palette.hover))
+        .custom(ButtonCustomVariant::new(cx).color(palette.rail).foreground(palette.text).hover(palette.hover).active(palette.hover))
         .cursor_pointer()
         .border_0()
         .h_12()
@@ -269,7 +269,7 @@ impl Workspace {
       h_flex()
         .flex_none()
         .h_12()
-        .bg(palette.surface)
+        .bg(palette.rail)
         .border_b_1()
         .border_color(palette.border)
         .child({
@@ -688,7 +688,7 @@ impl Workspace {
       .py_2()
       .border_t_1()
       .border_color(palette.border)
-      .bg(palette.surface)
+      .bg(palette.rail)
       .child(Input::new(&self.commit_summary).bg(palette.background).border_color(palette.border))
       .child(
         div()
@@ -764,7 +764,14 @@ impl Workspace {
           .w_full()
           .child(
             Button::new("commit")
-              .primary()
+              // Blue like the accent of the app, not the green of the other primary buttons.
+              .custom(
+                ButtonCustomVariant::new(cx)
+                  .color(palette.accent)
+                  .foreground(palette.on_accent)
+                  .hover(palette.accent_hover)
+                  .active(palette.accent_hover),
+              )
               .small()
               .w_full()
               .loading(self.committing)

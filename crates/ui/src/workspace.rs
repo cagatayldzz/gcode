@@ -107,12 +107,17 @@ use helpers::*;
 /// Height of the top band: the traffic lights and the title.
 pub const TOOLBAR_HEIGHT: Pixels = px(40.);
 
-/// The count on the Git button: how small its digits are, and how far it reaches past the button's right edge.
+/// The count on the Git button: how small its digits are.
 const BADGE_FONT_SIZE: Pixels = px(10.);
-const BADGE_OVERHANG: Pixels = px(4.);
 
-/// The width of the bar at the far left that chooses the view of the sidebar.
-const ACTIVITY_BAR_WIDTH: Pixels = px(56.);
+/// How wide the panel over the right of the editor (the terminals, the AI view) starts.
+const RIGHT_PANEL_WIDTH: Pixels = px(480.);
+
+/// How narrow the panel over the right of the editor can be dragged.
+const RIGHT_PANEL_MIN_WIDTH: Pixels = px(280.);
+
+/// The grip at the left edge of the panel over the editor, while it is dragged.
+struct DraggedPanelEdge;
 
 /// The width of the branch menu.
 const MENU_WIDTH: Pixels = px(380.);
@@ -180,13 +185,6 @@ const FAVORITE_STATUS_INTERVAL: Duration = Duration::from_secs(10);
 const ACTIVITY_LOG_HEIGHT: Pixels = px(280.);
 const ACTIVITY_LOG_MIN_HEIGHT: Pixels = px(120.);
 const ACTIVITY_LOG_MAX_HEIGHT: Pixels = px(720.);
-
-/// Initial sidebar width before the user drags the divider.
-const SIDEBAR_WIDTH: Pixels = px(280.);
-
-/// How narrow and how wide the sidebar can be dragged.
-const SIDEBAR_MIN_WIDTH: Pixels = px(200.);
-const SIDEBAR_MAX_WIDTH: Pixels = px(960.);
 
 /// Indentation of each tree level: a child's arrow sits a little right of its parent's, not a full arrow's width.
 const INDENT: Rems = rems(0.75);
@@ -259,13 +257,25 @@ impl Drop for SearchCancellation {
   }
 }
 
+/// Where the terminals show while they are open.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum TerminalPlace {
+  /// A panel at the right of the editor: the sidebar, the editor and the status bar stay in view.
+  #[default]
+  Right,
+  /// A panel under the editor.
+  Bottom,
+  /// The whole area under the title band, like a terminal window.
+  Full,
+}
+
 /// What the window shows for a project that is not open at the moment.
 #[derive(Default)]
 struct ProjectView {
   sidebar_tab: SidebarTab,
   git_view: GitView,
   terminal_open: bool,
-  terminal_docked: bool,
+  terminal_place: TerminalPlace,
   split_open: bool,
   agent_open: bool,
   expanded: HashSet<PathBuf>,
@@ -502,9 +512,11 @@ pub struct Workspace {
   /// The activity log panel at the bottom of the window (the debug button), while it is open, with what hears its close button.
   activity_log: Option<(Entity<crate::activity_panel::ActivityLog>, Subscription)>,
   terminal_open: bool,
-  terminal_docked: bool,
+  terminal_place: TerminalPlace,
+  /// How wide the panel over the right of the editor is, as the user dragged it.
+  right_panel_width: Pixels,
   split_open: bool,
-  /// The AI view (Codex, Claude) fills the main area, like the terminals do; the two never show together.
+  /// The AI view (Codex, Claude) shows in a panel at the right of the editor, like the terminals do; the two never show together.
   agent_open: bool,
   /// The project tab that was last picked up; it counts as held while the pointer still drags something.
   dragged_tab: Option<PathBuf>,
@@ -735,7 +747,8 @@ impl Workspace {
       problems_open: false,
       activity_log: None,
       terminal_open: false,
-      terminal_docked: false,
+      terminal_place: TerminalPlace::default(),
+      right_panel_width: RIGHT_PANEL_WIDTH,
       split_open: false,
       agent_open: false,
       dragged_tab: None,
@@ -1102,36 +1115,63 @@ impl Render for Workspace {
             .description(EmptyDescription::new().child("Choose a project from the project menu in the title bar.")),
         )
         .into_any_element()
-    } else if self.terminal_open && self.terminal_docked {
+    } else if self.terminal_open && self.terminal_place == TerminalPlace::Bottom {
       v_resizable("bottom-terminal-split")
         .child(resizable_panel().child(editor_area))
         .child(resizable_panel().size(window.rem_size() * 15.).child(self.render_terminal_area(cx)))
         .into_any_element()
+    } else if self.terminal_open && self.terminal_place == TerminalPlace::Right {
+      // The terminals open over the right of the editor instead of squeezing it; the sidebar and the status bar stay.
+      self.over_editor(editor_area, self.render_terminal_area(cx).into_any_element(), &palette, cx)
     } else if self.terminal_open {
       self.render_terminal_area(cx).into_any_element()
     } else if self.agent_open && !extensions::enabled_agents(cx).is_empty() {
-      self.render_agent_area(window, cx)
+      // The AI view opens over the right of the editor, like the terminals.
+      self.over_editor(editor_area, self.render_agent_area(window, cx), &palette, cx)
     } else {
       editor_area
     };
-    // The saved sidebar width, kept inside the range the panel allows.
-    let sidebar_width =
-      self.settings.read(cx).preferences.sidebar_width.map_or(SIDEBAR_WIDTH, |width| px(width as f32)).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+    // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
+    let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
     let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
     let content = h_flex()
       .flex_1()
       .min_h_0()
-      .child(self.render_activity_bar(cx))
       .child(if self.full_area_open() {
-        // The terminals take everything right of the activity bar: no sidebar and no status bar, like a terminal window.
-        // The status bar stays under the terminals; the other full-width views have none.
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .h_full()
-          .child(div().flex_1().min_h_0().w_full().child(main_area))
-          .when(terminal_shown, |column| column.child(self.render_status_bar(window, cx)))
-          .into_any_element()
+        // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
+        // stays above them, so every view can still be chosen. The status bar stays under the
+        // terminals; the other full-width views have none.
+        let settings_open = self.project_settings.is_some() || self.app_settings.is_some();
+        if settings_open {
+          // The settings views leave the top left corner to the row: it floats over the menu (which keeps room for it), and nothing is
+          // drawn over the rest of the top, so there is no empty strip.
+          div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(div().size_full().child(main_area))
+            // The row floats over the top of the menu; the divider of the group below draws the line at its right.
+            .child(div().absolute().top_0().left_0().w(sidebar_width).child(self.render_activity_row(cx)))
+            .into_any_element()
+        } else {
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(
+              h_flex()
+                .w_full()
+                .flex_none()
+                .bg(palette.rail)
+                // The row over the width of the sidebar, and the same line under the rest of the strip.
+                .child(div().w(sidebar_width).flex_none().child(self.render_activity_row(cx)))
+                .child(div().flex_1().border_b_1().border_color(palette.border)),
+            )
+            .child(div().flex_1().min_h_0().w_full().child(main_area))
+            .when(terminal_shown, |column| column.child(self.render_status_bar(window, cx)))
+            .into_any_element()
+        }
       } else {
         // The group's content (the all-changes toolbar, for one) has a minimum width; `min_w_0` keeps it from pushing the group past
         // the window edge when the window is made narrow.
@@ -1157,7 +1197,11 @@ impl Render for Workspace {
               })
               // `fixed`: the sidebar keeps the width the user gave it when the window is resized; only the main area changes.
               .child(
-                resizable_panel().size(sidebar_width).size_range(SIDEBAR_MIN_WIDTH..SIDEBAR_MAX_WIDTH).fixed().child(self.render_sidebar(window, cx)),
+                resizable_panel()
+                  .size(sidebar_width)
+                  .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
+                  .fixed()
+                  .child(self.render_sidebar(window, cx)),
               )
               // The status bar belongs to the editor: the sidebar runs down to the bottom of the window.
               .child(
@@ -1181,7 +1225,7 @@ impl Render for Workspace {
       .id("workspace")
       .key_context("Workspace")
       .track_focus(&self.focus_handle)
-      .when(self.full_area_open(), |this| {
+      .when(self.full_area_open() || self.terminal_open || self.agent_open, |this| {
         let command_held = window.modifiers().platform;
         this.on_modifiers_changed(move |event, window, _| {
           if event.modifiers.platform != command_held {
@@ -1260,12 +1304,14 @@ impl Render for Workspace {
             .child(self.render_repository_switcher(cx))
             .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
             .children(self.render_favorite_projects(cx))
-            .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, false, &palette, |_, window, cx| {
+            .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
               window.dispatch_action(Box::new(AddProject), cx)
             }))
             .child(div().flex_1())
             .children(self.render_activity_button(cx))
-            .children(self.render_update_button(cx)),
+            .children(self.render_update_button(cx))
+            .child(self.render_title_tools(cx))
+            .child(self.render_profile_picker(cx)),
         ),
       )
       .child(match &self.activity_log {
