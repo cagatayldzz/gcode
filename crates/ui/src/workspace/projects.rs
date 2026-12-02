@@ -235,7 +235,8 @@ impl Workspace {
     }
   }
 
-  /// Toggle the project star and close its running sessions when it leaves favorites.
+  /// Toggle the project star and close its running sessions when it leaves favorites. An open project that leaves favorites hands the
+  /// window to the first remaining favorite, or to no project when none is left, so no tab stays in the title bar for an unstarred project.
   pub(crate) fn toggle_favorite(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
     let favorite = self.projects.projects.iter().find(|project| project.path == path).is_some_and(|project| project.favorite);
     self.projects.set_favorite(path, !favorite);
@@ -243,6 +244,15 @@ impl Workspace {
       self.close_project_sessions(path, cx);
       if self.projects.active.as_deref() == Some(path) && (self.terminal_open || self.agent_open) {
         self.hide_terminal(window, cx);
+      }
+      // The title bar lists favorites only; the project being unstarred must not stay behind as a lead tab.
+      if self.projects.active.as_deref() == Some(path) {
+        let next = self.projects.favorites().next().map(|project| project.path.clone());
+        match next {
+          Some(next) => self.select_project(next, window, cx),
+          // With no favorite left, no project stays open; the window shows that no project is selected.
+          None => self.switch_project(window, cx, |projects| projects.active = None),
+        }
       }
     }
     self.persist_projects();

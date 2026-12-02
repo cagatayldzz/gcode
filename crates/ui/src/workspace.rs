@@ -1090,6 +1090,18 @@ impl Render for Workspace {
       settings.clone().into_any_element()
     } else if let Some(settings) = &self.app_settings {
       settings.clone().into_any_element()
+    } else if self.projects.active.is_none() && !self.editor_panels().any(|panel| panel.read(cx).has_tabs()) {
+      // No project is open (every favorite was removed): say so instead of showing an empty editor. Files that are open, such as
+      // recovered edits, keep the editor.
+      Empty::new()
+        .size_full()
+        .child(
+          EmptyHeader::new()
+            .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::new(IconName::FolderClosed)))
+            .title(EmptyTitle::new().child("No project selected"))
+            .description(EmptyDescription::new().child("Choose a project from the project menu in the title bar.")),
+        )
+        .into_any_element()
     } else if self.terminal_open && self.terminal_docked {
       v_resizable("bottom-terminal-split")
         .child(resizable_panel().child(editor_area))

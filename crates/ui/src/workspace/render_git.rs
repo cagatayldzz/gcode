@@ -40,12 +40,13 @@ impl Workspace {
     let palette = colors(cx);
     let theme = cx.theme().clone();
     let workspace = cx.entity();
-    // Lead with the open project if it is outside favorites, then keep favorites in their saved order.
+    // Favorites come first in their saved order; the open project that is outside favorites, the most recently opened, comes last.
     let open = self.projects.active.as_ref();
     let unstarred = self.projects.projects.iter().find(|project| !project.favorite && open == Some(&project.path));
-    let mut tabs: Vec<_> = unstarred
-      .into_iter()
-      .chain(self.projects.favorites())
+    let mut tabs: Vec<_> = self
+      .projects
+      .favorites()
+      .chain(unstarred)
       .map(|project| {
         let starred = project.favorite;
         let path = project.path.clone();
@@ -162,9 +163,10 @@ impl Workspace {
         }
       })
       .collect();
-    // Separate the temporary tab from the favorites only when both are present.
+    // Separate the temporary tab, which comes last, from the favorites only when both are present.
     if unstarred.is_some() && tabs.len() > 1 {
-      tabs.insert(1, Separator::vertical().w_px().h_5().flex_none().color(palette.border).into_any_element());
+      let last = tabs.len() - 1;
+      tabs.insert(last, Separator::vertical().w_px().h_5().flex_none().color(palette.border).into_any_element());
     }
     tabs
   }
