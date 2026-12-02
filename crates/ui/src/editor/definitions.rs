@@ -4,8 +4,8 @@ use super::*;
 use anyhow::Result;
 use gpui_kit::base::input::{CodeActionProvider, CompletionProvider, DefinitionProvider, HoverProvider, Position, RopeExt as _};
 use lsp_types::{
-  CodeAction, CodeActionOrCommand, CompletionContext, CompletionResponse, CompletionTextEdit, DocumentChanges, Hover, LocationLink, OneOf, Range,
-  TextEdit, Uri,
+  CodeAction, CodeActionOrCommand, CompletionContext, CompletionResponse, CompletionTextEdit, DocumentChanges, Hover, HoverContents, LocationLink,
+  MarkupContent, MarkupKind, OneOf, Range, TextEdit, Uri,
 };
 use serde_json::{json, Value};
 use std::str::FromStr as _;
@@ -172,10 +172,40 @@ impl HoverProvider for LanguageProvider {
       let mut hover: Option<Hover> = serde_json::from_value(answer.await.ok().and_then(std::result::Result::ok).unwrap_or_default()).ok().flatten();
       if let Some(hover) = &mut hover {
         hover.range = hover.range.map(|range| editor_range(&text, range));
+        // Style the leading signature through the Kit's Markdown renderer so hover placement and selection stay native.
+        if let HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }) = &mut hover.contents {
+          *value = format_hover_signature(value);
+        }
       }
       Ok(hover)
     })
   }
+}
+
+/// Give a leading fenced signature a visual rail while keeping the server's documentation below it.
+fn format_hover_signature(markdown: &str) -> String {
+  let source = markdown.trim_start_matches(['\r', '\n']);
+  let Some((opening, body)) = source.split_once('\n') else { return markdown.to_owned() };
+  let marker = opening.chars().next().filter(|character| matches!(character, '`' | '~'));
+  let Some(marker) = marker else { return markdown.to_owned() };
+  let fence_len = opening.bytes().take_while(|byte| *byte == marker as u8).count();
+  if fence_len < 3 || opening[fence_len..].trim().is_empty() || opening[fence_len..].contains(marker) {
+    return markdown.to_owned();
+  }
+
+  // A matching or longer fence closes the signature. Shorter fences can be part of its code.
+  let mut signature_end = opening.len() + 1;
+  for line in body.split_inclusive('\n') {
+    signature_end += line.len();
+    let candidate = line.trim_end().trim_start_matches(' ');
+    if line.len() - line.trim_start_matches(' ').len() < 4 && candidate.len() >= fence_len && candidate.chars().all(|character| character == marker) {
+      // Keep the complete code fence inside the rail so syntax highlighting still applies.
+      let signature = source[..signature_end].lines().map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n");
+      let documentation = &source[signature_end..];
+      return if documentation.trim().is_empty() { signature } else { format!("{signature}\n\n{documentation}") };
+    }
+  }
+  markdown.to_owned()
 }
 
 impl CodeActionProvider for LanguageProvider {

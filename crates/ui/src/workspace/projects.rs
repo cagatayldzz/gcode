@@ -15,7 +15,7 @@ impl Workspace {
       return;
     };
     let description: SharedString = format!(
-      "Language servers can run code from {}. Enable them only if you trust this project. Approval ends when you switch projects or close this window.",
+      "Language servers can run code from {}. Enable them only if you trust this project. The app remembers your approval when you reopen the project.",
       display_path(&root)
     )
     .into();
@@ -30,6 +30,8 @@ impl Workspace {
                 panel.update(cx, |editor, cx| editor.enable_language_servers(project.clone(), root.clone(), window, cx));
               }
               this.remember_language_approval(root.clone(), true, cx);
+              // Replace the permission prompt with confirmation once approval is saved.
+              window.remove_notification::<EnableProjectLanguageServers>(cx);
               window.push_notification(Notification::info("Language servers enabled for this project."), cx);
             } else {
               window.push_notification(crate::failure("The project folder changed. Enable language servers again for the current project."), cx);
