@@ -374,7 +374,7 @@ impl Workspace {
         ("Show or hide the AI view", &ToggleAgents),
         ("Settings", &OpenSettings),
       ];
-      dialog.centered().title("Keyboard shortcuts").width(px(440.)).p_5().child(
+      dialog.centered_modal().title("Keyboard shortcuts").width(px(440.)).p_5().child(
         v_flex().gap_4().child(shortcut_section("In the terminal", &terminal, Some("Terminal"), &palette, window)).child(shortcut_section(
           "Everywhere",
           &general,
@@ -406,7 +406,7 @@ impl Workspace {
       this.focus_pane(&terminal, window, cx);
     }));
     let shown = picker.clone();
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered().title("Mention projects").width(px(440.)).p_5().child(shown.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Mention projects").width(px(440.)).p_5().child(shown.clone()));
     let focus = picker.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));
   }

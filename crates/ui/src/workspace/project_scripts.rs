@@ -157,7 +157,7 @@ impl Workspace {
         );
       }
       dialog
-        .centered()
+        .centered_modal()
         .title("Project Scripts")
         .w(rems(44.))
         .confirm()

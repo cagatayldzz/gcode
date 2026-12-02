@@ -163,7 +163,7 @@ impl Workspace {
         }
       });
       alert
-        .centered()
+        .centered_modal()
         .title(title)
         .description(description.clone())
         .confirm()

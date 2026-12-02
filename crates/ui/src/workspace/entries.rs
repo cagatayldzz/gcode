@@ -49,7 +49,7 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     window.open_dialog(cx, move |dialog, _, cx| {
       dialog
-        .centered()
+        .centered_modal()
         .title(title.clone())
         .width(px(420.))
         .p_5()

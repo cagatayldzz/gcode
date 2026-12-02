@@ -2,6 +2,7 @@
 
 use super::{SearchCancellation, SidebarTab, Workspace};
 use crate::{
+  components::CenteredModal as _,
   project_search,
   theme::{colors, FONT_SIZE_SM},
   OpenSearchResults, SearchProject,
@@ -174,7 +175,7 @@ impl Workspace {
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, root, edits) = (workspace.clone(), root.clone(), edits.clone());
           alert
-            .centered()
+            .centered_modal()
             .title(title.clone())
             .description("This writes the replacement to the project files on disk.")
             .confirm()

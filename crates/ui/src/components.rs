@@ -9,6 +9,7 @@ use gpui_kit::{
   component::{
     button::ButtonCustomVariant,
     clipboard::Clipboard,
+    dialog::{AlertDialog, Dialog, DialogEntrance},
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
@@ -19,6 +20,28 @@ use gpui_kit::{
   *,
 };
 use ws_storage::Project;
+
+/// Shares the fade transition for centered dialogs and alerts.
+pub(crate) trait CenteredModal {
+  /// Keep the modal centered while its opacity changes.
+  fn centered_modal(self) -> Self;
+}
+
+// Preserve the standard dialog's content and controls while applying the shared transition.
+impl CenteredModal for Dialog {
+  /// Center the dialog and fade it in and out.
+  fn centered_modal(self) -> Self {
+    self.centered().entrance(DialogEntrance::Fade)
+  }
+}
+
+// Apply the same transition to alerts while retaining their confirmation behavior.
+impl CenteredModal for AlertDialog {
+  /// Center the alert and fade it in and out.
+  fn centered_modal(self) -> Self {
+    self.centered().entrance(DialogEntrance::Fade)
+  }
+}
 
 /// The blue fill of a chosen avatar, tab or option. The kit's own primary style inverts the text color,
 /// which is black on white in a dark theme.

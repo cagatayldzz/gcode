@@ -1,5 +1,6 @@
 //! The file-by-file controls for a pending Git merge.
 
+use crate::components::CenteredModal as _;
 use crate::{theme::colors, ToggleTerminal};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -145,7 +146,7 @@ impl MergeDialog {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let dialog = dialog.clone();
       alert
-        .centered()
+        .centered_modal()
         .title("Abort this merge?")
         .description("The repository will return to its state before the merge. Conflict resolutions from this merge will be discarded.")
         .confirm()

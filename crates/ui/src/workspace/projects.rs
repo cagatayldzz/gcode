@@ -22,20 +22,22 @@ impl Workspace {
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, project, root) = (workspace.clone(), project.clone(), root.clone());
-      alert.centered().title("Enable language servers?").description(description.clone()).confirm().ok_text("Enable").on_ok(move |_, window, cx| {
-        workspace.update(cx, |this, cx| {
-          if this.projects.active.as_ref() == Some(&project) && project.canonicalize().ok().as_ref() == Some(&root) {
-            for panel in this.editor_panels() {
-              panel.update(cx, |editor, cx| editor.enable_language_servers(project.clone(), root.clone(), window, cx));
+      alert.centered_modal().title("Enable language servers?").description(description.clone()).confirm().ok_text("Enable").on_ok(
+        move |_, window, cx| {
+          workspace.update(cx, |this, cx| {
+            if this.projects.active.as_ref() == Some(&project) && project.canonicalize().ok().as_ref() == Some(&root) {
+              for panel in this.editor_panels() {
+                panel.update(cx, |editor, cx| editor.enable_language_servers(project.clone(), root.clone(), window, cx));
+              }
+              this.remember_language_approval(root.clone(), true, cx);
+              window.push_notification(Notification::info("Language servers enabled for this project."), cx);
+            } else {
+              window.push_notification(crate::failure("The project folder changed. Enable language servers again for the current project."), cx);
             }
-            this.remember_language_approval(root.clone(), true, cx);
-            window.push_notification(Notification::info("Language servers enabled for this project."), cx);
-          } else {
-            window.push_notification(crate::failure("The project folder changed. Enable language servers again for the current project."), cx);
-          }
-        });
-        true
-      })
+          });
+          true
+        },
+      )
     });
   }
 
@@ -163,7 +165,7 @@ impl Workspace {
         projects.set_favorite(&path, true);
       });
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered().p_0().width(px(560.)).child(setup.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().p_0().width(px(560.)).child(setup.clone()));
   }
 
   /// Writes the project list; a failure is logged, the window keeps working.
@@ -310,7 +312,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, path) = (workspace.clone(), path.clone());
       alert
-        .centered()
+        .centered_modal()
         .title(title.clone())
         .description("The project leaves the list and its terminals stop. The folder and its files stay on disk.")
         .width(px(430.))
@@ -514,7 +516,7 @@ impl Workspace {
     );
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chosen) = (workspace.clone(), chosen.clone());
-      alert.centered().title(title.clone()).description(description.clone()).width(px(460.)).confirm().ok_text("Rename").on_ok(
+      alert.centered_modal().title(title.clone()).description(description.clone()).width(px(460.)).confirm().ok_text("Rename").on_ok(
         move |_, window, cx| {
           workspace.update(cx, |this, cx| this.rename_repository_then_save(chosen.clone(), window, cx));
           true

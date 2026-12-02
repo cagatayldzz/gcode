@@ -1,6 +1,7 @@
 //! Git change markers and review controls for the active editor buffer.
 
 use super::*;
+use crate::components::CenteredModal as _;
 use crate::{diff_view, theme::colors};
 use gpui_kit::base::input::{GutterDecoration, GutterDecorationCollection, RopeExt as _};
 use gpui_kit::component::button::ButtonVariant;
@@ -331,7 +332,7 @@ impl EditorPanel {
       window.open_alert_dialog(cx, move |alert, _, _| {
         let (editor, path, patch, lines) = (editor.clone(), path.clone(), patch.clone(), lines.clone());
         alert
-          .centered()
+          .centered_modal()
           .title("Revert this block?")
           .description("This removes the selected block of unstaged changes from the file.")
           .confirm()

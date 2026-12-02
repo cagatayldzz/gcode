@@ -6,6 +6,10 @@ English for all project-owned identifiers, comments, UI text, logs, tests, docs 
 
 2 spaces, LF, final newline (EditorConfig and `rustfmt.toml` match). Run `cargo fmt --all` after Rust changes. In Rust, one blank line after imports and between items.
 
+# Code comments
+
+Write an English explanation immediately above every new Rust item, including traits, trait methods, implementations, functions, types and constants. Use doc comments for documented items and regular comments for implementation blocks. Add comments above new or changed logic blocks to explain their purpose and the reasoning behind state, event handling and other decisions. Update existing comments when behavior changes. Review the diff for missing explanations before finishing.
+
 # Layout
 
 The product's name is written in `product.toml` only; code, scripts and workflows read it from there (`ws-product` in Rust, `scripts/product.sh` in shell). Never write the product name in code, identifiers, file names or tests: crates and types are named without it.

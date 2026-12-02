@@ -8,7 +8,7 @@ use crate::{
   change_view::ChangeView,
   commit_settings::{CommitSettings, CommitSettingsSaved},
   commit_view::CommitView,
-  components::{avatar_look, display_path, selected_style, strip, strip_tab},
+  components::{avatar_look, display_path, selected_style, strip, strip_tab, CenteredModal as _},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
   editor::{ActiveTab, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},

@@ -44,7 +44,7 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, root) = (workspace.clone(), root.clone());
-      alert.centered().title(title.clone()).description(description).confirm().ok_text(button).ok_variant(ButtonVariant::Danger).on_ok(
+      alert.centered_modal().title(title.clone()).description(description).confirm().ok_text(button).ok_variant(ButtonVariant::Danger).on_ok(
         move |_, window, cx| {
           let _ = workspace.update(cx, |this, cx| this.run_git_operation(root.clone(), operation, step, window, cx));
           true
@@ -621,7 +621,7 @@ impl Workspace {
   pub(super) fn show_merge_dialog(dialog: Entity<MergeDialog>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |surface, window, _| {
       surface
-        .centered()
+        .centered_modal()
         .title("Resolve merge conflicts")
         .width(window.rem_size() * 42.)
         .close_button(false)
@@ -723,7 +723,7 @@ impl Workspace {
         this.flag_account_issue(&url, IssueKind::PullRequests, cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered().title("Create a pull request").width(px(600.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Create a pull request").width(px(600.)).p_5().child(form.clone()));
   }
 
   /// Opens or closes the branch menu; opening reads the local branches and clears the filter.
@@ -751,10 +751,13 @@ impl Workspace {
     };
     let text = SharedString::from(format!("Your new branch will be based on your currently checked out branch ({current}).{about_default}"));
     let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
-    self._dialog_subscription = Some(cx.subscribe_in(&input, window, |this, input, event: &InputEvent, window, cx| {
+    // Keep the checkbox state across dialog rebuilds and share it between Enter and the submit button.
+    let favorite = Rc::new(Cell::new(false));
+    let enter_favorite = favorite.clone();
+    self._dialog_subscription = Some(cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
       if let InputEvent::PressEnter { .. } = event {
         let name = input.read(cx).value().to_string();
-        this.create_branch_asking(name, window, cx);
+        this.create_branch_asking(name, enter_favorite.get(), window, cx);
       }
     }));
     let workspace = cx.entity();
@@ -762,8 +765,10 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     window.open_dialog(cx, move |dialog, _, cx| {
       let (create, name) = (workspace.clone(), field.clone());
+      // The checkbox updates the same state the submit button reads.
+      let (toggle_favorite, submit_favorite) = (favorite.clone(), favorite.clone());
       dialog
-        .centered()
+        .centered_modal()
         .title("Create a Branch")
         .width(px(480.))
         .p_5()
@@ -772,7 +777,11 @@ impl Workspace {
             .gap_2()
             .child(Label::new("Name").font_weight(FontWeight::SEMIBOLD))
             .child(crate::components::soft_input(&field, cx))
-            .child(Label::new(text.clone()).text_size(FONT_SIZE_SM).text_color(muted)),
+            .child(Label::new(text.clone()).text_size(FONT_SIZE_SM).text_color(muted))
+            .child(Checkbox::new("new-branch-favorite").label("Add to favorites").checked(favorite.get()).on_click(move |checked, window, _| {
+              toggle_favorite.set(*checked);
+              window.refresh();
+            })),
         )
         .footer(
           h_flex()
@@ -781,7 +790,7 @@ impl Workspace {
             .child(Button::new("new-branch-cancel").outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
             .child(Button::new("new-branch-create").primary().label("Create Branch").on_click(move |_, window, cx| {
               let name = name.read(cx).value().to_string();
-              create.update(cx, |this, cx| this.create_branch_asking(name, window, cx));
+              create.update(cx, |this, cx| this.create_branch_asking(name, submit_favorite.get(), window, cx));
             })),
         )
     });

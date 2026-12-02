@@ -41,51 +41,59 @@ impl Workspace {
   }
 
   /// Creates a branch and switches to it. With uncommitted changes it first asks what to do with them: they come along, or stay
-  /// stashed on the branch being left.
-  pub(super) fn create_branch_asking(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+  /// stashed on the branch being left. Carry the favorite choice through that confirmation.
+  pub(super) fn create_branch_asking(&mut self, name: String, favorite: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
       window.push_notification(crate::failure("Open a project first."), cx);
       return;
     };
-    // A name that cannot be used is reported before anything is asked.
-    if let Err(message) = ws_git::check_new_branch(&root, name.trim()) {
+    // Validate before asking about changes and use the trimmed name for Git and favorites.
+    let name = name.trim().to_owned();
+    if let Err(message) = ws_git::check_new_branch(&root, &name) {
       window.push_notification(crate::failure(message), cx);
       return;
     }
     window.close_dialog(cx);
     if self.git.as_ref().is_some_and(|git| git.changes.is_empty()) {
-      self.run_create(name, None, window, cx);
+      self.run_create(root, name, None, favorite, window, cx);
     } else {
       let target = name.clone();
       self.ask_changes(
         "Create a Branch",
         "Create Branch",
         name,
-        move |this, changes, window, cx| this.run_create(target.clone(), Some(changes), window, cx),
+        move |this, changes, window, cx| this.run_create(root.clone(), target.clone(), Some(changes), favorite, window, cx),
         window,
         cx,
       );
     }
   }
 
-  /// Run branch creation in the background and refresh branch state when it completes.
-  fn run_create(&mut self, name: String, changes: Option<Changes>, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+  /// Create the branch in the background and refresh its repository on completion.
+  /// Save the favorite only after Git succeeds, using the repository that started the job.
+  fn run_create(&mut self, root: PathBuf, name: String, changes: Option<Changes>, favorite: bool, window: &mut Window, cx: &mut Context<Self>) {
     let work = cx.background_executor().spawn({
       let root = root.clone();
       async move {
-        match changes {
+        let result = match changes {
           Some(changes) => ws_git::create_branch_with(&root, &name, changes),
           None => ws_git::create_branch(&root, &name),
-        }
+        };
+        // Return the created branch name to the UI so it can save the favorite.
+        result.map(|()| name)
       }
     });
     cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         this.settle_job(&root, cx);
-        if let Err(message) = result {
-          window.push_notification(crate::failure(message), cx);
+        match result {
+          Ok(name) if favorite => {
+            this.projects.set_favorite_branch(&root, &name, true);
+            this.persist_projects();
+          }
+          Ok(_) => {}
+          Err(message) => window.push_notification(crate::failure(message), cx),
         }
         cx.notify();
       });
@@ -112,69 +120,59 @@ impl Workspace {
     let choice = Rc::new(Cell::new(Changes::Leave));
     window.open_dialog(cx, move |dialog, _, cx| {
       let palette = colors(cx);
+      // Make the whole row a radio control so clicks and keyboard focus use the same target.
       let option = |id: &'static str, value: Changes, title: String, detail: &'static str| {
         let chosen = choice.get() == value;
-        let (choice, radio_choice) = (choice.clone(), choice.clone());
-        h_flex()
-          .id(id)
+        let choice = choice.clone();
+        Radio::new(id)
+          .checked(chosen)
+          .accessibility_label(title.clone())
+          .w_full()
           .gap_3()
           .px_3()
           .py_2p5()
-          .items_start()
+          .rounded_md()
+          .border_1()
+          .border_color(palette.border)
           .cursor_pointer()
           .when(chosen, |row| row.bg(palette.surface))
-          .child(div().pt_0p5().child(Radio::new(SharedString::from(format!("{id}-radio"))).checked(chosen).on_click(move |_, window, _| {
-            radio_choice.set(value);
-            window.refresh();
-          })))
-          .child(
-            // `min_w_0` lets the column shrink to the dialog and a `div` wraps its text, so a long line never runs out of the box.
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .gap_0p5()
-              .child(Label::new(title).font_weight(FontWeight::MEDIUM))
-              .child(div().text_color(palette.text_secondary).text_size(FONT_SIZE_SM).child(detail)),
-          )
-          .on_click(move |_, window, _| {
+          .child(div().text_size(FONT_SIZE).font_weight(FontWeight::MEDIUM).child(title))
+          .child(div().text_color(palette.text_secondary).text_size(FONT_SIZE_SM).child(detail))
+          .on_change(move |_, window, _| {
             choice.set(value);
             window.refresh();
           })
       };
       let (switch_workspace, switch_run, switch_choice) = (workspace.clone(), run.clone(), choice.clone());
       dialog
-        .centered()
+        .centered_modal()
         .title(title)
         .width(px(480.))
         .p_5()
         .child(
           v_flex()
-            .gap_4()
-            .pt_2()
-            .pb_5()
-            .child(Label::new("You have changes on this branch. What would you like to do with them?").text_color(palette.text_secondary))
+            .gap_3()
+            .child(
+              div().text_size(FONT_SIZE).text_color(palette.text_secondary).child("Choose what to do with the uncommitted changes on this branch."),
+            )
             .child(
               v_flex()
-                .rounded_md()
-                .border_1()
-                .border_color(palette.border)
-                .overflow_hidden()
+                .gap_2()
                 .child(option(
                   "switch-leave-option",
                   Changes::Leave,
                   format!("Leave my changes on {current}"),
-                  "Your in-progress work will be stashed on this branch for you to return to later",
+                  "Stash your changes on the current branch.",
                 ))
-                .child(div().h_px().bg(palette.border))
                 .child(option(
                   "switch-bring-option",
                   Changes::Bring,
                   format!("Bring my changes to {name}"),
-                  "Your in-progress work will follow you to the new branch",
+                  "Keep your changes in the working tree.",
                 )),
             ),
         )
-        .child(h_flex().gap_2().justify_end().child(dialog_button("switch-cancel", "Cancel", false, |_, _| {})).child(dialog_button(
+        .footer(h_flex().gap_2().justify_end().child(dialog_button("switch-cancel", "Cancel", false, |_, _| {})).child(dialog_button(
           "switch-confirm",
           confirm,
           true,
@@ -287,7 +285,7 @@ impl Workspace {
           .child(button("Discard", false))
       });
       dialog
-        .centered()
+        .centered_modal()
         .title("Stashed changes")
         .description(description.clone())
         .confirm()
@@ -395,7 +393,7 @@ impl Workspace {
         }
       };
       dialog
-        .centered()
+        .centered_modal()
         .title(format!("Delete {name}?"))
         .width(px(480.))
         .p_5()
@@ -450,7 +448,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
-        .centered()
+        .centered_modal()
         .title(format!("Revert {short}?"))
         .description("A new commit is added that undoes the changes of this one. Nothing is rewritten.")
         .width(px(430.))

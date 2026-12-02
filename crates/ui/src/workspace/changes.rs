@@ -111,7 +111,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, root, files) = (workspace.clone(), root.clone(), files.clone());
       alert
-        .centered()
+        .centered_modal()
         .title(title.clone())
         .description(description.clone())
         .width(px(430.))
@@ -141,7 +141,7 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let workspace = workspace.clone();
-      let alert = alert.centered().title(title.clone()).description(description.clone());
+      let alert = alert.centered_modal().title(title.clone()).description(description.clone());
       if !can_act {
         return alert;
       }

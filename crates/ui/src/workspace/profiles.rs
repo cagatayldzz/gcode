@@ -129,7 +129,7 @@ impl Workspace {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
-        .centered()
+        .centered_modal()
         .title(title.clone())
         .description("Its project list, settings and connected accounts are deleted. The projects' folders stay on disk.")
         .width(px(430.))

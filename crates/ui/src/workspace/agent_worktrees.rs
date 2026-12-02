@@ -145,7 +145,7 @@ impl Workspace {
               .on_click(move |_, window, cx| focus.dispatch_action(&action, window, cx)),
           )
       });
-      dialog.centered().title("Agent Changes").width(SESSIONS_WIDTH).child(
+      dialog.centered_modal().title("Agent Changes").width(SESSIONS_WIDTH).child(
         v_flex()
           .gap_2()
           .when(sessions.is_empty(), |list| list.child(Label::new("No agent worktrees for this project.").text_color(muted)))
@@ -174,7 +174,7 @@ impl Workspace {
       let (refresh, checkout, base) = (diff.clone(), checkout.clone(), base.clone());
       let (focus, open) = (focus.clone(), open.clone());
       let height = window.viewport_size().height * 0.64;
-      dialog.centered().title(title.clone()).width(REVIEW_WIDTH).child(
+      dialog.centered_modal().title(title.clone()).width(REVIEW_WIDTH).child(
         v_flex()
           .h(height)
           .gap_2()
