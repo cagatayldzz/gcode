@@ -1209,6 +1209,8 @@ impl Workspace {
       return Label::new("No matching branches").px_2().py_1().text_color(theme.muted_foreground).into_any_element();
     }
     let heading = |text: &'static str| Label::new(text).px_3().pt_2().pb_1().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground);
+    // Use the matcher's saved favorites so clicking a star also moves the branch to its new section.
+    let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path)).unwrap_or_default();
     let row = |branch: &BranchRef, cx: &mut Context<Self>| {
       let name = branch.name.clone();
       h_flex()
@@ -1222,6 +1224,7 @@ impl Workspace {
         .child(Icon::empty().path("icons/git-branch.svg").size_4().text_color(theme.muted_foreground))
         .child(Label::new(branch.name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
         .child(Label::new(format!("{}↓ {}↑", branch.behind, branch.ahead)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+        .child(branch_favorite_button(&branch.name, starred.contains(&branch.name), cx))
         .on_click(cx.listener(move |this, _, window, cx| this.choose_compare_branch(name.clone(), window, cx)))
         .into_any_element()
     };

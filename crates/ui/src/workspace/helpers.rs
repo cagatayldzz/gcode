@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// Toggle a branch favorite from either picker without activating the surrounding branch row.
+pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Workspace>) -> Button {
+  let label = if favorite { "Remove from favorites" } else { "Add to favorites" };
+  let palette = colors(cx);
+  let branch = name.to_owned();
+  Button::new(SharedString::from(format!("branch-star-{name}")))
+    .ghost()
+    .xsmall()
+    .size_6()
+    .flex_none()
+    .accessibility_label(format!("{label}: {name}"))
+    .tooltip(label)
+    .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_4().text_color(if favorite {
+      palette.modified
+    } else {
+      palette.text_secondary
+    }))
+    .on_click(cx.listener(move |this, _, _, cx| {
+      cx.stop_propagation();
+      this.toggle_favorite_branch(&branch, cx);
+    }))
+}
+
 /// A small terminal icon that blinks while a command runs in the project's terminal, shown on the project's tab.
 pub(super) fn terminal_activity_icon(cx: &App) -> impl IntoElement {
   div().flex_none().child(Icon::empty().path("icons/terminal.svg").size_3p5().text_color(colors(cx).text_secondary)).with_animation(

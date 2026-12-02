@@ -229,7 +229,6 @@ impl Workspace {
           let make_row = |entry: &ws_git::BranchEntry| -> AnyElement {
             let ws_git::BranchEntry { name, remote, time, default, .. } = entry.clone();
             let favorite = starred.contains(&name);
-            let (star_workspace, star_name) = (workspace.clone(), name.clone());
             let selected = name == current.as_ref() && remote.is_none();
             let workspace = workspace.clone();
             let menu_workspace = workspace.clone();
@@ -248,34 +247,8 @@ impl Workspace {
               .cursor_pointer()
               .when(selected, |row| row.bg(palette.selected))
               .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-              // The star, at the left: filled for a starred branch, an outline otherwise. The default branch is always on top, so
-              // it has none and its name starts at the row's edge.
-              .when(!default, |row| {
-                row.child(
-                  div()
-                    .id(SharedString::from(format!("branch-star-{name}")))
-                    .size_6()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|star| star.bg(palette.hover))
-                    .when(!favorite, |star| star.opacity(0.5))
-                    .tooltip(move |window, cx| Tooltip::new(if favorite { "Remove from favorites" } else { "Add to favorites" }).build(window, cx))
-                    .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_4().text_color(if favorite {
-                      palette.modified
-                    } else {
-                      theme.muted_foreground
-                    }))
-                    .on_click(move |_, _, cx| {
-                      // The click must not also switch the branch.
-                      cx.stop_propagation();
-                      star_workspace.update(cx, |this, cx| this.toggle_favorite_branch(&star_name, cx));
-                    }),
-                )
-              })
+              // The default branch has a fixed position at the top of this picker.
+              .when(!default, |row| row.child(branch_favorite_button(&name, favorite, cx)))
               .child(
                 Label::new(name.clone()).font_weight(FontWeight::MEDIUM).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis(),
               )
