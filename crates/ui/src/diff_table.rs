@@ -3,7 +3,7 @@
 //! changed (never the indentation) emphasized. The lines come from [`crate::diff_model`]; this file is only the drawing.
 
 use crate::{
-  diff_model::{self, ChangeGroup, Edge, Expansion, Layout, LineKind, Patch, Row},
+  diff_model::{self, Edge, Expansion, Layout, LineKind, Patch, Row},
   diff_view::{highlight_theme, set_wraps, styles_of, wraps},
   editor::language_for,
   settings::{code_font_size, SettingsModel},
@@ -14,7 +14,6 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     h_flex,
     highlighter::HighlightTheme,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
@@ -31,9 +30,6 @@ const MONO_ADVANCE: f32 = 0.62;
 
 /// What a line-number column has beside its digits.
 const NUMBER_PADDING: Pixels = px(28.);
-
-/// The column of check boxes beside the diff of a file that can be staged.
-const CHECK_WIDTH: Pixels = px(28.);
 
 /// The column with the `+` or `−` sign, and the room around the code, for the width of a line that is not wrapped.
 const SIGN_WIDTH: Pixels = px(20.);
@@ -53,7 +49,7 @@ pub(crate) enum Staging {
   Staged,
 }
 
-/// A click on the check box of a run of changed lines (the number is the run's position in the diff).
+/// A click on a line number that toggles staging for a run of changed lines (the number is the run's position in the diff).
 pub(crate) struct ToggleGroup(pub usize);
 
 impl EventEmitter<ToggleGroup> for DiffTable {}
@@ -199,7 +195,6 @@ pub(crate) struct DiffTable {
   text_selection: Option<(Spot, Spot)>,
   selecting_text: bool,
   /// The runs of changed lines, the run each line is in, and whether each run is staged; none when the file cannot be staged here.
-  groups: Vec<ChangeGroup>,
   line_group: Vec<Option<usize>>,
   staging: Option<Vec<Staging>>,
 }
@@ -241,13 +236,12 @@ impl DiffTable {
       dragging: false,
       text_selection: None,
       selecting_text: false,
-      groups,
       line_group,
       staging: None,
     }
   }
 
-  /// Shows which runs of changed lines are staged (none: no check boxes).
+  /// Show which runs of changed lines are staged, or disable staging in the gutter.
   pub fn set_staging(&mut self, staging: Option<Vec<Staging>>, cx: &mut Context<Self>) {
     if self.staging != staging {
       self.staging = staging;
@@ -402,9 +396,7 @@ impl DiffTable {
   fn row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
     let size = code_font_size(&self.settings, cx);
     match self.layout.rows[ix].clone() {
-      Row::Line(line) => {
-        div().w_full().flex().child(self.check_cell(ix, Some(line), size, cx)).child(self.cell(line, Numbers::Both, size, cx)).into_any_element()
-      }
+      Row::Line(line) => div().w_full().flex().child(self.cell(line, Numbers::Both, size, cx)).into_any_element(),
       Row::Pair(old, new) => {
         let palette = colors(cx);
         let side = |line: Option<usize>, numbers: Numbers, cx: &mut Context<Self>| match line {
@@ -423,7 +415,6 @@ impl DiffTable {
           .id(("diff-pair", ix))
           .w_full()
           .items_stretch()
-          .child(self.check_cell(ix, old.or(new), size, cx))
           .child(side(old, Numbers::Old, cx))
           .child(div().w_px().flex_none().self_stretch().bg(palette.border))
           .child(side(new, Numbers::New, cx))
@@ -431,42 +422,6 @@ impl DiffTable {
       }
       Row::Fold { hidden, base, edge, label } => self.fold_row(hidden, base, edge, label, size, cx),
     }
-  }
-
-  /// The column of the check box that stages a run of changed lines: the box sits on the run's first line, the rest of the run only
-  /// continues the gutter. Nothing when the file cannot be staged.
-  fn check_cell(&self, row: usize, line: Option<usize>, size: Pixels, cx: &mut Context<Self>) -> AnyElement {
-    let Some(staging) = &self.staging else { return div().into_any_element() };
-    let palette = colors(cx);
-    let group = line.and_then(|line| self.line_group[line]);
-    let background = match line.map(|line| self.patch.lines[line].kind) {
-      Some(LineKind::Added) => palette.diff_added_gutter,
-      Some(LineKind::Removed) => palette.diff_removed_gutter,
-      _ => Hsla::transparent_black(),
-    };
-    let first = group.is_some_and(|group| line == Some(self.groups[group].lines.start) || self.row_has(row, self.groups[group].lines.start));
-    let cell = div().id(("diff-check", row)).w(CHECK_WIDTH).flex_none().self_stretch().flex().items_center().justify_center().bg(background);
-    match group.filter(|_| first) {
-      Some(group) => {
-        let state = staging.get(group).copied().unwrap_or(Staging::Unstaged);
-        cell
-          .h(size * LINE_HEIGHT)
-          .child(
-            Checkbox::new(SharedString::from(format!("stage-group-{group}")))
-              .checked(state == Staging::Staged)
-              .indeterminate(state == Staging::Partial)
-              .tooltip(if state == Staging::Staged { "Unstage these changes" } else { "Stage these changes" })
-              .on_click(cx.listener(move |_, _: &bool, _, cx| cx.emit(ToggleGroup(group)))),
-          )
-          .into_any_element()
-      }
-      None => cell.into_any_element(),
-    }
-  }
-
-  /// Whether the layout row `row` holds line `line` (a side by side row holds two).
-  fn row_has(&self, row: usize, line: usize) -> bool {
-    matches!(&self.layout.rows[row], Row::Pair(old, new) if *old == Some(line) || *new == Some(line))
   }
 
   /// The width of one line-number column.
@@ -477,12 +432,11 @@ impl DiffTable {
   /// The width of the table when lines do not wrap: the longest line with the columns around it, twice in side by side.
   fn content_width(&self, size: Pixels) -> Pixels {
     let numbers = self.number_width(size);
-    let check = if self.staging.is_some() { CHECK_WIDTH } else { Pixels::ZERO };
     let code = px(self.widest as f32 * MONO_ADVANCE * f32::from(size)) + CODE_PADDING + SIGN_WIDTH;
     if self.split {
-      (numbers + code) * 2. + px(1.) + check
+      (numbers + code) * 2. + px(1.)
     } else {
-      numbers * (usize::from(self.has_old) + usize::from(self.has_new)).max(1) as f32 + code + check
+      numbers * (usize::from(self.has_old) + usize::from(self.has_new)).max(1) as f32 + code
     }
   }
 
@@ -498,9 +452,21 @@ impl DiffTable {
       (_, LineKind::Removed) => (palette.diff_removed, palette.diff_removed_gutter, palette.diff_removed_word),
       (_, LineKind::Context) => (Hsla::transparent_black(), Hsla::transparent_black(), Hsla::transparent_black()),
     };
-    let number_color = if selected { palette.on_accent } else { palette.text_secondary };
+    // Stage state belongs to the change group, so its highlight spans all of its line numbers.
+    let staging = self.staging.as_ref().and_then(|staging| {
+      let group = self.line_group[ix]?;
+      Some((group, staging.get(group).copied().unwrap_or(Staging::Unstaged)))
+    });
+    let staged = staging.is_some_and(|(_, state)| state == Staging::Staged);
+    let number_background = match staging.map(|(_, state)| state) {
+      Some(Staging::Staged) => palette.accent,
+      Some(Staging::Partial) if !selected => palette.selected_hover,
+      _ => number_background,
+    };
+    let number_color = if selected || staged { palette.on_accent } else { palette.text_secondary };
     let width = self.number_width(size);
     let number = |value: Option<u32>, id: &'static str| {
+      let target = staging.filter(|_| value.is_some());
       div()
         .id((id, ix))
         .w(width)
@@ -516,8 +482,27 @@ impl DiffTable {
         .child(value.map(|value| value.to_string()).unwrap_or_default())
         .on_mouse_down(
           MouseButton::Left,
-          cx.listener(move |this, event: &MouseDownEvent, window, cx| this.select(ix, event.modifiers.shift, window, cx)),
+          cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            // Shift preserves range selection even on a stageable line.
+            if target.is_none() || event.modifiers.shift {
+              this.select(ix, event.modifiers.shift, window, cx);
+            }
+          }),
         )
+        .when_some(target, |number, (group, state)| {
+          let label = if state == Staging::Staged { "Unstage these changes" } else { "Stage these changes" };
+          number
+            .tab_index(0)
+            .aria_label(format!("{} at line {}", label, value.unwrap_or_default()))
+            .focus_visible(|style| style.bg(palette.accent).text_color(palette.on_accent))
+            .hover(|style| style.bg(palette.accent).text_color(palette.on_accent))
+            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+            .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+              if !event.modifiers().shift {
+                cx.emit(ToggleGroup(group));
+              }
+            }))
+        })
     };
     let sign = match line.kind {
       LineKind::Added => "+",
@@ -613,7 +598,6 @@ impl DiffTable {
       .h(size * LINE_HEIGHT)
       .items_center()
       .bg(palette.diff_band)
-      .when(self.staging.is_some(), |band| band.child(div().w(CHECK_WIDTH).flex_none().h_full().bg(palette.diff_band_button)))
       .child(
         h_flex()
           .w(width * 2.)

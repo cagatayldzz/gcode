@@ -87,7 +87,7 @@ impl IndexInfo {
     Self { unstaged: Arc::new(unstaged), staged: Arc::new(staged), states, file }
   }
 
-  /// What clicking the check box of a run of changed lines asks of the index: a staged run is unstaged, any other is staged, by the
+  /// What toggling a run of changed lines asks of the index: a staged run is unstaged, any other is staged, by the
   /// hunks of the diff that touch it (the whole file when the diff has none).
   fn request(&self, group: usize, groups: &[Spans]) -> (StageSide, Option<HunkChoice>) {
     let Some((old, new)) = groups.get(group) else { return (StageSide::Unstaged, None) };
@@ -250,7 +250,7 @@ impl ChangeView {
     cx.emit(StageRequest { root: self.root.clone(), files: self.stage_paths(), side, hunk });
   }
 
-  /// The check box of a run of changed lines of the diff was clicked.
+  /// Toggle the staged state of the changed run whose line number was clicked.
   fn toggle_group(&self, group: usize, cx: &mut Context<Self>) {
     if let Some(index) = &self.index {
       let (side, hunk) = index.request(group, &self.spans);
