@@ -22,7 +22,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 **Title band.** Right of the traffic lights: the **repository switcher** (a fixed first tab with a filterable, category-grouped menu of every
 project and an Add button), then the favorite projects as tabs, then the Add button.
 
-**Title band, right end.** The log button (debug builds), the **Update** button while a newer version is available, the **Terminal** and **Extensions** buttons (`render_title_tools`), then the profile's avatar. The avatar opens the
+**Title band, right end.** The **Update** button while a newer version is available, the **Terminal** and **Extensions** buttons (`render_title_tools`), the profile's avatar, then the log button (debug builds) at the very end. The avatar opens the
 profile list, profile management, Settings, and Log out. Log out closes the current profile window after preserving unsaved editor
 changes for recovery.
 
@@ -30,8 +30,7 @@ changes for recovery.
 Issues (only while the Issues extension is installed) and AI agents, and at the right end project settings — sharing the row's width evenly, the open one marked.
 The Git button carries the count of changed files. Which buttons show, and in what order, follows `Preferences.activity_bar`
 (`ActivityBarLayout`: order and hidden ids, in `preferences.json`). The project settings button carries a small warning badge while an account needs attention or the repository was renamed on its
-service (`project_settings_badge`). While a takeover area hides the sidebar (below), the same row is drawn above the main area, over the width the sidebar has
-in the other views (the settings views' menus have that width too, from `settings::sidebar_width`, so dragging the sidebar resizes them as well, and they sit in the same Kit resizable group as the sidebar, `settings::settings_split`, so its divider drags the sidebar's width there too), so the buttons stay where they were.
+service (`project_settings_badge`). While a takeover area hides the sidebar (below), the same row is drawn above the main area, over the width the sidebar has in the other views. The settings views (project settings and Settings) are drawn by the workspace in the same Kit resizable group as the sidebar (`settings::settings_split`, the same group id, so the width is shared): the panel holds the activity row over the view's menu (`parts()` gives the menu and the page), so the row and the menu always have the panel's width, also while its divider is dragged, and the buttons stay where they were.
 
 **Sidebar.** The selected view, in a Kit `h_resizable` pane. It is *plain workspace content, not a dock panel*, so it has no tab bar, and
 it runs down to the bottom of the window, below the activity row. Its width is saved in `preferences.json` (`sidebar_width`) when a drag ends and restored at the
@@ -44,9 +43,9 @@ project's open tabs stay in their panel during project switches. Explorer can al
 Long text files show a minimap, which samples the buffer in the background and reuses the editor's scroll position. The Kit draws the dock
 chrome (the title, zoom button and `…` menu).
 
-**Activity log panel** (`activity_panel.rs`, debug builds). The bug button in the title band opens a 280 px panel under everything else in the
-window (activity bar included, takeover areas too) and closes it again; the panel's own close button does the same, and its top edge can be
-dragged. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
+**Activity log panel** (`activity_panel.rs`, debug builds). The bug button in the title band opens a 280 px panel fixed at the bottom of the
+window, over everything under the title band (takeover areas too) without making it smaller, and closes it again; the panel's own close
+button does the same, and its top edge is a grip that drags the height. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
 the newest line while it is at the bottom; new lines wait while text is selected. Filters, Copy (the selection, else everything) and Clear.
 
 ## Takeover areas

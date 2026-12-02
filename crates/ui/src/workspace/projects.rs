@@ -411,8 +411,9 @@ impl Workspace {
     // The project list dialog may be what asked.
     window.close_all_dialogs(cx);
     let hosted = self.hosted_repository(&project.path, cx);
-    let settings =
-      cx.new(|cx| ProjectSettings::new(&project, hosted, self.renamed_remotes.get(&project.path).cloned(), self.settings.clone(), window, cx));
+    let settings = cx.new(|cx| ProjectSettings::new(&project, hosted, self.renamed_remotes.get(&project.path).cloned(), window, cx));
+    // The workspace draws the settings view itself, so it draws again when the view changes.
+    self._settings_view_observer = Some(cx.observe(&settings, |_, _, cx| cx.notify()));
     self._project_settings_subscription = Some(cx.subscribe_in(&settings, window, |this, _, event: &ProjectSettingsEvent, window, cx| {
       let chosen = match event {
         ProjectSettingsEvent::RemoveRequested(path) => {
@@ -623,6 +624,7 @@ impl Workspace {
   pub(super) fn leave_project_settings(&mut self) {
     self.project_settings = None;
     self._project_settings_subscription = None;
+    self._settings_view_observer = None;
     self.app_settings = None;
   }
 

@@ -4,7 +4,6 @@
 use crate::{
   components::{avatar_look, display_path, size_label, time_ago},
   project_setup::field,
-  settings::SettingsModel,
   theme::{colors, project_color, FONT_SIZE, FONT_SIZE_SM, PROJECT_COLORS},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -170,8 +169,6 @@ pub(crate) struct ProjectSettings {
   icon: Option<String>,
   color: Option<String>,
   scroll: ScrollHandle,
-  /// The profile's settings, which hold the width of the sidebar the menu follows.
-  settings: Entity<SettingsModel>,
   /// The saved index of the project; `None` while it is being read.
   index: Option<IndexInfo>,
   /// What the index is being made or deleted for, while that runs.
@@ -189,7 +186,6 @@ impl ProjectSettings {
     project: &Project,
     hosted: Option<HostedRepository>,
     renamed: Option<RenamedRemote>,
-    settings: Entity<SettingsModel>,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Self {
@@ -216,7 +212,6 @@ impl ProjectSettings {
       icon: project.icon.clone(),
       color: project.color.clone(),
       scroll: ScrollHandle::new(),
-      settings,
       index: None,
       index_work: None,
       index_error: None,
@@ -707,9 +702,10 @@ fn section(page: Page, content: impl IntoElement, cx: &App) -> Div {
     .child(content)
 }
 
-impl Render for ProjectSettings {
-  /// Render the selected page of project preferences.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ProjectSettings {
+  /// The menu and the selected page of project preferences. The workspace puts them in the resizable group it shares with the sidebar
+  /// (see `settings::settings_split`), with the activity row over the menu.
+  pub(crate) fn parts(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
     let palette = colors(cx);
     let dirty = self.is_dirty(cx);
     // What the General and Appearance pages change is kept with a button under them.
@@ -721,13 +717,8 @@ impl Render for ProjectSettings {
       Page::Index => self.index_page(cx).into_any_element(),
       Page::Remove => self.danger(cx).into_any_element(),
     };
-    let sidebar = v_flex()
-      // Room for the activity row that floats over the top of the menu.
-      .pt_9()
-      .size_full()
-      .bg(palette.rail)
-      .child(self.header(cx))
-      .child(v_flex().pt_2().children(Page::ALL.map(|page| self.nav_item(page, cx))));
+    let sidebar =
+      v_flex().size_full().bg(palette.rail).child(self.header(cx)).child(v_flex().pt_2().children(Page::ALL.map(|page| self.nav_item(page, cx))));
     let body = div()
       .relative()
       .flex_1()
@@ -750,6 +741,6 @@ impl Render for ProjectSettings {
             .viewport_from_layout(),
         ),
       );
-    div().size_full().bg(palette.background).text_size(FONT_SIZE).child(crate::settings::settings_split(&self.settings, sidebar, body, cx))
+    (sidebar.text_size(FONT_SIZE).into_any_element(), div().size_full().bg(palette.background).text_size(FONT_SIZE).child(body).into_any_element())
   }
 }

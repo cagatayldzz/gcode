@@ -186,6 +186,9 @@ const ACTIVITY_LOG_HEIGHT: Pixels = px(280.);
 const ACTIVITY_LOG_MIN_HEIGHT: Pixels = px(120.);
 const ACTIVITY_LOG_MAX_HEIGHT: Pixels = px(720.);
 
+/// The grip at the top edge of the activity log panel, while it is dragged.
+struct DraggedLogEdge;
+
 /// Indentation of each tree level: a child's arrow sits a little right of its parent's, not a full arrow's width.
 const INDENT: Rems = rems(0.75);
 
@@ -399,6 +402,8 @@ pub struct Workspace {
   /// The project settings view, which takes the main area like the terminals do while it is open.
   project_settings: Option<Entity<ProjectSettings>>,
   _project_settings_subscription: Option<Subscription>,
+  /// Makes the workspace draw again when the open settings view changes: the workspace draws the view's parts itself.
+  _settings_view_observer: Option<Subscription>,
   /// The application's Settings, which take the main area the same way while they are open.
   app_settings: Option<Entity<SettingsWindow>>,
   /// Projects whose repository was renamed on its service, found by asking it, with what the remote should say now.
@@ -511,6 +516,8 @@ pub struct Workspace {
   problems_open: bool,
   /// The activity log panel at the bottom of the window (the debug button), while it is open, with what hears its close button.
   activity_log: Option<(Entity<crate::activity_panel::ActivityLog>, Subscription)>,
+  /// How tall the activity log panel is, as the user dragged it.
+  activity_log_height: Pixels,
   terminal_open: bool,
   terminal_place: TerminalPlace,
   /// How wide the panel over the right of the editor is, as the user dragged it.
@@ -667,6 +674,7 @@ impl Workspace {
       _dialog_subscription: None,
       project_settings: None,
       _project_settings_subscription: None,
+      _settings_view_observer: None,
       app_settings: None,
       renamed_remotes: HashMap::new(),
       explorer_scroll: UniformListScrollHandle::default(),
@@ -746,6 +754,7 @@ impl Workspace {
       menu_profiles: Vec::new(),
       problems_open: false,
       activity_log: None,
+      activity_log_height: ACTIVITY_LOG_HEIGHT,
       terminal_open: false,
       terminal_place: TerminalPlace::default(),
       right_panel_width: RIGHT_PANEL_WIDTH,
@@ -1099,10 +1108,9 @@ impl Render for Workspace {
     // The terminals take the whole main area, like a terminal window; the sidebar stays beside it.
     let main_area = if self.active_project_missing() && !self.editor_panels().any(|panel| panel.read(cx).has_unsaved_tabs()) {
       self.render_missing_project(cx)
-    } else if let Some(settings) = &self.project_settings {
-      settings.clone().into_any_element()
-    } else if let Some(settings) = &self.app_settings {
-      settings.clone().into_any_element()
+    } else if self.project_settings.is_some() || self.app_settings.is_some() {
+      // The settings views are drawn in their own group below (`settings_parts`), not here.
+      div().into_any_element()
     } else if self.projects.active.is_none() && !self.editor_panels().any(|panel| panel.read(cx).has_tabs()) {
       // No project is open (every favorite was removed): say so instead of showing an empty editor. Files that are open, such as
       // recovered edits, keep the editor.
@@ -1134,6 +1142,14 @@ impl Render for Workspace {
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
     let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
+    // The menu and the page of the settings view that is open, taken from its entity.
+    let settings_parts = if let Some(settings) = self.project_settings.clone() {
+      Some(settings.update(cx, |settings, cx| settings.parts(cx)))
+    } else if let Some(settings) = self.app_settings.clone() {
+      Some(settings.update(cx, |settings, cx| settings.parts(cx)))
+    } else {
+      None
+    };
     let content = h_flex()
       .flex_1()
       .min_h_0()
@@ -1141,19 +1157,11 @@ impl Render for Workspace {
         // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
         // stays above them, so every view can still be chosen. The status bar stays under the
         // terminals; the other full-width views have none.
-        let settings_open = self.project_settings.is_some() || self.app_settings.is_some();
-        if settings_open {
-          // The settings views leave the top left corner to the row: it floats over the menu (which keeps room for it), and nothing is
-          // drawn over the rest of the top, so there is no empty strip.
-          div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(div().size_full().child(main_area))
-            // The row floats over the top of the menu; the divider of the group below draws the line at its right.
-            .child(div().absolute().top_0().left_0().w(sidebar_width).child(self.render_activity_row(cx)))
-            .into_any_element()
+        if let Some((menu, body)) = settings_parts {
+          // The settings views sit in the same resizable group as the sidebar, with the activity row over the menu, so the row and the
+          // menu always have the width of the panel while it is dragged.
+          let menu = v_flex().size_full().child(self.render_activity_row(cx)).child(div().flex_1().min_h_0().w_full().child(menu));
+          div().flex_1().min_w_0().h_full().child(crate::settings::settings_split(&self.settings, menu, body, cx)).into_any_element()
         } else {
           v_flex()
             .flex_1()
@@ -1308,20 +1316,52 @@ impl Render for Workspace {
               window.dispatch_action(Box::new(AddProject), cx)
             }))
             .child(div().flex_1())
-            .children(self.render_activity_button(cx))
             .children(self.render_update_button(cx))
             .child(self.render_title_tools(cx))
-            .child(self.render_profile_picker(cx)),
+            .child(self.render_profile_picker(cx))
+            .children(self.render_activity_button(cx)),
         ),
       )
       .child(match &self.activity_log {
-        // The activity log panel under everything else; its edge can be dragged.
+        // The activity log panel stays at the bottom over everything under the title band, like the terminal at the bottom: the
+        // content keeps its size. Its top edge is a grip that drags the height.
         Some((log, _)) => div()
+          .relative()
           .flex_1()
           .min_h_0()
-          .child(v_resizable("activity-split").child(resizable_panel().child(v_flex().size_full().child(content))).child(
-            resizable_panel().size(ACTIVITY_LOG_HEIGHT).size_range(ACTIVITY_LOG_MIN_HEIGHT..ACTIVITY_LOG_MAX_HEIGHT).fixed().child(log.clone()),
-          ))
+          .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
+            let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
+            if this.activity_log_height != height {
+              this.activity_log_height = height;
+              cx.notify();
+            }
+          }))
+          .child(v_flex().size_full().child(content))
+          .child(
+            div()
+              .absolute()
+              .left_0()
+              .right_0()
+              .bottom_0()
+              .h(self.activity_log_height)
+              .bg(palette.background)
+              .border_t_1()
+              .border_color(palette.border)
+              .occlude()
+              .child(log.clone())
+              .child(
+                div()
+                  .id("activity-log-grip")
+                  .absolute()
+                  .top_0()
+                  .left_0()
+                  .right_0()
+                  .h_1()
+                  .cursor_row_resize()
+                  .hover(|grip| grip.bg(palette.accent))
+                  .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
+              ),
+          )
           .into_any_element(),
         None => content,
       })
