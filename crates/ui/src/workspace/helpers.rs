@@ -333,7 +333,8 @@ pub(super) fn activity_tab(
     .role(gpui_kit::accesskit::Role::Button)
     .aria_label(tooltip.clone())
     .w_full()
-    .h_9()
+    // As tall as the row inside its line, not as tall as the row with the line: otherwise the marked button runs over the line.
+    .h_full()
     .flex()
     .flex_none()
     .items_center()

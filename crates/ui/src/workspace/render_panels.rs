@@ -307,7 +307,7 @@ impl Workspace {
     let workspace = cx.entity();
     let changed = self.git.as_ref().map_or(0, Summary::changed);
     // Each button sits in its own cell: the cells split the row evenly, and a badge can sit at a cell's corner.
-    let cell = || div().relative().flex_1();
+    let cell = || div().relative().flex_1().h_full();
     let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
       .into_iter()
       // The Extensions button is in the title band.
