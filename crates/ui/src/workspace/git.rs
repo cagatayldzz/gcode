@@ -833,11 +833,17 @@ impl Workspace {
   /// another one, only what the tab of `root` shows is. Returns whether `root` is still the open project, the only case in which the
   /// job may change anything else the window shows.
   pub(super) fn settle_job(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
+    if job_scope::lands_here(self.projects.active.as_deref(), root) {
+      // Hide rows while operations such as switching branches replace the working tree.
+      self.settling = Some(self.refresh_started + 1);
+    }
+    self.refresh_job_status(root, cx)
+  }
+
+  /// Refresh the job's project in the background while keeping the current changes list visible.
+  pub(super) fn refresh_job_status(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
     let here = job_scope::lands_here(self.projects.active.as_deref(), root);
     if here {
-      // The status of a big repository takes long to read: it is read in the background, and the list of changes shows a loader until
-      // it arrives, instead of the interface standing still.
-      self.settling = Some(self.refresh_started + 1);
       self.refresh_with_explorer_reveal(None, cx);
       cx.notify();
     } else {
@@ -859,7 +865,6 @@ impl Workspace {
     if job_scope::lands_here(self.projects.active.as_deref(), root) {
       self.commit_summary.update(cx, |input, cx| input.set_value("", window, cx));
       self.commit_description.update(cx, |input, cx| input.set_value("", window, cx));
-      self.excluded.clear();
       self.selected_change = None;
     } else {
       self.drafts.clear(root);

@@ -910,6 +910,11 @@ impl Workspace {
         // The user may have switched projects or opened a folder while this was reading.
         if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && (this.git != git || this.rows != rows) {
           this.warm_new_changes(&root, git.as_ref(), cx);
+          // Preserve unchecked files that remain changed and forget selections for rows that disappeared.
+          if let Some(status) = git.as_ref().filter(|_| !this.excluded.is_empty()) {
+            let changed: HashSet<_> = status.changes.iter().map(|change| &change.path).collect();
+            this.excluded.retain(|path| changed.contains(path));
+          }
           this.git = git;
           this.rows = rows;
           this.remember_remote();

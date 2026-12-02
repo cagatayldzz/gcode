@@ -556,12 +556,12 @@ impl Workspace {
               window.push_notification(crate::failure(this.say_where(&root, warning)), cx);
             }
             this.clear_commit_draft(&root, window, cx);
-            if this.settle_job(&root, cx) {
+            if this.refresh_job_status(&root, cx) {
               this.load_history(cx);
             }
           }
           Err(message) => {
-            this.settle_job(&root, cx);
+            this.refresh_job_status(&root, cx);
             window.push_notification(crate::failure(this.say_where(&root, message)), cx);
           }
         }

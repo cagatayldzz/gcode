@@ -323,7 +323,7 @@ impl Workspace {
               }
             }
             this.clear_commit_draft(&root, window, cx);
-            this.settle_job(&root, cx);
+            this.refresh_job_status(&root, cx);
             if let Some(warning) = commit.warning {
               window.push_notification(crate::failure(this.say_where(&root, warning)), cx);
             }
@@ -338,7 +338,7 @@ impl Workspace {
             }
           }
           Err(message) => {
-            this.settle_job(&root, cx);
+            this.refresh_job_status(&root, cx);
             window.push_notification(crate::failure(this.say_where(&root, message)), cx);
           }
         }

@@ -660,9 +660,8 @@ impl Workspace {
     let query = self.changes_filter.read(cx).value().trim().to_lowercase();
     let shown = self.visible_changes(&query).len();
     let height = self.change_row_height(window.rem_size());
-    // While a job runs (a commit, say) and until the status that follows it is read, the list is not what the repository has: a loader
-    // stands in for it, so the old files do not sit there and then vanish.
-    let waiting = self.switching_branch.is_some() || self.settling.is_some() || self.committing || self.discarding;
+    // Keep rows in place during a commit; the commit controls show its progress.
+    let waiting = self.switching_branch.is_some() || self.settling.is_some() || self.discarding;
     let changes_list = v_virtual_list(workspace.clone(), "git-changes", self.change_sizes(shown, height), move |this, range, _, cx| {
       let query = this.changes_filter.read(cx).value().trim().to_lowercase();
       let all = this.visible_changes(&query);
@@ -744,6 +743,7 @@ impl Workspace {
           Button::new("commit-staged")
             .small()
             .w_full()
+            .loading(self.committing)
             .label(format!("Commit Staged ({})", git.changes.iter().filter(|change| change.staged).count()))
             .disabled(
               !summary_filled
@@ -765,6 +765,7 @@ impl Workspace {
               .primary()
               .small()
               .w_full()
+              .loading(self.committing)
               .label(label)
               .disabled(
                 chosen == 0

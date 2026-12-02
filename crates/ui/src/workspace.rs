@@ -432,8 +432,7 @@ pub struct Workspace {
   /// read that ends after a newer one is dropped, so a stale status never replaces a fresh one.
   refresh_started: u64,
   refresh_shown: u64,
-  /// The read a finished job (commit, push, discard, …) waits for: until it arrives the changed files are not shown, because they are the
-  /// ones from before the job.
+  /// The refresh epoch that ends the changes-list loader after operations such as switching branches or discarding files.
   settling: Option<u64>,
   discarding: bool,
   /// The open pull requests the branch menu lists.
