@@ -146,7 +146,7 @@ impl Workspace {
             menu.item(
               PopupMenuItem::new(if starred { "Remove from favorites" } else { "Add to favorites" })
                 .icon(Icon::empty().path("icons/star.svg"))
-                .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle_favorite(&path, cx))),
+                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.toggle_favorite(&path, window, cx))),
             )
           });
         // After a swap the tab starts where it was and glides to its place.

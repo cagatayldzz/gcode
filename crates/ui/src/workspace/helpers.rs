@@ -113,10 +113,10 @@ pub(super) fn project_list_row(
         } else {
           muted
         }))
-        .on_click(move |_, _, cx| {
+        .on_click(move |_, window, cx| {
           // The click must not also open the project.
           cx.stop_propagation();
-          star_workspace.update(cx, |this, cx| this.toggle_favorite(&star_path, cx));
+          star_workspace.update(cx, |this, cx| this.toggle_favorite(&star_path, window, cx));
         }),
     )
     .child(

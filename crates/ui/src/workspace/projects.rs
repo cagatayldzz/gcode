@@ -235,12 +235,29 @@ impl Workspace {
     }
   }
 
-  /// Stars a project, or takes its star away: favorites are listed first in the project menu.
-  pub(crate) fn toggle_favorite(&mut self, path: &Path, cx: &mut Context<Self>) {
+  /// Toggle the project star and close its running sessions when it leaves favorites.
+  pub(crate) fn toggle_favorite(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
     let favorite = self.projects.projects.iter().find(|project| project.path == path).is_some_and(|project| project.favorite);
     self.projects.set_favorite(path, !favorite);
+    if favorite {
+      self.close_project_sessions(path, cx);
+      if self.projects.active.as_deref() == Some(path) && (self.terminal_open || self.agent_open) {
+        self.hide_terminal(window, cx);
+      }
+    }
     self.persist_projects();
     cx.notify();
+  }
+
+  /// Release the project's shells, agents and script jobs, and clear saved session visibility.
+  fn close_project_sessions(&mut self, path: &Path, cx: &mut Context<Self>) {
+    self.clear_project_scripts(path, cx);
+    self.terminal_tabs.remove(path);
+    self.agent_tabs.remove(path);
+    if let Some(view) = self.views.get_mut(path) {
+      view.terminal_open = false;
+      view.agent_open = false;
+    }
   }
 
   /// Stars a branch of the open project, or takes its star away: starred branches are listed first in the branch menu.
@@ -343,9 +360,7 @@ impl Workspace {
     for panel in self.editor_panels() {
       panel.update(cx, |editor, cx| editor.clear_editor_preferences(path, cx));
     }
-    self.clear_project_scripts(path, cx);
-    self.terminal_tabs.remove(path);
-    self.agent_tabs.remove(path);
+    self.close_project_sessions(path, cx);
     self.views.remove(path);
     crate::recent::forget_project(&self.profile.id, path, cx);
     cx.notify();
