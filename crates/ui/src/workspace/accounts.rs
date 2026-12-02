@@ -213,6 +213,8 @@ impl Workspace {
     self.leave_project_settings();
     self.terminal_open = false;
     self.agent_open = false;
+    // The workspace draws the settings view itself, so it draws again when the view changes.
+    self._settings_view_observer = Some(cx.observe(&view, |_, _, cx| cx.notify()));
     self.app_settings = Some(view);
     cx.notify();
   }

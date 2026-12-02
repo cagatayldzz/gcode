@@ -214,7 +214,7 @@ impl Workspace {
     v_flex().flex_1().min_h_0().gap_2().child(header).child(rows).into_any_element()
   }
 
-  /// The repository summary and the folder tree.
+  /// The repository summary and the folder tree, under the row of view buttons.
   pub(super) fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
     let content = match self.sidebar_tab {
       SidebarTab::Explorer => self.render_explorer(cx).into_any_element(),
@@ -229,7 +229,8 @@ impl Workspace {
         None => Label::new("Not a Git repository").text_color(cx.theme().muted_foreground).p_3().into_any_element(),
       },
     };
-    v_flex().size_full().bg(cx.theme().sidebar).child(
+    // The row that chooses the view is the sidebar's top, so the sidebar runs from the title band down to the window's bottom edge.
+    v_flex().size_full().bg(colors(cx).rail).child(self.render_activity_row(cx)).child(
       v_flex()
         .flex_1()
         .min_h_0()
@@ -239,162 +240,111 @@ impl Workspace {
     )
   }
 
-  /// The narrow bar at the far left: one button for each view of the sidebar (Explorer, Git), the open one marked; the terminal
-  /// button under them; and project settings, with a small warning at its corner while an account needs attention.
-  pub(super) fn render_activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let theme = cx.theme().clone();
+  /// Show a view of the sidebar: Explorer reveals the open file, Extensions loads its list, and the editor and the sidebar come back
+  /// when the terminals or the AI view were taking the main area.
+  pub(super) fn select_sidebar_tab(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) {
+    let entering_explorer = tab == SidebarTab::Explorer && self.sidebar_tab != tab;
+    self.sidebar_tab = tab;
+    self.hovered_folder = None;
+    if tab == SidebarTab::Extensions {
+      self.extensions_panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
+    }
+    if entering_explorer {
+      let active_file = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf);
+      if let (Some(root), Some(path)) = (self.projects.active.clone(), active_file) {
+        self.show_explorer_entry(&root, path, ScrollStrategy::Nearest, cx);
+      }
+    }
+    if self.full_area_open() {
+      self.hide_terminal(window, cx);
+    }
+    cx.notify();
+  }
+
+  /// The Terminal and Extensions buttons at the right end of the title band, between the log button and the profile avatar. The
+  /// terminal button shows a fading dot while a command is running in the open project.
+  pub(super) fn render_title_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
-    let changed = self.git.as_ref().map_or(0, Summary::changed);
-    let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
-      .into_iter()
-      .map(|tab| {
-        let workspace = workspace.clone();
-        let focus = self.focus_handle.clone();
-        let button = rail_button(
-          tab.label(),
-          tab.icon(),
-          tab.label(),
-          tab == self.sidebar_tab && !self.full_area_open(),
-          true,
-          &palette,
-          move |_, window, cx| {
-            if tab == SidebarTab::Search {
-              focus.dispatch_action(&SearchProject, window, cx);
-              return;
-            }
-            workspace.update(cx, |this, cx| {
-              let entering_explorer = tab == SidebarTab::Explorer && this.sidebar_tab != tab;
-              this.sidebar_tab = tab;
-              this.hovered_folder = None;
-              if tab == SidebarTab::Extensions {
-                this.extensions_panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
-              }
-              if entering_explorer {
-                let active_file = this.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf);
-                if let (Some(root), Some(path)) = (this.projects.active.clone(), active_file) {
-                  this.show_explorer_entry(&root, path, ScrollStrategy::Nearest, cx);
-                }
-              }
-              // The view of the sidebar and the editor come back when the terminals or the AI view were taking the main area.
-              if this.full_area_open() {
-                this.hide_terminal(window, cx);
-              }
-              cx.notify();
-            })
-          },
-        );
-        // The Git button shows how many files have changes, in a small blue circle at its top right.
-        let badge = (tab == SidebarTab::Git && changed > 0).then(|| count_badge(changed, cx).absolute().top_0().right(-BADGE_OVERHANG));
-        (tab.id().to_string(), div().relative().child(button).children(badge).into_any_element())
-      })
-      .collect();
-    let attention = self.settings.read(cx).accounts.items.iter().any(|account| account.issue.is_some());
-    let remote_renamed = self.projects.active.as_ref().is_some_and(|root| self.renamed_remotes.contains_key(root));
     let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
     let terminal = rail_button(
       "terminal-toggle",
       Icon::empty().path("icons/terminal.svg"),
       if terminal_active { "Terminal — command running" } else { "Terminal" },
       self.terminal_open,
-      true,
       &palette,
       |_, window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx),
     );
-    let agents = rail_button(
-      "agents-toggle",
-      Icon::empty().path("icons/bot-message-square.svg"),
-      "AI agents",
-      self.agent_open,
-      true,
+    let extensions = rail_button(
+      "extensions-toggle",
+      SidebarTab::Extensions.icon(),
+      SidebarTab::Extensions.label(),
+      self.sidebar_tab == SidebarTab::Extensions && !self.full_area_open(),
       &palette,
-      |_, window, cx| window.dispatch_action(Box::new(ToggleAgents), cx),
+      move |_, window, cx| workspace.update(cx, |this, cx| this.select_sidebar_tab(SidebarTab::Extensions, window, cx)),
     );
-    let settings = div()
-      .relative()
-      .child(rail_button(
-        "project-settings-open",
-        Icon::empty().path("icons/folder-cog.svg"),
-        "Project settings",
-        self.project_settings.is_some(),
-        true,
-        &palette,
-        |_, window, cx| window.dispatch_action(Box::new(ToggleProjectSettings), cx),
-      ))
-      // While the repository of the open project has another name on its service, the badge opens the project settings.
-      .when(remote_renamed && !attention, |gear| {
-        gear.child(
-          div()
-            .id("remote-renamed")
-            .absolute()
-            .bottom_0()
-            .right_0()
-            .size_4()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .bg(theme.warning)
-            .tooltip(|window, cx| Tooltip::new("The repository was renamed: sync it in the project settings").build(window, cx))
-            .child(Icon::empty().path("icons/triangle-alert.svg").size_3().text_color(palette.on_accent))
-            .on_click(cx.listener(|this, _, window, cx| {
-              if let Some(path) = this.projects.active.clone() {
-                this.open_project_settings(&path, window, cx);
-              }
-            })),
-        )
+    h_flex()
+      .flex_none()
+      .items_center()
+      .child(div().relative().child(terminal).when(terminal_active, |button| {
+        // A still dot that fades once in a while, instead of a spinner that redraws the window all the time.
+        let dot = status_dot(cx).absolute().top_1().right_1().with_animation(
+          ("terminal-pulse", self.terminal_pulse),
+          Animation::new(TERMINAL_PULSE),
+          |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
+        );
+        button.child(dot)
+      }))
+      .child(extensions)
+  }
+
+  /// The row of buttons at the top of the sidebar: one for each view (Explorer, Search, Git, the extensions' own) and the AI
+  /// agents, in the order the user chose, then project settings, the open one marked. The buttons share the width of the row.
+  /// Terminal and Extensions are in the title band. While the terminals, the AI view or the project settings fill the window the
+  /// same row is drawn over the width the sidebar would have, so the buttons stay where they were.
+  pub(super) fn render_activity_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let workspace = cx.entity();
+    let changed = self.git.as_ref().map_or(0, Summary::changed);
+    // Each button sits in its own cell: the cells split the row evenly, and a badge can sit at a cell's corner.
+    let cell = || div().relative().flex_1().h_full();
+    let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
+      .into_iter()
+      // The Extensions button is in the title band.
+      .filter(|tab| *tab != SidebarTab::Extensions)
+      .map(|tab| {
+        let workspace = workspace.clone();
+        let focus = self.focus_handle.clone();
+        let button =
+          activity_tab(tab.label(), tab.icon(), tab.label(), tab == self.sidebar_tab && !self.full_area_open(), &palette, move |_, window, cx| {
+            if tab == SidebarTab::Search {
+              focus.dispatch_action(&SearchProject, window, cx);
+              return;
+            }
+            workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
+          });
+        // The Git button shows how many files have changes, in a small blue circle at its top right.
+        let badge = (tab == SidebarTab::Git && changed > 0).then(|| attention_dot(cx).absolute().top_1().right_1());
+        (tab.id().to_string(), cell().child(button).children(badge).into_any_element())
       })
-      // While an account has a permission problem, the warning badge opens Accounts.
-      .when(attention, |gear| {
-        gear.child(
-          div()
-            .id("account-attention")
-            .absolute()
-            .bottom_0()
-            .right_0()
-            .size_4()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .bg(theme.warning)
-            .tooltip(|window, cx| Tooltip::new("An account needs attention").build(window, cx))
-            .child(Icon::empty().path("icons/triangle-alert.svg").size_3().text_color(palette.on_accent))
-            .on_click(cx.listener(|this, _, window, cx| this.open_settings_page("Accounts", window, cx))),
-        )
+      .collect();
+    let agents =
+      activity_tab("agents-toggle", Icon::empty().path("icons/bot-message-square.svg"), "AI agents", self.agent_open, &palette, |_, window, cx| {
+        window.dispatch_action(Box::new(ToggleAgents), cx)
       });
-    buttons.insert(
-      "terminal".to_string(),
-      div()
-        .relative()
-        .child(terminal)
-        .when(terminal_active, |button| {
-          // A still dot that fades once in a while, instead of a spinner that redraws the window all the time.
-          let dot = status_dot(cx).absolute().top_1().right_1().with_animation(
-            ("terminal-pulse", self.terminal_pulse),
-            Animation::new(TERMINAL_PULSE),
-            |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
-          );
-          button.child(dot)
-        })
-        .into_any_element(),
-    );
     // The AI view has a button only while the AI Agent extension is installed.
     if !extensions::enabled_agents(cx).is_empty() {
-      buttons.insert("agents".to_string(), agents.into_any_element());
+      buttons.insert("agents".to_string(), cell().child(agents).into_any_element());
     }
     // Each button an extension adds, while the extension is switched on.
     for contributed in &self.contributed {
       let (workspace, id) = (workspace.clone(), contributed.id.clone());
       let chosen = self.sidebar_tab == SidebarTab::Contributed && self.contributed_tab.as_ref() == Some(&contributed.id) && !self.full_area_open();
-      let button = rail_button(
+      let button = activity_tab(
         SharedString::from(format!("extension-{}", contributed.id)),
         Icon::empty().path(contributed.icon.clone()),
         contributed.title.clone(),
         chosen,
-        true,
         &palette,
         move |_, window, cx| {
           let id = id.clone();
@@ -411,25 +361,79 @@ impl Workspace {
           })
         },
       );
-      buttons.insert(contributed.id.clone(), button.into_any_element());
+      buttons.insert(contributed.id.clone(), cell().child(button).into_any_element());
     }
     let layout = self.settings.read(cx).preferences.activity_bar.clone();
     let ids = activity_ids(cx);
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-    v_flex()
-      .w(ACTIVITY_BAR_WIDTH)
-      .h_full()
+    // The project settings button ends the row; its badge sits at the cell's bottom right while something needs attention.
+    let settings = {
+      cell()
+        .child(activity_tab(
+          "project-settings-open",
+          Icon::empty().path("icons/folder-cog.svg"),
+          "Project settings",
+          self.project_settings.is_some(),
+          &palette,
+          |_, window, cx| window.dispatch_action(Box::new(ToggleProjectSettings), cx),
+        ))
+        .children(self.project_settings_badge(cx).map(|badge| badge.bottom_0().right_0()))
+    };
+    h_flex()
       .flex_none()
       .items_center()
-      .py_2()
-      .gap_1()
       .bg(palette.rail)
-      .border_r_1()
+      .w_full()
+      // The height includes the line under the row, so the row is as tall as the tab strip beside it and the two lines meet.
+      .h_9()
+      .border_b_1()
       .border_color(palette.border)
       .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
       .child(settings)
-      .child(div().flex_1())
-      .child(self.render_profile_picker(cx))
+  }
+
+  /// The small warning at the corner of the project settings entry: while the repository of the open project has another name on
+  /// its service it opens the project settings, and while an account has a permission problem it opens Accounts. The caller
+  /// places it. `None` when nothing needs attention.
+  fn project_settings_badge(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    let theme = cx.theme().clone();
+    let palette = colors(cx);
+    let attention = self.settings.read(cx).accounts.items.iter().any(|account| account.issue.is_some());
+    let remote_renamed = self.projects.active.as_ref().is_some_and(|root| self.renamed_remotes.contains_key(root));
+    // The shared look of both warnings; they differ in their id, their tooltip and what a click opens.
+    let badge = |id: &'static str| {
+      div()
+        .id(id)
+        .absolute()
+        .size_4()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .bg(theme.warning)
+        .child(Icon::empty().path("icons/triangle-alert.svg").size_3().text_color(palette.on_accent))
+    };
+    // An account problem comes first: it blocks more than a renamed remote does.
+    if attention {
+      Some(
+        badge("account-attention")
+          .tooltip(|window, cx| Tooltip::new("An account needs attention").build(window, cx))
+          .on_click(cx.listener(|this, _, window, cx| this.open_settings_page("Accounts", window, cx))),
+      )
+    } else if remote_renamed {
+      Some(
+        badge("remote-renamed")
+          .tooltip(|window, cx| Tooltip::new("The repository was renamed: sync it in the project settings").build(window, cx))
+          .on_click(cx.listener(|this, _, window, cx| {
+            if let Some(path) = this.projects.active.clone() {
+              this.open_project_settings(&path, window, cx);
+            }
+          })),
+      )
+    } else {
+      None
+    }
   }
 
   /// The terminals, filling the main area like a terminal window: a tab strip when there are several tabs, and the panes of the

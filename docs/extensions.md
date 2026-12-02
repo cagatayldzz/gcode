@@ -73,7 +73,7 @@ places it was given. Events are `init` (the view is shown, or another repository
 ## Switching off
 
 The views are made from what is installed **and switched on** (`Workspace::reconcile_extension_views`, run when the installed set changes in any
-window). Disabling or removing an extension drops its views, so its button leaves the activity bar and the **Activity bar** page of Settings,
+window). Disabling or removing an extension drops its views, so its button leaves the activity row and the **Activity bar** page of Settings,
 its sidebar and page go, and a view that was open falls back to the Explorer. Nothing of it is drawn or run any more.
 
 ## The registry
@@ -105,7 +105,7 @@ and build the feature in the app that the manifest switches on.
 
 ## In the interface
 
-`ExtensionsPanel` (`extensions.rs`) is the sidebar view behind the Extensions button of the activity bar: a search field, **Installed**,
+`ExtensionsPanel` (`extensions.rs`) is the sidebar view behind the Extensions button of the title band: a search field, **Installed**,
 and **Marketplace** (what the index has that is not installed). The index is read when the view is first shown and on **Refresh**. What is
 installed is read from the data folder at start and kept in one global shared by every window, so installing in one window shows in all.
 Installing and removing run on background threads; a failure is shown as a notification.

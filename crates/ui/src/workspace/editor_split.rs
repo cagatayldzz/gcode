@@ -74,7 +74,8 @@ impl Workspace {
     self.leave_project_settings();
     self.app_settings = None;
     self.agent_open = false;
-    if !self.terminal_docked {
+    // Only terminals that fill the area are in the way of the editor groups.
+    if self.terminal_place == TerminalPlace::Full {
       self.hide_terminal(window, cx);
     }
   }

@@ -39,13 +39,13 @@ impl Workspace {
           .hover(palette.rail_hover)
           .active(palette.rail_hover),
       )
-      .size_10()
+      .size_8()
       .p_0()
       .rounded_md()
       .accessibility_label(label.clone())
       .tooltip(label)
       .child(Avatar::new().name(initial).small().size(PROFILE_AVATAR_SIZE))
-      .dropdown_menu_with_anchor(Anchor::LeftCenter, move |mut menu, _, cx| {
+      .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
         menu = menu.action_context(focus.clone());
         for profile in profile_list(cx).profiles {
           let checked = current == profile.id;

@@ -702,9 +702,10 @@ fn section(page: Page, content: impl IntoElement, cx: &App) -> Div {
     .child(content)
 }
 
-impl Render for ProjectSettings {
-  /// Render the selected page of project preferences.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ProjectSettings {
+  /// The menu and the selected page of project preferences. The workspace puts them in the resizable group it shares with the sidebar
+  /// (see `settings::settings_split`), with the activity row over the menu.
+  pub(crate) fn parts(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
     let palette = colors(cx);
     let dirty = self.is_dirty(cx);
     // What the General and Appearance pages change is kept with a button under them.
@@ -716,15 +717,8 @@ impl Render for ProjectSettings {
       Page::Index => self.index_page(cx).into_any_element(),
       Page::Remove => self.danger(cx).into_any_element(),
     };
-    let sidebar = v_flex()
-      .w_64()
-      .flex_none()
-      .h_full()
-      .bg(cx.theme().sidebar)
-      .border_r_1()
-      .border_color(palette.border)
-      .child(self.header(cx))
-      .child(v_flex().pt_2().children(Page::ALL.map(|page| self.nav_item(page, cx))));
+    let sidebar =
+      v_flex().size_full().bg(palette.rail).child(self.header(cx)).child(v_flex().pt_2().children(Page::ALL.map(|page| self.nav_item(page, cx))));
     let body = div()
       .relative()
       .flex_1()
@@ -747,6 +741,6 @@ impl Render for ProjectSettings {
             .viewport_from_layout(),
         ),
       );
-    h_flex().size_full().bg(palette.background).text_size(FONT_SIZE).child(sidebar).child(body)
+    (sidebar.text_size(FONT_SIZE).into_any_element(), div().size_full().bg(palette.background).text_size(FONT_SIZE).child(body).into_any_element())
   }
 }

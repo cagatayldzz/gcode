@@ -242,12 +242,8 @@ impl SettingsWindow {
         .children(shown.into_iter().map(|page| self.nav_item(page, cx)));
     }
     v_flex()
-      .w_56()
-      .flex_none()
-      .h_full()
-      .bg(cx.theme().sidebar)
-      .border_r_1()
-      .border_color(palette.border)
+      .size_full()
+      .bg(palette.rail)
       .child(v_flex().gap_3().p_4().child(soft_input(&self.search, cx).prefix(Icon::empty().path("icons/search.svg").size_4())))
       .child(
         div()
@@ -563,9 +559,10 @@ fn card(palette: &Colors, rows: Vec<Div>) -> Div {
     .children(rows.into_iter().enumerate().map(|(index, row)| row.when(index < last, |row| row.border_b_1().border_color(palette.border))))
 }
 
-impl Render for SettingsWindow {
-  /// Lay out settings navigation and the page matching the current selection.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl SettingsWindow {
+  /// The settings navigation and the page matching the current selection. The workspace puts them in the resizable group it shares
+  /// with the sidebar (see `settings::settings_split`), with the activity row over the menu.
+  pub(crate) fn parts(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
     let palette = colors(cx);
     let content = match self.page {
       Page::General => self.general(cx).into_any_element(),
@@ -600,6 +597,7 @@ impl Render for SettingsWindow {
         Scrollbar::new(&self.scroll).id("settings-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout(),
       ));
     let body = v_flex().flex_1().min_w_0().h_full().child(scrolling);
-    h_flex().size_full().bg(palette.background).text_size(FONT_SIZE).child(self.sidebar(cx)).child(body)
+    let menu = div().size_full().text_size(FONT_SIZE).child(self.sidebar(cx)).into_any_element();
+    (menu, div().size_full().bg(palette.background).text_size(FONT_SIZE).child(body).into_any_element())
   }
 }

@@ -4,18 +4,17 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────┐
- │ title band   ● ● ●  repository switcher │ favorite tabs … │ + │ Update  │  TOOLBAR_HEIGHT
- ├──────┬─────────────────────┬──────────────────────────────────────────────┤
- │      │                     │ (Git view only) branch ▾ │ sync button │      │  render_git_toolbar
- │ ACT. │      SIDEBAR        ├──────────────────────────────────────────────┤
- │ BAR  │  Explorer / Search  │                                              │
- │ 56px │  / Git              │   DockArea  ── EditorPanel (tabs)            │
- │      │  h_resizable        │        or ChangeView / CommitView /          │
- │      │  200–960 px         │        AllChanges in the Git view            │
- │      │                     ├──────────────────────────────────────────────┤
- │ ava- │                     │ status bar (Explorer view only)              │
- │ tar  │                     │                                              │
- └──────┴─────────────────────┴──────────────────────────────────────────────┘
+ │ title band   ● ● ●  repository switcher │ favorite tabs … │ + │ Update >_ ⊞ ◉ │  TOOLBAR_HEIGHT
+ ├─────────────────────┬───────────────────────────────────────────────────┤
+ │ ACTIVITY ROW        │ (Git view only) branch ▾ │ sync button │            │  render_git_toolbar
+ │ ▣  ⌕  ⑂  ◎  ⚙        ├───────────────────────────────────────────────────┤
+ ├─────────────────────┤                                                   │
+ │      SIDEBAR        │   DockArea  ── EditorPanel (tabs)                 │
+ │  Explorer / Search  │        or ChangeView / CommitView /               │
+ │  / Git              │        AllChanges in the Git view                 │
+ │  h_resizable        ├───────────────────────────────────────────────────┤
+ │  200–960 px         │ status bar (Explorer view only)                   │
+ └─────────────────────┴───────────────────────────────────────────────────┘
 ```
 
 ## The pieces
@@ -23,13 +22,18 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 **Title band.** Right of the traffic lights: the **repository switcher** (a fixed first tab with a filterable, category-grouped menu of every
 project and an Add button), then the favorite projects as tabs, then the Add button.
 
-**Activity bar** (`render_activity_bar`). A 56 px strip of buttons — Explorer, Search, Git, Issues (only while the Issues extension is installed), terminals, AI agents, and project settings
-below the tool group. The profile's avatar sits at the bottom and opens the profile list, profile management, Settings, and Log out.
-Log out closes the current profile window after preserving unsaved editor changes for recovery. Which buttons show, and in what
-order, follows `Preferences.activity_bar` (`ActivityBarLayout`: order and hidden ids, in `preferences.json`).
+**Title band, right end.** The **Update** button while a newer version is available, the **Terminal** and **Extensions** buttons (`render_title_tools`), the profile's avatar, then the log button (debug builds) at the very end. The avatar opens the
+profile list, profile management, Settings, and Log out. Log out closes the current profile window after preserving unsaved editor
+changes for recovery.
+
+**Activity row** (`render_activity_row`). The top of the sidebar: one square button for each view and tool — Explorer, Search, Git,
+Issues (only while the Issues extension is installed) and AI agents, and at the right end project settings — sharing the row's width evenly, the open one marked.
+The Git button carries the count of changed files. Which buttons show, and in what order, follows `Preferences.activity_bar`
+(`ActivityBarLayout`: order and hidden ids, in `preferences.json`). The project settings button carries a small warning badge while an account needs attention or the repository was renamed on its
+service (`project_settings_badge`). While a takeover area hides the sidebar (below), the same row is drawn above the main area, over the width the sidebar has in the other views. The settings views (project settings and Settings) are drawn by the workspace in the same Kit resizable group as the sidebar (`settings::settings_split`, the same group id, so the width is shared): the panel holds the activity row over the view's menu (`parts()` gives the menu and the page), so the row and the menu always have the panel's width, also while its divider is dragged, and the buttons stay where they were.
 
 **Sidebar.** The selected view, in a Kit `h_resizable` pane. It is *plain workspace content, not a dock panel*, so it has no tab bar, and
-it runs down to the bottom of the window. Its width is saved in `preferences.json` (`sidebar_width`) when a drag ends and restored at the
+it runs down to the bottom of the window, below the activity row. Its width is saved in `preferences.json` (`sidebar_width`) when a drag ends and restored at the
 next start.
 
 **Main column.** Right of the sidebar, a column holds the Kit **`DockArea`** and the status bar below it. The dock holds the main
@@ -39,27 +43,30 @@ project's open tabs stay in their panel during project switches. Explorer can al
 Long text files show a minimap, which samples the buffer in the background and reuses the editor's scroll position. The Kit draws the dock
 chrome (the title, zoom button and `…` menu).
 
-**Activity log panel** (`activity_panel.rs`, debug builds). The bug button in the title band opens a 280 px panel under everything else in the
-window (activity bar included, takeover areas too) and closes it again; the panel's own close button does the same, and its top edge can be
-dragged. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
+**Activity log panel** (`activity_panel.rs`, debug builds). The bug button in the title band opens a 280 px panel fixed at the bottom of the
+window, over everything under the title band (takeover areas too) without making it smaller, and closes it again; the panel's own close
+button does the same, and its top edge is a grip that drags the height. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
 the newest line while it is at the bottom; new lines wait while text is selected. Filters, Copy (the selection, else everything) and Clear.
 
 ## Takeover areas
 
-The terminals default to the full area, as does the AI view. Docking the terminal uses a Kit vertical resizable group, sharing
-the main column with the editor while retaining the same terminal arrangement. The presentation is kept in each project's
-window state.
+The maximized terminals take the full area. The terminals (`TerminalPlace::Right`, the first place) and the AI view open as a panel
+over the right side of the editor (`Workspace::over_editor`, `RIGHT_PANEL_WIDTH` wide at first; its left edge is a grip that drags the width, kept while the window is open): the editor keeps its width and the
+panel covers it, so the sidebar, the editor and the status bar stay in view. `ToggleTerminalDock` (`⌥⌘J`) and the status bar's dock
+button move the terminals to the next place: bottom (a Kit vertical resizable group under the editor), then the full area, then the
+right again; closed terminals open at the bottom with it. The place is kept in each
+project's window state (`Workspace.terminal_place`).
 
 ```text
  sidebar_tab: Explorer | Search | Git
- terminal_open && !terminal_docked  ┐
- agent_open: bool             ├─ full_area_open  →  sidebar + dock are NOT drawn (the status bar stays under the terminals)
- project settings open        ┘
+ terminal_open && terminal_place == Full  ┐
+ project settings open                    ├─ full_area_open  →  sidebar + dock are NOT drawn (the activity row stays above, the status bar under the terminals)
+ app settings open                        ┘
 ```
 
 - `ToggleTerminal` (`⌘J`) sets `terminal_open`; `render_terminal_area` draws a tab strip when there are several tabs and the shown tab as a
-  tree of panes, with the status bar below it. The status bar's keyboard button (`ShowShortcuts`) opens the shortcuts in a dialog.
-- `ToggleAgents` (`⇧⌘A`) sets `agent_open`. The two never show together.
+  tree of panes, in the place `terminal_place` names. The status bar's keyboard button (`ShowShortcuts`) opens the shortcuts in a dialog.
+- `ToggleAgents` (`⇧⌘A`) sets `agent_open`: the AI view opens in the same right panel. The terminals and the AI view never show together.
 - The project settings view (`Workspace.project_settings`) fills the same area, and `full_area_open` counts it.
 - Showing the editor again keeps every shell running: the entities stay alive in the workspace.
 
