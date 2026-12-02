@@ -1,4 +1,4 @@
-# Prepare and test in parallel, then build each platform, verify the packages and publish one release.
+# Run tests, prepare the version, then build each platform, verify the packages and publish one release.
 
 name: Release
 
@@ -13,9 +13,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Run checks on unstamped code before preparing a release so failed tests stop the workflow early.
+  test:
+    name: Tests
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-macos-checks
+      - name: Run scripts, formatting, lint and tests
+        run: bash scripts/app.sh --check
+
   # Check the release requirements and derive one version whose stamped source files are shared with every later job.
   prepare:
     name: Prepare
+    needs: test
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -65,23 +83,6 @@ jobs:
             package.json
             apps/gcode-desktop/macos/Info.plist
             dist/RELEASE_NOTES.md
-
-  # Run checks alongside preparation on unstamped code so the test cache stays reusable across releases.
-  test:
-    name: Tests
-    if: github.ref_name == github.event.repository.default_branch
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-      - run: |
-          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-          rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-macos-checks
-      - name: Run scripts, formatting, lint and tests
-        run: bash scripts/app.sh --check
 
   # Build and package every platform in parallel; nothing is published until all of them succeed.
   release:
