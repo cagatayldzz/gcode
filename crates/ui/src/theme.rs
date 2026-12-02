@@ -17,6 +17,9 @@ pub(crate) const FONT_SIZE: Pixels = px(14.);
 /// Secondary text, such as a changed file's folder.
 pub(crate) const FONT_SIZE_SM: Pixels = px(12.);
 
+/// Figures beside a name, such as how far a branch is ahead of and behind another.
+pub(crate) const FONT_SIZE_XS: Pixels = px(11.);
+
 /// The colors of one appearance.
 #[derive(Clone, Copy)]
 pub(crate) struct Colors {

@@ -240,21 +240,20 @@ impl Workspace {
             let focus = self.focus_handle.clone();
             h_flex()
               .id(SharedString::from(format!("branch-{name}")))
+              .min_h_6()
               .gap_2()
               .px_3()
-              .py_1()
+              .py_0p5()
               .items_center()
               .cursor_pointer()
               .when(selected, |row| row.bg(palette.selected))
               .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
               // The default branch has a fixed position at the top of this picker.
               .when(!default, |row| row.child(branch_favorite_button(&name, favorite, cx)))
-              .child(
-                Label::new(name.clone()).font_weight(FontWeight::MEDIUM).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis(),
-              )
+              .child(Label::new(name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
               // When work last landed on the branch: its latest commit.
               .when_some(time, |row, time| {
-                row.child(Label::new(ago_long(time)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).flex_none())
+                row.child(Label::new(ago_short(time)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).flex_none())
               })
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.switch_branch(name.clone(), window, cx)))
               .context_menu(move |menu, _, _| {

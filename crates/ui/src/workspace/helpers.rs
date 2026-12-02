@@ -14,10 +14,11 @@ pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Wo
     .flex_none()
     .accessibility_label(format!("{label}: {name}"))
     .tooltip(label)
-    .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_4().text_color(if favorite {
+    .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_3().text_color(if favorite {
       palette.modified
     } else {
-      palette.text_secondary
+      // An empty star is only an offer; it stays paler than the name.
+      palette.text_secondary.opacity(0.7)
     }))
     .on_click(cx.listener(move |this, _, _, cx| {
       cx.stop_propagation();
@@ -201,6 +202,20 @@ pub(super) fn ago_long(seconds_since_epoch: i64) -> String {
     172800..=2_591_999 => plural(seconds / 86400, "day"),
     2_592_000..=31_535_999 => plural(seconds / 2_592_000, "month"),
     _ => plural(seconds / 31_536_000, "year"),
+  }
+}
+
+/// The short form of [`ago_long`] for narrow lists: "now", "5m ago", "3h ago", "2d ago", "3mo ago", "1y ago".
+pub(super) fn ago_short(seconds_since_epoch: i64) -> String {
+  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64);
+  let seconds = (now - seconds_since_epoch).max(0);
+  match seconds {
+    0..=59 => "just now".to_string(),
+    60..=3599 => format!("{}m ago", seconds / 60),
+    3600..=86399 => format!("{}h ago", seconds / 3600),
+    86400..=2_591_999 => format!("{}d ago", seconds / 86400),
+    2_592_000..=31_535_999 => format!("{}mo ago", seconds / 2_592_000),
+    _ => format!("{}y ago", seconds / 31_536_000),
   }
 }
 

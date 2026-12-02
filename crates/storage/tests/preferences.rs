@@ -17,6 +17,7 @@ fn preferences_survive_a_save_and_load() {
     check_updates: false,
     worktrees: false,
     activity_bar: ActivityBarLayout { order: vec!["git".into(), "explorer".into()], hidden: vec!["agents".into()] },
+    sidebar_width: Some(412),
     language_projects: vec![PathBuf::from("/work/app")],
   };
   saved.save(&file).unwrap();

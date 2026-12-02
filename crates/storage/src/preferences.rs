@@ -166,6 +166,8 @@ pub struct Preferences {
   pub worktrees: bool,
   /// The order of the activity bar's buttons and which of them are hidden.
   pub activity_bar: ActivityBarLayout,
+  /// The width the user gave the sidebar, in pixels; `None` is the built-in width.
+  pub sidebar_width: Option<u32>,
   /// The projects (their canonical folders) whose language servers the user approved: a server can run code from the project, so each
   /// project is approved once, and this list is how it is remembered.
   pub language_projects: Vec<PathBuf>,
@@ -184,6 +186,7 @@ impl Default for Preferences {
       check_updates: true,
       worktrees: true,
       activity_bar: ActivityBarLayout::default(),
+      sidebar_width: None,
       language_projects: Vec::new(),
     }
   }
@@ -205,6 +208,7 @@ impl Preferences {
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
       activity_bar: ActivityBarLayout { order: strings(root.get("activity_order")), hidden: strings(root.get("activity_hidden")) },
+      sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
     }
   }
@@ -222,6 +226,7 @@ impl Preferences {
       "worktrees": self.worktrees,
       "activity_order": self.activity_bar.order,
       "activity_hidden": self.activity_bar.hidden,
+      "sidebar_width": self.sidebar_width,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
     });
     crate::write_json(path, &value)

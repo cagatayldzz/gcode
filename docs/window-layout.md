@@ -29,7 +29,8 @@ Log out closes the current profile window after preserving unsaved editor change
 order, follows `Preferences.activity_bar` (`ActivityBarLayout`: order and hidden ids, in `preferences.json`).
 
 **Sidebar.** The selected view, in a Kit `h_resizable` pane. It is *plain workspace content, not a dock panel*, so it has no tab bar, and
-it runs down to the bottom of the window.
+it runs down to the bottom of the window. Its width is saved in `preferences.json` (`sidebar_width`) when a drag ends and restored at the
+next start.
 
 **Main column.** Right of the sidebar, a column holds the Kit **`DockArea`** and the status bar below it. The dock holds the main
 `EditorPanel`. A Kit horizontal resizable group can show the editable split beside it. The window routes file operations to the

@@ -25,7 +25,7 @@ use crate::{
   settings_window::SettingsWindow,
   terminal::{Terminal, TerminalActivityChanged, TerminalExited},
   terminal_layout::{Arrangement, Direction, Node},
-  theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM},
+  theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM, FONT_SIZE_XS},
   updates::{AppUpdate, UpdatePanel},
   AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, DisableProjectLanguageServers, EditProfiles,
   EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment,
@@ -1114,6 +1114,9 @@ impl Render for Workspace {
     } else {
       editor_area
     };
+    // The saved sidebar width, kept inside the range the panel allows.
+    let sidebar_width =
+      self.settings.read(cx).preferences.sidebar_width.map_or(SIDEBAR_WIDTH, |width| px(width as f32)).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
     let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
     let content = h_flex()
       .flex_1()
@@ -1139,9 +1142,22 @@ impl Render for Workspace {
           .overflow_hidden()
           .child(
             h_resizable("sidebar-split")
+              // The width the user dragged the sidebar to is saved when the drag ends, so that it comes back at the next start.
+              .on_resize({
+                let settings = self.settings.clone();
+                move |state, _, cx| {
+                  let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
+                  if settings.read(cx).preferences.sidebar_width != Some(width) {
+                    settings.update(cx, |model, cx| {
+                      model.preferences.sidebar_width = Some(width);
+                      cx.notify();
+                    });
+                  }
+                }
+              })
               // `fixed`: the sidebar keeps the width the user gave it when the window is resized; only the main area changes.
               .child(
-                resizable_panel().size(SIDEBAR_WIDTH).size_range(SIDEBAR_MIN_WIDTH..SIDEBAR_MAX_WIDTH).fixed().child(self.render_sidebar(window, cx)),
+                resizable_panel().size(sidebar_width).size_range(SIDEBAR_MIN_WIDTH..SIDEBAR_MAX_WIDTH).fixed().child(self.render_sidebar(window, cx)),
               )
               // The status bar belongs to the editor: the sidebar runs down to the bottom of the window.
               .child(

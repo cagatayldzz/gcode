@@ -1210,22 +1210,33 @@ impl Workspace {
     if groups.default.is_none() && groups.favorites.is_empty() && groups.recent.is_empty() && groups.other.is_empty() {
       return Label::new("No matching branches").px_2().py_1().text_color(theme.muted_foreground).into_any_element();
     }
-    let heading = |text: &'static str| Label::new(text).px_3().pt_2().pb_1().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground);
+    let heading =
+      |text: &'static str| Label::new(text).flex_none().px_3().pt_2().pb_1().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground);
     // Use the matcher's saved favorites so clicking a star also moves the branch to its new section.
     let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path)).unwrap_or_default();
     let row = |branch: &BranchRef, cx: &mut Context<Self>| {
       let name = branch.name.clone();
       h_flex()
         .id(SharedString::from(format!("compare-branch-{}", branch.name)))
+        .h_7()
+        // The list scrolls, so a row must never shrink to fit: its height is what keeps the rows apart.
+        .flex_none()
         .gap_2()
         .px_3()
-        .py_1p5()
         .items_center()
         .cursor_pointer()
         .hover(|row| row.bg(palette.hover))
-        .child(Icon::empty().path("icons/git-branch.svg").size_4().text_color(theme.muted_foreground))
+        // The icon and the figures use the muted color the branch menu gives its times, so the name stands out.
+        .child(Icon::empty().path("icons/git-branch.svg").size_3p5().text_color(theme.muted_foreground))
         .child(Label::new(branch.name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-        .child(Label::new(format!("{}↓ {}↑", branch.behind, branch.ahead)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+        // The counts keep a gap from the name, so a shortened name does not run into them.
+        .child(
+          div()
+            .flex_none()
+            .pl_3()
+            .child(Label::new(format!("{}↓ {}↑", branch.behind, branch.ahead)).text_size(FONT_SIZE_XS).text_color(theme.muted_foreground)),
+        )
+        // The star sits at the right edge of the row.
         .child(branch_favorite_button(&branch.name, starred.contains(&branch.name), cx))
         .on_click(cx.listener(move |this, _, window, cx| this.choose_compare_branch(name.clone(), window, cx)))
         .into_any_element()
