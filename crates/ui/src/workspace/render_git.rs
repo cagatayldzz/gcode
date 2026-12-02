@@ -1218,7 +1218,7 @@ impl Workspace {
       let name = branch.name.clone();
       h_flex()
         .id(SharedString::from(format!("compare-branch-{}", branch.name)))
-        .h_7()
+        .h_8()
         // The list scrolls, so a row must never shrink to fit: its height is what keeps the rows apart.
         .flex_none()
         .gap_2()

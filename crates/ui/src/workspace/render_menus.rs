@@ -240,7 +240,7 @@ impl Workspace {
             let focus = self.focus_handle.clone();
             h_flex()
               .id(SharedString::from(format!("branch-{name}")))
-              .min_h_6()
+              .min_h_8()
               .gap_2()
               .px_3()
               .py_0p5()
