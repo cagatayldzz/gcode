@@ -121,9 +121,23 @@ pub(crate) fn create(parent: &Path, name: &str, is_dir: bool) -> Result<PathBuf,
 }
 
 /// Moves a file without replacing an existing destination.
+#[cfg(unix)]
 pub(crate) fn move_file(source: &Path, target: &Path) -> std::io::Result<()> {
   use rustix::fs::{renameat_with, RenameFlags, CWD};
   renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE)?;
+  Ok(())
+}
+
+/// Moves a file without replacing an existing destination. Windows renames over an existing file, so the name is taken first with a
+/// new empty file (which fails when the name is in use); the rename then replaces only that placeholder.
+#[cfg(windows)]
+pub(crate) fn move_file(source: &Path, target: &Path) -> std::io::Result<()> {
+  fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+  if let Err(error) = fs::rename(source, target) {
+    // The move failed: do not leave the empty placeholder behind.
+    let _ = fs::remove_file(target);
+    return Err(error);
+  }
   Ok(())
 }
 

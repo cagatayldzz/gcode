@@ -219,6 +219,8 @@ pub struct Session {
   foreground: Option<Arc<ForegroundActivity>>,
   #[cfg(target_os = "macos")]
   starts_through_login: bool,
+  // Only read by the directory tracking, which exists where the shell's directory can be asked for.
+  #[cfg(unix)]
   notify: Notify,
   #[cfg(unix)]
   directory_refresh: Arc<Mutex<DirectoryRefresh>>,
@@ -284,6 +286,7 @@ impl Session {
       foreground,
       #[cfg(target_os = "macos")]
       starts_through_login,
+      #[cfg(unix)]
       notify: proxy.notify.clone(),
       #[cfg(unix)]
       directory_refresh: Arc::new(Mutex::new(DirectoryRefresh::default())),
@@ -325,7 +328,7 @@ impl Session {
     }
   }
 
-  /// Sends bytes to the program, as if typed.
+  /// Stops the shell and everything it started.
   #[cfg(unix)]
   pub fn terminate(&self) -> std::io::Result<()> {
     use rustix::process::{kill_process_group, Pid, Signal};
@@ -339,6 +342,12 @@ impl Session {
       Err(rustix::io::Errno::SRCH) => Ok(()),
       result => result.map_err(Into::into),
     }
+  }
+
+  /// Stops the shell: shutting the event loop down closes the pseudo-console, which ends the shell and the programs it started.
+  #[cfg(windows)]
+  pub fn terminate(&self) -> std::io::Result<()> {
+    self.sender.send(Msg::Shutdown).map_err(|_| std::io::Error::other("The terminal is already closed."))
   }
 
   /// Queue input bytes for the terminal's PTY writer.

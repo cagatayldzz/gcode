@@ -149,6 +149,8 @@ pub fn apply_editor_hunk(file: &Path, expected: &str, lines: Range<usize>, origi
   }
   let coordinates = (hunk.old_start(), hunk.new_start());
   let buffer = patch.to_buf()?;
+  // Only changed where file modes exist.
+  #[cfg_attr(not(unix), allow(unused_mut))]
   let mut mode = index_entry.as_ref().map_or(0o100644, |entry| entry.mode);
   #[cfg(unix)]
   if matches!(action, HunkAction::Revert) {
