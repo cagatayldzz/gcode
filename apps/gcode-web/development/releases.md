@@ -14,12 +14,11 @@ The version comes from Conventional Commits since the latest `v*` tag:
 
 ```text
  release workflow
-   1 Validate   Apple secrets present · shell tests · cargo fmt · clippy+tests of terminal, git, storage
-   2 Prepare    choose the version · stamp Cargo.toml, Cargo.lock, package.json, Info.plist (in CI only)
-                · write RELEASE_NOTES.md (New Features / Bug Fixes / Documentation / Chores + changelog link)
-   3 Build      ONE macOS job: release build · Developer ID signature · notarization
-                · gCode-<tag>-macos-arm64.zip · then workspace clippy and tests on the same runner
-   4 Verify     expected archive, SHA256SUMS.txt and install.sh
+   1 Tests      scripts, formatting, Clippy, and workspace tests
+   2 Prepare    check signing secrets · choose and stamp the version in CI · write release notes
+   3 Build      macOS arm64, Linux x86_64 and aarch64, and Windows x86_64
+                · sign and notarize the macOS application
+   4 Verify     check the expected archives and verify SHA256SUMS.txt
    5 Publish    checksums verified · draft GitHub release · published as latest
 ```
 
@@ -96,7 +95,5 @@ the PNG contains exactly the window, without shadow or cropping, and returns coo
 origin when a tool expects screen coordinates. The tool does not capture the screen or send input. Screenshots can contain private paths or
 terminal history: keep them in a scratch location and never commit them.
 
-
-Each release also publishes a version-specific `install.sh` that reads the archive checksum from `SHA256SUMS.txt`.
-Download the installer from the release's Assets and run `bash install.sh`. It checks the archive's SHA-256 and macOS signature
-before installing into `~/Applications`. Existing installs in that folder use the in-app updater.
+Download the archive for your platform from the release's Assets. On macOS, extract the archive and move the application
+into Applications. Existing installations can use the in-app updater.

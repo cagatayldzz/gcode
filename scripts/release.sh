@@ -4,7 +4,7 @@
 #   scripts/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
 #   scripts/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
-#   scripts/release.sh finalize   (CI) check the assets and write checksums and dist/install.sh
+#   scripts/release.sh finalize   (CI) check the assets and write dist/SHA256SUMS.txt
 #
 # The version follows Conventional Commits: a breaking change is major, `feat` is minor, anything else is patch.
 # The script can be sourced (the tests do) without running anything.
@@ -292,25 +292,9 @@ package() {
   esac
 }
 
-# Prefix the installer template with the verified release and bundle identifiers.
-write_installer() {
-  local directory="$1" tag="$2" repository="$3" archive bundle_id
-  [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Invalid release repository."
-  archive="$(asset_name "$tag" macos-arm64)"
-  bundle_id="$(scripts/product.sh bundle_id)"
-  {
-    printf '#!/bin/bash\nset -euo pipefail\n'
-    printf 'product_name=%q\nbundle_id=%q\narchive=%q\nrelease_url=%q\n' \
-      "$product_name" "$bundle_id" "$archive" "https://github.com/$repository/releases/download/$tag"
-    cat scripts/install-release.sh
-  } >"$directory/install.sh"
-  chmod +x "$directory/install.sh"
-}
-
-# Validate the release asset matrix before generating the installer.
+# Validate the release asset matrix and generate its checksum manifest.
 finalize() {
   finalize_assets dist "${RELEASE_TAG:-}"
-  write_installer dist "$RELEASE_TAG" "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 }
 
 # Dispatch the selected release operation for CLI and workflow callers.

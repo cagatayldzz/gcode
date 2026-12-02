@@ -112,7 +112,7 @@ jobs:
           platform: ${{ matrix.platform }}
           release-tag: ${{ needs.prepare.outputs.tag }}
 
-  # Check every archive, write the checksums and installer, then create the GitHub release.
+  # Check every archive, write the checksums, then create the GitHub release.
   publish:
     name: Verify and publish
     needs: [prepare, test, release]
@@ -138,16 +138,15 @@ jobs:
           path: dist
       - name: Verify the packages and generate checksums
         run: bash scripts/release.sh finalize
-      - name: Check checksums and installer syntax
+      - name: Check package checksums
         run: |
           cd dist
           sha256sum --check SHA256SUMS.txt
-          bash -n install.sh
       - name: Publish GitHub release
         run: |
           cd dist
           product="$(bash ../scripts/product.sh name)"
-          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt install.sh \
+          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --title "$product ${RELEASE_TAG#v}" \
             --notes-file RELEASE_NOTES.md --draft
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

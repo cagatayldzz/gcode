@@ -36,6 +36,8 @@ assert_contains "bash scripts/app.sh --check" "$release" "the release runs every
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
   assert_contains "platform: $platform" "$release" "the release matrix builds $platform"
 done
+assert_contains 'gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt' "$release" "publishing uploads platform archives and their checksum manifest"
+assert_not_contains "install.sh" "$release" "publishing omits the standalone installer"
 assert_contains "--draft" "$release" "the release is created as a draft first"
 assert_contains "sha256sum --check SHA256SUMS.txt" "$release" "checksums are verified before publishing"
 assert_contains "bash scripts/release.sh finalize" "$release" "assets are finalized by the release script"

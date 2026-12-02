@@ -45,12 +45,6 @@ finalize_assets "$dist" v1.2.3
 assert_eq "4" "$(wc -l <"$dist/SHA256SUMS.txt" | tr -d ' ')" "one checksum per platform"
 assert_contains "$(sha256_of "$dist/$product_name-v1.2.3-linux-x86_64.tar.gz")  $product_name-v1.2.3-linux-x86_64.tar.gz" "$(cat "$dist/SHA256SUMS.txt")" "checksum file"
 test ! -e "$dist/$product_name-v1.2.3-macos-arm64.zip.sha256"
-write_installer "$dist" v1.2.3 example/project
-bash -n "$dist/install.sh"
-assert_contains "SHA256SUMS.txt" "$(cat "$dist/install.sh")" "installer uses the shared checksum manifest"
-assert_contains "https://github.com/example/project/releases/download/v1.2.3" "$(cat "$dist/install.sh")" "installer uses the release tag"
-assert_contains "$product_name-v1.2.3-macos-arm64.zip" "$(cat "$dist/install.sh")" "installer uses the verified archive name"
-assert_fails "rejects an invalid repository" write_installer "$dist" v1.2.3 "example/project/extra"
 echo extra >"$dist/$product_name-v1.2.3-freebsd.tar.gz"
 assert_fails "unexpected assets" finalize_assets "$dist" v1.2.3
 rm "$dist/$product_name-v1.2.3-freebsd.tar.gz"
