@@ -1,7 +1,7 @@
 //! An overview of the editor buffer that shares the editor's scroll position.
 
 use gpui_kit::{
-  base::input::RopeExt as _,
+  base::input::DisplayPoint,
   component::input::{EditorState, InputEvent},
   component::{ActiveTheme as _, Theme},
   *,
@@ -9,14 +9,13 @@ use gpui_kit::{
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
 const EDIT_DEBOUNCE: Duration = Duration::from_millis(90);
-const INDICATOR_HEIGHT_REMS: f32 = 4.;
 const MAX_LINE_STEP_REMS: f32 = 0.16;
 const MAX_FONT_SIZE_REMS: f32 = 0.125;
 
 mod outline;
 
 pub(crate) use outline::line_styles;
-use outline::{sample, Line};
+use outline::{line_text, sample, Line, MAX_SAMPLES};
 
 /// Tracks the reduced document preview and its relation to the editor viewport.
 pub(crate) struct Minimap {
@@ -80,46 +79,67 @@ impl Minimap {
   }
 }
 
-/// Compute the range of positions the editor viewport can represent.
-fn scroll_range(editor: &EditorState) -> Option<Pixels> {
-  let line_height = editor.line_height()?;
-  let viewport = editor.input_bounds().size.height;
-  // GPUI Kit's code editor reserves half a viewport below the last line, with a three-row minimum.
-  let bottom_padding = (viewport / 2.).max(line_height * 3.);
-  let content = line_height * editor.display_map().wrap_row_count() + bottom_padding;
-  Some((content - viewport).max(Pixels::ZERO))
+/// Map the folded editor and its viewport to one minimap scale.
+struct Geometry {
+  rows: usize,
+  step: Pixels,
+  viewport: Pixels,
+  line_height: Pixels,
+  scroll_limit: Pixels,
 }
 
-/// Normalize the current editor scroll offset for the minimap indicator.
-fn scroll_progress(editor: &EditorState, range: Pixels) -> f32 {
-  (f32::from(-editor.scroll_offset().y) / f32::from(range)).clamp(0., 1.)
+impl Geometry {
+  /// Use the displayed row count and retain the editor's normal end-of-file padding.
+  fn new(editor: &EditorState, track: Bounds<Pixels>, window: &Window) -> Option<Self> {
+    let line_height = editor.line_height().filter(|height| *height > Pixels::ZERO)?;
+    let viewport = editor.input_bounds().size.height;
+    let rows = editor.display_map().display_row_count();
+    let bottom_padding = (viewport / 2.).max(line_height * 3.);
+    let scroll_limit = (line_height * rows + bottom_padding - viewport).max(Pixels::ZERO);
+    let extent = ((viewport + scroll_limit) / line_height).max(rows as f32).max(1.);
+    let step = (track.size.height / extent).min(window.rem_size() * MAX_LINE_STEP_REMS);
+    Some(Self { rows, step, viewport, line_height, scroll_limit })
+  }
+
+  /// Express editor-space distances in the same units as the preview rows.
+  fn scale(&self, distance: Pixels) -> Pixels {
+    self.step * (distance / self.line_height)
+  }
+
+  /// Position the viewport over the displayed rows it actually covers.
+  fn indicator(&self, editor: &EditorState) -> (Pixels, Pixels) {
+    (self.scale((-editor.scroll_offset().y).clamp(Pixels::ZERO, self.scroll_limit)), self.scale(self.viewport))
+  }
+
+  /// Convert a minimap gesture to a bounded editor position.
+  fn scroll(&self, editor: &Entity<EditorState>, position: Pixels, cx: &mut App) {
+    if self.step > Pixels::ZERO {
+      let offset = (self.line_height * (position / self.step)).clamp(Pixels::ZERO, self.scroll_limit);
+      editor.update(cx, |editor, cx| editor.set_scroll_y_f64(-f64::from(f32::from(offset)), cx));
+    }
+  }
 }
 
-/// Size the minimap indicator relative to the visible editor region.
-fn indicator_height(track: Bounds<Pixels>, window: &Window) -> Pixels {
-  (window.rem_size() * INDICATOR_HEIGHT_REMS).min(track.size.height)
-}
-
-/// Determine the spacing needed to draw the sampled lines.
-fn line_step(track: Bounds<Pixels>, lines: usize, window: &Window) -> Pixels {
-  (track.size.height / lines.max(1) as f32).min(window.rem_size() * MAX_LINE_STEP_REMS)
-}
-
-/// Return how far the viewport indicator can move in the minimap.
-fn indicator_travel(track: Bounds<Pixels>, height: Pixels, lines: usize, window: &Window) -> Pixels {
-  (track.size.height - height).min(line_step(track, lines, window) * lines)
-}
-
-/// Map a minimap gesture back to an editor scroll offset.
-fn scroll(editor: &Entity<EditorState>, position: Pixels, travel: Pixels, cx: &mut App) {
-  if travel <= Pixels::ZERO {
+/// Correct positions allowed by the Kit's unfolded scroll extent after folding.
+fn clamp_folded_scroll(editor: &Entity<EditorState>, limit: Pixels, window: &mut Window, cx: &mut App) {
+  let state = editor.read(cx);
+  if state.display_map().folded_ranges().is_empty() {
     return;
   }
-  editor.update(cx, |editor, cx| {
-    let Some(range) = scroll_range(editor) else { return };
-    let progress = (f32::from(position) / f32::from(travel)).clamp(0., 1.);
-    editor.set_scroll_offset(point(editor.scroll_offset().x, -(range * progress)), cx);
-  });
+  let limit = -f64::from(f32::from(limit));
+  if state.scroll_y_f64() < limit {
+    let version = state.display_map().version();
+    let viewport = state.input_bounds().size.height;
+    let editor = editor.clone();
+    // Apply the correction after paint so the editor can finish its current layout first.
+    window.defer(cx, move |_, cx| {
+      editor.update(cx, |editor, cx| {
+        if editor.display_map().version() == version && editor.input_bounds().size.height == viewport && editor.scroll_y_f64() < limit {
+          editor.set_scroll_y_f64(limit, cx);
+        }
+      });
+    });
+  }
 }
 
 impl Render for Minimap {
@@ -133,7 +153,6 @@ impl Render for Minimap {
     let pointer_editor = editor.clone();
     let pointer_anchor = drag_anchor.clone();
     let lines = self.lines.clone();
-    let line_count = lines.len();
     let git_changes = self.git_changes.clone();
 
     div()
@@ -149,16 +168,14 @@ impl Render for Minimap {
       .on_mouse_down(MouseButton::Left, move |event, window, cx| {
         let Some(bounds) = hit_bounds.get().filter(|bounds| bounds.size.height > Pixels::ZERO) else { return };
         let editor = pointer_editor.read(cx);
-        let Some(range) = scroll_range(editor).filter(|range| *range > Pixels::ZERO) else { return };
-        let height = indicator_height(bounds, window);
-        let travel = indicator_travel(bounds, height, line_count, window);
-        let top = travel * scroll_progress(editor, range);
+        let Some(geometry) = Geometry::new(editor, bounds, window).filter(|geometry| geometry.scroll_limit > Pixels::ZERO) else { return };
+        let (top, height) = geometry.indicator(editor);
         let position = event.position.y - bounds.origin.y;
         let inside = (top..=top + height).contains(&position);
         let anchor = if inside { position - top } else { height / 2. };
         pointer_anchor.set(Some(anchor));
         if !inside {
-          scroll(&pointer_editor, position - anchor, travel, cx);
+          geometry.scroll(&pointer_editor, position - anchor, cx);
         }
         cx.stop_propagation();
       })
@@ -170,15 +187,32 @@ impl Render for Minimap {
               return;
             }
             let inset = window.rem_size() * 0.25;
-            let line_step = line_step(area, line_count, window);
-            let font_size = line_step.min(window.rem_size() * MAX_FONT_SIZE_REMS);
+            // The editor paints before the minimap, so use its current layout and scroll offset.
+            let Some(geometry) = Geometry::new(editor.read(cx), area, window) else { return };
+            clamp_folded_scroll(&editor, geometry.scroll_limit, window, cx);
+            let samples = geometry.rows.min(MAX_SAMPLES);
+            let font_size = (geometry.step * geometry.rows as f32 / samples.max(1) as f32).min(window.rem_size() * MAX_FONT_SIZE_REMS);
             let mono_font = font(cx.theme().mono_font_family.clone());
             let clip = Bounds::new(point(area.origin.x + inset, area.origin.y), size(area.size.width - inset * 2., area.size.height));
             window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
               let mut runs = Vec::new();
-              for (index, line) in lines.iter().enumerate().filter(|(_, line)| !line.text.is_empty()) {
+              // Sample the display projection so folded source lines never enter the preview.
+              for index in 0..samples {
+                let state = editor.read(cx);
+                let map = state.display_map();
+                let display_row = index * geometry.rows / samples;
+                if map.is_spacer_row(display_row) {
+                  continue;
+                }
+                let position = map.display_pos_to_buffer_pos(DisplayPoint::new(display_row, 0));
+                let cached = lines.binary_search_by_key(&position.line, |line| line.row).ok().filter(|_| position.col == 0).map(|i| &lines[i]);
+                let text = cached.map_or_else(|| line_text(state.text(), position.line, position.col), |line| line.text.clone());
+                if text.is_empty() {
+                  continue;
+                }
                 runs.clear();
-                runs.extend(line.colors.iter().map(|(len, color)| TextRun {
+                let colors = cached.map_or(&[][..], |line| line.colors.as_slice());
+                runs.extend(colors.iter().map(|(len, color)| TextRun {
                   len: *len,
                   font: mono_font.clone(),
                   color: color.unwrap_or(palette.text_secondary),
@@ -186,27 +220,39 @@ impl Render for Minimap {
                   underline: None,
                   strikethrough: None,
                 }));
-                let shaped = window.text_system().shape_line(line.text.clone(), font_size, &runs, None);
-                let origin = point(clip.origin.x, clip.origin.y + line_step * index);
-                let _ = shaped.paint(origin, line_step, TextAlign::Left, None, window, cx);
+                if runs.is_empty() {
+                  runs.push(TextRun {
+                    len: text.len(),
+                    font: mono_font.clone(),
+                    color: palette.text_secondary,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                  });
+                }
+                let shaped = window.text_system().shape_line(text, font_size, &runs, None);
+                let origin = point(clip.origin.x, clip.origin.y + geometry.step * display_row);
+                let _ = shaped.paint(origin, font_size, TextAlign::Left, None, window, cx);
               }
             });
 
-            let height = indicator_height(area, window);
-            let travel = indicator_travel(area, height, line_count, window);
+            // Project Git markers onto the same rows, including changes inside folds.
             let state = editor.read(cx);
-            let source_lines = state.text().lines_len().max(1);
-            let map_height = (line_step * line_count).min(area.size.height);
+            let map = state.display_map();
+            let map_height = geometry.step * geometry.rows;
             let mark_width = inset / 2.;
+            let last_line = map.buffer_line_count().saturating_sub(1);
             for change in git_changes.iter() {
-              let top = map_height * (change.lines.start as f32 / source_lines as f32);
-              let bottom = map_height * (change.lines.end as f32 / source_lines as f32);
-              let thickness = (bottom - top).max(mark_width);
+              let start = map.buffer_line_to_display_row(change.lines.start.min(last_line));
+              let end_line = change.lines.end.saturating_sub(1).clamp(change.lines.start.min(last_line), last_line);
+              let end = map.buffer_line_to_display_row_range(end_line).map_or_else(|| map.buffer_line_to_display_row(end_line) + 1, |rows| rows.end);
+              let top = geometry.step * start;
+              let thickness = (geometry.step * end.saturating_sub(start)).max(mark_width);
               let origin = point(area.origin.x, area.origin.y + top.min((map_height - thickness).max(Pixels::ZERO)));
               window.paint_quad(fill(Bounds::new(origin, size(mark_width, thickness)), crate::editor::git_changes::change_color(change, cx)));
             }
-            if let Some(range) = scroll_range(state).filter(|range| *range > Pixels::ZERO) {
-              let top = travel * scroll_progress(state, range);
+            if geometry.scroll_limit > Pixels::ZERO {
+              let (top, height) = geometry.indicator(state);
               let origin = point(area.origin.x + inset, area.origin.y + top);
               let size = size(area.size.width - inset * 2., height);
               window.paint_quad(quad(
@@ -227,7 +273,7 @@ impl Render for Minimap {
               }
               if event.pressed_button == Some(MouseButton::Left) {
                 if let Some(anchor) = anchor.get() {
-                  scroll(&editor, event.position.y - area.origin.y - anchor, travel, cx);
+                  geometry.scroll(&editor, event.position.y - area.origin.y - anchor, cx);
                 }
               } else {
                 anchor.set(None);

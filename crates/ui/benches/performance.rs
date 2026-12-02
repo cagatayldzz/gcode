@@ -140,7 +140,10 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
 
   let syntax_theme = HighlightTheme::default_light();
   let sample = |text| outline::sample(text, "rust", &syntax_theme);
-  assert_eq!(sample(&rope).len(), 640);
+  // Sparse previews keep source row identities so folded rows can be skipped.
+  let sampled = sample(&rope);
+  assert_eq!(sampled.len(), 640);
+  assert!(sampled.windows(2).all(|lines| lines[0].row < lines[1].row));
   assert!(sample(&short_rope).iter().any(|line| line.text.contains(' ') && !line.colors.is_empty()));
   assert_eq!(explorer::rows(root, expanded).iter().filter(|row| row.depth == 1).count(), FOLDERS * (FILES_PER_FOLDER + 1));
   let found = project_search::search(root, &regex, &cancelled, None).unwrap();

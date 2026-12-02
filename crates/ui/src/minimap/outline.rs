@@ -8,13 +8,28 @@ use gpui_kit::{
 use std::{ops::Range, sync::Arc};
 use ws_index::highlight::{Highlights, Language, Role};
 
-const MAX_SAMPLES: usize = 640;
+/// Bound the number of lines shaped for a minimap frame.
+pub(super) const MAX_SAMPLES: usize = 640;
 const MAX_COLUMNS: usize = 100;
 
 /// A reduced line sample with the offsets needed for minimap drawing.
 pub(super) struct Line {
+  pub row: usize,
   pub text: SharedString,
   pub colors: Vec<(usize, Option<Hsla>)>,
+}
+
+/// Read the prefix drawn by the minimap, including its indentation.
+pub(super) fn line_text(text: &Rope, row: usize, column: usize) -> SharedString {
+  let mut line = String::new();
+  for character in text.slice_line(row).slice(column..).chars().take(MAX_COLUMNS) {
+    match character {
+      '\r' | '\n' => break,
+      '\t' => line.push(' '),
+      _ => line.push(character),
+    }
+  }
+  SharedString::from(line.trim_end().to_owned())
 }
 
 /// Choose a bounded set of source lines to draw at the minimap scale.
@@ -32,15 +47,7 @@ pub(super) fn sample(text: &Rope, language: &str, theme: &HighlightTheme) -> Arc
   (0..samples)
     .map(|index| {
       let row = index * count / samples;
-      let mut line = String::new();
-      for character in text.slice_line(row).chars().take(MAX_COLUMNS) {
-        match character {
-          '\r' | '\n' => break,
-          '\t' => line.push(' '),
-          _ => line.push(character),
-        }
-      }
-      let line = line.trim_end();
+      let line = line_text(text, row, 0);
       let start = text.line_start_offset(row);
       let colors = if line.is_empty() {
         Vec::new()
@@ -53,7 +60,7 @@ pub(super) fn sample(text: &Rope, language: &str, theme: &HighlightTheme) -> Arc
         };
         styles.into_iter().map(|(range, style)| (range.len(), style.color)).collect()
       };
-      Line { text: SharedString::from(line.to_owned()), colors }
+      Line { row, text: line, colors }
     })
     .collect()
 }
