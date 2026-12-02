@@ -38,4 +38,11 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 - All of it runs on background threads; progress reaches the model through a channel.
 - Development builds (`debug_assertions`) never check or install.
 - The first window checks at launch unless `check_updates` is off in `preferences.json`, and announces an available release once.
-- Only Apple Silicon is supported; the update state lives in the shared settings model (`UpdateState`, `AppUpdate`).
+- Only Apple Silicon updates itself; the Linux and Windows archives in each release are installed by hand; the update state lives in the shared settings model (`UpdateState`, `AppUpdate`).
+
+## Release workflow
+
+`release.yml` runs four steps: **1 · Prepare** (secret checks, version, notes), **2 · Tests** (`scripts/app.sh --check`), **3 · Release** (a
+matrix that builds and packages every platform) and **4 · Verify and publish** (checksums, installer, GitHub release). The assets are
+`<name>-<tag>-macos-arm64.zip` (signed and notarized), `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip`
+(unsigned), plus `SHA256SUMS.txt` and the macOS `install.sh`.

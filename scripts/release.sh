@@ -3,7 +3,7 @@
 #   scripts/release.sh            request a release: dispatches the Release workflow for the default branch
 #   scripts/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
-#   scripts/release.sh package    (CI, macOS) zip dist/<name>.app as dist/<name>-<tag>-macos-arm64.zip
+#   scripts/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
 #   scripts/release.sh finalize   (CI) check the assets and write checksums and dist/install.sh
 #
 # The version follows Conventional Commits: a breaking change is major, `feat` is minor, anything else is patch.
@@ -12,7 +12,8 @@
 set -euo pipefail
 
 usage="Usage: scripts/release.sh [prepare|notes|package|finalize]"
-release_targets=("macos-arm64.zip")
+# One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
+release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product's name, from product.toml.
 product_name="$("$(dirname "${BASH_SOURCE[0]}")/product.sh" name)"
 sections=("New Features" "Bug Fixes" "Documentation" "Chores")
@@ -60,6 +61,33 @@ artifact_names() {
   for suffix in "${release_targets[@]}"; do
     echo "$product_name-$tag-$suffix"
   done
+}
+
+# asset_name <tag> <platform>: the archive name of one platform.
+asset_name() {
+  local tag="$1" platform="$2" suffix
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag."
+  for suffix in "${release_targets[@]}"; do
+    if [[ "$suffix" == "$platform."* ]]; then
+      echo "$product_name-$tag-$suffix"
+      return
+    fi
+  done
+  fail "Unsupported release platform: $platform"
+}
+
+# host_platform: the release platform of the machine that runs the build, as written in asset names.
+host_platform() {
+  local system machine
+  system="$(uname -s)"
+  machine="$(uname -m)"
+  case "$system/$machine" in
+    Darwin/arm64) echo macos-arm64 ;;
+    Linux/x86_64) echo linux-x86_64 ;;
+    Linux/aarch64 | Linux/arm64) echo linux-aarch64 ;;
+    MINGW*/x86_64 | MSYS*/x86_64) echo windows-x86_64 ;;
+    *) fail "Unsupported release host: $system/$machine" ;;
+  esac
 }
 
 # note_section <subject>: the release notes section a commit title belongs to.
@@ -227,20 +255,48 @@ notes() {
   git log --reverse --format='%H%x09%s' "$range" | render_notes "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" "$TAG" "$PREVIOUS_TAG" >dist/RELEASE_NOTES.md
 }
 
-# Archive the notarized macOS bundle while preserving resource forks.
+# Archive the build of the host platform. The macOS bundle is notarized first and keeps its resource forks; the other platforms ship
+# the release executable inside a folder named after the product.
 package() {
-  local tag="${RELEASE_TAG:-}"
+  local tag="${RELEASE_TAG:-}" platform archive stage executable
   artifact_names "$tag" >/dev/null
-  [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || fail "Unsupported release host: $(uname -s)/$(uname -m)"
-  [[ -x "dist/$product_name.app/Contents/MacOS/$product_name" ]] || fail "Build and notarize the macOS application first."
-  ditto -c -k --sequesterRsrc --keepParent "dist/$product_name.app" "dist/$product_name-$tag-macos-arm64.zip"
+  platform="$(host_platform)"
+  archive="$(asset_name "$tag" "$platform")"
+  case "$platform" in
+    macos-*)
+      [[ -x "dist/$product_name.app/Contents/MacOS/$product_name" ]] || fail "Build and notarize the macOS application first."
+      ditto -c -k --sequesterRsrc --keepParent "dist/$product_name.app" "dist/$archive"
+      ;;
+    linux-*)
+      executable="target/release/ws-desktop"
+      [[ -x "$executable" ]] || fail "Build the release executable first: cargo build --locked --release -p ws-desktop."
+      stage="dist/stage"
+      rm -rf "$stage"
+      mkdir -p "$stage/$product_name"
+      cp "$executable" "$stage/$product_name/$product_name"
+      tar -czf "dist/$archive" -C "$stage" "$product_name"
+      rm -rf "$stage"
+      ;;
+    windows-*)
+      executable="target/release/ws-desktop.exe"
+      [[ -f "$executable" ]] || fail "Build the release executable first: cargo build --locked --release -p ws-desktop."
+      command -v 7z >/dev/null 2>&1 || fail "7z is required to create the Windows archive."
+      stage="dist/stage"
+      rm -rf "$stage"
+      mkdir -p "$stage/$product_name"
+      cp "$executable" "$stage/$product_name/$product_name.exe"
+      # Zip from inside the stage so the archive holds the product folder, not the build paths.
+      (cd "$stage" && 7z a -tzip "../$archive" "$product_name" >/dev/null)
+      rm -rf "$stage"
+      ;;
+  esac
 }
 
 # Prefix the installer template with the verified release and bundle identifiers.
 write_installer() {
   local directory="$1" tag="$2" repository="$3" archive bundle_id
   [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Invalid release repository."
-  archive="$(artifact_names "$tag")"
+  archive="$(asset_name "$tag" macos-arm64)"
   bundle_id="$(scripts/product.sh bundle_id)"
   {
     printf '#!/bin/bash\nset -euo pipefail\n'

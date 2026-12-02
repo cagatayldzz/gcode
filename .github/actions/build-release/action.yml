@@ -1,10 +1,10 @@
-# Build and upload a macOS archive using inputs stamped by the release workflow.
+# Build, package and upload the release archive of one platform using inputs stamped by the release workflow.
 
 name: Build native release
-description: Build, sign, notarize, and package the macOS application.
+description: Build the application for one platform; macOS is also signed and notarized.
 inputs:
-  arch:
-    description: Target processor architecture.
+  platform:
+    description: Release platform (macos-arm64, linux-x86_64, linux-aarch64 or windows-x86_64).
     required: true
   release-tag:
     description: Prepared release tag.
@@ -13,12 +13,21 @@ runs:
   using: composite
   steps:
     - name: Select Xcode 26
+      if: runner.os == 'macOS'
       shell: bash
       run: |
         xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
         if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
         xcodebuild -version
         xcrun --sdk macosx --show-sdk-version
+    # The window system, fonts and GPU loaders the interface links against on Linux.
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends clang cmake pkg-config libasound2-dev libfontconfig-dev libvulkan-dev \
+          libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev
     - name: Install stable Rust
       shell: bash
       run: |
@@ -28,17 +37,23 @@ runs:
     # changes both in every release, so a restore after it would never find the compiled dependencies.
     - uses: Swatinem/rust-cache@v2
       with:
-        shared-key: release-macos-${{ inputs.arch }}
+        shared-key: release-${{ inputs.platform }}
     - uses: actions/download-artifact@v8
       with:
         name: release-inputs
         path: .
     - name: Build macOS application
+      if: runner.os == 'macOS'
       shell: bash
       run: bash scripts/app.sh release --build
     - name: Sign and notarize macOS application
+      if: runner.os == 'macOS'
       shell: bash
       run: bash scripts/notarize-app.sh
+    - name: Build the executable
+      if: runner.os != 'macOS'
+      shell: bash
+      run: cargo build --locked --release -p ws-desktop
     - name: Package the application
       env:
         RELEASE_TAG: ${{ inputs.release-tag }}
@@ -46,6 +61,8 @@ runs:
       run: bash scripts/release.sh package
     - uses: actions/upload-artifact@v7
       with:
-        name: release-macos-${{ inputs.arch }}
+        name: package-${{ inputs.platform }}
         if-no-files-found: error
-        path: dist/*-macos-arm64.zip
+        path: |
+          dist/*-${{ inputs.platform }}.zip
+          dist/*-${{ inputs.platform }}.tar.gz

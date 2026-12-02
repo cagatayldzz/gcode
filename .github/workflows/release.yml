@@ -1,4 +1,4 @@
-# Validate, stamp, sign, notarize, and publish matching release assets.
+# Prepare the version, run every test, build each platform, then verify and publish one release.
 
 name: Release
 
@@ -13,14 +13,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Validate inputs and headless packages before consuming a macOS build runner.
-  validate:
-    name: 1 · Validate
+  # Check the release requirements and derive one version whose stamped source files are shared with every later job.
+  prepare:
+    name: 1 · Prepare
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # Fail before any build runner starts when a signing secret is missing.
       - name: Validate release requirements
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
@@ -32,34 +40,6 @@ jobs:
           for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
             test -n "${!variable}" || { echo "Add the $variable Actions secret." >&2; exit 1; }
           done
-      - run: rustup default stable
-      - name: Check scripts and formatting
-        run: |
-          bash scripts/tests/run.sh
-          cargo fmt --all -- --check
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: core
-      - name: Lint core packages
-        run: cargo clippy --locked -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index --all-targets -- -D warnings
-      - name: Test core packages
-        run: cargo test --locked -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
-
-  # Derive one version and share its stamped source files with the build matrix.
-  prepare:
-    name: 2 · Prepare version
-    if: github.ref_name == github.event.repository.default_branch
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      sha: ${{ steps.version.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - name: Prepare version once
         id: version
         env:
@@ -86,52 +66,64 @@ jobs:
             apps/gcode-desktop/macos/Info.plist
             dist/RELEASE_NOTES.md
 
-  macos_arm64:
-    name: 3 · macOS build
-    needs: prepare
-    runs-on: macos-15
-    timeout-minutes: 120
-    env:
-      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
-      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/build-release
-        with:
-          arch: arm64
-          release-tag: ${{ needs.prepare.outputs.tag }}
-
-  # The lint and the tests run beside the build, not after it, on the unstamped code: they do not need the new version, and
-  # their cache key stays the same from one release to the next.
-  # Lint and test the desktop workspace against the release platform.
-  macos_checks:
-    name: 3 · macOS lint and tests
+  # Every check of the project, on the unstamped code, so the cache key stays the same from one release to the next.
+  test:
+    name: 2 · Tests
     needs: prepare
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - run: |
-          rustup toolchain install stable --profile minimal --component clippy
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-macos-checks
-      - name: Lint and test the workspace
-        run: |
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --workspace
+      - name: Run scripts, formatting, lint and tests
+        run: bash scripts/app.sh --check
 
-  # Verify the uploaded artifacts and prepare their checksum manifest and installer.
-  verify:
-    name: 4 · Verify packages
-    if: success()
-    needs: [validate, prepare, macos_arm64, macos_checks]
+  # Build and package every platform in parallel; nothing is published until all of them succeed.
+  release:
+    name: 3 · Release / ${{ matrix.label }}
+    needs: [prepare, test]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { label: macOS arm64, platform: macos-arm64, runner: macos-15, sign: true }
+          - { label: Linux x86_64, platform: linux-x86_64, runner: ubuntu-24.04, sign: false }
+          - { label: Linux aarch64, platform: linux-aarch64, runner: ubuntu-24.04-arm, sign: false }
+          - { label: Windows x86_64, platform: windows-x86_64, runner: windows-2025, sign: false }
+    # The signing secrets reach only the macOS build; the other platforms never see them.
+    env:
+      APPLE_CERTIFICATE_BASE64: ${{ matrix.sign && secrets.APPLE_CERTIFICATE_BASE64 || '' }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ matrix.sign && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+      APPLE_ID: ${{ matrix.sign && secrets.APPLE_ID || '' }}
+      APPLE_TEAM_ID: ${{ matrix.sign && secrets.APPLE_TEAM_ID || '' }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.sign && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/build-release
+        with:
+          platform: ${{ matrix.platform }}
+          release-tag: ${{ needs.prepare.outputs.tag }}
+
+  # Check every archive, write the checksums and installer, then create the GitHub release.
+  publish:
+    name: 4 · Verify and publish
+    needs: [prepare, test, release]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # Creating the release and its tag is the only step that writes to the repository.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
@@ -140,53 +132,18 @@ jobs:
           path: .
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-macos-*
+          pattern: package-*
           merge-multiple: true
           path: dist
-      - name: Verify the package and generate checksums
-        env:
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      - name: Verify the packages and generate checksums
         run: bash scripts/release.sh finalize
-      - name: Preserve verified release
-        uses: actions/upload-artifact@v7
-        with:
-          name: verified-release
-          if-no-files-found: error
-          path: |
-            dist/*-macos-arm64.zip
-            dist/SHA256SUMS.txt
-            dist/install.sh
-            dist/RELEASE_NOTES.md
-
-  # Create the GitHub release only after build outputs and checks have been verified.
-  publish:
-    name: 5 · Publish
-    if: success()
-    needs: [prepare, verify]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # Creating the release and its tag is the only job that writes to the repository.
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: verified-release
-          path: dist
       - name: Publish GitHub release
         run: |
           cd dist
           sha256sum --check SHA256SUMS.txt
           bash -n install.sh
-          # The product's name is the start of the archive's name: <name>-<tag>-macos-arm64.zip.
-          archive="$(ls ./*-macos-arm64.zip | head -n 1)"
-          product="${archive#./}"
-          product="${product%%-"$RELEASE_TAG"-*}"
-          gh release create "$RELEASE_TAG" ./*-macos-arm64.zip SHA256SUMS.txt install.sh \
+          product="$(bash ../scripts/product.sh name)"
+          gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt install.sh \
             --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --title "$product ${RELEASE_TAG#v}" \
             --notes-file RELEASE_NOTES.md --draft
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

@@ -25,17 +25,25 @@ assert_eq "0" "$(diff Cargo.lock "$work/Cargo.lock" | grep '^[<>]' | grep -vc '^
 assert_fails "rejects a bad version" stamp_version "$work" 1.0 1
 assert_fails "rejects a bad build number" stamp_version "$work" 1.0.0 x
 
-assert_eq "$product_name-v1.2.3-macos-arm64.zip" "$(artifact_names v1.2.3)" "asset names"
+assert_eq "$product_name-v1.2.3-macos-arm64.zip
+$product_name-v1.2.3-linux-x86_64.tar.gz
+$product_name-v1.2.3-linux-aarch64.tar.gz
+$product_name-v1.2.3-windows-x86_64.zip" "$(artifact_names v1.2.3)" "asset names"
+assert_eq "$product_name-v1.2.3-linux-aarch64.tar.gz" "$(asset_name v1.2.3 linux-aarch64)" "one platform's asset name"
+assert_fails "rejects an unknown platform" asset_name v1.2.3 freebsd-x86_64
 assert_fails "rejects tags without v" artifact_names 1.2.3
 assert_fails "rejects an empty tag" artifact_names ""
 
 dist="$work/dist"
 mkdir "$dist"
 assert_fails "missing assets" finalize_assets "$dist" v1.2.3
-echo payload >"$dist/$product_name-v1.2.3-macos-arm64.zip"
+for name in $(artifact_names v1.2.3); do echo payload >"$dist/$name"; done
+rm "$dist/$product_name-v1.2.3-windows-x86_64.zip"
+assert_fails "a missing platform" finalize_assets "$dist" v1.2.3
+echo payload >"$dist/$product_name-v1.2.3-windows-x86_64.zip"
 finalize_assets "$dist" v1.2.3
-expected="$(sha256_of "$dist/$product_name-v1.2.3-macos-arm64.zip")  $product_name-v1.2.3-macos-arm64.zip"
-assert_eq "$expected" "$(cat "$dist/SHA256SUMS.txt")" "checksum file"
+assert_eq "4" "$(wc -l <"$dist/SHA256SUMS.txt" | tr -d ' ')" "one checksum per platform"
+assert_contains "$(sha256_of "$dist/$product_name-v1.2.3-linux-x86_64.tar.gz")  $product_name-v1.2.3-linux-x86_64.tar.gz" "$(cat "$dist/SHA256SUMS.txt")" "checksum file"
 test ! -e "$dist/$product_name-v1.2.3-macos-arm64.zip.sha256"
 write_installer "$dist" v1.2.3 example/project
 bash -n "$dist/install.sh"
@@ -43,9 +51,9 @@ assert_contains "SHA256SUMS.txt" "$(cat "$dist/install.sh")" "installer uses the
 assert_contains "https://github.com/example/project/releases/download/v1.2.3" "$(cat "$dist/install.sh")" "installer uses the release tag"
 assert_contains "$product_name-v1.2.3-macos-arm64.zip" "$(cat "$dist/install.sh")" "installer uses the verified archive name"
 assert_fails "rejects an invalid repository" write_installer "$dist" v1.2.3 "example/project/extra"
-echo extra >"$dist/$product_name-v1.2.3-linux.tar.gz"
+echo extra >"$dist/$product_name-v1.2.3-freebsd.tar.gz"
 assert_fails "unexpected assets" finalize_assets "$dist" v1.2.3
-rm "$dist/$product_name-v1.2.3-linux.tar.gz"
+rm "$dist/$product_name-v1.2.3-freebsd.tar.gz"
 : >"$dist/$product_name-v1.2.3-macos-arm64.zip"
 assert_fails "empty assets" finalize_assets "$dist" v1.2.3
 
