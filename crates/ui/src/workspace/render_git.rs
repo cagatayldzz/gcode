@@ -690,7 +690,14 @@ impl Workspace {
     .track_scroll(&self.changes_scroll);
     let summary_filled = !self.commit_summary.read(cx).value().trim().is_empty();
     let partial_count = git.changes.iter().filter(|change| change.staged && change.unstaged).count();
-    let stage_busy = self.stage_task.is_some();
+    // Both commit buttons share the repository and message requirements; each checks its own file selection.
+    let commit_blocked = !summary_filled
+      || self.stage_task.is_some()
+      || self.committing
+      || self.discarding
+      || git.operation != ws_git::Operation::Idle
+      || self.merge_task.is_some();
+    let commit_ready = chosen > 0 && !commit_blocked;
     let label = match chosen {
       1 => format!("Commit 1 file to {}", git.branch),
       count => format!("Commit {count} files to {}", git.branch),
@@ -761,14 +768,7 @@ impl Workspace {
             .w_full()
             .loading(self.committing)
             .label(format!("Commit Staged ({})", git.changes.iter().filter(|change| change.staged).count()))
-            .disabled(
-              !summary_filled
-                || stage_busy
-                || self.committing
-                || self.discarding
-                || git.operation != ws_git::Operation::Idle
-                || self.merge_task.is_some(),
-            )
+            .disabled(commit_blocked)
             .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::CommitStagedChanges), cx)),
         )
       })
@@ -778,27 +778,20 @@ impl Workspace {
           .w_full()
           .child(
             Button::new("commit")
-              // Blue like the accent of the app, not the green of the other primary buttons.
+              // Keep the ready state solid blue before the pointer reaches the button.
               .custom(
                 ButtonCustomVariant::new(cx)
-                  .color(palette.accent)
+                  .color(palette.accent_hover)
                   .foreground(palette.on_accent)
                   .hover(palette.accent_hover)
                   .active(palette.accent_hover),
               )
+              .when(commit_ready, |button| button.bg(palette.accent_hover).text_color(palette.on_accent))
               .small()
               .w_full()
               .loading(self.committing)
               .label(label)
-              .disabled(
-                chosen == 0
-                  || !summary_filled
-                  || stage_busy
-                  || self.committing
-                  || self.discarding
-                  || git.operation != ws_git::Operation::Idle
-                  || self.merge_task.is_some(),
-              )
+              .disabled(!commit_ready)
               .on_click(cx.listener(|this, _, window, cx| this.commit_changes(window, cx))),
           )
           .context_menu({

@@ -821,8 +821,8 @@ impl Workspace {
         cx.subscribe_in(&change_view, window, |this, _, request: &crate::change_view::StageRequest, window, cx| {
           this.stage_change(request, window, cx);
         }),
-        // The commit button is enabled once there is a summary.
-        cx.subscribe(&commit_summary, |_, _, _: &InputEvent, cx| cx.notify()),
+        // Refresh commit readiness when the summary changes, including programmatic edits that do not emit InputEvent.
+        cx.observe(&commit_summary, |_, _, cx| cx.notify()),
         // The menus list what the filter field matches.
         cx.subscribe(&branch_filter, |_, _, _: &InputEvent, cx| cx.notify()),
         cx.subscribe(&changes_filter, |_, _, _: &InputEvent, cx| cx.notify()),
