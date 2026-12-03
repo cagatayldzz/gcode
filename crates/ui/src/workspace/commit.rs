@@ -58,22 +58,32 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The debug button of the title bar: opens the activity log panel. Only debug builds have it.
+  /// The button above the profile picker toggles the activity log panel in debug builds.
   pub(super) fn render_activity_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     if !cfg!(debug_assertions) {
       return None;
     }
     let palette = colors(cx);
     Some(
-      rail_button(
-        "title-activity",
-        Icon::empty().path("icons/bug.svg"),
-        "Log Git commands and requests",
-        self.activity_log.is_some(),
-        &palette,
-        cx.listener(|this, _, window, cx| this.toggle_activity_log(window, cx)),
-      )
-      .into_any_element(),
+      Button::new("activity-log-toggle")
+        .custom(
+          ButtonCustomVariant::new(cx)
+            .color(gpui_kit::transparent_black())
+            // The orange glyph identifies an active log while the button stays transparent.
+            .foreground(if self.activity_log.is_some() { palette.activity_log_active } else { palette.rail_text })
+            .hover(palette.hover)
+            .active(gpui_kit::transparent_black()),
+        )
+        .selected(self.activity_log.is_some())
+        // Match the profile button's footprint while giving the debug glyph less visual weight.
+        .size_9()
+        .p_0()
+        .rounded_md()
+        .child(Icon::empty().path("icons/bug.svg").size_4())
+        .accessibility_label("Log Git commands and requests")
+        .tooltip("Log Git commands and requests")
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_activity_log(window, cx)))
+        .into_any_element(),
     )
   }
 

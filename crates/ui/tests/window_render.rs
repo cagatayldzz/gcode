@@ -117,6 +117,74 @@ fn a_window_with_a_project_draws_its_explorer(cx: &mut TestAppContext) {
   assert_eq!(cx.windows().len(), 1);
 }
 
+/// Detects a visible terminal by its pane controls, independent of the status bar.
+fn has_terminal_pane(window: &gpui_kit::Window) -> bool {
+  use gpui_kit::test::TestQueryExt as _;
+
+  window
+    .elements()
+    .iter()
+    .any(|element| element.path().iter().any(|id| matches!(id, gpui_kit::ElementId::Name(name) if name.starts_with("terminal-close-"))))
+}
+
+/// Clicking the title-band controls toggles each panel without hiding the other open panels.
+#[gpui_kit::test]
+fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let file = project.join("README.md");
+  fs::write(&file, "# Example").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let entry = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", file.display())));
+  let verify = |cx: &mut TestAppContext, sidebar, terminal, right| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert_eq!(window.elements().iter().any(|element| element.path().contains(&entry)), sidebar);
+      assert_eq!(has_terminal_pane(window), terminal);
+      assert!(window.try_find("terminal-dock-toggle").is_none());
+      assert_eq!(window.try_find("agent-open-extensions").is_some(), right);
+    })
+    .unwrap();
+  };
+  let click = |cx: &mut TestAppContext, id| {
+    cx.update_window(handle, |_, window, cx| window.click(id, cx)).unwrap();
+    draw_every_window(cx);
+  };
+
+  // Collapse the sidebar, open both docks together, and restore the sidebar while they remain open.
+  verify(cx, true, false, false);
+  click(cx, "toggle-sidebar");
+  verify(cx, false, false, false);
+  click(cx, "toggle-bottom-terminal");
+  click(cx, "toggle-right-panel");
+  verify(cx, false, true, true);
+  click(cx, "toggle-sidebar");
+  verify(cx, true, true, true);
+  click(cx, "toggle-bottom-terminal");
+  verify(cx, true, false, true);
+  click(cx, "toggle-right-panel");
+  verify(cx, true, false, false);
+
+  // The rail opens a full terminal area, then restores the existing sidebar on the second click.
+  click(cx, "terminal-full-toggle");
+  verify(cx, false, true, false);
+  click(cx, "terminal-full-toggle");
+  verify(cx, true, false, false);
+}
+
 #[gpui_kit::test]
 fn opening_a_profile_twice_keeps_one_window(cx: &mut TestAppContext) {
   let _data = scratch_data_dir();
@@ -348,7 +416,7 @@ fn the_split_editor_saves_its_focused_file_with_the_terminal_docked(cx: &mut Tes
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("terminal-dock-toggle").is_some());
+    assert!(has_terminal_pane(window));
     for path in [&first, &second] {
       assert!(
         window.try_find(gpui_kit::SharedString::from(format!("close-tab:{}", path.display()))).is_some(),
@@ -363,7 +431,7 @@ fn the_split_editor_saves_its_focused_file_with_the_terminal_docked(cx: &mut Tes
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("terminal-dock-toggle").is_some());
+    assert!(has_terminal_pane(window));
     assert!(window.try_find(gpui_kit::SharedString::from(format!("close-tab:{}", first.display()))).is_none());
   })
   .unwrap();

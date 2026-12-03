@@ -39,13 +39,15 @@ impl Workspace {
           .hover(palette.rail_hover)
           .active(palette.rail_hover),
       )
-      .size_8()
+      // Match the size of the activity buttons' hover and selected backgrounds.
+      .size_9()
       .p_0()
       .rounded_md()
       .accessibility_label(label.clone())
       .tooltip(label)
       .child(Avatar::new().name(initial).small().size(PROFILE_AVATAR_SIZE))
-      .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
+      // Open above the trigger and align the menu's left edge with the avatar near the window edge.
+      .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, cx| {
         menu = menu.action_context(focus.clone());
         for profile in profile_list(cx).profiles {
           let checked = current == profile.id;

@@ -88,9 +88,6 @@ pub(crate) fn activity_items(cx: &App) -> Vec<(String, String)> {
       items.push((contributed_id(&extension.manifest.id, &button.id), button.title.clone()));
     }
   }
-  if !crate::extensions::enabled_agents(cx).is_empty() {
-    items.push(own("agents", "AI agents"));
-  }
   items
 }
 

@@ -317,8 +317,7 @@ pub(super) fn rail_button(
     .on_click(on_click)
 }
 
-/// Build one button of the activity row: square, with the shared icon, selected state and click target. In the sidebar it fills its
-/// cell of the project rail's column.
+/// Build a compact activity button with an icon and rounded hover and selected states.
 pub(super) fn activity_tab(
   id: impl Into<ElementId>,
   icon: Icon,
@@ -334,7 +333,9 @@ pub(super) fn activity_tab(
     .id(id)
     .role(gpui_kit::accesskit::Role::Button)
     .aria_label(tooltip.clone())
-    .size_full()
+    // Both fills stay within the square around the icon, leaving space at the edges of the rail.
+    .size_9()
+    .rounded_md()
     .flex()
     .flex_none()
     .items_center()

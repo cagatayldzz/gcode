@@ -87,6 +87,12 @@ actions!(
     ToggleEditorSplit,
     // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
+    // Shows or hides the left sidebar without changing its selected view.
+    ToggleSidebar,
+    // Shows or hides the terminal specifically in the bottom dock.
+    ToggleBottomTerminal,
+    // Shows or hides the terminal across the workspace.
+    ToggleFullTerminal,
     // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
     // Opens the repository's linked checkout manager.

@@ -4,6 +4,68 @@ use super::*;
 use crate::ShowShortcuts;
 
 impl Workspace {
+  /// Renders the title-band buttons for the left sidebar, bottom terminal, and right AI panel.
+  pub(super) fn render_panel_controls(&self, cx: &App) -> impl IntoElement {
+    let palette = colors(cx);
+    let button = |id, icon, label, selected, fill: Div| {
+      Button::new(id)
+        .custom(
+          ButtonCustomVariant::new(cx)
+            .color(gpui_kit::transparent_black())
+            .foreground(palette.rail_text)
+            // Keep the icon as the only visual indicator while hovering over a panel control.
+            .hover(gpui_kit::transparent_black())
+            .active(gpui_kit::transparent_black()),
+        )
+        .selected(selected)
+        .size_8()
+        .p_0()
+        .rounded_md()
+        // Fill only the open pane inside the Kit icon so the button keeps a transparent selected state.
+        .child(
+          div()
+            .relative()
+            .size_4()
+            .when(selected, |glyph| {
+              glyph.child(div().absolute().inset_0p5().rounded_sm().overflow_hidden().child(fill.absolute().bg(palette.rail_text)))
+            })
+            .child(Icon::empty().path(icon).size_4()),
+        )
+        .accessibility_label(label)
+        .tooltip(label)
+    };
+    // Dispatch through the workspace so the controls also work when a child panel owns focus.
+    let focus = self.focus_handle.clone();
+    let sidebar = button(
+      "toggle-sidebar",
+      "icons/panel-left.svg",
+      "Toggle Sidebar",
+      self.sidebar_visible && !self.full_area_open(),
+      div().left_0().top_0().bottom_0().w_1(),
+    )
+    .disabled(self.full_area_open())
+    .on_click(move |_, window, cx| focus.dispatch_action(&ToggleSidebar, window, cx));
+    let focus = self.focus_handle.clone();
+    let bottom = button(
+      "toggle-bottom-terminal",
+      "icons/panel-bottom.svg",
+      "Toggle Bottom Terminal",
+      self.terminal_open && self.terminal_place == TerminalPlace::Bottom && !self.full_area_open(),
+      div().left_0().right_0().bottom_0().h_1(),
+    )
+    .on_click(move |_, window, cx| focus.dispatch_action(&ToggleBottomTerminal, window, cx));
+    let focus = self.focus_handle.clone();
+    let right = button(
+      "toggle-right-panel",
+      "icons/panel-right.svg",
+      "Toggle AI Agents",
+      self.agent_open && !self.full_area_open(),
+      div().right_0().top_0().bottom_0().w_1(),
+    )
+    .on_click(move |_, window, cx| focus.dispatch_action(&ToggleAgents, window, cx));
+    h_flex().flex_none().items_center().gap_1().child(sidebar).child(bottom).child(right)
+  }
+
   /// Give a menu list a scrollbar strip only when its content exceeds the viewport.
   fn scrolling_list(list: Stateful<Div>, scroll: &ScrollHandle, id: &'static str, workspace: &Entity<Self>, cx: &App) -> Div {
     let overflows = scroll.max_offset().y > Pixels::ZERO;
@@ -71,46 +133,7 @@ impl Workspace {
     for item in file {
       bar = bar.right(item);
     }
-    if self.terminal_open && self.project_settings.is_none() && self.app_settings.is_none() {
-      // The button moves the terminals to the next place, so it shows where they go.
-      let (icon, tooltip) = match self.terminal_place {
-        TerminalPlace::Bottom => ("icons/maximize-2.svg", "Maximize Terminal"),
-        TerminalPlace::Full => ("icons/panel-right-open.svg", "Dock Terminal at the Right"),
-        TerminalPlace::Right => ("icons/panel-bottom.svg", "Dock Terminal at the Bottom"),
-      };
-      // The terminal button of the status bar hides the terminals, so only the dock button is here.
-      bar = bar.right(
-        Button::new("terminal-dock-toggle")
-          .ghost()
-          .xsmall()
-          .icon(Icon::empty().path(icon))
-          .tooltip(tooltip)
-          .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminalDock), cx)),
-      );
-    }
-    // The Terminal button shows a fading dot while a command is running in the open project.
-    let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
-    let terminal = div()
-      .relative()
-      .child(
-        Button::new("status-terminal")
-          .ghost()
-          .xsmall()
-          .selected(self.terminal_open)
-          .icon(Icon::empty().path("icons/terminal.svg"))
-          .tooltip(if terminal_active { "Terminal — command running" } else { "Terminal" })
-          .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx)),
-      )
-      .when(terminal_active, |button| {
-        // A still dot that fades once in a while, instead of a spinner that redraws the window all the time.
-        let dot = status_dot(cx).absolute().top_0().right_0().with_animation(
-          ("terminal-pulse", self.terminal_pulse),
-          Animation::new(TERMINAL_PULSE),
-          |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
-        );
-        button.child(dot)
-      });
-    bar.right(terminal).right(
+    bar.right(
       Button::new("status-shortcuts")
         .ghost()
         .xsmall()
@@ -578,8 +601,10 @@ impl Workspace {
               })
             })
         };
+        // Use the same theme background behind the project controls and the list.
         v_flex()
           .w(PROJECT_MENU_WIDTH)
+          .bg(colors(cx).background)
           .child(
             h_flex()
               .flex_none()

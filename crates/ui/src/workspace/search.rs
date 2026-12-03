@@ -38,6 +38,8 @@ enum SearchListRow {
 impl Workspace {
   /// Open the Search sidebar and give focus to its query controls.
   pub fn search_project(&mut self, _: &SearchProject, window: &mut Window, cx: &mut Context<Self>) {
+    // The search input needs its sidebar even when the title-band toggle hid it.
+    self.sidebar_visible = true;
     self.sidebar_tab = SidebarTab::Search;
     if self.full_area_open() {
       self.hide_terminal(window, cx);

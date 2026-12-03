@@ -95,18 +95,48 @@ impl Workspace {
   pub(super) fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.leave_project_settings();
     self.terminal_open = true;
-    self.agent_open = false;
+    // A bottom terminal shares the window with agents; right and full placements need that space.
+    self.agent_open &= self.terminal_place == TerminalPlace::Bottom;
     self.ensure_terminal(window, cx);
     self.focus_terminal(window, cx);
     cx.notify();
   }
 
-  /// The title band's terminal button and its shortcut: the terminals open where they were last placed (at the right at first), or
+  /// The Terminal command and its shortcut open terminals where they were last placed (at the right at first), or
   /// close again. The shells keep running.
   pub fn toggle_terminal(&mut self, _: &ToggleTerminal, window: &mut Window, cx: &mut Context<Self>) {
     if self.terminal_open {
-      self.hide_terminal(window, cx);
+      // Leave the right panel open when the bottom terminal is hidden.
+      self.terminal_open = false;
+      self.focus_handle.focus(window, cx);
+      cx.notify();
     } else {
+      self.show_terminal(window, cx);
+    }
+  }
+
+  /// Toggles the bottom dock, moving any terminal already visible elsewhere into it.
+  pub(super) fn toggle_bottom_terminal(&mut self, _: &ToggleBottomTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    self.toggle_terminal_at(TerminalPlace::Bottom, window, cx);
+  }
+
+  /// Toggles the rail's full-area terminal without changing the bottom panel command.
+  pub(super) fn toggle_full_terminal(&mut self, _: &ToggleFullTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    self.toggle_terminal_at(TerminalPlace::Full, window, cx);
+  }
+
+  /// Hides a visible terminal in the requested place or moves the existing shells there.
+  fn toggle_terminal_at(&mut self, place: TerminalPlace, window: &mut Window, cx: &mut Context<Self>) {
+    if self.projects.active.is_none() {
+      window.push_notification(Notification::info("Open a project to show its terminal."), cx);
+      return;
+    }
+    // Settings can cover the terminal; reveal the requested placement in that case.
+    let settings_open = self.project_settings.is_some() || self.app_settings.is_some();
+    if self.terminal_open && self.terminal_place == place && !settings_open {
+      self.toggle_terminal(&ToggleTerminal, window, cx);
+    } else {
+      self.terminal_place = place;
       self.show_terminal(window, cx);
     }
   }
@@ -138,7 +168,8 @@ impl Workspace {
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     self.leave_project_settings();
     self.terminal_open = true;
-    self.agent_open = false;
+    // Match the space-sharing rule for terminals opened from the toolbar.
+    self.agent_open &= self.terminal_place == TerminalPlace::Bottom;
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }
@@ -291,20 +322,19 @@ impl Workspace {
     }
   }
 
-  /// The activity bar's AI button and its shortcut: the AI view takes the main area, or gives it back to the editor.
+  /// Toggles the right AI panel from the title band or shortcut.
   pub fn toggle_agents(&mut self, _: &ToggleAgents, window: &mut Window, cx: &mut Context<Self>) {
-    if self.agents_missing(window, cx) {
-      return;
-    }
     if self.agent_open {
-      self.hide_terminal(window, cx);
+      // Close only the right panel so a visible bottom terminal can stay in place.
+      self.agent_open = false;
+      self.focus_handle.focus(window, cx);
     } else {
       self.leave_project_settings();
-      self.terminal_open = false;
+      self.terminal_open &= self.terminal_place == TerminalPlace::Bottom;
       self.agent_open = true;
       self.focus_agent(window, cx);
-      cx.notify();
     }
+    cx.notify();
   }
 
   /// Whether the AI Agent extension is missing: then the view of the extensions opens, with a note, since that is where it is installed.
@@ -383,7 +413,8 @@ impl Workspace {
     self.agent_tabs.entry(root).or_insert_with(AgentTabs::new).add(kind, terminal.clone(), worktree);
     if active {
       self.leave_project_settings();
-      self.terminal_open = false;
+      // Keep the bottom terminal visible while the new session opens at the right.
+      self.terminal_open &= self.terminal_place == TerminalPlace::Bottom;
       self.agent_open = true;
       self.focus_pane(&terminal, window, cx);
     }
@@ -393,7 +424,8 @@ impl Workspace {
 
   /// `⇧⌘M` in the AI view or in the terminals: opens the project list for the shown session or the focused pane.
   pub fn mention_projects(&mut self, _: &MentionProjects, window: &mut Window, cx: &mut Context<Self>) {
-    let target = if self.agent_open {
+    // When both panels are open, use the panel that owns keyboard focus.
+    let target = if self.agent_open && !self.terminal_focused(window, cx) {
       self.agents().and_then(AgentTabs::current).map(|tab| tab.session.clone())
     } else if self.terminal_open {
       self.focused_terminal(window, cx)
@@ -487,6 +519,8 @@ impl Workspace {
   /// Takes a pane out, because its shell exited or it was closed: the shell stops, a tab left without panes goes, and when the
   /// open project has no shell left the main area goes back to the editor.
   pub(crate) fn close_pane(&mut self, terminal: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
+    // Closing an agent session must leave a separately docked terminal and its focus alone.
+    let closing_terminal = self.arrangement().is_some_and(|tabs| tabs.panes().iter().any(|pane| **pane == terminal));
     let closing_focused_agent = self.agent_open
       && self.agents().and_then(AgentTabs::current).is_some_and(|tab| tab.session == terminal)
       && terminal.read(cx).focus_handle(cx).contains_focused(window, cx);
@@ -507,11 +541,11 @@ impl Workspace {
         self.focus_handle.focus(window, cx);
       }
     }
-    if self.terminal_open {
+    if self.terminal_open && closing_terminal {
       if self.arrangement().is_some() {
         self.focus_terminal(window, cx);
       } else {
-        self.hide_terminal(window, cx);
+        self.toggle_terminal(&ToggleTerminal, window, cx);
       }
     }
     cx.notify();

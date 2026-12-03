@@ -32,6 +32,7 @@ use crate::{
   ReplaceInFile, SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleLineComment,
   ToggleProjectSettings, ToggleTerminal, ViewOnHost,
 };
+use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
   component::{
@@ -185,6 +186,9 @@ const FAVORITE_STATUS_INTERVAL: Duration = Duration::from_secs(10);
 const ACTIVITY_LOG_HEIGHT: Pixels = px(280.);
 const ACTIVITY_LOG_MIN_HEIGHT: Pixels = px(120.);
 const ACTIVITY_LOG_MAX_HEIGHT: Pixels = px(720.);
+
+/// Width of the left rail, including its separator from the workspace content.
+const PROJECT_RAIL_WIDTH: Rems = rems(3.5);
 
 /// The grip at the top edge of the activity log panel, while it is dragged.
 struct DraggedLogEdge;
@@ -392,6 +396,8 @@ pub struct Workspace {
   /// The commit messages typed in the projects that are not open.
   drafts: Drafts,
   /// The view the sidebar shows.
+  /// Whether the selected view is visible beside the editor in this window.
+  sidebar_visible: bool,
   sidebar_tab: SidebarTab,
   /// The file in the Explorer the pointer is on.
   hovered_file: Option<PathBuf>,
@@ -664,6 +670,7 @@ impl Workspace {
       explorer_selection: HashSet::new(),
       selection_anchor: None,
       selected_change: None,
+      sidebar_visible: true,
       sidebar_tab: SidebarTab::default(),
       hovered_file: None,
       hovered_folder: None,
@@ -819,13 +826,8 @@ impl Workspace {
         // The menus list what the filter field matches.
         cx.subscribe(&branch_filter, |_, _, _: &InputEvent, cx| cx.notify()),
         cx.subscribe(&changes_filter, |_, _, _: &InputEvent, cx| cx.notify()),
-        // Removing the AI Agent extension closes the AI view if it was open.
-        cx.subscribe(&extensions_panel, |this, _, _: &extensions::ExtensionsChanged, cx| {
-          if this.agent_open && extensions::enabled_agents(cx).is_empty() {
-            this.agent_open = false;
-          }
-          cx.notify();
-        }),
+        // Keep the right panel open and refresh its extension setup prompt when availability changes.
+        cx.subscribe(&extensions_panel, |_, _, _: &extensions::ExtensionsChanged, cx| cx.notify()),
         // Installing, removing, switching on or off an extension, in any window, adds or takes away the views it contributes.
         cx.observe_global_in::<extensions::InstalledExtensions>(window, |this, window, cx| this.reconcile_extension_views(window, cx)),
         // Choosing an extension shows its page in the main area.
@@ -1105,8 +1107,8 @@ impl Render for Workspace {
     } else {
       self.dock.clone().into_any_element()
     };
-    // The terminals take the whole main area, like a terminal window; the sidebar stays beside it.
-    let main_area = if self.active_project_missing() && !self.editor_panels().any(|panel| panel.read(cx).has_unsaved_tabs()) {
+    // Choose the editor surface before attaching the independently visible panels.
+    let editor_area = if self.active_project_missing() && !self.editor_panels().any(|panel| panel.read(cx).has_unsaved_tabs()) {
       self.render_missing_project(cx)
     } else if self.project_settings.is_some() || self.app_settings.is_some() {
       // The settings views are drawn in their own group below (`settings_parts`), not here.
@@ -1123,25 +1125,31 @@ impl Render for Workspace {
             .description(EmptyDescription::new().child("Choose a project from the project menu in the title bar.")),
         )
         .into_any_element()
-    } else if self.terminal_open && self.terminal_place == TerminalPlace::Bottom {
+    } else {
+      editor_area
+    };
+    // Attach the right panel above the bottom terminal so both panels can stay open.
+    let editor_area = if self.agent_open && self.project_settings.is_none() && self.app_settings.is_none() {
+      self.over_editor(editor_area, self.render_agent_area(window, cx), &palette, cx)
+    } else {
+      editor_area
+    };
+    let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
+    let main_area = if terminal_shown && self.terminal_place == TerminalPlace::Bottom {
       v_resizable("bottom-terminal-split")
         .child(resizable_panel().child(editor_area))
         .child(resizable_panel().size(window.rem_size() * 15.).child(self.render_terminal_area(cx)))
         .into_any_element()
-    } else if self.terminal_open && self.terminal_place == TerminalPlace::Right {
+    } else if terminal_shown && self.terminal_place == TerminalPlace::Right {
       // The terminals open over the right of the editor instead of squeezing it; the sidebar and the status bar stay.
       self.over_editor(editor_area, self.render_terminal_area(cx).into_any_element(), &palette, cx)
-    } else if self.terminal_open {
+    } else if terminal_shown {
       self.render_terminal_area(cx).into_any_element()
-    } else if self.agent_open && !extensions::enabled_agents(cx).is_empty() {
-      // The AI view opens over the right of the editor, like the terminals.
-      self.over_editor(editor_area, self.render_agent_area(window, cx), &palette, cx)
     } else {
       editor_area
     };
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
-    let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
     // The menu and the page of the settings view that is open, taken from its entity.
     let settings_parts = if let Some(settings) = self.project_settings.clone() {
       Some(settings.update(cx, |settings, cx| settings.parts(cx)))
@@ -1174,52 +1182,54 @@ impl Render for Workspace {
             .into_any_element()
         }
       } else {
-        // The group's content (the all-changes toolbar, for one) has a minimum width; `min_w_0` keeps it from pushing the group past
-        // the window edge when the window is made narrow.
-        div()
-          .flex_1()
+        // Keep the editor and status layout identical when the left panel is hidden.
+        let main_column = v_flex()
+          .size_full()
           .min_w_0()
-          .h_full()
           .overflow_hidden()
-          .child(
-            h_resizable("sidebar-split")
-              // The width the user dragged the sidebar to is saved when the drag ends, so that it comes back at the next start.
-              .on_resize({
-                let settings = self.settings.clone();
-                move |state, _, cx| {
-                  let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
-                  if settings.read(cx).preferences.sidebar_width != Some(width) {
-                    settings.update(cx, |model, cx| {
-                      model.preferences.sidebar_width = Some(width);
-                      cx.notify();
-                    });
+          .when(self.sidebar_tab == SidebarTab::Git, |column| column.children(self.render_git_toolbar(cx)))
+          .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(main_area))
+          .when(self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| column.children(self.render_problems_panel(cx)))
+          // The Git view has the branch in its own bar: no status bar there.
+          .when(self.sidebar_tab != SidebarTab::Git, |column| column.child(self.render_status_bar(window, cx)));
+        if !self.sidebar_visible {
+          div().flex_1().min_w_0().h_full().child(main_column).into_any_element()
+        } else {
+          // The group's content (the all-changes toolbar, for one) has a minimum width; `min_w_0` keeps it from pushing the group past
+          // the window edge when the window is made narrow.
+          div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .child(
+              h_resizable("sidebar-split")
+                // The width the user dragged the sidebar to is saved when the drag ends, so that it comes back at the next start.
+                .on_resize({
+                  let settings = self.settings.clone();
+                  move |state, _, cx| {
+                    let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
+                    if settings.read(cx).preferences.sidebar_width != Some(width) {
+                      settings.update(cx, |model, cx| {
+                        model.preferences.sidebar_width = Some(width);
+                        cx.notify();
+                      });
+                    }
                   }
-                }
-              })
-              // `fixed`: the sidebar keeps the width the user gave it when the window is resized; only the main area changes.
-              .child(
-                resizable_panel()
-                  .size(sidebar_width)
-                  .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
-                  .fixed()
-                  .child(self.render_sidebar(window, cx)),
-              )
-              // The status bar belongs to the editor: the sidebar runs down to the bottom of the window.
-              .child(
-                resizable_panel().child(
-                  v_flex()
-                    .size_full()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .when(self.sidebar_tab == SidebarTab::Git, |column| column.children(self.render_git_toolbar(cx)))
-                    .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(main_area))
-                    .when(self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| column.children(self.render_problems_panel(cx)))
-                    // The Git view has the branch in its own bar: no status bar there.
-                    .when(self.sidebar_tab != SidebarTab::Git, |column| column.child(self.render_status_bar(window, cx))),
-                ),
-              ),
-          )
-          .into_any_element()
+                })
+                // `fixed`: the sidebar keeps the width the user gave it when the window is resized; only the main area changes.
+                .child(
+                  resizable_panel()
+                    .size(sidebar_width)
+                    .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
+                    .fixed()
+                    .child(self.render_sidebar(window, cx)),
+                )
+                // The status bar belongs to the editor: the sidebar runs down to the bottom of the window.
+                .child(resizable_panel().child(main_column)),
+            )
+            .into_any_element()
+        }
       })
       .into_any_element();
     v_flex()
@@ -1253,6 +1263,9 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::disable_language_servers))
       .on_action(cx.listener(Self::open_search_results))
       .on_action(cx.listener(Self::new_terminal))
+      .on_action(cx.listener(Self::toggle_sidebar))
+      .on_action(cx.listener(Self::toggle_bottom_terminal))
+      .on_action(cx.listener(Self::toggle_full_terminal))
       .on_action(cx.listener(Self::toggle_terminal))
       .on_action(cx.listener(Self::toggle_agents))
       .on_action(cx.listener(Self::toggle_project_settings))
@@ -1312,14 +1325,12 @@ impl Render for Workspace {
             }))
             .child(div().flex_1())
             .children(self.render_update_button(cx))
-            .children(self.render_activity_button(cx))
-            // The profile avatar ends the title band, right of the log button.
-            .child(self.render_profile_picker(cx)),
+            .child(self.render_panel_controls(cx)),
         ),
       )
       .child(match &self.activity_log {
-        // The activity log panel stays at the bottom over everything under the title band, like the terminal at the bottom: the
-        // content keeps its size. Its top edge is a grip that drags the height.
+        // Overlay the workspace content while keeping the left rail and its log toggle accessible.
+        // The content keeps its size, and the grip on the top edge resizes the panel.
         Some((log, _)) => div()
           .relative()
           .flex_1()
@@ -1335,7 +1346,7 @@ impl Render for Workspace {
           .child(
             div()
               .absolute()
-              .left_0()
+              .left(PROJECT_RAIL_WIDTH)
               .right_0()
               .bottom_0()
               .h(self.activity_log_height)

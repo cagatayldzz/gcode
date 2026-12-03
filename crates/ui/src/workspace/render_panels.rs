@@ -68,7 +68,8 @@ impl Workspace {
       .child(div().size_4().flex_none().when(row.is_dir, |chevron| {
         chevron.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_4().text_color(icon_color))
       }))
-      .when(row.is_dir, |entry| entry.child(Icon::new(IconName::FolderClosed).size_4().text_color(icon_color).opacity(dim)))
+      // Use the simple folder silhouette for both collapsed and expanded directories.
+      .when(row.is_dir, |entry| entry.child(Icon::empty().path("icons/folder.svg").size_4().text_color(icon_color).opacity(dim)))
       .when(!row.is_dir, |entry| entry.child(explorer_file_icon(&row.path, &palette).opacity(dim)))
       .child(
         Label::new(row.name.clone())
@@ -240,10 +241,25 @@ impl Workspace {
     )
   }
 
+  /// Toggles the sidebar while preserving the view and its width.
+  pub(super) fn toggle_sidebar(&mut self, _: &ToggleSidebar, window: &mut Window, cx: &mut Context<Self>) {
+    if self.full_area_open() {
+      return;
+    }
+    self.sidebar_visible = !self.sidebar_visible;
+    // Move focus out of the hidden sidebar so workspace shortcuts remain available.
+    if !self.sidebar_visible {
+      self.focus_handle.focus(window, cx);
+    }
+    cx.notify();
+  }
+
   /// Show a view of the sidebar: Explorer reveals the open file, Extensions loads its list, and the editor and the sidebar come back
   /// when the terminals or the AI view were taking the main area.
   pub(super) fn select_sidebar_tab(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) {
     let entering_explorer = tab == SidebarTab::Explorer && self.sidebar_tab != tab;
+    // Selecting a view from the rail also reveals a collapsed sidebar.
+    self.sidebar_visible = true;
     self.sidebar_tab = tab;
     self.hovered_folder = None;
     if tab == SidebarTab::Extensions {
@@ -261,15 +277,15 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The row of buttons at the top of the sidebar: one for each view (Explorer, Search, Git, the extensions' own) and the AI
-  /// agents, in the order the user chose, then project settings, the open one marked. The buttons share the width of the row.
-  /// The Extensions button ends the column; the Terminal button is in the status bar.
+  /// The column of buttons at the top of the rail, in the order the user chose, with the open view marked.
+  /// The terminal, project settings, and Extensions buttons follow the configurable views.
   pub(super) fn render_activity_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
     let changed = self.git.as_ref().map_or(0, Summary::changed);
-    // Each button sits in its own square cell of the vertical column, and a badge can sit at a cell's corner.
-    let cell = || div().relative().w_full().h_10().flex_none();
+    let sidebar_shown = self.sidebar_visible && !self.full_area_open();
+    // Center each compact button in a full-width row that also holds its corner badge.
+    let cell = || h_flex().relative().w_full().h_10().flex_none().items_center().justify_center();
     let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
       .into_iter()
       // The Extensions button ends the column, after project settings.
@@ -277,31 +293,22 @@ impl Workspace {
       .map(|tab| {
         let workspace = workspace.clone();
         let focus = self.focus_handle.clone();
-        let button =
-          activity_tab(tab.label(), tab.icon(), tab.label(), tab == self.sidebar_tab && !self.full_area_open(), &palette, move |_, window, cx| {
-            if tab == SidebarTab::Search {
-              focus.dispatch_action(&SearchProject, window, cx);
-              return;
-            }
-            workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
-          });
+        let button = activity_tab(tab.label(), tab.icon(), tab.label(), tab == self.sidebar_tab && sidebar_shown, &palette, move |_, window, cx| {
+          if tab == SidebarTab::Search {
+            focus.dispatch_action(&SearchProject, window, cx);
+            return;
+          }
+          workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
+        });
         // The Git button shows how many files have changes, in a small blue circle at its top right.
         let badge = (tab == SidebarTab::Git && changed > 0).then(|| attention_dot(cx).absolute().top_1().right_1());
         (tab.id().to_string(), cell().child(button).children(badge).into_any_element())
       })
       .collect();
-    let agents =
-      activity_tab("agents-toggle", Icon::empty().path("icons/bot-message-square.svg"), "AI agents", self.agent_open, &palette, |_, window, cx| {
-        window.dispatch_action(Box::new(ToggleAgents), cx)
-      });
-    // The AI view has a button only while the AI Agent extension is installed.
-    if !extensions::enabled_agents(cx).is_empty() {
-      buttons.insert("agents".to_string(), cell().child(agents).into_any_element());
-    }
     // Each button an extension adds, while the extension is switched on.
     for contributed in &self.contributed {
       let (workspace, id) = (workspace.clone(), contributed.id.clone());
-      let chosen = self.sidebar_tab == SidebarTab::Contributed && self.contributed_tab.as_ref() == Some(&contributed.id) && !self.full_area_open();
+      let chosen = self.sidebar_tab == SidebarTab::Contributed && self.contributed_tab.as_ref() == Some(&contributed.id) && sidebar_shown;
       let button = activity_tab(
         SharedString::from(format!("extension-{}", contributed.id)),
         Icon::empty().path(contributed.icon.clone()),
@@ -311,6 +318,7 @@ impl Workspace {
         move |_, window, cx| {
           let id = id.clone();
           workspace.update(cx, |this, cx| {
+            this.sidebar_visible = true;
             this.sidebar_tab = SidebarTab::Contributed;
             this.contributed_tab = Some(id);
             this.hovered_folder = None;
@@ -328,6 +336,38 @@ impl Workspace {
     let layout = self.settings.read(cx).preferences.activity_bar.clone();
     let ids = activity_ids(cx);
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    // Surface running commands on the rail even when the terminal is hidden or docked below the editor.
+    let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
+    let terminal_focus = self.focus_handle.clone();
+    let terminal_selected =
+      self.terminal_open && self.terminal_place == TerminalPlace::Full && self.project_settings.is_none() && self.app_settings.is_none();
+    let terminal = cell()
+      .child(
+        Button::new("terminal-full-toggle")
+          .custom(
+            ButtonCustomVariant::new(cx)
+              .color(gpui_kit::transparent_black())
+              .foreground(palette.rail_text)
+              .hover(palette.hover)
+              .active(palette.explorer_selected),
+          )
+          .selected(terminal_selected)
+          .size_9()
+          .p_0()
+          .rounded_md()
+          .child(Icon::empty().path("icons/terminal.svg").size_5())
+          .accessibility_label("Terminal")
+          .tooltip(if terminal_active { "Terminal — command running" } else { "Terminal" })
+          .on_click(move |_, window, cx| terminal_focus.dispatch_action(&ToggleFullTerminal, window, cx)),
+      )
+      .when(terminal_active, |cell| {
+        let dot = status_dot(cx).absolute().top_1().right_1().with_animation(
+          ("terminal-pulse", self.terminal_pulse),
+          Animation::new(TERMINAL_PULSE),
+          |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
+        );
+        cell.child(dot)
+      });
     // The project settings button ends the row; its badge sits at the cell's bottom right while something needs attention.
     let settings = {
       cell()
@@ -346,16 +386,19 @@ impl Workspace {
       "extensions-toggle",
       SidebarTab::Extensions.icon(),
       SidebarTab::Extensions.label(),
-      self.sidebar_tab == SidebarTab::Extensions && !self.full_area_open(),
+      self.sidebar_tab == SidebarTab::Extensions && sidebar_shown,
       &palette,
       move |_, window, cx| workspace.update(cx, |this, cx| this.select_sidebar_tab(SidebarTab::Extensions, window, cx)),
     ));
-    // The buttons stack in a column at the top of the project rail; each keeps the rail's width.
+    // The full-width rows keep the buttons centered and aligned along the rail.
     v_flex()
       .flex_none()
       .items_center()
       .w_full()
+      // Together with the first row's inset, this matches the space beside its button.
+      .pt_2()
       .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
+      .child(terminal)
       .child(settings)
       .child(extensions)
   }
@@ -456,6 +499,23 @@ impl Workspace {
   pub(super) fn render_agent_area(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
+    // The title-band toggle is always available, so offer installation inside the panel when needed.
+    if extensions::enabled_agents(cx).is_empty() {
+      return Empty::new()
+        .size_full()
+        .child(
+          EmptyHeader::new()
+            .title(EmptyTitle::new().child("AI agents"))
+            .description(EmptyDescription::new().child("Install the AI Agent extension to start a session.")),
+        )
+        .child(
+          Button::new("agent-open-extensions")
+            .outline()
+            .label("Open Extensions")
+            .on_click(cx.listener(|this, _, window, cx| this.select_sidebar_tab(SidebarTab::Extensions, window, cx))),
+        )
+        .into_any_element();
+    }
     let Some(root) = self.projects.active.clone() else {
       return Label::new("No project is open.").text_color(theme.muted_foreground).p_3().into_any_element();
     };
