@@ -186,7 +186,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Replaces a pane's shell with a new one in the same place and folder, for a shell that hangs or is in a broken state.
+  /// Replaces the pane's shell in the same place and folder and checks whether the managed Codex daemon needs recovery.
   pub(crate) fn restart_pane(&mut self, target: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let directory = target.read(cx).directory().filter(|directory| directory.is_dir()).unwrap_or_else(|| root.clone());
@@ -198,16 +198,17 @@ impl Workspace {
     }
     self.focus_pane(&terminal, window, cx);
     cx.notify();
-  }
 
-  /// Restarts the Codex daemon in the background and says how it went.
-  pub(crate) fn restart_codex_daemon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    window.push_notification(Notification::info("Restarting the Codex daemon…"), cx);
-    let work = cx.background_executor().spawn(async { crate::daemon::restart_codex_daemon() });
+    // Keep the new shell usable while the daemon responds or recovers.
+    let work = cx.background_executor().spawn(async {
+      let home = std::env::var_os("HOME").map(PathBuf::from);
+      crate::daemon::recover_if_unresponsive(home.as_deref())
+    });
     cx.spawn_in(window, async move |_, cx| {
       let result = work.await;
       let _ = cx.update(|window, cx| match result {
-        Ok(()) => window.push_notification(Notification::success("The Codex daemon was restarted. Start Codex again in the pane."), cx),
+        Ok(true) => window.push_notification(Notification::success("The Codex daemon was restarted. Start Codex again in the pane."), cx),
+        Ok(false) => {}
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })

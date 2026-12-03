@@ -31,10 +31,9 @@ shows the exit code, and **Show Output** reopens the terminal tab with its last 
 | Resize | drag the divider | |
 
 A tab with several panes gives each a small header with **×**, the shell's title, and **⋯** (New Tab, Split Pane Vertically,
-Split Pane Horizontally, Restart Session, Restart Codex Daemon, Close).
+Split Pane Horizontally, Restart Session, Close).
 
-- **Restart Session** replaces a hung shell with a new one in the same place and folder.
-- **Restart Codex Daemon** runs `codex app-server daemon restart`, for when Codex keeps showing "Reconnecting to server…" or sits at "Waiting for startup". If the restart does not finish within 20 seconds, the daemon's processes are killed (a stuck daemon ignores a normal stop) and the restart is tried once more. Codex sessions running in terminals are not touched. Start Codex again afterwards.
+- **Restart Session** replaces the shell in the same pane and folder. It also checks the managed Codex daemon if it has a control socket. If the daemon fails to respond, the app tries to restart it in the background and shows the result. If the restart fails or takes more than 20 seconds, the app stops the daemon's processes and tries once more. Start Codex again in the new shell after the daemon recovers.
 - A shell that exits (`exit`, `⌃D`) closes its pane the same way as ×.
 
 Right-click in a terminal for New Tab, Split Pane Vertically/Horizontally, Copy, Paste, Clear Buffer and Close; each shows its shortcut, if it has one.

@@ -5,6 +5,7 @@ use std::{
   io::Read,
   path::{Path, PathBuf},
   process::{Command, Stdio},
+  sync::Mutex,
   time::{Duration, Instant},
 };
 
@@ -25,6 +26,12 @@ pub(crate) fn describe_failure(code: Option<i32>, stderr: &str) -> String {
 
 /// How long `daemon restart` may run before it counts as stuck. A healthy restart takes a few seconds.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long the daemon has to answer the version probe before recovery starts.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Shares one daemon check and recovery across simultaneous pane restarts.
+static RECOVERY: Mutex<()> = Mutex::new(());
 
 /// Matches the processes Codex manages for its daemon (the daemon, its code-mode host and any restart command stuck on it) and nothing else,
 /// so Codex sessions running in terminals are left alone.
@@ -65,8 +72,8 @@ pub(crate) fn run_with_timeout(program: &Path, args: &[&str], timeout: Duration)
 /// so the processes are killed outright.
 fn clear_stuck_daemon(home: Option<&Path>) {
   let _ = Command::new("pkill").args(["-KILL", "-f", DAEMON_PROCESS_PATTERN]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-  if let Some(home) = home {
-    let _ = std::fs::remove_file(home.join(".codex/app-server-control/app-server-control.sock"));
+  if let Some(socket) = home.map(control_socket) {
+    let _ = std::fs::remove_file(socket);
   }
   // Give the system a moment to reap the killed processes before the next start.
   std::thread::sleep(Duration::from_millis(500));
@@ -77,26 +84,46 @@ fn restart_once(program: &Path) -> std::io::Result<Outcome> {
   run_with_timeout(program, &["app-server", "daemon", "restart"], RESTART_TIMEOUT)
 }
 
-/// Runs `codex app-server daemon restart`. When that hangs or fails, stops the daemon's processes and tries once more. Blocks, so call it
-/// off the interface thread.
-pub(crate) fn restart_codex_daemon() -> Result<(), String> {
-  let home = std::env::var_os("HOME").map(PathBuf::from);
-  for program in codex_candidates(home.as_deref()) {
-    let first = match restart_once(&program) {
-      Ok(outcome) => outcome,
+/// Returns the managed daemon's control socket path.
+fn control_socket(home: &Path) -> PathBuf {
+  home.join(".codex/app-server-control/app-server-control.sock")
+}
+
+/// Checks the registered daemon and returns whether it had to be restarted. Blocks off the interface thread.
+pub(crate) fn recover_if_unresponsive(home: Option<&Path>) -> Result<bool, String> {
+  // The daemon uses a symlink for its control socket. A dangling link still needs recovery, while a missing entry
+  // usually means the daemon was never installed or was stopped.
+  let Some(socket) = home.map(control_socket) else { return Ok(false) };
+  match socket.symlink_metadata() {
+    Ok(_) => {}
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+    Err(error) => return Err(format!("Could not check the Codex daemon: {error}")),
+  }
+
+  // Serialize probes and restarts so one pane cannot interrupt another pane's recovery.
+  let _recovery = RECOVERY.lock().map_err(|_| "Could not check the Codex daemon: a previous recovery stopped unexpectedly.")?;
+  for program in codex_candidates(home) {
+    match run_with_timeout(&program, &["app-server", "daemon", "version"], PROBE_TIMEOUT) {
+      Ok(Outcome::Finished { code: Some(0), .. }) => return Ok(false),
+      Ok(_) => return restart_codex_daemon(&program, home).map(|()| true),
       Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
       Err(error) => return Err(format!("Could not run {}: {error}", program.display())),
-    };
-    if matches!(first, Outcome::Finished { code: Some(0), .. }) {
-      return Ok(());
     }
-    clear_stuck_daemon(home.as_deref());
-    return match restart_once(&program) {
-      Ok(Outcome::Finished { code: Some(0), .. }) => Ok(()),
-      Ok(Outcome::Finished { code, stderr }) => Err(describe_failure(code, &stderr)),
-      Ok(Outcome::TimedOut) => Err("Could not restart the Codex daemon: it did not answer, even after stopping it.".into()),
-      Err(error) => Err(format!("Could not run {}: {error}", program.display())),
-    };
   }
   Err("Codex is not installed: the codex program was not found.".into())
+}
+
+/// Runs `codex app-server daemon restart` and retries after clearing stuck processes if the first restart fails.
+fn restart_codex_daemon(program: &Path, home: Option<&Path>) -> Result<(), String> {
+  let first = restart_once(program).map_err(|error| format!("Could not run {}: {error}", program.display()))?;
+  if matches!(first, Outcome::Finished { code: Some(0), .. }) {
+    return Ok(());
+  }
+  clear_stuck_daemon(home);
+  match restart_once(program) {
+    Ok(Outcome::Finished { code: Some(0), .. }) => Ok(()),
+    Ok(Outcome::Finished { code, stderr }) => Err(describe_failure(code, &stderr)),
+    Ok(Outcome::TimedOut) => Err("Could not restart the Codex daemon: it did not answer, even after stopping it.".into()),
+    Err(error) => Err(format!("Could not run {}: {error}", program.display())),
+  }
 }

@@ -61,3 +61,33 @@ fn regex_lite_free_match(command: &str) -> bool {
   assert_eq!(daemon::DAEMON_PROCESS_PATTERN, "app-server-daemon/.*(codex app-server|codex-code-mode-host)");
   command.find("app-server-daemon/").is_some_and(|at| command[at..].contains("codex app-server") || command[at..].contains("codex-code-mode-host"))
 }
+
+/// A shell restart can proceed without starting a daemon that has no control socket.
+#[test]
+fn recovery_skips_an_unregistered_daemon() {
+  let home = tempfile::tempdir().unwrap();
+  assert!(!daemon::recover_if_unresponsive(Some(home.path())).unwrap());
+}
+
+/// A successful probe leaves the daemon alone, and a failed probe triggers a restart.
+#[test]
+fn recovery_restarts_only_when_the_probe_fails() {
+  use std::{
+    fs,
+    os::unix::fs::{symlink, PermissionsExt},
+  };
+
+  let home = tempfile::tempdir().unwrap();
+  let control = home.path().join(".codex/app-server-control");
+  fs::create_dir_all(&control).unwrap();
+  symlink(control.join("missing"), control.join("app-server-control.sock")).unwrap();
+
+  let program = daemon::codex_candidates(Some(home.path())).remove(0);
+  fs::create_dir_all(program.parent().unwrap()).unwrap();
+  fs::write(&program, "#!/bin/sh\n[ \"$3\" = version ]\n").unwrap();
+  fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+  assert!(!daemon::recover_if_unresponsive(Some(home.path())).unwrap());
+
+  fs::write(&program, "#!/bin/sh\n[ \"$3\" = restart ]\n").unwrap();
+  assert!(daemon::recover_if_unresponsive(Some(home.path())).unwrap());
+}
