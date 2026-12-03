@@ -1,0 +1,15 @@
+[package]
+name = "ws-simulations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Fixtures for simulating desktop workflows"
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+ws-updater.workspace = true

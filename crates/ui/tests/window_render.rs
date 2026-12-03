@@ -828,3 +828,46 @@ fn git_diff_copies_the_word_or_line_selected_by_multiple_clicks(cx: &mut TestApp
   })
   .unwrap();
 }
+
+/// The real workspace runs the fake update through verification and stays open after install.
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn the_simulator_updates_in_the_regular_workspace(cx: &mut TestAppContext) {
+  let _data = scratch_data_dir();
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    cx.set_global(ws_simulations::Simulation);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = cx.windows()[0];
+  let click_update = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click("rail-update", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+  };
+
+  // The title label identifies the same window whose ordinary rail shows the fake release.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.window_title().ends_with(" — Simulation"));
+    assert!(window.try_find("rail-update").is_some());
+  })
+  .unwrap();
+  click_update(cx);
+  for (delay, _) in ws_simulations::UPDATE_TIMELINE {
+    cx.executor().advance_clock(delay);
+    cx.run_until_parked();
+  }
+
+  click_update(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.window_title().ends_with(" — Simulation"));
+    assert!(window.try_find("rail-update").is_none());
+  })
+  .unwrap();
+}

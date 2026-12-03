@@ -194,6 +194,10 @@ pub struct OpenRecentProject {
 
 /// Moves data saved under the previous name, loads the bundled fonts and registers editor highlighting.
 pub fn init(cx: &mut App) {
+  // Enable fixtures only for debug launches with a separate data directory.
+  if cfg!(debug_assertions) && ws_product::env_var("SIMULATOR").is_some() && ws_product::env_var("DATA_DIR").is_some() {
+    cx.set_global(ws_simulations::Simulation);
+  }
   // Data saved under the product's previous name moves to the current folder before anything reads it.
   if let Err(error) = ws_storage::migrate_legacy_data_dir() {
     eprintln!("Could not move the data folder of the previous name: {error}");

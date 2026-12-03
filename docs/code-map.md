@@ -24,6 +24,7 @@ repository/
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── commitgen/        commit message generation
 │   ├── language/          language server client: errors and warnings of open files
+│   ├── simulations/      debug workflow fixtures and shared update control
 │   ├── updater/           self-update
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)

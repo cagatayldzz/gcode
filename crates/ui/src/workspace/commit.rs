@@ -1,6 +1,7 @@
 //! Updates, account connections and commit message generation.
 
 use super::*;
+use ws_simulations::{update_control, UpdatePhase};
 
 impl Workspace {
   /// Tells the user once that a newer version is available, in the window they are using.
@@ -19,29 +20,29 @@ impl Workspace {
     };
     if let Some((tag, version)) = announce {
       self.settings.update(cx, |model, _| model.updates.announced = Some(tag));
-      window.push_notification(Notification::info(format!("{} {version} is available. Download it in Settings → About.", ws_product::NAME)), cx);
+      window.push_notification(
+        Notification::info(format!("{} {version} is available. Use the update button in the sidebar to download it.", ws_product::NAME)),
+        cx,
+      );
     }
   }
 
-  /// Follows the title bar's Update button: restarts once the update is downloaded, or says why it failed.
-  pub(super) fn continue_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let (ready, failed) = {
+  /// Reports failures from the sidebar control once, even when several windows share the update state.
+  pub(super) fn report_rail_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let failure = {
       let state = &self.settings.read(cx).updates;
-      if !state.restart_when_ready {
+      if !state.report_rail_result {
         return;
       }
       match &state.update {
-        AppUpdate::Ready(_) => (true, None),
-        AppUpdate::Failed(message) => (false, Some(message.clone())),
+        AppUpdate::Ready(_) => None,
+        AppUpdate::Failed(message) => Some(message.clone()),
         _ => return,
       }
     };
-    self.settings.update(cx, |model, _| model.updates.restart_when_ready = false);
-    if ready {
-      self.settings.update(cx, |model, cx| model.restart_to_update(cx));
-    }
-    if let Some(message) = failed {
-      window.push_notification(crate::failure(format!("The update failed: {message}")), cx);
+    self.settings.update(cx, |model, _| model.updates.report_rail_result = false);
+    if let Some(message) = failure {
+      window.push_notification(crate::failure(format!("The update failed: {message}. Try again in Settings → About.")), cx);
     }
   }
 
@@ -87,46 +88,44 @@ impl Workspace {
     )
   }
 
-  /// The blue Update button at the right of the title bar, shown while a newer version is available. It downloads the update
-  /// (the button turns into a loader) and restarts into it.
+  /// Shows one sidebar control from update discovery through verification and restart.
   pub(super) fn render_update_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-    let (update, restarting) = {
-      let state = &self.settings.read(cx).updates;
-      (state.update.clone(), state.restart_when_ready)
+    // Map real updater phases to the same control the simulator renders.
+    let phase = match &self.settings.read(cx).updates.update {
+      AppUpdate::Available(_) => UpdatePhase::Available,
+      AppUpdate::Working(_, ws_updater::Stage::Downloading) => UpdatePhase::Downloading,
+      AppUpdate::Working(_, ws_updater::Stage::Verifying) => UpdatePhase::Verifying,
+      AppUpdate::Ready(_) => UpdatePhase::Ready,
+      _ => return None,
     };
-    let working = matches!(update, AppUpdate::Working(..)) || (restarting && matches!(update, AppUpdate::Ready(_)));
-    if !matches!(update, AppUpdate::Available(_) | AppUpdate::Working(..) | AppUpdate::Ready(_)) {
-      return None;
-    }
-    let ready = matches!(update, AppUpdate::Ready(_)) && !restarting;
-    let settings = self.settings.clone();
-    Some(
-      Button::new("title-update")
-        .small()
-        .custom(selected_style(cx))
-        .when(!working, |button| button.bg(cx.theme().primary))
-        .label(if working {
-          "Updating…"
-        } else if ready {
-          "Restart"
-        } else {
-          "Update"
-        })
-        .loading(working)
-        .disabled(working)
-        .tooltip(if ready { "Restart to finish the update" } else { "Download the new version and restart" })
-        .on_click(move |_, _, cx| {
-          settings.update(cx, |model, cx| {
-            model.updates.restart_when_ready = true;
-            if matches!(model.updates.update, AppUpdate::Ready(_)) {
-              model.restart_to_update(cx);
-            } else {
-              model.download_update(cx);
-            }
-            cx.notify();
-          })
-        }),
-    )
+    Some(update_control(
+      phase,
+      colors(cx).rail_hover,
+      cx,
+      cx.listener(|this, _, window, cx| {
+        let ready = matches!(this.settings.read(cx).updates.update, AppUpdate::Ready(_));
+        // Let the user continue working after verification and preserve editor recovery before restarting.
+        let simulated = ws_simulations::is_active(cx);
+        if ready && !simulated {
+          if let Err(error) = this.flush_editor_recovery(cx) {
+            window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before restarting.")), cx);
+            return;
+          }
+        }
+        this.settings.update(cx, |model, cx| {
+          model.updates.report_rail_result = true;
+          if ready {
+            model.restart_to_update(cx);
+          } else {
+            model.download_update(cx);
+          }
+        });
+        // Make completion visible while keeping the simulated workspace open.
+        if ready && simulated {
+          window.push_notification(Notification::info("Simulated update installed."), cx);
+        }
+      }),
+    ))
   }
 
   /// Opens the dialog that connects a GitHub, GitLab or Azure DevOps account. With `existing`, the service and host are filled

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "bash scripts/app.sh --dev",
+    "simulator": "bash scripts/simulator.sh",
     "build": "bash scripts/app.sh release --build",
     "update": "cargo upgrade --incompatible && cargo update",
     "release": "bash scripts/release.sh",

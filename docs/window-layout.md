@@ -4,7 +4,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 ```text
  ┌─────────────────────────────────────────────────────────────────────────┐
- │ title band   ● ● ●                                              │ Update │  TOOLBAR_HEIGHT
+ │ title band   ● ● ●                                      │ panel controls │  TOOLBAR_HEIGHT
  ├─────────────────────┬───────────────────────────────────────────────────┤
  │ ACTIVITY ROW        │ (Git view only) branch ▾ │ sync button │            │  render_git_toolbar
  │ ▣  ⌕  ⑂  ◎  ⚙        ├───────────────────────────────────────────────────┤
@@ -13,6 +13,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
  │  Explorer / Search  │        or ChangeView / CommitView /               │
  │  / Git              │        AllChanges in the Git view                 │
  │  h_resizable        ├───────────────────────────────────────────────────┤
+ │ ↓ Update            │                                                   │
  │ ◉ Profile           │ status bar (Explorer view only)                   │
  └─────────────────────┴───────────────────────────────────────────────────┘
 ```
@@ -20,14 +21,14 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 ## The pieces
 
 **Left rail** (`render_project_rail`). A narrow column down the left edge, under the title band: the activity column on top (ending with Terminal, project settings and
-Extensions), with the profile avatar at the bottom and the activity log toggle above it in debug builds. The avatar opens the profile
+Extensions), with the profile avatar at the bottom, the activity log toggle in debug builds, and the update badge above the profile controls when an update is available. The avatar opens the profile
 list, profile management, Settings, and Log out.
 Log out closes the current profile window after preserving unsaved editor changes for recovery.
 
 **Title band.** Right of the traffic lights: the **repository switcher** (a folder button with a filterable, category-grouped menu of every
 project and an Add button), then the favorite projects as tabs without gaps (icon and name, status marks after the name, drag to reorder), then the Add button.
 
-**Title band, right end.** The **Update** button appears when a newer version is available. The three panel buttons toggle the left
+**Title band, right end.** The three panel buttons toggle the left
 sidebar, the bottom terminal, and the right AI agents panel. The agents panel offers extension setup when AI agents are unavailable.
 
 **Activity row** (`render_activity_row`). Explorer, Search, Git, and Terminal appear in that order at the top of the left rail.

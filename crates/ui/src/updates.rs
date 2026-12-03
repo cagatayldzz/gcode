@@ -56,16 +56,26 @@ pub(crate) struct UpdateState {
   pub checked: Option<SystemTime>,
   /// The release a window already announced, so each is announced once.
   pub announced: Option<String>,
-  /// Set by the title bar's Update button: restart as soon as the download is ready.
-  pub restart_when_ready: bool,
+  /// Tracks a sidebar update request until the workspace can report its result.
+  pub report_rail_result: bool,
   last_release: Option<Release>,
   staged: Option<Staged>,
+  /// Owns the in-memory update timer so dropping the settings model cancels it.
+  simulated_download: Option<Task<()>>,
 }
 
 impl UpdateState {
   /// Initialize the profile's release state before any lookup is attempted.
-  pub fn new() -> Self {
-    Self { update: AppUpdate::Idle, checked: None, announced: None, restart_when_ready: false, last_release: None, staged: None }
+  pub fn new(simulated: bool) -> Self {
+    Self {
+      update: if simulated { AppUpdate::Available(ws_simulations::update_release()) } else { AppUpdate::Idle },
+      checked: None,
+      announced: None,
+      report_rail_result: false,
+      last_release: None,
+      staged: None,
+      simulated_download: None,
+    }
   }
 }
 
@@ -78,7 +88,17 @@ enum Message<T> {
 impl SettingsModel {
   /// Looks for a newer release.
   pub(crate) fn check_update(&mut self, cx: &mut Context<Self>) {
-    if !UPDATES_ENABLED || self.updates.update.is_working() || matches!(self.updates.update, AppUpdate::Ready(_)) {
+    if self.updates.update.is_working() || matches!(self.updates.update, AppUpdate::Ready(_)) {
+      return;
+    }
+    // A manual check replays the sample release after a simulated install.
+    if ws_simulations::is_active(cx) {
+      self.updates.update = AppUpdate::Available(ws_simulations::update_release());
+      self.updates.checked = Some(SystemTime::now());
+      cx.notify();
+      return;
+    }
+    if !UPDATES_ENABLED {
       return;
     }
     self.updates.update = AppUpdate::Checking;
@@ -100,7 +120,8 @@ impl SettingsModel {
 
   /// Downloads and verifies the available release.
   pub(crate) fn download_update(&mut self, cx: &mut Context<Self>) {
-    if !UPDATES_ENABLED {
+    let simulated = ws_simulations::is_active(cx);
+    if !UPDATES_ENABLED && !simulated {
       return;
     }
     let release = match &self.updates.update {
@@ -111,6 +132,11 @@ impl SettingsModel {
       },
       _ => return,
     };
+    // Drive the actual update state without touching an archive or the running executable.
+    if simulated {
+      self.simulate_download(release, cx);
+      return;
+    }
     let current = match ws_updater::current_app_bundle() {
       Ok(path) => path,
       Err(error) => {
@@ -137,8 +163,41 @@ impl SettingsModel {
     );
   }
 
+  /// Advances the real download UI using only the simulation clock and fixture release.
+  fn simulate_download(&mut self, release: Release, cx: &mut Context<Self>) {
+    self.updates.update = AppUpdate::Working(release.clone(), Stage::Downloading);
+    cx.notify();
+    self.updates.simulated_download = Some(cx.spawn(async move |this, cx| {
+      // The owner can disappear when the profile closes, so stop if its model is gone.
+      for (delay, stage) in ws_simulations::UPDATE_TIMELINE {
+        if this
+          .update(cx, |model, cx| {
+            model.updates.update = AppUpdate::Working(release.clone(), stage);
+            cx.notify();
+          })
+          .is_err()
+        {
+          return;
+        }
+        cx.background_executor().timer(delay).await;
+      }
+      let _ = this.update(cx, |model, cx| {
+        model.updates.update = AppUpdate::Ready(release);
+        cx.notify();
+      });
+    }));
+  }
+
   /// Quits and lets the installer swap in the verified update.
   pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
+    // Complete the test in place instead of quitting or calling the installer.
+    if ws_simulations::is_active(cx) && matches!(self.updates.update, AppUpdate::Ready(_)) {
+      self.updates.report_rail_result = false;
+      self.updates.update = AppUpdate::UpToDate;
+      self.updates.checked = Some(SystemTime::now());
+      cx.notify();
+      return;
+    }
     if !UPDATES_ENABLED {
       return;
     }
@@ -235,7 +294,7 @@ impl Render for UpdatePanel {
       }
     };
     let row = || h_flex().gap_3().items_center().flex_wrap();
-    if !UPDATES_ENABLED {
+    if !UPDATES_ENABLED && !ws_simulations::is_active(cx) {
       return caption("Updates are available in release builds, not in development builds.".to_string()).into_any_element();
     }
     match update {

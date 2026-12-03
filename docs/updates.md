@@ -40,6 +40,14 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 - The first window checks at launch unless `check_updates` is off in `preferences.json`, and announces an available release once.
 - Only Apple Silicon updates itself; the Linux and Windows archives in each release are installed by hand; the update state lives in the shared settings model (`UpdateState`, `AppUpdate`).
 
+## Debug simulation
+
+Run `bun run simulator` to open the normal workspace with a **Simulation** label in the title band.
+It uses a temporary profile and sample project. The sidebar badge follows the usual download and
+verification states using the fixture in `crates/simulations`. Clicking the checkmark completes the
+simulated installation in the same window. Use **Check for Updates…** to replay the scenario.
+The simulated update uses an in-memory timer and never fetches or installs an archive.
+
 ## Release workflow
 
 `release.yml` runs **Tests** on Linux (the release scripts' tests, formatting, and lint and tests of the core packages; the interface crates and the headless window test run on macOS in `ci.yml` for every push, so a release does not wait for a second macOS runner), then **Prepare** (secret checks, version, notes). Once preparation succeeds,

@@ -9488,6 +9488,14 @@ name = "ws-product"
 version = "0.1.0"
 
 [[package]]
+name = "ws-simulations"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "ws-updater",
+]
+
+[[package]]
 name = "ws-storage"
 version = "0.1.0"
 dependencies = [
@@ -9552,6 +9560,7 @@ dependencies = [
  "ws-index",
  "ws-language",
  "ws-product",
+ "ws-simulations",
  "ws-storage",
  "ws-terminal",
  "ws-updater",

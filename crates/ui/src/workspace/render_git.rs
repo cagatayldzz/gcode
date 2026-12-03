@@ -167,7 +167,7 @@ impl Workspace {
     tabs
   }
 
-  /// The left rail keeps the activity buttons at the top and the log toggle and profile picker at the bottom.
+  /// The left rail keeps the activity buttons at the top and the update, log and profile controls at the bottom.
   pub(super) fn render_project_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     v_flex()
@@ -182,8 +182,16 @@ impl Workspace {
       .gap_2()
       // A long list of extension buttons scrolls independently so the profile stays reachable.
       .child(div().id("activity-buttons").flex_1().min_h_0().w_full().overflow_y_scroll().child(self.render_activity_row(cx)))
-      // Keep the debug toggle with the profile below the scrollable activity buttons.
-      .child(v_flex().flex_none().items_center().gap_1().children(self.render_activity_button(cx)).child(self.render_profile_picker(cx)))
+      // Keep the update visible below the scrollable activities and above the profile.
+      .child(
+        v_flex()
+          .flex_none()
+          .items_center()
+          .gap_1()
+          .children(self.render_update_button(cx))
+          .children(self.render_activity_button(cx))
+          .child(self.render_profile_picker(cx)),
+      )
   }
 
   /// The bar above the editor in the Git tab: the branch with its menu, and the one button that keeps the branch in step with

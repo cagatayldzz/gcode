@@ -8,7 +8,7 @@ use crate::{
   change_view::ChangeView,
   commit_settings::{CommitSettings, CommitSettingsSaved},
   commit_view::CommitView,
-  components::{avatar_look, display_path, selected_style, strip, strip_tab, CenteredModal as _},
+  components::{avatar_look, display_path, strip, strip_tab, CenteredModal as _},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
   editor::{ActiveTab, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
@@ -627,7 +627,9 @@ impl Workspace {
   pub fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
     // The first window of a profile loads its settings; later windows of it share them.
     let settings = settings_for(&profile, cx);
-    window.set_window_title(&format!("{} — {}", ws_product::NAME, profile.name));
+    // Label the simulated workspace in the system window title and the visible title band.
+    let title_suffix = if ws_simulations::is_active(cx) { " — Simulation" } else { "" };
+    window.set_window_title(&format!("{} — {}{title_suffix}", ws_product::NAME, profile.name));
     {
       let preferences = &settings.read(cx).preferences;
       apply_theme(preferences.theme, preferences.font, preferences.code_font_size, window, cx);
@@ -847,7 +849,7 @@ impl Workspace {
         // Any change to a setting is saved and applied in every window.
         cx.observe_in(&settings, window, |this, settings, window, cx| {
           this.announce_update(window, cx);
-          this.continue_update(window, cx);
+          this.report_rail_update(window, cx);
           let preferences = settings.read(cx).preferences.clone();
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
             eprintln!("Could not save the settings: {error}");
@@ -1327,7 +1329,7 @@ impl Render for Workspace {
               window.dispatch_action(Box::new(AddProject), cx)
             }))
             .child(div().flex_1())
-            .children(self.render_update_button(cx))
+            .when(ws_simulations::is_active(cx), |row| row.child(Label::new("Simulation").text_size(FONT_SIZE_SM).text_color(palette.rail_text)))
             .child(self.render_panel_controls(cx)),
         ),
       )

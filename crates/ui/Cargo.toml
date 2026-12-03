@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 ws-activity.workspace = true
+ws-simulations.workspace = true
 ws-product.workspace = true
 ws-storage.workspace = true
 ws-index.workspace = true
