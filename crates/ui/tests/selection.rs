@@ -18,6 +18,17 @@ fn double_click_keeps_paths_and_flags_together() {
   assert_eq!(word_range("run --flag=1", 6), Some((4, 10)));
 }
 
+/// Diff selection uses the same word boundaries, measured in UTF-8 bytes for highlighting and copying.
+#[test]
+fn double_click_selects_utf8_words_in_diff_text() {
+  let line = "  const dünya_kodu = ~/dev/my-app.rs;";
+  let word_at = |token: &str| word_byte_range(line, line.find(token).unwrap()).map(|range| &line[range]);
+  assert_eq!(word_at("nya"), Some("dünya_kodu"));
+  assert_eq!(word_at("my-app"), Some("~/dev/my-app.rs"));
+  assert_eq!(word_at("="), Some("="));
+  assert_eq!(word_byte_range(line, line.len()), None);
+}
+
 #[test]
 fn arrow_selection_moves_across_lines_and_wide_characters() {
   let lines = vec!["hello".to_owned(), "a界z".to_owned(), "end".to_owned()];

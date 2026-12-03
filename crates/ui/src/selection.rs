@@ -1,6 +1,30 @@
-//! Maps clicks and keyboard movement to terminal selection ranges in screen-cell coordinates.
+//! Maps clicks to word ranges in the terminal and diff, and keyboard movement to terminal cells.
 
+use std::ops::Range;
 use unicode_width::UnicodeWidthChar as _;
+
+/// Group word characters, whitespace and punctuation as the terminal does for double-click selection.
+fn word_kind(character: char) -> u8 {
+  if character.is_whitespace() {
+    0
+  } else if character.is_alphanumeric() || "_-./+~\\".contains(character) {
+    // Keep path and flag punctuation in the same selection as the surrounding letters.
+    1
+  } else {
+    2
+  }
+}
+
+/// Find the word at the UTF-8 byte offset returned by the diff's text layout.
+pub(crate) fn word_byte_range(text: &str, byte: usize) -> Option<Range<usize>> {
+  let before = text.get(..byte)?;
+  let after = text.get(byte..)?;
+  let kind = word_kind(after.chars().next()?);
+  // Expand to matching character boundaries so highlighting and copy can slice the original line safely.
+  let start = before.char_indices().rev().take_while(|&(_, character)| word_kind(character) == kind).last().map_or(byte, |(offset, _)| offset);
+  let end = after.chars().take_while(|&character| word_kind(character) == kind).map(char::len_utf8).sum::<usize>();
+  Some(start..byte + end)
+}
 
 /// Find the terminal cells that belong to the word at the clicked position.
 pub(crate) fn word_range(text: &str, column: usize) -> Option<(usize, usize)> {
@@ -9,15 +33,7 @@ pub(crate) fn word_range(text: &str, column: usize) -> Option<(usize, usize)> {
   for character in text.chars() {
     let width = character.width().unwrap_or(0);
     if width > 0 {
-      let kind = if character.is_whitespace() {
-        0
-      } else if character.is_alphanumeric() || "_-./+~\\".contains(character) {
-        // Path and flag characters stay in the word, so a double click takes a whole path.
-        1
-      } else {
-        2
-      };
-      cells.push((position, position + width, kind));
+      cells.push((position, position + width, word_kind(character)));
       position += width;
     }
   }

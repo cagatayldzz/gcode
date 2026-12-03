@@ -767,3 +767,64 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// Double-click copies a word and triple-click copies the source line from the Changes diff.
+#[gpui_kit::test]
+fn git_diff_copies_the_word_or_line_selected_by_multiple_clicks(cx: &mut TestAppContext) {
+  use gpui_kit::{
+    point, px, rems,
+    test::{TestEventExt as _, TestQueryExt as _},
+    ElementId, InputEvent as _, KeyBinding, MouseButton, MouseDownEvent,
+  };
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  git2::Repository::init(&project).unwrap();
+  fs::write(project.join("example.txt"), "first second\n").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    cx.bind_keys([KeyBinding::new("cmd-c", ws_ui::CopySelection, Some("DiffTable"))]);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+
+  cx.update_window(handle, |_, window, cx| {
+    // Open Git from the rail and select the untracked file in Changes.
+    window.render_frame(cx);
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let git = point(terminal.center().x, title.bottom() + rems(6.75).to_pixels(window.rem_size()));
+    window.pointer_move(git, None, cx);
+    window.pointer_down(git, MouseButton::Left, cx);
+    window.pointer_up(git, MouseButton::Left, cx);
+    let row = ElementId::from("change-row-example.txt");
+    let file = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("changed file").bounds().center();
+    window.pointer_move(file, None, cx);
+    window.pointer_down(file, MouseButton::Left, cx);
+    window.pointer_up(file, MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  cx.update_window(handle, |_, window, cx| {
+    let row = ElementId::from(("diff-code", 0usize));
+    let code = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("first diff line").bounds();
+    let position = point(code.left() + px(2.), code.center().y);
+    // Send the native click count and use the real copy shortcut on the focused diff.
+    window.pointer_move(position, None, cx);
+    for (click_count, expected) in [(2, "first"), (3, "first second")] {
+      window.dispatch_event(MouseDownEvent { button: MouseButton::Left, position, click_count, ..Default::default() }.to_platform_input(), cx);
+      window.pointer_up(position, MouseButton::Left, cx);
+      window.key_down("cmd-c", false, cx);
+      window.key_up("cmd-c", cx);
+      assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(expected));
+    }
+  })
+  .unwrap();
+}

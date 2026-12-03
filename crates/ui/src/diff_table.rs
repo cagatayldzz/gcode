@@ -6,6 +6,7 @@ use crate::{
   diff_model::{self, Edge, Expansion, Layout, LineKind, Patch, Row},
   diff_view::{highlight_theme, set_wraps, styles_of, wraps},
   editor::language_for,
+  selection::word_byte_range,
   settings::{code_font_size, SettingsModel},
   theme::{colors, FONT_SIZE_SM},
   CopySelection,
@@ -315,11 +316,20 @@ impl DiffTable {
     }
   }
 
-  /// A press on the code of `line`, at byte `at`: the start of a text selection.
-  fn begin_text(&mut self, line: usize, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-    self.text_selection = Some(((line, at), (line, at)));
+  /// Select the clicked word or line, or start a character selection when the code is clicked once.
+  fn begin_text(&mut self, line: usize, at: usize, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+    // Reuse line selection for triple clicks so wrapped code and blank lines count as one source line.
+    if clicks >= 3 {
+      self.selecting_text = false;
+      self.select(line, false, window, cx);
+      return;
+    }
+    // Keep an entire double-clicked word selected until the next gesture. Single clicks can still drag by character.
+    let range = if clicks == 2 { word_byte_range(&self.patch.lines[line].text, at) } else { None }.unwrap_or(at..at);
+    self.text_selection = Some(((line, range.start), (line, range.end)));
     self.selection = None;
-    self.selecting_text = true;
+    self.dragging = false;
+    self.selecting_text = clicks < 2;
     window.focus(&self.focus, cx);
     cx.notify();
   }
@@ -542,6 +552,7 @@ impl DiffTable {
       .child(
         div()
           .id(("diff-code", ix))
+          .test_support()
           .flex_1()
           .min_w_0()
           .pr_2()
@@ -551,7 +562,9 @@ impl DiffTable {
           .child(styled)
           .on_mouse_down(MouseButton::Left, {
             let layout = layout.clone();
-            cx.listener(move |this, event: &MouseDownEvent, window, cx| this.begin_text(ix, at(&layout, event.position), window, cx))
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+              this.begin_text(ix, at(&layout, event.position), event.click_count, window, cx);
+            })
           }),
       )
       .on_mouse_move({
