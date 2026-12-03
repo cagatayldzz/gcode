@@ -69,9 +69,8 @@ impl Workspace {
         // The tab shows the project's icon, when it has one, and its name; the marks of its status follow the name.
         let button = project_bar_button(SharedString::from(format!("favorite-project-{}", path.display())), selected, cx)
           .h_10()
-          .px_2()
-          // Give the active tab a little more space on both sides of its content.
-          .when(selected, |button| button.px_3())
+          // Keep the tab width stable when the active project changes.
+          .px_3()
           // The tabs are square blocks, selected or hovered.
           .rounded_none()
           .child(
