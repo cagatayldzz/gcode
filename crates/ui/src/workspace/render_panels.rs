@@ -403,6 +403,8 @@ impl Workspace {
         PRIMARY_ACTIVITY_ITEMS.into_iter().filter(|(id, _)| !layout.is_hidden(id)).filter_map(|(id, _)| buttons.remove(id)).collect::<Vec<_>>(),
       )
       .child(cell().child(terminal))
+      // Match the title band's divider to mark the end of the primary navigation group.
+      .child(gpui_kit::component::separator::Separator::horizontal().w_5().h_px().my_1().flex_none().color(palette.border))
       .child(extensions)
       .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
       .child(settings)
