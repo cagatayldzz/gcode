@@ -700,3 +700,68 @@ fn a_window_draws_the_view_of_an_installed_extension(cx: &mut TestAppContext) {
   draw_every_window(cx);
   assert_eq!(cx.windows().len(), 1);
 }
+
+/// Read-only extension details support the same pointer selection and copy action as other text views.
+#[gpui_kit::test]
+fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
+  use gpui_kit::{
+    base::TextSelection,
+    point, px,
+    test::{TestEventExt as _, TestQueryExt as _},
+    ElementId, MouseButton,
+  };
+
+  let data = scratch_data_dir();
+  install_scripted_extension(&data);
+  let root = data.path().join("project");
+  fs::create_dir(&root).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(root);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    cx.bind_keys([gpui_kit::KeyBinding::new("cmd-c", ws_ui::CopySelection, Some("ExtensionPage"))]);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+
+  cx.update_window(cx.windows()[0], |_, window, cx| {
+    // Enter Extensions through the installation prompt, then choose the installed entry.
+    window.click("toggle-right-panel", cx);
+    window.click("agent-open-extensions", cx);
+    window.click("toggle-right-panel", cx);
+    window.render_frame(cx);
+    let row = window
+      .elements()
+      .into_iter()
+      .find(|element| element.path().contains(&ElementId::from("extensions-list")) && element.path().contains(&ElementId::from("extension-demo")))
+      .expect("installed extension row")
+      .bounds()
+      .center();
+    window.pointer_move(row, None, cx);
+    window.pointer_down(row, MouseButton::Left, cx);
+    window.pointer_up(row, MouseButton::Left, cx);
+    window.render_frame(cx);
+    let title = window
+      .elements()
+      .into_iter()
+      .find(|element| element.path().contains(&ElementId::from("extension-page-demo")) && element.path().contains(&ElementId::from("title")))
+      .expect("extension title")
+      .bounds();
+    let start = point(title.left() + px(1.), title.center().y);
+    let end = point(title.right() - px(1.), title.center().y);
+    // Drag across the title, then use the copy shortcut on the focused details.
+    window.pointer_move(start, None, cx);
+    window.pointer_down(start, MouseButton::Left, cx);
+    window.pointer_move(end, Some(MouseButton::Left), cx);
+    window.pointer_up(end, MouseButton::Left, cx);
+    window.render_frame(cx);
+    let selected = TextSelection::selected_text(window, cx);
+    assert_eq!(selected, "Demo");
+    window.key_down("cmd-c", false, cx);
+    assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(selected));
+  })
+  .unwrap();
+}

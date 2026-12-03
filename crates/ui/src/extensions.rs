@@ -9,6 +9,7 @@ use crate::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
+  base::{SelectableText, TextSelection},
   component::{
     button::{Button, ButtonVariants as _},
     empty::{Empty, EmptyHeader, EmptyTitle},
@@ -471,6 +472,8 @@ const PAGE_FACTS_WIDTH: Pixels = px(260.);
 /// off, or remove it.
 pub(crate) struct ExtensionPage {
   panel: Entity<ExtensionsPanel>,
+  /// Routes the copy shortcut to the details when the user clicks their text.
+  focus: FocusHandle,
   _observer: Subscription,
 }
 
@@ -478,12 +481,26 @@ impl ExtensionPage {
   /// Observe the sidebar selection so the main detail region updates with it.
   pub fn new(panel: Entity<ExtensionsPanel>, cx: &mut Context<Self>) -> Self {
     let observer = cx.observe(&panel, |_, _, cx| cx.notify());
-    Self { panel, _observer: observer }
+    Self { panel, focus: cx.focus_handle(), _observer: observer }
   }
 
-  /// A heading of a block of the page.
-  fn heading(text: &'static str) -> Label {
-    Label::new(text).text_lg().font_weight(FontWeight::SEMIBOLD)
+  /// Render plain details with stable selection identity underneath the selected extension.
+  fn detail(id: impl Into<ElementId>, text: impl Into<SharedString>) -> impl IntoElement + Styled {
+    let text = text.into();
+    div()
+      .id(id)
+      .test_support()
+      .role(gpui_kit::accesskit::Role::Label)
+      .aria_value(text.clone())
+      .line_height(rems(1.25))
+      .min_w_0()
+      .cursor(CursorStyle::IBeam)
+      .child(SelectableText::new("text", text))
+  }
+
+  /// A selectable heading for a section of the page.
+  fn heading(text: &'static str) -> impl IntoElement {
+    Self::detail(text, text).text_lg().font_weight(FontWeight::SEMIBOLD)
   }
 
   /// A row of the facts column: a name and its value, striped like a table.
@@ -494,8 +511,9 @@ impl ExtensionPage {
       .px_2()
       .py_1()
       .when(striped, |row| row.bg(palette.surface))
-      .child(Label::new(name).w_20().flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
-      .child(Label::new(value).flex_1().min_w_0().text_size(FONT_SIZE_SM))
+      .id(name)
+      .child(Self::detail("name", name).w_20().flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+      .child(Self::detail("value", value).flex_1().text_size(FONT_SIZE_SM))
   }
 }
 
@@ -569,7 +587,18 @@ impl Render for ExtensionPage {
       ("Publisher", entry.publisher.clone()),
       ("Status", status.to_string()),
     ];
+    // Key the detail tree by extension so switching entries cannot reuse its text selection.
     v_flex()
+      .id(SharedString::from(format!("extension-page-{id}")))
+      .track_focus(&self.focus)
+      .key_context("ExtensionPage")
+      .on_action(|_: &crate::CopySelection, window, cx| {
+        // Use the selection layer's painted ranges so the clipboard matches what the user highlighted.
+        let text = TextSelection::selected_text(window, cx);
+        if !text.is_empty() {
+          cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+      })
       .size_full()
       .bg(palette.background)
       .child(
@@ -597,9 +626,9 @@ impl Render for ExtensionPage {
               .flex_1()
               .min_w_0()
               .gap_1p5()
-              .child(Label::new(entry.name.clone()).text_2xl().font_weight(FontWeight::SEMIBOLD))
-              .child(Label::new(format!("{} · v{}", entry.publisher, entry.version)).text_color(palette.text_secondary))
-              .child(Label::new(entry.description.clone()))
+              .child(Self::detail("title", entry.name.clone()).text_2xl().font_weight(FontWeight::SEMIBOLD))
+              .child(Self::detail("publisher-version", format!("{} · v{}", entry.publisher, entry.version)).text_color(palette.text_secondary))
+              .child(Self::detail("summary", entry.description.clone()))
               .child(div().pt_1().child(actions)),
           )
           .child(
@@ -622,15 +651,20 @@ impl Render for ExtensionPage {
           .flex_wrap()
           .gap_8()
           .p_6()
-          .child(v_flex().flex_1().min_w(rems(20.)).gap_3().child(Self::heading("About")).child(Label::new(entry.description.clone())).when(
-            !entry.agents.is_empty() || !entry.places.is_empty(),
-            |column| {
-              column
-                .child(Self::heading("Contributes"))
-                .when(!entry.agents.is_empty(), |column| column.child(Label::new(format!("Agents: {}", entry.agents.join(", ")))))
-                .children(entry.places.iter().map(|place| Label::new(place.clone())))
-            },
-          ))
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w(rems(20.))
+              .gap_3()
+              .child(Self::heading("About"))
+              .child(Self::detail("description", entry.description.clone()))
+              .when(!entry.agents.is_empty() || !entry.places.is_empty(), |column| {
+                column
+                  .child(Self::heading("Contributes"))
+                  .when(!entry.agents.is_empty(), |column| column.child(Self::detail("agents", format!("Agents: {}", entry.agents.join(", ")))))
+                  .when(!entry.places.is_empty(), |column| column.child(Self::detail("places", entry.places.join("\n"))))
+              }),
+          )
           .child(
             v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading("Installation")).child(
               v_flex()

@@ -58,6 +58,8 @@ pub fn run() {
       KeyBinding::new("cmd-c", CopySelection, Some("Terminal")),
       // A diff table: copy the text or the lines chosen in it.
       KeyBinding::new("cmd-c", CopySelection, Some("DiffTable")),
+      // Read-only extension details share the clipboard action with other selectable views.
+      KeyBinding::new("cmd-c", CopySelection, Some("ExtensionPage")),
       KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
       KeyBinding::new("cmd-k", ClearBuffer, Some("Terminal")),
     ]);
