@@ -185,9 +185,9 @@ fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppCon
   verify(cx, true, false, false);
 }
 
-/// A first Git rail click fetches the current branch's upstream once and leaves pulling to the toolbar button.
+/// Opening Git leaves remote refs alone until the user clicks Fetch in the toolbar.
 #[gpui_kit::test]
-fn the_first_git_rail_click_fetches_once_and_offers_to_pull(cx: &mut TestAppContext) {
+fn opening_git_requires_a_manual_fetch_before_pulling(cx: &mut TestAppContext) {
   use gpui_kit::test::TestEventExt as _;
 
   let data = scratch_data_dir();
@@ -240,20 +240,22 @@ fn the_first_git_rail_click_fetches_once_and_offers_to_pull(cx: &mut TestAppCont
     draw_every_window(cx);
   };
 
-  // Opening the project leaves the tracking ref alone until the Git rail is selected.
+  // Neither opening the project nor selecting Git contacts the remote.
   assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
   click_rail(cx, 2.);
-  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), incoming);
-  assert_eq!(git(&project, &["rev-parse", "HEAD"]), initial);
-
-  // Revisiting Git leaves the tracking ref alone until the user explicitly pulls.
-  git(&upstream, &["commit", "--allow-empty", "-m", "Second incoming commit"]);
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
   click_rail(cx, 0.);
   click_rail(cx, 2.);
-  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), incoming);
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
+
+  // Fetch updates the tracking ref, so a second toolbar click can pull the incoming commit.
   cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
   draw_every_window(cx);
-  assert_eq!(git(&project, &["rev-parse", "HEAD"]), git(&upstream, &["rev-parse", "HEAD"]));
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), incoming);
+  assert_eq!(git(&project, &["rev-parse", "HEAD"]), initial);
+  cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&project, &["rev-parse", "HEAD"]), incoming);
 }
 
 #[gpui_kit::test]

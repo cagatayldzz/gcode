@@ -274,10 +274,6 @@ impl Workspace {
     if self.full_area_open() {
       self.hide_terminal(window, cx);
     }
-    // The first Git selection for a project checks the upstream before the user decides whether to pull.
-    if tab == SidebarTab::Git {
-      self.request_initial_fetch(window, cx);
-    }
     cx.notify();
   }
 
