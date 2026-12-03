@@ -16,65 +16,75 @@
 <g transform="translate(142.0 42.0) scale(0.750)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
 <g transform="translate(164.0 45.0) scale(0.500)" fill="none" stroke="#656d76" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
 <rect x="196" y="39" width="1" height="24" fill="#d0d7de"/>
-<rect x="204" y="36" width="64.6" height="30" rx="8" fill="#dce2e8" />
-<text x="212" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start" >app</text>
-<circle cx="246.6" cy="51" r="3.6" fill="#0969da"/>
-<text x="286.6" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#1f2328" text-anchor="start" >api</text>
+<rect x="204" y="36" width="108" height="30" rx="8" fill="#dce2e8" />
+<text x="212" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start" >workspace</text>
+<circle cx="299" cy="51" r="3.6" fill="#0969da"/>
+<text x="326" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#1f2328" text-anchor="start" >api</text>
 <text x="343.20000000000005" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#1f2328" text-anchor="start" >site</text>
 <circle cx="386.00000000000006" cy="51" r="3.6" fill="#0969da"/>
 <g transform="translate(422.0 43.0) scale(0.667)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14 M5 12h14"/></g>
+<rect x="1145" y="45" width="4" height="11" rx="0" fill="#656d76"/>
+<path transform="translate(1142 42) scale(0.75)" d="M3 4h18v16H3z M9 4v16" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1174" y="53" width="12" height="4" rx="0" fill="#656d76"/>
+<path transform="translate(1171 42) scale(0.75)" d="M3 4h18v16H3z M3 14h18" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(1200 42) scale(0.75)" d="M3 4h18v16H3z M15 4v16" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="40" y="74" width="52" height="706" rx="0" fill="#ffffff" />
 <rect x="91" y="74" width="1" height="706" fill="#d0d7de"/>
 <rect x="48" y="82" width="36" height="36" rx="8" fill="#dce2e8" />
 <g transform="translate(56.0 90.0) scale(0.833)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
 <g transform="translate(56.0 134.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M16 16l5 5"/></g>
 <g transform="translate(56.0 178.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12 M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 8a9 9 0 0 1-9 9"/></g>
-<circle cx="78" cy="180" r="7.5" fill="#0969da"/>
-<text x="78" y="183.6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" fill="#fff" text-anchor="middle" >4</text>
+<circle cx="77" cy="180" r="3.5" fill="#0969da"/>
 <g transform="translate(56.0 222.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5 M12 18h8"/></g>
-<g transform="translate(56.0 266.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></g>
-<g transform="translate(56.0 310.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M16.5 13v7 M13 16.5h7"/></g>
-<g transform="translate(56.0 736.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2"/></g>
-<rect x="92" y="74" width="250" height="680" rx="0" fill="#f6f8fa" />
-<rect x="341" y="74" width="1" height="680" fill="#d0d7de"/>
-<text x="108" y="105" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start" >app</text>
+<g transform="translate(56.0 266.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M16.5 13v7 M13 16.5h7"/></g>
+<circle cx="66" cy="756" r="13" fill="#0969da"/>
+<text x="66" y="760" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#fff" text-anchor="middle">D</text>
+<rect x="92" y="74" width="250" height="706" rx="0" fill="#f6f8fa" />
+<rect x="341" y="74" width="1" height="706" fill="#d0d7de"/>
+<text x="108" y="105" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start" >workspace</text>
 <g transform="translate(238.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M12 11v6 M9 14h6"/></g>
 <g transform="translate(262.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 10v6 M9 13h6"/></g>
 <g transform="translate(286.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7 M20 4v4h-4"/></g>
 <g transform="translate(310.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z M4 10h16 M9 10v9"/></g>
-<g transform="translate(106.0 126.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
-<g transform="translate(124.0 126.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="146" y="138" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >crates</text>
-<g transform="translate(122.0 152.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
-<g transform="translate(140.0 152.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="162" y="164" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >git</text>
-<g transform="translate(156.0 178.0) scale(0.667)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
-<text x="178" y="190" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >lib.rs</text>
-<g transform="translate(122.0 204.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
-<g transform="translate(140.0 204.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="162" y="216" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >storage</text>
-<rect x="92" y="225" width="249" height="26" rx="0" fill="#afb8c133" />
-<g transform="translate(156.0 230.0) scale(0.667)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
-<text x="178" y="242" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#9a6700" text-anchor="start" >projects.rs</text>
-<text x="320" y="242" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9a6700" text-anchor="end" >M</text>
-<g transform="translate(156.0 256.0) scale(0.667)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
-<text x="178" y="268" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >preferences.rs</text>
-<g transform="translate(122.0 282.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
-<g transform="translate(140.0 282.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="162" y="294" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >ui</text>
-<g transform="translate(122.0 308.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
-<g transform="translate(140.0 308.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="162" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >terminal</text>
-<g transform="translate(106.0 334.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
-<g transform="translate(124.0 334.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="146" y="346" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >docs</text>
-<g transform="translate(106.0 360.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
-<g transform="translate(124.0 360.0) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<text x="146" y="372" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >extensions</text>
-<g transform="translate(124.0 386.0) scale(0.667)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
-<text x="146" y="398" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >Cargo.toml</text>
-<g transform="translate(124.0 412.0) scale(0.667)" fill="none" stroke="#0969da" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
-<text x="146" y="424" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >README.md</text>
+<g transform="translate(106.0 126) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
+<g transform="translate(124.0 126) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="146" y="138" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >apps</text>
+<g transform="translate(106.0 152) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<g transform="translate(124.0 152) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="146" y="164" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >crates</text>
+<g transform="translate(122.0 178) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<g transform="translate(140.0 178) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="162" y="190" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >git</text>
+<g transform="translate(138.0 204) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<g transform="translate(156.0 204) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="178" y="216" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >src</text>
+<g transform="translate(172.0 230) scale(0.667)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
+<text x="194" y="242" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >lib.rs</text>
+<g transform="translate(122.0 256) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<g transform="translate(140.0 256) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="162" y="268" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >storage</text>
+<g transform="translate(138.0 282) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<g transform="translate(156.0 282) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="178" y="294" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >src</text>
+<rect x="92" y="303" width="249" height="26" rx="0" fill="#afb8c133" />
+<g transform="translate(172.0 308) scale(0.667)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
+<text x="194" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#9a6700" text-anchor="start" >projects.rs</text>
+<text x="320" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9a6700" text-anchor="end" >M</text>
+<g transform="translate(172.0 334) scale(0.667)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
+<text x="194" y="346" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >preferences.rs</text>
+<g transform="translate(122.0 360) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
+<g transform="translate(140.0 360) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="162" y="372" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >terminal</text>
+<g transform="translate(122.0 386) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
+<g transform="translate(140.0 386) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="162" y="398" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >ui</text>
+<g transform="translate(106.0 412) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
+<g transform="translate(124.0 412) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
+<text x="146" y="424" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >docs</text>
+<g transform="translate(124.0 438) scale(0.667)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
+<text x="146" y="450" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >Cargo.toml</text>
+<g transform="translate(124.0 464) scale(0.667)" fill="none" stroke="#0969da" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></g>
+<text x="146" y="476" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >README.md</text>
 <rect x="342" y="74" width="898" height="36" rx="0" fill="#f6f8fa" />
 <rect x="342" y="109" width="898" height="1" fill="#d0d7de"/>
 <rect x="342" y="74" width="170" height="36" rx="0" fill="#ffffff" />
@@ -84,97 +94,53 @@
 <g transform="translate(484.0 86.0) scale(0.500)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12 M18 6L6 18"/></g>
 <text x="532" y="97" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="400" fill="#656d76" text-anchor="start" >lib.rs</text>
 <text x="358" y="131" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#656d76" text-anchor="start" >crates › storage › src › projects.rs</text>
-<text x="394" y="166.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >1</text>
-<text x="424" y="166.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#6e7781" font-style="italic">// A project the window can open.</tspan></text>
-<text x="394" y="185.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >2</text>
-<text x="424" y="185.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">use</tspan><tspan fill="#1f2328"> std::path::</tspan><tspan fill="#0550ae">PathBuf</tspan><tspan fill="#1f2328">;</tspan></text>
-<text x="394" y="205.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >3</text>
-<text x="424" y="205.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"></text>
-<text x="394" y="224.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >4</text>
-<text x="424" y="224.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#0550ae">#[derive(Clone, Debug)]</tspan></text>
-<text x="394" y="244.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >5</text>
-<text x="424" y="244.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">pub struct</tspan><tspan fill="#0550ae"> Project</tspan><tspan fill="#1f2328"> {</tspan></text>
-<text x="394" y="263.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >6</text>
-<text x="424" y="263.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">  pub</tspan><tspan fill="#1f2328"> name: </tspan><tspan fill="#0550ae">String</tspan><tspan fill="#1f2328">,</tspan></text>
-<text x="394" y="283.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >7</text>
-<text x="424" y="283.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">  pub</tspan><tspan fill="#1f2328"> path: </tspan><tspan fill="#0550ae">PathBuf</tspan><tspan fill="#1f2328">,</tspan></text>
-<text x="394" y="302.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >8</text>
-<text x="424" y="302.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">  pub</tspan><tspan fill="#1f2328"> favorite: </tspan><tspan fill="#0550ae">bool</tspan><tspan fill="#1f2328">,</tspan></text>
-<text x="394" y="322.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >9</text>
-<text x="424" y="322.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">}</tspan></text>
-<text x="394" y="341.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >10</text>
-<text x="424" y="341.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"></text>
-<text x="394" y="361.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >11</text>
-<text x="424" y="361.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">impl</tspan><tspan fill="#0550ae"> Project</tspan><tspan fill="#1f2328"> {</tspan></text>
-<text x="394" y="380.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >12</text>
-<text x="424" y="380.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#6e7781" font-style="italic">  /// Opens the folder at `path`, named after its last part.</tspan></text>
-<text x="394" y="400.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >13</text>
-<text x="424" y="400.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">  pub fn</tspan><tspan fill="#8250df"> open</tspan><tspan fill="#1f2328">(path: </tspan><tspan fill="#0550ae">PathBuf</tspan><tspan fill="#1f2328">) -&gt; </tspan><tspan fill="#0550ae">Option</tspan><tspan fill="#1f2328">&lt;Self&gt; {</tspan></text>
-<text x="394" y="419.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >14</text>
+<text x="394" y="166.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">10</text>
+<text x="424" y="166.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#656d76" text-anchor="start" xml:space="preserve">/// Select whether saves preserve the file's existing line endings or use an explicit convention.</text>
+<text x="394" y="185.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">11</text>
+<text x="424" y="185.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]</text>
+<text x="394" y="205.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">12</text>
+<text x="424" y="205.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">#[serde(rename_all = "snake_case")]</text>
+<text x="394" y="224.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">13</text>
+<text x="424" y="224.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve"><tspan fill="#cf222e">pub</tspan> <tspan fill="#cf222e">enum</tspan> LineEndings {</text>
+<text x="394" y="244.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">14</text>
+<text x="424" y="244.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  #[default]</text>
+<text x="394" y="263.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">15</text>
+<text x="424" y="263.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  Preserve,</text>
+<text x="394" y="283.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">16</text>
+<text x="424" y="283.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  Lf,</text>
+<text x="394" y="302.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">17</text>
+<text x="424" y="302.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  Crlf,</text>
+<text x="394" y="322.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">18</text>
+<text x="424" y="322.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">}</text>
+<text x="394" y="341.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">19</text>
+<text x="424" y="341.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve"></text>
+<text x="394" y="361.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">20</text>
+<text x="424" y="361.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve"><tspan fill="#cf222e">impl</tspan> LineEndings {</text>
+<text x="394" y="380.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">21</text>
+<text x="424" y="380.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#656d76" text-anchor="start" xml:space="preserve">  /// Resolve the editor's effective line ending from the setting and original file.</text>
+<text x="394" y="400.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">22</text>
+<text x="424" y="400.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  <tspan fill="#cf222e">pub</tspan> <tspan fill="#cf222e">fn</tspan> crlf(self, original: bool) -&gt; bool {</text>
+<text x="394" y="419.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">23</text>
 <rect x="404" y="406.5" width="3" height="19.5" fill="#9a6700"/>
 <rect x="412" y="405.5" width="808" height="19.5" rx="0" fill="#eaeef2" />
-<text x="424" y="419.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">    let</tspan><tspan fill="#1f2328"> name = path.</tspan><tspan fill="#8250df">file_name</tspan><tspan fill="#1f2328">()?.</tspan><tspan fill="#8250df">to_str</tspan><tspan fill="#1f2328">()?.</tspan><tspan fill="#8250df">to_string</tspan><tspan fill="#1f2328">();</tspan></text>
-<text x="394" y="439.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >15</text>
+<text x="424" y="419.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">    <tspan fill="#cf222e">match</tspan> self {</text>
+<text x="394" y="439.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">24</text>
 <rect x="404" y="426.0" width="3" height="19.5" fill="#9a6700"/>
-<text x="424" y="439.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#0550ae">    Some</tspan><tspan fill="#1f2328">(Self { name, path, favorite: </tspan><tspan fill="#0550ae">false</tspan><tspan fill="#1f2328"> })</tspan></text>
-<text x="394" y="458.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >16</text>
-<text x="424" y="458.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">  }</tspan></text>
-<text x="394" y="478.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >17</text>
-<text x="424" y="478.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"></text>
-<text x="394" y="497.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >18</text>
-<text x="424" y="497.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#6e7781" font-style="italic">  /// Stars or unstars the project.</tspan></text>
-<text x="394" y="517.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >19</text>
-<text x="424" y="517.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#cf222e">  pub fn</tspan><tspan fill="#8250df"> toggle_favorite</tspan><tspan fill="#1f2328">(&amp;mut self) {</tspan></text>
-<text x="394" y="536.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >20</text>
-<text x="424" y="536.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">    self.favorite = !self.favorite;</tspan></text>
-<text x="394" y="556.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >21</text>
-<text x="424" y="556.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">  }</tspan></text>
-<text x="394" y="575.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >22</text>
-<text x="424" y="575.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">}</tspan></text>
-<rect x="1150" y="158" width="20" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="164" width="57" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="170" width="24" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="176" width="61" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="182" width="28" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="188" width="65" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="194" width="32" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="200" width="69" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="206" width="36" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="212" width="73" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="218" width="40" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="224" width="77" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="230" width="44" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="236" width="70" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="242" width="48" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="248" width="70" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="254" width="52" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="260" width="70" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="266" width="56" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="272" width="23" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="278" width="60" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="284" width="27" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="290" width="64" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="296" width="31" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="302" width="68" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="308" width="35" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="314" width="72" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="320" width="39" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="326" width="76" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="332" width="43" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="338" width="70" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="344" width="47" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="350" width="70" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="356" width="51" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="362" width="70" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="368" width="55" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="374" width="22" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="380" width="59" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="386" width="26" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="392" width="63" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="398" width="30" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="404" width="67" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="410" width="34" height="2.6" rx="1" fill="#d0d7de" />
-<rect x="1150" y="416" width="71" height="2.6" rx="1" fill="#d0d7de" />
+<text x="424" y="439.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">      Self::Preserve =&gt; original,</text>
+<text x="394" y="458.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">25</text>
+<text x="424" y="458.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">      Self::Lf =&gt; <tspan fill="#cf222e">false</tspan>,</text>
+<text x="394" y="478.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">26</text>
+<text x="424" y="478.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">      Self::Crlf =&gt; <tspan fill="#cf222e">true</tspan>,</text>
+<text x="394" y="497.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">27</text>
+<text x="424" y="497.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">    }</text>
+<text x="394" y="517.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">28</text>
+<text x="424" y="517.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  }</text>
+<text x="394" y="536.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">29</text>
+<text x="424" y="536.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve"></text>
+<text x="394" y="556.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">30</text>
+<text x="424" y="556.0" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#656d76" text-anchor="start" xml:space="preserve">  /// Apply the selected line ending policy before writing editor text to disk.</text>
+<text x="394" y="575.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#656d76" text-anchor="end" xml:space="preserve">31</text>
+<text x="424" y="575.5" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" text-anchor="start" xml:space="preserve">  <tspan fill="#cf222e">pub</tspan> <tspan fill="#cf222e">fn</tspan> encode(self, text: &amp;str) -&gt; std::borrow::Cow&lt;'_, str&gt; {</text>
 <rect x="342" y="600" width="898" height="1" fill="#d0d7de"/>
 <rect x="342" y="601" width="898" height="153" rx="0" fill="#ffffff" />
 <rect x="342" y="601" width="898" height="32" rx="0" fill="#f6f8fa" />
@@ -182,17 +148,17 @@
 <g transform="translate(358.0 609.0) scale(0.625)" fill="none" stroke="#1f2328" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5 M12 18h8"/></g>
 <text x="380" y="621" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#1f2328" text-anchor="start" >zsh</text>
 <g transform="translate(426.0 609.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14 M5 12h14"/></g>
-<text x="360" y="654" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#0550ae">~/app </tspan><tspan fill="#6e7781" font-style="italic">on </tspan><tspan fill="#8250df">main</tspan><tspan fill="#1f2328"> $ </tspan><tspan fill="#1f2328">cargo test -p ws-storage</tspan></text>
-<text x="360" y="672" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#1a7f37">   Compiling </tspan><tspan fill="#1f2328">ws-storage v0.1.0</tspan></text>
-<text x="360" y="690" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">running 14 tests</tspan></text>
-<text x="360" y="708" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#1f2328">test result: </tspan><tspan fill="#1a7f37">ok</tspan><tspan fill="#1f2328">. 14 passed; 0 failed</tspan></text>
-<text x="360" y="726" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#0550ae">~/app </tspan><tspan fill="#6e7781" font-style="italic">on </tspan><tspan fill="#8250df">main</tspan><tspan fill="#1f2328"> $ </tspan><tspan fill="#1f2328">▌</tspan></text>
-<rect x="40" y="754" width="1200" height="26" rx="0" fill="#f6f8fa" />
-<rect x="40" y="754" width="1200" height="1" fill="#d0d7de"/>
-<g transform="translate(106.0 760.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12 M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 9a9 9 0 0 1-9 9"/></g>
-<text x="124" y="771" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#656d76" text-anchor="start" >main*</text>
-<g transform="translate(166.0 760.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7 M20 4v4h-4"/></g>
-<text x="1222" y="771" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >Rust · UTF-8 · LF · Ln 14, Col 9</text>
+<text x="360" y="654" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#0550ae">~/workspace </tspan><tspan fill="#6e7781" font-style="italic">on </tspan><tspan fill="#8250df">main</tspan><tspan fill="#1f2328"> $ </tspan><tspan fill="#1f2328">cargo test -p ws-storage --test projects</tspan></text>
+<text x="360" y="672" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" text-anchor="start" xml:space="preserve">Finished test profile [unoptimized + debuginfo]</text>
+<text x="360" y="690" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" text-anchor="start" xml:space="preserve">Running tests/projects.rs</text>
+<text x="360" y="708" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1a7f37" text-anchor="start" xml:space="preserve">test result: ok</text>
+<text x="360" y="726" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" style="white-space:pre" xml:space="preserve"><tspan fill="#0550ae">~/workspace </tspan><tspan fill="#6e7781" font-style="italic">on </tspan><tspan fill="#8250df">main</tspan><tspan fill="#1f2328"> $ </tspan><tspan fill="#1f2328">▌</tspan></text>
+<rect x="342" y="754" width="898" height="26" rx="0" fill="#f6f8fa" />
+<rect x="342" y="754" width="898" height="1" fill="#d0d7de"/>
+<g transform="translate(358.0 760.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12 M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 9a9 9 0 0 1-9 9"/></g>
+<text x="376" y="771" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#656d76" text-anchor="start" >main*</text>
+<g transform="translate(420.0 760.0) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7 M20 4v4h-4"/></g>
+<text x="1222" y="771" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#656d76" text-anchor="end" >Rust · UTF-8 · LF · Ln 23, Col 9</text>
 </g>
 <rect x="40.5" y="28.5" width="1199" height="751" rx="12" fill="none" stroke="#d0d7de"/>
 </svg>
