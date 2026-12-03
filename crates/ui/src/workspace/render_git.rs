@@ -70,6 +70,8 @@ impl Workspace {
         let button = project_bar_button(SharedString::from(format!("favorite-project-{}", path.display())), selected, cx)
           .h_10()
           .px_2()
+          // Give the active tab a little more space on both sides of its content.
+          .when(selected, |button| button.px_3())
           // The tabs are square blocks, selected or hovered.
           .rounded_none()
           .child(
@@ -222,7 +224,7 @@ impl Workspace {
         .h_12()
         .w_56()
         .rounded_none()
-        .disabled(!sync.has_commits || self.remote_work.is_some() || git.operation != ws_git::Operation::Idle || self.merge_task.is_some())
+        .disabled(!sync.has_commits || !self.remote_sync_ready())
         .child(
           h_flex()
             .w_full()
@@ -257,15 +259,17 @@ impl Workspace {
                     .text_ellipsis(),
                 ),
             )
-            // How many commits are waiting to be pushed (or pulled): a filled blue circle, easy to see.
+            // Fit the incoming count and arrow in a short pill using the same colors as the commit counter.
             .when(count > 0, |row| {
               row.child(
                 div()
                   .min_w_5()
                   .h_5()
+                  .when(sync.behind > 0, |badge| badge.h_3p5())
                   .px_1p5()
                   .flex()
                   .flex_none()
+                  .gap_0p5()
                   .items_center()
                   .justify_center()
                   .rounded_full()
@@ -273,7 +277,8 @@ impl Workspace {
                   .text_color(palette.on_accent)
                   .text_size(FONT_SIZE_SM)
                   .font_weight(FontWeight::SEMIBOLD)
-                  .child(count.to_string()),
+                  .child(count.to_string())
+                  .when(sync.behind > 0, |badge| badge.child(Icon::empty().path("icons/arrow-down.svg").size_2p5().text_color(palette.on_accent))),
               )
             }),
         )

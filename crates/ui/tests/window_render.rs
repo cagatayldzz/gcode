@@ -185,6 +185,77 @@ fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppCon
   verify(cx, true, false, false);
 }
 
+/// A first Git rail click fetches the current branch's upstream once and leaves pulling to the toolbar button.
+#[gpui_kit::test]
+fn the_first_git_rail_click_fetches_once_and_offers_to_pull(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestEventExt as _;
+
+  let data = scratch_data_dir();
+  let upstream = data.path().join("upstream");
+  let project = data.path().join("project");
+  fs::create_dir(&upstream).unwrap();
+  // A local remote keeps the test independent of network access and credentials.
+  let git = |path: &Path, args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(path)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+  };
+  git(&upstream, &["init", "-b", "topic"]);
+  git(&upstream, &["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(data.path(), &["clone", "-o", "team", upstream.to_str().unwrap(), project.to_str().unwrap()]);
+  let initial = git(&project, &["rev-parse", "HEAD"]);
+  git(&upstream, &["commit", "--allow-empty", "-m", "First incoming commit"]);
+  let incoming = git(&upstream, &["rev-parse", "HEAD"]);
+
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  // Explorer, Search and Git occupy the first three rows under the title bar.
+  let click_rail = |cx: &mut TestAppContext, row: f32| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let title = window.find("title-bar").bounds();
+      let terminal = window.find("terminal-full-toggle").bounds();
+      let y = title.bottom() + gpui_kit::rems(1.75 + row * 2.5).to_pixels(window.rem_size());
+      let point = gpui_kit::point(terminal.center().x, y);
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+
+  // Opening the project leaves the tracking ref alone until the Git rail is selected.
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
+  click_rail(cx, 2.);
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), incoming);
+  assert_eq!(git(&project, &["rev-parse", "HEAD"]), initial);
+
+  // Revisiting Git leaves the tracking ref alone until the user explicitly pulls.
+  git(&upstream, &["commit", "--allow-empty", "-m", "Second incoming commit"]);
+  click_rail(cx, 0.);
+  click_rail(cx, 2.);
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), incoming);
+  cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&project, &["rev-parse", "HEAD"]), git(&upstream, &["rev-parse", "HEAD"]));
+}
+
 #[gpui_kit::test]
 fn opening_a_profile_twice_keeps_one_window(cx: &mut TestAppContext) {
   let _data = scratch_data_dir();

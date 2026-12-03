@@ -552,6 +552,12 @@ pub struct Workspace {
   project_status_read: Option<Instant>,
   /// The push, pull or fetch that is running.
   remote_work: Option<RemoteWork>,
+  /// Projects that already started their first Git sidebar fetch in this window.
+  initial_fetch_started: HashSet<PathBuf>,
+  /// A Git sidebar selection waiting for repository status or another remote operation to finish.
+  initial_fetch_pending: Option<PathBuf>,
+  /// Owns the active remote operation and its progress ticker.
+  remote_task: Option<Task<()>>,
   /// A finished push, pull or fetch whose fill is still running out to the right: where it stood, and which run it was.
   remote_finish: Option<(f32, usize, PathBuf)>,
   remote_runs: usize,
@@ -779,6 +785,9 @@ impl Workspace {
       project_status: HashMap::new(),
       project_status_read: None,
       remote_work: None,
+      initial_fetch_started: HashSet::new(),
+      initial_fetch_pending: None,
+      remote_task: None,
       remote_finish: None,
       remote_runs: 0,
       branch_menu_open: false,
@@ -925,6 +934,8 @@ impl Workspace {
           cx.background_executor().timer(REFRESH_INTERVAL).await;
           round = round.wrapping_add(1);
           let refreshed = this.update_in(cx, |this, window, cx| {
+            // Honor an early Git click once the repository status and remote operation slot are ready.
+            this.start_initial_fetch(window, cx);
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
               this.refresh_in_background(cx);
               this.sync_projects(window, cx);

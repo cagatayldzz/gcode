@@ -274,6 +274,10 @@ impl Workspace {
     if self.full_area_open() {
       self.hide_terminal(window, cx);
     }
+    // The first Git selection for a project checks the upstream before the user decides whether to pull.
+    if tab == SidebarTab::Git {
+      self.request_initial_fetch(window, cx);
+    }
     cx.notify();
   }
 
@@ -284,8 +288,10 @@ impl Workspace {
     let workspace = cx.entity();
     let changed = self.git.as_ref().map_or(0, Summary::changed);
     let sidebar_shown = self.sidebar_visible && !self.full_area_open();
-    // Center each compact button in a full-width row that also holds its corner badge.
+    // Center each compact button in a full-width row.
     let cell = || h_flex().relative().w_full().h_10().flex_none().items_center().justify_center();
+    // Anchor the status dot to the square button so its position follows the button's edges.
+    let button_frame = || div().relative().size_9().flex_none();
     let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
       .into_iter()
       // The Extensions button ends the column, after project settings.
@@ -300,9 +306,9 @@ impl Workspace {
           }
           workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
         });
-        // The Git button shows how many files have changes, in a small blue circle at its top right.
-        let badge = (tab == SidebarTab::Git && changed > 0).then(|| attention_dot(cx).absolute().top_1().right_1());
-        (tab.id().to_string(), cell().child(button).children(badge).into_any_element())
+        // Show a blue dot on the Git button when the project has changed files.
+        let badge = (tab == SidebarTab::Git && changed > 0).then(|| activity_corner_dot(cx.theme().primary, cx));
+        (tab.id().to_string(), cell().child(button_frame().child(button).children(badge)).into_any_element())
       })
       .collect();
     // Each button an extension adds, while the extension is switched on.
@@ -341,7 +347,7 @@ impl Workspace {
     let terminal_focus = self.focus_handle.clone();
     let terminal_selected =
       self.terminal_open && self.terminal_place == TerminalPlace::Full && self.project_settings.is_none() && self.app_settings.is_none();
-    let terminal = cell()
+    let terminal = button_frame()
       .child(
         Button::new("terminal-full-toggle")
           .custom(
@@ -361,7 +367,8 @@ impl Workspace {
           .on_click(move |_, window, cx| terminal_focus.dispatch_action(&ToggleFullTerminal, window, cx)),
       )
       .when(terminal_active, |cell| {
-        let dot = status_dot(cx).absolute().top_1().right_1().with_animation(
+        // Pulse the orange corner dot when a terminal command starts.
+        let dot = activity_corner_dot(palette.activity_accent, cx).with_animation(
           ("terminal-pulse", self.terminal_pulse),
           Animation::new(TERMINAL_PULSE),
           |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
@@ -398,7 +405,7 @@ impl Workspace {
       // Together with the first row's inset, this matches the space beside its button.
       .pt_2()
       .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
-      .child(terminal)
+      .child(cell().child(terminal))
       .child(settings)
       .child(extensions)
   }

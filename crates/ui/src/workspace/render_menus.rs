@@ -3,6 +3,12 @@
 use super::*;
 use crate::ShowShortcuts;
 
+/// A solid version of the Kit folder glyph for the open project menu.
+const FILLED_FOLDER_ICON: &[u8] =
+  br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+</svg>"#;
+
 impl Workspace {
   /// Renders the title-band buttons for the left sidebar, bottom terminal, and right AI panel.
   pub(super) fn render_panel_controls(&self, cx: &App) -> impl IntoElement {
@@ -18,6 +24,7 @@ impl Workspace {
             .active(gpui_kit::transparent_black()),
         )
         .selected(selected)
+        .cursor_pointer()
         .size_8()
         .p_0()
         .rounded_md()
@@ -63,7 +70,8 @@ impl Workspace {
       div().right_0().top_0().bottom_0().w_1(),
     )
     .on_click(move |_, window, cx| focus.dispatch_action(&ToggleAgents, window, cx));
-    h_flex().flex_none().items_center().gap_1().child(sidebar).child(bottom).child(right)
+    // Reduce the gaps inside the right-aligned group while keeping each button's hit area.
+    h_flex().flex_none().items_center().gap_0p5().child(sidebar).child(bottom).child(right)
   }
 
   /// Give a menu list a scrollbar strip only when its content exceeds the viewport.
@@ -516,13 +524,17 @@ impl Workspace {
   /// The project menu at the top of the project rail, grouped by category and filtered by typing, with a way to add a project.
   pub(super) fn render_repository_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let workspace = cx.entity();
-    // The trigger sits at the top of the narrow project rail, so it is a single icon button without a chevron.
-    let trigger = project_bar_button("repository-trigger", self.projects_menu_open, cx)
+    // Fill the folder glyph while the popover is open and keep its button background transparent.
+    let trigger = project_bar_button("repository-trigger", false, cx)
+      .when(self.projects_menu_open, |button| {
+        let clear = gpui_kit::transparent_black();
+        button.custom(ButtonCustomVariant::new(cx).color(clear).foreground(colors(cx).text).hover(clear).active(clear))
+      })
       .tooltip("Projects")
       .w_10()
       .h_10()
       .rounded_none()
-      .child(Icon::empty().path("icons/folder.svg").size_5());
+      .child(Icon::empty().size_5().map(|icon| if self.projects_menu_open { icon.data(FILLED_FOLDER_ICON) } else { icon.path("icons/folder.svg") }));
     Popover::new("repository-menu")
       .p_0()
       .overflow_hidden()

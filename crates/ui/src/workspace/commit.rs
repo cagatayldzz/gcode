@@ -70,7 +70,7 @@ impl Workspace {
           ButtonCustomVariant::new(cx)
             .color(gpui_kit::transparent_black())
             // The orange glyph identifies an active log while the button stays transparent.
-            .foreground(if self.activity_log.is_some() { palette.activity_log_active } else { palette.rail_text })
+            .foreground(if self.activity_log.is_some() { palette.activity_accent } else { palette.rail_text })
             .hover(palette.hover)
             .active(gpui_kit::transparent_black()),
         )

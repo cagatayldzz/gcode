@@ -110,15 +110,53 @@ impl Workspace {
   /// As [`Self::sync_remote`]; with `stash` a pull first sets the uncommitted changes aside and puts them back after.
   pub(super) fn sync_remote_with(&mut self, stash: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(sync)) = (self.projects.active.clone(), self.git.as_ref().and_then(|git| git.sync.clone())) else { return };
-    if !sync.has_commits {
+    if !sync.has_commits || !self.remote_sync_ready() {
       return;
     }
-    if self.remote_work.is_some() || self.merge_task.is_some() || self.git.as_ref().is_some_and(|git| git.operation != ws_git::Operation::Idle) {
+    self.run_remote_sync(root, sync, false, stash, window, cx);
+  }
+
+  /// Remember an explicit Git sidebar selection, even if the first repository read is still loading.
+  pub(super) fn request_initial_fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(root) = self.projects.active.as_ref().filter(|root| !self.initial_fetch_started.contains(*root)) {
+      self.initial_fetch_pending = Some(root.clone());
+    }
+    self.start_initial_fetch(window, cx);
+  }
+
+  /// Start the requested fetch once the current branch and its remote are available.
+  pub(super) fn start_initial_fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.initial_fetch_pending.clone() else { return };
+    // A request made in another project must never use the current project's branch or remote.
+    if self.projects.active.as_ref() != Some(&root) {
+      self.initial_fetch_pending = None;
       return;
     }
+    if !self.remote_sync_ready() || self.settling.is_some() {
+      return;
+    }
+    let Some(sync) = self.git.as_ref().and_then(|git| git.sync.clone()).filter(|sync| sync.has_commits) else { return };
+    // Mark the attempt before starting the job so repeated clicks cannot queue another automatic fetch.
+    self.initial_fetch_pending = None;
+    self.initial_fetch_started.insert(root.clone());
+    self.run_remote_sync(root, sync, true, false, window, cx);
+  }
+
+  /// Keep remote operations from overlapping each other or a branch switch or merge.
+  pub(super) fn remote_sync_ready(&self) -> bool {
+    self.remote_work.is_none()
+      && self.merge_task.is_none()
+      && self.switching_branch.is_none()
+      && self.git.as_ref().is_some_and(|git| git.operation == ws_git::Operation::Idle)
+  }
+
+  /// Run the toolbar operation, or restrict the initial sidebar check to fetching remote refs.
+  fn run_remote_sync(&mut self, root: PathBuf, sync: ws_git::Sync, fetch_only: bool, stash: bool, window: &mut Window, cx: &mut Context<Self>) {
     let remote = sync.remote.clone();
     let remote_url = sync.url.clone();
-    let title = if sync.behind > 0 {
+    let title = if fetch_only {
+      format!("Fetching {remote}")
+    } else if sync.behind > 0 {
       format!("Pulling from {remote}")
     } else if !sync.upstream {
       "Publishing branch".to_string()
@@ -127,7 +165,7 @@ impl Workspace {
     } else {
       format!("Fetching {remote}")
     };
-    let pushing = sync.behind == 0 && (sync.ahead > 0 || !sync.upstream);
+    let pushing = !fetch_only && sync.behind == 0 && (sync.ahead > 0 || !sync.upstream);
     let progress = Arc::new(Mutex::new(String::from(if pushing { "Preparing push…" } else { "Connecting…" })));
     let fetching_after_push = Arc::new(AtomicBool::new(false));
     let fraction = Arc::new(AtomicU32::new(0));
@@ -151,7 +189,10 @@ impl Workspace {
       };
       async move {
         let credentials = credentials_for_repository(&accounts, &root);
-        if sync.behind > 0 {
+        // An automatic check must leave the local branch and working tree alone, regardless of the cached counts.
+        if fetch_only {
+          ws_git::fetch(&root, credentials.as_ref(), |line| report(0., 1., line))
+        } else if sync.behind > 0 {
           if stash {
             ws_git::pull_over_local_changes(&root, credentials.as_ref(), |line| report(0., 1., line))
           } else {
@@ -185,7 +226,8 @@ impl Workspace {
       }
       break;
     });
-    cx.spawn_in(window, async move |this, cx| {
+    // Retain the job on the workspace together with its progress ticker.
+    self.remote_task = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         if let Some(work) = this.remote_work.take() {
@@ -205,21 +247,25 @@ impl Workspace {
           .detach();
         }
         // The window may show another project by now: settle the one the work was for, and say which it was.
-        this.settle_job(&root, cx);
+        if fetch_only {
+          // Fetch updates remote refs only, so keep the Changes list visible while reading the new count.
+          this.refresh_job_status(&root, cx);
+        } else {
+          this.settle_job(&root, cx);
+        }
         match result {
           Ok(_) => {}
           Err(message) => {
             if let Some(kind) = refusal_kind(&message) {
               this.flag_account_issue(&remote_url, kind, cx);
             }
-            this.push_remote_failure(message, &remote_url, window, cx)
+            this.push_remote_failure(this.say_where(&root, message), &remote_url, window, cx)
           }
         }
         cx.notify();
       });
       drop(ticker);
-    })
-    .detach();
+    }));
   }
 
   /// The address of the repository's remote and the repository it names, when a connected account serves its host: pull requests

@@ -42,8 +42,8 @@ pub(crate) struct Colors {
   pub explorer_selected_text: Hsla,
   pub plist_icon: Hsla,
 
-  /// The orange bug glyph while the activity log is open.
-  pub activity_log_active: Hsla,
+  /// Orange for the open activity log and running terminal commands.
+  pub activity_accent: Hsla,
 
   pub hover: Hsla,
   /// The window title band.
@@ -134,7 +134,7 @@ impl Colors {
       explorer_selected: hex(0x6e7681).opacity(0.4),
       explorer_selected_text: hex(0xe6edf3),
       plist_icon: hex(0xf0883e),
-      activity_log_active: hex(0xf0883e),
+      activity_accent: hex(0xf0883e),
       hover: hex(0x6e7681).opacity(0.1),
       rail: hex(0x0d1117),
       rail_hover: hex(0x151b23),
@@ -184,7 +184,7 @@ impl Colors {
       explorer_selected: hex(0xafb8c1).opacity(0.2),
       explorer_selected_text: text,
       plist_icon: hex(0xbc4c00),
-      activity_log_active: hex(0xbc4c00),
+      activity_accent: hex(0xbc4c00),
       hover: hex(0xeaeef2).opacity(0.5),
       rail: hex(0xffffff),
       rail_hover,

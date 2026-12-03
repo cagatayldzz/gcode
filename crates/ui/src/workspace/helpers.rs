@@ -239,18 +239,9 @@ pub(super) fn status_badge(cx: &App) -> Div {
   div().min_w_4().h_4().flex().flex_none().items_center().justify_center().rounded_full().bg(cx.theme().primary).text_color(palette.on_accent)
 }
 
-/// A plain green dot for a button that has something running but nothing to count. The count badge is blue, so the two never
-/// read as the same signal; the ring in the rail's color separates the dot from the icon under it.
-pub(super) fn status_dot(cx: &App) -> Div {
-  let palette = colors(cx);
-  div().size_3().flex_none().rounded_full().bg(palette.new).border_2().border_color(palette.rail)
-}
-
-/// A blue dot without a number: it only says that something there needs a look. The ring in the rail's color separates it from the
-/// icon under it.
-pub(super) fn attention_dot(cx: &App) -> Div {
-  let palette = colors(cx);
-  div().size_3().flex_none().rounded_full().bg(cx.theme().primary).border_2().border_color(palette.rail)
+/// Center a status dot over the activity button's top-right corner. The rail-colored ring separates it from the button.
+pub(super) fn activity_corner_dot(color: Hsla, cx: &App) -> Div {
+  div().absolute().top_neg_1p5().right_neg_1p5().size_3().flex_none().rounded_full().bg(color).border_2().border_color(colors(cx).rail)
 }
 
 /// Show a count using the compact badge shared by workspace controls.
