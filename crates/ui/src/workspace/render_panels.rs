@@ -229,8 +229,8 @@ impl Workspace {
         None => Label::new("Not a Git repository").text_color(cx.theme().muted_foreground).p_3().into_any_element(),
       },
     };
-    // The row that chooses the view is the sidebar's top, so the sidebar runs from the title band down to the window's bottom edge.
-    v_flex().size_full().bg(colors(cx).rail).child(self.render_activity_row(cx)).child(
+    // The row that chooses the view is in the title band, so the sidebar runs from the title band down to the window's bottom edge.
+    v_flex().size_full().bg(colors(cx).rail).child(
       v_flex()
         .flex_1()
         .min_h_0()
@@ -261,56 +261,18 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The Terminal and Extensions buttons at the right end of the title band, between the log button and the profile avatar. The
-  /// terminal button shows a fading dot while a command is running in the open project.
-  pub(super) fn render_title_tools(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let workspace = cx.entity();
-    let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
-    let terminal = rail_button(
-      "terminal-toggle",
-      Icon::empty().path("icons/terminal.svg"),
-      if terminal_active { "Terminal — command running" } else { "Terminal" },
-      self.terminal_open,
-      &palette,
-      |_, window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx),
-    );
-    let extensions = rail_button(
-      "extensions-toggle",
-      SidebarTab::Extensions.icon(),
-      SidebarTab::Extensions.label(),
-      self.sidebar_tab == SidebarTab::Extensions && !self.full_area_open(),
-      &palette,
-      move |_, window, cx| workspace.update(cx, |this, cx| this.select_sidebar_tab(SidebarTab::Extensions, window, cx)),
-    );
-    h_flex()
-      .flex_none()
-      .items_center()
-      .child(div().relative().child(terminal).when(terminal_active, |button| {
-        // A still dot that fades once in a while, instead of a spinner that redraws the window all the time.
-        let dot = status_dot(cx).absolute().top_1().right_1().with_animation(
-          ("terminal-pulse", self.terminal_pulse),
-          Animation::new(TERMINAL_PULSE),
-          |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
-        );
-        button.child(dot)
-      }))
-      .child(extensions)
-  }
-
   /// The row of buttons at the top of the sidebar: one for each view (Explorer, Search, Git, the extensions' own) and the AI
   /// agents, in the order the user chose, then project settings, the open one marked. The buttons share the width of the row.
-  /// Terminal and Extensions are in the title band. While the terminals, the AI view or the project settings fill the window the
-  /// same row is drawn over the width the sidebar would have, so the buttons stay where they were.
+  /// The Extensions button ends the column; the Terminal button is in the status bar.
   pub(super) fn render_activity_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
     let changed = self.git.as_ref().map_or(0, Summary::changed);
-    // Each button sits in its own cell: the cells split the row evenly, and a badge can sit at a cell's corner.
-    let cell = || div().relative().flex_1().h_full();
+    // Each button sits in its own square cell of the vertical column, and a badge can sit at a cell's corner.
+    let cell = || div().relative().w_full().h_10().flex_none();
     let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
       .into_iter()
-      // The Extensions button is in the title band.
+      // The Extensions button ends the column, after project settings.
       .filter(|tab| *tab != SidebarTab::Extensions)
       .map(|tab| {
         let workspace = workspace.clone();
@@ -379,17 +341,23 @@ impl Workspace {
         ))
         .children(self.project_settings_badge(cx).map(|badge| badge.bottom_0().right_0()))
     };
-    h_flex()
+    // The Extensions button is the last of the column.
+    let extensions = cell().child(activity_tab(
+      "extensions-toggle",
+      SidebarTab::Extensions.icon(),
+      SidebarTab::Extensions.label(),
+      self.sidebar_tab == SidebarTab::Extensions && !self.full_area_open(),
+      &palette,
+      move |_, window, cx| workspace.update(cx, |this, cx| this.select_sidebar_tab(SidebarTab::Extensions, window, cx)),
+    ));
+    // The buttons stack in a column at the top of the project rail; each keeps the rail's width.
+    v_flex()
       .flex_none()
       .items_center()
-      .bg(palette.rail)
       .w_full()
-      // The height includes the line under the row, so the row is as tall as the tab strip beside it and the two lines meet.
-      .h_9()
-      .border_b_1()
-      .border_color(palette.border)
       .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
       .child(settings)
+      .child(extensions)
   }
 
   /// The small warning at the corner of the project settings entry: while the repository of the open project has another name on
@@ -437,7 +405,7 @@ impl Workspace {
   }
 
   /// The terminals, filling the main area like a terminal window: a tab strip when there are several tabs, and the panes of the
-  /// shown tab, split side by side or one above the other, each with a small header when there is more than one.
+  /// shown tab, split side by side or one above the other, each with a small header.
   pub(super) fn render_terminal_area(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let (Some(root), Some(arrangement)) = (self.projects.active.clone(), self.arrangement()) else {
@@ -474,7 +442,8 @@ impl Workspace {
           .on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))),
       )
     });
-    let headers = node.panes().len() > 1;
+    // Every pane has its header (close, title, menu), also when it is the only one.
+    let headers = true;
     v_flex()
       .size_full()
       .children(strip)
@@ -618,7 +587,7 @@ impl Workspace {
     }
   }
 
-  /// One shell, with a header (close, title, menu) when the tab has several panes.
+  /// One shell, with a header (close, title, menu) when `headers` is set.
   pub(super) fn render_pane(&self, terminal: &Entity<Terminal>, headers: bool, cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);

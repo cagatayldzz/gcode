@@ -35,7 +35,7 @@ impl Workspace {
     cached.clone()
   }
 
-  /// Lay out favorite projects in the title bar and attach their switch controls.
+  /// Lay out favorite projects in the title band and attach their switch controls.
   pub(super) fn render_favorite_projects(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let palette = colors(cx);
     let theme = cx.theme().clone();
@@ -66,24 +66,18 @@ impl Workspace {
         let slide = self.tab_slides.get(&path).copied();
         let bounds_key = path.clone();
         let outline = theme.primary;
+        // The tab shows the project's icon, when it has one, and its name; the marks of its status follow the name.
         let button = project_bar_button(SharedString::from(format!("favorite-project-{}", path.display())), selected, cx)
+          .h_10()
+          .px_2()
+          // The tabs are square blocks, selected or hovered.
+          .rounded_none()
           .child(
             h_flex()
               .gap_2()
               .items_center()
               .when_some(look.icon.clone(), |row, icon| {
-                row.child(
-                  div()
-                    .size_6()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .text_color(if selected { palette.explorer_selected_text } else { look.text })
-                    .when_some(look.fill.filter(|_| !selected), |avatar, fill| avatar.bg(fill))
-                    .child(Icon::empty().path(icon).size_4()),
-                )
+                row.child(Icon::empty().path(icon).size_5().text_color(if selected { palette.explorer_selected_text } else { look.text }))
               })
               .child(
                 Label::new(project.name())
@@ -110,13 +104,14 @@ impl Workspace {
             bounds_slot.borrow_mut().insert(bounds_key.clone(), bounds);
           })
           // The tab itself slides along the bar, so nothing follows the pointer up or down. The tab that is held gets an outline.
-          .when(held, |tab| tab.child(div().absolute().inset_0().rounded_md().border_1().border_color(outline)))
+          .when(held, |tab| tab.child(div().absolute().inset_0().border_1().border_color(outline)))
           .on_drag(DraggedProjectTab(path.clone()), move |_, _, _, cx| {
             picked_up.update(cx, |this, _| this.dragged_tab = Some(picked.clone()));
             cx.new(|_| NoDragPreview)
           })
-          .on_drag_move::<DraggedProjectTab>(move |event, window, cx| {
-            let gap = window.rem_size() * 0.5;
+          .on_drag_move::<DraggedProjectTab>(move |event, _, cx| {
+            // The tabs touch each other, so a swap leaves no gap to account for.
+            let gap = px(0.);
             let center = event.bounds.center().x;
             let dragged = event.drag(cx).0.clone();
             if dragged == target || !event.bounds.contains(&event.event.position) {
@@ -169,6 +164,22 @@ impl Workspace {
       tabs.insert(last, Separator::vertical().w_px().h_5().flex_none().color(palette.border).into_any_element());
     }
     tabs
+  }
+
+  /// The rail on the left edge of the window: the view buttons (activity column) on top, with nothing below them, like the app rail of a desktop app.
+  pub(super) fn render_project_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    v_flex()
+      .h_full()
+      .flex_none()
+      // 3.5 rem: GPUI has no `w_14` step between `w_12` and `w_16`.
+      .w(rems(3.5))
+      .items_center()
+      // No padding above or beside the view buttons: they touch the title band and the rail's edges.
+      .bg(palette.rail)
+      .border_r_1()
+      .border_color(palette.border)
+      .child(self.render_activity_row(cx))
   }
 
   /// The bar above the editor in the Git tab: the branch with its menu, and the one button that keeps the branch in step with

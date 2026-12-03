@@ -105,7 +105,7 @@ and build the feature in the app that the manifest switches on.
 
 ## In the interface
 
-`ExtensionsPanel` (`extensions.rs`) is the sidebar view behind the Extensions button of the title band: a search field, **Installed**,
+`ExtensionsPanel` (`extensions.rs`) is the sidebar view behind the Extensions button at the end of the left rail's activity column: a search field, **Installed**,
 and **Marketplace** (what the index has that is not installed). The index is read when the view is first shown and on **Refresh**. What is
 installed is read from the data folder at start and kept in one global shared by every window, so installing in one window shows in all.
 Installing and removing run on background threads; a failure is shown as a notification.

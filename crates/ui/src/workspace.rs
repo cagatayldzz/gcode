@@ -1153,6 +1153,8 @@ impl Render for Workspace {
     let content = h_flex()
       .flex_1()
       .min_h_0()
+      // The project rail runs down the left edge, under the title band.
+      .child(self.render_project_rail(cx))
       .child(if self.full_area_open() {
         // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
         // stays above them, so every view can still be chosen. The status bar stays under the
@@ -1160,22 +1162,13 @@ impl Render for Workspace {
         if let Some((menu, body)) = settings_parts {
           // The settings views sit in the same resizable group as the sidebar, with the activity row over the menu, so the row and the
           // menu always have the width of the panel while it is dragged.
-          let menu = v_flex().size_full().child(self.render_activity_row(cx)).child(div().flex_1().min_h_0().w_full().child(menu));
+          let menu = v_flex().size_full().child(div().flex_1().min_h_0().w_full().child(menu));
           div().flex_1().min_w_0().h_full().child(crate::settings::settings_split(&self.settings, menu, body, cx)).into_any_element()
         } else {
           v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(
-              h_flex()
-                .w_full()
-                .flex_none()
-                .bg(palette.rail)
-                // The row over the width of the sidebar, and the same line under the rest of the strip.
-                .child(div().w(sidebar_width).flex_none().child(self.render_activity_row(cx)))
-                .child(div().flex_1().border_b_1().border_color(palette.border)),
-            )
             .child(div().flex_1().min_h_0().w_full().child(main_area))
             .when(terminal_shown, |column| column.child(self.render_status_bar(window, cx)))
             .into_any_element()
@@ -1309,17 +1302,19 @@ impl Render for Workspace {
             .items_center()
             .gap_2()
             .pr_3()
+            // The project menu, the favorite projects and the Add button sit right of the window buttons.
             .child(self.render_repository_switcher(cx))
             .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
-            .children(self.render_favorite_projects(cx))
+            // The project tabs touch each other: no gap between them.
+            .child(h_flex().h_full().items_center().children(self.render_favorite_projects(cx)))
             .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
               window.dispatch_action(Box::new(AddProject), cx)
             }))
             .child(div().flex_1())
             .children(self.render_update_button(cx))
-            .child(self.render_title_tools(cx))
-            .child(self.render_profile_picker(cx))
-            .children(self.render_activity_button(cx)),
+            .children(self.render_activity_button(cx))
+            // The profile avatar ends the title band, right of the log button.
+            .child(self.render_profile_picker(cx)),
         ),
       )
       .child(match &self.activity_log {

@@ -78,25 +78,39 @@ impl Workspace {
         TerminalPlace::Full => ("icons/panel-right-open.svg", "Dock Terminal at the Right"),
         TerminalPlace::Right => ("icons/panel-bottom.svg", "Dock Terminal at the Bottom"),
       };
-      bar = bar
-        .right(
-          Button::new("terminal-dock-toggle")
-            .ghost()
-            .xsmall()
-            .icon(Icon::empty().path(icon))
-            .tooltip(tooltip)
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminalDock), cx)),
-        )
-        .right(
-          Button::new("terminal-hide")
-            .ghost()
-            .xsmall()
-            .icon(Icon::empty().path("icons/panel-bottom-close.svg"))
-            .tooltip("Hide Terminal")
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminal), cx)),
-        );
+      // The terminal button of the status bar hides the terminals, so only the dock button is here.
+      bar = bar.right(
+        Button::new("terminal-dock-toggle")
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path(icon))
+          .tooltip(tooltip)
+          .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleTerminalDock), cx)),
+      );
     }
-    bar.right(
+    // The Terminal button shows a fading dot while a command is running in the open project.
+    let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
+    let terminal = div()
+      .relative()
+      .child(
+        Button::new("status-terminal")
+          .ghost()
+          .xsmall()
+          .selected(self.terminal_open)
+          .icon(Icon::empty().path("icons/terminal.svg"))
+          .tooltip(if terminal_active { "Terminal — command running" } else { "Terminal" })
+          .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx)),
+      )
+      .when(terminal_active, |button| {
+        // A still dot that fades once in a while, instead of a spinner that redraws the window all the time.
+        let dot = status_dot(cx).absolute().top_0().right_0().with_animation(
+          ("terminal-pulse", self.terminal_pulse),
+          Animation::new(TERMINAL_PULSE),
+          |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
+        );
+        button.child(dot)
+      });
+    bar.right(terminal).right(
       Button::new("status-shortcuts")
         .ghost()
         .xsmall()
@@ -476,15 +490,16 @@ impl Workspace {
     )
   }
 
-  /// The title bar's project menu, grouped by category and filtered by typing, with a way to add a project.
+  /// The project menu at the top of the project rail, grouped by category and filtered by typing, with a way to add a project.
   pub(super) fn render_repository_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let workspace = cx.entity();
-    let theme = cx.theme().clone();
-    let trigger = project_bar_button("repository-trigger", self.projects_menu_open, cx).tooltip("Projects").child(
-      h_flex().gap_2().items_center().child(Icon::empty().path("icons/folder.svg").size_5()).child(
-        Icon::new(if self.projects_menu_open { IconName::ChevronUp } else { IconName::ChevronDown }).size_4().text_color(theme.muted_foreground),
-      ),
-    );
+    // The trigger sits at the top of the narrow project rail, so it is a single icon button without a chevron.
+    let trigger = project_bar_button("repository-trigger", self.projects_menu_open, cx)
+      .tooltip("Projects")
+      .w_10()
+      .h_10()
+      .rounded_none()
+      .child(Icon::empty().path("icons/folder.svg").size_5());
     Popover::new("repository-menu")
       .p_0()
       .overflow_hidden()

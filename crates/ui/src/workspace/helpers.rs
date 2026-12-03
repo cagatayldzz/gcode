@@ -38,7 +38,8 @@ pub(super) fn terminal_activity_icon(cx: &App) -> impl IntoElement {
 /// Build the shared button used for project tabs in the title bar.
 pub(super) fn project_bar_button(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
   let palette = colors(cx);
-  let hover = if selected { palette.project_tab_selected } else { palette.rail_hover };
+  // The same selected and hover colors as the rows of the settings menu.
+  let hover = if selected { palette.explorer_selected } else { palette.hover };
   Button::new(id)
     .custom(
       ButtonCustomVariant::new(cx)
@@ -47,7 +48,7 @@ pub(super) fn project_bar_button(id: impl Into<ElementId>, selected: bool, cx: &
         .hover(hover)
         .active(hover),
     )
-    .when(selected, |button| button.bg(palette.project_tab_selected))
+    .when(selected, |button| button.bg(palette.explorer_selected))
     .cursor_pointer()
     .border_0()
     .h_8()
@@ -317,7 +318,7 @@ pub(super) fn rail_button(
 }
 
 /// Build one button of the activity row: square, with the shared icon, selected state and click target. In the sidebar it fills its
-/// cell, which splits the row evenly, and is as tall as the tab strips beside it.
+/// cell of the project rail's column.
 pub(super) fn activity_tab(
   id: impl Into<ElementId>,
   icon: Icon,
@@ -326,23 +327,22 @@ pub(super) fn activity_tab(
   palette: &crate::theme::Colors,
   on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-  let hover = palette.rail_hover;
+  // The same selected and hover colors as the rows of the settings menu.
+  let (selected_fill, hover) = (palette.explorer_selected, palette.hover);
   let tooltip: SharedString = tooltip.into();
   div()
     .id(id)
     .role(gpui_kit::accesskit::Role::Button)
     .aria_label(tooltip.clone())
-    .w_full()
-    // As tall as the row inside its line, not as tall as the row with the line: otherwise the marked button runs over the line.
-    .h_full()
+    .size_full()
     .flex()
     .flex_none()
     .items_center()
     .justify_center()
     .cursor_pointer()
     .text_color(palette.rail_text)
-    .when(selected, |tab| tab.bg(hover))
-    .hover(move |tab| tab.bg(hover))
+    .when(selected, |tab| tab.bg(selected_fill))
+    .when(!selected, |tab| tab.hover(move |tab| tab.bg(hover)))
     .child(icon.size_5())
     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
     .on_click(on_click)
