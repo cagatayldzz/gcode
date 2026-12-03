@@ -259,7 +259,7 @@ impl Workspace {
                     .text_ellipsis(),
                 ),
             )
-            // Fit the incoming count and arrow in a short pill using the same colors as the commit counter.
+            // Pair a smaller incoming count with a more prominent arrow inside the short pull pill.
             .when(count > 0, |row| {
               row.child(
                 div()
@@ -275,10 +275,10 @@ impl Workspace {
                   .rounded_full()
                   .bg(theme.primary)
                   .text_color(palette.on_accent)
-                  .text_size(FONT_SIZE_SM)
+                  .text_size(if sync.behind > 0 { FONT_SIZE_XS } else { FONT_SIZE_SM })
                   .font_weight(FontWeight::SEMIBOLD)
                   .child(count.to_string())
-                  .when(sync.behind > 0, |badge| badge.child(Icon::empty().path("icons/arrow-down.svg").size_2p5().text_color(palette.on_accent))),
+                  .when(sync.behind > 0, |badge| badge.child(Icon::empty().path("icons/arrow-down.svg").size_3().text_color(palette.on_accent))),
               )
             }),
         )
