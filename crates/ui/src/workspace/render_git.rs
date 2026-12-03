@@ -681,8 +681,8 @@ impl Workspace {
     let query = self.changes_filter.read(cx).value().trim().to_lowercase();
     let shown = self.visible_changes(&query).len();
     let height = self.change_row_height(window.rem_size());
-    // Keep rows in place during a commit; the commit controls show its progress.
-    let waiting = self.switching_branch.is_some() || self.settling.is_some() || self.discarding;
+    // Keep rows visible during discard and commit so the current changes stay readable until status is refreshed.
+    let waiting = self.switching_branch.is_some() || self.settling.is_some();
     let changes_list = v_virtual_list(workspace.clone(), "git-changes", self.change_sizes(shown, height), move |this, range, _, cx| {
       let query = this.changes_filter.read(cx).value().trim().to_lowercase();
       let all = this.visible_changes(&query);

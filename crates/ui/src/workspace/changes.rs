@@ -178,6 +178,8 @@ impl Workspace {
         let failures = match result {
           Ok(failures) => failures,
           Err(error) => {
+            // An index error can follow a successful checkout, so read status again even when discard reports an error.
+            this.refresh_job_status(&root, cx);
             window.push_notification(crate::failure(this.say_where(&root, error)), cx);
             cx.notify();
             return;
@@ -206,8 +208,8 @@ impl Workspace {
             this.selected_change = None;
           }
         }
-        // The list of changes shows a loader until the status that follows is read, so the old files do not stay.
-        this.settle_job(&root, cx);
+        // Refresh the working tree while keeping the changes list available, including any files whose discard failed.
+        this.refresh_job_status(&root, cx);
         let count = discarded.len();
         if let Some((file, error)) = failures.first() {
           window.push_notification(crate::failure(format!("Discarded {count} of {} files. {}: {error}", count + failures.len(), file.display())), cx);

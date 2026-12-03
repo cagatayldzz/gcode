@@ -453,7 +453,7 @@ pub struct Workspace {
   /// read that ends after a newer one is dropped, so a stale status never replaces a fresh one.
   refresh_started: u64,
   refresh_shown: u64,
-  /// The refresh epoch that ends the changes-list loader after operations such as switching branches or discarding files.
+  /// The refresh epoch that ends the changes-list loader after operations such as switching branches.
   settling: Option<u64>,
   discarding: bool,
   /// The open pull requests the branch menu lists.

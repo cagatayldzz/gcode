@@ -920,8 +920,8 @@ impl Workspace {
           this.settling = None;
           cx.notify();
         }
-        // The user may have switched projects or opened a folder while this was reading.
-        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && (this.git != git || this.rows != rows) {
+        // Explorer expansion affects only the tree. Apply fresh Git status even if a folder changed while the read was running.
+        if this.projects.active.as_ref() == Some(&root) && this.git != git {
           this.warm_new_changes(&root, git.as_ref(), cx);
           // Preserve unchecked files that remain changed and forget selections for rows that disappeared.
           if let Some(status) = git.as_ref().filter(|_| !this.excluded.is_empty()) {
@@ -929,12 +929,16 @@ impl Workspace {
             this.excluded.retain(|path| changed.contains(path));
           }
           this.git = git;
-          this.rows = rows;
           this.remember_remote();
           // The view of an extension shows the repository that is open.
           if this.sidebar_tab == SidebarTab::Contributed {
             this.sync_contributed(cx);
           }
+          cx.notify();
+        }
+        // A tree read only matches the project and the folder expansion it started with.
+        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.rows != rows {
+          this.rows = rows;
           cx.notify();
         }
         if let Some((path, strategy)) = &reveal {
