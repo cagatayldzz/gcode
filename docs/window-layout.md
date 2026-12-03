@@ -30,11 +30,11 @@ project and an Add button), then the favorite projects as tabs without gaps (ico
 **Title band, right end.** The **Update** button appears when a newer version is available. The three panel buttons toggle the left
 sidebar, the bottom terminal, and the right AI agents panel. The agents panel offers extension setup when AI agents are unavailable.
 
-**Activity row** (`render_activity_row`). A column at the top of the left rail, so it stays in every view: one square button for each view and tool — Explorer, Search, Git,
-Issues (only while the Issues extension is installed), Terminal, project settings, and Extensions. The open view is marked.
-The Git button carries the count of changed files. Which buttons show, and in what order, follows `Preferences.activity_bar`
-(`ActivityBarLayout`: order and hidden ids, in `preferences.json`). The project settings button carries a small warning badge while an account needs attention or the repository was renamed on its
-service (`project_settings_badge`).
+**Activity row** (`render_activity_row`). Explorer, Search, Git, and Terminal appear in that order at the top of the left rail.
+Extensions follows, with enabled extension shortcuts such as Issues and Project Settings below it. The open view is marked.
+`Preferences.activity_bar` stores button visibility and the order of extension shortcuts in `preferences.json`.
+Git shows a dot when the working tree has changes. Project Settings shows a warning badge when an account needs attention or the
+repository was renamed on its service (`project_settings_badge`).
 
 **Sidebar.** The selected view, in a Kit `h_resizable` pane. It is *plain workspace content, not a dock panel*, so it has no tab bar, and
 it runs down to the bottom of the window, below the title band. Its width is saved in `preferences.json` (`sidebar_width`) when a drag ends and restored at the

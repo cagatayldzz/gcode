@@ -277,8 +277,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The column of buttons at the top of the rail, in the order the user chose, with the open view marked.
-  /// The terminal, project settings, and Extensions buttons follow the configurable views.
+  /// Lay out main navigation, followed by Extensions, its contributed shortcuts, and project settings.
   pub(super) fn render_activity_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
@@ -290,7 +289,7 @@ impl Workspace {
     let button_frame = || div().relative().size_9().flex_none();
     let mut buttons: HashMap<String, AnyElement> = SidebarTab::ALL
       .into_iter()
-      // The Extensions button ends the column, after project settings.
+      // Extensions sits between main navigation and its contributed shortcuts.
       .filter(|tab| *tab != SidebarTab::Extensions)
       .map(|tab| {
         let workspace = workspace.clone();
@@ -336,7 +335,7 @@ impl Workspace {
       buttons.insert(contributed.id.clone(), cell().child(button).into_any_element());
     }
     let layout = self.settings.read(cx).preferences.activity_bar.clone();
-    let ids = activity_ids(cx);
+    let ids = extension_activity_ids(cx);
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     // Surface running commands on the rail even when the terminal is hidden or docked below the editor.
     let terminal_active = self.projects.active.as_ref().is_some_and(|root| self.project_has_terminal_activity(root, cx));
@@ -371,7 +370,7 @@ impl Workspace {
         );
         cell.child(dot)
       });
-    // The project settings button ends the row; its badge sits at the cell's bottom right while something needs attention.
+    // Project settings sits below the extension shortcuts; its badge indicates when something needs attention.
     let settings = {
       cell()
         .child(activity_tab(
@@ -384,7 +383,7 @@ impl Workspace {
         ))
         .children(self.project_settings_badge(cx).map(|badge| badge.bottom_0().right_0()))
     };
-    // The Extensions button is the last of the column.
+    // The Extensions button starts the group of secondary tools.
     let extensions = cell().child(activity_tab(
       "extensions-toggle",
       SidebarTab::Extensions.icon(),
@@ -400,10 +399,13 @@ impl Workspace {
       .w_full()
       // Together with the first row's inset, this matches the space beside its button.
       .pt_2()
-      .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
+      .children(
+        PRIMARY_ACTIVITY_ITEMS.into_iter().filter(|(id, _)| !layout.is_hidden(id)).filter_map(|(id, _)| buttons.remove(id)).collect::<Vec<_>>(),
+      )
       .child(cell().child(terminal))
-      .child(settings)
       .child(extensions)
+      .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
+      .child(settings)
   }
 
   /// The small warning at the corner of the project settings entry: while the repository of the open project has another name on

@@ -41,12 +41,11 @@ Two systems cover all languages:
               (newlines included); drawing only slices the runs
 ```
 
-- **Grammars** come from GPUI Kit's features (`tree-sitter-rust`, …). The registrations in `crates/ui/src/syntax.rs` include the Swift
-  highlight query (Kit registers the grammar with an empty one), and **Kotlin**, whose grammar crate (`tree-sitter-kotlin-ng`) ships no
-  query, so `crates/ui/src/syntax/kotlin.scm` is written for gCode. In that grammar `true`, `false` and `null` are plain identifiers, so
-  they are matched by text predicates.
-- **Vue** uses the HTML grammar for markup and injects JavaScript, TypeScript, or CSS into component blocks. The editor and Git diffs
-  share this registration.
+- **Grammars** cover the upstream [Tree-sitter parser list](https://tree-sitter.github.io/tree-sitter/#parsers). The workspace enables the
+  GPUI Kit features it provides. The other parsers and published queries are registered in `crates/ui/src/syntax.rs` and shared by the editor and Git diffs.
+  The Julia crate packages its query without a Rust constant, so the app bundles the query from its release commit
+  [a8e1262](https://github.com/tree-sitter/tree-sitter-julia/tree/a8e1262997d5a45520a06cbe1b86c0737d507054) under its MIT license.
+  The upstream Verilog crate supplies syntax trees without highlight captures.
 - **Line-based languages** are classified by `ws-index` with no interface dependency, which is why they are unit-tested alone.
 - A **language label** for the status bar comes from `language_label` (for example `"kotlin" → "Kotlin"`).
 
@@ -54,9 +53,9 @@ Two systems cover all languages:
 
 1. Add the file extension to `language_for` in `crates/ui/src/editor.rs` and a label in `language_label`.
 2. If the Kit has the grammar, enable its feature in the workspace `Cargo.toml`. Otherwise add the grammar crate to `crates/ui` and register it
-   in `syntax.rs` with a highlight query.
+   in `syntax.rs` with its upstream highlight query when available.
 3. Add a sample to `WARMUP_SAMPLES` (and update the array length).
-4. Add a test in `crates/ui/tests/syntax_highlighting.rs` that asserts roles such as `keyword`, `function`, `type`, `comment`.
+4. Add a test in `crates/ui/tests/syntax_highlighting.rs` that checks the grammar parses a representative example.
 
 ## Files and saving
 

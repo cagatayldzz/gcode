@@ -103,6 +103,22 @@ fn a_conflicting_merge_changes_nothing_and_says_which_files() {
   fs::remove_dir_all(dir).unwrap();
 }
 
+/// Uncommitted edits to a file the merge would change make git refuse; the message names the file and says to commit or stash.
+#[test]
+fn a_merge_blocked_by_local_changes_names_the_files() {
+  let dir = repository("local-changes");
+  commit_file(&dir, "a.txt", "one\n", "feat: base", 1_000);
+  ws_git::create_branch(&dir, "other").unwrap();
+  commit_file(&dir, "a.txt", "other\n", "feat: other", 2_000);
+  checkout(&dir, "main");
+  fs::write(dir.join("a.txt"), "local edit\n").unwrap();
+  let error = merge_branch(&dir, "other").unwrap_err();
+  assert!(error.contains("\n• a.txt") && error.contains("Commit or stash"), "{error}");
+  assert!(!error.contains("Aborting") && !error.contains("strategy"), "{error}");
+  assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "local edit\n");
+  fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_name_that_looks_like_an_option_is_refused() {
   let dir = repository("option");

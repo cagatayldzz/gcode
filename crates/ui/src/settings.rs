@@ -78,11 +78,12 @@ pub(crate) fn contributed_id(extension: &str, button: &str) -> String {
   format!("{extension}:{button}")
 }
 
-/// The buttons of the activity bar that exist now, by id and name, in their default order: the app's own, and the ones the switched-on
-/// extensions add. A button of an extension that is switched off or removed is not here, so it is in no list of the interface.
-pub(crate) fn activity_items(cx: &App) -> Vec<(String, String)> {
-  let own = |id: &str, name: &str| (id.to_string(), name.to_string());
-  let mut items = vec![own("explorer", "Explorer"), own("search", "Search"), own("git", "Git")];
+/// The main navigation buttons in their fixed order, shared by the rail and its visibility settings.
+pub(crate) const PRIMARY_ACTIVITY_ITEMS: [(&str, &str); 3] = [("explorer", "Explorer"), ("search", "Search"), ("git", "Git")];
+
+/// The shortcut buttons contributed by enabled extensions, in their default order.
+fn extension_activity_items(cx: &App) -> Vec<(String, String)> {
+  let mut items = Vec::new();
   for extension in crate::extensions::scripted(cx) {
     for button in &extension.manifest.activity_bar {
       items.push((contributed_id(&extension.manifest.id, &button.id), button.title.clone()));
@@ -91,29 +92,32 @@ pub(crate) fn activity_items(cx: &App) -> Vec<(String, String)> {
   items
 }
 
-/// The ids of [`activity_items`].
-pub(crate) fn activity_ids(cx: &App) -> Vec<String> {
-  activity_items(cx).into_iter().map(|(id, _)| id).collect()
+/// The ids whose order can be customized within the extension group.
+pub(crate) fn extension_activity_ids(cx: &App) -> Vec<String> {
+  extension_activity_items(cx).into_iter().map(|(id, _)| id).collect()
 }
 
-/// The activity bar's buttons in the order the user chose, with their names and whether each is shown.
+/// The visibility controls for main navigation and the ordered controls for extension shortcuts.
 pub(crate) fn activity_layout(model: &Entity<SettingsModel>, cx: &App) -> Vec<(String, String, bool)> {
-  let layout = model.read(cx).preferences.activity_bar.clone();
-  let items = activity_items(cx);
+  let layout = &model.read(cx).preferences.activity_bar;
+  let items = extension_activity_items(cx);
   let ids: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
-  layout
-    .arranged(&ids)
+  // Keep navigation in rail order and apply saved positions only to extension shortcuts.
+  PRIMARY_ACTIVITY_ITEMS
     .into_iter()
-    .map(|id| {
+    .map(|(id, name)| (id.to_string(), name.to_string(), !layout.is_hidden(id)))
+    .chain(layout.arranged(&ids).into_iter().map(|id| {
       let name = items.iter().find(|(known, _)| known == id).map(|(_, name)| name.clone()).unwrap_or_default();
       (id.to_string(), name, !layout.is_hidden(id))
-    })
+    }))
     .collect()
 }
 
 /// One row of the activity bar page: the name, the arrows that move the button and the switch that shows or hides it.
 pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: String, name: String, shown: bool, cx: &App) -> impl IntoElement {
   let muted = cx.theme().muted_foreground;
+  // Only extension shortcuts move, and their first position stays below Extensions.
+  let first_extension = PRIMARY_ACTIVITY_ITEMS.len();
   h_flex()
     .gap_2()
     .items_center()
@@ -125,11 +129,11 @@ pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: String
         .xsmall()
         .icon(Icon::new(IconName::ChevronUp))
         .tooltip("Move up")
-        .disabled(index == 0)
+        .disabled(index <= first_extension)
         .on_click({
           let (store, id) = (store.clone(), id.clone());
           move |_, _, cx| {
-            let ids = activity_ids(cx);
+            let ids = extension_activity_ids(cx);
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             store.update(cx, |preferences| preferences.activity_bar.move_by(&ids, &id, -1))
           }
@@ -141,11 +145,11 @@ pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: String
         .xsmall()
         .icon(Icon::new(IconName::ChevronDown))
         .tooltip("Move down")
-        .disabled(index + 1 == count)
+        .disabled(index < first_extension || index + 1 == count)
         .on_click({
           let (store, id) = (store.clone(), id.clone());
           move |_, _, cx| {
-            let ids = activity_ids(cx);
+            let ids = extension_activity_ids(cx);
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             store.update(cx, |preferences| preferences.activity_bar.move_by(&ids, &id, 1))
           }

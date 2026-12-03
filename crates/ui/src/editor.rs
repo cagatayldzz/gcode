@@ -75,13 +75,12 @@ const PREVIEW_TIME: Duration = Duration::from_millis(500);
 
 const WARMUP_DELAY: Duration = Duration::from_millis(1000);
 const WARMUP_STEP: Duration = Duration::from_millis(250);
-const WARMUP_SAMPLES: [(&str, &str); 15] = [
+const WARMUP_SAMPLES: [(&str, &str); 14] = [
   ("rust", "// a\nfn main() {\n  let x: Vec<u8> = vec![1];\n  println!(\"{x:?}\");\n}\n"),
   ("toml", "# a\n[package]\nname = \"a\"\nversion = \"1.0\"\n"),
   ("markdown", "# Title\n\nText with `code` and [a link](https://a.b).\n\n- item\n"),
   ("json", "{\n  \"a\": [1, true, null],\n  \"b\": \"c\"\n}\n"),
   ("typescript", "// a\nconst x: number = 1;\nfunction f(a: string): void {}\n"),
-  ("vue", "<script setup lang=\"ts\">\nconst message: string = 'Hello'\n</script>\n<template><p>{{ message }}</p></template>\n"),
   ("javascript", "// a\nconst x = 1;\nfunction f(a) { return `${a}`; }\n"),
   ("html", "<!doctype html>\n<div class=\"a\">text</div>\n"),
   ("css", "/* a */\n.a { color: #fff; margin: 0 }\n"),
@@ -1260,6 +1259,7 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
   // Files known by their whole name, with no extension that tells the language.
   match path.file_name().and_then(|name| name.to_str()).unwrap_or_default() {
     "Cargo.lock" => return "toml",
+    "Gemfile" | "Rakefile" => return "ruby",
     "bun.lock" | ".babelrc" | ".eslintrc" | ".prettierrc" | ".swcrc" | ".stylelintrc" => return "json",
     ".zshrc" | ".zshenv" | ".zprofile" | ".bashrc" | ".bash_profile" | ".bash_aliases" | ".profile" => return "bash",
     _ => {}
@@ -1283,6 +1283,23 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
     "kt" | "kts" => "kotlin",
     "go" => "go",
     "c" | "h" => "c",
+    // Use the registry names of the bundled grammars for both editor buffers and diffs.
+    "agda" | "lagda" => "agda",
+    "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" => "cpp",
+    "cs" => "csharp",
+    "ejs" => "ejs",
+    "erb" | "rhtml" => "erb",
+    "hs" => "haskell",
+    "java" => "java",
+    "jsdoc" => "jsdoc",
+    "jl" => "julia",
+    "ml" => "ocaml",
+    "mli" => "ocaml_interface",
+    "php" | "phtml" => "php",
+    "regex" => "regex",
+    "rb" | "rake" | "gemspec" => "ruby",
+    "scala" | "sc" => "scala",
+    "v" | "vh" | "sv" | "svh" => "verilog",
     "wgsl" => "wgsl",
     _ => "text",
   }
@@ -1315,6 +1332,21 @@ fn language_label(path: &Path) -> &'static str {
     "kotlin" => "Kotlin",
     "go" => "Go",
     "c" => "C",
+    "agda" => "Agda",
+    "cpp" => "C++",
+    "csharp" => "C#",
+    "ejs" => "EJS",
+    "erb" => "ERB",
+    "haskell" => "Haskell",
+    "java" => "Java",
+    "jsdoc" => "JSDoc",
+    "julia" => "Julia",
+    "ocaml" | "ocaml_interface" => "OCaml",
+    "php" => "PHP",
+    "regex" => "Regular Expression",
+    "ruby" => "Ruby",
+    "scala" => "Scala",
+    "verilog" => "Verilog",
     "wgsl" => "WGSL",
     _ => "Plain Text",
   }

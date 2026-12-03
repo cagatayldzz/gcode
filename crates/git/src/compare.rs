@@ -148,7 +148,11 @@ pub fn merge_branch(path: &Path, branch: &str) -> Result<(), String> {
   let stderr = String::from_utf8_lossy(&output.stderr);
   let conflicts: Vec<&str> = stdout.lines().filter_map(|line| line.split_once("Merge conflict in ").map(|(_, file)| file.trim())).collect();
   let error = if conflicts.is_empty() {
-    stderr.lines().chain(stdout.lines()).rev().find(|line| !line.trim().is_empty()).unwrap_or("git could not merge.").trim().to_string()
+    // Local changes in the way: git names the files on indented lines before its closing "Aborting", so the message lists them
+    // and says what to do instead of ending on "Merge with strategy ort failed."
+    super::overwritten_files_message(&stderr).unwrap_or_else(|| {
+      stderr.lines().chain(stdout.lines()).rev().find(|line| !line.trim().is_empty()).unwrap_or("git could not merge.").trim().to_string()
+    })
   } else {
     format!("Merging {branch} conflicts in {}.", conflicts.join(", "))
   };

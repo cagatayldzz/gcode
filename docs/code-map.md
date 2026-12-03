@@ -118,7 +118,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | `selection.rs` | terminal selection math (words, extending, arrow keys) |
 | `close_order.rs` | the order `⌘W` closes tabs in |
 | `labels.rs` | short texts for numbers: "5m ago", sizes |
-| `syntax.rs` | extra tree-sitter registrations (Swift, Kotlin) and `kotlin.scm` |
+| `syntax.rs` | upstream Tree-sitter registrations for resources GPUI Kit does not load |
 | `theme.rs` | light and dark palettes, fonts, applying them to the Kit theme |
 | `components.rs`, `assets.rs` | shared components (soft inputs, the blue "chosen" button); Kit icons |
 

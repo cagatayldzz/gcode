@@ -21,7 +21,7 @@ use crate::{
   project_settings::{AppearanceChosen, HostedRepository, ProjectSettings, ProjectSettingsEvent, RenamedRemote},
   project_setup::{ProjectReady, ProjectSetup},
   pull_request::{PullRequestEvent, PullRequestForm, PullRequestTarget},
-  settings::{activity_ids, settings_for, SettingsModel},
+  settings::{extension_activity_ids, settings_for, SettingsModel, PRIMARY_ACTIVITY_ITEMS},
   settings_window::SettingsWindow,
   terminal::{Terminal, TerminalActivityChanged, TerminalExited},
   terminal_layout::{Arrangement, Direction, Node},
