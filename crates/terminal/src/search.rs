@@ -56,3 +56,24 @@ pub(crate) fn find_in_row(row: &[RowCell], query: &[char], case_sensitive: bool)
   }
   hits
 }
+
+/// Find non-empty regular expression matches and translate UTF-8 offsets back to terminal cells.
+pub(crate) fn find_regex_in_row(row: &[RowCell], regex: &regex::Regex) -> Vec<(usize, usize)> {
+  // Track byte boundaries separately because terminal columns and UTF-8 offsets differ.
+  let mut text = String::new();
+  let mut boundaries = Vec::with_capacity(row.len());
+  for cell in row {
+    let start = text.len();
+    text.push(cell.character);
+    boundaries.push((start, text.len(), cell.column, cell.column + cell.width));
+  }
+  regex
+    .find_iter(&text)
+    .filter(|hit| !hit.is_empty())
+    .filter_map(|hit| {
+      let first = boundaries.iter().find(|(_, end, _, _)| *end > hit.start())?;
+      let last = boundaries.iter().rev().find(|(start, _, _, _)| *start < hit.end())?;
+      Some((first.2, last.3))
+    })
+    .collect()
+}

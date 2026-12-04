@@ -43,6 +43,7 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 ## Debug simulation
 
 Run `bun run simulator` to open the normal workspace with a **Simulation** label in the title band.
+Click the label to open the simulation panel. Its categorized switches preview uncommitted changes, outgoing commits, and terminal activity on the active project tab without changing the project.
 It uses a temporary profile and sample project. The sidebar badge follows the usual download and
 verification states using the fixture in `crates/simulations`. Clicking the checkmark completes the
 simulated installation in the same window. Use **Check for Updates…** to replay the scenario.

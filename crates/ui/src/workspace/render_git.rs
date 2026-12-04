@@ -52,8 +52,14 @@ impl Workspace {
         let path = project.path.clone();
         let selected = self.projects.active.as_ref() == Some(&path);
         let look = avatar_look(project, selected, cx);
-        let status = self.status_of(&path);
-        let terminal_active = self.project_has_terminal_activity(&path, cx);
+        // The simulator can preview each indicator independently without changing a repository or starting a command.
+        let simulated = ws_simulations::is_active(cx) && selected;
+        let status = if simulated {
+          Some(ProjectStatus { changed: usize::from(self.simulation_project_marks[0]), push: self.simulation_project_marks[1] })
+        } else {
+          self.status_of(&path)
+        };
+        let terminal_active = if simulated { self.simulation_project_marks[2] } else { self.project_has_terminal_activity(&path, cx) };
         let workspace = workspace.clone();
         let held = self.dragged_tab.as_ref() == Some(&path) && cx.has_active_drag();
         let picked_up = workspace.clone();

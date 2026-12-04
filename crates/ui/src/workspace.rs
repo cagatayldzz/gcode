@@ -52,6 +52,7 @@ use gpui_kit::{
     scroll::{ScrollableElement as _, Scrollbar, ScrollbarAxis, ScrollbarMode},
     spinner::Spinner,
     status_bar::StatusBar,
+    switch::Switch,
     tab::{Tab, TabBar},
     tooltip::Tooltip,
     v_flex, v_virtual_list, ActiveTheme, Disableable as _, Icon, IconName, Sizable as _, TitleBar, VirtualListScrollHandle, WindowExt as _,
@@ -552,6 +553,10 @@ pub struct Workspace {
   generating: bool,
   /// What each project holds, read when the project menu opens and while it is open.
   project_status: HashMap<PathBuf, ProjectStatus>,
+  /// Preview changed files, outgoing commits, and terminal activity on the active simulated project.
+  simulation_project_marks: [bool; 3],
+  /// Keep the simulator controls open independently of the workspace panels.
+  simulation_panel_open: bool,
   /// When the project status was last read in the background.
   project_status_read: Option<Instant>,
   /// The push, pull or fetch that is running.
@@ -786,6 +791,8 @@ impl Workspace {
       agent_review_task: None,
       generating: false,
       project_status: HashMap::new(),
+      simulation_project_marks: [false; 3],
+      simulation_panel_open: false,
       project_status_read: None,
       remote_work: None,
       remote_task: None,
@@ -1380,53 +1387,69 @@ impl Render for Workspace {
               window.dispatch_action(Box::new(AddProject), cx)
             }))
             .child(div().flex_1())
-            .when(ws_simulations::is_active(cx), |row| row.child(Label::new("Simulation").text_size(FONT_SIZE_SM).text_color(palette.rail_text)))
+            .when(ws_simulations::is_active(cx), |row| {
+              row.child(Button::new("simulation-panel-toggle").ghost().xsmall().label("Simulation").selected(self.simulation_panel_open).on_click(
+                cx.listener(|this, _, _, cx| {
+                  this.simulation_panel_open = !this.simulation_panel_open;
+                  cx.notify();
+                }),
+              ))
+            })
             .child(self.render_panel_controls(cx)),
         ),
       )
-      .child(match &self.activity_log {
-        // Overlay the workspace content while keeping the left rail and its log toggle accessible.
-        // The content keeps its size, and the grip on the top edge resizes the panel.
-        Some((log, _)) => div()
+      .child(
+        div()
           .relative()
+          .flex()
+          .flex_col()
           .flex_1()
           .min_h_0()
-          .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
-            let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
-            if this.activity_log_height != height {
-              this.activity_log_height = height;
-              cx.notify();
-            }
-          }))
-          .child(v_flex().size_full().child(content))
-          .child(
-            div()
-              .absolute()
-              .left(PROJECT_RAIL_WIDTH)
-              .right_0()
-              .bottom_0()
-              .h(self.activity_log_height)
-              .bg(palette.background)
-              .border_t_1()
-              .border_color(palette.border)
-              .occlude()
-              .child(log.clone())
+          .child(match &self.activity_log {
+            // Overlay the workspace content while keeping the left rail and its log toggle accessible.
+            // The content keeps its size, and the grip on the top edge resizes the panel.
+            Some((log, _)) => div()
+              .relative()
+              .flex_1()
+              .min_h_0()
+              .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
+                let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
+                if this.activity_log_height != height {
+                  this.activity_log_height = height;
+                  cx.notify();
+                }
+              }))
+              .child(v_flex().size_full().child(content))
               .child(
                 div()
-                  .id("activity-log-grip")
                   .absolute()
-                  .top_0()
-                  .left_0()
+                  .left(PROJECT_RAIL_WIDTH)
                   .right_0()
-                  .h_1()
-                  .cursor_row_resize()
-                  .hover(|grip| grip.bg(palette.accent))
-                  .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
-              ),
-          )
-          .into_any_element(),
-        None => content,
-      })
+                  .bottom_0()
+                  .h(self.activity_log_height)
+                  .bg(palette.background)
+                  .border_t_1()
+                  .border_color(palette.border)
+                  .occlude()
+                  .child(log.clone())
+                  .child(
+                    div()
+                      .id("activity-log-grip")
+                      .absolute()
+                      .top_0()
+                      .left_0()
+                      .right_0()
+                      .h_1()
+                      .cursor_row_resize()
+                      .hover(|grip| grip.bg(palette.accent))
+                      .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
+                  ),
+              )
+              .into_any_element(),
+            None => content,
+          })
+          .when(ws_simulations::is_active(cx) && self.simulation_panel_open, |content| content.child(self.render_simulation_panel(cx))),
+      )
   }
 }
 

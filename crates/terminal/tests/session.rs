@@ -438,6 +438,20 @@ fn search_measures_wide_characters_in_cells() {
   assert_eq!(hits.iter().map(|hit| (hit.start, hit.end)).collect::<Vec<_>>(), [(1, 4), (5, 8)]);
 }
 
+/// Regex search includes scrollback, reports wide-cell positions, and surfaces invalid patterns.
+#[test]
+fn regex_search_handles_history_unicode_and_invalid_patterns() {
+  let (session, receiver) = run("i=0; while [ $i -lt 30 ]; do echo 界Needle$i; i=$((i + 1)); done");
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.history_size > 0 && snapshot.text().contains("Needle29"));
+  let hits = session.find_regex("界needle(1[0-2])", false).unwrap();
+  assert_eq!(hits.len(), 3);
+  assert!(hits[0].line < 0);
+  assert_eq!((hits[0].start, hits[0].end), (0, 10));
+  assert!(session.find_regex("[", true).is_err());
+  assert!(session.find_regex("^", true).unwrap().is_empty());
+}
+
 #[test]
 fn growing_keeps_a_prompt_that_followed_padded_row_on_its_own_line() {
   // The shell shows an inverse prompt marker and fills the rest of the row with spaces.

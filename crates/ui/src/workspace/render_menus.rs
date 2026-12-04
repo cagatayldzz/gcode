@@ -10,6 +10,63 @@ const FILLED_FOLDER_ICON: &[u8] =
 </svg>"#;
 
 impl Workspace {
+  /// Render the simulator's categorized controls over the right side of the workspace.
+  pub(super) fn render_simulation_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let row = |id, title: &'static str, description: &'static str, index: usize, cx: &mut Context<Self>| {
+      h_flex()
+        .items_start()
+        .gap_3()
+        .py_3()
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
+            .child(div().text_sm().text_color(palette.text_secondary).child(description)),
+        )
+        .child(Switch::new(id).checked(self.simulation_project_marks[index]).on_click(cx.listener(move |this, checked: &bool, _, cx| {
+          // Change only the preview state; the real repository and terminal remain untouched.
+          this.simulation_project_marks[index] = *checked;
+          cx.notify();
+        })))
+    };
+    div()
+      .id("simulation-panel")
+      .absolute()
+      .right_0()
+      .top_0()
+      .bottom_0()
+      .w_80()
+      .max_w_full()
+      .bg(palette.background)
+      .border_l_1()
+      .border_color(palette.border)
+      .shadow_lg()
+      .occlude()
+      .child(
+        v_flex()
+          .size_full()
+          .p_4()
+          .gap_3()
+          .child(h_flex().items_center().justify_between().child(Label::new("Simulation").font_weight(FontWeight::SEMIBOLD)).child(
+            Button::new("simulation-panel-close").ghost().xsmall().icon(IconName::Close).tooltip("Close simulation controls").on_click(cx.listener(
+              |this, _, _, cx| {
+                this.simulation_panel_open = false;
+                cx.notify();
+              },
+            )),
+          ))
+          .child(div().text_sm().text_color(palette.text_secondary).child("Preview indicators on the active project tab."))
+          .child(Label::new("Git").font_weight(FontWeight::SEMIBOLD))
+          .child(row("simulation-changes", "Uncommitted changes", "Show a dot when the project has uncommitted changes.", 0, cx))
+          .child(row("simulation-push", "Commits to push", "Show an arrow when commits are waiting to be pushed.", 1, cx))
+          .child(Label::new("Terminal").font_weight(FontWeight::SEMIBOLD))
+          .child(row("simulation-terminal", "Running command", "Show the terminal indicator while a command is running.", 2, cx)),
+      )
+  }
+
   /// Renders the title-band buttons for the left sidebar, bottom terminal, and right AI panel.
   pub(super) fn render_panel_controls(&self, cx: &App) -> impl IntoElement {
     let palette = colors(cx);

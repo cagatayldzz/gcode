@@ -2,7 +2,7 @@
 
 use crate::{
   palette::Palette,
-  search::{find_in_row, fold_query, Highlight, Match, RowCell},
+  search::{find_in_row, find_regex_in_row, fold_query, Highlight, Match, RowCell},
   snapshot::{spans, Cursor, CursorShape, Glyph, Snapshot},
 };
 use alacritty_terminal::{
@@ -490,6 +490,19 @@ impl Session {
     (top..term.screen_lines() as i32)
       .flat_map(|line| find_in_row(&row_cells(&term, line), &query, case_sensitive).into_iter().map(move |(start, end)| Match { line, start, end }))
       .collect()
+  }
+
+  /// Find regular expression matches throughout the buffer, including scrollback.
+  pub fn find_regex(&self, query: &str, case_sensitive: bool) -> Result<Vec<Match>, regex::Error> {
+    // Compile before locking the terminal so invalid patterns do not block output processing.
+    let regex = regex::RegexBuilder::new(query).case_insensitive(!case_sensitive).build()?;
+    let term = self.term.lock();
+    let top = -(term.grid().history_size() as i32);
+    Ok(
+      (top..term.screen_lines() as i32)
+        .flat_map(|line| find_regex_in_row(&row_cells(&term, line), &regex).into_iter().map(move |(start, end)| Match { line, start, end }))
+        .collect(),
+    )
   }
 
   /// The hits on the visible screen, with `current` marked.
