@@ -89,8 +89,14 @@ impl Workspace {
                   .whitespace_nowrap()
                   .text_ellipsis(),
               )
-              .children(project_status_marks("favorite", &path, status.as_ref(), false, cx))
-              .when(terminal_active, |row| row.child(terminal_activity_icon(cx))),
+              // Keep status indicators together with consistent spacing beside the project name.
+              .child(
+                h_flex()
+                  .items_center()
+                  .gap_1()
+                  .children(project_status_marks("favorite", &path, status.as_ref(), false, cx))
+                  .when(terminal_active, |row| row.child(terminal_activity_icon(cx))),
+              ),
           )
           .when(terminal_active, |button| button.tooltip("Terminal command running"))
           .on_click({

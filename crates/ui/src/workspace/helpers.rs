@@ -72,7 +72,7 @@ pub(super) fn project_status_marks(scope: &str, path: &Path, status: Option<&Pro
         .flex_none()
         .items_center()
         .justify_center()
-        .when(!on_accent, |mark| mark.px_2().rounded_full().bg(palette.hover))
+        .when(!on_accent && scope != "favorite", |mark| mark.px_2().rounded_full().bg(palette.hover))
         .tooltip(|window, cx| Tooltip::new("Commits waiting to be pushed").build(window, cx))
         .child(Icon::empty().path("icons/arrow-up.svg").size_3p5().text_color(arrow))
         .into_any_element(),
