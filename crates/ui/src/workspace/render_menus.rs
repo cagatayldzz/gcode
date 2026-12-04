@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ShowShortcuts;
+use gpui_kit::component::separator::Separator;
 
 /// A solid version of the Kit folder glyph for the open project menu.
 const FILLED_FOLDER_ICON: &[u8] =
@@ -155,15 +156,26 @@ impl Workspace {
     let file = self.focused_editor(window, cx).read(cx).status(cx);
     // Share the status surface with the window chrome in both appearances.
     let mut bar = StatusBar::new().bg(palette.rail).border_color(palette.border).text_color(palette.text_secondary);
+    // Status controls use the same muted foreground as the file details until hovered.
+    let status_variant = || {
+      ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(palette.text_secondary).hover(palette.hover).active(palette.hover)
+    };
     if let Some(git) = &self.git {
       // A `*` marks uncommitted changes and a `+` commits waiting to be pushed.
       let (changed, push) = git.status();
       let label = format!("{}{}{}", git.branch, if changed > 0 { "*" } else { "" }, if push { "+" } else { "" });
       bar = bar
-        .left(Button::new("status-branch").ghost().xsmall().icon(Icon::empty().path("icons/git-branch.svg")).label(label).tooltip("Current branch"))
+        .left(
+          Button::new("status-branch")
+            .custom(status_variant())
+            .xsmall()
+            .icon(Icon::empty().path("icons/git-branch.svg"))
+            .label(label)
+            .tooltip("Current branch"),
+        )
         .left(
           Button::new("status-sync")
-            .ghost()
+            .custom(status_variant())
             .xsmall()
             .icon(Icon::empty().path("icons/refresh-cw.svg"))
             .tooltip("Sync with the remote")
@@ -177,7 +189,7 @@ impl Workspace {
         .fold((0, 0), |(errors, warnings), (next_errors, next_warnings)| (errors + next_errors, warnings + next_warnings));
       bar = bar.left(
         Button::new("status-problems")
-          .ghost()
+          .custom(status_variant())
           .xsmall()
           .selected(self.problems_open)
           .child(
@@ -200,18 +212,22 @@ impl Workspace {
     if let Some(blame) = self.focused_editor(window, cx).read(cx).active_line_blame(cx) {
       bar = bar.right(
         Button::new("status-blame")
-          .ghost()
+          .custom(status_variant())
           .xsmall()
           .label(format!("{} · {}", blame.author, &blame.commit[..7]))
           .tooltip(format!("{} · {}", blame.commit, blame.summary)),
       );
+      // Separate attribution from cursor and file details without adding a divider when attribution is absent.
+      if !file.is_empty() {
+        bar = bar.right(Separator::vertical().h_4().color(palette.border));
+      }
     }
     for item in file {
       bar = bar.right(item);
     }
     bar.right(
       Button::new("status-shortcuts")
-        .ghost()
+        .custom(status_variant())
         .xsmall()
         .icon(Icon::empty().path("icons/keyboard.svg"))
         .tooltip("Keyboard shortcuts")
