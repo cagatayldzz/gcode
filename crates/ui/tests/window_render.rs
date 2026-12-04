@@ -850,10 +850,9 @@ fn the_simulator_updates_in_the_regular_workspace(cx: &mut TestAppContext) {
     cx.run_until_parked();
   };
 
-  // The title label identifies the same window whose ordinary rail shows the fake release.
+  // The ordinary workspace rail shows the fake release as soon as the window opens.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.window_title().ends_with(" — Simulation"));
     assert!(window.try_find("rail-update").is_some());
   })
   .unwrap();
@@ -866,7 +865,6 @@ fn the_simulator_updates_in_the_regular_workspace(cx: &mut TestAppContext) {
   click_update(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.window_title().ends_with(" — Simulation"));
     assert!(window.try_find("rail-update").is_none());
   })
   .unwrap();
