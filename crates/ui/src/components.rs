@@ -117,7 +117,8 @@ pub(crate) fn strip_tab(id: SharedString, label: impl IntoElement, shown: bool, 
     .text_size(FONT_SIZE)
     .cursor_pointer()
     .when(shown, |tab| tab.bg(c.background).text_color(c.text).child(div().absolute().top_0().left_0().right_0().h_0p5().bg(c.tab_indicator)))
-    .when(!shown, |tab| tab.text_color(c.text_secondary).hover(|tab| tab.bg(c.hover)))
+    // A hovered inactive tab takes the editor surface, consistent with the reference tab strip.
+    .when(!shown, |tab| tab.text_color(c.text_secondary).hover(|tab| tab.bg(c.background)))
     .child(label)
     .child(close)
 }

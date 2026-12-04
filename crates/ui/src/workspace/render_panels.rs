@@ -90,11 +90,7 @@ impl Workspace {
       })
       // Use the tree guide color so folder nesting stays legible on the darker Explorer surface.
       .children((0..row.depth).map(|depth| {
-        let color = if highlighted_guide == Some(depth) {
-          palette.control_border.opacity(if theme.is_dark() { 1. } else { 0.5 })
-        } else {
-          palette.explorer_guide
-        };
+        let color = if highlighted_guide == Some(depth) { palette.control_border } else { palette.explorer_guide };
         div().absolute().top_0().bottom_0().left(INDENT * depth as f32 + rems(1.)).w_px().bg(color)
       }))
       .when(row.is_dir, |entry| {
@@ -236,8 +232,8 @@ impl Workspace {
       },
     };
     // The row that chooses the view is in the title band, so the sidebar runs from the title band down to the window's bottom edge.
-    // The dark Explorer uses the Kit's sidebar surface from the header through the bottom of the tree.
-    let background = if self.sidebar_tab == SidebarTab::Explorer && cx.theme().is_dark() { cx.theme().sidebar } else { colors(cx).rail };
+    // Every sidebar view uses the same surface in both appearances, distinct from its activity rail.
+    let background = cx.theme().sidebar;
     v_flex().size_full().bg(background).child(
       v_flex()
         .flex_1()

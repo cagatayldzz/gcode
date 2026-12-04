@@ -24,12 +24,26 @@ pub(crate) struct Colors {
   pub background: Hsla,
   pub text: Hsla,
   pub text_secondary: Hsla,
-  /// The sidebar and the title band.
+  /// The sidebar, editor tab strip and dock panels.
   pub surface: Hsla,
   /// A slightly raised surface: the status bar, empty-state icons.
   pub surface_alt: Hsla,
+  /// Quick Input and editor widget background.
+  pub widget: Hsla,
+  /// Secondary button background.
+  pub secondary_button: Hsla,
+  /// Hovered secondary button background.
+  pub secondary_button_hover: Hsla,
+  /// Text on secondary buttons.
+  pub secondary_button_text: Hsla,
+  /// Scrollbar thumb at rest.
+  pub scrollbar_thumb: Hsla,
+  /// Scrollbar thumb under the pointer.
+  pub scrollbar_thumb_hover: Hsla,
+  /// Editor text selection color.
+  pub editor_selection: Hsla,
   pub border: Hsla,
-  /// The outline of a field or a checkbox: stronger than `border`, which only separates areas.
+  /// The outline of input controls.
   pub control_border: Hsla,
   /// The row that is chosen.
   pub selected: Hsla,
@@ -73,7 +87,7 @@ pub(crate) struct Colors {
   /// The whole-line backgrounds of added and removed lines in a diff.
   pub diff_added: Hsla,
   pub diff_removed: Hsla,
-  /// The line-number columns beside them, a step stronger, and the words that changed within a line, stronger still.
+  /// The line-number backgrounds and the stronger highlights for changed words.
   pub diff_added_gutter: Hsla,
   pub diff_removed_gutter: Hsla,
   pub diff_added_word: Hsla,
@@ -107,9 +121,10 @@ pub(crate) const PROJECT_COLORS: [(&str, &str); 8] = [
   ("Teal", "#2fb5c9"),
 ];
 
-/// The base colors of added and removed lines in a diff; the backgrounds are these at different strengths.
-const DIFF_GREEN: u32 = 0x03a66d;
-const DIFF_RED: u32 = 0xc90950;
+/// Convert a GitHub theme entry with alpha into the app's color representation.
+fn hex_alpha(value: u32) -> Hsla {
+  rgba(value).into()
+}
 
 /// A stored `#rrggbb` color.
 pub(crate) fn project_color(value: &str) -> Option<Hsla> {
@@ -126,16 +141,23 @@ impl Colors {
       text_secondary: hex(0x7d8590),
       surface: hex(0x010409),
       surface_alt: hex(0x151b23),
+      widget: hex(0x161b22),
+      secondary_button: hex(0x282e33),
+      secondary_button_hover: hex(0x30363d),
+      secondary_button_text: hex(0xc9d1d9),
+      scrollbar_thumb: hex_alpha(0x8b949e33),
+      scrollbar_thumb_hover: hex_alpha(0x8b949e3d),
+      editor_selection: hex(0x264f78),
       border: hex(0x30363d),
       control_border: hex(0x30363d),
-      selected: hex(0x172b45),
+      selected: hex_alpha(0x388bfd26),
       selected_hover: hex(0x1f3a5c),
       explorer_guide: hex(0x21262d),
-      explorer_selected: hex(0x6e7681).opacity(0.4),
+      explorer_selected: hex_alpha(0x6e768166),
       explorer_selected_text: hex(0xe6edf3),
       plist_icon: hex(0xf0883e),
       activity_accent: hex(0xf0883e),
-      hover: hex(0x6e7681).opacity(0.1),
+      hover: hex_alpha(0x6e76811a),
       rail: hex(0x0d1117),
       rail_hover: hex(0x151b23),
       rail_item_hover: hex(0x212830),
@@ -148,19 +170,19 @@ impl Colors {
       primary_button_hover: hex(0x2ea043),
       primary_button_active: hex(0x216e39),
       link: hex(0x2f81f7),
-      link_hover: hex(0x79b8ff),
+      link_hover: hex(0x2f81f7),
       new: hex(0x3fb950),
       deleted: hex(0xf85149),
       modified: hex(0xd29922),
-      gutter_modified: hex(0xd29922),
+      gutter_modified: hex_alpha(0xbb800966),
       renamed: hex(0x4493f8),
       conflicted: hex(0xdb6d28),
-      diff_added: hex(DIFF_GREEN).opacity(0.14),
-      diff_removed: hex(DIFF_RED).opacity(0.14),
-      diff_added_gutter: hex(DIFF_GREEN).opacity(0.28),
-      diff_removed_gutter: hex(DIFF_RED).opacity(0.28),
-      diff_added_word: hex(DIFF_GREEN).opacity(0.4),
-      diff_removed_word: hex(DIFF_RED).opacity(0.4),
+      diff_added: hex_alpha(0x23863626),
+      diff_removed: hex_alpha(0xda363326),
+      diff_added_gutter: hex_alpha(0x23863626),
+      diff_removed_gutter: hex_alpha(0xda363326),
+      diff_added_word: hex_alpha(0x3fb9504d),
+      diff_removed_word: hex_alpha(0xff7b724d),
       diff_band: hex(0x388bfd).opacity(0.15),
       diff_band_button: hex(0x388bfd).opacity(0.3),
       diff_band_text: hex(0x9ecbff),
@@ -177,16 +199,23 @@ impl Colors {
       text_secondary: hex(0x656d76),
       surface: hex(0xf6f8fa),
       surface_alt: hex(0xf6f8fa),
+      widget: hex(0xffffff),
+      secondary_button: hex(0xebecf0),
+      secondary_button_hover: hex(0xf3f4f6),
+      secondary_button_text: hex(0x24292f),
+      scrollbar_thumb: hex_alpha(0x8c959f33),
+      scrollbar_thumb_hover: hex_alpha(0x8c959f3d),
+      editor_selection: hex(0xadd6ff),
       border: hex(0xd0d7de),
       control_border: hex(0xd0d7de),
       selected: hex(0xddf4ff),
       selected_hover: hex(0xc4e7fb),
-      explorer_guide: hex(0xd0d7de).opacity(0.15),
-      explorer_selected: hex(0xafb8c1).opacity(0.2),
+      explorer_guide: hex(0xd8dee4),
+      explorer_selected: hex_alpha(0xafb8c133),
       explorer_selected_text: text,
       plist_icon: hex(0xbc4c00),
       activity_accent: hex(0xbc4c00),
-      hover: hex(0xeaeef2).opacity(0.5),
+      hover: hex_alpha(0xeaeef280),
       rail: hex(0xffffff),
       rail_hover,
       rail_item_hover: hex(0xd1d9e0),
@@ -199,19 +228,19 @@ impl Colors {
       primary_button_hover: hex(0x1a7f37),
       primary_button_active: hex(0x116329),
       link: hex(0x0969da),
-      link_hover: hex(0x0550ae),
+      link_hover: hex(0x0969da),
       new: hex(0x1a7f37),
-      deleted: hex(0xd1242f),
+      deleted: hex(0xcf222e),
       modified: hex(0x9a6700),
-      gutter_modified: hex(0xe3c15b),
+      gutter_modified: hex_alpha(0xd4a72c66),
       renamed: hex(0x0969da),
       conflicted: hex(0xbc4c00),
-      diff_added: hex(DIFF_GREEN).opacity(0.07),
-      diff_removed: hex(DIFF_RED).opacity(0.07),
-      diff_added_gutter: hex(DIFF_GREEN).opacity(0.15),
-      diff_removed_gutter: hex(DIFF_RED).opacity(0.15),
-      diff_added_word: hex(DIFF_GREEN).opacity(0.22),
-      diff_removed_word: hex(DIFF_RED).opacity(0.22),
+      diff_added: hex_alpha(0xaceebb4d),
+      diff_removed: hex_alpha(0xffcecb4d),
+      diff_added_gutter: hex_alpha(0xaceebb4d),
+      diff_removed_gutter: hex_alpha(0xffcecb4d),
+      diff_added_word: hex_alpha(0x6fdd8b80),
+      diff_removed_word: hex_alpha(0xff818266),
       diff_band: hex(0xddf4ff),
       diff_band_button: hex(0xb6e3ff),
       diff_band_text: hex(0x0550ae),
@@ -249,6 +278,7 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     theme.notification.width = px(360.);
     let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
     style.editor_background = Some(c.background);
+    style.editor_foreground = Some(c.text);
     style.editor_gutter_background = Some(c.background);
     style.editor_active_line = Some(c.hover);
     style.editor_line_number = Some(hex(if dark { 0x6e7681 } else { 0x8c959f }));
@@ -261,7 +291,7 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     colors.sidebar = c.surface;
     colors.sidebar_foreground = c.text;
     colors.sidebar_border = c.border;
-    colors.sidebar_accent = c.selected;
+    colors.sidebar_accent = c.explorer_selected;
     colors.sidebar_accent_foreground = c.text;
     colors.sidebar_primary = c.accent;
     colors.sidebar_primary_foreground = c.on_accent;
@@ -281,13 +311,15 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     // A switch that is off is a gray track.
     colors.switch = c.rail_item_hover;
     colors.tab_active = c.background;
-    colors.popover = c.surface;
+    // Quick Input, menus and editor widgets use the reference overlay background.
+    colors.popover = c.widget;
     colors.popover_foreground = c.text;
     colors.muted = c.surface_alt;
     colors.muted_foreground = c.text_secondary;
     colors.secondary = c.surface_alt;
     colors.secondary_foreground = c.text;
-    colors.accent = c.rail_hover;
+    // The Kit command list uses the accent fill for its selected row.
+    colors.accent = c.explorer_selected;
     colors.accent_foreground = c.text;
     colors.primary = c.accent;
     colors.primary_hover = c.accent_hover;
@@ -297,19 +329,19 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     colors.button_primary_hover = c.primary_button_hover;
     colors.button_primary_active = c.primary_button_active;
     colors.button_primary_foreground = c.on_accent;
-    colors.button_secondary = c.surface_alt;
-    colors.button_secondary_hover = c.rail_item_hover;
+    colors.button_secondary = c.secondary_button;
+    colors.button_secondary_hover = c.secondary_button_hover;
     colors.button_secondary_active = c.selected;
-    colors.button_secondary_foreground = c.text;
-    colors.ring = c.link;
-    colors.caret = c.text;
+    colors.button_secondary_foreground = c.secondary_button_text;
+    colors.ring = c.accent;
+    colors.caret = c.link;
     colors.link = c.link;
     colors.link_hover = c.link_hover;
     colors.link_active = c.link_hover;
     colors.list = c.surface;
     colors.list_even = c.surface;
     colors.list_hover = c.hover;
-    colors.list_active = c.selected;
+    colors.list_active = c.explorer_selected;
     colors.list_head = c.surface_alt;
     colors.list_active_border = c.link;
     colors.table = c.background;
@@ -320,13 +352,13 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     colors.table_active = c.selected;
     colors.table_active_border = c.link;
     colors.table_row_border = c.border;
-    colors.scrollbar_thumb = c.text_secondary.opacity(0.6);
-    colors.scrollbar_thumb_hover = c.text_secondary;
+    colors.scrollbar_thumb = c.scrollbar_thumb;
+    colors.scrollbar_thumb_hover = c.scrollbar_thumb_hover;
     colors.success = c.new;
     colors.danger = c.deleted;
     colors.warning = c.modified;
     colors.info = c.renamed;
-    colors.selection = c.accent.opacity(0.35);
+    colors.selection = c.editor_selection;
   });
   window.refresh();
 }
