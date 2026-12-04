@@ -136,3 +136,57 @@ fn worktrees_isolate_branches_and_keep_ignored_files_safe() {
   assert_eq!(git(&reopened, &["branch", "--show-current"]), "feature/path");
   assert_eq!(git(&root, &["branch", "--show-current"]), "main");
 }
+
+/// Reordering and squashing preserve the final tree and keep unrelated refs intact.
+#[test]
+fn reorder_and_squash_preserve_the_tree_and_combine_messages() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path();
+  let base = init(path);
+  let first = commit(path, "a.txt", "add A");
+  let second = commit(path, "b.txt", "add B");
+  let third = commit(path, "c.txt", "add C");
+  git(path, &["branch", "keep-original"]);
+  git(path, &["config", "rebase.updateRefs", "true"]);
+  let tree = git(path, &["rev-parse", "HEAD^{tree}"]);
+  let sequence = ws_git::commit_sequence(path, &first).unwrap();
+
+  let rows = [(second, false), (first, false), (third.clone(), true)];
+  assert_eq!(ws_git::rewrite_commit_sequence(path, &sequence, &rows).unwrap(), Operation::Idle);
+  assert_eq!(git(path, &["rev-parse", "HEAD^^"]), base);
+  assert_eq!(git(path, &["log", "-2", "--format=%s"]), "add A\nadd B");
+  assert_eq!(git(path, &["log", "-1", "--format=%B"]), "add A\n\nadd C");
+  assert_eq!(git(path, &["rev-parse", "HEAD^{tree}"]), tree);
+  assert_eq!(git(path, &["rev-parse", "keep-original"]), third);
+}
+
+/// An invalid or stale plan leaves the original branch untouched.
+#[test]
+fn rewrite_rejects_missing_commits_and_stale_head() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path();
+  let first = init(path);
+  let second = commit(path, "other.txt", "second");
+  let sequence = ws_git::commit_sequence(path, &first).unwrap();
+  assert!(ws_git::rewrite_commit_sequence(path, &sequence, &[(second.clone(), false)]).unwrap_err().contains("every commit once"));
+  assert_eq!(git(path, &["rev-parse", "HEAD"]), second);
+
+  let third = commit(path, "third.txt", "third");
+  assert!(ws_git::rewrite_commit_sequence(path, &sequence, &[(second, false), (first, true)]).unwrap_err().contains("HEAD changed"));
+  assert_eq!(git(path, &["rev-parse", "HEAD"]), third);
+}
+
+/// Conflicts stop in native rebase state and abort restores the original branch and files.
+#[test]
+fn conflicting_reorder_can_be_aborted() {
+  let dir = tempfile::tempdir().unwrap();
+  let path = dir.path();
+  init(path);
+  let first = commit(path, "file.txt", "first");
+  let second = commit(path, "file.txt", "second");
+  let sequence = ws_git::commit_sequence(path, &first).unwrap();
+  assert_eq!(ws_git::rewrite_commit_sequence(path, &sequence, &[(second.clone(), false), (first, false)]).unwrap(), Operation::Rebase);
+  assert_eq!(ws_git::resume_operation(path, Operation::Rebase, OperationStep::Abort).unwrap(), Operation::Idle);
+  assert_eq!(git(path, &["rev-parse", "HEAD"]), second);
+  assert_eq!(fs::read_to_string(path.join("file.txt")).unwrap(), "second");
+}

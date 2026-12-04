@@ -11,11 +11,20 @@ pub(super) struct RewriteHistory {
   pub rewrite: Rewrite,
 }
 
-/// Stores the details of a reset or rebase until confirmation and execution.
+/// Opens a commit sequence editor for the selected history range.
+#[derive(Action, Clone, PartialEq)]
+#[action(namespace = app, no_json)]
+pub(super) struct EditCommitSequence {
+  pub root: PathBuf,
+  pub selected: String,
+}
+
+/// Stores the details of a history rewrite until confirmation and execution.
 #[derive(Clone, PartialEq)]
 pub(super) enum Rewrite {
   Reset { id: String, mode: ResetMode },
   Rebase { branch: String, remote: Option<String> },
+  Sequence { sequence: ws_git::CommitSequence, rows: Vec<(String, bool)> },
 }
 
 impl Rewrite {
@@ -44,6 +53,11 @@ impl Rewrite {
           "Rebase",
         )
       }
+      Self::Sequence { .. } => (
+        format!("Rewrite commits on {label}?"),
+        "Replay the chosen commit order and combine marked commits with their predecessors.",
+        "Rewrite History",
+      ),
     }
   }
 }
@@ -118,6 +132,13 @@ impl Workspace {
       let root = root.clone();
       async move {
         match rewrite {
+          Rewrite::Sequence { sequence, rows } => ws_git::rewrite_commit_sequence(&root, &sequence, &rows).map(|state| {
+            if state == Operation::Rebase {
+              "History rewrite paused. Resolve and stage the conflicts, then continue, skip, or abort."
+            } else {
+              "History rewritten."
+            }
+          }),
           Rewrite::Reset { id, mode } => ws_git::reset_to_commit(&root, &expected, &id, mode).map(|()| "Reset complete."),
           Rewrite::Rebase { branch, remote } => ws_git::rebase_onto(&root, &expected, &branch, remote.as_deref()).map(|state| {
             if state == Operation::Rebase {
@@ -141,6 +162,157 @@ impl Workspace {
           Err(error) => window.push_notification(crate::failure(this.say_where(&root, error)), cx),
         }
         cx.notify();
+      });
+    }));
+    cx.notify();
+  }
+}
+
+/// The width needed to show a commit subject and the sequence controls.
+const SEQUENCE_WIDTH: Pixels = px(620.);
+
+/// Identifies a dragged commit without depending on its current position.
+#[derive(Clone)]
+struct DragCommit(String);
+
+/// Displays the commit subject while its row is being dragged.
+struct CommitDragLabel(SharedString);
+
+impl Render for CommitDragLabel {
+  /// Keep the drag preview readable over the history modal.
+  fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    div().px_2().py_1().rounded_md().bg(cx.theme().muted).child(Label::new(self.0.clone()))
+  }
+}
+
+/// Owns the editable oldest-first order until the user applies it.
+struct SequenceEditor {
+  workspace: WeakEntity<Workspace>,
+  root: PathBuf,
+  original: ws_git::CommitSequence,
+  rows: Vec<(ws_git::RewriteCommit, bool)>,
+}
+
+impl SequenceEditor {
+  /// Move a commit to the target slot and keep the first entry as a standalone commit.
+  fn move_to(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+    if from == to {
+      return;
+    }
+    let row = self.rows.remove(from);
+    self.rows.insert(to, row);
+    self.rows[0].1 = false;
+    cx.notify();
+  }
+}
+
+impl Render for SequenceEditor {
+  /// Preview the order and designate which commits to combine with their predecessor.
+  fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let theme = cx.theme();
+    let changed = self.rows.iter().zip(&self.original.commits).any(|((commit, squash), original)| commit.id != original.id || *squash);
+    let rows = self.rows.iter().enumerate().map(|(index, (commit, squash))| {
+      let id = commit.id.to_string();
+      let subject = SharedString::from(commit.summary.clone());
+      let last = index + 1 == self.rows.len();
+      let muted = theme.muted;
+      let target = id.clone();
+      h_flex()
+        .id(SharedString::from(format!("commit-sequence-{id}")))
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .drag_over::<DragCommit>(move |row, _, _, _| row.bg(muted))
+        .on_drag(DragCommit(id.clone()), {
+          let subject = subject.clone();
+          move |_, _, _, cx| cx.new(|_| CommitDragLabel(subject.clone()))
+        })
+        .on_drop(cx.listener(move |this, dragged: &DragCommit, _, cx| {
+          let from = this.rows.iter().position(|(commit, _)| commit.id.to_string() == dragged.0);
+          let to = this.rows.iter().position(|(commit, _)| commit.id.to_string() == target);
+          if let Some((from, to)) = from.zip(to) {
+            this.move_to(from, to, cx);
+          }
+        }))
+        .child(Icon::empty().path("icons/grip-vertical.svg").size_4().text_color(theme.muted_foreground))
+        .child(Label::new(id[..7].to_owned()).text_color(theme.muted_foreground))
+        .child(div().flex_1().min_w_0().truncate().child(subject))
+        .child(
+          Button::new(SharedString::from(format!("commit-up-{id}")))
+            .small()
+            .ghost()
+            .label("Up")
+            .disabled(index == 0)
+            .on_click(cx.listener(move |this, _, _, cx| this.move_to(index, index.saturating_sub(1), cx))),
+        )
+        .child(
+          Button::new(SharedString::from(format!("commit-down-{id}")))
+            .small()
+            .ghost()
+            .label("Down")
+            .disabled(last)
+            .on_click(cx.listener(move |this, _, _, cx| this.move_to(index, index + 1, cx))),
+        )
+        .child(Checkbox::new(SharedString::from(format!("commit-squash-{id}"))).label("Squash").checked(*squash).disabled(index == 0).on_click(
+          cx.listener(move |this, checked, _, cx| {
+            this.rows[index].1 = *checked;
+            cx.notify();
+          }),
+        ))
+    });
+    v_flex()
+      .gap_3()
+      .child(Label::new(format!("{} · oldest first", self.original.head.label())))
+      .child(Label::new("Drag commits to reorder them. Squash combines a commit and its message with the commit above it."))
+      .child(v_flex().max_h_80().children(rows).overflow_y_scrollbar())
+      .child(Label::new("Applying this plan rewrites commit IDs, including any commits already published.").text_color(theme.muted_foreground))
+      .child(Button::new("apply-commit-sequence").danger().label("Rewrite History").disabled(!changed).on_click(cx.listener(
+        |this, _, window, cx| {
+          let sequence = this.original.clone();
+          let expected = sequence.head.clone();
+          let rows = this.rows.iter().map(|(commit, squash)| (commit.id.to_string(), *squash)).collect();
+          let root = this.root.clone();
+          window.close_dialog(cx);
+          let _ = this.workspace.update(cx, |workspace, cx| {
+            workspace.rewrite_history(RewriteHistory { root, rewrite: Rewrite::Sequence { sequence, rows } }, expected, window, cx);
+          });
+        },
+      )))
+  }
+}
+
+impl Workspace {
+  /// Prepare the editable commit range off the UI thread and open it for the same project.
+  pub(super) fn open_commit_sequence(&mut self, action: &EditCommitSequence, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.git_rewrite_available(&action.root, window, cx) {
+      return;
+    }
+    let EditCommitSequence { root, selected } = action.clone();
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::commit_sequence(&root, &selected) }
+    });
+    self.merge_task = Some(cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.merge_task = None;
+        cx.notify();
+        if this.projects.active.as_deref() != Some(root.as_path()) {
+          return;
+        }
+        match result {
+          Ok(original) if original.commits.len() > 1 => {
+            let rows = original.commits.iter().cloned().map(|commit| (commit, false)).collect();
+            let workspace = cx.entity().downgrade();
+            let editor = cx.new(|_| SequenceEditor { workspace, root, original, rows });
+            window.open_dialog(cx, move |dialog, _, _| {
+              dialog.centered_modal().title("Reorder or Squash Commits").width(SEQUENCE_WIDTH).p_4().child(editor.clone())
+            });
+          }
+          Ok(_) => window.push_notification(Notification::info("Choose an older commit to include at least two commits."), cx),
+          Err(error) => window.push_notification(crate::failure(error), cx),
+        }
       });
     }));
     cx.notify();

@@ -114,6 +114,11 @@ can use an existing local branch or one created at HEAD. Removal validates the s
 changes, including ignored files, before calling Git without force. Branch checkout, rename, and deletion check whether another
 worktree has the branch checked out.
 
+The History menu can also replay a linear range from the selected commit through HEAD. Drag rows or use the move buttons
+to choose the oldest-first order, then mark any trailing row to squash it into the preceding commit. Git combines the original
+messages and pauses on conflicts. The existing rebase controls continue or abort the operation. Merge commits cannot be included
+in the range. The plan revalidates HEAD and requires each original commit exactly once before starting.
+
 ### Switching branches
 
 ```text

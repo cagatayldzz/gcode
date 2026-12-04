@@ -1299,6 +1299,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::commit_staged_changes))
       .on_action(cx.listener(Self::continue_git_operation))
       .on_action(cx.listener(Self::confirm_history_rewrite))
+      .on_action(cx.listener(Self::open_commit_sequence))
       .on_action(cx.listener(Self::skip_git_operation))
       .on_action(cx.listener(Self::abort_git_operation))
       .on_action(cx.listener(Self::confirm_enable_language_servers))

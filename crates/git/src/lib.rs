@@ -28,7 +28,9 @@ mod worktrees;
 pub use staging::{change_index, change_index_hunks, staging_diff, HunkSpan, StageDiff, StageSide};
 pub use worktrees::{add_worktree, add_worktree_at_commit, head_commit_id, remove_worktree, worktrees, Worktree};
 
-pub use history_edit::{history_head, rebase_onto, reset_to_commit, HistoryHead, ResetMode};
+pub use history_edit::{
+  commit_sequence, history_head, rebase_onto, reset_to_commit, rewrite_commit_sequence, CommitSequence, HistoryHead, ResetMode, RewriteCommit,
+};
 pub use operation::{operation, resume_operation, Operation, OperationStep};
 
 pub mod shell_path;
