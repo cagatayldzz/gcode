@@ -7,6 +7,7 @@ use crate::line_comments::{self, CommentMode};
 use crate::minimap::{line_styles, Minimap};
 use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
 use crate::occurrences::{next_occurrence, word_at};
+pub(crate) use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   base::input::{FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, Rope, TabSize},
@@ -117,7 +118,8 @@ struct ReadyFile {
 /// The file types opened through a preview instead of the text editor.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PreviewFormat {
-  Png,
+  /// A format decoded by the Kit from a bounded byte buffer.
+  Raster(ImageFormat),
   Svg,
   Icns,
   Glb,
@@ -127,29 +129,28 @@ impl PreviewFormat {
   /// Classify the preview format by extension without depending on letter case.
   fn for_path(path: &Path) -> Option<Self> {
     let extension = path.extension()?.to_str()?;
-    if extension.eq_ignore_ascii_case("png") {
-      Some(Self::Png)
-    } else if extension.eq_ignore_ascii_case("svg") {
-      Some(Self::Svg)
-    } else if extension.eq_ignore_ascii_case("icns") {
-      Some(Self::Icns)
-    } else if extension.eq_ignore_ascii_case("glb") {
-      Some(Self::Glb)
-    } else {
-      None
+    // Use the Kit image decoder for raster formats, sharing the existing preview size limit.
+    match extension.to_ascii_lowercase().as_str() {
+      "png" => Some(Self::Raster(ImageFormat::Png)),
+      "jpg" | "jpeg" => Some(Self::Raster(ImageFormat::Jpeg)),
+      "ico" => Some(Self::Raster(ImageFormat::Ico)),
+      "svg" => Some(Self::Svg),
+      "icns" => Some(Self::Icns),
+      "glb" => Some(Self::Glb),
+      _ => None,
     }
   }
 
   /// Convert a supported image into the render data consumed by the editor preview.
   fn decode(self, path: &Path, source: Option<String>, renderer: SvgRenderer) -> Result<Arc<RenderImage>, String> {
     match self {
-      Self::Png => {
+      Self::Raster(format) => {
         let mut bytes = Vec::new();
         fs::File::open(path).and_then(|file| file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
         if bytes.len() as u64 > MAX_IMAGE_BYTES {
-          return Err("The PNG is too large to preview (64 MiB limit).".into());
+          return Err("The image is too large to preview (64 MiB limit).".into());
         }
-        Image::from_bytes(ImageFormat::Png, bytes).to_image_data(renderer).map_err(|error| error.to_string())
+        Image::from_bytes(format, bytes).to_image_data(renderer).map_err(|error| error.to_string())
       }
       Self::Svg => {
         let bytes = match source {
@@ -1204,7 +1205,10 @@ impl EditorPanel {
       Some(path) => {
         if let Some(format) = PreviewFormat::for_path(path).filter(|_| !self.svg_source.contains(path)) {
           return vec![match format {
-            PreviewFormat::Png => "PNG preview",
+            PreviewFormat::Raster(ImageFormat::Png) => "PNG preview",
+            PreviewFormat::Raster(ImageFormat::Jpeg) => "JPEG preview",
+            PreviewFormat::Raster(ImageFormat::Ico) => "ICO preview",
+            PreviewFormat::Raster(_) => "Image preview",
             PreviewFormat::Svg => "SVG preview",
             PreviewFormat::Icns => "ICNS preview",
             PreviewFormat::Glb => "3D model preview",
@@ -1251,60 +1255,6 @@ fn display_name(path: &Path) -> String {
   path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
-/// The syntax highlighting language for a file, by its extension.
-pub(crate) fn language_for(path: &Path) -> &'static str {
-  if let Some(language) = path.file_name().and_then(|name| name.to_str()).and_then(Language::for_file_name) {
-    return language.name();
-  }
-  // Files known by their whole name, with no extension that tells the language.
-  match path.file_name().and_then(|name| name.to_str()).unwrap_or_default() {
-    "Cargo.lock" => return "toml",
-    "Gemfile" | "Rakefile" => return "ruby",
-    "bun.lock" | ".babelrc" | ".eslintrc" | ".prettierrc" | ".swcrc" | ".stylelintrc" => return "json",
-    ".zshrc" | ".zshenv" | ".zprofile" | ".bashrc" | ".bash_profile" | ".bash_aliases" | ".profile" => return "bash",
-    _ => {}
-  }
-  match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
-    "rs" => "rust",
-    "rhai" => "rhai",
-    "toml" => "toml",
-    "json" | "jsonc" | "json5" | "webmanifest" | "code-workspace" => "json",
-    "md" | "markdown" | "mdx" => "markdown",
-    "ts" | "mts" | "cts" => "typescript",
-    "tsx" => "tsx",
-    "vue" => "vue",
-    "js" | "jsx" | "mjs" | "cjs" => "javascript",
-    "html" | "htm" | "xhtml" | "xml" | "svg" | "plist" => "html",
-    "css" | "scss" => "css",
-    "py" | "pyi" => "python",
-    "sh" | "zsh" | "bash" | "ksh" => "bash",
-    "yml" | "yaml" => "yaml",
-    "swift" => "swift",
-    "kt" | "kts" => "kotlin",
-    "go" => "go",
-    "c" | "h" => "c",
-    // Use the registry names of the bundled grammars for both editor buffers and diffs.
-    "agda" | "lagda" => "agda",
-    "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" => "cpp",
-    "cs" => "csharp",
-    "ejs" => "ejs",
-    "erb" | "rhtml" => "erb",
-    "hs" => "haskell",
-    "java" => "java",
-    "jsdoc" => "jsdoc",
-    "jl" => "julia",
-    "ml" => "ocaml",
-    "mli" => "ocaml_interface",
-    "php" | "phtml" => "php",
-    "regex" => "regex",
-    "rb" | "rake" | "gemspec" => "ruby",
-    "scala" | "sc" => "scala",
-    "v" | "vh" | "sv" | "svh" => "verilog",
-    "wgsl" => "wgsl",
-    _ => "text",
-  }
-}
-
 /// The name of a file's language as the status bar shows it.
 fn language_label(path: &Path) -> &'static str {
   if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jsonc")) {
@@ -1317,6 +1267,7 @@ fn language_label(path: &Path) -> &'static str {
     "json" => "JSON",
     "gitignore" => "Git Ignore",
     "dotenv" => "Environment",
+    "log" => "Log",
     "dockerfile" => "Dockerfile",
     "markdown" => "Markdown",
     "typescript" => "TypeScript",
@@ -1324,6 +1275,7 @@ fn language_label(path: &Path) -> &'static str {
     "vue" => "Vue",
     "javascript" => "JavaScript",
     "html" => "HTML",
+    "xml" => "XML",
     "css" => "CSS",
     "python" => "Python",
     "bash" => "Shell",
@@ -1352,7 +1304,7 @@ fn language_label(path: &Path) -> &'static str {
   }
 }
 
-/// The highlighter of `.env` and `.gitignore` files. It slices the runs computed when the file was read; only an edit computes them
+/// The highlighter for line-based files. It slices the runs computed when the file was read; only an edit computes them
 /// again, from the new text.
 struct LineHighlighter {
   language: Language,

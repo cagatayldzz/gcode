@@ -1,0 +1,15 @@
+{
+  // Dependency snapshots support comments and trailing commas.
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "example",
+      "dependencies": {
+        "demo": "^1.0.0",
+      },
+    },
+  },
+  "packages": {
+    "demo": ["demo@1.0.0", "", {}, "sha512-placeholder"],
+  },
+}

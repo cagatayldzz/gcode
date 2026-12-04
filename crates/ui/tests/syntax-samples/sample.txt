@@ -1,0 +1,2 @@
+Plain text can contain punctuation without activating a code grammar:
+if (ready) { print("available"); } # status=true

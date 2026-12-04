@@ -265,7 +265,7 @@ pub(super) fn explorer_file_icon(path: &Path, palette: &crate::theme::Colors) ->
       "javascript" => ("icons/code.svg", palette.modified),
       "typescript" | "tsx" => ("icons/file-braces.svg", palette.link),
       "bash" => ("icons/terminal.svg", palette.text_secondary),
-      "html" => ("icons/code-xml.svg", palette.plist_icon),
+      "html" | "xml" => ("icons/code-xml.svg", palette.plist_icon),
       "css" => ("icons/palette.svg", palette.link),
       "python" => ("icons/file-code-corner.svg", palette.link),
       "swift" => ("icons/feather.svg", palette.plist_icon),

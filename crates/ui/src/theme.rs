@@ -2,10 +2,7 @@
 //! The palettes follow the GitHub Default editor themes (https://github.com/primer/github-vscode-theme).
 
 use gpui_kit::{
-  component::{
-    highlighter::{SyntaxColors, ThemeStyle},
-    ActiveTheme as _, Theme, ThemeMode,
-  },
+  component::{ActiveTheme as _, Theme, ThemeMode},
   *,
 };
 use ws_storage::{FontChoice, ThemeChoice};
@@ -38,6 +35,8 @@ pub(crate) struct Colors {
   pub selected: Hsla,
   /// A selected row while the pointer is on it: a little deeper than `selected`, so that the pointer still shows.
   pub selected_hover: Hsla,
+  /// The Explorer tree guide for an expanded folder.
+  pub explorer_guide: Hsla,
   pub explorer_selected: Hsla,
   pub explorer_selected_text: Hsla,
   pub plist_icon: Hsla,
@@ -91,7 +90,7 @@ pub(crate) fn row_divider(palette: &Colors) -> Hsla {
   palette.border.opacity(0.5)
 }
 
-/// Encode a theme color for the syntax theme configuration.
+/// Convert an RGB palette entry to the color representation used by the theme.
 fn hex(value: u32) -> Hsla {
   rgb(value).into()
 }
@@ -131,6 +130,7 @@ impl Colors {
       control_border: hex(0x30363d),
       selected: hex(0x172b45),
       selected_hover: hex(0x1f3a5c),
+      explorer_guide: hex(0x21262d),
       explorer_selected: hex(0x6e7681).opacity(0.4),
       explorer_selected_text: hex(0xe6edf3),
       plist_icon: hex(0xf0883e),
@@ -181,6 +181,7 @@ impl Colors {
       control_border: hex(0xd0d7de),
       selected: hex(0xddf4ff),
       selected_hover: hex(0xc4e7fb),
+      explorer_guide: hex(0xd0d7de).opacity(0.15),
       explorer_selected: hex(0xafb8c1).opacity(0.2),
       explorer_selected_text: text,
       plist_icon: hex(0xbc4c00),
@@ -227,55 +228,6 @@ pub(crate) fn colors(cx: &App) -> Colors {
   }
 }
 
-/// Look up the color assigned to a syntax role.
-fn syntax_color(color: Hsla) -> Option<ThemeStyle> {
-  syntax_json(serde_json::json!({ "color": color }))
-}
-
-/// Build the Kit syntax theme from application-defined semantic colors.
-fn syntax_json(value: serde_json::Value) -> Option<ThemeStyle> {
-  serde_json::from_value(value).ok()
-}
-
-/// Shared syntax roles used by the editor and minimap across languages.
-fn github_syntax(syntax: &mut SyntaxColors, c: &Colors, dark: bool) {
-  let text = syntax_color(c.text);
-  let blue = syntax_color(hex(if dark { 0x79c0ff } else { 0x0550ae }));
-  let string = syntax_color(hex(if dark { 0xa5d6ff } else { 0x0a3069 }));
-  syntax.property = blue;
-  syntax.attribute = blue;
-  syntax.operator = blue;
-  syntax.text_literal = blue;
-  syntax.text_code_span = blue;
-  syntax.link_uri = string;
-  syntax.link_text = text;
-  syntax.string_escape = string;
-  syntax.string_regex = string;
-  syntax.string_special = string;
-  syntax.string_special_symbol = string;
-  syntax.preproc = syntax.keyword;
-  // Markdown: headings and rules bold in the heading blue, list markers orange, the cells' pipes gold, emphasis in the text color.
-  let heading = hex(if dark { 0x1f6feb } else { 0x0550ae });
-  syntax.title = syntax_json(serde_json::json!({ "color": heading, "font_weight": 700 }));
-  syntax.punctuation_list_marker = syntax.constructor;
-  syntax.variant = syntax_color(hex(if dark { 0xf2cc60 } else { 0x9a6700 }));
-  syntax.emphasis = syntax_json(serde_json::json!({ "color": c.text, "font_style": "italic" }));
-  syntax.emphasis_strong = syntax_json(serde_json::json!({ "color": c.text, "font_weight": 700 }));
-  for role in [
-    &mut syntax.type_,
-    &mut syntax.variable,
-    &mut syntax.variable_special,
-    &mut syntax.embedded,
-    &mut syntax.enum_,
-    &mut syntax.primary,
-    &mut syntax.punctuation,
-    &mut syntax.punctuation_bracket,
-    &mut syntax.punctuation_delimiter,
-  ] {
-    *role = text;
-  }
-}
-
 /// Applies the chosen appearance (the system's, unless the user picked one) with the app's colors and fonts.
 pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size: u32, window: &mut Window, cx: &mut App) {
   match choice {
@@ -301,27 +253,7 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     style.editor_active_line = Some(c.hover);
     style.editor_line_number = Some(hex(if dark { 0x6e7681 } else { 0x8c959f }));
     style.editor_active_line_number = Some(c.text);
-    let (label, string, literal, keyword, type_name, function, tag) = if dark {
-      (hex(0x7ee787), hex(0xa5d6ff), hex(0x79c0ff), hex(0xff7b72), hex(0xffa657), hex(0xd2a8ff), hex(0x7ee787))
-    } else {
-      (hex(0x0550ae), hex(0x0a3069), hex(0x0550ae), hex(0xcf222e), hex(0x953800), hex(0x8250df), hex(0x116329))
-    };
-    let syntax = &mut style.syntax;
-    // JSON and YAML keys have their own syntax role.
-    syntax.label = syntax_color(label);
-    // The name of a class that is built or listed, and the names of the line-based files (see `minimap::outline`).
-    syntax.constructor = syntax_color(type_name);
-    syntax.comment = syntax_color(hex(if dark { 0x8b949e } else { 0x8c959f }));
-    syntax.comment_doc = syntax.comment;
-    syntax.string = syntax_color(string);
-    syntax.keyword = syntax_color(keyword);
-    syntax.function = syntax_color(function);
-    syntax.tag = syntax_color(tag);
-    let literal = syntax_color(literal);
-    syntax.boolean = literal;
-    syntax.constant = literal;
-    syntax.number = literal;
-    github_syntax(syntax, &c, dark);
+    crate::syntax::apply_palette(&mut style.syntax, c.text, dark);
 
     let colors = &mut theme.colors;
     colors.background = c.background;

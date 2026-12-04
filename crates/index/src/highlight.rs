@@ -1,9 +1,11 @@
-//! Highlighting of the line-based languages the syntax highlighter has no grammar for (`.env`, `.gitignore`).
+//! Highlighting of the line-based languages the syntax highlighter handles without a parser, including logs and configuration files.
 //!
 //! The whole text is classified once into [`Highlights`]: ordered runs that cover every byte, newlines included, which is what
 //! an editor lays its text out from. Drawing then only slices the runs ([`Highlights::slice`]) instead of reading the text again.
 
 use std::ops::Range;
+
+mod log;
 
 /// A language [`Highlights`] can be computed for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,11 +16,12 @@ pub enum Language {
   Gitignore,
   /// Instructions (`FROM`, `RUN`, ...), variables and `#` comments; a line ending in `\` continues on the next one.
   Dockerfile,
+  /// Timestamped application output and severity markers.
+  Log,
 }
 
 impl Language {
-  /// The language of a file name, if it is one of these: `.gitignore`, `.env`, `.env.*`, `*.env`, `Dockerfile`, `Dockerfile.*`,
-  /// `*.Dockerfile` and `Containerfile`.
+  /// Resolve known line-based file names and extensions.
   pub fn for_file_name(name: &str) -> Option<Self> {
     let lower = name.to_ascii_lowercase();
     if name == ".gitignore" {
@@ -27,6 +30,8 @@ impl Language {
       Some(Self::Dotenv)
     } else if lower == "dockerfile" || lower == "containerfile" || lower.starts_with("dockerfile.") || lower.ends_with(".dockerfile") {
       Some(Self::Dockerfile)
+    } else if lower.ends_with(".log") {
+      Some(Self::Log)
     } else {
       None
     }
@@ -38,6 +43,7 @@ impl Language {
       Self::Dotenv => "dotenv",
       Self::Gitignore => "gitignore",
       Self::Dockerfile => "dockerfile",
+      Self::Log => "log",
     }
   }
 
@@ -47,6 +53,7 @@ impl Language {
       "dotenv" => Some(Self::Dotenv),
       "gitignore" => Some(Self::Gitignore),
       "dockerfile" => Some(Self::Dockerfile),
+      "log" => Some(Self::Log),
       _ => None,
     }
   }
@@ -74,6 +81,8 @@ pub enum Role {
   Entity,
   /// The characters of a `[...]` class of a `.gitignore` pattern.
   Constant,
+  /// An error or fatal severity marker in a log.
+  Error,
 }
 
 /// A stretch of the text and what it is; `None` is plain text.
@@ -103,6 +112,7 @@ impl Highlights {
           Language::Dotenv => dotenv_line(body, offset, &mut builder),
           Language::Gitignore => gitignore_line(body, offset, &mut builder),
           Language::Dockerfile => continued = dockerfile_line(body, offset, continued, &mut builder),
+          Language::Log => log::highlight_line(body, offset, &mut builder),
         }
         offset += line.len();
       }

@@ -1,0 +1,13 @@
+# Example pipeline with an alias, nested mappings and a multiline script.
+variables: &defaults
+  enabled: true
+  retries: 3
+
+jobs:
+  - job: build
+    variables: *defaults
+    steps:
+      - script: |
+          bun install --frozen-lockfile
+          bun run check
+        displayName: "Validate workspace"

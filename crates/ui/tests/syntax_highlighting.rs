@@ -1,5 +1,9 @@
 //! Verifies that the upstream grammars and their highlights load through the editor highlighter.
 
+#[allow(dead_code)]
+#[path = "../src/minimap/outline.rs"]
+mod outline;
+
 #[path = "../src/syntax.rs"]
 mod syntax;
 
@@ -7,6 +11,8 @@ use gpui_kit::{
   base::input::Rope,
   component::highlighter::{HighlightTheme, SyntaxHighlighter},
 };
+use std::{collections::BTreeMap, path::Path, sync::Arc};
+use ws_index::highlight::{Highlights, Language};
 
 /// Exercise every upstream grammar with a small example, including parsers for templates and embedded languages.
 #[test]
@@ -61,4 +67,92 @@ fn upstream_parsers_load_and_parse_representative_source() {
     }
   }
   assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A byte range and foreground RGB value on one line of a reference document.
+type ColorSpan = (usize, usize, u32);
+
+/// Compare both editor palettes against VS Code TextMate captures for the representative documents.
+#[test]
+fn github_themes_match_the_reference_colors() {
+  syntax::register_highlights();
+
+  // The limit is zero when the fixture matches fully. Other limits document the remaining
+  // parser differences and prevent a future change from increasing the number of mismatches.
+  let cases = [
+    ("sample.css", include_str!("syntax-samples/sample.css"), 40),
+    ("sample.html", include_str!("syntax-samples/sample.html"), 15),
+    ("sample.js", include_str!("syntax-samples/sample.js"), 48),
+    ("sample.mjs", include_str!("syntax-samples/sample.mjs"), 7),
+    ("sample.ts", include_str!("syntax-samples/sample.ts"), 60),
+    ("sample.tsx", include_str!("syntax-samples/sample.tsx"), 0),
+    ("sample.json", include_str!("syntax-samples/sample.json"), 4),
+    ("bun.lock", include_str!("syntax-samples/bun.lock"), 0),
+    ("sample.yaml", include_str!("syntax-samples/sample.yaml"), 4),
+    ("sample.yml", include_str!("syntax-samples/sample.yml"), 0),
+    ("sample.sh", include_str!("syntax-samples/sample.sh"), 12),
+    ("sample.svg", include_str!("syntax-samples/sample.svg"), 0),
+    ("sample.md", include_str!("syntax-samples/sample.md"), 61),
+    ("sample.toml", include_str!("syntax-samples/sample.toml"), 0),
+    ("sample.tpl", include_str!("syntax-samples/sample.tpl"), 0),
+    ("sample.txt", include_str!("syntax-samples/sample.txt"), 0),
+    ("sample.log", include_str!("syntax-samples/sample.log"), 0),
+  ];
+
+  // Both render paths use the production language selection and syntax palette.
+  for (dark, mode, foreground, snapshot) in [
+    (true, "dark", 0xe6edf3, include_str!("syntax-samples/github-dark.colors.json")),
+    (false, "light", 0x1f2328, include_str!("syntax-samples/github-light.colors.json")),
+  ] {
+    let foreground = gpui_kit::rgb(foreground).into();
+    let mut theme = if dark { HighlightTheme::default_dark() } else { HighlightTheme::default_light() };
+    syntax::apply_palette(&mut Arc::make_mut(&mut theme).style.syntax, foreground, dark);
+
+    let reference: BTreeMap<String, Vec<Vec<ColorSpan>>> = serde_json::from_str(snapshot).unwrap();
+    assert_eq!(reference.len(), cases.len());
+    for (name, source, allowed) in cases {
+      let language = syntax::language_for(Path::new(name));
+      let range = 0..source.len();
+      let styles = if let Some(line_mode) = Language::from_name(language) {
+        outline::line_styles(line_mode, &Highlights::compute(line_mode, source), &range, &*theme)
+      } else {
+        let mut highlighter = SyntaxHighlighter::new(language);
+        assert!(highlighter.update(None, &Rope::from(source), None), "{name} did not finish parsing");
+        if language != "text" {
+          assert!(highlighter.tree().is_some(), "{name} did not load its grammar and highlight query");
+        }
+        highlighter.styles(&range, &*theme)
+      };
+      let mut actual = vec![foreground; source.len()];
+      for (range, style) in styles {
+        if let Some(color) = style.color {
+          actual[range].fill(color);
+        }
+      }
+
+      // Unstyled characters use the theme foreground. The reference stores byte offsets per line.
+      let expected = &reference[name];
+      assert_eq!(expected.len(), source.lines().count(), "{name} changed after its reference was captured");
+      let mut position = 0;
+      let mut mismatches = Vec::new();
+      for (index, (line, spans)) in source.lines().zip(expected).enumerate() {
+        let mut expected = vec![foreground; line.len()];
+        for &(start, end, color) in spans {
+          expected[start..end].fill(gpui_kit::rgb(color).into());
+        }
+        for (offset, character) in line.char_indices() {
+          if !character.is_whitespace() && actual[position + offset] != expected[offset] {
+            mismatches.push(format!("{}:{} {character:?}", index + 1, offset + 1));
+          }
+        }
+        position += line.len() + 1;
+      }
+      assert!(
+        mismatches.len() <= allowed,
+        "{name} ({mode}): {} color differences, expected at most {allowed}. {}",
+        mismatches.len(),
+        mismatches.join(", ")
+      );
+    }
+  }
 }

@@ -79,6 +79,7 @@ pub(crate) fn line_styles(
   let string = resolver.style("string").unwrap_or_default();
   let entity = resolver.style("function").unwrap_or_default();
   let constant = resolver.style("constant").unwrap_or_default();
+  let error = resolver.style("tag.doctype").unwrap_or_default();
   let variable = resolver.style("variable").or_else(|| resolver.style("property")).unwrap_or_default();
   highlights
     .slice(range)
@@ -93,6 +94,7 @@ pub(crate) fn line_styles(
         Some(Role::Value) => string,
         Some(Role::Entity) => entity,
         Some(Role::Constant) => constant,
+        Some(Role::Error) => error,
         Some(Role::Variable) => variable,
         Some(Role::Link) => string,
         Some(Role::CommentLink) => comment,

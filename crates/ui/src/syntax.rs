@@ -1,6 +1,66 @@
-//! Registers upstream Tree-sitter resources that GPUI Kit does not load by itself.
+//! Configures syntax highlighting for editor buffers and Git diffs.
 
-use gpui_kit::component::highlighter::{LanguageConfig, LanguageRegistry};
+use gpui_kit::{
+  component::highlighter::{LanguageConfig, LanguageRegistry, SyntaxColors, ThemeStyle},
+  rgb, Hsla,
+};
+use std::path::Path;
+use ws_index::highlight::Language;
+
+/// The syntax highlighting language for a file, by its extension.
+pub(crate) fn language_for(path: &Path) -> &'static str {
+  if let Some(language) = path.file_name().and_then(|name| name.to_str()).and_then(Language::for_file_name) {
+    return language.name();
+  }
+  // Files known by their whole name, with no extension that tells the language.
+  match path.file_name().and_then(|name| name.to_str()).unwrap_or_default() {
+    "Cargo.lock" => return "toml",
+    "Gemfile" | "Rakefile" => return "ruby",
+    "bun.lock" | ".babelrc" | ".eslintrc" | ".prettierrc" | ".swcrc" | ".stylelintrc" => return "json",
+    ".zshrc" | ".zshenv" | ".zprofile" | ".bashrc" | ".bash_profile" | ".bash_aliases" | ".profile" => return "bash",
+    _ => {}
+  }
+  match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+    "rs" => "rust",
+    "rhai" => "rhai",
+    // The built-in VS Code language set opens TOML as plain text. Cargo.lock keeps its dedicated mode.
+    "json" | "jsonc" | "json5" | "webmanifest" | "code-workspace" => "json",
+    "md" | "markdown" | "mdx" => "markdown",
+    "ts" | "mts" | "cts" => "typescript",
+    "tsx" => "tsx",
+    "vue" => "vue",
+    "js" | "jsx" | "mjs" | "cjs" => "javascript",
+    "html" | "htm" | "xhtml" | "plist" => "html",
+    "xml" | "svg" => "xml",
+    "css" | "scss" => "css",
+    "py" | "pyi" => "python",
+    "sh" | "zsh" | "bash" | "ksh" => "bash",
+    "yml" | "yaml" => "yaml",
+    "swift" => "swift",
+    "kt" | "kts" => "kotlin",
+    "go" => "go",
+    "c" | "h" => "c",
+    // Use the registry names of the bundled grammars for both editor buffers and diffs.
+    "agda" | "lagda" => "agda",
+    "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" => "cpp",
+    "cs" => "csharp",
+    "ejs" => "ejs",
+    "erb" | "rhtml" => "erb",
+    "hs" => "haskell",
+    "java" => "java",
+    "jsdoc" => "jsdoc",
+    "jl" => "julia",
+    "ml" => "ocaml",
+    "mli" => "ocaml_interface",
+    "php" | "phtml" => "php",
+    "regex" => "regex",
+    "rb" | "rake" | "gemspec" => "ruby",
+    "scala" | "sc" => "scala",
+    "v" | "vh" | "sv" | "svh" => "verilog",
+    "wgsl" => "wgsl",
+    _ => "text",
+  }
+}
 
 /// Install the remaining upstream grammars and queries for both editor buffers and Git diffs.
 pub(crate) fn register_highlights() {
@@ -14,6 +74,7 @@ pub(crate) fn register_highlights() {
     ("regex", tree_sitter_regex::LANGUAGE, tree_sitter_regex::HIGHLIGHTS_QUERY, ""),
     // The upstream Verilog release supplies a parser but no highlight query.
     ("verilog", tree_sitter_verilog::LANGUAGE, "", ""),
+    ("xml", tree_sitter_xml::LANGUAGE_XML, include_str!("syntax/xml.scm"), ""),
   ] {
     registry.register(name, &LanguageConfig::new(name, grammar.into(), Vec::new(), highlights, "", locals));
   }
@@ -38,18 +99,46 @@ pub(crate) fn register_highlights() {
     registry.register("erb", &erb);
   }
 
-  // Load upstream JSX captures on top of the Kit's JavaScript and TypeScript queries.
+  // Register the pattern grammar once, then keep the Kit's other JavaScript-family injections.
+  registry.register(
+    "ecmascript_regex",
+    &LanguageConfig::new("ecmascript_regex", tree_sitter_regex::LANGUAGE.into(), Vec::new(), include_str!("syntax/tsx-regex.scm"), "", ""),
+  );
   let typescript = registry.language("typescript");
-  for name in ["javascript", "tsx"] {
+  for (name, query) in [
+    ("javascript", concat!(include_str!("syntax/tsx.scm"), include_str!("syntax/javascript.scm"))),
+    ("typescript", include_str!("syntax/typescript.scm")),
+    ("tsx", concat!(include_str!("syntax/tsx.scm"), include_str!("syntax/typescript.scm"))),
+  ] {
+    if let (Some(mut language), Some(typescript)) = (registry.language(name), &typescript) {
+      language.highlights = query.into();
+      // The queries classify declarations directly, so an overlapping local capture would hide their color.
+      language.locals = "".into();
+      language.injections = typescript
+        .injections
+        .replace(
+          "((regex) @injection.content\n  (#set! injection.language \"regex\"))",
+          "((regex pattern: (regex_pattern) @injection.content)\n  (#set! injection.language \"ecmascript_regex\"))",
+        )
+        .into();
+      language.injection_languages = typescript.injection_languages.clone();
+      language.injection_languages.push("ecmascript_regex".into());
+      registry.register(name, &language);
+    }
+  }
+
+  // Keep the Kit parsers and injections while substituting queries with GitHub color roles.
+  for (name, query) in [
+    ("bash", include_str!("syntax/bash.scm")),
+    ("css", include_str!("syntax/css.scm")),
+    ("html", include_str!("syntax/html.scm")),
+    ("json", include_str!("syntax/json.scm")),
+    ("markdown", include_str!("syntax/markdown.scm")),
+    ("markdown_inline", include_str!("syntax/markdown-inline.scm")),
+    ("yaml", include_str!("syntax/yaml.scm")),
+  ] {
     if let Some(mut language) = registry.language(name) {
-      if name == "tsx" {
-        if let Some(typescript) = &typescript {
-          language.highlights = typescript.highlights.clone();
-          language.injections = typescript.injections.clone();
-          language.injection_languages = typescript.injection_languages.clone();
-        }
-      }
-      language.highlights = format!("{}\n{}", language.highlights, tree_sitter_javascript::JSX_HIGHLIGHT_QUERY).into();
+      language.highlights = query.into();
       registry.register(name, &language);
     }
   }
@@ -64,4 +153,84 @@ pub(crate) fn register_highlights() {
     swift.highlights = tree_sitter_swift::HIGHLIGHTS_QUERY.into();
     registry.register("swift", &swift);
   }
+}
+
+/// Convert an RGB palette entry to the color representation used by syntax styles.
+fn hex(value: u32) -> Hsla {
+  rgb(value).into()
+}
+
+/// Look up the color assigned to a syntax role.
+fn syntax_color(color: Hsla) -> Option<ThemeStyle> {
+  syntax_json(serde_json::json!({ "color": color }))
+}
+
+/// Build the Kit syntax theme from application-defined semantic colors.
+fn syntax_json(value: serde_json::Value) -> Option<ThemeStyle> {
+  serde_json::from_value(value).ok()
+}
+
+/// Shared syntax roles used by the editor and minimap across languages.
+fn github_syntax(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
+  let text = syntax_color(foreground);
+  let blue = syntax_color(hex(if dark { 0x79c0ff } else { 0x0550ae }));
+  let string = syntax_color(hex(if dark { 0xa5d6ff } else { 0x0a3069 }));
+  syntax.property = blue;
+  syntax.attribute = blue;
+  syntax.operator = blue;
+  syntax.text_literal = blue;
+  syntax.text_code_span = blue;
+  syntax.link_uri = string;
+  syntax.link_text = text;
+  syntax.string_escape = string;
+  syntax.string_regex = string;
+  syntax.string_special = string;
+  syntax.string_special_symbol = string;
+  syntax.preproc = syntax.keyword;
+  // Markdown headings are bold and use the GitHub literal blue. List markers use the entity color.
+  let heading = hex(if dark { 0x79c0ff } else { 0x0550ae });
+  syntax.title = syntax_json(serde_json::json!({ "color": heading, "font_weight": 700 }));
+  syntax.punctuation_list_marker = syntax.constructor;
+  syntax.variant = syntax_color(hex(if dark { 0xf2cc60 } else { 0x9a6700 }));
+  syntax.emphasis = syntax_json(serde_json::json!({ "color": foreground, "font_style": "italic" }));
+  syntax.emphasis_strong = syntax_json(serde_json::json!({ "color": foreground, "font_weight": 700 }));
+  for role in [
+    &mut syntax.type_,
+    &mut syntax.variable,
+    &mut syntax.variable_special,
+    &mut syntax.embedded,
+    &mut syntax.enum_,
+    &mut syntax.primary,
+    &mut syntax.punctuation,
+    &mut syntax.punctuation_bracket,
+    &mut syntax.punctuation_delimiter,
+  ] {
+    *role = text;
+  }
+}
+
+/// Applies the editor palette to the Kit's syntax roles.
+pub(crate) fn apply_palette(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
+  let (label, string, literal, keyword, type_name, function, tag) = if dark {
+    (hex(0x7ee787), hex(0xa5d6ff), hex(0x79c0ff), hex(0xff7b72), hex(0xffa657), hex(0xd2a8ff), hex(0x7ee787))
+  } else {
+    (hex(0x0550ae), hex(0x0a3069), hex(0x0550ae), hex(0xcf222e), hex(0x953800), hex(0x8250df), hex(0x116329))
+  };
+  // Preserve the label palette for grammars that capture labels separately.
+  syntax.label = syntax_color(label);
+  // The name of a class that is built or listed, and the names of the line-based files (see `minimap::outline`).
+  syntax.constructor = syntax_color(type_name);
+  syntax.comment = syntax_color(hex(if dark { 0x8b949e } else { 0x6e7781 }));
+  syntax.comment_doc = syntax.comment;
+  // Log errors use the theme's strong error foreground.
+  syntax.tag_doctype = syntax_color(hex(if dark { 0xffa198 } else { 0x82071e }));
+  syntax.string = syntax_color(string);
+  syntax.keyword = syntax_color(keyword);
+  syntax.function = syntax_color(function);
+  syntax.tag = syntax_color(tag);
+  let literal = syntax_color(literal);
+  syntax.boolean = literal;
+  syntax.constant = literal;
+  syntax.number = literal;
+  github_syntax(syntax, foreground, dark);
 }

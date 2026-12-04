@@ -121,7 +121,7 @@ once per frame from the repository summary (`ExplorerMarks`).
 
 ## Image previews
 
-PNG, SVG, and ICNS previews are decoded **off the interface thread**. For an SVG in Changes, Preview renders the last-commit and working-tree
+PNG, JPEG, ICO, SVG, and ICNS previews are decoded **off the interface thread**. For an SVG in Changes, Preview renders the last-commit and working-tree
 versions side by side on demand (`ws_git::file_versions`, capped at 16 MB per image).
 
 ## Lists that stay smooth

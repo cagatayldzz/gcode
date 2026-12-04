@@ -2,55 +2,13 @@
 
 To check language detection and token colors in the editor, save a code block under the filename shown above it.
 
+The GitHub theme regression test uses the checked-in sample files and captures from the installed VS Code TextMate grammars with GitHub Dark Default and Light Default 6.4.1. Each reference stores a file's non-default spans by line as start byte, exclusive end byte and RGB color. The comparison omits whitespace, semantic tokens and bracket-pair decorations.
+
+The baseline includes JavaScript modules, JSON with Comments lockfiles, XML/SVG, logs, shell, YAML with both extensions and plain-text TOML, Helm and text modes. The VS Code installation used for this baseline had no TOML or Helm language extension.
+
 ## `sample.css`
 
-```css
-/* Syntax sample: CSS. */
-@charset "utf-8";
-@import url("reset.css") layer(base);
-@font-face {
-  font-family: "Geist";
-  src: url("geist.woff2") format("woff2");
-}
-
-:root {
-  --accent: #7ee787;
-  --space: 4px;
-  --font: "Geist", system-ui, sans-serif;
-}
-
-html,
-body {
-  margin: 0;
-  font: 14px/1.5 var(--font);
-  color: rgb(240 246 252 / 80%);
-  background: linear-gradient(to right, #0d1117 0%, hsl(215deg 28% 17%) 100%);
-}
-
-.button.primary:hover > span::before,
-#main a[href^="https"]:not(.plain):nth-child(2n + 1) {
-  padding: calc(var(--space) * 2) 1.5rem;
-  border: 1px solid var(--accent) !important;
-  transition: color 0.2s ease-in-out, transform 150ms;
-  content: "\201C";
-}
-
-@media (min-width: 768px) and (prefers-color-scheme: dark) {
-  .card {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@supports (display: grid) {
-  .grid { display: grid; }
-}
-```
+Open [sample.css](sample.css) directly.
 
 ## `sample.go`
 
@@ -129,114 +87,11 @@ string`
 
 ## `sample.html`
 
-```html
-<!DOCTYPE html>
-<!-- Syntax sample: HTML. -->
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sample &amp; Test</title>
-    <link rel="stylesheet" href="style.css" />
-    <style>
-      body { color: #fff; margin: 0; }
-      .box > p:first-child { font-weight: bold; }
-    </style>
-    <script type="module">
-      const answer = 42;
-      document.querySelector("#main").addEventListener("click", () => console.log(answer));
-    </script>
-  </head>
-  <body class="page dark" data-theme='dark' hidden>
-    <header id="top">
-      <nav aria-label="Main">
-        <a href="https://example.com/?a=1&b=2" target="_blank" rel="noopener">Home</a>
-        <a href="#about">About</a>
-      </nav>
-    </header>
-    <main id="main">
-      <h1>Hello, <em>world</em>&nbsp;&copy;</h1>
-      <img src="logo.png" alt="Logo" width="32" height="32" />
-      <form action="/submit" method="post">
-        <label for="name">Name</label>
-        <input id="name" name="name" type="text" required disabled />
-        <select><option value="1" selected>One</option></select>
-        <button type="submit" onclick="send()">Send</button>
-      </form>
-      <table>
-        <tr><th>Name</th><td>Ada</td></tr>
-      </table>
-      <pre><code>let x = 1 &lt; 2;</code></pre>
-    </main>
-  </body>
-</html>
-```
+Open [sample.html](sample.html) directly.
 
 ## `sample.js`
 
-```javascript
-// Syntax sample: JavaScript.
-"use strict";
-
-const path = require("path");
-const { EventEmitter } = require("events");
-import defaultExport, { named as alias } from "./module.js";
-
-/**
- * A documented class.
- * @param {number} start
- */
-class Counter extends EventEmitter {
-  static instances = 0;
-  #count = 0;
-
-  constructor(start = 0) {
-    super();
-    this.#count = start;
-    Counter.instances++;
-  }
-
-  get value() {
-    return this.#count;
-  }
-
-  increment(step = 1) {
-    this.#count += step;
-    this.emit("change", this.#count);
-    return this;
-  }
-}
-
-const pattern = /(\d+)-(?<name>[a-z]+)/gi;
-const template = `Total: ${[1, 2, 3].reduce((a, b) => a + b, 0)} for ${path.sep}`;
-const object = { key: "value", "quoted-key": 1, [`computed`]: true, method() {}, get x() { return 1; } };
-const { key, ...rest } = object;
-const big = 10n ** 3n;
-
-function* generate(limit) {
-  for (let i = 0; i < limit; i++) yield i;
-}
-
-async function main() {
-  try {
-    const response = await fetch("https://example.com/api", { method: "POST" });
-    const data = await response.json();
-    console.log(data?.items?.[0] ?? null, key, rest, big, pattern.exec("1-a"));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-  } finally {
-    new Counter(1).increment().on("change", (value) => void value);
-  }
-  switch (typeof defaultExport) {
-    case "function":
-      break;
-    default:
-      alias();
-  }
-}
-
-main().then(() => process.exit(0));
-```
+Open [sample.js](sample.js) directly.
 
 ## `sample.jsx`
 
@@ -514,155 +369,11 @@ do {
 
 ## `sample.ts`
 
-```typescript
-// Syntax sample: TypeScript.
-import type { Readable } from "node:stream";
-import { readFile as read, type PathLike } from "node:fs/promises";
-import * as path from "node:path";
-
-/** A documented enum. */
-export enum Level {
-  Low = 1,
-  High = "high",
-}
-
-export const enum Flag {
-  On,
-  Off,
-}
-
-declare const VERSION: string;
-declare module "virtual" {
-  export const answer: number;
-}
-
-export interface User {
-  readonly id: number;
-  name: string;
-  tags?: string[];
-  [key: string]: unknown;
-}
-
-export type Result<T, E extends Error = Error> = { ok: true; value: T } | { ok: false; error: E };
-type Keys = keyof User;
-type Mapped = { [K in Keys]?: User[K] };
-type Cond<T> = T extends string ? "text" : T extends number ? "number" : never;
-
-abstract class Store<T extends { id: number }> {
-  private items = new Map<number, T>();
-  protected static count = 0;
-  #secret = Symbol("secret");
-
-  constructor(public readonly name: string, private limit: number = 10) {}
-
-  abstract validate(item: T): boolean;
-
-  add(item: T): this {
-    if (!this.validate(item) || this.items.size >= this.limit) {
-      throw new RangeError(`Store ${this.name} is full`);
-    }
-    this.items.set(item.id, item);
-    return this;
-  }
-
-  get size(): number {
-    return this.items.size;
-  }
-}
-
-function assertUser(value: unknown): asserts value is User {
-  if (typeof value !== "object" || value === null) throw new TypeError("not a user");
-}
-
-export async function load<T>(file: PathLike, parse: (text: string) => T): Promise<Result<T>> {
-  try {
-    const text = await read(file, { encoding: "utf8" });
-    return { ok: true, value: parse(text) };
-  } catch (error) {
-    return { ok: false, error: error as Error };
-  }
-}
-
-const pattern = /^[a-z]+\d{2,}$/giu;
-const big = 123_456n;
-const hex = 0xff;
-const template = `Level ${Level.High} of ${path.basename("a/b.ts")}`;
-const optional = (null as User | null)?.name ?? "anonymous";
-let tuple: [string, number, ...boolean[]] = ["a", 1, true];
-const fn = <T,>(value: T): T => value;
-
-@sealed
-class Decorated {
-  @log method(@inject() arg: string) {}
-}
-
-label: for (const [index, char] of [..."abc"].entries()) {
-  if (index > 1) break label;
-  console.log(char, VERSION, pattern.test(char), big, hex, template, optional, tuple, fn(1));
-}
-```
+Open [sample.ts](sample.ts) directly.
 
 ## `sample.tsx`
 
-```tsx
-// Syntax sample: TSX.
-import React, { useEffect, useState, type ReactNode } from "react";
-import { Icons } from "./icons";
-
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  label: string;
-  count?: number;
-  icon?: ReactNode;
-  onPress?: (event: React.MouseEvent<HTMLButtonElement>) => void;
-}
-
-type ListProps<T> = { items: readonly T[]; render: (item: T, index: number) => ReactNode };
-
-function List<T extends { id: string }>({ items, render }: ListProps<T>) {
-  return (
-    <ul className="list">
-      {items.map((item, index) => (
-        <li key={item.id}>{render(item, index)}</li>
-      ))}
-    </ul>
-  );
-}
-
-export function Button({ label, count = 0, icon, onPress, ...rest }: ButtonProps) {
-  const [pressed, setPressed] = useState<boolean>(false);
-
-  useEffect(() => {
-    document.title = `${label} (${count})`;
-    return () => void (document.title = "");
-  }, [label, count]);
-
-  return (
-    <>
-      <button
-        type="button"
-        className={pressed ? "btn btn-active" : "btn"}
-        aria-pressed={pressed}
-        data-count={count}
-        onClick={(event) => {
-          setPressed((value) => !value);
-          onPress?.(event);
-        }}
-        {...rest}
-      >
-        {icon ?? <Icons.Plus size={16} />}
-        <span style={{ marginLeft: 4 }}>{label}</span>
-        {count > 0 && <b>{count}</b>}
-      </button>
-      {/* A JSX comment. */}
-      <List items={[{ id: "a" }, { id: "b" }]} render={(item) => <em>{item.id}</em>} />
-    </>
-  );
-}
-
-export default function App(): JSX.Element {
-  return <Button label="Save &amp; close" count={3} disabled />;
-}
-```
+Open [sample.tsx](sample.tsx) directly. It includes JSX elements and fragments, generic components, type expressions, callbacks, templates, regex literals, classes, and async code.
 
 ## `Dockerfile`
 

@@ -1,0 +1,6 @@
+2026-12-04T08:15:00.123Z [TRACE] Starting worker
+2026-12-04T08:15:01Z [DEBUG] Reading "settings.json"
+2026-12-04T08:15:02Z [INFO] Listening at http://localhost:8080
+2026-12-04T08:15:03Z [WARN] Retry 3 returned false
+2026-12-04T08:15:04Z [ERROR] RequestException id=01234567-abcd-1234-9876-0123456789ab
+  at Worker.run (worker.ts:42:8)

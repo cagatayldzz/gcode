@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A status icon with a reusable gradient. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img">
+  <title>Ready &amp; available</title>
+  <defs>
+    <linearGradient id="status">
+      <stop offset="0%" stop-color="#7ee787"/>
+      <stop offset="100%" stop-color="#116329"/>
+    </linearGradient>
+  </defs>
+  <circle cx="12" cy="12" r="10" fill="url(#status)"/>
+</svg>
