@@ -23,6 +23,7 @@ mod find_bar;
 mod job_scope;
 mod labels;
 mod line_comments;
+mod line_edits;
 mod mention_picker;
 mod menus;
 mod merge_dialog;
@@ -101,6 +102,18 @@ actions!(
     AddLineComment,
     RemoveLineComment,
     ToggleLineComment,
+    // Wrap or unwrap the active selection with the language's block comment markers.
+    ToggleBlockComment,
+    // Move the selected logical lines toward the top of the buffer.
+    MoveLineUp,
+    // Move the selected logical lines toward the bottom of the buffer.
+    MoveLineDown,
+    // Duplicate the selected logical lines above their original position.
+    DuplicateLineUp,
+    // Duplicate the selected logical lines below their original position.
+    DuplicateLineDown,
+    // Delete the logical lines touched by the active selection.
+    DeleteLine,
     // In the editor: select the next place the selected text (or the word at the cursor) occurs, keeping the selections so far.
     SelectNextOccurrence,
     // In the editor: the find widget, and the same with the replace row open.

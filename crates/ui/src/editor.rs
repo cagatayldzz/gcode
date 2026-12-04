@@ -1127,6 +1127,43 @@ impl EditorPanel {
     Ok(true)
   }
 
+  /// Toggle a block comment around the active selection, keeping the change undoable as one step.
+  pub(crate) fn toggle_block_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    let Some(path) = self.tabs.current().filter(|_| !self.report_active) else { return Ok(()) };
+    let Some(file) = self.files.get(path) else { return Ok(()) };
+    file.state.update(cx, |state, cx| {
+      // Apply the command only when its editable document owns the focus.
+      if !state.is_editable() || !state.focus_handle(cx).contains_focused(window, cx) {
+        return Ok(());
+      }
+      let markers = line_comments::block_markers(language_for(path)).ok_or_else(|| format!("{} has no block comments.", language_label(path)))?;
+      let edit = line_comments::block_edit(&state.text().to_string(), state.selected_range(), markers)?;
+      let reversed = state.is_selection_reversed();
+      state.set_selected_range(edit.range, cx);
+      state.replace(edit.text, window, cx);
+      state.set_selected_range_with_direction(edit.selection, reversed, cx);
+      Ok(())
+    })
+  }
+
+  /// Apply an atomic logical-line edit to the focused document and restore the active selection.
+  pub(crate) fn edit_lines(&mut self, operation: crate::line_edits::Operation, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(path) = self.tabs.current().filter(|_| !self.report_active) else { return };
+    let Some(file) = self.files.get(path) else { return };
+    let crlf = file.crlf;
+    file.state.update(cx, |state, cx| {
+      // Skip read-only tabs and other inputs, even when invoked from the command palette.
+      if !state.is_editable() || !state.focus_handle(cx).contains_focused(window, cx) {
+        return;
+      }
+      let reversed = state.is_selection_reversed();
+      let Some(edit) = crate::line_edits::edit(state.text(), state.selected_range(), operation, crlf) else { return };
+      state.set_selected_range(edit.range, cx);
+      state.replace(edit.text, window, cx);
+      state.set_selected_range_with_direction(edit.selection, reversed, cx);
+    });
+  }
+
   /// Add Next Occurrence (⌘D): the first press selects the word at the cursor; each next press adds the next place the selected text
   /// occurs, wrapping around the file. Does nothing unless the file's editor has the focus.
   pub fn select_next_occurrence(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

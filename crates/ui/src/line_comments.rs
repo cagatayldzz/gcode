@@ -165,3 +165,52 @@ pub(crate) fn edit(text: &str, selection: Range<usize>, markers: (&str, &str), m
   };
   Some(Edit { range: first..block_end, text: out, selection: map(selection.start)..map(selection.end) })
 }
+
+/// Return paired comment markers for languages with block comments.
+pub(crate) fn block_markers(language: &str) -> Option<(&'static str, &'static str)> {
+  match language {
+    "rust" | "rhai" | "javascript" | "typescript" | "tsx" | "go" | "swift" | "kotlin" | "c" | "cpp" | "csharp" | "java" | "css" | "scss" | "php"
+    | "scala" | "verilog" | "wgsl" => Some(("/*", "*/")),
+    "html" | "markdown" | "xml" | "vue" => Some(("<!--", "-->")),
+    "haskell" | "agda" => Some(("{-", "-}")),
+    "ocaml" | "ocaml_interface" => Some(("(*", "*)")),
+    "julia" => Some(("#=", "=#")),
+    "ejs" | "erb" => Some(("<%#", "%>")),
+    _ => None,
+  }
+}
+
+/// Toggle one block around the selected text, or insert an empty block at the caret.
+pub(crate) fn block_edit(text: &str, selection: Range<usize>, markers: (&str, &str)) -> Result<Edit, &'static str> {
+  let (open, close) = markers;
+  let selected = &text[selection.clone()];
+  // A block can start at the selection or before it, including a caret placed inside it.
+  let opener = if text[selection.start..].starts_with(open) { Some(selection.start) } else { text[..selection.start].rfind(open) };
+  if let Some(start) = opener {
+    let after_open = start + open.len();
+    if let Some(length) = text[after_open..].find(close) {
+      let before_close = after_open + length;
+      let end = before_close + close.len();
+      if selection.start < end && selection.end <= end {
+        // Remove only the padding beside each delimiter, leaving indentation and line endings inside intact.
+        let body = &text[after_open..before_close];
+        let content_start = after_open + usize::from(body.starts_with(' '));
+        let content_end = (before_close - usize::from(body.ends_with(' '))).max(content_start);
+        let translate = |offset: usize| start + offset.clamp(content_start, content_end) - content_start;
+        return Ok(Edit {
+          range: start..end,
+          text: text[content_start..content_end].into(),
+          selection: translate(selection.start)..translate(selection.end),
+        });
+      }
+    }
+  }
+
+  // A closing delimiter in the selection would otherwise end the new comment prematurely.
+  if selected.contains(close) {
+    return Err("The selection contains a block comment closing marker.");
+  }
+  let content_start = selection.start + open.len() + 1;
+  let content_end = content_start + selected.len();
+  Ok(Edit { range: selection, text: format!("{open} {selected} {close}"), selection: content_start..content_end })
+}

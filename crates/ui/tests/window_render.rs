@@ -869,3 +869,72 @@ fn the_simulator_updates_in_the_regular_workspace(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// Route line commands through the workspace and verify that one undo reverses the last command.
+#[gpui_kit::test]
+fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let file = project.join("lines.css");
+  fs::write(&file, "one\ntwo\nthree").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+
+  // Open the document through Explorer so the same editor focus gate applies as in the real workspace.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", file.display())));
+    let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("file in Explorer").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  // Opening a preview in an unsplit workspace keeps Explorer focus until the text is clicked.
+  cx.update_window(handle, |_, window, cx| {
+    let viewport = window.viewport_size();
+    let point = gpui_kit::point(viewport.width * 0.65, viewport.height * 0.35);
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  cx.simulate_keystrokes(handle, "cmd-up");
+  cx.dispatch_action(handle, ws_ui::MoveLineDown);
+  cx.dispatch_action(handle, ws_ui::DuplicateLineDown);
+  cx.dispatch_action(handle, ws_ui::DeleteLine);
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\nthree");
+
+  // Undo restores the duplicate deleted by the final action and leaves the earlier move intact.
+  cx.simulate_keystrokes(handle, "cmd-z");
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\none\nthree");
+
+  // A block comment wraps the focused selection and the same action unwraps it.
+  cx.simulate_keystrokes(handle, "cmd-a");
+  cx.dispatch_action(handle, ws_ui::ToggleBlockComment);
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "/* two\none\none\nthree */");
+  cx.dispatch_action(handle, ws_ui::ToggleBlockComment);
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\none\nthree");
+}

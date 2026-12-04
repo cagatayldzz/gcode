@@ -3,10 +3,11 @@
 //! A command is an `Action`, the same one a button, a menu item or a key runs, so the palette adds no command of its own.
 
 use crate::{
-  components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DisableProjectLanguageServers,
-  EditProfiles, EnableProjectLanguageServers, FindInFile, GoToFile, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile,
-  SaveFile, SearchProject, SelectNextOccurrence, ShowShortcuts, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleLineComment,
-  ToggleProjectSettings, ToggleTerminal, ViewOnHost,
+  components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DeleteLine,
+  DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, GoToFile, MoveLineDown,
+  MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SaveFile, SearchProject, SelectNextOccurrence,
+  ShowShortcuts, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal,
+  ViewOnHost,
 };
 use gpui_kit::{
   component::{
@@ -80,6 +81,12 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Add Line Comment", &["comment out", "#", "//"], AddLineComment),
     entry("Remove Line Comment", &["uncomment", "comment in"], RemoveLineComment),
     entry("Toggle Line Comment", &["comment", "uncomment"], ToggleLineComment),
+    entry("Toggle Block Comment", &["comment", "uncomment", "selection"], ToggleBlockComment),
+    entry("Move Line Up", &["line"], MoveLineUp),
+    entry("Move Line Down", &["line"], MoveLineDown),
+    entry("Copy Line Up", &["duplicate"], DuplicateLineUp),
+    entry("Copy Line Down", &["duplicate"], DuplicateLineDown),
+    entry("Delete Line", &["line"], DeleteLine),
     entry("Find in File", &["search", "replace"], FindInFile),
     entry("Replace in File", &["find", "substitute"], ReplaceInFile),
     entry("Add Next Occurrence", &["select", "multi cursor", "same word"], SelectNextOccurrence),

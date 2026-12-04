@@ -2,6 +2,7 @@
 
 use crate::job_scope::{self, Draft, Drafts};
 use crate::line_comments::CommentMode;
+use crate::line_edits::{Direction as LineDirection, Operation as LineOperation};
 use crate::{
   agents::{AgentKind, AgentTabs},
   all_changes::{AllChanges, OpenChangedFile},
@@ -27,10 +28,10 @@ use crate::{
   terminal_layout::{Arrangement, Direction, Node},
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM, FONT_SIZE_XS},
   updates::{AppUpdate, UpdatePanel},
-  AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, DisableProjectLanguageServers, EditProfiles,
-  EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment,
-  ReplaceInFile, SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleLineComment,
-  ToggleProjectSettings, ToggleTerminal, ViewOnHost,
+  AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, DeleteLine, DisableProjectLanguageServers,
+  DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, MoveLineDown,
+  MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SearchProject, SelectNextOccurrence, SplitDown,
+  SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, ViewOnHost,
 };
 use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
@@ -1021,6 +1022,38 @@ impl Workspace {
     self.comment_lines(CommentMode::Toggle, window, cx);
   }
 
+  /// Toggle the selected block in the focused editor and surface unsupported language modes.
+  pub fn toggle_block_comment(&mut self, _: &ToggleBlockComment, window: &mut Window, cx: &mut Context<Self>) {
+    if let Err(message) = self.focused_editor(window, cx).update(cx, |editor, cx| editor.toggle_block_comment(window, cx)) {
+      window.push_notification(Notification::info(message), cx);
+    }
+  }
+
+  /// Move the selected lines up by one logical line.
+  pub fn move_line_up(&mut self, _: &MoveLineUp, window: &mut Window, cx: &mut Context<Self>) {
+    self.focused_editor(window, cx).update(cx, |editor, cx| editor.edit_lines(LineOperation::Move(LineDirection::Up), window, cx));
+  }
+
+  /// Move the selected lines down by one logical line.
+  pub fn move_line_down(&mut self, _: &MoveLineDown, window: &mut Window, cx: &mut Context<Self>) {
+    self.focused_editor(window, cx).update(cx, |editor, cx| editor.edit_lines(LineOperation::Move(LineDirection::Down), window, cx));
+  }
+
+  /// Duplicate the selected lines above their original position.
+  pub fn duplicate_line_up(&mut self, _: &DuplicateLineUp, window: &mut Window, cx: &mut Context<Self>) {
+    self.focused_editor(window, cx).update(cx, |editor, cx| editor.edit_lines(LineOperation::Duplicate(LineDirection::Up), window, cx));
+  }
+
+  /// Duplicate the selected lines below their original position.
+  pub fn duplicate_line_down(&mut self, _: &DuplicateLineDown, window: &mut Window, cx: &mut Context<Self>) {
+    self.focused_editor(window, cx).update(cx, |editor, cx| editor.edit_lines(LineOperation::Duplicate(LineDirection::Down), window, cx));
+  }
+
+  /// Delete the selected logical lines.
+  pub fn delete_line(&mut self, _: &DeleteLine, window: &mut Window, cx: &mut Context<Self>) {
+    self.focused_editor(window, cx).update(cx, |editor, cx| editor.edit_lines(LineOperation::Delete, window, cx));
+  }
+
   /// Add Next Occurrence (⌘D in the editor): see `EditorPanel::select_next_occurrence`.
   pub fn select_next_occurrence(&mut self, _: &SelectNextOccurrence, window: &mut Window, cx: &mut Context<Self>) {
     self.focused_editor(window, cx).update(cx, |editor, cx| editor.select_next_occurrence(window, cx));
@@ -1302,6 +1335,12 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::add_line_comment))
       .on_action(cx.listener(Self::remove_line_comment))
       .on_action(cx.listener(Self::toggle_line_comment))
+      .on_action(cx.listener(Self::toggle_block_comment))
+      .on_action(cx.listener(Self::move_line_up))
+      .on_action(cx.listener(Self::move_line_down))
+      .on_action(cx.listener(Self::duplicate_line_up))
+      .on_action(cx.listener(Self::duplicate_line_down))
+      .on_action(cx.listener(Self::delete_line))
       .on_action(cx.listener(Self::close_tab))
       .on_action(cx.listener(Self::close_focused_pane))
       .on_action(cx.listener(Self::mention_projects))

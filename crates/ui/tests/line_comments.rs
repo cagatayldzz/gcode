@@ -77,3 +77,39 @@ fn json_has_no_comments_but_the_env_files_do() {
   assert_eq!(markers("dotenv"), Some(("# ", "")));
   assert_eq!(markers("rust"), Some(("// ", "")));
 }
+
+/// A multiline block preserves Unicode, CRLF and the exact selection when toggled twice.
+#[test]
+fn block_comment_round_trips_selected_text() {
+  let source = "before α\r\nβ after";
+  let selection = 7..13;
+  let markers = block_markers("typescript").unwrap();
+  let wrap = block_edit(source, selection.clone(), markers).unwrap();
+  let mut commented = source.to_owned();
+  commented.replace_range(wrap.range, &wrap.text);
+  assert_eq!(commented, "before /* α\r\nβ */ after");
+  let unwrap = block_edit(&commented, wrap.selection, markers).unwrap();
+  commented.replace_range(unwrap.range, &unwrap.text);
+  assert_eq!(commented, source);
+  assert_eq!(unwrap.selection, selection);
+}
+
+/// A caret inside a markup comment can remove it, and outside it can insert an empty block.
+#[test]
+fn block_comment_supports_markup_and_an_empty_selection() {
+  let markers = block_markers("html").unwrap();
+  let empty = block_edit("<div>", 5..5, markers).unwrap();
+  assert_eq!(empty.text, "<!--  -->");
+  assert_eq!(empty.selection, 10..10);
+  let unwrap = block_edit("<!-- text -->", 6..6, markers).unwrap();
+  assert_eq!(unwrap.range, 0..13);
+  assert_eq!(unwrap.text, "text");
+  assert_eq!(unwrap.selection, 1..1);
+}
+
+/// Line-only languages and selections that would terminate the new comment are rejected.
+#[test]
+fn block_comment_rejects_unavailable_or_ambiguous_wrapping() {
+  assert!(block_markers("python").is_none());
+  assert!(block_edit("alpha */ next", 0..13, block_markers("css").unwrap()).is_err());
+}

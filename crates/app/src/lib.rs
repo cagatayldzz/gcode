@@ -2,9 +2,10 @@
 
 use gpui_kit::*;
 use ws_ui::{
-  AddLineComment, Assets, ClearBuffer, CloseTab, CopySelection, FindInFile, GoToFile, MentionProjects, NewTerminal, OpenCommandPalette,
-  OpenSearchResults, OpenSettings, PasteClipboard, Quit, RemoveLineComment, ReplaceInFile, SaveFile, SearchProject, SelectNextOccurrence,
-  SelectNextRow, SelectPreviousRow, SplitDown, SplitRight, ToggleAgents, ToggleLineComment, ToggleTerminal, ViewOnHost,
+  AddLineComment, Assets, ClearBuffer, CloseTab, CopySelection, DeleteLine, DuplicateLineDown, DuplicateLineUp, FindInFile, GoToFile,
+  MentionProjects, MoveLineDown, MoveLineUp, NewTerminal, OpenCommandPalette, OpenSearchResults, OpenSettings, PasteClipboard, Quit,
+  RemoveLineComment, ReplaceInFile, SaveFile, SearchProject, SelectNextOccurrence, SelectNextRow, SelectPreviousRow, SplitDown, SplitRight,
+  ToggleAgents, ToggleBlockComment, ToggleLineComment, ToggleTerminal, ViewOnHost,
 };
 
 /// Starts the application and runs it until it quits.
@@ -37,6 +38,14 @@ pub fn run() {
       KeyBinding::new("cmd-shift-f", SearchProject, Some("Input && mode == editor")),
       KeyBinding::new("cmd-d", SelectNextOccurrence, Some("Input && mode == editor")),
       KeyBinding::new("cmd-/", ToggleLineComment, Some("Input && mode == editor")),
+      // Match the macOS block comment shortcut in code editors.
+      KeyBinding::new("shift-alt-a", ToggleBlockComment, Some("Input && mode == editor")),
+      // Match the standard macOS line commands, scoped to code editors.
+      KeyBinding::new("alt-up", MoveLineUp, Some("Input && mode == editor")),
+      KeyBinding::new("alt-down", MoveLineDown, Some("Input && mode == editor")),
+      KeyBinding::new("shift-alt-up", DuplicateLineUp, Some("Input && mode == editor")),
+      KeyBinding::new("shift-alt-down", DuplicateLineDown, Some("Input && mode == editor")),
+      KeyBinding::new("cmd-shift-k", DeleteLine, Some("Input && mode == editor")),
       KeyBinding::new("cmd-w", CloseTab, None),
       // The Changes and History lists of the Git view, while one has the keyboard.
       KeyBinding::new("up", SelectPreviousRow, Some("ChangesList")),
