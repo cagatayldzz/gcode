@@ -104,6 +104,19 @@ actions!(
     ToggleLineComment,
     // Wrap or unwrap the active selection with the language's block comment markers.
     ToggleBlockComment,
+    // Navigate to a line in the active editor.
+    GoToLine,
+    // Open the active document's indexed symbol outline.
+    ShowOutline,
+    // Format the selected range using the active language server.
+    FormatSelection,
+    // Jump forward or backward through diagnostics in the current editor.
+    NextProblem,
+    PreviousProblem,
+    // Find references through the current language server.
+    FindReferences,
+    // Start a Node inspector terminal for the current file.
+    DebugNodeFile,
     // Move the selected logical lines toward the top of the buffer.
     MoveLineUp,
     // Move the selected logical lines toward the bottom of the buffer.

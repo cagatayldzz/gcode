@@ -206,3 +206,19 @@ fn co_authors_are_read_from_the_message_without_the_author_or_repeats() {
   assert_eq!(history(&dir, 10).unwrap()[0].co_authors, detail.info.co_authors, "the list shows them too");
   fs::remove_dir_all(dir).unwrap();
 }
+
+/// Attribute moved buffer lines without claiming that unsaved text belongs to a commit.
+#[test]
+fn blame_uses_the_current_buffer_and_ignores_unsaved_lines() {
+  let dir = repository("line-attribution");
+  let path = dir.join("example.txt");
+  fs::write(&path, "first\nlast\n").unwrap();
+  let commit = commit_all(&dir, "Track lines", 1_000);
+  let buffer = b"added locally\nfirst\nlast\n";
+  assert!(ws_git::blame_line(&path, 1, buffer).is_none());
+  let blame = ws_git::blame_line(&path, 2, buffer).unwrap();
+  assert_eq!(blame.author, "Ada");
+  assert_eq!(blame.commit, commit.to_string());
+  assert_eq!(blame.summary, "Track lines");
+  fs::remove_dir_all(dir).unwrap();
+}

@@ -23,6 +23,8 @@ pub(super) struct GitChanges {
   diff: EditorDiff,
   /// Avoid reusing gutter decorations with the previous appearance's colors.
   gutter_colors: [Hsla; 3],
+  /// The cursor line last attributed by the background Git watcher.
+  blame: Option<(u32, ws_git::LineBlame)>,
   conflict_gutter: GutterDecorationCollection,
   conflicts: Vec<ConflictRegion>,
 }
@@ -34,6 +36,7 @@ impl GitChanges {
       gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
       diff: EditorDiff::default(),
       gutter_colors: gutter_colors(cx),
+      blame: None,
       conflict_gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
       conflicts: Vec::new(),
     }
@@ -52,6 +55,11 @@ impl GitChanges {
       cx,
     );
     self.conflicts = conflicts;
+  }
+
+  /// Forget attribution immediately when the buffer changes, until the watcher attributes the new text.
+  pub(super) fn clear_blame(&mut self) {
+    self.blame = None;
   }
 
   /// Refresh the recorded Git comparison used by gutter controls.
@@ -90,42 +98,74 @@ pub(crate) fn change_color(change: &EditorChange, cx: &App) -> Hsla {
 impl EditorPanel {
   /// Refresh editor Git markers from the current buffer and repository state.
   pub(super) fn watch_git_changes(cx: &mut Context<Self>) -> Task<()> {
-    cx.spawn(async move |this, cx| loop {
-      cx.background_executor().timer(Duration::from_millis(700)).await;
-      let Ok(snapshot) = this.read_with(cx, |this, cx| {
-        let path = this.active_file()?;
-        let file = this.files.get(path)?;
-        let state = file.state.read(cx);
-        (state.text().len() as u64 <= MAX_FILE_BYTES).then(|| (path.to_owned(), file.state.entity_id(), state.value()))
-      }) else {
-        break;
-      };
-      let Some((path, id, text)) = snapshot else { continue };
-      let target = path.clone();
-      let buffer = text.clone();
-      let (diff, conflicts) =
-        cx.background_executor().spawn(async move { (editor_diff(&target, &buffer).unwrap_or_default(), conflict_regions(&buffer)) }).await;
-      if this
-        .update(cx, |this, cx| {
-          let Some(file) = this.files.get_mut(&path) else { return };
-          if file.state.entity_id() != id || file.state.read(cx).value() != text {
-            return;
-          }
-          if file.git.conflicts != conflicts {
-            file.git.update_conflicts(conflicts, &file.state, cx);
-            cx.notify();
-          }
-          if file.git.diff != diff {
-            file.git.update(diff, &file.state, cx);
-            file.minimap.update(cx, |map, cx| map.set_git_changes(&file.git.diff.changes, cx));
-            cx.notify();
-          }
-        })
-        .is_err()
-      {
-        break;
+    cx.spawn(async move |this, cx| {
+      // Avoid recomputing Git attribution while the cursor, buffer, and commit are unchanged.
+      let mut last_blame = None;
+      loop {
+        cx.background_executor().timer(Duration::from_millis(700)).await;
+        let Ok(snapshot) = this.read_with(cx, |this, cx| {
+          let path = this.active_file()?;
+          let file = this.files.get(path)?;
+          let state = file.state.read(cx);
+          (state.text().len() as u64 <= MAX_FILE_BYTES)
+            .then(|| (path.to_owned(), file.state.entity_id(), state.value(), state.cursor_position().line))
+        }) else {
+          break;
+        };
+        let Some((path, id, text, line)) = snapshot else { continue };
+        let target = path.clone();
+        let buffer = text.clone();
+        let previous = last_blame.take();
+        let (diff, conflicts, blame_cache) = cx
+          .background_executor()
+          .spawn(async move {
+            let diff = editor_diff(&target, &buffer).unwrap_or_default();
+            let conflicts = conflict_regions(&buffer);
+            let head = target.parent().and_then(ws_git::head_id);
+            let key = (target, buffer, line, head);
+            let blame = match previous {
+              Some((old, blame)) if old == key => blame,
+              _ => ws_git::blame_line(&key.0, line as usize + 1, key.1.as_bytes()),
+            };
+            (diff, conflicts, (key, blame))
+          })
+          .await;
+        let blame = blame_cache.1.clone().map(|item| (line, item));
+        last_blame = Some(blame_cache);
+        if this
+          .update(cx, |this, cx| {
+            let Some(file) = this.files.get_mut(&path) else { return };
+            if file.state.entity_id() != id || file.state.read(cx).value() != text {
+              return;
+            }
+            // Check the position again because the cursor may move while Git is running.
+            if file.state.read(cx).cursor_position().line == line && file.git.blame != blame {
+              file.git.blame = blame;
+              cx.notify();
+            }
+            if file.git.conflicts != conflicts {
+              file.git.update_conflicts(conflicts, &file.state, cx);
+              cx.notify();
+            }
+            if file.git.diff != diff {
+              file.git.update(diff, &file.state, cx);
+              file.minimap.update(cx, |map, cx| map.set_git_changes(&file.git.diff.changes, cx));
+              cx.notify();
+            }
+          })
+          .is_err()
+        {
+          break;
+        }
       }
     })
+  }
+
+  /// Show the attribution only for the current cursor line.
+  pub(crate) fn active_line_blame(&self, cx: &App) -> Option<&ws_git::LineBlame> {
+    let file = self.files.get(self.active_file()?)?;
+    let (row, blame) = file.git.blame.as_ref()?;
+    (*row == file.state.read(cx).cursor_position().line).then_some(blame)
   }
 
   /// Build the editor's change navigation and patch actions.

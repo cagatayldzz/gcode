@@ -42,6 +42,7 @@ mod indentation;
 mod problems;
 mod recovery;
 mod save;
+mod symbols;
 
 pub(crate) use definitions::{LanguageHint, OpenLocation};
 pub(crate) use save::SaveOutcome;
@@ -98,6 +99,9 @@ struct ReadyFile {
   state: Entity<EditorState>,
   indentation: FileIndentation,
   _indentation_task: Task<()>,
+  /// The file outline and its pending background refresh.
+  symbols: Arc<[symbols::Symbol]>,
+  _symbol_task: Option<Task<()>>,
   /// Keeps the fold fill synchronized with the global theme.
   _theme: Subscription,
   minimap: Entity<Minimap>,
@@ -660,6 +664,13 @@ impl EditorPanel {
         row.child(name)
       };
     }
+    // Append the enclosing symbols after the file path, from the outermost scope inward.
+    if let Some(file) = self.files.get(path) {
+      let line = file.state.read(cx).cursor_position().line as usize;
+      for symbol in symbols::enclosing(&file.symbols, line) {
+        row = row.child(Icon::new(IconName::ChevronRight).size_3()).child(symbol.name.clone());
+      }
+    }
     row
   }
 
@@ -971,11 +982,13 @@ impl EditorPanel {
       if matches!(event, InputEvent::Change) {
         if let Some(file) = this.files.get_mut(&owner) {
           file.dirty = true;
+          file.git.clear_blame();
           this.tabs.keep_open(&owner);
           if this.recovery.is_some() {
             this.recovery_pending.insert(owner.clone());
           }
           this.schedule_problem_sync(&owner, window, cx);
+          this.schedule_symbols(&owner, cx);
           cx.notify();
         }
       }
@@ -1001,6 +1014,8 @@ impl EditorPanel {
         state,
         indentation: FileIndentation::default(),
         _indentation_task: indentation_task,
+        symbols: Arc::from([]),
+        _symbol_task: None,
         _theme: theme,
         minimap,
         git,
@@ -1017,6 +1032,7 @@ impl EditorPanel {
     self.touch(path);
     self.evict(path);
     self.sync_problems(path, window, cx);
+    self.schedule_symbols(path, cx);
     if let Some(state) = self.files.get(path).map(|file| file.state.clone()) {
       self.enable_language_features(path, &state, cx);
     }
@@ -1529,6 +1545,12 @@ impl Render for EditorPanel {
             None => self.files.get(path).map_or_else(
               || div().into_any_element(),
               |file| {
+                // Keep the nearest offscreen enclosing scope above the viewport while reading its body.
+                let editor = file.state.read(cx);
+                let sticky = editor.visible_row_range().and_then(|rows| {
+                  let line = editor.display_map().display_row_to_buffer_line(rows.start);
+                  symbols::enclosing(&file.symbols, line).filter(|symbol| symbol.row < line).last().cloned()
+                });
                 let git_path = path.clone();
                 div()
                   .flex()
@@ -1553,6 +1575,25 @@ impl Render for EditorPanel {
                           .bordered(false)
                           .size_full(),
                       )
+                      .when_some(sticky, |container, symbol| {
+                        let state = file.state.clone();
+                        container.child(
+                          div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .bg(cx.theme().background)
+                            .border_b_1()
+                            .border_color(cx.theme().border)
+                            .px_2()
+                            .child(Button::new(("sticky-symbol", symbol.row)).ghost().xsmall().label(symbol.name).on_click(move |_, window, cx| {
+                              state.update(cx, |state, cx| {
+                                state.set_cursor_position(gpui_kit::component::input::Position::new(symbol.row as u32, 0), window, cx)
+                              });
+                            })),
+                        )
+                      })
                       .when_some(self.search_reveal.filter(|(id, _)| *id == file.state.entity_id()), |container, request| {
                         let state = file.state.clone();
                         let panel = cx.entity().downgrade();

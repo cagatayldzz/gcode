@@ -552,3 +552,32 @@ impl Workspace {
     cx.notify();
   }
 }
+
+impl Workspace {
+  /// Launch the active Node-compatible file in the inspector CLI inside a separate terminal tab.
+  pub(super) fn debug_node_file(&mut self, _: &crate::DebugNodeFile, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let editor = self.focused_editor(window, cx).read(cx);
+    let Some(file) = editor.active_file().filter(|path| path.starts_with(&root)).map(Path::to_path_buf) else {
+      window.push_notification(Notification::info("Open a JavaScript or TypeScript file in the project to debug it."), cx);
+      return;
+    };
+    if !file.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext, "js" | "mjs" | "cjs" | "ts" | "mts" | "cts")) {
+      window.push_notification(Notification::info("The Node debugger expects a Node-compatible JavaScript or TypeScript entry point."), cx);
+      return;
+    }
+    if editor.is_dirty(&file) {
+      window.push_notification(Notification::info("Save the file before starting the Node debugger."), cx);
+      return;
+    }
+    // Pass the file as a literal argument to Node and keep debugger input and output in its own terminal.
+    let program = Some(("node".into(), vec!["inspect".into(), file.to_string_lossy().into_owned()]));
+    let Some(terminal) = self.start_program(root.clone(), program, "the Node debugger", window, cx) else { return };
+    self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
+    self.leave_project_settings();
+    self.terminal_open = true;
+    self.agent_open &= self.terminal_place == TerminalPlace::Bottom;
+    self.focus_pane(&terminal, window, cx);
+    cx.notify();
+  }
+}

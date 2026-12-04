@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use std::str::FromStr as _;
 use ws_language::Location;
 
+/// The pending locations returned by a language server reference request.
+pub(crate) type ReferenceRequest = Task<std::result::Result<Vec<Location>, String>>;
+
 /// A place the editor should show, sent when a definition lies in another file.
 pub(crate) struct OpenLocation {
   pub path: PathBuf,
@@ -255,7 +258,7 @@ impl CodeActionProvider for LanguageProvider {
       "textDocument/codeAction",
       json!({
         "textDocument": { "uri": uri }, "range": selection,
-        "context": { "diagnostics": diagnostics, "only": ["quickfix"] }
+        "context": { "diagnostics": diagnostics }
       }),
     );
     cx.background_executor().spawn(async move {
@@ -264,6 +267,7 @@ impl CodeActionProvider for LanguageProvider {
         serde_json::from_value(answer.await.ok().and_then(std::result::Result::ok).unwrap_or_default()).unwrap_or_default();
       for item in response {
         let CodeActionOrCommand::CodeAction(mut action) = item else { continue };
+        // Offer fixes and refactors that can be applied as an atomic edit to the current document.
         if action.disabled.is_none() && action.command.is_none() && action_edits(&action, &uri).is_some() {
           action.data = Some(json!(text_hash(&source)));
           actions.push(action);
@@ -330,7 +334,7 @@ fn text_hash(text: &str) -> u64 {
 }
 
 /// Convert an editor position into the language server's coordinate representation.
-fn wire_position(text: &Rope, offset: usize) -> Position {
+pub(super) fn wire_position(text: &Rope, offset: usize) -> Position {
   let point = text.offset_to_point(offset);
   Position::new(point.row as u32, text.slice_line(point.row).byte_to_utf16_idx(point.column) as u32)
 }
@@ -408,5 +412,32 @@ impl EditorPanel {
         state.set_selected_range(from..to, cx);
       });
     }
+  }
+}
+
+impl EditorPanel {
+  /// Ask the current symbol's language server for references and preserve the source path for the owner.
+  pub(crate) fn request_references(&self, cx: &App) -> std::result::Result<(PathBuf, ReferenceRequest), String> {
+    let path = self.active_file().ok_or("Open a source file to find references.")?;
+    let file = self.files.get(path).ok_or("Open a text file to find references.")?;
+    let session = self.session_for(path).ok_or("Enable a TypeScript language server for this project to find references.")?;
+    let state = file.state.read(cx);
+    session.sync(path, &state.value());
+    let answer = session.request(
+      "textDocument/references",
+      json!({
+        "textDocument": { "uri": ws_language::file_uri(path) },
+        "position": wire_position(state.text(), state.cursor()),
+        "context": { "includeDeclaration": true },
+      }),
+    );
+    let task = cx.background_executor().spawn(async move {
+      let response = answer.await.map_err(|_| "The language server stopped or did not answer.")??;
+      let mut locations = ws_language::parse_locations(&response);
+      locations.sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
+      locations.dedup_by(|a, b| a.path == b.path && a.line == b.line && a.column == b.column);
+      Ok(locations)
+    });
+    Ok((path.to_path_buf(), task))
   }
 }

@@ -15,23 +15,35 @@ pub(crate) struct FormatResult {
 
 impl EditorPanel {
   /// Request formatting for the current document through its language session.
-  pub(crate) fn request_format(&self, path: &Path, cx: &App) -> Result<Task<Result<FormatResult, String>>, String> {
+  pub(crate) fn request_format(&self, path: &Path, selection_only: bool, cx: &App) -> Result<Task<Result<FormatResult, String>>, String> {
     let file = self.files.get(path).ok_or("Open a text file to format it.")?;
     let session = self
       .session_for(path)
-      .filter(|session| session.supports_formatting())
+      .filter(|session| if selection_only { session.supports_range_formatting() } else { session.supports_formatting() })
       .ok_or("No formatter is available. Enable a project language server that supports document formatting.")?;
-    let source = file.state.read(cx).value();
+    let editor = file.state.read(cx);
+    let source = editor.value();
     let state = file.state.entity_id();
     let preferences = file.indentation.apply(self.editor_preferences(path));
     session.sync(path, &source);
-    let reply = session.request(
-      "textDocument/formatting",
-      json!({
-        "textDocument": { "uri": ws_language::file_uri(path) },
-        "options": { "tabSize": preferences.tab_size, "insertSpaces": !preferences.hard_tabs }
-      }),
-    );
+    let mut params = json!({
+      "textDocument": { "uri": ws_language::file_uri(path) },
+      "options": { "tabSize": preferences.tab_size, "insertSpaces": !preferences.hard_tabs }
+    });
+    // Use the same UTF-16 range conversion as completion and Quick Fix.
+    let method = if selection_only {
+      let range = editor.selected_range();
+      if range.is_empty() {
+        return Err("Select the code to format first.".into());
+      }
+      let start = super::definitions::wire_position(editor.text(), range.start);
+      let end = super::definitions::wire_position(editor.text(), range.end);
+      params["range"] = json!({ "start": start, "end": end });
+      "textDocument/rangeFormatting"
+    } else {
+      "textDocument/formatting"
+    };
+    let reply = session.request(method, params);
     Ok(cx.background_executor().spawn(async move {
       let result = reply.await.map_err(|_| "The formatter stopped or did not answer in time.")??;
       let edits: Option<Vec<TextEdit>> = serde_json::from_value(result).map_err(|error| error.to_string())?;

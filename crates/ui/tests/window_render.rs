@@ -937,4 +937,15 @@ fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut T
   cx.dispatch_action(handle, ws_ui::SaveFile);
   draw_every_window(cx);
   assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\none\nthree");
+
+  // Go to Line accepts a one-based column and hands input focus back to its editor.
+  cx.dispatch_action(handle, ws_ui::GoToLine);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.input("2:2", cx)).unwrap();
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.input("X", cx)).unwrap();
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "two\noXne\none\nthree");
 }

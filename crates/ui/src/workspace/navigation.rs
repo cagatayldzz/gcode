@@ -1,0 +1,118 @@
+//! Commands that navigate to a line, reference, or symbol in the workspace.
+
+use super::*;
+use gpui_kit::component::input::{InputEvent, InputState, Position};
+
+/// The width of a navigation picker.
+const PICKER_WIDTH: Pixels = px(560.);
+
+impl Workspace {
+  /// Ask for a one-based line and optional column in the focused text document.
+  pub(super) fn go_to_line(&mut self, _: &crate::GoToLine, window: &mut Window, cx: &mut Context<Self>) {
+    let editor = self.focused_editor(window, cx);
+    let Some(path) = editor.read(cx).active_file().filter(|path| editor.read(cx).contains_buffer(path)).map(Path::to_path_buf) else {
+      window.push_notification(Notification::info("Open a text file to go to a line."), cx);
+      return;
+    };
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Line or line:column"));
+    self._dialog_subscription = Some(cx.subscribe_in(&input, window, move |_, input, event: &InputEvent, window, cx| {
+      if !matches!(event, InputEvent::PressEnter { .. }) {
+        return;
+      }
+      let value = input.read(cx).value();
+      let (line, column) = value.trim().split_once(':').unwrap_or((&value, "1"));
+      let coordinate = |part: &str| part.trim().parse::<u32>().ok()?.checked_sub(1);
+      let Some((line, column)) = coordinate(line).zip(coordinate(column)) else {
+        window.push_notification(Notification::info("Enter a positive line number, optionally followed by :column."), cx);
+        return;
+      };
+      window.close_dialog(cx);
+      editor.update(cx, |editor, cx| {
+        editor.reveal_position(&path, line as usize, column as usize, window, cx);
+        editor.focus_document(window, cx);
+      });
+    }));
+    let field = input.clone();
+    window
+      .open_dialog(cx, move |dialog, _, cx| dialog.title("Go to Line").width(PICKER_WIDTH).p_3().child(crate::components::soft_input(&field, cx)));
+    let focus = input.read(cx).focus_handle(cx);
+    window.defer(cx, move |window, cx| focus.focus(window, cx));
+  }
+
+  /// Request symbol references from the active document's approved server.
+  pub(super) fn find_references(&mut self, _: &crate::FindReferences, window: &mut Window, cx: &mut Context<Self>) {
+    let editor = self.focused_editor(window, cx);
+    let request = editor.read(cx).request_references(cx);
+    let (path, request) = match request {
+      Ok(request) => request,
+      Err(message) => {
+        window.push_notification(Notification::info(message), cx);
+        return;
+      }
+    };
+    let root = self.projects.active.clone();
+    // A new request replaces the previous task, and results from a different document are discarded.
+    self.references_task = Some(cx.spawn_in(window, async move |this, cx| {
+      let result = request.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        if this.projects.active != root || editor.read(cx).active_file() != Some(path.as_path()) {
+          return;
+        }
+        match result {
+          Ok(locations) if locations.is_empty() => window.push_notification(Notification::info("No references found."), cx),
+          Ok(locations) => {
+            let targets = locations
+              .into_iter()
+              .map(|location| {
+                let label = format!("{}:{}:{}", display_path(&location.path), location.line + 1, location.column + 1);
+                let start = Position::new(location.line, location.column);
+                let end = Position::new(location.end_line, location.end_column);
+                (SharedString::from(label), OpenLocation { path: location.path, start, end })
+              })
+              .collect();
+            this.open_location_picker("References", targets, window, cx);
+          }
+          Err(message) => window.push_notification(crate::failure(message), cx),
+        };
+      });
+    }));
+  }
+
+  /// Open the current file's symbol outline and navigate to the selected entry.
+  pub(super) fn show_outline(&mut self, _: &crate::ShowOutline, window: &mut Window, cx: &mut Context<Self>) {
+    let editor = self.focused_editor(window, cx);
+    let editor = editor.read(cx);
+    let Some(path) = editor.active_file() else { return };
+    let targets: Vec<_> = editor
+      .active_symbols()
+      .iter()
+      .map(|symbol| {
+        let label = format!("{}{} · {}", "  ".repeat(symbol.depth.min(10)), symbol.name, symbol.row + 1);
+        let start = Position::new(symbol.row as u32, 0);
+        (SharedString::from(label), OpenLocation { path: path.to_owned(), start, end: start })
+      })
+      .collect();
+    if targets.is_empty() {
+      window.push_notification(Notification::info("No symbols have been indexed in this file."), cx);
+    } else {
+      self.open_location_picker("Outline", targets, window, cx);
+    }
+  }
+
+  /// Display navigable reference locations using the shared editor reveal path.
+  fn open_location_picker(&self, title: &'static str, targets: Vec<(SharedString, OpenLocation)>, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = cx.entity();
+    window.open_dialog(cx, move |dialog, _, _| {
+      let rows = targets.iter().map(|(label, location)| {
+        let workspace = workspace.clone();
+        let location = OpenLocation { path: location.path.clone(), start: location.start, end: location.end };
+        let id = SharedString::from(format!("{}:{}:{}", location.path.display(), location.start.line, location.start.character));
+        Button::new(id).ghost().label(label.clone()).on_click(move |_, window, cx| {
+          window.close_dialog(cx);
+          workspace.update(cx, |this, cx| this.open_definition(&location, window, cx));
+        })
+      });
+      dialog.title(title).width(PICKER_WIDTH).p_3().child(v_flex().max_h_80().children(rows).overflow_y_scrollbar())
+    });
+  }
+}

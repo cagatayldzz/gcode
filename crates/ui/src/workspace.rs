@@ -90,6 +90,7 @@ mod git;
 mod helpers;
 mod history_edit;
 mod missing_project;
+mod navigation;
 mod profiles;
 mod project_config;
 mod project_scripts;
@@ -406,6 +407,8 @@ pub struct Workspace {
   focus_handle: FocusHandle,
   _setup_subscription: Option<Subscription>,
   _dialog_subscription: Option<Subscription>,
+  /// Retains the active reference query until it returns or is replaced.
+  references_task: Option<Task<()>>,
   /// The project settings view, which takes the main area like the terminals do while it is open.
   project_settings: Option<Entity<ProjectSettings>>,
   _project_settings_subscription: Option<Subscription>,
@@ -684,6 +687,7 @@ impl Workspace {
       focus_handle: cx.focus_handle(),
       _setup_subscription: None,
       _dialog_subscription: None,
+      references_task: None,
       project_settings: None,
       _project_settings_subscription: None,
       _settings_view_observer: None,
@@ -1336,6 +1340,13 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::remove_line_comment))
       .on_action(cx.listener(Self::toggle_line_comment))
       .on_action(cx.listener(Self::toggle_block_comment))
+      .on_action(cx.listener(Self::go_to_line))
+      .on_action(cx.listener(Self::show_outline))
+      .on_action(cx.listener(Self::format_selection))
+      .on_action(cx.listener(Self::next_problem))
+      .on_action(cx.listener(Self::previous_problem))
+      .on_action(cx.listener(Self::find_references))
+      .on_action(cx.listener(Self::debug_node_file))
       .on_action(cx.listener(Self::move_line_up))
       .on_action(cx.listener(Self::move_line_down))
       .on_action(cx.listener(Self::duplicate_line_up))

@@ -120,6 +120,8 @@ struct State {
   supports_pull_diagnostics: bool,
   incremental_sync: bool,
   formatting: bool,
+  /// Whether the server advertises formatting a selected range.
+  range_formatting: bool,
   documents: HashMap<PathBuf, Document>,
   pending: HashMap<i64, Pending>,
   next_id: i64,
@@ -338,6 +340,11 @@ impl Session {
     self.shared.state.lock().is_ok_and(|state| state.ready && !state.stopped && state.formatting)
   }
 
+  /// Expose the selection formatting capability reported at initialization.
+  pub fn supports_range_formatting(&self) -> bool {
+    self.shared.state.lock().is_ok_and(|state| state.ready && !state.stopped && state.range_formatting)
+  }
+
   /// Tell callers whether the transport still accepts work.
   pub fn is_running(&self) -> bool {
     self.shared.state.lock().is_ok_and(|state| !state.stopped)
@@ -471,6 +478,8 @@ fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
         let sync = &message["result"]["capabilities"]["textDocumentSync"];
         let formatting = &message["result"]["capabilities"]["documentFormattingProvider"];
         state.formatting = formatting == &Value::Bool(true) || formatting.is_object();
+        let range_formatting = &message["result"]["capabilities"]["documentRangeFormattingProvider"];
+        state.range_formatting = range_formatting == &Value::Bool(true) || range_formatting.is_object();
         state.incremental_sync = sync.as_u64().or_else(|| sync["change"].as_u64()) == Some(2);
         // While holding the same lock used by sync and requests, enqueue didOpen for the latest copy of each file.
         let documents = std::mem::take(&mut state.documents);

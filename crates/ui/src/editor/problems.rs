@@ -279,3 +279,26 @@ fn diagnostic(problem: &Problem) -> Diagnostic {
     ..Default::default()
   }
 }
+
+impl EditorPanel {
+  /// Move to the next or previous diagnostic in the active file, wrapping at the boundary.
+  pub(crate) fn next_diagnostic(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    let Some(path) = self.active_file().map(Path::to_path_buf) else { return false };
+    let Some(file) = self.files.get(&path) else { return false };
+    let cursor = file.state.read(cx).cursor_position();
+    let mut locations: Vec<_> = self.problems.get(&path).into_iter().flatten().map(|problem| (problem.line, problem.column)).collect();
+    locations.sort_unstable();
+    locations.dedup();
+    let current = (cursor.line, cursor.character);
+    // The strict comparison skips a diagnostic already under the caret.
+    let target = if backwards {
+      locations.iter().rfind(|&&point| point < current).or_else(|| locations.last())
+    } else {
+      locations.iter().find(|&&point| point > current).or_else(|| locations.first())
+    };
+    let Some(&(line, column)) = target else { return false };
+    self.reveal_position(&path, line as usize, column as usize, window, cx);
+    self.focus_document(window, cx);
+    true
+  }
+}

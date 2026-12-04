@@ -1267,3 +1267,31 @@ pub fn find_repositories(folder: &Path) -> Vec<PathBuf> {
   found.sort_by_key(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()));
   found
 }
+
+/// Commit attribution for a line in the editor's current buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineBlame {
+  pub author: String,
+  pub commit: String,
+  pub summary: String,
+}
+
+/// Attribute a one-based line to its commit, accounting for insertions and edits in the unsaved buffer.
+pub fn blame_line(path: &Path, line: usize, buffer: &[u8]) -> Option<LineBlame> {
+  let repository = Repository::discover(path.parent()?).ok()?;
+  let workdir = repository.workdir()?.canonicalize().ok()?;
+  let absolute = path.canonicalize().ok()?;
+  let relative = absolute.strip_prefix(workdir).ok()?;
+  let committed = repository.blame_file(relative, None).ok()?;
+  let current = committed.blame_buffer(buffer).ok()?;
+  let hunk = current.get_line(line)?;
+  let id = hunk.final_commit_id();
+  // libgit2 attributes uncommitted changes to the zero object ID.
+  let commit = repository.find_commit(id).ok()?;
+  let signature = commit.author();
+  Some(LineBlame {
+    author: signature.name().unwrap_or("Unknown author").to_owned(),
+    commit: id.to_string(),
+    summary: commit.summary().ok().flatten().unwrap_or_default().to_owned(),
+  })
+}

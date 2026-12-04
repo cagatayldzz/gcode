@@ -139,6 +139,16 @@ impl Workspace {
           })),
       );
     }
+    // Keep attribution with the cursor status and show the full commit details on hover.
+    if let Some(blame) = self.focused_editor(window, cx).read(cx).active_line_blame(cx) {
+      bar = bar.right(
+        Button::new("status-blame")
+          .ghost()
+          .xsmall()
+          .label(format!("{} · {}", blame.author, &blame.commit[..7]))
+          .tooltip(format!("{} · {}", blame.commit, blame.summary)),
+      );
+    }
     for item in file {
       bar = bar.right(item);
     }

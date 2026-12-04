@@ -3,11 +3,11 @@
 //! A command is an `Action`, the same one a button, a menu item or a key runs, so the palette adds no command of its own.
 
 use crate::{
-  components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DeleteLine,
-  DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, GoToFile, MoveLineDown,
-  MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SaveFile, SearchProject, SelectNextOccurrence,
-  ShowShortcuts, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal,
-  ViewOnHost,
+  components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine,
+  DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, FindReferences,
+  GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SaveFile,
+  SearchProject, SelectNextOccurrence, ShowOutline, ShowShortcuts, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment,
+  ToggleLineComment, ToggleProjectSettings, ToggleTerminal, ViewOnHost,
 };
 use gpui_kit::{
   component::{
@@ -76,6 +76,9 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Git: Manage Worktrees", &["worktree", "branch", "project"], crate::ShowWorktrees),
     entry("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
     entry("Toggle Terminal Dock", &["terminal", "bottom", "maximize"], crate::ToggleTerminalDock),
+    entry("Next Problem", &["diagnostic"], crate::NextProblem),
+    entry("Previous Problem", &["diagnostic"], crate::PreviousProblem),
+    entry("Format Selection", &["formatter", "range"], crate::FormatSelection),
     entry("Format Document", &["formatter", "indent"], crate::FormatDocument),
     entry("Quick Fix", &["code actions", "diagnostics"], gpui_kit::base::input::ToggleCodeActions),
     entry("Add Line Comment", &["comment out", "#", "//"], AddLineComment),
@@ -87,6 +90,10 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Copy Line Up", &["duplicate"], DuplicateLineUp),
     entry("Copy Line Down", &["duplicate"], DuplicateLineDown),
     entry("Delete Line", &["line"], DeleteLine),
+    entry("Outline", &["symbol", "go to symbol"], ShowOutline),
+    entry("Go to Line", &[], GoToLine),
+    entry("Find All References", &[], FindReferences),
+    entry("Debug Current File with Node", &[], DebugNodeFile),
     entry("Find in File", &["search", "replace"], FindInFile),
     entry("Replace in File", &["find", "substitute"], ReplaceInFile),
     entry("Add Next Occurrence", &["select", "multi cursor", "same word"], SelectNextOccurrence),

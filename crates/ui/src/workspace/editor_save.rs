@@ -19,7 +19,7 @@ impl Workspace {
     }
     if let Some(path) = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf) {
       if ws_language::language_id(&path).is_some() && self.editor_for_path(&path, cx).read(cx).editor_preferences(&path).format_on_save {
-        self.run_formatter(path, true, window, cx);
+        self.run_formatter(path, false, true, window, cx);
       } else {
         self.save_editor_file(path, None, window, cx);
       }
@@ -30,17 +30,26 @@ impl Workspace {
   pub(super) fn format_document(&mut self, _: &crate::FormatDocument, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_actions.focused_side(window, cx).is_none() {
       if let Some(path) = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf) {
-        self.run_formatter(path, false, window, cx);
+        self.run_formatter(path, false, false, window, cx);
+      }
+    }
+  }
+
+  /// Format the active selection when the language server supports range formatting.
+  pub(super) fn format_selection(&mut self, _: &crate::FormatSelection, window: &mut Window, cx: &mut Context<Self>) {
+    if self.file_actions.focused_side(window, cx).is_none() {
+      if let Some(path) = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf) {
+        self.run_formatter(path, true, false, window, cx);
       }
     }
   }
 
   /// Keep the formatting task tied to the buffer that requested it.
-  fn run_formatter(&mut self, path: PathBuf, save_after: bool, window: &mut Window, cx: &mut Context<Self>) {
+  fn run_formatter(&mut self, path: PathBuf, selection_only: bool, save_after: bool, window: &mut Window, cx: &mut Context<Self>) {
     if self.editor_formats.contains_key(&path) || self.editor_saves.contains_key(&path) {
       return;
     }
-    let work = match self.editor_for_path(&path, cx).read(cx).request_format(&path, cx) {
+    let work = match self.editor_for_path(&path, cx).read(cx).request_format(&path, selection_only, cx) {
       Ok(work) => work,
       Err(message) => {
         window.push_notification(crate::failure(message), cx);

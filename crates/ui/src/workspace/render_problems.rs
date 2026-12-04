@@ -10,6 +10,23 @@ impl Workspace {
     self.editor_for_path(&path, cx).update(cx, |editor, cx| editor.reveal_position(&path, line as usize, column as usize, window, cx));
   }
 
+  /// Jump to the next diagnostic in the focused document.
+  pub(super) fn next_problem(&mut self, _: &crate::NextProblem, window: &mut Window, cx: &mut Context<Self>) {
+    self.jump_problem(false, window, cx);
+  }
+
+  /// Jump to the previous diagnostic in the focused document.
+  pub(super) fn previous_problem(&mut self, _: &crate::PreviousProblem, window: &mut Window, cx: &mut Context<Self>) {
+    self.jump_problem(true, window, cx);
+  }
+
+  /// Route diagnostic navigation through the focused group and explain an empty result.
+  fn jump_problem(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.focused_editor(window, cx).update(cx, |editor, cx| editor.next_diagnostic(backwards, window, cx)) {
+      window.push_notification(Notification::info("No diagnostics in the current file."), cx);
+    }
+  }
+
   /// The list of problems under the editor, opened from the status bar's counts. A row opens the file at the problem.
   pub(super) fn render_problems_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let root = self.projects.active.clone()?;

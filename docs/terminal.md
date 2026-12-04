@@ -54,3 +54,7 @@ See [Window layout → The AI view](./window-layout.md#the-ai-view).
 on an explicit script action and puts each run in its own tab of the existing project terminal arrangement. The PTY forwards
 the exit status after draining output, so exited script tabs can retain their last screen. Run state belongs to the project
 in the current window. A restart waits for the previous child to exit before launching a replacement.
+
+## Node debugger
+
+**Debug Current File with Node** (F5) opens a separate terminal with Node's inspector for a saved JavaScript or supported TypeScript entry point. Use `setBreakpoint(line)` to set a breakpoint, `next` to step over a line, and `repl` to inspect variables in the paused process. The project must have a compatible Node executable available on the application's PATH.
