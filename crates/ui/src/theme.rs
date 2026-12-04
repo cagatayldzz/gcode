@@ -42,6 +42,18 @@ pub(crate) struct Colors {
   pub scrollbar_thumb_hover: Hsla,
   /// Editor text selection color.
   pub editor_selection: Hsla,
+  /// Editor whitespace glyphs.
+  pub editor_whitespace: Hsla,
+  /// The fill on the visible line of a folded region.
+  pub editor_fold: Hsla,
+  /// Inactive editor gutter line numbers.
+  pub editor_line_number: Hsla,
+  /// Foreground for entries ignored by Git.
+  pub ignored: Hsla,
+  /// Editor gutter marker for added lines.
+  pub gutter_added: Hsla,
+  /// Editor gutter marker for deleted lines.
+  pub gutter_deleted: Hsla,
   pub border: Hsla,
   /// The outline of input controls.
   pub control_border: Hsla,
@@ -148,6 +160,12 @@ impl Colors {
       scrollbar_thumb: hex_alpha(0x8b949e33),
       scrollbar_thumb_hover: hex_alpha(0x8b949e3d),
       editor_selection: hex(0x264f78),
+      editor_whitespace: hex(0x484f58),
+      editor_fold: hex_alpha(0x6e76811a),
+      editor_line_number: hex(0x6e7681),
+      ignored: hex(0x6e7681),
+      gutter_added: hex_alpha(0x2ea04366),
+      gutter_deleted: hex_alpha(0xf8514966),
       border: hex(0x30363d),
       control_border: hex(0x30363d),
       selected: hex_alpha(0x388bfd26),
@@ -206,6 +224,12 @@ impl Colors {
       scrollbar_thumb: hex_alpha(0x8c959f33),
       scrollbar_thumb_hover: hex_alpha(0x8c959f3d),
       editor_selection: hex(0xadd6ff),
+      editor_whitespace: hex(0xafb8c1),
+      editor_fold: hex_alpha(0x6e77811a),
+      editor_line_number: hex(0x8c959f),
+      ignored: hex(0x6e7781),
+      gutter_added: hex_alpha(0x4ac26b66),
+      gutter_deleted: hex_alpha(0xff818266),
       border: hex(0xd0d7de),
       control_border: hex(0xd0d7de),
       selected: hex(0xddf4ff),
@@ -281,7 +305,9 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     style.editor_foreground = Some(c.text);
     style.editor_gutter_background = Some(c.background);
     style.editor_active_line = Some(c.hover);
-    style.editor_line_number = Some(hex(if dark { 0x6e7681 } else { 0x8c959f }));
+    // The editor paints visible whitespace and inactive line numbers through the syntax theme.
+    style.editor_line_number = Some(c.editor_line_number);
+    style.editor_invisible = Some(c.editor_whitespace);
     style.editor_active_line_number = Some(c.text);
     crate::syntax::apply_palette(&mut style.syntax, c.text, dark);
 
@@ -357,7 +383,7 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     colors.success = c.new;
     colors.danger = c.deleted;
     colors.warning = c.modified;
-    colors.info = c.renamed;
+    colors.info = c.link;
     colors.selection = c.editor_selection;
   });
   window.refresh();

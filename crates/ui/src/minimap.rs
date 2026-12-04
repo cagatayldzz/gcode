@@ -255,10 +255,11 @@ impl Render for Minimap {
               let (top, height) = geometry.indicator(state);
               let origin = point(area.origin.x + inset, area.origin.y + top);
               let size = size(area.size.width - inset * 2., height);
+              // The reference minimap slider and scrollbar thumb use the same idle color.
               window.paint_quad(quad(
                 Bounds::new(origin, size),
                 inset,
-                palette.text.opacity(0.13),
+                palette.scrollbar_thumb,
                 Pixels::ZERO,
                 transparent_black(),
                 BorderStyle::default(),

@@ -332,7 +332,7 @@ pub(super) fn activity_tab(
     .items_center()
     .justify_center()
     .cursor_pointer()
-    .text_color(palette.rail_text)
+    .text_color(if selected { palette.text } else { palette.rail_text })
     .when(selected, |tab| tab.bg(selected_fill))
     .when(!selected, |tab| tab.hover(move |tab| tab.bg(hover)))
     .child(icon.size_5())
@@ -377,8 +377,9 @@ pub(super) fn shortcut_section(
 /// The info bar under the terminals and the AI view: the shortcuts that work there.
 pub(super) fn shortcut_bar(hints: Vec<AnyElement>, cx: &App) -> StatusBar {
   let palette = colors(cx);
+  // Use the status bar surface for shortcut hints as well as editor status.
   StatusBar::new()
-    .bg(palette.surface_alt)
+    .bg(palette.rail)
     .border_color(palette.border)
     .text_color(palette.text_secondary)
     .left(h_flex().items_center().gap_3().px_1().children(hints))

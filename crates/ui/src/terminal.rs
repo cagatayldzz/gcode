@@ -350,6 +350,18 @@ impl Focusable for Terminal {
   }
 }
 
+/// ANSI 0–15 from GitHub Dark Default, in terminal index order.
+const DARK_ANSI: [u32; 16] = [
+  0x484f58, 0xff7b72, 0x3fb950, 0xd29922, 0x58a6ff, 0xbc8cff, 0x39c5cf, 0xb1bac4, 0x6e7681, 0xffa198, 0x56d364, 0xe3b341, 0x79c0ff, 0xd2a8ff,
+  0x56d4dd, 0xffffff,
+];
+
+/// ANSI 0–15 from GitHub Light Default, in terminal index order.
+const LIGHT_ANSI: [u32; 16] = [
+  0x24292f, 0xcf222e, 0x116329, 0x4d2d00, 0x0969da, 0x8250df, 0x1b7c83, 0x6e7781, 0x57606a, 0xa40e26, 0x1a7f37, 0x633c01, 0x218bff, 0xa475f9,
+  0x3192aa, 0x8c959f,
+];
+
 /// The terminal colors for the current light or dark theme.
 pub(crate) fn palette(cx: &App) -> Palette {
   let dark = cx.theme().is_dark();
@@ -359,7 +371,9 @@ pub(crate) fn palette(cx: &App) -> Palette {
     let color: Rgba = color.into();
     Rgb::new((color.r * 255.).round() as u8, (color.g * 255.).round() as u8, (color.b * 255.).round() as u8)
   };
-  palette.background = terminal_color(theme.background);
+  // Treat the terminal as a dock panel and use the reference ANSI colors for indexed output.
+  palette.background = terminal_color(theme.surface);
+  palette.ansi = if dark { DARK_ANSI } else { LIGHT_ANSI }.map(|value| Rgb::new((value >> 16) as u8, (value >> 8) as u8, value as u8));
   palette.foreground = terminal_color(theme.text);
   palette
 }

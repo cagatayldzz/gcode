@@ -96,7 +96,8 @@ impl Workspace {
   pub(super) fn render_status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let file = self.focused_editor(window, cx).read(cx).status(cx);
-    let mut bar = StatusBar::new().bg(palette.surface_alt).border_color(palette.border).text_color(palette.text_secondary);
+    // Share the status surface with the window chrome in both appearances.
+    let mut bar = StatusBar::new().bg(palette.rail).border_color(palette.border).text_color(palette.text_secondary);
     if let Some(git) = &self.git {
       // A `*` marks uncommitted changes and a `+` commits waiting to be pushed.
       let (changed, push) = git.status();

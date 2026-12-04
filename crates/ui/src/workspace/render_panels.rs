@@ -73,10 +73,11 @@ impl Workspace {
       .when(!row.is_dir, |entry| entry.child(explorer_file_icon(&row.path, &palette).opacity(dim)))
       .child(
         Label::new(row.name.clone())
-          .opacity(dim)
           .text_size(font_size)
           .line_height(relative(1.25))
           .when_some(mark_color, |label, color| label.text_color(color))
+          // Git ignored entries use a foreground token instead of a blend with the sidebar.
+          .when(row.ignored, |label| label.text_color(palette.ignored))
           .when(selected, |label| label.text_color(palette.explorer_selected_text))
           .flex_1()
           .min_w_0()
@@ -351,7 +352,7 @@ impl Workspace {
           .custom(
             ButtonCustomVariant::new(cx)
               .color(gpui_kit::transparent_black())
-              .foreground(palette.rail_text)
+              .foreground(if terminal_selected { palette.text } else { palette.rail_text })
               .hover(palette.hover)
               .active(palette.explorer_selected),
           )

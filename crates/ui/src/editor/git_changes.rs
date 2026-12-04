@@ -21,6 +21,8 @@ pub(super) struct GitPreview {
 pub(super) struct GitChanges {
   gutter: GutterDecorationCollection,
   diff: EditorDiff,
+  /// Avoid reusing gutter decorations with the previous appearance's colors.
+  gutter_colors: [Hsla; 3],
   conflict_gutter: GutterDecorationCollection,
   conflicts: Vec<ConflictRegion>,
 }
@@ -31,6 +33,7 @@ impl GitChanges {
     Self {
       gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
       diff: EditorDiff::default(),
+      gutter_colors: gutter_colors(cx),
       conflict_gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
       conflicts: Vec::new(),
     }
@@ -53,7 +56,8 @@ impl GitChanges {
 
   /// Refresh the recorded Git comparison used by gutter controls.
   pub(super) fn update(&mut self, diff: EditorDiff, state: &Entity<EditorState>, cx: &mut App) {
-    if self.diff == diff {
+    let gutter_colors = gutter_colors(cx);
+    if self.diff == diff && self.gutter_colors == gutter_colors {
       return;
     }
     let text = state.read(cx).text();
@@ -61,18 +65,25 @@ impl GitChanges {
     let marks: Vec<_> = diff.changes.iter().map(|change| (offset(change.lines.start)..offset(change.lines.end), change_color(change, cx))).collect();
     self.gutter.set(marks.iter().map(|(range, color)| GutterDecoration::new(range.clone()).with_color(*color)).collect(), cx);
     self.diff = diff;
+    self.gutter_colors = gutter_colors;
   }
+}
+
+/// Read all three editor gutter marker colors in their addition, modification and deletion order.
+fn gutter_colors(cx: &App) -> [Hsla; 3] {
+  let palette = colors(cx);
+  [palette.gutter_added, palette.gutter_modified, palette.gutter_deleted]
 }
 
 /// Select a gutter marker color for the change kind.
 pub(crate) fn change_color(change: &EditorChange, cx: &App) -> Hsla {
-  let palette = colors(cx);
+  let [added, modified, deleted] = gutter_colors(cx);
   if change.lines.is_empty() {
-    palette.deleted
+    deleted
   } else if change.removed {
-    palette.gutter_modified
+    modified
   } else {
-    palette.new
+    added
   }
 }
 

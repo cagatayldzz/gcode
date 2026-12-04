@@ -98,6 +98,8 @@ struct ReadyFile {
   state: Entity<EditorState>,
   indentation: FileIndentation,
   _indentation_task: Task<()>,
+  /// Keeps the fold fill synchronized with the global theme.
+  _theme: Subscription,
   minimap: Entity<Minimap>,
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
@@ -956,7 +958,14 @@ impl EditorPanel {
       }
       state
     });
-    let git = state.update(cx, git_changes::GitChanges::new);
+    // Keep folded regions on the reference fill as the application appearance changes.
+    let (git, theme) = state.update(cx, |state, cx| {
+      state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx);
+      let theme = cx.observe_global::<gpui_kit::component::Theme>(|state, cx| {
+        state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx);
+      });
+      (git_changes::GitChanges::new(state, cx), theme)
+    });
     let owner = path.to_path_buf();
     let changes = cx.subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| {
       if matches!(event, InputEvent::Change) {
@@ -992,6 +1001,7 @@ impl EditorPanel {
         state,
         indentation: FileIndentation::default(),
         _indentation_task: indentation_task,
+        _theme: theme,
         minimap,
         git,
         git_preview: None,
