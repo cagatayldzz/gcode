@@ -45,7 +45,7 @@ pub trait Host: Send + Sync {
     Err("Android emulators are not available in this host.".into())
   }
 
-  /// Open the interactive Android SDK setup without accepting licenses on the user's behalf.
+  /// Prepare the interactive Android SDK installer before the workspace presents it.
   fn setup_android_emulator(&self) -> Result<(), String> {
     Err("Android setup is not available in this host.".into())
   }
@@ -58,6 +58,8 @@ pub enum Effect {
   Notify(String),
   /// Opens an `https` address in the browser.
   OpenUrl(String),
+  /// Starts the prepared Android SDK installer in the workspace.
+  AndroidSetup,
 }
 
 /// A script that is ready to run.
@@ -120,7 +122,13 @@ impl Script {
         simulator.open_android_emulator(name).map_err(failure)
       });
       let simulator = host.clone();
-      engine.register_fn("setup_android_emulator", move || -> Result<(), Box<EvalAltResult>> { simulator.setup_android_emulator().map_err(failure) });
+      let list = effects.clone();
+      // Only a permitted host call can queue this fixed installer, and preparation must succeed first.
+      engine.register_fn("setup_android_emulator", move || -> Result<(), Box<EvalAltResult>> {
+        simulator.setup_android_emulator().map_err(failure)?;
+        list.lock().unwrap_or_else(|e| e.into_inner()).push(Effect::AndroidSetup);
+        Ok(())
+      });
     }
 
     if manifest.allows("repository") {

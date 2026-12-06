@@ -3,6 +3,8 @@
 mod activity_panel;
 mod agents;
 mod all_changes;
+/// The modal installer for the Android emulator.
+mod android_setup_dialog;
 mod android_simulator;
 mod assets;
 mod change_view;

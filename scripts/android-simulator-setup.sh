@@ -2,11 +2,14 @@
 # Install the Android emulator without Android Studio, keeping Google's license prompts interactive.
 set -euo pipefail
 
-printf 'Android Emulator setup\n\nThis downloads Android SDK tools and a system image (several GB).\n'
-printf 'Review Google’s Android SDK terms: https://developer.android.com/studio/terms\n'
-printf 'Continue with the Android SDK setup? [y/N] '
-read -r answer
-case "$answer" in y|Y|yes|YES) ;; *) printf 'Setup cancelled.\n'; exit 0 ;; esac
+# The app supplies this flag only after the user confirms the download in its setup dialog.
+if [ "${1:-}" != '--confirmed' ]; then
+  printf 'Android Emulator setup\n\nThis downloads Android SDK tools and a system image (several GB).\n'
+  printf 'Review Google’s Android SDK terms: https://developer.android.com/studio/terms\n'
+  printf 'Continue with the Android SDK setup? [y/N] '
+  read -r answer
+  case "$answer" in y|Y|yes|YES) ;; *) printf 'Setup cancelled.\n'; exit 0 ;; esac
+fi
 
 # Select Google's published package and checksum for this Mac's processor.
 case "$(uname -m)" in
@@ -67,9 +70,24 @@ if [ ! -x "$manager" ]; then
   if [ ! -x "$manager" ]; then printf 'Could not install Android command-line tools.\n'; exit 1; fi
 fi
 
-# Google displays each outstanding license and reads the user's individual answers.
-printf '\nReview and answer the Android SDK license prompts.\n'
-"$manager" "--sdk_root=$sdk_root" --licenses
+# Collect the missing agreements with negative answers before asking the user to accept them together.
+if [ "${1:-}" = '--confirmed' ] && [ -n "${2:-}" ]; then
+  review="$2"
+  LC_ALL=C "$manager" "--sdk_root=$sdk_root" --licenses > "$review" < <(printf 'y\n'; yes n)
+  if grep -Fq 'Accept? (y/N)' "$review"; then
+    printf '\nAccept all displayed Android SDK licenses? [y/N] '
+    read -r answer
+    if [ "$answer" != y ]; then printf 'Setup cancelled.\n'; exit 1; fi
+    LC_ALL=C "$manager" "--sdk_root=$sdk_root" --licenses < <(yes y)
+  elif ! grep -Fq 'All SDK package licenses accepted' "$review"; then
+    cat "$review"
+    printf 'Could not read Android SDK licenses.\n'
+    exit 1
+  fi
+else
+  printf '\nReview and answer the Android SDK license prompts.\n'
+  "$manager" "--sdk_root=$sdk_root" --licenses
+fi
 image="system-images;android-35;google_apis;$abi"
 printf '\nInstalling the emulator, platform tools, and Android system image…\n'
 "$manager" "--sdk_root=$sdk_root" --install 'platform-tools' 'emulator' "$image"
@@ -79,4 +97,4 @@ name='Android_API_35'
 if ! "$avdmanager" list avd -c | grep -Fxq "$name"; then
   printf 'no\n' | "$avdmanager" create avd --name "$name" --package "$image"
 fi
-printf '\nSetup complete. Return to the Simulator extension and press Refresh.\n'
+printf '\nSetup complete.\n'

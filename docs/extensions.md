@@ -74,7 +74,7 @@ places it was given. Events are `init` (the view is shown, or another repository
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
 
 The **Simulator** extension groups iOS and Android devices separately. Android discovery checks `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the platform's default SDK directory, and `PATH`; an unavailable SDK does not hide the other platform's devices.
-On macOS, **Set up Android Emulator** writes `simulator/android-setup.command` in the app data directory and opens it in Terminal. The interactive script installs an isolated JDK if needed, verifies downloads, installs SDK packages after the user's license responses, and creates an Android API 35 device if it does not already exist. Verified archives in `simulator/downloads/` are reused. Refresh the extension after setup.
+On macOS, **Set up Android Emulator** writes `simulator/android-setup.command` in the app data directory and opens a setup dialog that presents download progress and license choices. The interactive script installs an isolated JDK if needed, verifies downloads, installs SDK packages after the user reviews and approves the outstanding licenses together, and creates an Android API 35 device if it does not already exist. Verified archives in `simulator/downloads/` are reused. The Simulator panel refreshes when the installer exits.
 
 ## Switching off
 

@@ -4,7 +4,7 @@
 //! removed simply has no view any more.
 
 use crate::{
-  components::{scrollbar_strip, soft_input, soft_textarea},
+  components::{soft_input, soft_textarea},
   theme::{colors, row_divider, FONT_SIZE, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,6 +16,7 @@ use gpui_kit::{
     input::{InputEvent, InputState, TextareaState},
     label::Label,
     notification::Notification,
+    scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
@@ -55,9 +56,9 @@ impl WorkspaceHost {
 }
 
 impl Host for WorkspaceHost {
-  /// Open the interactive Android SDK installer in Terminal, where the user can review license prompts.
+  /// Prepare the interactive Android SDK installer on the extension worker.
   fn setup_android_emulator(&self) -> Result<(), String> {
-    crate::android_simulator::open_setup()
+    crate::android_simulator::prepare_setup()
   }
 
   /// List configured Android virtual devices using the SDK selected by the host.
@@ -81,6 +82,22 @@ impl Host for WorkspaceHost {
         .as_array()
         .and_then(|devices| devices.iter().find(|device| device["id"].as_str() == Some(id)))
         .ok_or("This simulator is no longer available. Refresh the device list.")?;
+      // Resolve the Simulator bundle from the Xcode that supplies simctl, even if Launch Services has never registered it.
+      let tool = std::process::Command::new("xcrun")
+        .args(["--find", "simctl"])
+        .output()
+        .map_err(|error| format!("Could not locate Xcode Simulator tools: {error}"))?;
+      if !tool.status.success() {
+        return Err(format!("Could not locate Xcode Simulator tools: {}", String::from_utf8_lossy(&tool.stderr).trim()));
+      }
+      let tool_path = String::from_utf8_lossy(&tool.stdout);
+      let developer = std::path::Path::new(tool_path.trim()).ancestors().nth(3).ok_or("Could not locate the active Xcode developer directory.")?;
+      let device_hub = developer.join("../Applications/DeviceHub.app");
+      let simulator = developer.join("Applications/Simulator.app");
+      let uses_device_hub = device_hub.is_dir();
+      if !uses_device_hub && !simulator.is_dir() {
+        return Err("Device Hub or Simulator is missing from the active Xcode. Select a full Xcode installation and try again.".into());
+      }
       if device["state"].as_str() != Some("Booted") {
         let output = std::process::Command::new("xcrun")
           .args(["simctl", "boot", id])
@@ -90,12 +107,25 @@ impl Host for WorkspaceHost {
           return Err(format!("Could not start the simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
         }
       }
-      let output = std::process::Command::new("open")
-        .args(["-a", "Simulator", "--args", "-CurrentDeviceUDID", id])
-        .output()
-        .map_err(|error| format!("Could not open Simulator: {error}"))?;
+      // Device Hub opens the selected device by URL and needs a newly booted device to be ready first.
+      let mut open = std::process::Command::new("open");
+      if uses_device_hub {
+        if device["state"].as_str() != Some("Booted") {
+          let ready = std::process::Command::new("xcrun")
+            .args(["simctl", "bootstatus", id])
+            .output()
+            .map_err(|error| format!("Could not wait for the simulator to boot: {error}"))?;
+          if !ready.status.success() {
+            return Err(format!("Could not wait for the simulator to boot: {}", String::from_utf8_lossy(&ready.stderr).trim()));
+          }
+        }
+        open.arg("-a").arg(device_hub).arg(format!("devices://device/open?id={id}"));
+      } else {
+        open.arg("-a").arg(simulator).args(["--args", "-CurrentDeviceUDID", id]);
+      }
+      let output = open.output().map_err(|error| format!("Could not open the iOS simulator: {error}"))?;
       if !output.status.success() {
-        return Err(format!("Could not open Simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!("Could not open the iOS simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
       }
       Ok(())
     }
@@ -188,6 +218,12 @@ impl Field {
   }
 }
 
+/// Asks the workspace to present the prepared Android installer in an interactive terminal.
+pub(crate) struct AndroidSetupRequested;
+
+// Let the owning workspace handle terminal placement and focus.
+impl EventEmitter<AndroidSetupRequested> for ScriptView {}
+
 /// One view of an extension: its script, the state the script keeps, and what it last drew.
 pub(crate) struct ScriptView {
   /// `extension/button`, so that every element id is unique in the window.
@@ -207,7 +243,6 @@ pub(crate) struct ScriptView {
   fields: HashMap<String, Field>,
   /// What the script last put in each field, so that a field is only overwritten when the script says something new.
   supplied: HashMap<String, String>,
-  scrolls: HashMap<String, ScrollHandle>,
   _subscriptions: HashMap<String, Subscription>,
 }
 
@@ -248,7 +283,6 @@ impl ScriptView {
       remote: None,
       fields: HashMap::new(),
       supplied: HashMap::new(),
-      scrolls: HashMap::new(),
       _subscriptions: HashMap::new(),
     };
     this.sync_fields(window, cx);
@@ -267,6 +301,11 @@ impl ScriptView {
       self.remote = Some(remote);
       self.dispatch(json!({"kind": "init"}), cx);
     }
+  }
+
+  /// Refresh device discovery after the interactive installer finishes.
+  pub(crate) fn refresh_devices(&mut self, cx: &mut Context<Self>) {
+    self.dispatch(json!({"kind": "click", "id": "refresh"}), cx);
   }
 
   /// Sends the script an event. Typing replaces the typing that is still waiting, so a quick typist does not build a queue.
@@ -317,6 +356,7 @@ impl ScriptView {
           match effect {
             Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
             Effect::OpenUrl(url) => cx.open_url(&url),
+            Effect::AndroidSetup => cx.emit(AndroidSetupRequested),
           }
         }
       }
@@ -338,40 +378,35 @@ impl ScriptView {
     self.supplied.retain(|id, _| visible.contains(id));
     self._subscriptions.retain(|id, _| visible.contains(id));
     for node in nodes {
-      match node {
-        Node::Scroll { id, .. } => {
-          self.scrolls.entry(id).or_default();
-        }
-        Node::Input { id, placeholder, value, lines, live } => {
-          if !self.fields.contains_key(&id) {
-            let field = if lines > 1 {
-              Field::Area(cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder.clone())))
-            } else {
-              let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.clone()));
-              if live {
-                let field_id = id.clone();
-                let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-                  if let InputEvent::Change = event {
-                    let value = input.read(cx).value().to_string();
-                    this.dispatch(json!({"kind": "input", "id": field_id, "value": value}), cx);
-                  }
-                });
-                self._subscriptions.insert(id.clone(), subscription);
-              }
-              Field::Line(input)
-            };
-            self.fields.insert(id.clone(), field);
-          }
-          if self.supplied.get(&id) != Some(&value) {
-            self.supplied.insert(id.clone(), value.clone());
-            match self.fields.get(&id) {
-              Some(Field::Line(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
-              Some(Field::Area(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
-              None => {}
+      // Reconcile only input fields here; the Kit owns scroll state in the window.
+      if let Node::Input { id, placeholder, value, lines, live } = node {
+        if !self.fields.contains_key(&id) {
+          let field = if lines > 1 {
+            Field::Area(cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder.clone())))
+          } else {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.clone()));
+            if live {
+              let field_id = id.clone();
+              let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
+                if let InputEvent::Change = event {
+                  let value = input.read(cx).value().to_string();
+                  this.dispatch(json!({"kind": "input", "id": field_id, "value": value}), cx);
+                }
+              });
+              self._subscriptions.insert(id.clone(), subscription);
             }
+            Field::Line(input)
+          };
+          self.fields.insert(id.clone(), field);
+        }
+        if self.supplied.get(&id) != Some(&value) {
+          self.supplied.insert(id.clone(), value.clone());
+          match self.fields.get(&id) {
+            Some(Field::Line(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
+            Some(Field::Area(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
+            None => {}
           }
         }
-        _ => {}
       }
     }
   }
@@ -399,7 +434,11 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
   };
   match node {
     Node::Column { children, gap, pad } => {
-      let column = v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx)));
+      // Bound columns that host a viewport so the toolbar stays outside the scrolling content.
+      let column = v_flex()
+        .w_full()
+        .when(children.iter().any(|child| matches!(child, Node::Scroll { .. })), |column| column.flex_1().min_h_0())
+        .children(children.iter().map(|child| draw(child, view, data, cx)));
       let column = match gap {
         Gap::None => column,
         Gap::Small => column.gap_1p5(),
@@ -515,26 +554,16 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
           .when(!description.is_empty(), |header| header.description(EmptyDescription::new().child(description.clone()))),
       )
       .into_any_element(),
-    Node::Scroll { id, children } => {
-      let handle = data.scrolls.get(id).cloned().unwrap_or_default();
-      let overflows = handle.max_offset().y > px(0.);
-      h_flex()
-        .flex_1()
-        .min_h_0()
-        .bg(palette.background)
-        .child(
-          div().flex_1().min_w_0().h_full().child(
-            v_flex()
-              .id(SharedString::from(format!("{}-scroll-{id}", data.key)))
-              .size_full()
-              .overflow_y_scroll()
-              .track_scroll(&handle)
-              .children(children.iter().map(|child| draw(child, view, data, cx))),
-          ),
-        )
-        .when(overflows, |row| row.child(scrollbar_strip(&handle, SharedString::from(format!("{}-scrollbar-{id}", data.key)), cx)))
-        .into_any_element()
-    }
+    // Let the Kit measure overflow and keep the scroll position under the extension's stable view ID.
+    Node::Scroll { id, children } => v_flex()
+      .w_full()
+      .flex_1()
+      .min_h_0()
+      .bg(palette.background)
+      .children(children.iter().map(|child| draw(child, view, data, cx)))
+      .overflow_y_scrollbar()
+      .id(SharedString::from(format!("{}-scroll-{id}", data.key)))
+      .into_any_element(),
     Node::Divider => div().w_full().h_px().flex_none().bg(palette.border).into_any_element(),
   }
 }

@@ -5,24 +5,20 @@ use std::{
   process::{Command, Stdio},
 };
 
-/// Write the bundled setup script into app data and open it interactively on macOS.
-pub(crate) fn open_setup() -> Result<(), String> {
+/// Locate the bundled installer prepared in the application data directory.
+pub(crate) fn setup_path() -> PathBuf {
+  ws_storage::data_dir().join("simulator").join("android-setup.command")
+}
+
+/// Write the bundled installer on the extension worker before the workspace starts it.
+pub(crate) fn prepare_setup() -> Result<(), String> {
   #[cfg(target_os = "macos")]
   {
-    use std::os::unix::fs::PermissionsExt as _;
-    // The script pauses for approval and displays Google's license prompts before installing anything.
-    let folder = ws_storage::data_dir().join("simulator");
-    std::fs::create_dir_all(&folder).map_err(|error| format!("Could not prepare Android setup: {error}"))?;
-    let script = folder.join("android-setup.command");
-    std::fs::write(&script, include_str!("../../../scripts/android-simulator-setup.sh"))
-      .map_err(|error| format!("Could not prepare Android setup: {error}"))?;
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).map_err(|error| format!("Could not prepare Android setup: {error}"))?;
-    let output =
-      Command::new("open").args(["-a", "Terminal"]).arg(&script).output().map_err(|error| format!("Could not open Android setup: {error}"))?;
-    if !output.status.success() {
-      return Err(format!("Could not open Android setup: {}", String::from_utf8_lossy(&output.stderr).trim()));
-    }
-    Ok(())
+    // Write atomically so another setup request cannot truncate the installer while Bash is reading it.
+    let script = setup_path();
+    std::fs::create_dir_all(script.parent().expect("setup script has a parent"))
+      .and_then(|()| ws_storage::write_atomic(&script, include_bytes!("../../../scripts/android-simulator-setup.sh")))
+      .map_err(|error| format!("Could not prepare Android setup: {error}"))
   }
   #[cfg(not(target_os = "macos"))]
   {

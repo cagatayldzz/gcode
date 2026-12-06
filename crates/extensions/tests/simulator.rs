@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use ws_extensions::{parse_manifest, Host, Script};
+use ws_extensions::{parse_manifest, Effect, Host, Script};
 
 /// Records simulator launches without starting a real device.
 #[derive(Default)]
@@ -85,7 +85,9 @@ fn simulator_extension_lists_devices_and_opens_only_the_selected_device() {
   script.update(&state, &json!({"kind":"select", "id":"device-1"})).unwrap();
   script.update(&state, &json!({"kind":"select", "id":"android:unknown"})).unwrap();
   script.update(&state, &json!({"kind":"select", "id":"android:Pixel_API_35"})).unwrap();
-  script.update(&state, &json!({"kind":"click", "id":"android-setup"})).unwrap();
+  // The host prepares the installer and returns a request for the workspace to present it.
+  let setup = script.update(&state, &json!({"kind":"click", "id":"android-setup"})).unwrap();
+  assert_eq!(setup.effects, [Effect::AndroidSetup]);
   assert_eq!(*host.0.lock().unwrap(), ["device-1", "android:Pixel_API_35", "android:setup"]);
   manifest.permissions.clear();
   let unprivileged = Script::load(&manifest, &source, host).unwrap();

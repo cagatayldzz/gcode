@@ -28,7 +28,6 @@ fn update(state, event) {
   if event.kind == "click" && event.id == "android-setup" {
     try {
       setup_android_emulator();
-      notify("Android setup opened in Terminal. Review the prompts, then refresh the device list.");
     } catch (err) {
       state.android_error = err.to_string();
     }
