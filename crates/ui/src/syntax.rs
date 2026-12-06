@@ -65,6 +65,13 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
 /// Install the remaining upstream grammars and queries for both editor buffers and Git diffs.
 pub(crate) fn register_highlights() {
   let registry = LanguageRegistry::singleton();
+  // Rhai shares JavaScript's comments, expressions, and interpolated strings; reuse the bundled parser for those constructs.
+  if let Some(mut javascript) = registry.language("javascript") {
+    javascript.highlights =
+      format!("((identifier) @keyword (#match? @keyword \"^(fn|private|loop|until|export|import|throw)$\"))\n{}", javascript.highlights).into();
+    javascript.locals = "".into();
+    registry.register("rhai", &javascript);
+  }
   // These grammars are outside the Kit feature set. Load the queries shipped by their maintainers.
   for (name, grammar, highlights, locals) in [
     ("agda", tree_sitter_agda::LANGUAGE, tree_sitter_agda::HIGHLIGHTS_QUERY, ""),

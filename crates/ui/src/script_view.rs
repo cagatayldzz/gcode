@@ -55,6 +55,80 @@ impl WorkspaceHost {
 }
 
 impl Host for WorkspaceHost {
+  /// Boot an available iOS device and open Apple's Simulator application.
+  fn open_simulator(&self, id: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+      // Only a currently available device can be passed to the fixed simulator commands.
+      let devices = self.simulator_devices()?;
+      let device = devices
+        .as_array()
+        .and_then(|devices| devices.iter().find(|device| device["id"].as_str() == Some(id)))
+        .ok_or("This simulator is no longer available. Refresh the device list.")?;
+      if device["state"].as_str() != Some("Booted") {
+        let output = std::process::Command::new("xcrun")
+          .args(["simctl", "boot", id])
+          .output()
+          .map_err(|error| format!("Could not start the simulator: {error}"))?;
+        if !output.status.success() {
+          return Err(format!("Could not start the simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+      }
+      let output = std::process::Command::new("open")
+        .args(["-a", "Simulator", "--args", "-CurrentDeviceUDID", id])
+        .output()
+        .map_err(|error| format!("Could not open Simulator: {error}"))?;
+      if !output.status.success() {
+        return Err(format!("Could not open Simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
+      }
+      Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+      let _ = id;
+      Err("iOS Simulator requires macOS and Xcode.".into())
+    }
+  }
+
+  /// List available iOS devices through Apple's simulator tool on a background extension worker.
+  fn simulator_devices(&self) -> Result<Value, String> {
+    #[cfg(target_os = "macos")]
+    {
+      // The command and arguments are fixed by the host, not supplied by the extension.
+      let output = std::process::Command::new("xcrun")
+        .args(["simctl", "list", "devices", "available", "--json"])
+        .output()
+        .map_err(|error| format!("Could not run Xcode Simulator tools: {error}"))?;
+      if !output.status.success() {
+        return Err(format!("Could not list simulators: {}", String::from_utf8_lossy(&output.stderr).trim()));
+      }
+      let value: Value = serde_json::from_slice(&output.stdout).map_err(|error| format!("Invalid simulator device list: {error}"))?;
+      let mut devices = Vec::new();
+      if let Some(runtimes) = value.get("devices").and_then(Value::as_object) {
+        for (runtime, entries) in runtimes {
+          if !runtime.starts_with("com.apple.CoreSimulator.SimRuntime.iOS-") {
+            continue;
+          }
+          for device in entries.as_array().into_iter().flatten() {
+            if device.get("isAvailable").and_then(Value::as_bool) != Some(true) {
+              continue;
+            }
+            if let (Some(id), Some(name), Some(state)) =
+              (device.get("udid").and_then(Value::as_str), device.get("name").and_then(Value::as_str), device.get("state").and_then(Value::as_str))
+            {
+              devices.push(json!({"id": id, "name": name, "state": state, "runtime": runtime}));
+            }
+          }
+        }
+      }
+      Ok(Value::Array(devices))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+      Err("iOS Simulator requires macOS and Xcode.".into())
+    }
+  }
+
   /// Resolve the open project to the repository available to the extension host.
   fn repository(&self) -> Option<Value> {
     let (remote, accounts) = self.current();

@@ -1,0 +1,26 @@
+{
+  "id": "ios-simulator",
+  "name": "iOS Simulator",
+  "version": "0.1.0",
+  "description": "List available iOS simulator devices and open them in Apple Simulator.",
+  "publisher": "Community",
+  "main": "main.rhai",
+  "files": [
+    {
+      "path": "main.rhai",
+      "sha256": "530bf309ff86cf287ff7c89723fac0a65174d5873706d6fdeb13359a1fdc255b"
+    }
+  ],
+  "permissions": [
+    "simulator"
+  ],
+  "contributes": {
+    "activity_bar": [
+      {
+        "id": "simulator",
+        "title": "iOS Simulator",
+        "icon": "icons/smartphone.svg"
+      }
+    ]
+  }
+}

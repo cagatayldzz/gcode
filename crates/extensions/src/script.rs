@@ -24,6 +24,16 @@ pub trait Host: Send + Sync {
   /// A request to the open project's repository on its service, authenticated by the account the user connected. `path` is relative to
   /// the repository (the host refuses any other). The script never sees the token.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;
+
+  /// List the available Apple simulator devices without giving scripts process access.
+  fn simulator_devices(&self) -> Result<Value, String> {
+    Err("Simulator devices are not available in this host.".into())
+  }
+
+  /// Start a selected simulator using a host-validated device identifier.
+  fn open_simulator(&self, _id: &str) -> Result<(), String> {
+    Err("Simulator devices are not available in this host.".into())
+  }
 }
 
 /// Something a script asked the app to do; done once its call has ended.
@@ -77,6 +87,16 @@ impl Script {
       }
     });
     engine.register_fn("ago", |timestamp: &str| crate::time::ago(timestamp));
+
+    // Expose the narrow device listing only to packages that request simulator access.
+    if manifest.allows("simulator") {
+      let simulator = host.clone();
+      engine.register_fn("simulator_devices", move || -> Result<Dynamic, Box<EvalAltResult>> {
+        simulator.simulator_devices().map_err(failure).and_then(to_dynamic)
+      });
+      let simulator = host.clone();
+      engine.register_fn("open_simulator", move |id: &str| -> Result<(), Box<EvalAltResult>> { simulator.open_simulator(id).map_err(failure) });
+    }
 
     if manifest.allows("repository") {
       let repository = host.clone();

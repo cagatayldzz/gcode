@@ -69,6 +69,23 @@ fn upstream_parsers_load_and_parse_representative_source() {
   assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Rhai files receive syntax colors in the actual extension source rather than falling back to plain text.
+#[test]
+fn rhai_extension_source_highlights_keywords_comments_and_strings() {
+  syntax::register_highlights();
+  let source = include_str!("../../../extensions/ios-simulator/main.rhai");
+  assert_eq!(syntax::language_for(Path::new("main.rhai")), "rhai");
+  let mut highlighter = SyntaxHighlighter::new("rhai");
+  assert!(highlighter.update(None, &Rope::from(source), None));
+  assert!(highlighter.tree().is_some());
+  let theme = HighlightTheme::default_dark();
+  let styles = highlighter.styles(&(0..source.len()), &*theme);
+  for text in ["// Keep", "fn init", "let rows", "\"Simulator unavailable\"", "`${runtime}"] {
+    let start = source.find(text).unwrap();
+    assert!(styles.iter().any(|(range, style)| range.start <= start && start < range.end && style.color.is_some()), "no color for {text:?}");
+  }
+}
+
 /// A byte range and foreground RGB value on one line of a reference document.
 type ColorSpan = (usize, usize, u32);
 

@@ -55,6 +55,16 @@
       "version": "0.0.0",
       "icon": "icons/shield-check.svg",
       "status": "draft"
+    },
+    {
+      "id": "ios-simulator",
+      "name": "iOS Simulator",
+      "description": "List available iOS simulator devices and open them in Apple Simulator.",
+      "publisher": "Community",
+      "version": "0.1.0",
+      "icon": "icons/smartphone.svg",
+      "package": "ios-simulator/manifest.json",
+      "sha256": "2c96279e28331adf0f8b814fb828d939f6936d702e71ecc6cfdedfdd12a21f82"
     }
   ]
 }

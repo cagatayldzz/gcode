@@ -67,6 +67,7 @@ places it was given. Events are `init` (the view is shown, or another repository
 | --- | --- | --- |
 | `repository()` | `repository` | the open project's repository: `provider`, `owner`, `name`, `url`, `path` (what its API paths start with), or `()` when no connected account serves it |
 | `request(method, path[, body])` | `repository` | a request to **that repository** on its service (`ws_hosting::repository_request`): the path must continue `repository().path`, and the account's token is added by the app, never shown to the script |
+| `simulator_devices()`, `open_simulator(id)` | `simulator` | list available iOS devices and open a selected available device in Apple Simulator on macOS; the host chooses the commands and checks the identifier |
 | `notify(text)`, `open_url(https_url)` | none | done by the app after the call ends |
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
 
