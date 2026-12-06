@@ -59,6 +59,29 @@ fn cloning_copies_a_repository_and_reports_a_missing_one() {
   fs::remove_dir_all(parent).unwrap();
 }
 
+/// Clone progress is streamed and the checkout is complete when the operation returns.
+#[test]
+fn cloning_reports_progress_and_checks_out_the_repository() {
+  let parent = tempfile::tempdir().unwrap();
+  let source = ws_git::create_project(parent.path(), "source").unwrap();
+  fs::write(source.join("example.txt"), "example\n").unwrap();
+  let repository = git2::Repository::open(&source).unwrap();
+  let mut index = repository.index().unwrap();
+  index.add_path(std::path::Path::new("example.txt")).unwrap();
+  index.write().unwrap();
+  let tree_id = index.write_tree().unwrap();
+  let tree = repository.find_tree(tree_id).unwrap();
+  let signature = git2::Signature::now("Example", "example@example.com").unwrap();
+  repository.commit(Some("HEAD"), &signature, &signature, "Initial commit", &tree, &[]).unwrap();
+  let destination = parent.path().join("clones");
+  fs::create_dir(&destination).unwrap();
+  let mut progress = Vec::new();
+  let url = format!("file://{}", source.display());
+  let cloned = ws_git::clone_with_progress(&url, &destination, None, |line| progress.push(line.to_owned())).unwrap();
+  assert_eq!(fs::read_to_string(cloned.join("example.txt")).unwrap(), "example\n");
+  assert!(progress.iter().any(|line| line.contains("Receiving objects")), "{progress:?}");
+}
+
 #[test]
 fn changes_list_new_modified_and_deleted_files_with_a_diff_for_each() {
   use ws_git::{file_diff, ChangeKind};

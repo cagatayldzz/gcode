@@ -208,7 +208,40 @@ impl Workspace {
 
   /// The bar above the editor in the Git tab: the branch with its menu, and the one button that keeps the branch in step with
   /// its remote: publish, push, pull or fetch, whichever the branch needs.
-  pub(super) fn render_git_toolbar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+  pub(super) fn render_git_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    // A pending clone has no branch or remote summary yet, so show its progress in the sync toolbar's place.
+    if let Some(work) = self.clone_work.as_ref().filter(|work| self.projects.active.as_ref() == Some(&work.root)) {
+      let palette = colors(cx);
+      let detail = work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+      let fraction = work.fraction.load(Ordering::Relaxed) as f32 / 1000.;
+      return Some(
+        h_flex()
+          .h_12()
+          .flex_none()
+          .bg(palette.rail)
+          .border_b_1()
+          .border_color(palette.border)
+          .child(
+            div()
+              .relative()
+              .w_56()
+              .h_full()
+              .overflow_hidden()
+              .border_r_1()
+              .border_color(palette.border)
+              .child(div().absolute().left_0().top_0().bottom_0().w(relative(fraction)).bg(cx.theme().primary.opacity(0.15)))
+              .child(
+                h_flex().size_full().items_center().gap_2().px_3().child(Spinner::new().small()).child(
+                  v_flex()
+                    .min_w_0()
+                    .child(Label::new("Cloning repository").font_weight(FontWeight::SEMIBOLD))
+                    .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).overflow_hidden().text_ellipsis()),
+                ),
+              ),
+          )
+          .into_any_element(),
+      );
+    }
     let git = self.git.as_ref()?;
     let theme = cx.theme().clone();
     let accent = theme.primary;
@@ -370,7 +403,8 @@ impl Workspace {
             })
           };
           div().relative().h_12().overflow_hidden().border_r_1().border_color(palette.border).child(button).children(fill)
-        })),
+        }))
+        .into_any_element(),
     )
   }
 

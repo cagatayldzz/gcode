@@ -1,7 +1,6 @@
 //! The "Add project" dialog: create a new project, clone a repository or import an existing folder.
 
 use crate::{
-  connections::credentials_for_url,
   repository_picker::{RepositoryChosen, RepositoryPicker},
   theme::{colors, FONT_SIZE_SM},
 };
@@ -23,7 +22,16 @@ use ws_hosting::Accounts;
 /// Sent when a project is ready to be added to the list.
 pub(crate) struct ProjectReady(pub PathBuf);
 
+/// Requests a background clone owned by the workspace after closing the setup dialog.
+pub(crate) struct CloneRequested {
+  pub url: String,
+  pub parent: PathBuf,
+}
+
 impl EventEmitter<ProjectReady> for ProjectSetup {}
+
+// The workspace owns clone jobs after the setup form closes.
+impl EventEmitter<CloneRequested> for ProjectSetup {}
 
 /// Identifies whether the setup form adds, creates, or clones a project.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -152,16 +160,26 @@ impl ProjectSetup {
       return;
     }
     let text = self.input.read(cx).value().to_string();
-    let (mode, location, accounts) = (self.mode, self.location.clone(), self.accounts.clone());
+    if self.mode == Mode::Clone {
+      // Report invalid destinations before dismissing the form so they can be corrected immediately.
+      let Some(path) = self.destination(cx) else {
+        self.error = Some("Enter a repository URL.".into());
+        cx.notify();
+        return;
+      };
+      if path.exists() {
+        self.error = Some(format!("{} already exists.", path.display()).into());
+        cx.notify();
+        return;
+      }
+      cx.emit(CloneRequested { url: text, parent: self.location.clone() });
+      return;
+    }
+    let location = self.location.clone();
     self.busy = true;
     self.error = None;
     cx.notify();
-    let work = cx.background_executor().spawn(async move {
-      match mode {
-        Mode::Clone => ws_git::clone(&text, &location, credentials_for_url(&accounts, &text).as_ref()),
-        _ => ws_git::create_project(&location, &text),
-      }
-    });
+    let work = cx.background_executor().spawn(async move { ws_git::create_project(&location, &text) });
     cx.spawn(async move |this, cx| {
       let result = work.await;
       let _ = this.update(cx, |this, cx| {

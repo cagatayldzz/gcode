@@ -250,28 +250,28 @@ pub fn create_project(parent: &Path, name: &str) -> Result<std::path::PathBuf, S
 /// Clones `url` into `parent/<repository name>` with the `git` program, so the user's own SSH keys and
 /// credential helpers apply. It never asks for input: a repository that needs a login fails with git's message.
 pub fn clone(url: &str, parent: &Path, credentials: Option<&Credentials>) -> Result<std::path::PathBuf, String> {
+  clone_with_progress(url, parent, credentials, |_| {})
+}
+
+/// Clone a repository while reporting Git's progress without changing its credential handling.
+pub fn clone_with_progress(
+  url: &str,
+  parent: &Path,
+  credentials: Option<&Credentials>,
+  on_progress: impl FnMut(&str),
+) -> Result<std::path::PathBuf, String> {
   let url = url.trim();
   let name = repository_name(url).ok_or("Enter a repository URL.")?;
   let path = parent.join(&name);
   if path.exists() {
     return Err(format!("{} already exists.", path.display()));
   }
-  let mut command = std::process::Command::new("git");
-  shell_path::apply(&mut command);
-  credential_options(&mut command, credentials);
-  let output = command
-    .arg("clone")
-    .arg("--")
-    .arg(url)
-    .arg(&path)
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .output()
-    .map_err(|error| format!("Could not run git: {error}"))?;
-  if output.status.success() {
+  // Place the progress flag before the argument separator so URLs remain literal arguments.
+  let (success, output) = run_git(parent, &["clone", "--", url, &name], credentials, on_progress)?;
+  if success {
     Ok(path)
   } else {
-    let message = String::from_utf8_lossy(&output.stderr);
-    Err(message.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("git clone failed.").trim().to_string())
+    Err(last_line(&output).to_string())
   }
 }
 
@@ -627,9 +627,12 @@ fn run_git_untimed(
   // Some hooks print their diagnostics to stdout. A shared pipe streams both channels without blocking either one.
   let (mut output, writer) = std::io::pipe().map_err(|error| format!("Could not capture git's output: {error}"))?;
   let stdout = writer.try_clone().map_err(|error| format!("Could not capture git's output: {error}"))?;
+  // Options must precede `--`, which clone uses to protect repository names and URLs.
+  let separator = arguments.iter().position(|argument| *argument == "--").unwrap_or(arguments.len());
   let mut child = command
-    .args(arguments)
+    .args(&arguments[..separator])
     .arg("--progress")
+    .args(&arguments[separator..])
     .env("GIT_TERMINAL_PROMPT", "0")
     .stdin(std::process::Stdio::null())
     .stdout(stdout)

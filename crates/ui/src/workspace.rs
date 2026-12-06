@@ -20,7 +20,7 @@ use crate::{
   project_manager::ProjectManager,
   project_search,
   project_settings::{AppearanceChosen, HostedRepository, ProjectSettings, ProjectSettingsEvent, RenamedRemote},
-  project_setup::{ProjectReady, ProjectSetup},
+  project_setup::{CloneRequested, ProjectReady, ProjectSetup},
   pull_request::{PullRequestEvent, PullRequestForm, PullRequestTarget},
   settings::{extension_activity_ids, settings_for, SettingsModel, PRIMARY_ACTIVITY_ITEMS},
   settings_window::SettingsWindow,
@@ -307,6 +307,13 @@ struct RemoteWork {
   fetching_after_push: Arc<AtomicBool>,
 }
 
+/// Progress for the clone owned by this window, even when another project is selected.
+struct CloneWork {
+  root: PathBuf,
+  progress: Arc<Mutex<String>>,
+  fraction: Arc<AtomicU32>,
+}
+
 impl RemoteWork {
   /// How much of the button the fill covers: what git reported, or the slow creep forward while git says nothing (it connects, or
   /// there is nothing to transfer). The creep never passes 90% on its own.
@@ -407,6 +414,12 @@ pub struct Workspace {
   hovered_folder: Option<(PathBuf, usize)>,
   focus_handle: FocusHandle,
   _setup_subscription: Option<Subscription>,
+  /// Keeps clone requests connected while the setup dialog is open.
+  _clone_subscription: Option<Subscription>,
+  /// Keeps the clone and its redraw ticker alive after the dialog closes.
+  clone_task: Option<Task<()>>,
+  /// The project and progress of the clone currently owned by this window.
+  clone_work: Option<CloneWork>,
   _dialog_subscription: Option<Subscription>,
   /// Retains the active reference query until it returns or is replaced.
   references_task: Option<Task<()>>,
@@ -691,6 +704,9 @@ impl Workspace {
       drafts: Drafts::default(),
       focus_handle: cx.focus_handle(),
       _setup_subscription: None,
+      _clone_subscription: None,
+      clone_task: None,
+      clone_work: None,
       _dialog_subscription: None,
       references_task: None,
       project_settings: None,
@@ -1109,7 +1125,19 @@ impl Render for Workspace {
     let switching = self.switching_branch.is_some()
       && self.sidebar_tab == SidebarTab::Git
       && (commit_shown || change_shown || (self.git_view == GitView::Changes && self.all_changes_open));
-    let editor_area: AnyElement = if switching {
+    let cloning = self.clone_work.as_ref().is_some_and(|work| self.projects.active.as_ref() == Some(&work.root));
+    let editor_area: AnyElement = if cloning {
+      // Until checkout finishes, show progress instead of reporting an empty or missing repository.
+      Empty::new()
+        .size_full()
+        .child(
+          EmptyHeader::new()
+            .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Spinner::new()))
+            .title(EmptyTitle::new().child("Cloning repository"))
+            .description(EmptyDescription::new().child("The project will open when the clone is complete.")),
+        )
+        .into_any_element()
+    } else if switching {
       // The commit or change on screen belongs to the branch being left.
       crate::components::skeleton_page()
     } else if commit_shown {
@@ -1157,7 +1185,7 @@ impl Render for Workspace {
       self.dock.clone().into_any_element()
     };
     // Choose the editor surface before attaching the independently visible panels.
-    let editor_area = if self.active_project_missing() && !self.editor_panels().any(|panel| panel.read(cx).has_unsaved_tabs()) {
+    let editor_area = if !cloning && self.active_project_missing() && !self.editor_panels().any(|panel| panel.read(cx).has_unsaved_tabs()) {
       self.render_missing_project(cx)
     } else if self.project_settings.is_some() || self.app_settings.is_some() {
       // The settings views are drawn in their own group below (`settings_parts`), not here.

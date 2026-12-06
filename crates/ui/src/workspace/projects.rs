@@ -167,7 +167,82 @@ impl Workspace {
         projects.set_favorite(&path, true);
       });
     }));
+    self._clone_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &CloneRequested, window, cx| {
+      this.start_clone(event.url.clone(), event.parent.clone(), window, cx);
+    }));
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().p_0().width(px(560.)).child(setup.clone()));
+  }
+
+  /// Add the pending project immediately and keep its clone running when the user switches tabs.
+  fn start_clone(&mut self, url: String, parent: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.clone_work.is_some() {
+      window.push_notification(crate::failure("Wait for the current clone to finish before starting another."), cx);
+      return;
+    }
+    let Some(name) = ws_git::repository_name(&url) else { return };
+    let root = parent.join(name);
+    let progress = Arc::new(Mutex::new(String::from("Connecting…")));
+    let fraction = Arc::new(AtomicU32::new(0));
+    self.clone_work = Some(CloneWork { root: root.clone(), progress: progress.clone(), fraction: fraction.clone() });
+    window.close_all_dialogs(cx);
+    self.switch_project(window, cx, |projects| {
+      projects.add(root.clone());
+      projects.set_favorite(&root, true);
+    });
+    self.sidebar_tab = SidebarTab::Git;
+    self.sidebar_visible = true;
+    let accounts = self.settings.read(cx).accounts.clone();
+    let work = cx.background_executor().spawn(async move {
+      let credentials = crate::connections::credentials_for_url(&accounts, &url);
+      ws_git::clone_with_progress(&url, &parent, credentials.as_ref(), |line| {
+        *progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = line.to_string();
+        if let Some(value) = progress_fraction(line) {
+          fraction.store((value * 1000.) as u32, Ordering::Relaxed);
+        }
+      })
+    });
+    // Redraw while the background process updates the shared progress without blocking the interface.
+    let ticker = cx.spawn(async move |this, cx| loop {
+      cx.background_executor().timer(PROGRESS_INTERVAL).await;
+      if !this
+        .update(cx, |this, cx| {
+          cx.notify();
+          this.clone_work.is_some()
+        })
+        .unwrap_or(false)
+      {
+        break;
+      }
+    });
+    self.clone_task = Some(cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.clone_work = None;
+        match result {
+          Ok(_) => {
+            // A periodic missing-folder check may have run before Git created the destination.
+            this.missing_projects.remove(&root);
+            if this.projects.active.as_ref() == Some(&root) {
+              this.refresh_with_explorer_reveal(None, cx);
+              this.ensure_terminal(window, cx);
+              this.warm_index(cx);
+            }
+          }
+          Err(message) => {
+            // Remove only the pending list entry; never delete a directory Git may have left behind.
+            if this.projects.active.as_ref() == Some(&root) {
+              this.switch_project(window, cx, |projects| projects.remove(&root));
+            } else {
+              this.projects.remove(&root);
+              this.persist_projects();
+            }
+            window.push_notification(crate::failure(format!("Clone failed: {message}")), cx);
+          }
+        }
+        cx.notify();
+      });
+      drop(ticker);
+    }));
   }
 
   /// Writes the project list; a failure is logged, the window keeps working.
@@ -756,6 +831,12 @@ impl Workspace {
     // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
     // follows from the background, so that switching projects does not wait for it.
     self.git = git_known;
+    // A clone has not produced a stable repository yet; defer indexing and file watchers until it finishes.
+    if after.as_ref().is_some_and(|root| self.clone_work.as_ref().is_some_and(|work| &work.root == root)) {
+      self.rows.clear();
+      cx.notify();
+      return;
+    }
     self.rows = after.as_ref().map(|root| explorer::rows(root, &self.expanded)).unwrap_or_default();
     self.refresh_with_explorer_reveal(None, cx);
     if self.git_view == GitView::History {
@@ -885,6 +966,10 @@ impl Workspace {
   /// Refresh project data while preserving the path that should be shown in the Explorer.
   pub(super) fn refresh_with_explorer_reveal(&mut self, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
+    // Git's checkout is not a stable snapshot for the normal repository and Explorer refresh.
+    if self.clone_work.as_ref().is_some_and(|work| work.root == root) {
+      return;
+    }
     let expanded = self.expanded.clone();
     self.refresh_started += 1;
     let epoch = self.refresh_started;
