@@ -29,11 +29,8 @@ if [[ ! -x "$binary" ]]; then
   trap 'rm -rf -- "$staging"' EXIT
   archive="forge-v$version-$target.tar.gz"
   curl --fail --location --proto '=https' --tlsv1.2 --output "$staging/$archive" "https://github.com/0xtlt/forge/releases/download/v$version/$archive"
-  if command -v sha256sum >/dev/null 2>&1; then
-    printf '%s  %s\n' "$checksum" "$staging/$archive" | sha256sum --check --status
-  else
-    printf '%s  %s\n' "$checksum" "$staging/$archive" | shasum -a 256 -c - >/dev/null
-  fi
+  # Use shasum's portable check interface because macOS sha256sum shims differ from GNU coreutils.
+  printf '%s  %s\n' "$checksum" "$staging/$archive" | shasum -a 256 -c - >/dev/null
   mkdir "$staging/unpacked"
   tar -xzf "$staging/$archive" -C "$staging/unpacked"
   [[ -x "$staging/unpacked/bin/forge" ]] || { printf 'The Forge archive has no executable.\n' >&2; exit 1; }
