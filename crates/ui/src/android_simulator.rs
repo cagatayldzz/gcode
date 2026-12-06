@@ -67,11 +67,14 @@ fn default_sdk() -> Option<std::ffi::OsString> {
 
 /// List configured AVD names using a host-selected emulator executable.
 pub(crate) fn devices(executable: &Path) -> Result<Vec<String>, String> {
-  let output = Command::new(executable)
-    .arg("-list-avds")
-    .stdin(Stdio::null())
-    .output()
-    .map_err(|error| format!("Could not run Android Emulator: {error}. Install the Android SDK emulator and configure ANDROID_HOME."))?;
+  let output = Command::new(executable).arg("-list-avds").stdin(Stdio::null()).output().map_err(|error| {
+    // A missing executable is an expected setup state, so explain the action instead of exposing an OS error.
+    if error.kind() == std::io::ErrorKind::NotFound {
+      "Android SDK tools are not installed. Set up the Android Emulator to get started.".to_owned()
+    } else {
+      format!("Could not run Android Emulator: {error}")
+    }
+  })?;
   if !output.status.success() {
     return Err(format!("Could not list Android devices: {}", String::from_utf8_lossy(&output.stderr).trim()));
   }

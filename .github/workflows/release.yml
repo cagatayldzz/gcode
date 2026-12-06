@@ -27,8 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: |
-          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-          rustup default stable
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          rustup default 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-linux-checks
@@ -39,8 +39,8 @@ jobs:
       - name: Lint and test the core packages
         run: |
           packages="-p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index"
-          cargo clippy $CI_CARGO_FLAGS $packages --all-targets -- -D warnings
-          cargo test $CI_CARGO_FLAGS $packages
+          bash scripts/forge.sh clippy $CI_CARGO_FLAGS $packages --all-targets -- -D warnings
+          bash scripts/forge.sh test $CI_CARGO_FLAGS $packages
 
   # Check the release requirements and derive one version whose stamped source files are shared with every later job.
   prepare:

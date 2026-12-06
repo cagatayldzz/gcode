@@ -61,10 +61,10 @@
       "name": "Simulator",
       "description": "Browse and launch iOS simulators and Android virtual devices. Set up Android Emulator without Android Studio on macOS.",
       "publisher": "Community",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "icon": "icons/smartphone.svg",
       "package": "simulator/manifest.json",
-      "sha256": "cb9fd6ae78eedc4e248f50d442a60a9ce70fac5f5e79c36b97a92ded401e332c"
+      "sha256": "50cba5ab9d50fed1cdea72f5c93da67bfb0de6ce8737602d0b96131e3d695481"
     }
   ]
 }

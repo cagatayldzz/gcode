@@ -12,7 +12,7 @@ assert_contains "pull_request:" "$ci" "CI runs on pull requests"
 for job in Checks Lint Test Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
-assert_contains "cargo test \$CI_CARGO_FLAGS -p ws-ui --test window_render" "$ci" "CI exercises the interface headlessly"
+assert_contains "bash scripts/forge.sh test \$CI_CARGO_FLAGS -p ws-ui --test window_render" "$ci" "CI exercises the interface headlessly"
 # Catch configuration fragments that would violate the release workflow contract.
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
 assert_contains "runs-on: macos-15" "$ci" "CI builds the interface on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"
@@ -20,7 +20,7 @@ assert_contains "runs-on: ubuntu-24.04" "$ci" "CI lints and tests the core crate
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"
 assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
-assert_contains "cargo test \$CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index" "$ci" "CI tests the core crates"
+assert_contains "bash scripts/forge.sh test \$CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index" "$ci" "CI tests the core crates"
 assert_contains "-D warnings" "$ci" "CI treats warnings as errors"
 
 assert_contains "workflow_dispatch:" "$release" "release is started by hand"
@@ -34,7 +34,7 @@ assert_contains "needs: test" "$prepare_job" "preparation starts after tests pas
 assert_contains "needs: [prepare, test]" "$release" "platform builds wait for preparation and tests"
 assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
 assert_contains "runs-on: ubuntu-24.04" "$test_job" "the release tests run on Linux, so they do not queue for a second macOS runner"
-assert_contains "cargo test" "$test_job" "the release tests run the core package tests"
+assert_contains "bash scripts/forge.sh test" "$test_job" "the release tests run the core package tests"
 assert_contains "bash scripts/tests/run.sh" "$test_job" "the release tests run the release automation tests"
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
   assert_contains "platform: $platform" "$release" "the release matrix builds $platform"
@@ -50,7 +50,7 @@ inputs_line="$(grep -n 'release-inputs' <<<"$action" | head -n 1 | cut -d: -f1)"
 [[ "$cache_line" -lt "$inputs_line" ]] || { echo "FAIL: the Rust cache is restored before the stamped version files are downloaded" >&2; failures=$((failures + 1)); }
 
 assert_contains "bash scripts/notarize-app.sh" "$action" "the macOS build notarizes the app"
-assert_contains "cargo build --locked --release -p ws-desktop" "$action" "the other platforms build the release executable"
+assert_contains "bash scripts/forge.sh build --locked --release -p ws-desktop" "$action" "the other platforms build the release executable"
 assert_contains "bash scripts/release.sh package" "$action" "the build packages with the release script"
 
 for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do

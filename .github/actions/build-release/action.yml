@@ -28,11 +28,11 @@ runs:
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends clang cmake pkg-config libasound2-dev libfontconfig-dev libvulkan-dev \
           libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev
-    - name: Install stable Rust
+    - name: Install Rust for Forge
       shell: bash
       run: |
-        rustup toolchain install stable --profile minimal
-        rustup default stable
+        rustup toolchain install 1.100.1 --profile minimal
+        rustup default 1.100.1
     # The cache is restored before the stamped version files arrive: its key hashes Cargo.toml and Cargo.lock, and the stamp
     # changes both in every release, so a restore after it would never find the compiled dependencies.
     - uses: Swatinem/rust-cache@v2
@@ -53,7 +53,7 @@ runs:
     - name: Build the executable
       if: runner.os != 'macOS'
       shell: bash
-      run: cargo build --locked --release -p ws-desktop
+      run: bash scripts/forge.sh build --locked --release -p ws-desktop
     - name: Package the application
       env:
         RELEASE_TAG: ${{ inputs.release-tag }}

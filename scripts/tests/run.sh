@@ -4,7 +4,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 
 status=0
-for test_file in scripts/tests/release_*.sh scripts/tests/workflows.sh; do
+for test_file in scripts/tests/forge.sh scripts/tests/release_*.sh scripts/tests/workflows.sh; do
   if bash "$test_file"; then
     echo "ok   $test_file"
   else

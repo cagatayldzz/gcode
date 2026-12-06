@@ -67,6 +67,30 @@ fn update(state, event) {
   state
 }
 
+// Keep section headings and explanatory text aligned with the app's other sidebar panels.
+fn section(title, count) {
+  #{ kind: "column", gap: "small", pad: true, children: [
+    #{ kind: "row", gap: "small", children: [
+      #{ kind: "text", text: title, style: "bold" },
+      #{ kind: "text", text: count.to_string(), style: "small", tone: "muted" }
+    ] }
+  ] }
+}
+
+// Render an inline status with an optional setup action instead of a large empty-state illustration.
+fn status(title, description, setup) {
+  let children = [
+    #{ kind: "text", text: title, style: "bold" },
+    #{ kind: "text", text: description, style: "small", tone: "muted" }
+  ];
+  if setup {
+    children.push(#{ kind: "row", children: [
+      #{ kind: "button", id: "android-setup", label: "Set up Android Emulator", style: "outline", tooltip: "Install Android SDK tools without Android Studio" }
+    ] });
+  }
+  #{ kind: "column", gap: "small", pad: true, children: children }
+}
+
 // Present device identity and boot state using standard extension list elements.
 fn view(state) {
   let rows = [];
@@ -77,12 +101,17 @@ fn view(state) {
     rows.push(#{ kind: "item", id: device.id, title: device.name, subtitle: `${runtime} · ${device.state}`,
       icon: "icons/smartphone.svg", selected: state.selected == device.id });
   }
-  let content = if state.error != "" {
-    #{ kind: "empty", icon: "icons/info.svg", title: "iOS Simulator unavailable", description: state.error }
+  let content = if state.error != "" && rows.len() > 0 {
+    #{ kind: "column", gap: "small", children: [
+      status("Could not open iOS Simulator", state.error, false),
+      #{ kind: "list", children: rows }
+    ] }
+  } else if state.error != "" {
+    status("iOS Simulator unavailable", state.error, false)
   } else if !state.loaded {
     #{ kind: "spinner", text: "Loading devices…" }
   } else if rows.len() == 0 {
-    #{ kind: "empty", icon: "icons/smartphone.svg", title: "No iOS devices", description: "Install an iOS simulator runtime and create a device in Xcode." }
+    status("No iOS devices", "Install an iOS simulator runtime and create a device in Xcode.", false)
   } else {
     #{ kind: "list", children: rows }
   };
@@ -93,27 +122,31 @@ fn view(state) {
     android_rows.push(#{ kind: "item", id: id, title: device.name, subtitle: "Android virtual device",
       icon: "icons/smartphone.svg", selected: state.selected == id });
   }
-  let android_content = if state.android_error != "" {
-    #{ kind: "empty", icon: "icons/info.svg", title: "Android Emulator unavailable", description: state.android_error }
+  let android_content = if state.android_error != "" && android_rows.len() > 0 {
+    #{ kind: "column", gap: "small", children: [
+      status("Could not open Android Emulator", state.android_error, false),
+      #{ kind: "list", children: android_rows }
+    ] }
+  } else if state.android_error != "" {
+    status("Android Emulator unavailable", state.android_error, true)
   } else if !state.loaded {
     #{ kind: "spinner", text: "Loading devices…" }
   } else if android_rows.len() == 0 {
-    #{ kind: "empty", icon: "icons/smartphone.svg", title: "No Android devices", description: "Run Android setup to install the required tools and create a device." }
+    status("No Android devices", "Run setup to install the required tools and create a device.", true)
   } else {
     #{ kind: "list", children: android_rows }
   };
   #{ sidebar: #{ kind: "column", gap: "none", children: [
-    #{ kind: "row", between: true, pad: true, children: [
+    #{ kind: "column", pad: true, children: [#{ kind: "row", between: true, children: [
       #{ kind: "text", text: "Simulator", style: "bold" },
       #{ kind: "button", id: "refresh", icon: "icons/refresh-cw.svg", tooltip: "Refresh devices", style: "ghost" }
-    ] },
-    #{ kind: "text", text: "iOS devices", style: "bold" },
-    #{ kind: "text", text: "Select a device to open it in Apple Simulator.", tone: "muted", style: "small" },
+    ] }] },
+    #{ kind: "divider" },
     #{ kind: "scroll", id: "devices", children: [#{ kind: "column", gap: "small", children: [
+      section("iOS devices", rows.len()),
       content,
-      #{ kind: "text", text: "Android devices", style: "bold" },
-      #{ kind: "text", text: "Select a virtual device to open Android Emulator.", tone: "muted", style: "small" },
-      #{ kind: "button", id: "android-setup", label: "Set up Android Emulator", style: "outline", tooltip: "Install the Android SDK tools and a virtual device without Android Studio" },
+      #{ kind: "divider" },
+      section("Android devices", android_rows.len()),
       android_content
     ] }] }
   ] }, page: () }

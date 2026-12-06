@@ -629,7 +629,8 @@ impl Render for ExtensionPage {
               .child(Self::detail("title", entry.name.clone()).text_2xl().font_weight(FontWeight::SEMIBOLD))
               .child(Self::detail("publisher-version", format!("{} · v{}", entry.publisher, entry.version)).text_color(palette.text_secondary))
               .child(Self::detail("summary", entry.description.clone()))
-              .child(div().pt_1().child(actions)),
+              // Keep a single install button at its natural width, like the other action groups.
+              .child(h_flex().items_center().pt_1().child(actions)),
           )
           .child(
             Button::new("extension-page-close")

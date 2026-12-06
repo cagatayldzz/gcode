@@ -13,9 +13,9 @@ Speed is a feature. This page is the toolbox: a benchmark suite for operations, 
 ## Benchmark suite
 
 ```sh
-cargo bench --locked -p ws-ui --bench performance | tee /tmp/baseline.csv
-GCODE_BENCH_SAMPLES=50 cargo bench --locked -p ws-ui --bench performance -- minimap/
-cargo test --locked -p ws-ui --bench performance -- --verify
+bash scripts/forge.sh bench --locked -p ws-ui --bench performance | tee /tmp/baseline.csv
+GCODE_BENCH_SAMPLES=50 bash scripts/forge.sh bench --locked -p ws-ui --bench performance -- minimap/
+bash scripts/forge.sh test --locked -p ws-ui --bench performance -- --verify
 ```
 
 The benchmark reports **median and 95th-percentile wall time in microseconds**. It warms each case up three times and runs 20 samples by
@@ -38,7 +38,7 @@ outside the timed sections.
 Generate a scratch fixture; the command prints the directory containing `project` and `other-project`:
 
 ```sh
-cargo bench --locked -p ws-ui --bench performance -- --fixture
+bash scripts/forge.sh bench --locked -p ws-ui --bench performance -- --fixture
 ```
 
 Run an optimized gCode build with a scratch `GCODE_DATA_DIR`, add both fixture projects, find gCode's PID in Activity Monitor and record one
