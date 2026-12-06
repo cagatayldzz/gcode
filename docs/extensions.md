@@ -68,10 +68,13 @@ places it was given. Events are `init` (the view is shown, or another repository
 | `repository()` | `repository` | the open project's repository: `provider`, `owner`, `name`, `url`, `path` (what its API paths start with), or `()` when no connected account serves it |
 | `request(method, path[, body])` | `repository` | a request to **that repository** on its service (`ws_hosting::repository_request`): the path must continue `repository().path`, and the account's token is added by the app, never shown to the script |
 | `simulator_devices()`, `open_simulator(id)` | `simulator` | list available iOS devices and open a selected available device in Apple Simulator on macOS; the host chooses the commands and checks the identifier |
+| `android_devices()`, `open_android_emulator(name)` | `simulator` | list configured Android virtual devices and start a selected device using the Android SDK emulator; the host verifies the device name |
+| `setup_android_emulator()` | `simulator` | open the bundled macOS Android SDK setup in Terminal, where the user reviews the download and Google's license prompts |
 | `notify(text)`, `open_url(https_url)` | none | done by the app after the call ends |
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
 
-The **Simulator** extension groups its currently available iOS devices under an iOS heading. Android devices are not supported yet and can be added to the same extension later.
+The **Simulator** extension groups iOS and Android devices separately. Android discovery checks `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the platform's default SDK directory, and `PATH`; an unavailable SDK does not hide the other platform's devices.
+On macOS, **Set up Android Emulator** writes `simulator/android-setup.command` in the app data directory and opens it in Terminal. The interactive script installs an isolated JDK if needed, verifies downloads, installs SDK packages after the user's license responses, and creates an Android API 35 device if it does not already exist. Verified archives in `simulator/downloads/` are reused. Refresh the extension after setup.
 
 ## Switching off
 

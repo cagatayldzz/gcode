@@ -55,6 +55,22 @@ impl WorkspaceHost {
 }
 
 impl Host for WorkspaceHost {
+  /// Open the interactive Android SDK installer in Terminal, where the user can review license prompts.
+  fn setup_android_emulator(&self) -> Result<(), String> {
+    crate::android_simulator::open_setup()
+  }
+
+  /// List configured Android virtual devices using the SDK selected by the host.
+  fn android_devices(&self) -> Result<Value, String> {
+    crate::android_simulator::devices(&crate::android_simulator::emulator_path())
+      .map(|devices| json!(devices.into_iter().map(|name| json!({"id": name, "name": name})).collect::<Vec<_>>()))
+  }
+
+  /// Launch a configured Android virtual device after verifying it still exists.
+  fn open_android_emulator(&self, name: &str) -> Result<(), String> {
+    crate::android_simulator::open(&crate::android_simulator::emulator_path(), name)
+  }
+
   /// Boot an available iOS device and open Apple's Simulator application.
   fn open_simulator(&self, id: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]

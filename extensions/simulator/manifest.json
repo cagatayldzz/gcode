@@ -1,14 +1,14 @@
 {
   "id": "simulator",
   "name": "Simulator",
-  "version": "0.1.0",
-  "description": "Browse simulator devices; currently supports iOS on macOS.",
+  "version": "0.3.1",
+  "description": "Browse and launch iOS simulators and Android virtual devices. Set up Android Emulator without Android Studio on macOS.",
   "publisher": "Community",
   "main": "main.rhai",
   "files": [
     {
       "path": "main.rhai",
-      "sha256": "f9a7d3f27070234740f6d329689be1650b480aca8a9f59d3fa50d702f33c5c2c"
+      "sha256": "18d901c514976ad3c07267baa1b85b1fbc2fc97637b05f6c79e432be30879343"
     }
   ],
   "permissions": [

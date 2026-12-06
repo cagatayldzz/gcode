@@ -3,6 +3,7 @@
 mod activity_panel;
 mod agents;
 mod all_changes;
+mod android_simulator;
 mod assets;
 mod change_view;
 mod close_order;

@@ -34,6 +34,21 @@ pub trait Host: Send + Sync {
   fn open_simulator(&self, _id: &str) -> Result<(), String> {
     Err("Simulator devices are not available in this host.".into())
   }
+
+  /// List Android virtual devices without exposing process execution to scripts.
+  fn android_devices(&self) -> Result<Value, String> {
+    Err("Android emulators are not available in this host.".into())
+  }
+
+  /// Open a host-validated Android virtual device.
+  fn open_android_emulator(&self, _name: &str) -> Result<(), String> {
+    Err("Android emulators are not available in this host.".into())
+  }
+
+  /// Open the interactive Android SDK setup without accepting licenses on the user's behalf.
+  fn setup_android_emulator(&self) -> Result<(), String> {
+    Err("Android setup is not available in this host.".into())
+  }
 }
 
 /// Something a script asked the app to do; done once its call has ended.
@@ -96,6 +111,16 @@ impl Script {
       });
       let simulator = host.clone();
       engine.register_fn("open_simulator", move |id: &str| -> Result<(), Box<EvalAltResult>> { simulator.open_simulator(id).map_err(failure) });
+      let simulator = host.clone();
+      engine.register_fn("android_devices", move || -> Result<Dynamic, Box<EvalAltResult>> {
+        simulator.android_devices().map_err(failure).and_then(to_dynamic)
+      });
+      let simulator = host.clone();
+      engine.register_fn("open_android_emulator", move |name: &str| -> Result<(), Box<EvalAltResult>> {
+        simulator.open_android_emulator(name).map_err(failure)
+      });
+      let simulator = host.clone();
+      engine.register_fn("setup_android_emulator", move || -> Result<(), Box<EvalAltResult>> { simulator.setup_android_emulator().map_err(failure) });
     }
 
     if manifest.allows("repository") {

@@ -80,7 +80,7 @@ fn rhai_extension_source_highlights_keywords_comments_and_strings() {
   assert!(highlighter.tree().is_some());
   let theme = HighlightTheme::default_dark();
   let styles = highlighter.styles(&(0..source.len()), &*theme);
-  for text in ["// Keep", "fn init", "let rows", "\"Simulator unavailable\"", "`${runtime}"] {
+  for text in ["// Keep", "fn init", "let rows", "\"iOS Simulator unavailable\"", "`${runtime}"] {
     let start = source.find(text).unwrap();
     assert!(styles.iter().any(|(range, style)| range.start <= start && start < range.end && style.color.is_some()), "no color for {text:?}");
   }
