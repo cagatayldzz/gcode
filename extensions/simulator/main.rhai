@@ -67,13 +67,15 @@ fn update(state, event) {
   state
 }
 
-// Keep section headings and explanatory text aligned with the app's other sidebar panels.
-fn section(title, count) {
-  #{ kind: "column", gap: "small", pad: true, children: [
-    #{ kind: "row", gap: "small", children: [
-      #{ kind: "text", text: title, style: "bold" },
-      #{ kind: "text", text: count.to_string(), style: "small", tone: "muted" }
-    ] }
+// Pair the platform heading with its device count after discovery succeeds.
+fn section(title, count, ready, content) {
+  let heading = [#{ kind: "text", text: title, style: "bold" }];
+  if ready {
+    heading.push(#{ kind: "badge", text: count.to_string(), tone: "muted" });
+  }
+  #{ kind: "column", gap: "small", children: [
+    #{ kind: "row", between: true, children: heading },
+    content
   ] }
 }
 
@@ -85,10 +87,10 @@ fn status(title, description, setup) {
   ];
   if setup {
     children.push(#{ kind: "row", children: [
-      #{ kind: "button", id: "android-setup", label: "Set up Android Emulator", style: "outline", tooltip: "Install Android SDK tools without Android Studio" }
+      #{ kind: "button", id: "android-setup", label: "Set up Android Emulator", style: "primary", tooltip: "Install Android SDK tools without Android Studio" }
     ] });
   }
-  #{ kind: "column", gap: "small", pad: true, children: children }
+  #{ kind: "column", gap: "small", children: children }
 }
 
 // Present device identity and boot state using standard extension list elements.
@@ -142,12 +144,10 @@ fn view(state) {
       #{ kind: "button", id: "refresh", icon: "icons/refresh-cw.svg", tooltip: "Refresh devices", style: "ghost" }
     ] }] },
     #{ kind: "divider" },
-    #{ kind: "scroll", id: "devices", children: [#{ kind: "column", gap: "small", children: [
-      section("iOS devices", rows.len()),
-      content,
+    #{ kind: "scroll", id: "devices", children: [#{ kind: "column", gap: "medium", pad: true, children: [
+      section("iOS devices", rows.len(), state.loaded && (state.error == "" || rows.len() > 0), content),
       #{ kind: "divider" },
-      section("Android devices", android_rows.len()),
-      android_content
+      section("Android devices", android_rows.len(), state.loaded && (state.android_error == "" || android_rows.len() > 0), android_content)
     ] }] }
   ] }, page: () }
 }
