@@ -18,3 +18,40 @@ fn android_emulator_lists_devices_and_rejects_unknown_names() {
   assert!(android_simulator::open(&executable, "-test").is_err());
   assert!(android_simulator::open(&executable, "Pixel_API_35").is_ok());
 }
+
+/// Wait for the selected AVD to finish booting even when another connected emulator is ready.
+#[cfg(unix)]
+#[test]
+fn android_emulator_waits_for_the_requested_device() {
+  use std::os::unix::fs::PermissionsExt;
+  let sdk = tempfile::tempdir().unwrap();
+  let emulator = sdk.path().join("emulator/emulator");
+  let adb = sdk.path().join("platform-tools/adb");
+  for (tool, source) in [
+    (&emulator, "#!/bin/sh\nif [ \"$1\" = -list-avds ]; then echo Pixel_API_35; else exec sleep 5; fi\n"),
+    (
+      &adb,
+      r#"#!/bin/sh
+case "$*" in
+  devices) printf 'emulator-5554\tdevice\nemulator-5556\tdevice\n';;
+  '-s emulator-5554 emu avd name') echo Another_Device;;
+  '-s emulator-5556 emu avd name') echo Pixel_API_35;;
+  '-s emulator-5556 shell getprop sys.boot_completed')
+    if [ -f "$0.probed" ]; then
+      touch "$0.ready"
+      echo 1
+    else
+      touch "$0.probed"
+      echo 0
+    fi;;
+esac
+"#,
+    ),
+  ] {
+    std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+    std::fs::write(tool, source).unwrap();
+    std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+  }
+  android_simulator::open(&emulator, "Pixel_API_35").unwrap();
+  assert!(adb.with_extension("ready").is_file());
+}

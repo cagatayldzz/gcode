@@ -238,6 +238,8 @@ pub(crate) struct ScriptView {
   /// Events waiting for the script, which handles one at a time.
   queue: VecDeque<Value>,
   busy: bool,
+  /// The Android device whose launch is currently running on the extension worker.
+  starting_android: Option<String>,
   /// The remote the script was last told about; `Some(None)` is a project without one.
   remote: Option<Option<String>>,
   fields: HashMap<String, Field>,
@@ -280,6 +282,7 @@ impl ScriptView {
       state: prepared.state,
       queue: VecDeque::new(),
       busy: false,
+      starting_android: None,
       remote: None,
       fields: HashMap::new(),
       supplied: HashMap::new(),
@@ -310,6 +313,12 @@ impl ScriptView {
 
   /// Sends the script an event. Typing replaces the typing that is still waiting, so a quick typist does not build a queue.
   fn dispatch(&mut self, mut event: Value, cx: &mut Context<Self>) {
+    // Ignore repeated clicks on the same device while its launch is active or queued.
+    if let Some(id) = android_selection(&self.key, &event) {
+      if self.starting_android.as_deref() == Some(id) || self.queue.iter().any(|event| android_selection(&self.key, event) == Some(id)) {
+        return;
+      }
+    }
     event["view"] = json!(self.button);
     if event.get("values").is_none() {
       event["values"] = Value::Object(self.fields.iter().map(|(id, field)| (id.clone(), json!(field.value(cx)))).collect());
@@ -328,6 +337,7 @@ impl ScriptView {
     }
     let Some(event) = self.queue.pop_front() else { return };
     self.busy = true;
+    self.starting_android = android_selection(&self.key, &event).map(str::to_owned);
     cx.notify();
     let (script, state) = (self.script.clone(), self.state.clone());
     let work = cx.background_executor().spawn(async move {
@@ -347,6 +357,7 @@ impl ScriptView {
   /// Apply a completed script update to the appropriate view.
   fn finish(&mut self, result: Result<(Update, View), String>, window: &mut Window, cx: &mut Context<Self>) {
     self.busy = false;
+    self.starting_android = None;
     match result {
       Ok((update, view)) => {
         self.state = update.state;
@@ -423,6 +434,11 @@ fn tone_color(tone: Tone, cx: &App) -> Option<Hsla> {
     Tone::Warning => Some(theme.warning),
     Tone::Accent => Some(theme.primary),
   }
+}
+
+/// Identify the Simulator extension’s Android device selection events.
+fn android_selection<'a>(key: &str, event: &'a Value) -> Option<&'a str> {
+  event["id"].as_str().filter(|id| key == "simulator/simulator" && event["kind"] == "select" && id.starts_with("android:"))
 }
 
 /// Draws an element. Every handler sends the script an event through `view`.
@@ -518,7 +534,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       .border_b_1()
       .border_color(row_divider(&palette))
       .cursor_pointer()
-      .when(*selected, |row| row.bg(palette.selected))
+      .when(*selected || data.starting_android.as_ref() == Some(id), |row| row.bg(palette.selected))
       .hover(|row| row.bg(if *selected { palette.selected_hover } else { palette.hover }))
       .when_some(icon.clone(), |row, icon| {
         let icon = Icon::empty().path(SharedString::from(icon)).size_4();
@@ -529,7 +545,17 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
           .flex_1()
           .min_w_0()
           .child(Label::new(title.clone()).font_weight(FontWeight::SEMIBOLD).truncate())
-          .when(!subtitle.is_empty(), |column| {
+          // Keep launch feedback on the selected row until the host finishes checking Android boot.
+          .when(data.starting_android.as_ref() == Some(id), |column| {
+            column.child(
+              h_flex()
+                .gap_1p5()
+                .items_center()
+                .child(Spinner::new().xsmall())
+                .child(Label::new("Starting…").text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+            )
+          })
+          .when(data.starting_android.as_ref() != Some(id) && !subtitle.is_empty(), |column| {
             column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
           }),
       )

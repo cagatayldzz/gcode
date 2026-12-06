@@ -95,6 +95,7 @@ printf '\nInstalling the emulator, platform tools, and Android system image…\n
 # Avoid replacing an existing device or changing its data when setup is run again.
 name='Android_API_35'
 if ! "$avdmanager" list avd -c | grep -Fxq "$name"; then
-  printf 'no\n' | "$avdmanager" create avd --name "$name" --package "$image"
+  # Use a phone profile so the emulator renders at native phone resolution on high-density displays.
+  printf 'no\n' | "$avdmanager" create avd --name "$name" --package "$image" --device pixel_7
 fi
 printf '\nSetup complete.\n'

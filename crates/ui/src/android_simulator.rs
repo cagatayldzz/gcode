@@ -3,6 +3,7 @@
 use std::{
   path::{Path, PathBuf},
   process::{Command, Stdio},
+  time::{Duration, Instant},
 };
 
 /// Locate the bundled installer prepared in the application data directory.
@@ -90,18 +91,69 @@ pub(crate) fn open(executable: &Path, name: &str) -> Result<(), String> {
     .stderr(Stdio::null())
     .spawn()
     .map_err(|error| format!("Could not start Android Emulator: {error}"))?;
-  // Catch immediate SDK or configuration failures while the extension worker remains off the UI thread.
-  std::thread::sleep(std::time::Duration::from_millis(200));
-  if let Some(status) = child.try_wait().map_err(|error| format!("Could not check Android Emulator: {error}"))? {
-    return if status.success() {
-      Ok(())
-    } else {
-      Err(format!("Android Emulator exited immediately ({status}). Check the SDK and virtual device configuration."))
-    };
+  // Wait for the named virtual device on the extension worker rather than treating process spawn as boot completion.
+  let adb_name = if cfg!(windows) { "adb.exe" } else { "adb" };
+  let adb = executable.parent().and_then(Path::parent).map(|sdk| sdk.join("platform-tools").join(adb_name)).filter(|path| path.is_file());
+  // Older SDK layouts without ADB still report immediate process failures.
+  if adb.is_none() {
+    std::thread::sleep(Duration::from_millis(200));
   }
-  // Reap the child after the user closes the emulator without blocking the extension worker.
+  let deadline = Instant::now() + Duration::from_secs(120);
+  let result = loop {
+    if let Some(status) = child.try_wait().map_err(|error| format!("Could not check Android Emulator: {error}"))? {
+      if adb.is_none() && status.success() {
+        return Ok(());
+      }
+      return Err(format!("Android Emulator closed before startup completed ({status}). Check the virtual device configuration."));
+    }
+    if adb.as_ref().is_none_or(|adb| boot_completed(adb, name, deadline)) {
+      break Ok(());
+    }
+    if Instant::now() >= deadline {
+      break Err("Android Emulator is still starting. Check the emulator window for its current status.".into());
+    }
+    std::thread::sleep(Duration::from_secs(1));
+  };
+  // Keep a slow emulator running after the readiness deadline and reap it whenever it closes.
   std::thread::spawn(move || {
     let _ = child.wait();
   });
-  Ok(())
+  result
+}
+
+/// Check only the AVD requested by the user, even if several emulators are connected.
+fn boot_completed(adb: &Path, name: &str, deadline: Instant) -> bool {
+  let Some(devices) = adb_output(adb, &["devices"], deadline) else { return false };
+  devices.lines().filter_map(|line| line.split_once('\t')).filter(|(serial, state)| serial.starts_with("emulator-") && *state == "device").any(
+    |(serial, _)| {
+      adb_output(adb, &["-s", serial, "emu", "avd", "name"], deadline).is_some_and(|output| output.lines().next() == Some(name))
+        && adb_output(adb, &["-s", serial, "shell", "getprop", "sys.boot_completed"], deadline).is_some_and(|output| output.trim() == "1")
+    },
+  )
+}
+
+/// Bound each ADB probe so an unresponsive ADB server cannot keep the row busy indefinitely.
+fn adb_output(adb: &Path, args: &[&str], deadline: Instant) -> Option<String> {
+  let deadline = deadline.min(Instant::now() + Duration::from_secs(3));
+  if Instant::now() >= deadline {
+    return None;
+  }
+  // A file lets the child finish without waiting for the worker to drain a pipe.
+  let mut output = tempfile::NamedTempFile::new().ok()?;
+  let mut child = Command::new(adb).args(args).stdin(Stdio::null()).stdout(output.reopen().ok()?).stderr(Stdio::null()).spawn().ok()?;
+  loop {
+    match child.try_wait() {
+      Ok(Some(status)) => {
+        use std::io::Read as _;
+        let mut text = String::new();
+        return (status.success() && output.read_to_string(&mut text).is_ok()).then_some(text);
+      }
+      Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+      _ => {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+      }
+    }
+  }
 }
