@@ -4,17 +4,18 @@
 //! removed simply has no view any more.
 
 use crate::{
-  components::{soft_input, soft_textarea},
+  components::{soft_input, soft_textarea, CenteredModal as _},
   theme::{colors, row_divider, FONT_SIZE, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonVariant, ButtonVariants as _},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
     input::{InputEvent, InputState, TextareaState},
     label::Label,
+    menu::{ContextMenuExt as _, PopupMenuItem},
     notification::Notification,
     scroll::ScrollableElement as _,
     spinner::Spinner,
@@ -240,6 +241,8 @@ pub(crate) struct ScriptView {
   busy: bool,
   /// The Android device whose launch is currently running on the extension worker.
   starting_android: Option<String>,
+  /// Keep the confirmed deletion alive and prevent other device mutations until it completes.
+  deleting_android: Option<Task<()>>,
   /// The remote the script was last told about; `Some(None)` is a project without one.
   remote: Option<Option<String>>,
   fields: HashMap<String, Field>,
@@ -283,6 +286,7 @@ impl ScriptView {
       queue: VecDeque::new(),
       busy: false,
       starting_android: None,
+      deleting_android: None,
       remote: None,
       fields: HashMap::new(),
       supplied: HashMap::new(),
@@ -311,11 +315,56 @@ impl ScriptView {
     self.dispatch(json!({"kind": "click", "id": "refresh"}), cx);
   }
 
+  /// Confirm permanent removal before running the SDK command.
+  fn confirm_delete_android(&self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    let view = cx.entity().downgrade();
+    let title = SharedString::from(format!("Delete {name}?"));
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (view, name) = (view.clone(), name.clone());
+      alert
+        .centered_modal()
+        .title(title.clone())
+        .description("This permanently deletes the virtual device and its data, including installed apps and snapshots.")
+        .confirm()
+        .ok_text("Delete")
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, window, cx| {
+          let _ = view.update(cx, |this, cx| this.delete_android(name.clone(), window, cx));
+          true
+        })
+    });
+  }
+
+  /// Run a confirmed deletion off the interface thread and refresh device discovery on completion.
+  fn delete_android(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    if self.starting_android.is_some() || self.deleting_android.is_some() {
+      window.push_notification(crate::failure("Wait for the current Android device operation to finish."), cx);
+      return;
+    }
+    let work = cx.background_executor().spawn(async move { crate::android_simulator::delete(&crate::android_simulator::emulator_path(), &name) });
+    self.deleting_android = Some(cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.deleting_android = None;
+        match result {
+          Ok(()) => window.push_notification(Notification::info("Android device deleted."), cx),
+          Err(message) => window.push_notification(crate::failure(message), cx),
+        }
+        this.refresh_devices(cx);
+        cx.notify();
+      });
+    }));
+    cx.notify();
+  }
+
   /// Sends the script an event. Typing replaces the typing that is still waiting, so a quick typist does not build a queue.
   fn dispatch(&mut self, mut event: Value, cx: &mut Context<Self>) {
     // Ignore repeated clicks on the same device while its launch is active or queued.
     if let Some(id) = android_selection(&self.key, &event) {
-      if self.starting_android.as_deref() == Some(id) || self.queue.iter().any(|event| android_selection(&self.key, event) == Some(id)) {
+      if self.deleting_android.is_some()
+        || self.starting_android.as_deref() == Some(id)
+        || self.queue.iter().any(|event| android_selection(&self.key, event) == Some(id))
+      {
         return;
       }
     }
@@ -524,43 +573,62 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
         .into_any_element()
     }
     Node::List { children } => v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx))).into_any_element(),
-    Node::Item { id, title, subtitle, icon, tone, selected } => h_flex()
-      .id(SharedString::from(format!("{}-item-{id}", data.key)))
-      .w_full()
-      .gap_2p5()
-      .px_3()
-      .py_2()
-      .items_start()
-      .border_b_1()
-      .border_color(row_divider(&palette))
-      .cursor_pointer()
-      .when(*selected || data.starting_android.as_ref() == Some(id), |row| row.bg(palette.selected))
-      .hover(|row| row.bg(if *selected { palette.selected_hover } else { palette.hover }))
-      .when_some(icon.clone(), |row, icon| {
-        let icon = Icon::empty().path(SharedString::from(icon)).size_4();
-        row.child(div().flex_none().pt_0p5().child(icon.when_some(tone_color(*tone, cx), |icon, color| icon.text_color(color))))
-      })
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .child(Label::new(title.clone()).font_weight(FontWeight::SEMIBOLD).truncate())
-          // Keep launch feedback on the selected row until the host finishes checking Android boot.
-          .when(data.starting_android.as_ref() == Some(id), |column| {
-            column.child(
-              h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(Spinner::new().xsmall())
-                .child(Label::new("Starting…").text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-            )
+    Node::Item { id, title, subtitle, icon, tone, selected } => {
+      let row = h_flex()
+        .id(SharedString::from(format!("{}-item-{id}", data.key)))
+        .w_full()
+        .gap_2p5()
+        .px_3()
+        .py_2()
+        .items_start()
+        .border_b_1()
+        .border_color(row_divider(&palette))
+        .cursor_pointer()
+        .when(*selected || data.starting_android.as_ref() == Some(id), |row| row.bg(palette.selected))
+        .hover(|row| row.bg(if *selected { palette.selected_hover } else { palette.hover }))
+        .when_some(icon.clone(), |row, icon| {
+          let icon = Icon::empty().path(SharedString::from(icon)).size_4();
+          row.child(div().flex_none().pt_0p5().child(icon.when_some(tone_color(*tone, cx), |icon, color| icon.text_color(color))))
+        })
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(Label::new(title.clone()).font_weight(FontWeight::SEMIBOLD).truncate())
+            // Keep launch feedback on the selected row until the host finishes checking Android boot.
+            .when(data.starting_android.as_ref() == Some(id), |column| {
+              column.child(
+                h_flex()
+                  .gap_1p5()
+                  .items_center()
+                  .child(Spinner::new().xsmall())
+                  .child(Label::new("Starting…").text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+              )
+            })
+            .when(data.starting_android.as_ref() != Some(id) && !subtitle.is_empty(), |column| {
+              column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
+            }),
+        )
+        .on_click(send(json!({"kind": "select", "id": id})));
+      // Add the destructive command only to Android rows in the Simulator panel.
+      if let Some(name) = id.strip_prefix("android:").filter(|_| data.key.as_ref() == "simulator/simulator") {
+        let view = view.downgrade();
+        let name = name.to_owned();
+        let busy = data.starting_android.is_some() || data.deleting_android.is_some();
+        row
+          .context_menu(move |menu, _, _| {
+            let (view, name) = (view.clone(), name.clone());
+            menu.item(PopupMenuItem::new("Delete Device…").icon(Icon::empty().path("icons/trash-2.svg")).disabled(busy).on_click(
+              move |_, window, cx| {
+                let _ = view.update(cx, |this, cx| this.confirm_delete_android(name.clone(), window, cx));
+              },
+            ))
           })
-          .when(data.starting_android.as_ref() != Some(id) && !subtitle.is_empty(), |column| {
-            column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
-          }),
-      )
-      .on_click(send(json!({"kind": "select", "id": id})))
-      .into_any_element(),
+          .into_any_element()
+      } else {
+        row.into_any_element()
+      }
+    }
     Node::Spinner { text } => h_flex()
       .gap_2()
       .p_3()

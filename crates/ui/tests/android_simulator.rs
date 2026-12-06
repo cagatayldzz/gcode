@@ -55,3 +55,48 @@ esac
   android_simulator::open(&emulator, "Pixel_API_35").unwrap();
   assert!(adb.with_extension("ready").is_file());
 }
+
+/// Reject deletion while an AVD is running, then remove only the confirmed device through its SDK manager.
+#[cfg(unix)]
+#[test]
+fn android_emulator_deletes_only_stopped_devices() {
+  use std::os::unix::fs::PermissionsExt;
+  let sdk = tempfile::tempdir().unwrap();
+  let device = sdk.path().join("Pixel_API_35.avd");
+  let other = sdk.path().join("Other.avd");
+  std::fs::create_dir(&device).unwrap();
+  std::fs::create_dir(&other).unwrap();
+  let emulator = sdk.path().join("emulator/emulator");
+  let manager = sdk.path().join("cmdline-tools/latest/bin/avdmanager");
+  for (tool, source) in [
+    (
+      &emulator,
+      r#"#!/bin/sh
+[ -d "$(dirname "$0")/../Pixel_API_35.avd" ] && echo Pixel_API_35
+echo Other
+"#,
+    ),
+    (
+      &manager,
+      r#"#!/bin/sh
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+case "$*" in
+  'list avd') printf '    Name: Pixel_API_35\n    Path: %s/Pixel_API_35.avd\n    Name: Other\n    Path: %s/Other.avd\n' "$root" "$root";;
+  'delete avd --name Pixel_API_35') rmdir "$root/Pixel_API_35.avd";;
+  *) exit 1;;
+esac
+"#,
+    ),
+  ] {
+    std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
+    std::fs::write(tool, source).unwrap();
+    std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+  }
+  let lock = device.join("hardware-qemu.ini.lock");
+  std::fs::write(&lock, "").unwrap();
+  assert!(android_simulator::delete(&emulator, "Pixel_API_35").unwrap_err().contains("Close the Android Emulator"));
+  assert!(device.exists());
+  std::fs::remove_file(lock).unwrap();
+  android_simulator::delete(&emulator, "Pixel_API_35").unwrap();
+  assert!(!device.exists() && other.exists());
+}

@@ -157,3 +157,50 @@ fn adb_output(adb: &Path, args: &[&str], deadline: Instant) -> Option<String> {
     }
   }
 }
+
+/// Delete a stopped virtual device through the SDK that owns the emulator.
+pub(crate) fn delete(executable: &Path, name: &str) -> Result<(), String> {
+  // Resolve only names from the current SDK, and let its manager locate and remove the device files.
+  if name.starts_with('-') || !devices(executable)?.iter().any(|device| device == name) {
+    return Err("This Android device is no longer available. Refresh the device list.".into());
+  }
+  let sdk = executable.parent().and_then(Path::parent).ok_or("Could not locate the Android SDK.")?;
+  let tool = if cfg!(windows) { "avdmanager.bat" } else { "avdmanager" };
+  let manager = sdk.join("cmdline-tools/latest/bin").join(tool);
+  let command = || {
+    let mut command = Command::new(&manager);
+    let java = sdk.join(".runtime/temurin-21/Contents/Home");
+    // The installer can provide an isolated JDK that GUI launches do not inherit.
+    if java.join("bin/java").is_file() {
+      command.env("JAVA_HOME", java);
+    }
+    command.stdin(Stdio::null());
+    command
+  };
+  let list = command().args(["list", "avd"]).output().map_err(|error| format!("Could not run Android Virtual Device Manager: {error}"))?;
+  if !list.status.success() {
+    return Err(format!("Could not locate the Android device: {}", String::from_utf8_lossy(&list.stderr).trim()));
+  }
+  let listing = String::from_utf8_lossy(&list.stdout);
+  let path = listing
+    .lines()
+    .map(str::trim)
+    .skip_while(|line| line.strip_prefix("Name:").map(str::trim) != Some(name))
+    .skip(1)
+    .take_while(|line| !line.starts_with("Name:"))
+    .find_map(|line| line.strip_prefix("Path:").map(str::trim))
+    .map(Path::new)
+    .filter(|path| path.is_absolute() && path.is_dir())
+    .ok_or("Could not locate the Android device’s data folder. Refresh the device list.")?;
+  // Refuse to remove files while an emulator instance holds its hardware configuration lock.
+  match path.join("hardware-qemu.ini.lock").try_exists() {
+    Ok(false) => {}
+    Ok(true) => return Err("Close the Android Emulator before deleting this device.".into()),
+    Err(error) => return Err(format!("Could not check whether the emulator is running: {error}")),
+  }
+  let output = command().args(["delete", "avd", "--name", name]).output().map_err(|error| format!("Could not delete the Android device: {error}"))?;
+  if !output.status.success() || devices(executable)?.iter().any(|device| device == name) {
+    return Err(format!("Could not delete the Android device. {}", String::from_utf8_lossy(&output.stderr).trim()));
+  }
+  Ok(())
+}
