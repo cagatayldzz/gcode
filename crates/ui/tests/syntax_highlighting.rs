@@ -73,7 +73,7 @@ fn upstream_parsers_load_and_parse_representative_source() {
 #[test]
 fn rhai_extension_source_highlights_keywords_comments_and_strings() {
   syntax::register_highlights();
-  let source = include_str!("../../../extensions/ios-simulator/main.rhai");
+  let source = include_str!("../../../extensions/simulator/main.rhai");
   assert_eq!(syntax::language_for(Path::new("main.rhai")), "rhai");
   let mut highlighter = SyntaxHighlighter::new("rhai");
   assert!(highlighter.update(None, &Rope::from(source), None));

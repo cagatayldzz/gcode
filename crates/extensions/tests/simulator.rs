@@ -35,14 +35,15 @@ impl Host for FakeHost {
 /// Listing and launching work only for a package explicitly granted simulator access.
 #[test]
 fn simulator_extension_lists_devices_and_opens_only_the_selected_device() {
-  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/ios-simulator");
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/simulator");
   let mut manifest = parse_manifest(&std::fs::read_to_string(root.join("manifest.json")).unwrap()).unwrap();
   let source = std::fs::read_to_string(root.join("main.rhai")).unwrap();
   let host = Arc::new(FakeHost::default());
   let script = Script::load(&manifest, &source, host.clone()).unwrap();
   let initial = script.init().unwrap();
   let state = script.update(&initial, &json!({"kind":"init"})).unwrap().state;
-  assert!(format!("{:?}", script.view(&state).unwrap()).contains("iPhone"));
+  let view = format!("{:?}", script.view(&state).unwrap());
+  assert!(view.contains("iPhone") && view.contains("iOS devices"));
   script.update(&state, &json!({"kind":"select", "id":"unknown"})).unwrap();
   assert!(host.0.lock().unwrap().is_empty());
   script.update(&state, &json!({"kind":"select", "id":"device-1"})).unwrap();

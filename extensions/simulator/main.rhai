@@ -55,10 +55,11 @@ fn view(state) {
   };
   #{ sidebar: #{ kind: "column", gap: "none", children: [
     #{ kind: "row", between: true, pad: true, children: [
-      #{ kind: "text", text: "iOS Simulator", style: "bold" },
+      #{ kind: "text", text: "Simulator", style: "bold" },
       #{ kind: "button", id: "refresh", icon: "icons/refresh-cw.svg", tooltip: "Refresh devices", style: "ghost" }
     ] },
-    #{ kind: "text", text: "Select a device to open it in Simulator.", tone: "muted", style: "small" },
+    #{ kind: "text", text: "iOS devices", style: "bold" },
+    #{ kind: "text", text: "Select a device to open it in Apple Simulator.", tone: "muted", style: "small" },
     #{ kind: "scroll", id: "devices", children: [content] }
   ] }, page: () }
 }

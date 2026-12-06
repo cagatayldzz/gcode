@@ -71,6 +71,8 @@ places it was given. Events are `init` (the view is shown, or another repository
 | `notify(text)`, `open_url(https_url)` | none | done by the app after the call ends |
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
 
+The **Simulator** extension groups its currently available iOS devices under an iOS heading. Android devices are not supported yet and can be added to the same extension later.
+
 ## Switching off
 
 The views are made from what is installed **and switched on** (`Workspace::reconcile_extension_views`, run when the installed set changes in any
