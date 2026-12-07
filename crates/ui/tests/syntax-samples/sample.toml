@@ -1,4 +1,5 @@
 # Syntax sample: TOML.
+#:schema example.json
 title = "TOML sample"
 enabled = true
 count = 42
@@ -18,6 +19,8 @@ description = """
 A multi-line
 basic string."""
 path = 'C:\Users\literal'
+escaped = "line\nnext"
+"escaped\u0020key" = "value"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

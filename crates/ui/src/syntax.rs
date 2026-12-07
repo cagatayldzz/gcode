@@ -23,7 +23,7 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
   match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
     "rs" => "rust",
     "rhai" => "rhai",
-    // The built-in VS Code language set opens TOML as plain text. Cargo.lock keeps its dedicated mode.
+    "toml" => "toml",
     "json" | "jsonc" | "json5" | "webmanifest" | "code-workspace" => "json",
     "md" | "markdown" | "mdx" => "markdown",
     "ts" | "mts" | "cts" => "typescript",
@@ -142,6 +142,7 @@ pub(crate) fn register_highlights() {
     ("json", include_str!("syntax/json.scm")),
     ("markdown", include_str!("syntax/markdown.scm")),
     ("markdown_inline", include_str!("syntax/markdown-inline.scm")),
+    ("toml", include_str!("syntax/toml.scm")),
     ("yaml", include_str!("syntax/yaml.scm")),
   ] {
     if let Some(mut language) = registry.language(name) {
