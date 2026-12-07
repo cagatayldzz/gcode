@@ -93,23 +93,28 @@ pub fn open_window(profile: Profile, cx: &mut App) {
     ..TitleBar::window_options()
   };
   update_profiles(cx, |list| list.set_last(&profile.id));
-  let (handle, workspace) = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Workspace::new(profile.clone(), window, cx)))
-    .expect("Failed to open the window");
-  // The keyboard starts in the window, so its shortcuts work before anything is clicked.
-  let _ = handle.update(cx, |_, window, cx| {
-    // The close button minimizes the window, so the terminals and agents keep running; ⌘Q quits the app.
-    window.on_window_should_close(cx, |window, _| {
-      window.minimize_window();
-      false
+  let opening = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Workspace::new(profile.clone(), window, cx)));
+  // The Kit reports the finished window through a task, so the setup that needs the window handle runs once it resolves.
+  cx.spawn(async move |cx| {
+    // A window that fails to open leaves the app running without it, as a failed launch must not take the whole app down.
+    let Ok((handle, workspace)) = opening.await else { return };
+    // The keyboard starts in the window, so its shortcuts work before anything is clicked.
+    let _ = handle.update(cx, |_, window, cx| {
+      // The close button minimizes the window, so the terminals and agents keep running; ⌘Q quits the app.
+      window.on_window_should_close(cx, |window, _| {
+        window.minimize_window();
+        false
+      });
+      workspace.update(cx, |workspace, cx| workspace.warm_index(cx));
+      let (profile, active) = workspace.read_with(cx, |workspace, _| (workspace.profile().id.clone(), workspace.project_list().active.clone()));
+      if let Some(active) = active {
+        crate::recent::record_project(&profile, &active, cx);
+      }
+      let focus = workspace.read(cx).focus_handle().clone();
+      focus.focus(window, cx);
     });
-    workspace.update(cx, |workspace, cx| workspace.warm_index(cx));
-    let (profile, active) = workspace.read_with(cx, |workspace, _| (workspace.profile().id.clone(), workspace.project_list().active.clone()));
-    if let Some(active) = active {
-      crate::recent::record_project(&profile, &active, cx);
-    }
-    let focus = workspace.read(cx).focus_handle().clone();
-    focus.focus(window, cx);
-  });
+  })
+  .detach();
 }
 
 /// Opens a recent file or project from the Dock menu: the window of the profile comes forward (or opens), and shows the project.

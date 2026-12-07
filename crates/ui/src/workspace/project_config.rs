@@ -5,6 +5,12 @@
 use super::*;
 use ws_storage::ProjectConfig;
 
+/// How many times startup messages wait for the window's root layer before they are dropped.
+const ROOT_WAIT_ATTEMPTS: u32 = 40;
+
+/// The pause between two checks for the window's root layer.
+const ROOT_WAIT_INTERVAL: Duration = Duration::from_millis(50);
+
 impl Workspace {
   /// Reads the folder of the open project now (a few small files) and applies it. The window tells the user what is wrong with a file.
   pub(super) fn reload_project_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -14,13 +20,30 @@ impl Workspace {
     if config.problems.is_empty() {
       return;
     }
-    // On startup the Kit attaches the notification layer after the workspace constructor returns.
-    cx.defer_in(window, move |this, window, cx| {
-      // A project switch or configuration update can supersede these messages before delivery.
-      if this.projects.active.as_ref() == Some(&root) && this.project_config == config {
-        this.announce_config_problems(&config, window, cx);
+    // On startup the Kit attaches its root layer (which owns the notifications) only after the workspace constructor returns, and a
+    // deferred callback can still run before that. Pushing a notification without the layer panics, and the panic would unwind into the
+    // platform's launch handler and abort the app. So wait until the layer exists, and give up quietly if it never does.
+    cx.spawn_in(window, async move |this, cx| {
+      for _ in 0..ROOT_WAIT_ATTEMPTS {
+        let delivered = this.update_in(cx, |this, window, cx| {
+          // The window was closed or the layer is not attached yet: try again on the next tick.
+          if !matches!(window.root::<gpui_kit::base::Root>(), Some(Some(_))) {
+            return false;
+          }
+          // A project switch or configuration update can supersede these messages before delivery.
+          if this.projects.active.as_ref() == Some(&root) && this.project_config == config {
+            this.announce_config_problems(&config, window, cx);
+          }
+          true
+        });
+        // A closed workspace ends the wait, and so does a delivered message.
+        if delivered.unwrap_or(true) {
+          return;
+        }
+        cx.background_executor().timer(ROOT_WAIT_INTERVAL).await;
       }
-    });
+    })
+    .detach();
   }
 
   /// Makes `config` what the window follows: the editors use its settings, the Extensions view marks what it recommends.

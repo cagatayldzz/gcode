@@ -413,23 +413,26 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.file_actions.timeline = None;
         match result {
-          Ok(commits) => window.open_dialog(cx, move |dialog, window, _| {
-            dialog.centered_modal().title(title.clone()).width(window.rem_size() * 36.).p_5().child(
-              v_flex()
-                .id("file-timeline")
-                .max_h(rems(24.))
-                .overflow_y_scrollbar()
-                .gap_2()
-                .when(commits.is_empty(), |list| list.child(Label::new("No commits for this path.")))
-                .children(commits.iter().map(|commit| {
-                  v_flex()
-                    .id(SharedString::from(commit.id.clone()))
-                    .gap_0p5()
-                    .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM))
-                    .child(Label::new(format!("{} · {} · {}", commit.short, commit.author, ago_long(commit.time))).text_size(FONT_SIZE_SM))
-                })),
-            )
-          }),
+          Ok(commits) => {
+            // The dialog id is not needed, so the arm ends in a unit value like the failure arm.
+            window.open_dialog(cx, move |dialog, window, _| {
+              dialog.centered_modal().title(title.clone()).width(window.rem_size() * 36.).p_5().child(
+                v_flex()
+                  .id("file-timeline")
+                  .max_h(rems(24.))
+                  .overflow_y_scrollbar()
+                  .gap_2()
+                  .when(commits.is_empty(), |list| list.child(Label::new("No commits for this path.")))
+                  .children(commits.iter().map(|commit| {
+                    v_flex()
+                      .id(SharedString::from(commit.id.clone()))
+                      .gap_0p5()
+                      .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM))
+                      .child(Label::new(format!("{} · {} · {}", commit.short, commit.author, ago_long(commit.time))).text_size(FONT_SIZE_SM))
+                  })),
+              )
+            });
+          }
           Err(error) => window.push_notification(crate::failure(format!("Could not load the file timeline: {error}")), cx),
         }
       });

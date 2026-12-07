@@ -136,6 +136,8 @@ fn restoring_a_project_warns_about_invalid_configuration_without_a_recommendatio
     ws_ui::init(cx);
     ws_ui::open_last_window(cx);
   });
+  // The Kit finishes opening a window on a task, so let it settle before looking the window up.
+  cx.run_until_parked();
 
   let handle = cx.windows()[0];
   // A shell startup warning may coexist with the configuration warning in a sandbox.
@@ -912,6 +914,8 @@ fn the_simulator_updates_in_the_regular_workspace(cx: &mut TestAppContext) {
     cx.set_global(ws_simulations::Simulation);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
+  // The Kit finishes opening a window on a task, so let it settle before looking the window up.
+  cx.run_until_parked();
   let handle = cx.windows()[0];
   let click_update = |cx: &mut TestAppContext| {
     cx.update_window(handle, |_, window, cx| {
