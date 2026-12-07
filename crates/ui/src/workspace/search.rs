@@ -15,16 +15,17 @@ use gpui_kit::{
     input::{InputEvent, InputState},
     label::Label,
     notification::Notification,
-    scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     spinner::Spinner,
+    tooltip::Tooltip,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   prelude::FluentBuilder as _,
-  *,
+  TestSupportExt as _, *,
 };
 use std::{
   ops::Range,
   path::{Path, PathBuf},
+  rc::Rc,
   sync::{atomic::AtomicBool, Arc},
   time::Duration,
 };
@@ -32,7 +33,47 @@ use std::{
 /// Represents either a file heading or a match in the virtualized result list.
 enum SearchListRow {
   File { first: usize, count: usize },
-  Match(usize),
+  Match { index: usize, heading: usize },
+}
+
+/// Draws the active file heading over the same virtualized viewport as its matches.
+struct StickySearchFile {
+  rows: Rc<Vec<SearchListRow>>,
+  workspace: Entity<Workspace>,
+}
+
+// Use the list's live scroll geometry so wheel and scrollbar movement update the heading together.
+impl UniformListDecoration for StickySearchFile {
+  /// Pin the heading for the topmost match and let the next file heading push it out.
+  fn compute(
+    &self,
+    visible: Range<usize>,
+    _bounds: Bounds<Pixels>,
+    scroll_offset: Point<Pixels>,
+    row_height: Pixels,
+    _item_count: usize,
+    _window: &mut Window,
+    cx: &mut App,
+  ) -> AnyElement {
+    // Also pin a heading that is partially scrolled out if its group is expanded.
+    let heading = match self.rows.get(visible.start) {
+      Some(SearchListRow::Match { heading, .. }) => *heading,
+      Some(SearchListRow::File { .. })
+        if matches!(self.rows.get(visible.start + 1), Some(SearchListRow::Match { .. })) && -scroll_offset.y > row_height * visible.start =>
+      {
+        visible.start
+      }
+      _ => return div().into_any_element(),
+    };
+    let SearchListRow::File { first, count } = self.rows[heading] else {
+      return div().into_any_element();
+    };
+    // Decoration coordinates start at the scrolled content origin; compensate before applying the push-off.
+    let next_top = row_height * (heading + count + 1);
+    let top = (-scroll_offset.y).min(next_top - row_height);
+    let header = self.workspace.update(cx, |this, cx| this.render_search_file(first, count, true, cx));
+    div().relative().w_full().child(div().absolute().top(top).left_0().right_0().child(header)).into_any_element()
+  }
 }
 
 impl Workspace {
@@ -264,10 +305,12 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Open the matched file and reveal its original position in the editor.
+  /// Open the matched file and select the original match in the editor.
   fn open_search_result(&mut self, result: &project_search::Match, window: &mut Window, cx: &mut Context<Self>) {
     self.open_file(result.path.clone(), window, cx);
-    self.editor_for_path(&result.path, cx).update(cx, |editor, cx| editor.reveal_search_match(&result.path, result.line, result.column, window, cx));
+    self.editor_for_path(&result.path, cx).update(cx, |editor, cx| {
+      editor.reveal_search_match(&result.path, result.line, result.column..result.end_column, window, cx);
+    });
   }
 
   /// Choose the status shown for the current query and its results.
@@ -311,12 +354,11 @@ impl Workspace {
         this.run_project_search(window, cx);
       })));
     let action = |id, icon, tooltip| Button::new(id).ghost().xsmall().icon(Icon::empty().path(icon)).tooltip(tooltip);
-    v_flex()
-      .id("project-search")
-      .key_context("ProjectSearch")
-      .flex_1()
-      .min_h_0()
+    // Keep the controls inset so list dividers and the scrollbar can reach the sidebar edges.
+    let controls = v_flex()
+      .flex_none()
       .gap_2()
+      .p_3()
       .child(
         h_flex().justify_between().gap_2().child(Label::new("Search").font_weight(FontWeight::SEMIBOLD)).child(
           h_flex()
@@ -396,7 +438,13 @@ impl Workspace {
         panel.child(h_flex().gap_2().when(loading, |row| row.child(Spinner::new().small())).flex_wrap().child(
           Label::new(status).text_size(FONT_SIZE_SM).text_color(if self.search_error.is_some() { theme.danger } else { theme.muted_foreground }),
         ))
-      })
+      });
+    v_flex()
+      .id("project-search")
+      .key_context("ProjectSearch")
+      .flex_1()
+      .min_h_0()
+      .child(controls)
       .child(self.render_search_results(cx))
       .into_any_element()
   }
@@ -406,12 +454,20 @@ impl Workspace {
     let mut rows = Vec::new();
     let mut first = 0;
     for group in self.search_results.chunk_by(|left, right| left.path == right.path) {
+      // Store the owning heading with each match for constant-time sticky heading lookup.
+      let heading = rows.len();
       rows.push(SearchListRow::File { first, count: group.len() });
       if !self.search_collapsed.contains(&group[0].path) {
-        rows.extend((first..first + group.len()).map(SearchListRow::Match));
+        rows.extend((first..first + group.len()).map(|index| SearchListRow::Match { index, heading }));
       }
       first += group.len();
     }
+    // Leave the controls on the sidebar surface until there are rows to display.
+    if rows.is_empty() {
+      return div();
+    }
+    let rows = Rc::new(rows);
+    let sticky = StickySearchFile { rows: rows.clone(), workspace: cx.entity() };
     let list = uniform_list(
       "project-search-results",
       rows.len(),
@@ -421,43 +477,59 @@ impl Workspace {
           .unwrap_or_default()
           .iter()
           .map(|row| match *row {
-            SearchListRow::File { first, count } => this.render_search_file(first, count, cx),
-            SearchListRow::Match(index) => this.render_search_match(index, cx),
+            SearchListRow::File { first, count } => this.render_search_file(first, count, false, cx),
+            SearchListRow::Match { index, .. } => this.render_search_match(index, cx),
           })
           .collect::<Vec<_>>()
       }),
     )
+    .with_decoration(sticky)
     .track_scroll(&self.search_scroll)
     .size_full();
-    div().relative().flex_1().min_h_0().child(list).child(
-      div()
-        .absolute()
-        .inset_0()
-        .child(Scrollbar::new(&self.search_scroll).axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout()),
-    )
+    // Use History's scrollbar strip to keep the thumb clear of filenames and previews.
+    let palette = colors(cx);
+    div().flex_1().min_h_0().border_t_1().border_color(palette.border).child(v_flex().size_full().child(crate::components::scrolling_row(
+      list,
+      &self.search_scroll,
+      "search-scrollbar",
+      &cx.entity(),
+      cx,
+    )))
   }
 
   /// Build a collapsible result heading for a matching file.
-  fn render_search_file(&self, first: usize, count: usize, cx: &mut Context<Self>) -> AnyElement {
+  fn render_search_file(&self, first: usize, count: usize, pinned: bool, cx: &mut Context<Self>) -> AnyElement {
     let path = self.search_results[first].path.clone();
     let root = self.projects.active.as_deref().unwrap_or_else(|| Path::new(""));
     let relative = path.strip_prefix(root).unwrap_or(&path);
     let filename = SharedString::from(relative.file_name().unwrap_or_default().to_string_lossy().into_owned());
     let folder = SharedString::from(relative.parent().unwrap_or_else(|| Path::new("")).display().to_string());
+    let tooltip: SharedString = format!("{} · {count} {}", relative.display(), if count == 1 { "match" } else { "matches" }).into();
     let collapsed = self.search_collapsed.contains(&path);
     let palette = colors(cx);
-    h_flex()
-      .id(SharedString::from(format!("search-file-{}", path.display())))
+    // Fill the viewport and let the folder shrink first, keeping the disclosure control and count visible.
+    let id_prefix = if pinned { "search-pinned-file" } else { "search-file" };
+    crate::components::sidebar_list_row(&palette)
+      .id(SharedString::from(format!("{id_prefix}-{}", path.display())))
+      .w_full()
       .h_7()
       .gap_1()
-      .pr_3()
-      .cursor_pointer()
-      .rounded_md()
+      .bg(palette.surface)
       .hover(|row| row.bg(palette.hover))
-      .child(Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).xsmall())
-      .child(Label::new(filename).font_weight(FontWeight::SEMIBOLD).truncate())
-      .child(Label::new(folder).flex_1().min_w_0().text_xs().text_color(palette.text_secondary).truncate())
-      .child(div().rounded_full().bg(palette.selected).px_2().text_xs().text_color(palette.text).child(count.to_string()))
+      .child(Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).xsmall().flex_none())
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_1()
+          .child(Label::new(filename).min_w_0().font_weight(FontWeight::SEMIBOLD).truncate())
+          .when(!folder.is_empty(), |title| {
+            title.child(Label::new(folder).flex_1().min_w_0().text_xs().text_color(palette.text_secondary).truncate())
+          }),
+      )
+      .child(div().flex_none().rounded_full().bg(palette.selected).px_2().text_xs().text_color(palette.text).child(count.to_string()))
+      .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+      .test_support()
       .on_click(cx.listener(move |this, _, _, cx| {
         if !this.search_collapsed.remove(&path) {
           this.search_collapsed.insert(path.clone());
@@ -471,20 +543,23 @@ impl Workspace {
   fn render_search_match(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
     let found = self.search_results[index].clone();
     let palette = colors(cx);
-    h_flex()
+    let preview = SharedString::from(found.preview.clone());
+    let tooltip = preview.clone();
+    // Fill the row and clip only the preview, leaving the line number and divider intact.
+    crate::components::sidebar_list_row(&palette)
       .id(SharedString::from(format!("search-match-{}-{}-{}", found.path.display(), found.line, found.column)))
+      .w_full()
       .h_7()
       .gap_2()
-      .pl_4()
-      .pr_3()
-      .cursor_pointer()
-      .rounded_md()
+      .pl_7()
       .hover(|row| row.bg(palette.hover))
-      .child(Label::new((found.line + 1).to_string()).text_xs().text_color(palette.text_secondary))
-      .child(div().min_w_0().truncate().child(StyledText::new(SharedString::from(found.preview.clone())).with_highlights([(
+      .child(Label::new((found.line + 1).to_string()).flex_none().text_xs().text_color(palette.text_secondary))
+      .child(div().flex_1().min_w_0().truncate().child(StyledText::new(preview).with_highlights([(
         found.highlight.clone(),
         HighlightStyle { background_color: Some(cx.theme().primary.opacity(0.28)), ..Default::default() },
       )])))
+      .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+      .test_support()
       .on_click(cx.listener(move |this, _, window, cx| this.open_search_result(&found, window, cx)))
       .into_any_element()
   }

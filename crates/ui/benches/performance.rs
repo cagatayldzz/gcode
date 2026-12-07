@@ -150,7 +150,7 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   assert_eq!(found.files, FILES_PER_FOLDER);
   let first = &found.matches[0];
   assert!(first.path.starts_with(root.join("module_00")));
-  assert_eq!((first.line, first.column), (0, 8));
+  assert_eq!((first.line, first.column, first.end_column), (0, 8, 26));
   assert!(first.preview[first.highlight.clone()].starts_with("benchmark_marker"));
   assert_eq!(ws_git::file_history(&root.join("timeline.rs"), 100).unwrap().len(), HISTORY_LENGTH / 8);
 

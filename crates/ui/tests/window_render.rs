@@ -117,6 +117,36 @@ fn a_window_with_a_project_draws_its_explorer(cx: &mut TestAppContext) {
   assert_eq!(cx.windows().len(), 1);
 }
 
+/// Restoring a project shows configuration warnings while keeping recommendations in the Extensions view.
+#[gpui_kit::test]
+fn restoring_a_project_warns_about_invalid_configuration_without_a_recommendation_toast(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  let config = project.join(ws_storage::config_folder());
+  // Restore a project with an invalid setting and a recommendation for an uninstalled extension.
+  fs::create_dir_all(&config).unwrap();
+  fs::write(config.join("settings.json"), "{ invalid json").unwrap();
+  fs::write(config.join("extensions.json"), r#"{"recommendations":["example-extension"]}"#).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_last_window(cx);
+  });
+
+  let handle = cx.windows()[0];
+  // A shell startup warning may coexist with the configuration warning in a sandbox.
+  cx.update_window(handle, |_, window, cx| {
+    assert!(!window.notifications(cx).is_empty());
+    window.render_frame(cx);
+    assert!(window.try_find("show-recommended-extensions").is_none());
+  })
+  .unwrap();
+}
+
 /// Detects a visible terminal by its pane controls, independent of the status bar.
 fn has_terminal_pane(window: &gpui_kit::Window) -> bool {
   use gpui_kit::test::TestQueryExt as _;
@@ -308,6 +338,48 @@ fn open_window_with_project(cx: &mut TestAppContext) -> (Scratch, gpui_kit::AnyW
   draw_every_window(cx);
   let handle = cx.windows()[0];
   (data, handle)
+}
+
+/// Search rows share the viewport width, and the current file stays visible when its matches scroll.
+#[gpui_kit::test]
+fn search_pins_the_current_file_above_full_width_results(cx: &mut TestAppContext) {
+  use gpui_kit::{point, px, PlatformInput, ScrollDelta, ScrollEvent, SharedString};
+
+  let (data, handle) = open_window_with_project(cx);
+  let folder = data.path().join("project").join("a-long-folder-name-for-search-results").join("nested");
+  fs::create_dir_all(&folder).unwrap();
+  let path = folder.join("source.txt");
+  fs::write(&path, "needle\n".repeat(100)).unwrap();
+  cx.dispatch_action(handle, ws_ui::SearchProject);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "needle");
+  cx.run_until_parked();
+  cx.executor().advance_clock(std::time::Duration::from_millis(250));
+  draw_every_window(cx);
+
+  let id = |prefix| SharedString::from(format!("{prefix}-{}", path.display()));
+  let heading_id = id("search-file");
+  let pinned_id = id("search-pinned-file");
+  let first_hit = SharedString::from(format!("search-match-{}-0-0", path.display()));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let heading = window.try_find(heading_id).expect("file heading").bounds();
+    let hit = window.try_find(first_hit).expect("first match").bounds();
+    assert_eq!(heading.size.width, hit.size.width);
+    assert!(hit.size.width > px(200.));
+    assert!(window.try_find(pinned_id.clone()).is_none());
+
+    // Scroll into the long file and compare the pinned header with the original viewport edge.
+    window.dispatch_event(
+      PlatformInput::Scroll(ScrollEvent { position: hit.center(), delta: ScrollDelta::Pixels(point(px(0.), px(-250.))), ..Default::default() }),
+      cx,
+    );
+    window.render_frame(cx);
+    let pinned = window.try_find(pinned_id).expect("pinned file heading").bounds();
+    assert_eq!(pinned.origin.y, heading.origin.y);
+    assert_eq!(pinned.size.width, heading.size.width);
+  })
+  .unwrap();
 }
 
 /// Runs the action in the window the way a button or a shortcut does, then draws the result.

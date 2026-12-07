@@ -887,15 +887,23 @@ impl EditorPanel {
     }
   }
 
-  /// Reveal a search result and retain the location used by the editor.
-  pub fn reveal_search_match(&mut self, path: &Path, line: usize, column: usize, window: &mut Window, cx: &mut Context<Self>) {
+  /// Select a search match and retain its caret for centering after layout.
+  pub fn reveal_search_match(&mut self, path: &Path, line: usize, columns: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
+    use gpui_kit::base::input::Position;
+
     self.search_reveal = None;
     if self.active_file() != Some(path) {
       return;
     }
-    self.reveal_position(path, line, column, window, cx);
+    // Search results in SVG files point to source text, even when the tab initially opens as an image.
+    if PreviewFormat::for_path(path) == Some(PreviewFormat::Svg) && !self.show_svg_source(path, window, cx) {
+      return;
+    }
+    let position = |column| Position::new(line as u32, column as u32);
+    self.reveal_range(path, position(columns.start), position(columns.end), window, cx);
     if let Some(file) = self.files.get(path) {
       self.search_reveal = Some((file.state.entity_id(), file.state.read(cx).cursor()));
+      self.focus_document(window, cx);
       cx.notify();
     }
   }

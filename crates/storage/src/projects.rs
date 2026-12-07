@@ -276,10 +276,17 @@ impl ProjectList {
     }
   }
 
-  /// Stars or unstars a project.
+  /// Appends a newly starred project to the favorites in display order, or removes its star.
   pub fn set_favorite(&mut self, path: &Path, favorite: bool) {
-    if let Some(project) = self.projects.iter_mut().find(|project| project.path == path) {
-      project.favorite = favorite;
+    let Some(index) = self.projects.iter().position(|project| project.path == path) else { return };
+    if self.projects[index].favorite == favorite {
+      return;
+    }
+    self.projects[index].favorite = favorite;
+    // Move only the newly starred project, preserving the relative order and categories of the others.
+    if favorite {
+      let last = self.projects.iter().rposition(|project| project.favorite).unwrap_or(index);
+      self.projects[index..=last].rotate_left(1);
     }
   }
 

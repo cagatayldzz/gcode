@@ -2,7 +2,7 @@
 
 use crate::{
   project_settings::icon_path,
-  theme::{colors, project_color, FONT_SIZE},
+  theme::{colors, project_color, row_divider, Colors, FONT_SIZE},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -271,6 +271,11 @@ fn scrollbar_strip_on_axis<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into
         .thumb_hover(thumb)
         .thumb_active(thumb)
     }))
+}
+
+/// Give clickable sidebar rows a full-width divider and consistent horizontal padding.
+pub(crate) fn sidebar_list_row(palette: &Colors) -> Div {
+  h_flex().px_3().border_b_1().border_color(row_divider(palette)).cursor_pointer()
 }
 
 /// A list with the strip of [`scrollbar_strip`] beside it only while its rows are taller than the box, so a short list has no empty column.

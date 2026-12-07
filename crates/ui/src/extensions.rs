@@ -48,11 +48,6 @@ pub(crate) fn enabled_manifest<'a>(id: &str, cx: &'a App) -> Option<&'a ws_exten
     .map(|extension| &extension.manifest)
 }
 
-/// Whether the extension `id` is installed, switched on or not.
-pub(crate) fn is_installed(id: &str, cx: &App) -> bool {
-  cx.try_global::<InstalledExtensions>().is_some_and(|extensions| extensions.0.iter().any(|extension| extension.manifest.id == id))
-}
-
 /// The switched-on extensions that have code of their own and put a button in the activity bar.
 pub(crate) fn scripted(cx: &App) -> Vec<Installed> {
   let Some(extensions) = cx.try_global::<InstalledExtensions>() else { return Vec::new() };

@@ -1051,15 +1051,12 @@ impl Workspace {
             .child(Avatar::new().name(initial).xsmall())
         })
         .collect();
-      h_flex()
+      // Share the row frame with Search so the two sidebar lists have the same dividers and alignment.
+      crate::components::sidebar_list_row(&palette)
         .id(SharedString::from(format!("commit-{}", commit.id)))
         .gap_2()
-        .px_3()
         .py_1p5()
         .items_center()
-        .border_b_1()
-        .border_color(crate::theme::row_divider(&palette))
-        .cursor_pointer()
         .when(selected, |row| row.bg(palette.selected))
         .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
         .child(

@@ -40,7 +40,7 @@ fn finds_text_with_locations_and_respects_ignore_rules() {
   let results = project_search::search(&fixture.0, &options, &AtomicBool::new(false), None).unwrap().matches;
   assert_eq!(results.len(), 1);
   assert_eq!(results[0].path.file_name().unwrap(), "source.rs");
-  assert_eq!((results[0].line, results[0].column), (1, 8));
+  assert_eq!((results[0].line, results[0].column, results[0].end_column), (1, 8, 14));
   assert_eq!(results[0].preview, "😀 Café NEEDLE here");
   assert_eq!(&results[0].preview[results[0].highlight.clone()], "NEEDLE");
 }

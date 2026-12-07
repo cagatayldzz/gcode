@@ -32,6 +32,7 @@ pub(crate) struct Match {
   pub path: PathBuf,
   pub line: usize,
   pub column: usize,
+  pub end_column: usize,
   pub preview: String,
   pub highlight: Range<usize>,
 }
@@ -140,7 +141,7 @@ fn map_files<T: Send>(paths: &[PathBuf], work: impl Fn(&Path) -> T + Sync) -> Ve
   done.into_iter().map(|(_, value)| value).collect()
 }
 
-/// Build a bounded snippet and record the UTF-16 cursor column in the original line.
+/// Build a bounded snippet and record both UTF-16 columns of the full match in the original line.
 fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usize) -> Match {
   let context_start = content[..start].char_indices().rev().nth(12).map_or(0, |(offset, _)| offset);
   let context = content[context_start..start].trim_start();
@@ -152,7 +153,15 @@ fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usi
   preview.extend(content[start..end].chars().take(160));
   let highlight_end = preview.len();
   preview.extend(content[end..].chars().take(70));
-  Match { path: path.to_owned(), line, column: content[..start].encode_utf16().count(), preview, highlight: highlight_start..highlight_end }
+  let column = content[..start].encode_utf16().count();
+  Match {
+    path: path.to_owned(),
+    line,
+    column,
+    end_column: column + content[start..end].encode_utf16().count(),
+    preview,
+    highlight: highlight_start..highlight_end,
+  }
 }
 
 /// Search eligible files in the background while checking for cancellation.

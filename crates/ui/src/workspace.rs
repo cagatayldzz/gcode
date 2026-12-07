@@ -472,8 +472,6 @@ pub struct Workspace {
   committing: bool,
   /// What the config folder of the open project says.
   project_config: ws_storage::ProjectConfig,
-  /// The projects whose recommended extensions the user was told about in this window.
-  recommended_told: HashSet<PathBuf>,
   /// The number of the last read of the Git status and folder tree that was started, and of the last one whose result is shown: an older
   /// read that ends after a newer one is dropped, so a stale status never replaces a fresh one.
   refresh_started: u64,
@@ -749,7 +747,6 @@ impl Workspace {
       commit_description: commit_description.clone(),
       committing: false,
       project_config: ws_storage::ProjectConfig::default(),
-      recommended_told: HashSet::new(),
       refresh_started: 0,
       refresh_shown: 0,
       settling: None,
@@ -998,7 +995,11 @@ impl Workspace {
     this.sync_projects(window, cx);
     this.check_remote_rename(cx);
     this.refresh_after_change(cx);
-    this.ensure_terminal(window, cx);
+    // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.
+    cx.defer_in(window, |this, window, cx| {
+      this.ensure_terminal(window, cx);
+      cx.notify();
+    });
     this
   }
 

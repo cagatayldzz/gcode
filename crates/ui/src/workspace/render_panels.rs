@@ -235,14 +235,10 @@ impl Workspace {
     // The row that chooses the view is in the title band, so the sidebar runs from the title band down to the window's bottom edge.
     // Every sidebar view uses the same surface in both appearances, distinct from its activity rail.
     let background = cx.theme().sidebar;
-    v_flex().size_full().bg(background).child(
-      v_flex()
-        .flex_1()
-        .min_h_0()
-        .when(self.sidebar_tab == SidebarTab::Explorer, |sidebar| sidebar.pt_3())
-        .when(self.sidebar_tab == SidebarTab::Search, |sidebar| sidebar.px_3().pt_3())
-        .child(content),
-    )
+    v_flex()
+      .size_full()
+      .bg(background)
+      .child(v_flex().flex_1().min_h_0().when(self.sidebar_tab == SidebarTab::Explorer, |sidebar| sidebar.pt_3()).child(content))
   }
 
   /// Toggles the sidebar while preserving the view and its width.
