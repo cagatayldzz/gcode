@@ -1,15 +1,9 @@
 # Run tests, prepare the version, then build each platform, verify the packages and publish one release.
 
 name: Release
-run-name: Release - ${{ inputs.release-tag }}
 
 on:
   workflow_dispatch:
-    inputs:
-      release-tag:
-        description: Expected next release tag (for example v1.2.3)
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -80,7 +74,6 @@ jobs:
         id: version
         env:
           EXPECTED_SHA: ${{ github.sha }}
-          EXPECTED_TAG: ${{ inputs.release-tag }}
         run: bash scripts/release/release.sh prepare
       - name: Check for an existing release
         env:

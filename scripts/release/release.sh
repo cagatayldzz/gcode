@@ -210,11 +210,12 @@ request_release() {
   sha="$(git rev-parse HEAD)"
   remote_sha="$(gh api "repos/$repository/commits/$branch" --jq .sha)"
   [[ "$sha" == "$remote_sha" ]] || fail "Local HEAD must match the pushed default branch. Push or pull before releasing."
-  # GitHub needs the version at dispatch time to display it in the run title.
+  # The workflow derives the next version from the latest tag and the commits since, so no version is sent. Fetch tags only to
+  # preview the version and to fail early when there is nothing to release.
   git fetch --tags
   previous="$(stable_tags | head -n 1)"
   tag="$(next_release_tag "$previous")"
-  gh workflow run release.yml --repo "$repository" --ref "$branch" --raw-field "release-tag=$tag"
+  gh workflow run release.yml --repo "$repository" --ref "$branch"
   echo "Release $tag requested from $branch."
   echo "Follow progress: https://github.com/$repository/actions/workflows/release.yml"
 }
@@ -235,7 +236,7 @@ next_release_tag() {
   printf 'v%s\n' "$version"
 }
 
-# Confirm the title's tag matches CI history before stamping any build inputs.
+# Choose the next tag from CI history, continuing from the latest release tag, before stamping any build inputs.
 prepare() {
   require_ci
   local sha previous version tag
@@ -243,7 +244,6 @@ prepare() {
   [[ -z "${EXPECTED_SHA:-}" || "$EXPECTED_SHA" == "$sha" ]] || fail "The checkout does not match the workflow source commit. Run the release again."
   previous="$(stable_tags | head -n 1)"
   tag="$(next_release_tag "$previous")"
-  [[ "${EXPECTED_TAG:-}" == "$tag" ]] || fail "Expected release tag $tag, but the run requested ${EXPECTED_TAG:-no tag}. Run the release again."
   version="${tag#v}"
   mkdir -p dist
   printf 'PREVIOUS_TAG=%s\nTAG=%s\n' "$previous" "$tag" >dist/release-context.env
