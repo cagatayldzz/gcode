@@ -28,7 +28,7 @@ fn setup_installs_packages_only_after_interactive_license_responses() {
   write_executable(&bin.join("avdmanager"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$SETUP_TEST_LOG\"\n");
   let log = temp.path().join("commands.log");
   let path = format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", commands.display());
-  let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/android-simulator-setup.sh");
+  let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/simulator/native/android-setup.sh");
   let mut child = Command::new("bash")
     .arg(script)
     .env("HOME", temp.path())
@@ -59,7 +59,7 @@ fn declining_setup_does_not_create_an_sdk() {
   };
   let temp = tempfile::tempdir().unwrap();
   let sdk = temp.path().join("sdk");
-  let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/android-simulator-setup.sh");
+  let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/simulator/native/android-setup.sh");
   let mut child = Command::new("bash").arg(script).env("ANDROID_HOME", &sdk).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
   child.stdin.take().unwrap().write_all(b"n\n").unwrap();
   assert!(child.wait().unwrap().success());

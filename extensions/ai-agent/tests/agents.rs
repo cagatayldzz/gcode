@@ -1,6 +1,6 @@
 //! Checks agent session selection, tab closing order, and shell argument construction.
 
-#[path = "../src/agents.rs"]
+#[path = "../native/agents.rs"]
 mod agents;
 
 use agents::{AgentKind, AgentTabs};

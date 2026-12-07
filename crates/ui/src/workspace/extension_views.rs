@@ -2,7 +2,7 @@
 //! installed and switched on, so switching an extension off or removing it takes its button, its sidebar and its page away.
 
 use super::*;
-use crate::script_view::{AndroidSetupRequested, Prepared, ScriptPage, ScriptView};
+use crate::script_view::{Prepared, ScriptPage, ScriptView};
 use crate::settings::contributed_id;
 
 /// A view an extension contributes: its sidebar and its page in the main area.
@@ -16,7 +16,6 @@ pub(super) struct ContributedView {
   pub view: Entity<ScriptView>,
   pub page: Entity<ScriptPage>,
   _observer: Subscription,
-  _setup: Subscription,
 }
 
 impl Workspace {
@@ -42,10 +41,6 @@ impl Workspace {
           let page = cx.new(|cx| ScriptPage::new(view.clone(), cx));
           // A page that appears or goes shows or hides the main area's content.
           let observer = cx.observe(&view, |_, _, cx| cx.notify());
-          // Route the installer into this workspace's own terminal.
-          let setup = cx.subscribe_in(&view, window, |this, view, _: &AndroidSetupRequested, window, cx| {
-            this.start_android_setup(view, window, cx);
-          });
           self.contributed.push(ContributedView {
             id,
             title: button.title.into(),
@@ -54,7 +49,6 @@ impl Workspace {
             view,
             page,
             _observer: observer,
-            _setup: setup,
           });
         }
         Err(message) => window.push_notification(crate::failure(format!("{} could not start: {message}", manifest.name)), cx),
@@ -65,21 +59,6 @@ impl Workspace {
       self.contributed_tab = None;
     }
     cx.notify();
-  }
-
-  /// Present Android setup over the Simulator panel and refresh discovery after the installer exits.
-  fn start_android_setup(&mut self, view: &Entity<ScriptView>, window: &mut Window, cx: &mut Context<Self>) {
-    let dialog = cx.new(|_| crate::android_setup_dialog::AndroidSetupDialog::new(view.downgrade()));
-    window.open_dialog(cx, move |surface, window, _| {
-      surface
-        .centered_modal()
-        .title("Set up Android Emulator")
-        .width(window.rem_size() * 42.)
-        .close_button(false)
-        .overlay_closable(false)
-        .keyboard(false)
-        .child(dialog.clone())
-    });
   }
 
   /// The view whose button is chosen in the activity bar.

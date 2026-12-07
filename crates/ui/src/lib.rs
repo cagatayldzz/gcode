@@ -1,20 +1,27 @@
 //! The interface: projects, editor, terminal and Git in one window, built with GPUI Kit.
 
 mod activity_panel;
+/// Commands exposed by the bundled agent extension.
+#[path = "../../../extensions/ai-agent/native/commands.rs"]
+mod agent_commands;
+/// Agent session models contributed by the bundled extension.
+#[path = "../../../extensions/ai-agent/native/agents.rs"]
 mod agents;
+pub use agent_commands::{NewClaude, NewClaudeWorktree, NewCodex, NewCodexWorktree, ShowAgentChanges, ToggleAgents};
 mod all_changes;
-/// The modal installer for the Android emulator.
-mod android_setup_dialog;
-mod android_simulator;
 mod assets;
 mod change_view;
 mod close_order;
 mod command_palette;
+/// Commit generation settings contributed by the bundled extension.
+#[path = "../../../extensions/ai-agent/native/commit_settings.rs"]
 mod commit_settings;
 mod commit_view;
 mod components;
 mod connect_account;
 mod connections;
+/// Codex daemon operations contributed by the bundled agent extension.
+#[path = "../../../extensions/ai-agent/native/daemon.rs"]
 mod daemon;
 mod diff_model;
 mod diff_table;
@@ -33,6 +40,8 @@ mod merge_dialog;
 mod minimap;
 mod model_preview;
 mod model_viewer;
+/// Registry and interface hooks for bundled native extensions.
+mod native_extensions;
 mod occurrences;
 mod profiles;
 mod project_manager;
@@ -148,8 +157,6 @@ actions!(
     ShowShortcuts,
     // Toggles the terminal area for the active project.
     ToggleTerminal,
-    // Toggles the agent sessions view for the active project.
-    ToggleAgents,
     // The activity bar's project settings button: the settings of the open project take the main area, or give it back.
     ToggleProjectSettings,
     // Opens the saved changes associated with the current branch.
@@ -166,14 +173,6 @@ actions!(
     EnableProjectLanguageServers,
     // Stops the language session and removes the project's approval.
     DisableProjectLanguageServers,
-    // The AI view: a new Codex or Claude session in the open project.
-    NewCodex,
-    NewClaude,
-    // Starts the selected agent in a separate Git worktree for review.
-    NewCodexWorktree,
-    NewClaudeWorktree,
-    // Shows the agent checkout's changes against its saved base.
-    ShowAgentChanges,
     // Switches between a combined patch and the selected file's patch.
     ToggleAllChanges,
     // Terminal panes: split side by side, split one above the other.

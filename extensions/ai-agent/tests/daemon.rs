@@ -1,6 +1,6 @@
 //! Checks managed daemon discovery, command timeouts, and process diagnostics.
 
-#[path = "../src/daemon.rs"]
+#[path = "../native/daemon.rs"]
 #[allow(dead_code)]
 mod daemon;
 

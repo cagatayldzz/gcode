@@ -1,5 +1,7 @@
 //! Persistent state for the app, stored under `~/Library/Application Support/<name>`.
 
+/// Persistent metadata contributed by the bundled agent extension.
+#[path = "../../../extensions/ai-agent/native/worktree_records.rs"]
 mod agent_worktrees;
 mod crash_log;
 mod files;

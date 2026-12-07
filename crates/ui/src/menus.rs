@@ -1,8 +1,8 @@
 //! Native menus for the menu bar and Dock icon.
 
 use crate::{
-  AddProfile, AddProject, CheckForUpdates, CloseTab, EditProfiles, GoToFile, NewClaude, NewCodex, OpenCommandPalette, OpenRecentFile,
-  OpenRecentProject, OpenSettings, Quit, SaveFile, SwitchProfile, ToggleAgents, ToggleTerminal, ViewOnHost,
+  AddProfile, AddProject, CheckForUpdates, CloseTab, EditProfiles, GoToFile, OpenCommandPalette, OpenRecentFile, OpenRecentProject, OpenSettings,
+  Quit, SaveFile, SwitchProfile, ToggleTerminal, ViewOnHost,
 };
 use gpui_kit::*;
 use ws_storage::{Profile, RecentEntry, RecentList};
@@ -80,15 +80,11 @@ pub fn menus(host: Option<&str>, profiles: &[Profile], current: &str) -> Vec<Men
       MenuItem::action("Save", SaveFile),
       MenuItem::action("Close Tab", CloseTab),
     ]),
-    Menu::new("View").items([
-      MenuItem::action("Command Palette…", OpenCommandPalette),
-      MenuItem::separator(),
-      MenuItem::action("Toggle Terminal", ToggleTerminal),
-      MenuItem::action("Toggle AI Agents", ToggleAgents),
-      MenuItem::separator(),
-      MenuItem::action("New Codex Session", NewCodex),
-      MenuItem::action("New Claude Session", NewClaude),
-    ]),
+    Menu::new("View").items(
+      [MenuItem::action("Command Palette…", OpenCommandPalette), MenuItem::separator(), MenuItem::action("Toggle Terminal", ToggleTerminal)]
+        .into_iter()
+        .chain(crate::agent_commands::menu_items()),
+    ),
     Menu::new("Repository").items([MenuItem::action(view, ViewOnHost).disabled(host.is_none())]),
     Menu::new("Profiles").items(profiles.iter().map(|profile| profile_item(profile).checked(profile.id == current)).chain([
       MenuItem::separator(),

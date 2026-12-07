@@ -41,7 +41,7 @@ impl AndroidSetupDialog {
 
   /// Start the fixed installer only after the user confirms the download.
   fn start(&mut self, cx: &mut Context<Self>) {
-    let script = crate::android_simulator::setup_path();
+    let script = super::android::setup_path();
     // Give this run a private transcript so long agreements survive PTY scrollback limits.
     let (review_file, args) = match tempfile::NamedTempFile::new().and_then(|file| {
       let script = script.to_str().ok_or_else(|| std::io::Error::other("Invalid installer path"))?;
@@ -124,7 +124,7 @@ impl AndroidSetupDialog {
       self.failed = code != Some(0);
       self.finished = true;
       if let Some(view) = self.view.upgrade() {
-        view.update(cx, |view, cx| view.refresh_devices(cx));
+        view.update(cx, |view, cx| view.send_event(serde_json::json!({"kind": "click", "id": "refresh"}), cx));
       }
     }
     cx.notify();

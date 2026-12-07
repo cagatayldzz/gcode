@@ -35,14 +35,14 @@ pub struct Manifest {
   pub version: String,
   pub description: String,
   pub publisher: String,
-  /// The agents the extension switches on, by id (`codex`, `claude`). Which command each one runs is decided by the app, never by
+  /// The agents the extension switches on, by id (`codex`, `claude`). Which command each one runs is decided by the bundled companion, never by
   /// the manifest: a package published online must not choose what the shell runs.
   pub agents: Vec<String>,
-  /// The script that holds the extension's own code (one of `files`); `None` for an extension that only switches on a feature of the app.
+  /// The script that holds the extension's own code (one of `files`); `None` for a manifest that only enables compiled contributions.
   pub main: Option<String>,
   /// Every file of the package besides the manifest, with its checksum.
   pub files: Vec<PackageFile>,
-  /// What the script may use (`repository`: the open project's repository and the requests to it). Nothing else is available to it.
+  /// Capability names requested by the package and checked by the host before exposing functions.
   pub permissions: Vec<String>,
   /// The buttons it adds to the activity bar.
   pub activity_bar: Vec<ActivityButton>,

@@ -1,5 +1,5 @@
 //! Extensions: optional features that are not installed until the user installs them from the Extensions view of the sidebar. What is
-//! installed is read from the data folder and shared by every window; the AI agents are the first feature that needs an extension.
+//! installed is read from the data folder and shared by every window.
 
 use crate::{
   agents::AgentKind,
@@ -39,13 +39,13 @@ fn installed(cx: &App) -> Vec<Installed> {
   cx.try_global::<InstalledExtensions>().map(|extensions| extensions.0.clone()).unwrap_or_default()
 }
 
-/// The agents that the AI Agent extension switches on; none while it is not installed.
-pub(crate) fn enabled_agents(cx: &App) -> Vec<AgentKind> {
-  let Some(extensions) = cx.try_global::<InstalledExtensions>() else { return Vec::new() };
-  let Some(extension) = extensions.0.iter().find(|extension| extension.enabled && extension.manifest.id == ws_extensions::AI_AGENT) else {
-    return Vec::new();
-  };
-  AgentKind::ALL.into_iter().filter(|kind| extension.manifest.agents.iter().any(|id| id == kind.id())).collect()
+/// Read the manifest of an enabled extension without cloning the installed set.
+pub(crate) fn enabled_manifest<'a>(id: &str, cx: &'a App) -> Option<&'a ws_extensions::Manifest> {
+  cx.try_global::<InstalledExtensions>()?
+    .0
+    .iter()
+    .find(|extension| extension.enabled && extension.manifest.id == id)
+    .map(|extension| &extension.manifest)
 }
 
 /// Whether the extension `id` is installed, switched on or not.

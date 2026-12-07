@@ -24,31 +24,6 @@ pub trait Host: Send + Sync {
   /// A request to the open project's repository on its service, authenticated by the account the user connected. `path` is relative to
   /// the repository (the host refuses any other). The script never sees the token.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;
-
-  /// List the available Apple simulator devices without giving scripts process access.
-  fn simulator_devices(&self) -> Result<Value, String> {
-    Err("Simulator devices are not available in this host.".into())
-  }
-
-  /// Start a selected simulator using a host-validated device identifier.
-  fn open_simulator(&self, _id: &str) -> Result<(), String> {
-    Err("Simulator devices are not available in this host.".into())
-  }
-
-  /// List Android virtual devices without exposing process execution to scripts.
-  fn android_devices(&self) -> Result<Value, String> {
-    Err("Android emulators are not available in this host.".into())
-  }
-
-  /// Open a host-validated Android virtual device.
-  fn open_android_emulator(&self, _name: &str) -> Result<(), String> {
-    Err("Android emulators are not available in this host.".into())
-  }
-
-  /// Prepare the interactive Android SDK installer before the workspace presents it.
-  fn setup_android_emulator(&self) -> Result<(), String> {
-    Err("Android setup is not available in this host.".into())
-  }
 }
 
 /// Something a script asked the app to do; done once its call has ended.
@@ -58,8 +33,8 @@ pub enum Effect {
   Notify(String),
   /// Opens an `https` address in the browser.
   OpenUrl(String),
-  /// Starts the prepared Android SDK installer in the workspace.
-  AndroidSetup,
+  /// Requests a presentation effect from the extension’s bundled companion.
+  Native(String),
 }
 
 /// A script that is ready to run.
@@ -80,9 +55,42 @@ fn failure(message: impl Into<String>) -> Box<EvalAltResult> {
   Box::new(EvalAltResult::ErrorRuntime(message.into().into(), Position::NONE))
 }
 
+/// Registers fixed native functions for trusted, bundled extension companions.
+pub struct Bindings<'a> {
+  engine: &'a mut Engine,
+  effects: Arc<Mutex<Vec<Effect>>>,
+}
+
+impl Bindings<'_> {
+  /// Register a read-only query that takes no script arguments.
+  pub fn query(&mut self, name: &str, call: impl Fn() -> Result<Value, String> + Send + Sync + 'static) {
+    self.engine.register_fn(name, move || -> Result<Dynamic, Box<EvalAltResult>> { call().map_err(failure).and_then(to_dynamic) });
+  }
+
+  /// Register a command whose single string argument must be validated by the companion.
+  pub fn command(&mut self, name: &str, call: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static) {
+    self.engine.register_fn(name, move |argument: &str| -> Result<(), Box<EvalAltResult>> { call(argument).map_err(failure) });
+  }
+
+  /// Register a command that prepares and queues a fixed presentation effect.
+  pub fn present(&mut self, name: &str, effect: &'static str, prepare: impl Fn() -> Result<(), String> + Send + Sync + 'static) {
+    let list = self.effects.clone();
+    self.engine.register_fn(name, move || -> Result<(), Box<EvalAltResult>> {
+      prepare().map_err(failure)?;
+      list.lock().unwrap_or_else(|error| error.into_inner()).push(Effect::Native(effect.into()));
+      Ok(())
+    });
+  }
+}
+
 impl Script {
   /// Compiles `source` for the extension `manifest`, with the functions its permissions allow.
   pub fn load(manifest: &Manifest, source: &str, host: Arc<dyn Host>) -> Result<Script, String> {
+    Self::load_with(manifest, source, host, |_| {})
+  }
+
+  /// Compile a script after letting the host install its matched, trusted companion bindings.
+  pub fn load_with(manifest: &Manifest, source: &str, host: Arc<dyn Host>, register: impl FnOnce(&mut Bindings<'_>)) -> Result<Script, String> {
     let mut engine = Engine::new();
     engine.set_max_operations(MAX_OPERATIONS);
     engine.set_max_call_levels(48);
@@ -105,31 +113,7 @@ impl Script {
     });
     engine.register_fn("ago", |timestamp: &str| crate::time::ago(timestamp));
 
-    // Expose the narrow device listing only to packages that request simulator access.
-    if manifest.allows("simulator") {
-      let simulator = host.clone();
-      engine.register_fn("simulator_devices", move || -> Result<Dynamic, Box<EvalAltResult>> {
-        simulator.simulator_devices().map_err(failure).and_then(to_dynamic)
-      });
-      let simulator = host.clone();
-      engine.register_fn("open_simulator", move |id: &str| -> Result<(), Box<EvalAltResult>> { simulator.open_simulator(id).map_err(failure) });
-      let simulator = host.clone();
-      engine.register_fn("android_devices", move || -> Result<Dynamic, Box<EvalAltResult>> {
-        simulator.android_devices().map_err(failure).and_then(to_dynamic)
-      });
-      let simulator = host.clone();
-      engine.register_fn("open_android_emulator", move |name: &str| -> Result<(), Box<EvalAltResult>> {
-        simulator.open_android_emulator(name).map_err(failure)
-      });
-      let simulator = host.clone();
-      let list = effects.clone();
-      // Only a permitted host call can queue this fixed installer, and preparation must succeed first.
-      engine.register_fn("setup_android_emulator", move || -> Result<(), Box<EvalAltResult>> {
-        simulator.setup_android_emulator().map_err(failure)?;
-        list.lock().unwrap_or_else(|e| e.into_inner()).push(Effect::AndroidSetup);
-        Ok(())
-      });
-    }
+    register(&mut Bindings { engine: &mut engine, effects: effects.clone() });
 
     if manifest.allows("repository") {
       let repository = host.clone();

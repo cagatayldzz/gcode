@@ -5,9 +5,9 @@
 use crate::{
   components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine,
   DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, FindReferences,
-  GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SaveFile,
-  SearchProject, SelectNextOccurrence, ShowOutline, ShowShortcuts, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment,
-  ToggleLineComment, ToggleProjectSettings, ToggleTerminal, ViewOnHost,
+  GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SaveFile, SearchProject,
+  SelectNextOccurrence, ShowOutline, ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment,
+  ToggleProjectSettings, ToggleTerminal, ViewOnHost,
 };
 use gpui_kit::{
   component::{
@@ -44,7 +44,7 @@ pub(crate) struct CommandChosen(pub PaletteCommand);
 impl EventEmitter<CommandChosen> for CommandPalette {}
 
 /// Associates a searchable label and keywords with the command to dispatch.
-struct Entry {
+pub(crate) struct Entry {
   label: SharedString,
   /// Shown dimmed after the label.
   detail: SharedString,
@@ -61,12 +61,14 @@ pub(crate) struct CommandPalette {
   state: Entity<CommandState>,
 }
 
+/// Build an entry for an action registered by the host or a bundled extension.
+pub(crate) fn entry(label: &'static str, keywords: &'static [&'static str], action: impl Action) -> Entry {
+  Entry { label: label.into(), detail: SharedString::default(), keywords, command: PaletteCommand::Action(Box::new(action)), current: false }
+}
+
 /// The commands that have a menu item or a key, with the words they are also found by. The worktree command is left out while the
 /// Worktrees setting is off.
 fn commands(worktrees: bool) -> Vec<Entry> {
-  fn entry(label: &'static str, keywords: &'static [&'static str], action: impl Action) -> Entry {
-    Entry { label: label.into(), detail: SharedString::default(), keywords, command: PaletteCommand::Action(Box::new(action)), current: false }
-  }
   let mut commands = vec![
     entry("Go to File", &["open", "quick", "find file"], GoToFile),
     entry("Search in Project", &["find", "grep", "replace"], SearchProject),
@@ -103,12 +105,9 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),
     entry("Split Terminal Right", &["pane", "side by side"], SplitRight),
     entry("Split Terminal Down", &["pane", "below"], SplitDown),
-    entry("Toggle AI Agents", &["codex", "claude", "show", "hide"], ToggleAgents),
-    entry("New Codex Session", &["agent", "ai"], NewCodex),
-    entry("New Claude Session", &["agent", "ai"], NewClaude),
-    entry("New Codex Worktree", &["agent", "isolate", "branch"], crate::NewCodexWorktree),
-    entry("New Claude Worktree", &["agent", "isolate", "branch"], crate::NewClaudeWorktree),
-    entry("Review Agent Changes", &["agent", "worktree", "diff"], crate::ShowAgentChanges),
+  ];
+  commands.extend(crate::agent_commands::palette_entries());
+  commands.extend([
     entry("Toggle All Changes", &["git", "diff", "review"], ToggleAllChanges),
     entry("Show Branch Stashes", &["git", "restore", "stash"], crate::ShowBranchStashes),
     entry("Toggle Project Settings", &["index", "project"], ToggleProjectSettings),
@@ -119,7 +118,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Edit Profiles", &["account", "workspace"], EditProfiles),
     entry("Settings", &["preferences", "theme", "font"], OpenSettings),
     entry("Check for Updates", &["version", "upgrade"], CheckForUpdates),
-  ];
+  ]);
   if !worktrees {
     commands.retain(|entry| entry.label != "Git: Manage Worktrees");
   }

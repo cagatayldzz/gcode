@@ -1,6 +1,6 @@
 //! Durable records of agent worktrees, stored beside their checkouts.
 
-use crate::Profile;
+use crate::{data_dir, Profile};
 use serde::{Deserialize, Serialize};
 use std::{
   fs, io,
@@ -72,5 +72,13 @@ impl AgentWorktree {
       let _ = fs::remove_file(directory.join(RECORD));
       let _ = fs::remove_dir(directory);
     }
+  }
+}
+
+// Keep the profile-specific checkout layout beside the durable agent records.
+impl Profile {
+  /// Checkouts are kept outside the profile directory so removing a profile cannot delete working files.
+  pub fn agent_worktrees_path(&self) -> PathBuf {
+    data_dir().join("agent-worktrees").join(&self.id)
   }
 }

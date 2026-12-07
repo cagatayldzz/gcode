@@ -1,7 +1,5 @@
-//! Extensions: optional features that are not installed until the user installs them. An extension is a package published in this
-//! repository: a manifest that says what it is and what it contributes, listed in an index with the SHA-256 of the manifest. The
-//! package is a manifest and the extension's own code, a sandboxed script (`script.rs`) that the app runs and draws (`view.rs`) in the
-//! places the manifest names; or, for the first extension, a switch for a feature that is in the app. Never depends on the interface.
+//! Shared extension registry, installer, script sandbox, and view model. Trusted native companions register their own capabilities
+//! at the desktop boundary. The runtime does not depend on the interface.
 
 mod http;
 mod index;
@@ -13,7 +11,7 @@ mod view;
 
 pub use index::{fetch_index, index_url, parse_index, repository_slug, Available};
 pub use manifest::{is_newer, parse_manifest, ActivityButton, Manifest, PackageFile};
-pub use script::{Effect, Host, Script, Update};
+pub use script::{Bindings, Effect, Host, Script, Update};
 pub use store::{
   install, install_from, installed, installed_in, script_source, script_source_in, set_enabled, set_enabled_in, uninstall, uninstall_in, Installed,
 };
@@ -40,6 +38,3 @@ impl fmt::Display for ExtensionError {
 }
 
 impl std::error::Error for ExtensionError {}
-
-/// The id of the extension that provides the AI agents (Codex and Claude sessions).
-pub const AI_AGENT: &str = "ai-agent";

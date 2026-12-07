@@ -5,6 +5,7 @@
 
 use crate::{
   components::{soft_input, soft_textarea, CenteredModal as _},
+  native_extensions::{NativeExtension, RowAction},
   theme::{colors, row_divider, FONT_SIZE, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -57,125 +58,6 @@ impl WorkspaceHost {
 }
 
 impl Host for WorkspaceHost {
-  /// Prepare the interactive Android SDK installer on the extension worker.
-  fn setup_android_emulator(&self) -> Result<(), String> {
-    crate::android_simulator::prepare_setup()
-  }
-
-  /// List configured Android virtual devices using the SDK selected by the host.
-  fn android_devices(&self) -> Result<Value, String> {
-    crate::android_simulator::devices(&crate::android_simulator::emulator_path())
-      .map(|devices| json!(devices.into_iter().map(|name| json!({"id": name, "name": name})).collect::<Vec<_>>()))
-  }
-
-  /// Launch a configured Android virtual device after verifying it still exists.
-  fn open_android_emulator(&self, name: &str) -> Result<(), String> {
-    crate::android_simulator::open(&crate::android_simulator::emulator_path(), name)
-  }
-
-  /// Boot an available iOS device and open Apple's Simulator application.
-  fn open_simulator(&self, id: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-      // Only a currently available device can be passed to the fixed simulator commands.
-      let devices = self.simulator_devices()?;
-      let device = devices
-        .as_array()
-        .and_then(|devices| devices.iter().find(|device| device["id"].as_str() == Some(id)))
-        .ok_or("This simulator is no longer available. Refresh the device list.")?;
-      // Resolve the Simulator bundle from the Xcode that supplies simctl, even if Launch Services has never registered it.
-      let tool = std::process::Command::new("xcrun")
-        .args(["--find", "simctl"])
-        .output()
-        .map_err(|error| format!("Could not locate Xcode Simulator tools: {error}"))?;
-      if !tool.status.success() {
-        return Err(format!("Could not locate Xcode Simulator tools: {}", String::from_utf8_lossy(&tool.stderr).trim()));
-      }
-      let tool_path = String::from_utf8_lossy(&tool.stdout);
-      let developer = std::path::Path::new(tool_path.trim()).ancestors().nth(3).ok_or("Could not locate the active Xcode developer directory.")?;
-      let device_hub = developer.join("../Applications/DeviceHub.app");
-      let simulator = developer.join("Applications/Simulator.app");
-      let uses_device_hub = device_hub.is_dir();
-      if !uses_device_hub && !simulator.is_dir() {
-        return Err("Device Hub or Simulator is missing from the active Xcode. Select a full Xcode installation and try again.".into());
-      }
-      if device["state"].as_str() != Some("Booted") {
-        let output = std::process::Command::new("xcrun")
-          .args(["simctl", "boot", id])
-          .output()
-          .map_err(|error| format!("Could not start the simulator: {error}"))?;
-        if !output.status.success() {
-          return Err(format!("Could not start the simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
-        }
-      }
-      // Device Hub opens the selected device by URL and needs a newly booted device to be ready first.
-      let mut open = std::process::Command::new("open");
-      if uses_device_hub {
-        if device["state"].as_str() != Some("Booted") {
-          let ready = std::process::Command::new("xcrun")
-            .args(["simctl", "bootstatus", id])
-            .output()
-            .map_err(|error| format!("Could not wait for the simulator to boot: {error}"))?;
-          if !ready.status.success() {
-            return Err(format!("Could not wait for the simulator to boot: {}", String::from_utf8_lossy(&ready.stderr).trim()));
-          }
-        }
-        open.arg("-a").arg(device_hub).arg(format!("devices://device/open?id={id}"));
-      } else {
-        open.arg("-a").arg(simulator).args(["--args", "-CurrentDeviceUDID", id]);
-      }
-      let output = open.output().map_err(|error| format!("Could not open the iOS simulator: {error}"))?;
-      if !output.status.success() {
-        return Err(format!("Could not open the iOS simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
-      }
-      Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-      let _ = id;
-      Err("iOS Simulator requires macOS and Xcode.".into())
-    }
-  }
-
-  /// List available iOS devices through Apple's simulator tool on a background extension worker.
-  fn simulator_devices(&self) -> Result<Value, String> {
-    #[cfg(target_os = "macos")]
-    {
-      // The command and arguments are fixed by the host, not supplied by the extension.
-      let output = std::process::Command::new("xcrun")
-        .args(["simctl", "list", "devices", "available", "--json"])
-        .output()
-        .map_err(|error| format!("Could not run Xcode Simulator tools: {error}"))?;
-      if !output.status.success() {
-        return Err(format!("Could not list simulators: {}", String::from_utf8_lossy(&output.stderr).trim()));
-      }
-      let value: Value = serde_json::from_slice(&output.stdout).map_err(|error| format!("Invalid simulator device list: {error}"))?;
-      let mut devices = Vec::new();
-      if let Some(runtimes) = value.get("devices").and_then(Value::as_object) {
-        for (runtime, entries) in runtimes {
-          if !runtime.starts_with("com.apple.CoreSimulator.SimRuntime.iOS-") {
-            continue;
-          }
-          for device in entries.as_array().into_iter().flatten() {
-            if device.get("isAvailable").and_then(Value::as_bool) != Some(true) {
-              continue;
-            }
-            if let (Some(id), Some(name), Some(state)) =
-              (device.get("udid").and_then(Value::as_str), device.get("name").and_then(Value::as_str), device.get("state").and_then(Value::as_str))
-            {
-              devices.push(json!({"id": id, "name": name, "state": state, "runtime": runtime}));
-            }
-          }
-        }
-      }
-      Ok(Value::Array(devices))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-      Err("iOS Simulator requires macOS and Xcode.".into())
-    }
-  }
-
   /// Resolve the open project to the repository available to the extension host.
   fn repository(&self) -> Option<Value> {
     let (remote, accounts) = self.current();
@@ -219,12 +101,6 @@ impl Field {
   }
 }
 
-/// Asks the workspace to present the prepared Android installer in an interactive terminal.
-pub(crate) struct AndroidSetupRequested;
-
-// Let the owning workspace handle terminal placement and focus.
-impl EventEmitter<AndroidSetupRequested> for ScriptView {}
-
 /// One view of an extension: its script, the state the script keeps, and what it last drew.
 pub(crate) struct ScriptView {
   /// `extension/button`, so that every element id is unique in the window.
@@ -239,10 +115,12 @@ pub(crate) struct ScriptView {
   /// Events waiting for the script, which handles one at a time.
   queue: VecDeque<Value>,
   busy: bool,
-  /// The Android device whose launch is currently running on the extension worker.
-  starting_android: Option<String>,
-  /// Keep the confirmed deletion alive and prevent other device mutations until it completes.
-  deleting_android: Option<Task<()>>,
+  /// The matched native companion, if the installed extension has one.
+  native: Option<&'static NativeExtension>,
+  /// A row whose selection is still running on the extension worker.
+  pending_row: Option<String>,
+  /// Prevent concurrent native row actions while a confirmed operation is running.
+  native_task: Option<Task<()>>,
   /// The remote the script was last told about; `Some(None)` is a project without one.
   remote: Option<Option<String>>,
   fields: HashMap<String, Field>,
@@ -257,6 +135,7 @@ pub(crate) struct Prepared {
   button: String,
   script: Arc<Script>,
   host: Arc<WorkspaceHost>,
+  native: Option<&'static NativeExtension>,
   state: Value,
   view: View,
 }
@@ -265,10 +144,15 @@ impl Prepared {
   /// Compiles `source` for the button `button` of the extension `manifest` and draws its first view.
   pub fn new(manifest: &Manifest, button: &str, source: &str) -> Result<Self, String> {
     let host = Arc::new(WorkspaceHost::default());
-    let script = Arc::new(Script::load(manifest, source, host.clone())?);
+    let native = crate::native_extensions::find(manifest);
+    let script = Arc::new(Script::load_with(manifest, source, host.clone(), |bindings| {
+      if let Some(native) = native {
+        (native.register)(bindings);
+      }
+    })?);
     let state = script.init()?;
     let view = script.view(&state)?;
-    Ok(Self { key: format!("{}/{button}", manifest.id).into(), button: button.to_string(), script, host, state, view })
+    Ok(Self { key: format!("{}/{button}", manifest.id).into(), button: button.to_string(), script, host, native, state, view })
   }
 }
 
@@ -285,8 +169,9 @@ impl ScriptView {
       state: prepared.state,
       queue: VecDeque::new(),
       busy: false,
-      starting_android: None,
-      deleting_android: None,
+      native: prepared.native,
+      pending_row: None,
+      native_task: None,
       remote: None,
       fields: HashMap::new(),
       supplied: HashMap::new(),
@@ -306,65 +191,64 @@ impl ScriptView {
     self.host.set(remote.clone(), accounts);
     if self.remote.as_ref() != Some(&remote) {
       self.remote = Some(remote);
-      self.dispatch(json!({"kind": "init"}), cx);
+      self.send_event(json!({"kind": "init"}), cx);
     }
   }
 
-  /// Refresh device discovery after the interactive installer finishes.
-  pub(crate) fn refresh_devices(&mut self, cx: &mut Context<Self>) {
-    self.dispatch(json!({"kind": "click", "id": "refresh"}), cx);
-  }
-
-  /// Confirm permanent removal before running the SDK command.
-  fn confirm_delete_android(&self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+  /// Confirm a destructive action supplied by a trusted native companion.
+  fn confirm_row_action(&self, action: RowAction, window: &mut Window, cx: &mut Context<Self>) {
     let view = cx.entity().downgrade();
-    let title = SharedString::from(format!("Delete {name}?"));
     window.open_alert_dialog(cx, move |alert, _, _| {
-      let (view, name) = (view.clone(), name.clone());
+      let (view, action) = (view.clone(), action.clone());
       alert
         .centered_modal()
-        .title(title.clone())
-        .description("This permanently deletes the virtual device and its data, including installed apps and snapshots.")
+        .title(action.title.clone())
+        .description(action.description)
         .confirm()
-        .ok_text("Delete")
+        .ok_text(action.confirm)
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
-          let _ = view.update(cx, |this, cx| this.delete_android(name.clone(), window, cx));
+          let _ = view.update(cx, |this, cx| this.run_row_action(action.clone(), window, cx));
           true
         })
     });
   }
 
-  /// Run a confirmed deletion off the interface thread and refresh device discovery on completion.
-  fn delete_android(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-    if self.starting_android.is_some() || self.deleting_android.is_some() {
-      window.push_notification(crate::failure("Wait for the current Android device operation to finish."), cx);
+  /// Run a confirmed companion action off the interface thread and send its follow-up event.
+  fn run_row_action(&mut self, action: RowAction, window: &mut Window, cx: &mut Context<Self>) {
+    if self.pending_row.is_some() || self.native_task.is_some() {
+      window.push_notification(crate::failure("Wait for the current extension operation to finish."), cx);
       return;
     }
-    let work = cx.background_executor().spawn(async move { crate::android_simulator::delete(&crate::android_simulator::emulator_path(), &name) });
-    self.deleting_android = Some(cx.spawn_in(window, async move |this, cx| {
+    let target = action.target;
+    let run = action.run;
+    let work = cx.background_executor().spawn(async move { run(&target) });
+    self.native_task = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
-        this.deleting_android = None;
+        this.native_task = None;
         match result {
-          Ok(()) => window.push_notification(Notification::info("Android device deleted."), cx),
+          Ok(()) => window.push_notification(Notification::info(action.success), cx),
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
-        this.refresh_devices(cx);
+        this.send_event(action.refresh, cx);
         cx.notify();
       });
     }));
     cx.notify();
   }
 
-  /// Sends the script an event. Typing replaces the typing that is still waiting, so a quick typist does not build a queue.
-  fn dispatch(&mut self, mut event: Value, cx: &mut Context<Self>) {
-    // Ignore repeated clicks on the same device while its launch is active or queued.
-    if let Some(id) = android_selection(&self.key, &event) {
-      if self.deleting_android.is_some()
-        || self.starting_android.as_deref() == Some(id)
-        || self.queue.iter().any(|event| android_selection(&self.key, event) == Some(id))
-      {
+  /// Identify selection events that request companion-provided pending feedback.
+  fn tracked_row<'a>(&self, event: &'a Value) -> Option<&'a str> {
+    let id = event["id"].as_str()?;
+    (event["kind"] == "select" && (self.native?.pending_label)(id).is_some()).then_some(id)
+  }
+
+  /// Send an event to the script, coalescing repeated typing and tracked row clicks.
+  pub(crate) fn send_event(&mut self, mut event: Value, cx: &mut Context<Self>) {
+    // A tracked selection must not race a confirmed native action or duplicate its own queued work.
+    if let Some(id) = self.tracked_row(&event) {
+      if self.native_task.is_some() || self.pending_row.as_deref() == Some(id) || self.queue.iter().any(|event| self.tracked_row(event) == Some(id)) {
         return;
       }
     }
@@ -386,7 +270,7 @@ impl ScriptView {
     }
     let Some(event) = self.queue.pop_front() else { return };
     self.busy = true;
-    self.starting_android = android_selection(&self.key, &event).map(str::to_owned);
+    self.pending_row = self.tracked_row(&event).map(str::to_owned);
     cx.notify();
     let (script, state) = (self.script.clone(), self.state.clone());
     let work = cx.background_executor().spawn(async move {
@@ -406,7 +290,7 @@ impl ScriptView {
   /// Apply a completed script update to the appropriate view.
   fn finish(&mut self, result: Result<(Update, View), String>, window: &mut Window, cx: &mut Context<Self>) {
     self.busy = false;
-    self.starting_android = None;
+    self.pending_row = None;
     match result {
       Ok((update, view)) => {
         self.state = update.state;
@@ -416,7 +300,11 @@ impl ScriptView {
           match effect {
             Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
             Effect::OpenUrl(url) => cx.open_url(&url),
-            Effect::AndroidSetup => cx.emit(AndroidSetupRequested),
+            Effect::Native(effect) => {
+              if let Some(native) = self.native {
+                (native.present)(&effect, cx.entity(), window, cx);
+              }
+            }
           }
         }
       }
@@ -450,7 +338,7 @@ impl ScriptView {
               let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
                 if let InputEvent::Change = event {
                   let value = input.read(cx).value().to_string();
-                  this.dispatch(json!({"kind": "input", "id": field_id, "value": value}), cx);
+                  this.send_event(json!({"kind": "input", "id": field_id, "value": value}), cx);
                 }
               });
               self._subscriptions.insert(id.clone(), subscription);
@@ -485,17 +373,12 @@ fn tone_color(tone: Tone, cx: &App) -> Option<Hsla> {
   }
 }
 
-/// Identify the Simulator extension’s Android device selection events.
-fn android_selection<'a>(key: &str, event: &'a Value) -> Option<&'a str> {
-  event["id"].as_str().filter(|id| key == "simulator/simulator" && event["kind"] == "select" && id.starts_with("android:"))
-}
-
-/// Draws an element. Every handler sends the script an event through `view`.
+/// Draw a script element and attach any matching trusted native row action.
 fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> AnyElement {
   let palette = colors(cx);
   let send = |event: Value| {
     let view = view.clone();
-    move |_: &ClickEvent, _: &mut Window, cx: &mut App| view.update(cx, |this, cx| this.dispatch(event.clone(), cx))
+    move |_: &ClickEvent, _: &mut Window, cx: &mut App| view.update(cx, |this, cx| this.send_event(event.clone(), cx))
   };
   match node {
     Node::Column { children, gap, pad } => {
@@ -566,7 +449,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
         .on_click(move |index: &usize, _, cx| {
           if let Some(item) = ids.get(*index) {
             let event = json!({"kind": "tab", "id": id, "value": item});
-            view.update(cx, |this, cx| this.dispatch(event, cx));
+            view.update(cx, |this, cx| this.send_event(event, cx));
           }
         })
         .children(items.iter().map(|(_, label)| Tab::new().cursor_pointer().flex_1().justify_center().label(label.clone())))
@@ -574,6 +457,8 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
     }
     Node::List { children } => v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx))).into_any_element(),
     Node::Item { id, title, subtitle, icon, tone, selected } => {
+      // Render pending text and any context action supplied by the matched native companion.
+      let pending = (data.pending_row.as_ref() == Some(id)).then(|| data.native.and_then(|native| (native.pending_label)(id))).flatten();
       let row = h_flex()
         .id(SharedString::from(format!("{}-item-{id}", data.key)))
         .w_full()
@@ -584,7 +469,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
         .border_b_1()
         .border_color(row_divider(&palette))
         .cursor_pointer()
-        .when(*selected || data.starting_android.as_ref() == Some(id), |row| row.bg(palette.selected))
+        .when(*selected || pending.is_some(), |row| row.bg(palette.selected))
         .hover(|row| row.bg(if *selected { palette.selected_hover } else { palette.hover }))
         .when_some(icon.clone(), |row, icon| {
           let icon = Icon::empty().path(SharedString::from(icon)).size_4();
@@ -596,33 +481,29 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
             .min_w_0()
             .child(Label::new(title.clone()).font_weight(FontWeight::SEMIBOLD).truncate())
             // Keep launch feedback on the selected row until the host finishes checking Android boot.
-            .when(data.starting_android.as_ref() == Some(id), |column| {
+            .when_some(pending, |column, label| {
               column.child(
                 h_flex()
                   .gap_1p5()
                   .items_center()
                   .child(Spinner::new().xsmall())
-                  .child(Label::new("Starting…").text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+                  .child(Label::new(label).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
               )
             })
-            .when(data.starting_android.as_ref() != Some(id) && !subtitle.is_empty(), |column| {
+            .when(pending.is_none() && !subtitle.is_empty(), |column| {
               column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
             }),
         )
         .on_click(send(json!({"kind": "select", "id": id})));
-      // Add the destructive command only to Android rows in the Simulator panel.
-      if let Some(name) = id.strip_prefix("android:").filter(|_| data.key.as_ref() == "simulator/simulator") {
+      if let Some(action) = data.native.and_then(|native| (native.row_action)(id)) {
         let view = view.downgrade();
-        let name = name.to_owned();
-        let busy = data.starting_android.is_some() || data.deleting_android.is_some();
+        let busy = data.pending_row.is_some() || data.native_task.is_some();
         row
           .context_menu(move |menu, _, _| {
-            let (view, name) = (view.clone(), name.clone());
-            menu.item(PopupMenuItem::new("Delete Device…").icon(Icon::empty().path("icons/trash-2.svg")).disabled(busy).on_click(
-              move |_, window, cx| {
-                let _ = view.update(cx, |this, cx| this.confirm_delete_android(name.clone(), window, cx));
-              },
-            ))
+            let (view, action) = (view.clone(), action.clone());
+            menu.item(PopupMenuItem::new(action.label).icon(Icon::empty().path(action.icon)).disabled(busy).on_click(move |_, window, cx| {
+              let _ = view.update(cx, |this, cx| this.confirm_row_action(action.clone(), window, cx));
+            }))
           })
           .into_any_element()
       } else {

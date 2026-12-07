@@ -44,7 +44,7 @@ impl Workspace {
     if self.agent_worktree_task.is_some() || self.agents_missing(window, cx) {
       return;
     }
-    if !extensions::enabled_agents(cx).contains(&kind) {
+    if !super::agent_workspace::enabled_agents(cx).contains(&kind) {
       window.push_notification(crate::failure(format!("Enable {} in the AI Agent extension first.", kind.label())), cx);
       return;
     }

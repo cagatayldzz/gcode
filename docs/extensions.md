@@ -24,8 +24,14 @@ view shows it as disabled with an **Enable** button, and installing or updating 
 
 ## What a package is
 
-A package is a folder of the registry: a `manifest.json` and, for an extension that has code of its own, the files it lists. The app is
-compiled and nothing is loaded into it: the extension's **script** is source text that the app runs in a sandbox and draws.
+Each extension owns its implementation under `extensions/<id>/`. Its marketplace package consists of `manifest.json` and the
+downloadable files listed there, such as a Rhai script. The desktop app verifies those files before running the script in a sandbox.
+
+A first-party extension can also ship trusted native source under its own directory. The desktop build compiles those companions
+from the repository. Marketplace installation does not download or load native code. For scripted companions, the shared registry
+matches the installed package ID and the required permission before registering fixed native functions and view hooks.
+`crates/extensions` implements manifests, installation and the Rhai sandbox. The UI owns shared rendering, window lifecycle and
+confirmation. Native companions own the commands, labels, and screens specific to their extension.
 
 ```json
 {
@@ -43,8 +49,8 @@ compiled and nothing is loaded into it: the extension's **script** is source tex
 | `permissions` | what the script may call. Only the functions a permission names exist for it (`repository`: the open project's repository and requests to it) |
 | `contributes` | where the extension shows in the interface. Today: `activity_bar` (a button, its sidebar view and its page in the main area), and for AI Agent `agents` |
 
-**AI Agent** is the exception that has no script: it switches on a feature that is in the app (`contributes.agents`) and chooses among what it
-offers. Which command an agent runs is decided by the app (`AgentKind::shell_line`), never by a manifest.
+**AI Agent** uses a manifest without a script. Its native source and commit-generation library are in `extensions/ai-agent/`.
+The manifest enables known agents through `contributes.agents`. The companion fixes each agent's executable and arguments.
 
 ## The script
 
@@ -69,7 +75,7 @@ places it was given. Events are `init` (the view is shown, or another repository
 | `request(method, path[, body])` | `repository` | a request to **that repository** on its service (`ws_hosting::repository_request`): the path must continue `repository().path`, and the account's token is added by the app, never shown to the script |
 | `simulator_devices()`, `open_simulator(id)` | `simulator` | list available iOS devices and open a selected available device in Apple Simulator on macOS; the host chooses the commands and checks the identifier |
 | `android_devices()`, `open_android_emulator(name)` | `simulator` | list configured Android virtual devices and start a selected device using the Android SDK emulator; the host verifies the device name |
-| `setup_android_emulator()` | `simulator` | open the bundled macOS Android SDK setup in Terminal, where the user reviews the download and Google's license prompts |
+| `setup_android_emulator()` | `simulator` | open the Simulator companion’s macOS setup dialog for the download and license review |
 | `notify(text)`, `open_url(https_url)` | none | done by the app after the call ends |
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
 

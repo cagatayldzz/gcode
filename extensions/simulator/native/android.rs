@@ -18,7 +18,7 @@ pub(crate) fn prepare_setup() -> Result<(), String> {
     // Write atomically so another setup request cannot truncate the installer while Bash is reading it.
     let script = setup_path();
     std::fs::create_dir_all(script.parent().expect("setup script has a parent"))
-      .and_then(|()| ws_storage::write_atomic(&script, include_bytes!("../../../scripts/android-simulator-setup.sh")))
+      .and_then(|()| ws_storage::write_atomic(&script, include_bytes!("android-setup.sh")))
       .map_err(|error| format!("Could not prepare Android setup: {error}"))
   }
   #[cfg(not(target_os = "macos"))]

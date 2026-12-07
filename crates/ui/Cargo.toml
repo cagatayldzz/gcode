@@ -70,3 +70,19 @@ sha2 = "0.11.3"
 name = "performance"
 harness = false
 test = false
+
+[[test]]
+name = "agents"
+path = "../../extensions/ai-agent/tests/agents.rs"
+
+[[test]]
+name = "android_setup"
+path = "../../extensions/simulator/tests/android_setup.rs"
+
+[[test]]
+name = "android_simulator"
+path = "../../extensions/simulator/tests/android_simulator.rs"
+
+[[test]]
+name = "daemon"
+path = "../../extensions/ai-agent/tests/daemon.rs"

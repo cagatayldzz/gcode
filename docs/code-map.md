@@ -22,13 +22,16 @@ repository/
 │   ├── index/             project file index, fuzzy matching, line highlighters
 │   ├── hosting/           hosting-service accounts and APIs
 │   ├── activity/         activity log (debug button opens its bottom panel)
-│   ├── commitgen/        commit message generation
 │   ├── language/          language server client: errors and warnings of open files
 │   ├── simulations/      debug workflow fixtures and shared update control
 │   ├── updater/           self-update
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection tool
+├── extensions/            extension packages, native companions, and dedicated tests
+│   ├── ai-agent/           agent sessions, worktrees, and the ws-commitgen crate
+│   ├── issues/             repository issue management in Rhai
+│   └── simulator/          device picker and native iOS and Android tools
 ├── docs/                  architecture and subsystem documentation
 ├── scripts/               build, bundle, sign, release, profile; shell tests in scripts/tests/
 ├── .github/workflows/     ci.yml · docs.yml · release.yml
@@ -104,7 +107,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
 | `settings_window.rs` | the Settings view in the main area: pages grouped in a searchable list, each page cards of rows (name, description, control) |
 | `profiles.rs` | the profile list, `open_window`, profile menus |
-| `commit_settings.rs` | the commit message dialog |
+| `extensions/ai-agent/native/commit_settings.rs` | the commit message dialog |
 | `connections.rs`, `connect_account.rs`, `repository_picker.rs`, `pull_request.rs` | accounts list, the Connect dialog, the repository list of Clone, the Create pull request dialog |
 | `updates.rs` | `UpdateState`, `AppUpdate` and the updates block of the About page |
 | `menus.rs` | the menu bar and Dock menu (recent files on top, recent projects below, then the profiles) |
@@ -114,7 +117,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 
 | File | Owns |
 | --- | --- |
-| `agents.rs` | `AgentKind` (Codex, Claude), the shell line that runs each, `AgentTabs` |
+| `extensions/ai-agent/native/agents.rs` | `AgentKind` (Codex, Claude), the shell line that runs each, `AgentTabs` |
 | `terminal_layout.rs` | `Arrangement`, `Node`, `Direction`: tabs and split panes as data |
 | `selection.rs` | terminal selection math (words, extending, arrow keys) |
 | `close_order.rs` | the order `⌘W` closes tabs in |

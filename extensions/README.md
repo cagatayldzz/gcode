@@ -12,7 +12,9 @@ A draft stays at `0.0.0` until it has a package.
 A package is a `manifest.json` and the files it lists (`files`, each with its SHA-256). An extension with code of its own has a `main` script
 (Rhai, run by the app in a sandbox; see `docs/extensions.md`) and says in `contributes` where it shows in the interface and in
 `permissions` what the script may use. Changing a file means updating its hash in the manifest, and the manifest's hash in `index.json`
-(`shasum -a 256 <file>`); a test checks all of it. The AI Agent has no script: it switches on a feature of the app, and what a command runs is
-decided by the app, never by a manifest.
+(`shasum -a 256 <file>`); a test checks all of it. Each extension owns its code, resources, and dedicated tests in its own directory. Trusted native companions are compiled from
+repository source and are never downloaded by the marketplace. The Simulator companion registers the fixed device operations for its
+script. AI Agent has no script and contributes compiled commands, views, and commit generation from its own directory.
+See [extension architecture](../docs/extensions.md) for the boundary between the shared host and its companions.
 
 An entry with `"status": "draft"` and no `package`/`sha256` is listed as *Coming soon* and cannot be installed (Spotify, YouTube Music, Actions and Scanning are drafts).

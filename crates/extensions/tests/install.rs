@@ -110,7 +110,7 @@ fn the_published_index_matches_the_manifests_in_the_repository() {
   let index = std::fs::read_to_string(root.join("index.json")).unwrap();
   let slug = ws_extensions::repository_slug().expect("the repository is configured");
   let listed = parse_index(&index, slug).unwrap();
-  assert!(listed.iter().any(|available| available.id == ws_extensions::AI_AGENT));
+  assert!(listed.iter().any(|available| available.id == "ai-agent"));
   for available in listed.into_iter().filter(|available| !available.draft) {
     let text = std::fs::read_to_string(root.join(&available.id).join("manifest.json")).unwrap();
     // Installing into a scratch folder checks the hash and the id, as a download would.

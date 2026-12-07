@@ -18,7 +18,7 @@ gCode is a Cargo workspace of small libraries and one thin executable. The rule 
      ├──► storage    data directory, projects, preferences, profiles, window
      ├──► index      project file index, fuzzy ranking, line-based highlighting
      ├──► hosting    GitHub / GitLab / Azure DevOps accounts, repositories, PRs
-     ├──► commitgen   commit message generation, commit.json
+     ├──► extensions/ai-agent/commitgen   commit message generation, commit.json
      ├──► language    language server client: problems of JavaScript and TypeScript files
      ├──► activity    the activity log (Git commands, requests), shown in a panel at the bottom of the window
      ├──► updater ──► version    release lookup, verified self-update

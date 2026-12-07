@@ -1,6 +1,6 @@
 //! Validate Android virtual-device discovery and argument restrictions with a fake SDK tool.
 
-#[path = "../src/android_simulator.rs"]
+#[path = "../native/android.rs"]
 #[allow(dead_code)]
 mod android_simulator;
 

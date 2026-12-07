@@ -1,4 +1,4 @@
-//! Terminal tabs, AI agent tabs and pane layout.
+//! Terminal tabs and pane layout.
 
 use super::*;
 use crate::{CopySelection, GoToFile, OpenCommandPalette, PasteClipboard, SaveFile, SearchProject, ShowShortcuts};
@@ -186,7 +186,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Replaces the pane's shell in the same place and folder and checks whether the managed Codex daemon needs recovery.
+  /// Replace the pane’s shell in the same place and folder.
   pub(crate) fn restart_pane(&mut self, target: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let directory = target.read(cx).directory().filter(|directory| directory.is_dir()).unwrap_or_else(|| root.clone());
@@ -199,20 +199,7 @@ impl Workspace {
     self.focus_pane(&terminal, window, cx);
     cx.notify();
 
-    // Keep the new shell usable while the daemon responds or recovers.
-    let work = cx.background_executor().spawn(async {
-      let home = std::env::var_os("HOME").map(PathBuf::from);
-      crate::daemon::recover_if_unresponsive(home.as_deref())
-    });
-    cx.spawn_in(window, async move |_, cx| {
-      let result = work.await;
-      let _ = cx.update(|window, cx| match result {
-        Ok(true) => window.push_notification(Notification::success("The Codex daemon was restarted. Start Codex again in the pane."), cx),
-        Ok(false) => {}
-        Err(message) => window.push_notification(crate::failure(message), cx),
-      });
-    })
-    .detach();
+    self.on_shell_restarted(window, cx);
   }
 
   /// ⌘D: splits the shell that has the keyboard, side by side.
@@ -257,11 +244,6 @@ impl Workspace {
     self.agent_open = false;
     self.focus_handle.focus(window, cx);
     cx.notify();
-  }
-
-  /// The agent sessions of the open project.
-  pub(super) fn agents(&self) -> Option<&AgentTabs<Entity<Terminal>>> {
-    self.projects.active.as_ref().and_then(|root| self.agent_tabs.get(root))
   }
 
   /// Puts a panel over the right side of the editor, without making the editor narrower. The panel has its own background and a line
@@ -314,113 +296,6 @@ impl Workspace {
   /// are hidden then.
   pub(super) fn full_area_open(&self) -> bool {
     (self.terminal_open && self.terminal_place == TerminalPlace::Full) || self.project_settings.is_some() || self.app_settings.is_some()
-  }
-
-  /// Gives the keyboard to the shown agent session, once it is drawn.
-  pub(super) fn focus_agent(&self, window: &mut Window, cx: &mut Context<Self>) {
-    if let Some(tab) = self.agents().and_then(AgentTabs::current) {
-      self.focus_pane(&tab.session, window, cx);
-    }
-  }
-
-  /// Toggles the right AI panel from the title band or shortcut.
-  pub fn toggle_agents(&mut self, _: &ToggleAgents, window: &mut Window, cx: &mut Context<Self>) {
-    if self.agent_open {
-      // Close only the right panel so a visible bottom terminal can stay in place.
-      self.agent_open = false;
-      self.focus_handle.focus(window, cx);
-    } else {
-      self.leave_project_settings();
-      self.terminal_open &= self.terminal_place == TerminalPlace::Bottom;
-      self.agent_open = true;
-      self.focus_agent(window, cx);
-    }
-    cx.notify();
-  }
-
-  /// Whether the AI Agent extension is missing: then the view of the extensions opens, with a note, since that is where it is installed.
-  pub(super) fn agents_missing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-    if !extensions::enabled_agents(cx).is_empty() {
-      return false;
-    }
-    self.sidebar_tab = SidebarTab::Extensions;
-    self.extensions_panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
-    window.push_notification(Notification::info("Install the AI Agent extension to use agents."), cx);
-    cx.notify();
-    true
-  }
-
-  /// Open a Codex session in the active project.
-  pub fn new_codex(&mut self, _: &NewCodex, window: &mut Window, cx: &mut Context<Self>) {
-    self.new_agent(AgentKind::Codex, window, cx);
-  }
-
-  /// Open a Claude session in the active project.
-  pub fn new_claude(&mut self, _: &NewClaude, window: &mut Window, cx: &mut Context<Self>) {
-    self.new_agent(AgentKind::Claude, window, cx);
-  }
-
-  /// Starts an agent in a tab of its own in the open project and shows the AI view. It runs in the user's login shell, so
-  /// the PATH of their shell finds it.
-  pub(super) fn new_agent(&mut self, kind: AgentKind, window: &mut Window, cx: &mut Context<Self>) {
-    if self.agents_missing(window, cx) {
-      return;
-    }
-    let Some(root) = self.projects.active.clone() else { return };
-    self.start_agent_tab(root, kind, None, window, cx);
-  }
-
-  /// Start the selected agent and retain its terminal in the project session list.
-  pub(super) fn start_agent_tab(
-    &mut self,
-    root: PathBuf,
-    kind: AgentKind,
-    worktree: Option<PathBuf>,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-  ) -> bool {
-    let shell = std::env::var("SHELL").ok().filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/zsh".to_owned());
-    let mut arguments = vec!["-l".into(), "-i".into(), "-c".into()];
-    // The project's own instructions for agents (`agents.md` in its config folder) are the first message of the session.
-    let message = self
-      .projects
-      .active
-      .as_ref()
-      .filter(|active| **active == root)
-      .and(self.project_config.agent_instructions.as_deref())
-      .map(crate::agents::instructions_message);
-    if let Some(checkout) = &worktree {
-      let Some(checkout) = checkout.to_str() else {
-        window.push_notification(crate::failure("The agent worktree path is not valid UTF-8."), cx);
-        return false;
-      };
-      // Preserve the worktree after loading login settings, which can change the directory or set Git overrides.
-      arguments.push(format!(
-        "unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE; cd -- \"$1\" || exit; {}",
-        if message.is_some() { kind.shell_line_with_message() } else { kind.shell_line() }
-      ));
-      arguments.extend(["agent".into(), checkout.into()]);
-      arguments.extend(message);
-    } else if let Some(message) = message {
-      arguments.push(kind.shell_line_with_message());
-      arguments.extend(["agent".into(), root.to_string_lossy().into_owned(), message]);
-    } else {
-      arguments.push(kind.shell_line());
-    }
-    let program = (shell, arguments);
-    let cwd = worktree.clone().unwrap_or_else(|| root.clone());
-    let Some(terminal) = self.start_program(cwd, Some(program), kind.label(), window, cx) else { return false };
-    let active = self.projects.active.as_ref() == Some(&root);
-    self.agent_tabs.entry(root).or_insert_with(AgentTabs::new).add(kind, terminal.clone(), worktree);
-    if active {
-      self.leave_project_settings();
-      // Keep the bottom terminal visible while the new session opens at the right.
-      self.terminal_open &= self.terminal_place == TerminalPlace::Bottom;
-      self.agent_open = true;
-      self.focus_pane(&terminal, window, cx);
-    }
-    cx.notify();
-    true
   }
 
   /// `⇧⌘M` in the AI view or in the terminals: opens the project list for the shown session or the focused pane.
@@ -497,24 +372,6 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Mention projects").width(px(440.)).p_5().child(shown.clone()));
     let focus = picker.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));
-  }
-
-  /// Activate an agent session and give its terminal keyboard focus.
-  pub(super) fn select_agent_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-    if let Some(root) = self.projects.active.clone() {
-      if let Some(tabs) = self.agent_tabs.get_mut(&root) {
-        tabs.select(index);
-      }
-    }
-    self.focus_agent(window, cx);
-    cx.notify();
-  }
-
-  /// Closes an agent session: the agent stops.
-  pub(super) fn close_agent_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-    if let Some(session) = self.agents().and_then(|tabs| tabs.tabs.get(index)).map(|tab| tab.session.clone()) {
-      self.close_pane(session, window, cx);
-    }
   }
 
   /// Takes a pane out, because its shell exited or it was closed: the shell stops, a tab left without panes goes, and when the
