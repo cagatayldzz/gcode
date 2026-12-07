@@ -4,7 +4,7 @@
 resolver = "2"
 members = ["apps/*", "crates/*", "extensions/ai-agent/commitgen"]
 exclude = ["apps/gcode-web"]
-default-members = ["apps/gcode-desktop"]
+default-members = ["apps/gcode-mac"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,7 +24,7 @@ ws-app = { path = "crates/app" }
 ws-ui = { path = "crates/ui" }
 ws-simulations = { path = "crates/simulations" }
 alacritty_terminal = "0.26.0"
-gpui-kit = { version = "0.12.0", features = [
+gpui-kit = { version = "0.13.0", features = [
   "gpui-fast",
   "tree-sitter-bash",
   "tree-sitter-c",
@@ -52,9 +52,9 @@ gpui-kit = { version = "0.12.0", features = [
   "tree-sitter-typescript",
   "tree-sitter-yaml",
 ] }
-gpui-kit-assets = "0.12.0"
+gpui-kit-assets = "0.13.0"
 futures = "0.3.34"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 git2 = { version = "0.21.0", default-features = false }
 ws-git = { path = "crates/git" }
 ws-commitgen = { path = "extensions/ai-agent/commitgen" }
@@ -64,7 +64,7 @@ ws-version = { path = "crates/version" }
 ws-updater = { path = "crates/updater" }
 ws-extensions = { path = "crates/extensions" }
 rhai = { version = "1.27.0", features = ["sync", "serde", "no_module"] }
-ureq = { version = "3.5.2", features = ["json"] }
+ureq = { version = "3.6.0", features = ["json"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths:
       - 'apps/gcode-web/**'
-      - 'apps/gcode-desktop/macos/icon.png'
+      - 'apps/gcode-mac/resources/icon.png'
       - 'product.toml'
       - 'scripts/lib/product.sh'
       - 'package.json'

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/gcode-desktop/macos/icon.png" width="96" alt="">
+  <img src="apps/gcode-mac/resources/icon.png" width="96" alt="">
   <h1>gCode</h1>
   <p><strong>A native macOS workspace for code, terminals, Git, and AI agents.</strong></p>
   <p>

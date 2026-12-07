@@ -7,7 +7,7 @@ slug: /development/
 ## Platform
 
 Supported and tested: **macOS 15+ on Apple Silicon**. Intel, Linux and Windows are unsupported (the plain-Rust crates are also built and
-tested on Linux in CI). The minimum system version is `LSMinimumSystemVersion` in `apps/gcode-desktop/macos/Info.plist`; `scripts/build/app.sh` links
+tested on Linux in CI). The minimum system version is `LSMinimumSystemVersion` in `apps/gcode-mac/resources/Info.plist`; `scripts/build/app.sh` links
 against it.
 
 Requirements:
@@ -37,9 +37,9 @@ bun run dev          # debug build, launches dist/gCode.app
 | `bun run check` | script syntax and shell tests, `cargo fmt --check`, clippy with warnings as errors, tests — **run before finishing a change** |
 | `bun run test` | shell tests, then Cargo tests for the workspace |
 | `bun run benchmark` | the performance suite (see [Performance](./performance.md)) |
-| `bun run update` | refresh Cargo.lock within the current dependency constraints |
+| `bun run update` | upgrade Cargo dependency requirements and refresh `Cargo.lock` |
 | `bun run release` | request a release: dispatches the Release workflow for the pushed default branch (needs `gh`) |
-| `bun run icon` | redraw `AppIcon.icns` and `DevIcon.icns` from `apps/gcode-desktop/macos/icon.svg` (needs Google Chrome) |
+| `bun run icon` | redraw `AppIcon.icns` and `DevIcon.icns` from `apps/gcode-mac/resources/icon.svg` (needs Google Chrome) |
 | `bun run docs:dev` / `docs:build` / `docs:preview` | the documentation site |
 
 ### A routine change
@@ -55,7 +55,8 @@ These checks run **without bundling or opening gCode**. Use `bun run dev` only w
 
 ### Dependencies
 
-`bun run update` runs `cargo upgrade --incompatible` followed by `cargo update`. Direct Cargo dependencies use full version requirements, so
+`bun run update` requires `cargo upgrade` from `cargo-edit` (`cargo install cargo-edit`). It runs `cargo upgrade --incompatible` followed by
+`cargo update`. Direct Cargo dependencies use full version requirements, so
 compatible upgrades can also raise their minimum versions in the manifests. When only indirect dependencies have updates, only `Cargo.lock`
 changes. The Docusaurus dependency is managed separately through Bun.
 

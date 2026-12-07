@@ -5,7 +5,7 @@ A directory-level tour of the repository, then each crate in detail.
 ```text
 repository/
 ├── product.toml           the ONE place the product's name is written
-├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
+├── apps/gcode-mac/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows

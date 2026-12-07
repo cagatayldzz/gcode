@@ -6,7 +6,7 @@
     "dev": "bash scripts/build/app.sh --dev",
     "simulator": "bash scripts/dev/simulator.sh",
     "build": "bash scripts/build/app.sh release --build",
-    "update": "cargo update",
+    "update": "cargo upgrade --incompatible && cargo update",
     "release": "bash scripts/release/release.sh",
     "docs:dev": "bun run --cwd apps/gcode-web dev",
     "docs:build": "bun run --cwd apps/gcode-web build",

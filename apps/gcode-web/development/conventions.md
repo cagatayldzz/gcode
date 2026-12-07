@@ -14,10 +14,10 @@ agents; this page explains the *why*.
 ## Layout rules
 
 ```text
- apps/gcode-desktop ─► app ─► ui ─► terminal, git, storage, index, hosting, commitgen, language, updater
+ apps/gcode-mac ─► app ─► ui ─► terminal, git, storage, index, hosting, commitgen, language, updater
 ```
 
-- Keep `apps/gcode-desktop` a thin entry point; put application logic in `crates/*`.
+- Keep `apps/gcode-mac` a thin entry point; put application logic in `crates/*`.
 - `terminal`, `git`, `storage`, `index` (and the other library crates) **never depend on the interface**.
 - Update the documentation when the architecture changes: crate boundaries, the window layout, the files in the data directory
   (`docs/`).

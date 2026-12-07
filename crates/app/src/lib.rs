@@ -1,4 +1,4 @@
-//! The application: startup, windows and key bindings. `apps/gcode-desktop` only calls [`run`].
+//! The application: startup, windows and key bindings. `apps/gcode-mac` only calls [`run`].
 
 use gpui_kit::*;
 use ws_ui::{
