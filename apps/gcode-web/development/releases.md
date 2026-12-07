@@ -2,7 +2,8 @@
 
 ## Releasing
 
-`bun run release` (or running the **Release** workflow by hand) releases the **pushed default branch**.
+`bun run release` releases the **pushed default branch**. It fetches tags and supplies the next tag so Actions displays a run title such as
+`Release - v1.2.3`. When starting **Release** in GitHub Actions, enter the expected tag in the workflow form. CI verifies it before stamping the build.
 
 The version comes from Conventional Commits since the latest `v*` tag:
 

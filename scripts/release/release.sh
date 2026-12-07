@@ -203,44 +203,55 @@ require_ci() {
 request_release() {
   command -v gh >/dev/null 2>&1 || fail "Install GitHub CLI (brew install gh), then run gh auth login."
   [[ -z "$(git status --porcelain)" ]] || fail "Commit and push all changes before releasing."
-  local repository branch sha remote_sha
+  local repository branch sha remote_sha previous tag
   repository="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
   branch="$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
   [[ "$(git branch --show-current)" == "$branch" ]] || fail "Release from the default branch: $branch."
   sha="$(git rev-parse HEAD)"
   remote_sha="$(gh api "repos/$repository/commits/$branch" --jq .sha)"
   [[ "$sha" == "$remote_sha" ]] || fail "Local HEAD must match the pushed default branch. Push or pull before releasing."
-  gh workflow run release.yml --repo "$repository" --ref "$branch"
-  echo "Release requested from $branch. The version increment is automatic."
+  # GitHub needs the version at dispatch time to display it in the run title.
+  git fetch --tags
+  previous="$(stable_tags | head -n 1)"
+  tag="$(next_release_tag "$previous")"
+  gh workflow run release.yml --repo "$repository" --ref "$branch" --raw-field "release-tag=$tag"
+  echo "Release $tag requested from $branch."
   echo "Follow progress: https://github.com/$repository/actions/workflows/release.yml"
 }
 
-# Calculate the release version and save the stamped inputs for later CI jobs.
-prepare() {
-  require_ci
-  local sha previous range current bump version tag count
-  sha="$(git rev-parse HEAD)"
-  [[ -z "${EXPECTED_SHA:-}" || "$EXPECTED_SHA" == "$sha" ]] || fail "The checkout does not match the workflow source commit. Run the release again."
-  previous="$(stable_tags | head -n 1)"
+# Calculate the next release tag from the same commit history for the CLI and CI.
+next_release_tag() {
+  local previous="$1" range current bump version
   range="HEAD"
   if [[ -n "$previous" ]]; then
     git merge-base --is-ancestor "$previous" HEAD || fail "The previous release tag is not an ancestor of HEAD."
     range="$previous..HEAD"
   fi
-  count="$(git rev-list --count "$range")"
-  [[ "$count" -gt 0 ]] || fail "There are no changes since the previous release."
+  [[ "$(git rev-list --count "$range")" -gt 0 ]] || fail "There are no changes since the previous release."
   current="${previous#v}"
   [[ -n "$current" ]] || current="$(sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p' package.json | head -n 1)"
   bump="$(git log --format=%B%x00 "$range" | release_bump)"
-  version="$(next_version "$current" "$bump")"
-  tag="v$version"
+  version="$(next_version "$current" "$bump")" || return
+  printf 'v%s\n' "$version"
+}
+
+# Confirm the title's tag matches CI history before stamping any build inputs.
+prepare() {
+  require_ci
+  local sha previous version tag
+  sha="$(git rev-parse HEAD)"
+  [[ -z "${EXPECTED_SHA:-}" || "$EXPECTED_SHA" == "$sha" ]] || fail "The checkout does not match the workflow source commit. Run the release again."
+  previous="$(stable_tags | head -n 1)"
+  tag="$(next_release_tag "$previous")"
+  [[ "${EXPECTED_TAG:-}" == "$tag" ]] || fail "Expected release tag $tag, but the run requested ${EXPECTED_TAG:-no tag}. Run the release again."
+  version="${tag#v}"
   mkdir -p dist
   printf 'PREVIOUS_TAG=%s\nTAG=%s\n' "$previous" "$tag" >dist/release-context.env
   # Stamp build inputs in the disposable CI checkout. Tags remain the version source of truth.
   stamp_version "$PWD" "$version" "${GITHUB_RUN_NUMBER:?GITHUB_RUN_NUMBER is required to prepare a release.}"
   : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required to prepare a release.}"
   printf 'version=%s\ntag=%s\nsha=%s\n' "$version" "$tag" "$sha" >>"$GITHUB_OUTPUT"
-  echo "Preparing $tag ($bump) from $count commits."
+  echo "Preparing $tag."
 }
 
 # Render the changelog from the same version boundaries chosen at preparation.
