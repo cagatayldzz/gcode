@@ -8,6 +8,7 @@ Everything gCode owns lives in one data directory:
 ├── commit.json              commit message generation settings (mode 0600, holds the API key)
 ├── activity.log             only when `ws_activity::start` is called; the bug button's panel reads the log from memory instead
 ├── logs/crash-<date>-<time>-<pid>.log   one report per crash (a panic), the newest 20 stay; see Crash reports
+├── launching                a launch in progress (the number of launches in a row that did not finish); see Safe start
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
@@ -33,6 +34,15 @@ cannot erase working files. A successful removal through Git leaves the checkout
 aborts the app, so the file is the only trace left. A report holds the time, app version, thread, source location, panic message and a
 backtrace. The home folder is written as `~`; read a report before sharing it, since a message can still contain project names or file paths.
 Only the newest 20 reports are kept (`KEPT_REPORTS`). Open the folder with `open "$HOME/Library/Application Support/gCode/logs"`.
+
+## Safe start
+
+If the app crashes while it starts, it would crash again at every launch, because it restores the same project. `ws_storage::begin_launch`
+(called right after the panic hook) writes `launching` in the data directory, and `finish_launch` removes it once a window has stayed up for
+3 seconds, and when the app quits on purpose. A `launching` file found at startup means the previous launch never finished, so this launch
+is a safe start: the first window opens without the active project (the saved list is not changed), ignores the saved window placement, and
+shows a notification. Later windows open normally. Safe mode can also be asked for with `--safe-mode` or the `SAFE_MODE` environment
+variable of the product (prefix in `product.toml`). Reports of the crash are in `logs/`; deleting `launching` resets the guard.
 
 ## Safe writing
 

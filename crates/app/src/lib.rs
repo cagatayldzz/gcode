@@ -9,10 +9,15 @@ use ws_ui::{
   ToggleTerminal, ViewOnHost,
 };
 
+/// How long a window must stay up before the launch counts as finished.
+const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Starts the application and runs it until it quits.
 pub fn run() {
   // A crash is written to the logs folder of the data directory before the process ends.
   ws_storage::install_panic_hook();
+  // A launch that never finishes makes the next one start in safe mode; see `ws_storage::begin_launch`.
+  ws_storage::begin_launch();
   let app = gpui_kit::application().with_assets(Assets);
   app.on_reopen(|cx| {
     if cx.windows().is_empty() {
@@ -85,5 +90,14 @@ pub fn run() {
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // The Profiles menu is handled by `ws_ui::init`.
     ws_ui::open_last_window(cx);
+    // The launch counts as finished once a window has stayed up for a moment: a crash while starting never gets here.
+    cx.spawn(async move |cx| loop {
+      cx.background_executor().timer(LAUNCH_SETTLE).await;
+      if cx.update(|cx| !cx.windows().is_empty()) {
+        ws_storage::finish_launch();
+        break;
+      }
+    })
+    .detach();
   });
 }

@@ -108,6 +108,7 @@ mod render_git;
 mod render_menus;
 mod render_panels;
 mod render_problems;
+mod safe_start;
 mod search;
 mod terminals;
 mod worktrees;
@@ -664,7 +665,13 @@ impl Workspace {
     let placement = Rc::new(Cell::new(None));
     let (dock, _skin) = DockSkin::dock_area("workspace-dock", Some(1), window, cx);
     let editor_panel = cx.new(|cx| EditorPanel::new(window, cx));
-    let projects = ProjectList::load(&profile.projects_path());
+    let mut projects = ProjectList::load(&profile.projects_path());
+    // After a launch that did not finish, the first window opens without the project that was open: it may be what crashed. The saved
+    // list stays as it is, so the project is one pick away.
+    let safe_start = ws_storage::take_safe_start();
+    if safe_start.is_some() {
+      projects.active = None;
+    }
     editor_panel.update(cx, |editor, cx| {
       for project in &projects.projects {
         editor.set_editor_preferences(project.path.clone(), project.editor, cx);
@@ -989,6 +996,9 @@ impl Workspace {
       missing_projects: HashSet::new(),
       recovering: false,
     };
+    if let Some(outcome) = safe_start {
+      this.announce_safe_start(outcome, window, cx);
+    }
     this.reconcile_extension_views(window, cx);
     this.apply_language_approval(window, cx);
     this.reload_project_config(window, cx);

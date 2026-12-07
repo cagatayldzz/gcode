@@ -62,6 +62,10 @@ fn window_profile(handle: AnyWindowHandle, cx: &App) -> Option<Profile> {
 
 /// The window as it was when it was last closed, if it still fits on a screen that is connected; else a centered default.
 fn initial_bounds(cx: &App) -> WindowBounds {
+  // A safe start ignores the saved placement, which may be what keeps the window from opening.
+  if ws_storage::safe_start_pending() {
+    return WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx));
+  }
   let saved = WindowPlacement::load(&WindowPlacement::default_path()).and_then(|placement| {
     let bounds = Bounds::new(point(px(placement.x), px(placement.y)), size(px(placement.width), px(placement.height)));
     // Its center must be on a screen, so that a window saved on a display that is gone does not open out of sight.
@@ -154,6 +158,8 @@ pub fn quit(cx: &mut App) {
     can_quit &= result.unwrap_or(false);
   }
   if can_quit {
+    // A deliberate quit is not a failed launch, even when it comes right after startup.
+    ws_storage::finish_launch();
     cx.quit();
   }
 }
