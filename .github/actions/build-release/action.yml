@@ -28,7 +28,7 @@ runs:
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends clang cmake pkg-config libasound2-dev libfontconfig-dev libvulkan-dev \
           libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev
-    - name: Install Rust for Forge
+    - name: Install Rust
       shell: bash
       run: |
         rustup toolchain install 1.100.1 --profile minimal
@@ -53,7 +53,7 @@ runs:
     - name: Build the executable
       if: runner.os != 'macOS'
       shell: bash
-      run: bash scripts/build/forge.sh build --locked --release -p ws-desktop
+      run: cargo build --locked --release -p ws-desktop
     - name: Package the application
       env:
         RELEASE_TAG: ${{ inputs.release-tag }}

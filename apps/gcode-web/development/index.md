@@ -15,11 +15,11 @@ Requirements:
 | Tool | Why |
 | --- | --- |
 | Command Line Tools (not Xcode) | compiler and linker |
-| Rust 1.100.1 | the version matched by the pinned Forge backend |
+| Rust 1.100.1 | the toolchain used by CI |
 | Bun | scripts and the documentation site |
 | `git` on the `PATH` | cloning and network Git operations run it |
 
-The first build downloads Forge 0.1.3 into `target/forge` and checks its release checksum. Forge uses the installed Rust compiler and Cargo internally. Select Rust 1.100.1 with rustup before running the commands. On native Windows, the wrapper uses Cargo until a supported Forge binary is available.
+Select Rust 1.100.1 with rustup to match CI. The build scripts use Cargo directly.
 
 ```sh
 git clone https://github.com/cagatayldzz/vekro.git
@@ -35,9 +35,9 @@ bun run dev          # debug build, launches dist/gCode.app
 | `bun run dev` | debug build, launch `dist/gCode.app` |
 | `bun run build` | release build → `dist/gCode.app` |
 | `bun run check` | script syntax and shell tests, `cargo fmt --check`, clippy with warnings as errors, tests — **run before finishing a change** |
-| `bun run test` | shell tests, then Forge tests for the workspace |
+| `bun run test` | shell tests, then Cargo tests for the workspace |
 | `bun run benchmark` | the performance suite (see [Performance](./performance.md)) |
-| `bun run update` | upgrade and update dependencies through Forge (needs `cargo-edit`) |
+| `bun run update` | refresh Cargo.lock within the current dependency constraints |
 | `bun run release` | request a release: dispatches the Release workflow for the pushed default branch (needs `gh`) |
 | `bun run icon` | redraw `AppIcon.icns` and `DevIcon.icns` from `apps/gcode-desktop/macos/icon.svg` (needs Google Chrome) |
 | `bun run docs:dev` / `docs:build` / `docs:preview` | the documentation site |
@@ -45,8 +45,8 @@ bun run dev          # debug build, launches dist/gCode.app
 ### A routine change
 
 ```sh
-bash scripts/build/forge.sh check --locked -p ws-git          # the package you touched
-bash scripts/build/forge.sh test --locked -p ws-git
+cargo check --locked -p ws-git          # the package you touched
+cargo test --locked -p ws-git
 cargo fmt --all
 bun run check                              # the whole workspace, no app bundle, no window
 ```

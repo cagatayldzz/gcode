@@ -269,7 +269,7 @@ package() {
       ;;
     linux-*)
       executable="target/release/ws-desktop"
-      [[ -x "$executable" ]] || fail "Build the release executable first: bash scripts/build/forge.sh build --locked --release -p ws-desktop."
+      [[ -x "$executable" ]] || fail "Build the release executable first: cargo build --locked --release -p ws-desktop."
       stage="dist/stage"
       rm -rf "$stage"
       mkdir -p "$stage/$product_name"
@@ -279,7 +279,7 @@ package() {
       ;;
     windows-*)
       executable="target/release/ws-desktop.exe"
-      [[ -f "$executable" ]] || fail "Build the release executable first: bash scripts/build/forge.sh build --locked --release -p ws-desktop."
+      [[ -f "$executable" ]] || fail "Build the release executable first: cargo build --locked --release -p ws-desktop."
       command -v 7z >/dev/null 2>&1 || fail "7z is required to create the Windows archive."
       stage="dist/stage"
       rm -rf "$stage"

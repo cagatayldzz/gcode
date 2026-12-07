@@ -48,7 +48,7 @@ jobs:
           shared-key: ci-lint-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Lint core packages
-        run: bash scripts/build/forge.sh clippy $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index --all-targets -- -D warnings
+        run: cargo clippy $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index --all-targets -- -D warnings
 
   test:
     name: Test
@@ -65,7 +65,7 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test core packages
-        run: bash scripts/build/forge.sh test $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
+        run: cargo test $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
 
   # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner.
   interface:
@@ -84,6 +84,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # One build profile for both steps: `cargo check` would compile every dependency a second time.
       - name: Build the interface crates
-        run: bash scripts/build/forge.sh test $CI_CARGO_FLAGS -p ws-ui -p ws-app --no-run
+        run: cargo test $CI_CARGO_FLAGS -p ws-ui -p ws-app --no-run
       - name: Open and draw the window headlessly
-        run: bash scripts/build/forge.sh test $CI_CARGO_FLAGS -p ws-ui --test window_render
+        run: cargo test $CI_CARGO_FLAGS -p ws-ui --test window_render

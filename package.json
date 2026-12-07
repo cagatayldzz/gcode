@@ -6,15 +6,15 @@
     "dev": "bash scripts/build/app.sh --dev",
     "simulator": "bash scripts/dev/simulator.sh",
     "build": "bash scripts/build/app.sh release --build",
-    "update": "bash scripts/build/forge.sh upgrade --incompatible && bash scripts/build/forge.sh update",
+    "update": "cargo update",
     "release": "bash scripts/release/release.sh",
     "docs:dev": "bun run --cwd apps/gcode-web dev",
     "docs:build": "bun run --cwd apps/gcode-web build",
     "docs:preview": "bun run --cwd apps/gcode-web preview",
     "check": "bash scripts/build/app.sh --check",
     "icon": "bash scripts/build/app.sh --icon",
-    "test": "bash scripts/tests/run.sh && bash scripts/build/forge.sh test --locked --workspace",
-    "benchmark": "bash scripts/build/forge.sh bench --locked -p ws-ui --bench performance"
+    "test": "bash scripts/tests/run.sh && cargo test --locked --workspace",
+    "benchmark": "cargo bench --locked -p ws-ui --bench performance"
   },
   "workspaces": [
     "apps/gcode-web"

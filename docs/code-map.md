@@ -34,7 +34,7 @@ repository/
 │   └── simulator/          device picker and native iOS and Android tools
 ├── docs/                  architecture and subsystem documentation
 ├── scripts/
-│   ├── build/              desktop build, bundle, checks, and Forge
+│   ├── build/              desktop build, bundle, and checks
 │   ├── dev/                local UI simulation and process profiling
 │   ├── lib/                shared product metadata helper
 │   ├── release/            versioning, packaging, signing, and notarization
@@ -147,8 +147,8 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT`, `Release` |
 | **`ws-extensions`** | See [Extensions](./extensions.md): `fetch_index`, `install`, `uninstall`, `installed`, `Available`, `Manifest`, and the sandboxed script runtime (`Script`, `Host`, `View`) |
 | **`ws-version`** | `is_newer` |
-| **`ws-capture`** | `bash scripts/build/forge.sh run -p ws-capture -- window\|screen [--out FILE] [--delay SECONDS]`: saves a PNG (default `<data dir>/captures/`) with macOS `screencapture`; needs Accessibility and Screen Recording access for the terminal |
-| **`ws-visual-check`** | `bash scripts/build/forge.sh run -p ws-visual-check -- <png> <x> <y> <w> <h>` |
+| **`ws-capture`** | `cargo run -p ws-capture -- window\|screen [--out FILE] [--delay SECONDS]`: saves a PNG (default `<data dir>/captures/`) with macOS `screencapture`; needs Accessibility and Screen Recording access for the terminal |
+| **`ws-visual-check`** | `cargo run -p ws-visual-check -- <png> <x> <y> <w> <h>` |
 
 ## Finding things quickly
 

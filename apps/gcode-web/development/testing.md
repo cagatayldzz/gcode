@@ -74,8 +74,8 @@ check` and CI both do.
 | --- | --- |
 | `bun run check` | shell tests, `cargo fmt --check`, clippy (warnings are errors), tests |
 | CI `core` (Linux) | shell tests, format, clippy and tests of the plain-Rust crates |
-| CI `interface` (macOS) | Forge test builds of `ui` and `app`, and the headless window render test |
+| CI `interface` (macOS) | Cargo test builds of `ui` and `app`, and the headless window render test |
 | Release workflow | the whole workspace's clippy and tests on the release runner |
 
-For routine changes: `bash scripts/build/forge.sh check --locked -p <package>` and `bash scripts/build/forge.sh test --locked -p <package>`, then `bun run check`. None of it bundles or
+For routine changes: `cargo check --locked -p <package>` and `cargo test --locked -p <package>`, then `bun run check`. None of it bundles or
 opens gCode.

@@ -51,8 +51,8 @@ run_check() {
   done < <(find scripts -type f -name '*.sh' -print0)
   bash scripts/tests/run.sh
   cargo fmt --all -- --check
-  bash scripts/build/forge.sh clippy --locked --workspace --all-targets -- -D warnings
-  bash scripts/build/forge.sh test --locked --workspace
+  cargo clippy --locked --workspace --all-targets -- -D warnings
+  cargo test --locked --workspace
 }
 
 
@@ -98,7 +98,7 @@ compile() {
   local profile_flags=()
   [[ "$configuration" == release ]] && profile_flags=(--release)
 
-  bash scripts/build/forge.sh build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
+  cargo build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.

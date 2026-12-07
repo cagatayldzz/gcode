@@ -111,7 +111,7 @@ See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
 
 ## Run from source
 
-On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, Rust 1.100.1, Bun and Git. The build scripts download and verify Forge 0.1.3 on first use. [Development setup](apps/gcode-web/development/index.md)
+On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, Rust 1.100.1, Bun and Git. [Development setup](apps/gcode-web/development/index.md)
 
 ```sh
 git clone https://github.com/cagatayldzz/gcode.git
