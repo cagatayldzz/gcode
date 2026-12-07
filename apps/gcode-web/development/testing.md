@@ -77,5 +77,5 @@ check` and CI both do.
 | CI `interface` (macOS) | Forge test builds of `ui` and `app`, and the headless window render test |
 | Release workflow | the whole workspace's clippy and tests on the release runner |
 
-For routine changes: `bash scripts/forge.sh check --locked -p <package>` and `bash scripts/forge.sh test --locked -p <package>`, then `bun run check`. None of it bundles or
+For routine changes: `bash scripts/build/forge.sh check --locked -p <package>` and `bash scripts/build/forge.sh test --locked -p <package>`, then `bun run check`. None of it bundles or
 opens gCode.

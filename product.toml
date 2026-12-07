@@ -1,5 +1,5 @@
 # The one place the product's name is written. Rust code reads it through the `ws-product` crate; shell scripts and workflows read it
-# with `scripts/product.sh`. Everything else (crates, types, files) is named without it, so renaming the product means editing this file.
+# with `scripts/lib/product.sh`. Everything else (crates, types, files) is named without it, so renaming the product means editing this file.
 
 # The name people see: the app bundle, its executable, the Application Support folder, the Keychain service, the user agent.
 name = "gCode"

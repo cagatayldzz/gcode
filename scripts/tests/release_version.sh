@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
-source scripts/release.sh
+source scripts/release/release.sh
 
 assert_eq patch "$(printf 'fix: a\0chore: b\0' | release_bump)" "fix and chore are patch"
 assert_eq patch "$(printf 'update things\0' | release_bump)" "unconventional titles are patch"

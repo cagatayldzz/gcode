@@ -9,7 +9,7 @@ on:
       - 'apps/gcode-web/**'
       - 'apps/gcode-desktop/macos/icon.png'
       - 'product.toml'
-      - 'scripts/product.sh'
+      - 'scripts/lib/product.sh'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/docs.yml'

@@ -9,7 +9,7 @@ agents; this page explains the *why*.
 - 2 spaces, LF, final newline (`.editorconfig` and `rustfmt.toml` match). Run `cargo fmt --all` after Rust changes.
 - **No `unsafe`** (`unsafe_code = "deny"`).
 - A public project: do **not** name other applications in comments, tests or docs. Describe the behavior itself.
-- **Never write the product's name in code**: not in identifiers, crate names, file names, strings or tests. It lives in `product.toml`; Rust reads it through `ws-product` (`ws_product::NAME`, `env_name("DATA_DIR")`) and scripts through `scripts/product.sh`. Comments say "the app".
+- **Never write the product's name in code**: not in identifiers, crate names, file names, strings or tests. It lives in `product.toml`; Rust reads it through `ws-product` (`ws_product::NAME`, `env_name("DATA_DIR")`) and scripts through `scripts/lib/product.sh`. Comments say "the app".
 
 ## Layout rules
 

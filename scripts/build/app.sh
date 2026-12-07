@@ -1,21 +1,21 @@
 #!/bin/bash
 # Usage:
-#   scripts/app.sh --dev                     debug build, then launch dist/<name>.app
-#   scripts/app.sh [debug|release] --build   build dist/<name>.app (default: debug)
-#   scripts/app.sh --check                   scripts and their tests, formatting, clippy and tests
+#   scripts/build/app.sh --dev                     debug build, then launch dist/<name>.app
+#   scripts/build/app.sh [debug|release] --build   build dist/<name>.app (default: debug)
+#   scripts/build/app.sh --check                   scripts and their tests, formatting, clippy and tests
 
 set -euo pipefail
 
 # Project paths and helpers.
-project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+project_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$project_dir"
 
-usage="Usage: scripts/app.sh --dev | [debug|release] --build | --check | --icon"
+usage="Usage: scripts/build/app.sh --dev | [debug|release] --build | --check | --icon"
 resources="$project_dir/apps/gcode-desktop/macos"
 # The product's name comes from product.toml and appears nowhere else in the build.
-product_name="$("$project_dir/scripts/product.sh" name)"
-product_slug="$("$project_dir/scripts/product.sh" slug)"
-product_bundle_id="$("$project_dir/scripts/product.sh" bundle_id)"
+product_name="$("$project_dir/scripts/lib/product.sh" name)"
+product_slug="$("$project_dir/scripts/lib/product.sh" slug)"
+product_bundle_id="$("$project_dir/scripts/lib/product.sh" bundle_id)"
 app_dir="$project_dir/dist/$product_name.app"
 
 # Print an actionable build diagnostic and stop the selected operation.
@@ -45,13 +45,14 @@ command -v cargo >/dev/null 2>&1 || fail "Rust was not found. Install the Rust t
 # Formatting, clippy and tests.
 run_check() {
   local script
-  for script in scripts/*.sh scripts/tests/*.sh; do
+  # Check every shell script, including files inside category directories.
+  while IFS= read -r -d '' script; do
     bash -n "$script"
-  done
+  done < <(find scripts -type f -name '*.sh' -print0)
   bash scripts/tests/run.sh
   cargo fmt --all -- --check
-  bash scripts/forge.sh clippy --locked --workspace --all-targets -- -D warnings
-  bash scripts/forge.sh test --locked --workspace
+  bash scripts/build/forge.sh clippy --locked --workspace --all-targets -- -D warnings
+  bash scripts/build/forge.sh test --locked --workspace
 }
 
 
@@ -97,7 +98,7 @@ compile() {
   local profile_flags=()
   [[ "$configuration" == release ]] && profile_flags=(--release)
 
-  bash scripts/forge.sh build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
+  bash scripts/build/forge.sh build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.

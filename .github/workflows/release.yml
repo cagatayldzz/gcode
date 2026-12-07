@@ -39,8 +39,8 @@ jobs:
       - name: Lint and test the core packages
         run: |
           packages="-p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index"
-          bash scripts/forge.sh clippy $CI_CARGO_FLAGS $packages --all-targets -- -D warnings
-          bash scripts/forge.sh test $CI_CARGO_FLAGS $packages
+          bash scripts/build/forge.sh clippy $CI_CARGO_FLAGS $packages --all-targets -- -D warnings
+          bash scripts/build/forge.sh test $CI_CARGO_FLAGS $packages
 
   # Check the release requirements and derive one version whose stamped source files are shared with every later job.
   prepare:
@@ -74,7 +74,7 @@ jobs:
         id: version
         env:
           EXPECTED_SHA: ${{ github.sha }}
-        run: bash scripts/release.sh prepare
+        run: bash scripts/release/release.sh prepare
       - name: Check for an existing release
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
@@ -84,7 +84,7 @@ jobs:
             exit 1
           fi
       - name: Generate release notes
-        run: bash scripts/release.sh notes
+        run: bash scripts/release/release.sh notes
       - name: Preserve versioned build inputs
         uses: actions/upload-artifact@v7
         with:
@@ -149,7 +149,7 @@ jobs:
           merge-multiple: true
           path: dist
       - name: Verify the packages and generate checksums
-        run: bash scripts/release.sh finalize
+        run: bash scripts/release/release.sh finalize
       - name: Check package checksums
         run: |
           cd dist
@@ -157,7 +157,7 @@ jobs:
       - name: Publish GitHub release
         run: |
           cd dist
-          product="$(bash ../scripts/product.sh name)"
+          product="$(bash ../scripts/lib/product.sh name)"
           gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --title "$product ${RELEASE_TAG#v}" \
             --notes-file RELEASE_NOTES.md --draft

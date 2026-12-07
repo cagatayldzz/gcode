@@ -1,21 +1,21 @@
 #!/bin/bash
 # Usage:
-#   scripts/release.sh            request a release: dispatches the Release workflow for the default branch
-#   scripts/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
-#   scripts/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
-#   scripts/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
-#   scripts/release.sh finalize   (CI) check the assets and write dist/SHA256SUMS.txt
+#   scripts/release/release.sh            request a release: dispatches the Release workflow for the default branch
+#   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
+#   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
+#   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
+#   scripts/release/release.sh finalize   (CI) check the assets and write dist/SHA256SUMS.txt
 #
 # The version follows Conventional Commits: a breaking change is major, `feat` is minor, anything else is patch.
 # The script can be sourced (the tests do) without running anything.
 
 set -euo pipefail
 
-usage="Usage: scripts/release.sh [prepare|notes|package|finalize]"
+usage="Usage: scripts/release/release.sh [prepare|notes|package|finalize]"
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product's name, from product.toml.
-product_name="$("$(dirname "${BASH_SOURCE[0]}")/product.sh" name)"
+product_name="$("$(dirname "${BASH_SOURCE[0]}")/../lib/product.sh" name)"
 sections=("New Features" "Bug Fixes" "Documentation" "Chores")
 
 # Report invalid inputs or release preconditions to the caller.
@@ -196,7 +196,7 @@ stable_tags() {
 
 # Keep artifact preparation tied to the release workflow environment.
 require_ci() {
-  [[ "${GITHUB_ACTIONS:-}" == true ]] || fail "This command runs only in GitHub Actions. Use scripts/release.sh without arguments."
+  [[ "${GITHUB_ACTIONS:-}" == true ]] || fail "This command runs only in GitHub Actions. Use scripts/release/release.sh without arguments."
 }
 
 # Verify that the local branch is published before dispatching the workflow.
@@ -269,7 +269,7 @@ package() {
       ;;
     linux-*)
       executable="target/release/ws-desktop"
-      [[ -x "$executable" ]] || fail "Build the release executable first: bash scripts/forge.sh build --locked --release -p ws-desktop."
+      [[ -x "$executable" ]] || fail "Build the release executable first: bash scripts/build/forge.sh build --locked --release -p ws-desktop."
       stage="dist/stage"
       rm -rf "$stage"
       mkdir -p "$stage/$product_name"
@@ -279,7 +279,7 @@ package() {
       ;;
     windows-*)
       executable="target/release/ws-desktop.exe"
-      [[ -f "$executable" ]] || fail "Build the release executable first: bash scripts/forge.sh build --locked --release -p ws-desktop."
+      [[ -f "$executable" ]] || fail "Build the release executable first: bash scripts/build/forge.sh build --locked --release -p ws-desktop."
       command -v 7z >/dev/null 2>&1 || fail "7z is required to create the Windows archive."
       stage="dist/stage"
       rm -rf "$stage"
@@ -299,7 +299,7 @@ finalize() {
 
 # Dispatch the selected release operation for CLI and workflow callers.
 main() {
-  cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   [[ $# -le 1 ]] || fail "$usage"
   case "${1:-}" in
     "") request_release ;;

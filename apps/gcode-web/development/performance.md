@@ -13,9 +13,9 @@ Speed is a feature. This page is the toolbox: a benchmark suite for operations, 
 ## Benchmark suite
 
 ```sh
-bash scripts/forge.sh bench --locked -p ws-ui --bench performance | tee /tmp/baseline.csv
-GCODE_BENCH_SAMPLES=50 bash scripts/forge.sh bench --locked -p ws-ui --bench performance -- minimap/
-bash scripts/forge.sh test --locked -p ws-ui --bench performance -- --verify
+bash scripts/build/forge.sh bench --locked -p ws-ui --bench performance | tee /tmp/baseline.csv
+GCODE_BENCH_SAMPLES=50 bash scripts/build/forge.sh bench --locked -p ws-ui --bench performance -- minimap/
+bash scripts/build/forge.sh test --locked -p ws-ui --bench performance -- --verify
 ```
 
 The benchmark reports **median and 95th-percentile wall time in microseconds**. It warms each case up three times and runs 20 samples by
@@ -38,14 +38,14 @@ outside the timed sections.
 Generate a scratch fixture; the command prints the directory containing `project` and `other-project`:
 
 ```sh
-bash scripts/forge.sh bench --locked -p ws-ui --bench performance -- --fixture
+bash scripts/build/forge.sh bench --locked -p ws-ui --bench performance -- --fixture
 ```
 
 Run an optimized gCode build with a scratch `GCODE_DATA_DIR`, add both fixture projects, find gCode's PID in Activity Monitor and record one
 trace per scenario. Keep the CSVs and Instruments traces **outside the repository**.
 
 ```sh
-bash scripts/profile-app.sh PID 90 > /tmp/idle.csv
+bash scripts/dev/profile-app.sh PID 90 > /tmp/idle.csv
 ```
 
 The sampler records the CPU percentage reported by `ps` and resident memory in KiB once per second. Note initial, peak and settled memory, and

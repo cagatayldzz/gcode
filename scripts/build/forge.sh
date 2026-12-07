@@ -2,7 +2,7 @@
 # Run a pinned, checksum-verified Forge release without changing the user's toolchain installation.
 set -euo pipefail
 
-project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+project_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 version='0.1.3'
 
 # Forge does not publish a native Windows binary yet; keep the existing Windows build functional.

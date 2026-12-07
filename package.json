@@ -3,18 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bash scripts/app.sh --dev",
-    "simulator": "bash scripts/simulator.sh",
-    "build": "bash scripts/app.sh release --build",
-    "update": "bash scripts/forge.sh upgrade --incompatible && bash scripts/forge.sh update",
-    "release": "bash scripts/release.sh",
+    "dev": "bash scripts/build/app.sh --dev",
+    "simulator": "bash scripts/dev/simulator.sh",
+    "build": "bash scripts/build/app.sh release --build",
+    "update": "bash scripts/build/forge.sh upgrade --incompatible && bash scripts/build/forge.sh update",
+    "release": "bash scripts/release/release.sh",
     "docs:dev": "bun run --cwd apps/gcode-web dev",
     "docs:build": "bun run --cwd apps/gcode-web build",
     "docs:preview": "bun run --cwd apps/gcode-web preview",
-    "check": "bash scripts/app.sh --check",
-    "icon": "bash scripts/app.sh --icon",
-    "test": "bash scripts/tests/run.sh && bash scripts/forge.sh test --locked --workspace",
-    "benchmark": "bash scripts/forge.sh bench --locked -p ws-ui --bench performance"
+    "check": "bash scripts/build/app.sh --check",
+    "icon": "bash scripts/build/app.sh --icon",
+    "test": "bash scripts/tests/run.sh && bash scripts/build/forge.sh test --locked --workspace",
+    "benchmark": "bash scripts/build/forge.sh bench --locked -p ws-ui --bench performance"
   },
   "workspaces": [
     "apps/gcode-web"

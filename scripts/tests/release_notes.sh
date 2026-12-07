@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
-source scripts/release.sh
+source scripts/release/release.sh
 
 assert_eq "New Features" "$(note_section 'feat(ui): tabs')" "feat section"
 assert_eq "Bug Fixes" "$(note_section 'fix: crash')" "fix section"
@@ -22,6 +22,6 @@ assert_contains "[Full Changelog: v0.1.0...v0.2.0](https://github.com/owner/proj
 
 first="$(printf '%s\tfeat: first\n' "$sha_a" | render_notes owner/project v0.1.0 '')"
 assert_contains "[Full Changelog](https://github.com/owner/project/commits/v0.1.0)" "$first" "first release changelog"
-assert_fails "no commits means no release" bash -c 'source scripts/release.sh; printf "" | render_notes owner/project v0.1.0 ""'
+assert_fails "no commits means no release" bash -c 'source scripts/release/release.sh; printf "" | render_notes owner/project v0.1.0 ""'
 
 finish

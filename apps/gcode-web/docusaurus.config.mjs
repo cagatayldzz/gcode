@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
-const productName = execFileSync('bash', ['scripts/product.sh', 'name'], {
+const productName = execFileSync('bash', ['scripts/lib/product.sh', 'name'], {
   cwd: repositoryRoot,
   encoding: 'utf8'
 }).trim()

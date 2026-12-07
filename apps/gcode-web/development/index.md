@@ -7,7 +7,7 @@ slug: /development/
 ## Platform
 
 Supported and tested: **macOS 15+ on Apple Silicon**. Intel, Linux and Windows are unsupported (the plain-Rust crates are also built and
-tested on Linux in CI). The minimum system version is `LSMinimumSystemVersion` in `apps/gcode-desktop/macos/Info.plist`; `scripts/app.sh` links
+tested on Linux in CI). The minimum system version is `LSMinimumSystemVersion` in `apps/gcode-desktop/macos/Info.plist`; `scripts/build/app.sh` links
 against it.
 
 Requirements:
@@ -45,8 +45,8 @@ bun run dev          # debug build, launches dist/gCode.app
 ### A routine change
 
 ```sh
-bash scripts/forge.sh check --locked -p ws-git          # the package you touched
-bash scripts/forge.sh test --locked -p ws-git
+bash scripts/build/forge.sh check --locked -p ws-git          # the package you touched
+bash scripts/build/forge.sh test --locked -p ws-git
 cargo fmt --all
 bun run check                              # the whole workspace, no app bundle, no window
 ```
@@ -88,10 +88,10 @@ App and release automation use shell and Rust. The documentation workflow uses B
 
 | Path | Purpose |
 | --- | --- |
-| `scripts/app.sh` | build, bundle, sign, launch, check (`--dev`, `[debug\|release] --build`, `--check`, `--icon`) |
-| `scripts/release.sh` | request a release; in CI: `prepare` (next version, stamping), `notes`, `package`, `finalize` (assets, checksums) |
-| `scripts/notarize-app.sh` | sign with Developer ID and notarize `dist/gCode.app` (macOS tools, release secrets) |
-| `scripts/profile-app.sh` | sample a running gCode's CPU and memory ([Performance](./performance.md)) |
+| `scripts/build/app.sh` | build, bundle, sign, launch, check (`--dev`, `[debug\|release] --build`, `--check`, `--icon`) |
+| `scripts/release/release.sh` | request a release; in CI: `prepare` (next version, stamping), `notes`, `package`, `finalize` (assets, checksums) |
+| `scripts/release/notarize-app.sh` | sign with Developer ID and notarize `dist/gCode.app` (macOS tools, release secrets) |
+| `scripts/dev/profile-app.sh` | sample a running gCode's CPU and memory ([Performance](./performance.md)) |
 | `scripts/tests/*.sh` | shell tests, run by `scripts/tests/run.sh` (version, notes, packaging, workflow guarantees) |
 
 ## Running the app in isolation

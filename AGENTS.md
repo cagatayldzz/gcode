@@ -12,7 +12,7 @@ Write an English explanation immediately above every new Rust item, including tr
 
 # Layout
 
-The product's name is written in `product.toml` only; code, scripts and workflows read it from there (`ws-product` in Rust, `scripts/product.sh` in shell). Never write the product name in code, identifiers, file names or tests: crates and types are named without it.
+The product's name is written in `product.toml` only; code, scripts and workflows read it from there (`ws-product` in Rust, `scripts/lib/product.sh` in shell). Never write the product name in code, identifiers, file names or tests: crates and types are named without it.
 
 Workspace: `apps/*` (executables), `crates/*` (libraries). Dependencies: `apps/gcode-desktop` → `app` → `ui` → `terminal`, `git`, `storage`, `index`. Keep `apps/gcode-desktop` a thin entry point; put application logic in `crates/*`. `terminal`, `git`, `storage` and `index` never depend on the interface. No `unsafe` (`unsafe_code = "deny"`). Update `docs/` when architecture changes (crate boundaries, window layout, files in the data directory).
 

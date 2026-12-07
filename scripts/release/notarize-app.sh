@@ -2,15 +2,15 @@
 # Sign the release bundle with an ephemeral Keychain, then notarize and verify it.
 set -euo pipefail
 
-project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+project_dir="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$project_dir"
 
 for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
   test -n "${!variable:-}" || { echo "Missing release secret: $variable" >&2; exit 1; }
 done
 
-product_name="$("$project_dir/scripts/product.sh" name)"
-product_slug="$("$project_dir/scripts/product.sh" slug)"
+product_name="$("$project_dir/scripts/lib/product.sh" name)"
+product_slug="$("$project_dir/scripts/lib/product.sh" slug)"
 app_dir="$project_dir/dist/$product_name.app"
 test -d "$app_dir" || { echo "Build $product_name.app before notarizing." >&2; exit 1; }
 signing_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/signing.XXXXXX")"
