@@ -317,6 +317,12 @@ pub(crate) enum ActiveTab {
   Nothing,
 }
 
+/// Identifies the file whose text changed and may need to be saved.
+pub(crate) struct BufferEdited(pub PathBuf);
+
+// Let the workspace debounce disk writes for edits from either editor group.
+impl EventEmitter<BufferEdited> for EditorPanel {}
+
 impl EventEmitter<ActiveTab> for EditorPanel {}
 
 /// Owns one group of editor tabs, buffers, previews, and file-specific background work.
@@ -997,6 +1003,10 @@ impl EditorPanel {
           }
           this.schedule_problem_sync(&owner, window, cx);
           this.schedule_symbols(&owner, cx);
+          // Preview buffers share the editor machinery but must never schedule writes.
+          if !this.read_only {
+            cx.emit(BufferEdited(owner.clone()));
+          }
           cx.notify();
         }
       }

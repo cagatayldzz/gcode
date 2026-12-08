@@ -553,6 +553,27 @@ fn the_split_editor_saves_its_focused_file_with_the_terminal_docked(cx: &mut Tes
   assert!(fs::read_to_string(&second).unwrap().contains("edited "));
   assert_eq!(fs::read_to_string(&first).unwrap(), "first source");
 
+  // A new edit reaches external tools after a pause without an explicit Save.
+  cx.update_window(handle, |_, window, cx| window.input("autosaved ", cx)).unwrap();
+  assert!(!fs::read_to_string(&second).unwrap().contains("autosaved "));
+  cx.run_until_parked();
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let saved = fs::read_to_string(&second).unwrap();
+  assert!(saved.contains("autosaved "));
+
+  // A formatter writing during the debounce keeps its disk changes and leaves the local edit available.
+  cx.update_window(handle, |_, window, cx| window.input("local ", cx)).unwrap();
+  fs::write(&second, "formatted externally").unwrap();
+  cx.run_until_parked();
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&second).unwrap(), "formatted externally");
+  fs::write(&second, saved).unwrap();
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert!(fs::read_to_string(&second).unwrap().contains("local "));
+
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     for path in [&first, &second] {

@@ -12,7 +12,7 @@ use crate::{
   components::{avatar_look, display_path, strip, strip_tab, CenteredModal as _},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
-  editor::{ActiveTab, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
+  editor::{ActiveTab, BufferEdited, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
   explorer, extensions,
   mention_picker::{MentionChoice, MentionPicker, ProjectsChosen},
   merge_dialog::{MergeDialog, MergeEvent},
@@ -621,6 +621,7 @@ pub struct Workspace {
   _active_tab: Subscription,
   /// Opens the file a ⌘-click on a name led to.
   _open_location: Subscription,
+  _buffer_edited: Subscription,
   /// Explains why ⌘-click found nothing when language servers are not approved or not found.
   _language_hint: Subscription,
   _refresh_task: Task<()>,
@@ -640,6 +641,8 @@ pub struct Workspace {
   _primary_editor_focus: Subscription,
   split_subscriptions: Vec<Subscription>,
   editor_saves: HashMap<PathBuf, Task<()>>,
+  /// Each edited file has at most one pending autosave timer.
+  editor_autosaves: HashMap<PathBuf, Task<()>>,
   editor_formats: HashMap<PathBuf, Task<()>>,
   save_dialog_task: Option<Task<()>>,
   file_actions: FileActions,
@@ -907,6 +910,7 @@ impl Workspace {
       }),
       split_subscriptions: Vec::new(),
       editor_saves: HashMap::new(),
+      editor_autosaves: HashMap::new(),
       editor_formats: HashMap::new(),
       save_dialog_task: None,
       file_actions: FileActions::default(),
@@ -941,6 +945,9 @@ impl Workspace {
           this.focus_handle.focus(window, cx);
         }
         cx.notify();
+      }),
+      _buffer_edited: cx.subscribe_in(&editor_panel, window, |this, _, edit: &BufferEdited, window, cx| {
+        this.schedule_autosave(edit.0.clone(), window, cx);
       }),
       _open_location: cx.subscribe_in(&editor_panel, window, |this, _, target: &OpenLocation, window, cx| {
         this.open_definition(target, window, cx);

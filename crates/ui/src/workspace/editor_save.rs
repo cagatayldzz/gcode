@@ -11,6 +11,9 @@ use gpui_kit::component::{
 };
 use ws_storage::FileVersion;
 
+/// Wait for a pause in typing before publishing the current text for external tools.
+const AUTOSAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl Workspace {
   /// Route Save to the editor group that owns the focused document.
   pub fn save_file(&mut self, _: &SaveFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -21,7 +24,7 @@ impl Workspace {
       if ws_language::language_id(&path).is_some() && self.editor_for_path(&path, cx).read(cx).editor_preferences(&path).format_on_save {
         self.run_formatter(path, false, true, window, cx);
       } else {
-        self.save_editor_file(path, None, window, cx);
+        self.save_editor_file(path, None, false, window, cx);
       }
     }
   }
@@ -54,7 +57,7 @@ impl Workspace {
       Err(message) => {
         window.push_notification(crate::failure(message), cx);
         if save_after {
-          self.save_editor_file(path, None, window, cx);
+          self.save_editor_file(path, None, false, window, cx);
         }
         return;
       }
@@ -77,18 +80,51 @@ impl Workspace {
             }
           }
           if save_after {
-            this.save_editor_file(path, None, window, cx);
+            this.save_editor_file(path, None, false, window, cx);
           }
         });
       }),
     );
   }
 
+  /// Reset the file's timer on each edit and save once other work on the buffer finishes.
+  pub(super) fn schedule_autosave(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    self.editor_autosaves.insert(
+      path.clone(),
+      cx.spawn_in(window, async move |this, cx| loop {
+        cx.background_executor().timer(AUTOSAVE_DELAY).await;
+        let waiting = this.update_in(cx, |this, window, cx| {
+          // Leave an explicit save or formatter in control until it releases the buffer.
+          if this.editor_saves.contains_key(&path) || this.editor_formats.contains_key(&path) {
+            return true;
+          }
+          this.editor_autosaves.remove(&path);
+          if this.editor_for_path(&path, cx).read(cx).is_dirty(&path) {
+            this.save_editor_file(path.clone(), None, true, window, cx);
+          }
+          false
+        });
+        if !waiting.unwrap_or(false) {
+          break;
+        }
+      }),
+    );
+  }
+
   /// Validate and snapshot a buffer before dispatching its disk write.
-  fn save_editor_file(&mut self, path: PathBuf, approval: Option<&Option<FileVersion>>, window: &mut Window, cx: &mut Context<Self>) {
+  fn save_editor_file(
+    &mut self,
+    path: PathBuf,
+    approval: Option<&Option<FileVersion>>,
+    automatic: bool,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     if self.editor_saves.contains_key(&path) {
       return;
     }
+    // This write includes every edit queued up to this point.
+    self.editor_autosaves.remove(&path);
     let request = match self.editor_for_path(&path, cx).update(cx, |editor, cx| editor.prepare_save(&path, approval, cx)) {
       Ok(Some(request)) => request,
       Ok(None) => return,
@@ -111,10 +147,14 @@ impl Workspace {
           match result {
             Ok(SaveOutcome::Saved(version)) => {
               this.editor_for_path(&path, cx).update(cx, |editor, cx| editor.finish_save(&path, request, version, cx));
-              crate::recent::record_file(&this.profile.id, &path, cx);
+              // Autosaving should not reorder the user's recent-file history.
+              if !automatic {
+                crate::recent::record_file(&this.profile.id, &path, cx);
+              }
               this.refresh_in_background(cx);
             }
-            Ok(SaveOutcome::Conflict(version)) if this.editor_for_path(&path, cx).read(cx).active_file() == Some(path.as_path()) => {
+            // Keep background conflicts nonmodal so they do not interrupt typing or terminal work.
+            Ok(SaveOutcome::Conflict(version)) if !automatic && this.editor_for_path(&path, cx).read(cx).active_file() == Some(path.as_path()) => {
               this.show_disk_conflict(path, version, None, window, cx);
             }
             Ok(SaveOutcome::Conflict(_)) => window.push_notification(
@@ -168,7 +208,7 @@ impl Workspace {
         let (workspace, path, version) = (workspace.clone(), path.clone(), version.clone());
         move |_, window, cx| {
           window.close_dialog(cx);
-          let _ = workspace.update(cx, |this, cx| this.save_editor_file(path.clone(), Some(&version), window, cx));
+          let _ = workspace.update(cx, |this, cx| this.save_editor_file(path.clone(), Some(&version), false, window, cx));
         }
       });
       // Set the Kit's preferred width so it can clamp the dialog to the viewport.
