@@ -1156,3 +1156,75 @@ fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut T
   })
   .unwrap();
 }
+
+/// Keep JSX closing tags visible and resist wheel overshoot after folding most of a document.
+#[gpui_kit::test]
+fn jsx_fold_keeps_its_closing_line_and_stays_visible_at_the_scroll_limit(cx: &mut TestAppContext) {
+  use gpui_kit::{
+    point, px,
+    test::{TestEventExt as _, TestQueryExt as _},
+    ElementId, MouseButton, PlatformInput, ScrollDelta, ScrollEvent, SharedString,
+  };
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let file = project.join("view.tsx");
+  fs::write(&file, format!("<section>\n{}</section>;\n<footer>\n  End\n</footer>;\n", "  <span />\n".repeat(90))).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let row = ElementId::from(SharedString::from(format!("entry-{}", file.display())));
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+
+  cx.update_window(handle, |_, window, cx| {
+    let at = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("TSX file in Explorer").bounds().center();
+    window.pointer_move(at, None, cx);
+    window.pointer_down(at, MouseButton::Left, cx);
+    window.pointer_up(at, MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(200));
+  draw_every_window(cx);
+
+  // The Kit shows the open fold chevron on the caret line once the editor has focus.
+  cx.update_window(handle, |_, window, cx| {
+    let viewport = window.viewport_size();
+    let at = point(viewport.width * 0.65, viewport.height * 0.35);
+    window.pointer_move(at, None, cx);
+    window.pointer_down(at, MouseButton::Left, cx);
+    window.pointer_up(at, MouseButton::Left, cx);
+  })
+  .unwrap();
+  cx.simulate_keystrokes(handle, "cmd-up");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let fold = window.find(("fold-icon", 0usize)).bounds().center();
+    window.pointer_move(fold, None, cx);
+    window.pointer_down(fold, MouseButton::Left, cx);
+    window.pointer_up(fold, MouseButton::Left, cx);
+    window.render_frame(cx);
+    let marker = window.find(("fold-marker", 0usize)).bounds();
+    let next_fold = window.find(("fold-icon", 1usize)).bounds();
+    // The footer starts two rows below the first fold because the closing tag occupies a row.
+    assert!(next_fold.center().y - marker.center().y > marker.size.height * 1.5);
+    let scroll = point(marker.right() + px(20.), marker.center().y);
+    for _ in 0..3 {
+      window.dispatch_event(
+        PlatformInput::Scroll(ScrollEvent { position: scroll, delta: ScrollDelta::Pixels(point(px(0.), px(-900.))), ..Default::default() }),
+        cx,
+      );
+      window.render_frame(cx);
+      assert_eq!(window.find(("fold-marker", 0usize)).bounds(), marker);
+    }
+  })
+  .unwrap();
+}

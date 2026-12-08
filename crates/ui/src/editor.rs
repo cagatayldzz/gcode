@@ -17,7 +17,6 @@ use gpui_kit::{
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     input::{Editor, EditorState, InputEvent},
     menu::{ContextMenuExt as _, PopupMenuItem},
-    scroll::{Scrollbar, ScrollbarMode},
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
@@ -36,6 +35,7 @@ use std::{
 use ws_index::highlight::{Highlights, Language};
 
 mod definitions;
+mod folding;
 mod formatting;
 pub(crate) mod git_changes;
 mod indentation;
@@ -105,6 +105,9 @@ struct ReadyFile {
   /// The file outline and its pending background refresh.
   symbols: Arc<[symbols::Symbol]>,
   _symbol_task: Option<Task<()>>,
+  /// The JSX closing lines from the latest outline parse and the observer that preserves them.
+  jsx_closers: Vec<FoldRange>,
+  _jsx_folds: Option<Subscription>,
   /// Keeps the fold fill synchronized with the global theme.
   _theme: Subscription,
   minimap: Entity<Minimap>,
@@ -976,10 +979,8 @@ impl EditorPanel {
       // Code scrolls sideways when a line is long, as on GitHub; prose (Markdown) wraps at the edge of the editor.
       state.set_soft_wrap(language == "markdown", window, cx);
       // The editor's scrollbars (vertical, and horizontal for long lines) stay visible instead of fading out when the file is not scrolling.
-      state.set_scrollbar_renderer(Some(Rc::new(|context, _, _| {
-        let axis = context.axis();
-        Scrollbar::new(&context).axis(axis).mode(ScrollbarMode::Always).into_any_element()
-      })));
+      let editor = cx.entity().downgrade();
+      state.set_scrollbar_renderer(Some(Rc::new(move |context, _, cx| folding::scrollbar(&editor, context, cx))));
       if let Some((language, highlights)) = highlights {
         state.set_highlighter_factory(Rc::new(move |_| Some(Box::new(LineHighlighter { language, highlights: highlights.clone() }))), cx);
       }
@@ -988,6 +989,11 @@ impl EditorPanel {
     // Keep folded regions on the reference fill as the application appearance changes.
     let (git, theme) = state.update(cx, |state, cx| {
       state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx);
+      // The Kit positions this clickable marker at the end of the folded opening line.
+      state.set_fold_placeholder_renderer(
+        Some(Rc::new(|row| div().px_1().child(gpui_kit::component::label::Label::new("…").id(("fold-marker", row)).text_xs()).into_any_element())),
+        cx,
+      );
       let theme = cx.observe_global::<gpui_kit::component::Theme>(|state, cx| {
         state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx);
       });
@@ -1014,6 +1020,7 @@ impl EditorPanel {
       }
     });
     let cursor = selection_matches::observe(&state, cx);
+    let jsx_folds = matches!(language, "tsx" | "javascript").then(|| folding::observe_jsx(&state, path.to_path_buf(), cx));
     let minimap = cx.new(|cx| Minimap::new(state.clone(), language, cx));
     let config_path = path.to_path_buf();
     let state_id = state.entity_id();
@@ -1036,6 +1043,8 @@ impl EditorPanel {
         _indentation_task: indentation_task,
         symbols: Arc::from([]),
         _symbol_task: None,
+        jsx_closers: Vec::new(),
+        _jsx_folds: jsx_folds,
         _theme: theme,
         minimap,
         git,
@@ -1638,7 +1647,8 @@ impl Render for EditorPanel {
                 // Keep the nearest offscreen enclosing scope above the viewport while reading its body.
                 let editor = file.state.read(cx);
                 let sticky = editor.visible_row_range().and_then(|rows| {
-                  let line = editor.display_map().display_row_to_buffer_line(rows.start);
+                  // The Kit already reports buffer lines here, including when earlier rows are folded.
+                  let line = rows.start;
                   symbols::enclosing(&file.symbols, line).filter(|symbol| symbol.row < line).last().cloned()
                 });
                 let git_path = path.clone();

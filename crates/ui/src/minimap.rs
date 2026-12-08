@@ -24,6 +24,8 @@ pub(crate) struct Minimap {
   git_changes: Arc<[ws_git::editor_diff::EditorChange]>,
   language: &'static str,
   drag_anchor: Rc<Cell<Option<Pixels>>>,
+  /// Remember the laid-out fold limit so a layout change is corrected only once.
+  fold_limit: Rc<Cell<Option<Pixels>>>,
   /// Refresh the cached sample using the current editor contents and viewport.
   refresh: Option<Task<()>>,
   _changes: Subscription,
@@ -51,6 +53,7 @@ impl Minimap {
       lines: Arc::default(),
       git_changes: Arc::default(),
       drag_anchor: Rc::default(),
+      fold_limit: Rc::default(),
       refresh: None,
       _changes: changes,
       _theme: theme,
@@ -86,6 +89,7 @@ struct Geometry {
   viewport: Pixels,
   line_height: Pixels,
   scroll_limit: Pixels,
+  folded_limit: Option<Pixels>,
 }
 
 impl Geometry {
@@ -94,11 +98,11 @@ impl Geometry {
     let line_height = editor.line_height().filter(|height| *height > Pixels::ZERO)?;
     let viewport = editor.input_bounds().size.height;
     let rows = editor.display_map().display_row_count();
-    let bottom_padding = (viewport / 2.).max(line_height * 3.);
-    let scroll_limit = (line_height * rows + bottom_padding - viewport).max(Pixels::ZERO);
+    let folded_limit = folded_scroll_limit(editor, viewport, line_height);
+    let scroll_limit = folded_limit.unwrap_or_else(|| (px(editor.content_height_f64() as f32) - viewport).max(Pixels::ZERO));
     let extent = ((viewport + scroll_limit) / line_height).max(rows as f32).max(1.);
     let step = (track.size.height / extent).min(window.rem_size() * MAX_LINE_STEP_REMS);
-    Some(Self { rows, step, viewport, line_height, scroll_limit })
+    Some(Self { rows, step, viewport, line_height, scroll_limit, folded_limit })
   }
 
   /// Express editor-space distances in the same units as the preview rows.
@@ -120,26 +124,53 @@ impl Geometry {
   }
 }
 
-/// Correct positions allowed by the Kit's unfolded scroll extent after folding.
-fn clamp_folded_scroll(editor: &Entity<EditorState>, limit: Pixels, window: &mut Window, cx: &mut App) {
-  let state = editor.read(cx);
-  if state.display_map().folded_ranges().is_empty() {
-    return;
+/// Mirror the Kit's end padding with the displayed row count while a fold hides rows.
+pub(crate) fn folded_scroll_limit(editor: &EditorState, viewport: Pixels, line_height: Pixels) -> Option<Pixels> {
+  let map = editor.display_map();
+  if map.folded_ranges().is_empty() {
+    return None;
   }
+  let bottom_padding = (viewport / 2.).max(line_height * 3.);
+  Some((line_height * map.display_row_count() + bottom_padding - viewport).max(Pixels::ZERO))
+}
+
+/// Apply a newly shortened layout limit once, after the editor has painted its new fold projection.
+fn reconcile_fold_limit(editor: &Entity<EditorState>, limit: Pixels, window: &mut Window, cx: &mut App) {
   let limit = -f64::from(f32::from(limit));
-  if state.scroll_y_f64() < limit {
-    let version = state.display_map().version();
-    let viewport = state.input_bounds().size.height;
+  if editor.read(cx).scroll_y_f64() < limit {
     let editor = editor.clone();
-    // Apply the correction after paint so the editor can finish its current layout first.
     window.defer(cx, move |_, cx| {
-      editor.update(cx, |editor, cx| {
-        if editor.display_map().version() == version && editor.input_bounds().size.height == viewport && editor.scroll_y_f64() < limit {
-          editor.set_scroll_y_f64(limit, cx);
-        }
-      });
+      let state = editor.read(cx);
+      if state
+        .line_height()
+        .and_then(|height| folded_scroll_limit(state, state.input_bounds().size.height, height))
+        .is_some_and(|current| -f64::from(f32::from(current)) == limit)
+        && state.scroll_y_f64() < limit
+      {
+        editor.update(cx, |editor, cx| editor.set_scroll_y_f64(limit, cx));
+      }
     });
   }
+}
+
+/// Consume a wheel packet that would overshoot a folded document before the Kit moves the viewport.
+fn bound_folded_wheel(editor: &Entity<EditorState>, event: &ScrollEvent, cx: &mut App) {
+  let state = editor.read(cx);
+  let bounds = state.input_bounds();
+  let Some(line_height) = state.line_height().filter(|_| bounds.contains(&event.position)) else { return };
+  let Some(limit) = folded_scroll_limit(state, bounds.size.height, line_height) else { return };
+  let delta = event.delta.pixel_delta(line_height);
+  let current = state.scroll_y_f64();
+  let limit_y = -f64::from(f32::from(limit));
+  // Pass through horizontal and upward gestures, including the first upward packet at the bottom.
+  if delta.y >= Pixels::ZERO || current + f64::from(f32::from(delta.y)) >= limit_y {
+    return;
+  }
+  let offset = point(state.scroll_offset().x + delta.x, -limit);
+  if (current - limit_y).abs() > f64::EPSILON || delta.x != Pixels::ZERO {
+    editor.update(cx, |editor, cx| editor.set_scroll_offset(offset, cx));
+  }
+  cx.stop_propagation();
 }
 
 impl Render for Minimap {
@@ -150,6 +181,7 @@ impl Render for Minimap {
     let hit_bounds = bounds.clone();
     let editor = self.editor.clone();
     let drag_anchor = self.drag_anchor.clone();
+    let fold_limit = self.fold_limit.clone();
     let pointer_editor = editor.clone();
     let pointer_anchor = drag_anchor.clone();
     let lines = self.lines.clone();
@@ -189,7 +221,17 @@ impl Render for Minimap {
             let inset = window.rem_size() * 0.25;
             // The editor paints before the minimap, so use its current layout and scroll offset.
             let Some(geometry) = Geometry::new(editor.read(cx), area, window) else { return };
-            clamp_folded_scroll(&editor, geometry.scroll_limit, window, cx);
+            let limit = geometry.folded_limit;
+            let limit_changed = fold_limit.replace(limit) != limit;
+            if let Some(limit) = limit.filter(|_| limit_changed) {
+              reconcile_fold_limit(&editor, limit, window, cx);
+            }
+            let wheel_editor = editor.clone();
+            window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+              if phase == DispatchPhase::Capture {
+                bound_folded_wheel(&wheel_editor, event, cx);
+              }
+            });
             let samples = geometry.rows.min(MAX_SAMPLES);
             let font_size = (geometry.step * geometry.rows as f32 / samples.max(1) as f32).min(window.rem_size() * MAX_FONT_SIZE_REMS);
             let mono_font = font(cx.theme().mono_font_family.clone());
