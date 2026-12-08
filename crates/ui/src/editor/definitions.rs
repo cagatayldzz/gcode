@@ -117,7 +117,19 @@ impl DefinitionProvider for LanguageProvider {
 
 impl CompletionProvider for LanguageProvider {
   /// Collect completion items for the server document at the current cursor.
-  fn completions(&self, text: &Rope, offset: usize, trigger: CompletionContext, _: &mut Window, cx: &mut App) -> Task<Result<CompletionResponse>> {
+  fn completions(
+    &self,
+    text: &Rope,
+    offset: usize,
+    mut trigger: CompletionContext,
+    _: &mut Window,
+    cx: &mut App,
+  ) -> Task<Result<CompletionResponse>> {
+    // Kit passes the typed query as the trigger. The server expects an invoked request for ordinary typing.
+    if !matches!(trigger.trigger_character.as_deref(), Some("." | "<")) {
+      trigger.trigger_kind = lsp_types::CompletionTriggerKind::INVOKED;
+      trigger.trigger_character = None;
+    }
     let Some(answer) = self.query("textDocument/completion", text, offset, serde_json::to_value(trigger).ok(), cx) else {
       return Task::ready(Ok(CompletionResponse::Array(Vec::new())));
     };

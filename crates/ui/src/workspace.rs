@@ -28,10 +28,11 @@ use crate::{
   terminal_layout::{Arrangement, Direction, Node},
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM, FONT_SIZE_XS},
   updates::{AppUpdate, UpdatePanel},
-  AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, DeleteLine, DisableProjectLanguageServers,
-  DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, MoveLineDown,
-  MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SearchProject, SelectNextOccurrence, SplitDown,
-  SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, ViewOnHost,
+  AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, CutEditorText, DeleteLine,
+  DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile,
+  MentionProjects, MoveLineDown, MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SearchProject,
+  SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings,
+  ToggleTerminal, ViewOnHost,
 };
 use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
@@ -1109,6 +1110,13 @@ impl Workspace {
     self.focused_editor(window, cx).update(cx, |editor, cx| editor.edit_lines(LineOperation::Delete, window, cx));
   }
 
+  /// Cut text from the focused source editor.
+  pub fn cut_editor_text(&mut self, _: &CutEditorText, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.focused_editor(window, cx).update(cx, |editor, cx| editor.cut_text(window, cx)) {
+      window.dispatch_action(Box::new(gpui_kit::base::input::Cut), cx);
+    }
+  }
+
   /// Add Next Occurrence (⌘D in the editor): see `EditorPanel::select_next_occurrence`.
   pub fn select_next_occurrence(&mut self, _: &SelectNextOccurrence, window: &mut Window, cx: &mut Context<Self>) {
     self.focused_editor(window, cx).update(cx, |editor, cx| editor.select_next_occurrence(window, cx));
@@ -1416,6 +1424,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::duplicate_line_up))
       .on_action(cx.listener(Self::duplicate_line_down))
       .on_action(cx.listener(Self::delete_line))
+      .on_action(cx.listener(Self::cut_editor_text))
       .on_action(cx.listener(Self::close_tab))
       .on_action(cx.listener(Self::close_focused_pane))
       .on_action(cx.listener(Self::mention_projects))

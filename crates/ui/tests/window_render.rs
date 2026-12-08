@@ -1118,4 +1118,15 @@ fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut T
   cx.dispatch_action(handle, ws_ui::SaveFile);
   draw_every_window(cx);
   assert_eq!(fs::read_to_string(&file).unwrap(), "two\noXne\none\nthree");
+
+  // A collapsed caret cuts its logical line, including the separator, and the edit can be undone.
+  cx.dispatch_action(handle, ws_ui::CutEditorText);
+  cx.update(|cx| assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("oXne\n")));
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\nthree");
+  cx.simulate_keystrokes(handle, "cmd-z");
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "two\noXne\none\nthree");
 }

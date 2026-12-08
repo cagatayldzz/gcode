@@ -139,6 +139,8 @@ actions!(
     DuplicateLineDown,
     // Delete the logical lines touched by the active selection.
     DeleteLine,
+    // Cut the selection or the current logical line when the caret is collapsed.
+    CutEditorText,
     // In the editor: select the next place the selected text (or the word at the cursor) occurs, keeping the selections so far.
     SelectNextOccurrence,
     // In the editor: the find widget, and the same with the replace row open.

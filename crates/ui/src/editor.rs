@@ -1198,6 +1198,51 @@ impl EditorPanel {
     });
   }
 
+  /// Cut selected text with the Kit action, or remove the logical lines under collapsed carets.
+  pub(crate) fn cut_text(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    use gpui_kit::base::input::RopeExt as _;
+
+    let Some(path) = self.tabs.current().filter(|_| !self.report_active) else { return false };
+    let Some(file) = self.files.get(path) else { return false };
+    let crlf = file.crlf;
+    file.state.update(cx, |state, cx| {
+      // Leave regular selection cuts and read-only behavior to the focused Kit editor.
+      if !state.is_editable() || !state.focus_handle(cx).is_focused(window) {
+        return false;
+      }
+      let selections = state.selections();
+      if selections.iter().any(|(range, _)| !range.is_empty()) {
+        return false;
+      }
+      // With multiple carets, let the Kit merge overlapping line selections and cut them atomically.
+      if selections.len() > 1 {
+        let lines = selections
+          .into_iter()
+          .map(|(caret, _)| {
+            let row = state.text().offset_to_point(caret.start).row;
+            (state.text().line_start_offset(row)..state.text().line_start_offset(row + 1), false)
+          })
+          .collect();
+        state.set_selections(lines, cx);
+        return false;
+      }
+      // The deletion planner handles the final unterminated line, whose removal includes the previous separator.
+      let caret = state.selected_range();
+      let row = state.text().offset_to_point(caret.start).row;
+      let line = state.text().line_start_offset(row)..state.text().line_start_offset(row + 1);
+      let Some(edit) = crate::line_edits::edit(state.text(), caret, crate::line_edits::Operation::Delete, crlf) else { return true };
+      let mut contents = state.text().slice(line).to_string();
+      if !contents.ends_with('\n') {
+        contents.push_str(if crlf { "\r\n" } else { "\n" });
+      }
+      cx.write_to_clipboard(ClipboardItem::new_string(contents));
+      state.set_selected_range(edit.range, cx);
+      state.replace(edit.text, window, cx);
+      state.set_selected_range(edit.selection, cx);
+      true
+    })
+  }
+
   /// Add Next Occurrence (⌘D): the first press selects the word at the cursor; each next press adds the next place the selected text
   /// occurs, wrapping around the file. Does nothing unless the file's editor has the focus.
   pub fn select_next_occurrence(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
