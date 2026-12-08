@@ -168,33 +168,48 @@ impl Workspace {
       });
     }));
     self._clone_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &CloneRequested, window, cx| {
-      this.start_clone(event.url.clone(), event.parent.clone(), window, cx);
+      this.start_clones(event.urls.clone(), event.parent.clone(), window, cx);
     }));
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().p_0().width(px(560.)).child(setup.clone()));
   }
 
-  /// Add the pending project immediately and keep its clone running when the user switches tabs.
-  fn start_clone(&mut self, url: String, parent: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+  /// Accept one clone batch and give the first repository the existing progress view.
+  fn start_clones(&mut self, urls: Vec<String>, parent: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.clone_work.is_some() {
       window.push_notification(crate::failure("Wait for the current clone to finish before starting another."), cx);
       return;
     }
+    window.close_all_dialogs(cx);
+    self.clone_next(urls.into_iter(), parent, true, window, cx);
+  }
+
+  /// Run the next clone with its own credentials and progress, keeping the remaining URLs in the task.
+  fn clone_next(&mut self, mut urls: std::vec::IntoIter<String>, parent: PathBuf, first: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(url) = urls.next() else { return };
     let Some(name) = ws_git::repository_name(&url) else { return };
-    let root = parent.join(name);
+    let root = parent.join(&name);
     let progress = Arc::new(Mutex::new(String::from("Connecting…")));
     let fraction = Arc::new(AtomicU32::new(0));
     self.clone_work = Some(CloneWork { root: root.clone(), progress: progress.clone(), fraction: fraction.clone() });
-    window.close_all_dialogs(cx);
-    self.switch_project(window, cx, |projects| {
-      projects.add(root.clone());
-      projects.set_favorite(&root, true);
-    });
-    self.sidebar_tab = SidebarTab::Git;
-    self.sidebar_visible = true;
+    // Open the first pending project and add later ones without moving focus away from the user's work.
+    if first || self.projects.active.is_none() {
+      self.switch_project(window, cx, |projects| {
+        projects.add(root.clone());
+        projects.set_favorite(&root, true);
+      });
+      self.sidebar_tab = SidebarTab::Git;
+      self.sidebar_visible = true;
+    } else {
+      self.projects.add_all([root.clone()]);
+      self.projects.set_favorite(&root, true);
+      self.persist_projects();
+      cx.notify();
+    }
     let accounts = self.settings.read(cx).accounts.clone();
+    let clone_parent = parent.clone();
     let work = cx.background_executor().spawn(async move {
       let credentials = crate::connections::credentials_for_url(&accounts, &url);
-      ws_git::clone_with_progress(&url, &parent, credentials.as_ref(), |line| {
+      ws_git::clone_with_progress(&url, &clone_parent, credentials.as_ref(), |line| {
         *progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = line.to_string();
         if let Some(value) = progress_fraction(line) {
           fraction.store((value * 1000.) as u32, Ordering::Relaxed);
@@ -216,6 +231,7 @@ impl Workspace {
     });
     self.clone_task = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
+      drop(ticker);
       let _ = this.update_in(cx, |this, window, cx| {
         this.clone_work = None;
         match result {
@@ -236,12 +252,13 @@ impl Workspace {
               this.projects.remove(&root);
               this.persist_projects();
             }
-            window.push_notification(crate::failure(format!("Clone failed: {message}")), cx);
+            window.push_notification(crate::failure(format!("Could not clone {name}: {message}")), cx);
           }
         }
         cx.notify();
+        // A failed clone should still allow the rest of the selected repositories to run.
+        this.clone_next(urls, parent, false, window, cx);
       });
-      drop(ticker);
     }));
   }
 

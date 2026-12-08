@@ -1,4 +1,4 @@
-//! The list of repositories of a connected account, to pick one to clone.
+//! The list of repositories of a connected account, to select for cloning.
 
 use crate::{
   components::selected_style,
@@ -23,9 +23,10 @@ use ws_hosting::{Account, KeychainStore, Repository, TokenStore as _};
 /// The tallest the list gets before it scrolls.
 const LIST_MAX_HEIGHT: Pixels = px(240.);
 
-/// Sent with the HTTPS address of the repository the user chose.
-pub(crate) struct RepositoryChosen(pub String);
+/// Signals that the selected clone sources changed.
+pub(crate) struct RepositoryChosen;
 
+// Let the setup form update its URL field and clone summary.
 impl EventEmitter<RepositoryChosen> for RepositoryPicker {}
 
 /// Tracks the loading state of the repository list for a connected account.
@@ -41,8 +42,8 @@ pub(crate) struct RepositoryPicker {
   /// Where the accounts' tokens are.
   keychain: KeychainStore,
   selected: usize,
-  /// The address last chosen, marked in the list.
-  current: Option<String>,
+  /// Selected URLs in click order, retained across filters and account changes.
+  current: Vec<String>,
   listing: Listing,
   filter: Entity<InputState>,
   /// Which load the shown list belongs to, so that a slow answer for another account is ignored.
@@ -55,14 +56,21 @@ impl RepositoryPicker {
   pub fn new(accounts: Vec<Account>, keychain: KeychainStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter repositories"));
     let subscription = cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify());
-    let mut this = Self { accounts, keychain, selected: 0, current: None, listing: Listing::Loading, filter, epoch: 0, _subscription: subscription };
+    let mut this =
+      Self { accounts, keychain, selected: 0, current: Vec::new(), listing: Listing::Loading, filter, epoch: 0, _subscription: subscription };
     this.load(cx);
     this
   }
 
-  /// Forgets the repository last chosen; the loaded list stays.
+  /// Returns the clone sources in the order the user selected them.
+  pub fn selection(&self) -> &[String] {
+    &self.current
+  }
+
+  /// Clears the selected repositories while keeping the loaded list.
   pub fn clear_choice(&mut self, cx: &mut Context<Self>) {
-    if self.current.take().is_some() {
+    if !self.current.is_empty() {
+      self.current.clear();
       cx.notify();
     }
   }
@@ -133,7 +141,7 @@ impl Render for RepositoryPicker {
           .filter(|repository| query.is_empty() || repository.name.to_lowercase().contains(&query))
           .map(|repository| {
             let url = repository.clone_url.clone();
-            let chosen = self.current.as_deref() == Some(url.as_str());
+            let chosen = self.current.contains(&url);
             let (owner, name) = match repository.name.rsplit_once('/') {
               Some((owner, name)) => (Some(format!("{owner}/")), name.to_string()),
               None => (None, repository.name.clone()),
@@ -179,9 +187,17 @@ impl Render for RepositoryPicker {
                   }),
               )
               .when(chosen, |row| row.child(Icon::empty().path("icons/check.svg").size_4().flex_none().text_color(palette.accent)))
-              .on_click(cx.listener(move |this, _, _, cx| {
-                this.current = Some(url.clone());
-                cx.emit(RepositoryChosen(url.clone()));
+              .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                // A regular click replaces the selection, while Cmd toggles just this URL.
+                if !event.modifiers().platform {
+                  this.current.clear();
+                  this.current.push(url.clone());
+                } else if let Some(index) = this.current.iter().position(|selected| selected == &url) {
+                  this.current.remove(index);
+                } else {
+                  this.current.push(url.clone());
+                }
+                cx.emit(RepositoryChosen);
                 cx.notify();
               }))
               .into_any_element()
@@ -201,6 +217,9 @@ impl Render for RepositoryPicker {
       .gap_2()
       .when(self.accounts.len() > 1, |column| column.child(h_flex().gap_2().flex_wrap().children(accounts)))
       .child(Input::new(&self.filter).border_color(palette.border))
+      .when(matches!(self.listing, Listing::Loaded(ref found) if !found.is_empty()), |column| {
+        column.child(Label::new("⌘-click to select multiple repositories").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+      })
       .child(v_flex().rounded_md().border_1().border_color(palette.border).min_h_16().child(body))
   }
 }

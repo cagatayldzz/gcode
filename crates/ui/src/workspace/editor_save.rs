@@ -141,7 +141,7 @@ impl Workspace {
     let missing = version.is_none();
     let title = if missing { "File was deleted from disk" } else { "File changed on disk" };
     let description: SharedString = format!("{}\nYour editor still has your text.", display_path(&path)).into();
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, window, _| {
       let cancel = Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx));
       let compare = Button::new("compare").label("Compare Changes").on_click({
         let (workspace, path, version) = (workspace.clone(), path.clone(), version.clone());
@@ -171,14 +171,26 @@ impl Workspace {
           let _ = workspace.update(cx, |this, cx| this.save_editor_file(path.clone(), Some(&version), window, cx));
         }
       });
+      // Set the Kit's preferred width so it can clamp the dialog to the viewport.
+      let width = rems(if diff.is_some() { 50. } else { 40. }).to_pixels(window.rem_size());
+      // Wrap whole buttons inside the footer when the window cannot fit a single row.
+      let footer = DialogFooter::new()
+        .w_full()
+        .min_w_0()
+        .flex_wrap()
+        .child(cancel.flex_none())
+        .when(diff.is_none(), |footer| footer.child(compare.flex_none()))
+        .child(reload.flex_none())
+        .child(save_as.flex_none())
+        .child(overwrite.flex_none());
       alert
         .centered_modal()
         .title(title)
         .description(description.clone())
         .confirm()
-        .w(rems(50.))
+        .width(width)
         .children(diff.as_ref().map(|state| Diff::new(state).h(rems(22.)).w_full()))
-        .footer(DialogFooter::new().child(cancel).when(diff.is_none(), |footer| footer.child(compare)).child(reload).child(save_as).child(overwrite))
+        .footer(footer)
     });
   }
 

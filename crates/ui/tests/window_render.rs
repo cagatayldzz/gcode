@@ -452,11 +452,17 @@ fn recovered_edits_open_as_a_tab_and_require_approval_to_overwrite_a_changed_dis
   })
   .unwrap();
 
+  // A narrow window forces the recovery actions to wrap inside the alert.
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(520.), gpui_kit::px(610.)));
   cx.dispatch_action(handle, ws_ui::SaveFile);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("overwrite").is_some());
+    let surface = window.find("surface").bounds();
+    for id in ["cancel", "compare", "reload", "save-as", "overwrite"] {
+      let button = window.find(id).bounds();
+      assert!(surface.contains(&button.origin) && surface.contains(&button.bottom_right()), "{id} must fit inside the alert");
+    }
   })
   .unwrap();
   assert_eq!(fs::read_to_string(&path).unwrap(), "external edit");

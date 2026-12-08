@@ -16,15 +16,15 @@ use gpui_kit::{
   },
   *,
 };
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 use ws_hosting::Accounts;
 
 /// Sent when a project is ready to be added to the list.
 pub(crate) struct ProjectReady(pub PathBuf);
 
-/// Requests a background clone owned by the workspace after closing the setup dialog.
+/// Requests background clones owned by the workspace after closing the setup dialog.
 pub(crate) struct CloneRequested {
-  pub url: String,
+  pub urls: Vec<String>,
   pub parent: PathBuf,
 }
 
@@ -94,7 +94,15 @@ impl ProjectSetup {
     let input = cx.new(|cx| InputState::new(window, cx).placeholder("Project name"));
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| match event {
       InputEvent::PressEnter { .. } => this.submit(cx),
-      InputEvent::Change => cx.notify(),
+      InputEvent::Change => {
+        // A manually edited URL replaces a single picker choice.
+        let edited = matches!(this.selected_urls(cx), [url] if url.as_str() != this.input.read(cx).value().as_ref());
+        if let Some((picker, _)) = this.picker.as_ref().filter(|_| edited) {
+          picker.update(cx, |picker, cx| picker.clear_choice(cx));
+        }
+        this.error = None;
+        cx.notify();
+      }
       _ => {}
     });
     Self { mode: Mode::New, input, location, busy: false, error: None, accounts, picker: None, _subscription: subscription }
@@ -136,7 +144,9 @@ impl ProjectSetup {
         if importing {
           cx.emit(ProjectReady(path));
         } else {
+          // A new destination gives the user another chance to resolve a clone conflict.
           this.location = path;
+          this.error = None;
           cx.notify();
         }
       });
@@ -147,8 +157,11 @@ impl ProjectSetup {
   /// Shows the list of the connected accounts' repositories.
   fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let picker = cx.new(|cx| RepositoryPicker::new(self.accounts.items.clone(), self.accounts.keychain(), window, cx));
-    let subscription = cx.subscribe_in(&picker, window, |this, _, chosen: &RepositoryChosen, window, cx| {
-      this.input.update(cx, |input, cx| input.set_value(chosen.0.clone(), window, cx));
+    let subscription = cx.subscribe_in(&picker, window, |this, picker, _: &RepositoryChosen, window, cx| {
+      // Keep the editable URL in sync when the selection shrinks back to one or zero.
+      let url = picker.read(cx).selection().first().cloned().unwrap_or_default();
+      this.input.update(cx, |input, cx| input.set_value(url, window, cx));
+      this.error = None;
       cx.notify();
     });
     self.picker = Some((picker, subscription));
@@ -161,18 +174,32 @@ impl ProjectSetup {
     }
     let text = self.input.read(cx).value().to_string();
     if self.mode == Mode::Clone {
-      // Report invalid destinations before dismissing the form so they can be corrected immediately.
-      let Some(path) = self.destination(cx) else {
-        self.error = Some("Enter a repository URL.".into());
-        cx.notify();
-        return;
+      // Use the editable URL for single clones and the picker selection for a batch.
+      let urls = match self.selected_urls(cx) {
+        selected @ [_, _, ..] => selected.to_vec(),
+        _ => vec![text],
       };
-      if path.exists() {
-        self.error = Some(format!("{} already exists.", path.display()).into());
-        cx.notify();
-        return;
+      // Validate the entire batch before closing the form so conflicts can be corrected.
+      let mut destinations = HashSet::new();
+      for url in &urls {
+        let Some(name) = ws_git::repository_name(url) else {
+          self.error = Some("Enter a repository URL.".into());
+          cx.notify();
+          return;
+        };
+        let path = self.location.join(name);
+        if path.exists() {
+          self.error = Some(format!("{} already exists.", path.display()).into());
+          cx.notify();
+          return;
+        }
+        if !destinations.insert(path.clone()) {
+          self.error = Some(format!("More than one repository would clone into {}.", path.display()).into());
+          cx.notify();
+          return;
+        }
       }
-      cx.emit(CloneRequested { url: text, parent: self.location.clone() });
+      cx.emit(CloneRequested { urls, parent: self.location.clone() });
       return;
     }
     let location = self.location.clone();
@@ -201,6 +228,11 @@ pub(crate) fn field(caption: &'static str, muted: Hsla, content: impl IntoElemen
 }
 
 impl ProjectSetup {
+  /// Reads the selection from the picker that owns it.
+  fn selected_urls<'a>(&self, cx: &'a App) -> &'a [String] {
+    self.picker.as_ref().map_or(&[], |(picker, _)| picker.read(cx).selection())
+  }
+
   /// Where the project will end up, written out as the user types.
   fn destination(&self, cx: &App) -> Option<PathBuf> {
     let text = self.input.read(cx).value();
@@ -255,9 +287,12 @@ impl Render for ProjectSetup {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     let importing = self.mode == Mode::Import;
-    let (caption, action, action_icon) = match self.mode {
-      Mode::Clone => ("Repository URL", "Clone", "icons/download.svg"),
-      _ => ("Project name", "Create project", "icons/folder-plus.svg"),
+    // A batch uses its selected URLs, so show its count in place of the single URL field.
+    let count = self.selected_urls(cx).len();
+    let multiple = self.mode == Mode::Clone && count > 1;
+    let (action, action_icon) = match self.mode {
+      Mode::Clone => (if multiple { format!("Clone {count} repositories") } else { "Clone".into() }, "icons/download.svg"),
+      _ => ("Create project".into(), "icons/folder-plus.svg"),
     };
     let cards = h_flex().gap_2().children(MODES.map(|mode| self.mode_card(mode, cx)));
     let location = h_flex()
@@ -272,12 +307,18 @@ impl Render for ProjectSetup {
       .child(Icon::empty().path("icons/folder.svg").size_4().flex_none().text_color(theme.muted_foreground))
       .child(Label::new(crate::components::display_path(&self.location)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
       .child(Button::new("choose-location").label("Change…").small().ghost().on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))));
-    let destination = self.destination(cx).map(|path| {
-      let (icon, text) = if self.mode == Mode::Clone {
-        ("icons/download.svg", format!("Clones into {}", crate::components::display_path(&path)))
-      } else {
-        ("icons/git-branch.svg", format!("Creates {} with an empty Git repository on main", crate::components::display_path(&path)))
-      };
+    let summary = if multiple {
+      Some(("icons/download.svg", format!("Clones into separate folders in {}", crate::components::display_path(&self.location))))
+    } else {
+      self.destination(cx).map(|path| {
+        if self.mode == Mode::Clone {
+          ("icons/download.svg", format!("Clones into {}", crate::components::display_path(&path)))
+        } else {
+          ("icons/git-branch.svg", format!("Creates {} with an empty Git repository on main", crate::components::display_path(&path)))
+        }
+      })
+    };
+    let destination = summary.map(|(icon, text)| {
       h_flex()
         .gap_2()
         .items_center()
@@ -336,7 +377,7 @@ impl Render for ProjectSetup {
               .gap_2()
               .items_center()
               .child(if self.busy { Spinner::new().small().into_any_element() } else { Icon::empty().path(action_icon).size_4().into_any_element() })
-              .child(if self.busy { "Working…" } else { action }),
+              .child(if self.busy { "Working…".into() } else { action }),
           ),
         )
       });
@@ -352,11 +393,12 @@ impl Render for ProjectSetup {
           .pt_2()
           .child(cards)
           .when(!importing, |form| {
-            form.child(field(caption, theme.muted_foreground, Input::new(&self.input).border_color(palette.border))).child(field(
-              "Location",
-              theme.muted_foreground,
-              location,
-            ))
+            form
+              .when(!multiple, |form| {
+                let caption = if self.mode == Mode::Clone { "Repository URL" } else { "Project name" };
+                form.child(field(caption, theme.muted_foreground, Input::new(&self.input).border_color(palette.border)))
+              })
+              .child(field("Location", theme.muted_foreground, location))
           })
           .when_some(destination.filter(|_| !importing), |form, summary| form.child(summary))
           .when(self.mode == Mode::Clone, |form| match &self.picker {
