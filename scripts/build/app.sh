@@ -106,6 +106,8 @@ bundle() {
   rm -rf "$app_dir"
   mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
   cp "$project_dir/target/$configuration/ws-desktop" "$app_dir/Contents/MacOS/$product_name"
+  # TypeScript loads its standard declarations next to the executable.
+  bash "$project_dir/scripts/build/typescript.sh" "$project_dir/target" "$app_dir/Contents/Resources/TypeScript"
   if [[ "$(uname -m)" == arm64 ]]; then
     # Apple Intelligence needs the macOS 26 SDK; a release without it would lose the feature, so it is refused.
     if [[ "$configuration" == release && "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -lt 26 ]]; then
@@ -135,12 +137,15 @@ signing_identity() {
 
 # Local development signature. Distribution requires Developer ID + notarization.
 sign() {
-  local output identity helper="$app_dir/Contents/MacOS/$product_slug-apple-intelligence"
+  local output identity helper
   identity="$(signing_identity)"
   identity="${identity:--}"
-  if [[ -x "$helper" ]]; then
-    output="$(codesign --force --sign "$identity" "$helper" 2>&1)" || fail "$output"
-  fi
+  # Seal nested executables before sealing the containing application.
+  for helper in "$app_dir/Contents/MacOS/$product_slug-apple-intelligence" "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
+    if [[ -x "$helper" ]]; then
+      output="$(codesign --force --sign "$identity" "$helper" 2>&1)" || fail "$output"
+    fi
+  done
   output="$(codesign --force --sign "$identity" "$app_dir" 2>&1)" || fail "$output"
 }
 

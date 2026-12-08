@@ -43,8 +43,8 @@ pub fn language_id(path: &Path) -> Option<&'static str> {
   }
 }
 
-/// Looks for the project's TypeScript server, then an installed server on PATH. Both can load project code, so
-/// discovery requires the canonical workspace root approved by the user and a file inside it.
+/// Selects a project server, the bundled server, or an installed server on PATH. Discovery requires
+/// the canonical workspace root approved by the user and a file inside it.
 pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
   language_id(file)?;
   let root = trusted_root?;
@@ -75,8 +75,14 @@ pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
       return Some(Server { program: local, args: vec!["--stdio".into()], root: folder.to_path_buf() });
     }
   }
-  let fallback_root =
-    ancestors.find(|folder| ["tsconfig.json", "package.json", ".git"].iter().any(|marker| folder.join(marker).exists())).unwrap_or(parent);
+  let fallback_root = ancestors
+    .find(|folder| ["tsconfig.json", "jsconfig.json", "package.json", ".git"].iter().any(|marker| folder.join(marker).exists()))
+    .unwrap_or(parent);
+  // A packaged editor can start TypeScript without requiring Node or a separate server installation.
+  #[cfg(target_os = "macos")]
+  if let Some(program) = bundled_typescript() {
+    return Some(Server { program, args: vec!["--lsp".into(), "--stdio".into()], root: fallback_root.to_path_buf() });
+  }
   let mut folders: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
   folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
   folders
@@ -85,6 +91,18 @@ pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
     .map(|folder| folder.join("typescript-language-server"))
     .find(|candidate| candidate.is_file())
     .map(|program| Server { program, args: vec!["--stdio".into()], root: fallback_root.to_path_buf() })
+}
+
+/// Locate the signed compiler and language server in the running macOS application's resources.
+#[cfg(target_os = "macos")]
+fn bundled_typescript() -> Option<PathBuf> {
+  let executable = std::env::current_exe().ok()?;
+  let contents = executable.parent()?.parent()?;
+  if executable.parent()?.file_name()? != "MacOS" || contents.file_name()? != "Contents" {
+    return None;
+  }
+  let program = contents.join("Resources/TypeScript/lib/tsc");
+  program.is_file().then_some(program)
 }
 
 const MAX_HEADER: u64 = 8 * 1024;

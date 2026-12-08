@@ -80,7 +80,7 @@ project switch drops the sessions of the project left and starts those of the on
 Language Servers) forgets the approval and drops the sessions, pending sync tasks and diagnostics. A ⌘-click or hover that finds no server tells the
 user once why (`LanguageHint`): the project is not approved yet (with an Enable button), or no TypeScript server was found. `find_server` requires the file to resolve inside the approved root and looks up to that root for the
 project's own TypeScript (`node_modules/@typescript/typescript-<platform>/lib/tsc --lsp --stdio`, then `node_modules/.bin/typescript-language-server`),
-then for a `typescript-language-server` on the path. One server runs per discovered project folder
+then for the bundled native TypeScript server in macOS app resources, then for a `typescript-language-server` on the path. A packaged macOS app includes the server and its standard library declarations. An approved project can use them without installing Node or a separate language server. One server runs per discovered project folder
 (`languages`), with a FIFO writer, a framed reader and a watchdog. The transport limits incoming frame size, queued writes,
 pending requests and diagnostic updates. The watchdog closes stalled initialization and expires unanswered requests. An unexpected
 disconnect clears that server's diagnostics and triggers one delayed restart while the approval remains active:
