@@ -46,6 +46,7 @@ mod tab_actions;
 pub(crate) use problems::problem_origin;
 mod recovery;
 mod save;
+mod svg_preview;
 mod symbols;
 
 pub(crate) use definitions::{LanguageHint, OpenLocation};
@@ -54,6 +55,7 @@ pub(crate) use save::SaveOutcome;
 use indentation::FileIndentation;
 use problems::ProjectLanguage;
 use recovery::RecoveryWriter;
+use svg_preview::{SvgDocument, SvgPreview};
 use ws_language::{Problem, Server};
 use ws_storage::{FileVersion, ProjectEditorSettings};
 
@@ -140,6 +142,12 @@ enum PreviewFormat {
   Glb,
 }
 
+/// Decoded previews keep vector artwork available for viewport-sized rasterization.
+enum DecodedImage {
+  Raster(Arc<RenderImage>),
+  Svg(Arc<SvgDocument>),
+}
+
 impl PreviewFormat {
   /// Classify the preview format by extension without depending on letter case.
   fn for_path(path: &Path) -> Option<Self> {
@@ -157,7 +165,7 @@ impl PreviewFormat {
   }
 
   /// Convert a supported image into the render data consumed by the editor preview.
-  fn decode(self, path: &Path, source: Option<String>, renderer: SvgRenderer) -> Result<Arc<RenderImage>, String> {
+  fn decode(self, path: &Path, source: Option<String>, renderer: SvgRenderer) -> Result<DecodedImage, String> {
     match self {
       Self::Raster(format) => {
         let mut bytes = Vec::new();
@@ -165,20 +173,22 @@ impl PreviewFormat {
         if bytes.len() as u64 > MAX_IMAGE_BYTES {
           return Err("The image is too large to preview (64 MiB limit).".into());
         }
-        Image::from_bytes(format, bytes).to_image_data(renderer).map_err(|error| error.to_string())
+        Image::from_bytes(format, bytes).to_image_data(renderer).map(DecodedImage::Raster).map_err(|error| error.to_string())
       }
       Self::Svg => {
         let bytes = match source {
           Some(source) => source.into_bytes(),
           None => {
-            let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
-            if metadata.len() > MAX_FILE_BYTES {
-              return Err("The SVG is too large to preview.".into());
-            }
-            fs::read(path).map_err(|error| error.to_string())?
+            let mut bytes = Vec::new();
+            fs::File::open(path).and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+            bytes
           }
         };
-        renderer.render_single_frame(&bytes, 1.0).map_err(|error| error.to_string())
+        // Bound disk and unsaved source alike before handing them to the SVG parser.
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+          return Err("The SVG is too large to preview.".into());
+        }
+        SvgDocument::parse(&bytes, &renderer).map(Arc::new).map(DecodedImage::Svg)
       }
       Self::Glb => Err("A model is shown by the model viewer.".into()),
       Self::Icns => {
@@ -195,7 +205,7 @@ impl PreviewFormat {
           return Err("macOS could not decode the icon.".into());
         }
         let bytes = fs::read(png).map_err(|error| error.to_string())?;
-        Image::from_bytes(ImageFormat::Png, bytes).to_image_data(renderer).map_err(|error| error.to_string())
+        Image::from_bytes(ImageFormat::Png, bytes).to_image_data(renderer).map(DecodedImage::Raster).map_err(|error| error.to_string())
       }
     }
   }
@@ -205,6 +215,7 @@ impl PreviewFormat {
 enum ImagePreview {
   Loading { _task: Task<()> },
   Ready(Arc<RenderImage>),
+  Svg(Entity<SvgPreview>),
   Model(Entity<ModelViewer>),
   Failed(SharedString),
 }
@@ -834,7 +845,8 @@ impl EditorPanel {
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         let preview = match result {
-          Ok(image) => ImagePreview::Ready(image),
+          Ok(DecodedImage::Raster(image)) => ImagePreview::Ready(image),
+          Ok(DecodedImage::Svg(document)) => ImagePreview::Svg(cx.new(|_| SvgPreview::new(document))),
           Err(error) => ImagePreview::Failed(error.into()),
         };
         this.images.insert(key, preview);
@@ -1620,6 +1632,7 @@ impl Render for EditorPanel {
             Some(ImagePreview::Ready(image)) => {
               div().absolute().inset_4().child(img(image.clone()).size_full().min_w_0().min_h_0().object_fit(ObjectFit::Contain)).into_any_element()
             }
+            Some(ImagePreview::Svg(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Model(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Loading { .. }) => {
               Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child("Loading preview…"))).into_any_element()
