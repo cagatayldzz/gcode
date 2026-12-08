@@ -465,19 +465,16 @@ impl Workspace {
                   )
                 }),
             )
-            .child(Self::scrolling_list(
-              div().id("branch-list").max_h(list_height).overflow_y_scroll().track_scroll(&self.branch_scroll).child(
+            // Let the Kit draw the scrollbar inside the list when the rows overflow.
+            .child(
+              div().id("branch-list").max_h(list_height).overflow_y_scrollbar().child(
                 v_flex()
                   .pb_3()
                   .when(starts_with_row, |list| list.pt_3())
                   .when(rows.is_empty(), |list| list.child(Label::new("No matching branches").px_2().py_1().text_color(theme.muted_foreground)))
                   .children(rows),
               ),
-              &self.branch_scroll,
-              "branch-scrollbar",
-              &workspace,
-              cx,
-            ))
+            )
             .into_any_element()
         }
         BranchTab::PullRequests => {
@@ -715,19 +712,21 @@ impl Workspace {
               .child(add)
               .child(sort),
           )
-          .child(Self::scrolling_list(
-            div().id("repository-list").max_h(MENU_LIST_MAX_HEIGHT).overflow_y_scroll().track_scroll(&scroll).child(
-              v_flex()
-                .pb_3()
-                .when(!named, |list| list.pt_3())
-                .when(rows.is_empty(), |list| list.child(Label::new("No matching projects").px_3().py_1().text_color(theme.muted_foreground)))
-                .children(rows),
-            ),
-            &scroll,
-            "repository-scrollbar",
-            &workspace,
-            cx,
-          ))
+          // Overlay the Kit scrollbar and keep the handle so reopening starts at the top.
+          .child(
+            div()
+              .relative()
+              .child(
+                div().id("repository-list").max_h(MENU_LIST_MAX_HEIGHT).overflow_y_scroll().track_scroll(&scroll).child(
+                  v_flex()
+                    .pb_3()
+                    .when(!named, |list| list.pt_3())
+                    .when(rows.is_empty(), |list| list.child(Label::new("No matching projects").px_3().py_1().text_color(theme.muted_foreground)))
+                    .children(rows),
+                ),
+              )
+              .vertical_scrollbar(&scroll),
+          )
       })
   }
 }

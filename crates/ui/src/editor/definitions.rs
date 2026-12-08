@@ -11,6 +11,9 @@ use serde_json::{json, Value};
 use std::str::FromStr as _;
 use ws_language::Location;
 
+/// Minimum time a hover request stays pending, in addition to the editor's pointer debounce.
+const HOVER_PRESENTATION_DELAY: Duration = Duration::from_millis(500);
+
 /// The pending locations returned by a language server reference request.
 pub(crate) type ReferenceRequest = Task<std::result::Result<Vec<Location>, String>>;
 
@@ -171,11 +174,15 @@ impl HoverProvider for LanguageProvider {
   fn hover(&self, text: &Rope, offset: usize, _: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
     let Some(answer) = self.query("textDocument/hover", text, offset, None, cx) else { return Task::ready(Ok(None)) };
     let text = text.clone();
-    cx.background_executor().spawn(async move {
+    let executor = cx.background_executor();
+    let delay = executor.timer(HOVER_PRESENTATION_DELAY);
+    executor.spawn(async move {
+      // Let the server answer during the delay. The editor can cancel the task when the pointer moves away.
+      delay.await;
       let mut hover: Option<Hover> = serde_json::from_value(answer.await.ok().and_then(std::result::Result::ok).unwrap_or_default()).ok().flatten();
       if let Some(hover) = &mut hover {
         hover.range = hover.range.map(|range| editor_range(&text, range));
-        // Style the leading signature through the Kit's Markdown renderer so hover placement and selection stay native.
+        // Let the Kit's paragraph spacing separate the signature and documentation.
         if let HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value }) = &mut hover.contents {
           *value = format_hover_signature(value);
         }
@@ -185,7 +192,7 @@ impl HoverProvider for LanguageProvider {
   }
 }
 
-/// Give a leading fenced signature a visual rail while keeping the server's documentation below it.
+/// Remove the divider immediately after a leading signature to keep short hovers compact.
 fn format_hover_signature(markdown: &str) -> String {
   let source = markdown.trim_start_matches(['\r', '\n']);
   let Some((opening, body)) = source.split_once('\n') else { return markdown.to_owned() };
@@ -202,10 +209,15 @@ fn format_hover_signature(markdown: &str) -> String {
     signature_end += line.len();
     let candidate = line.trim_end().trim_start_matches(' ');
     if line.len() - line.trim_start_matches(' ').len() < 4 && candidate.len() >= fence_len && candidate.chars().all(|character| character == marker) {
-      // Keep the complete code fence inside the rail so syntax highlighting still applies.
-      let signature = source[..signature_end].lines().map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n");
-      let documentation = &source[signature_end..];
-      return if documentation.trim().is_empty() { signature } else { format!("{signature}\n\n{documentation}") };
+      // Strip only the section divider before the documentation; any rules within the prose stay intact.
+      let documentation = source[signature_end..].trim_start_matches(['\r', '\n']);
+      let Some((divider, documentation)) = documentation.split_once('\n') else { return markdown.to_owned() };
+      if divider.starts_with(['\t']) || divider.starts_with("    ") || !matches!(divider.trim(), "---" | "***" | "___") {
+        return markdown.to_owned();
+      }
+      let signature = source[..signature_end].trim_end_matches(['\r', '\n']);
+      let documentation = documentation.trim_start_matches(['\r', '\n']);
+      return format!("{signature}\n\n{documentation}");
     }
   }
   markdown.to_owned()
