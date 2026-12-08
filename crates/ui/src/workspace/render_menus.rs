@@ -373,6 +373,7 @@ impl Workspace {
             let focus = self.focus_handle.clone();
             h_flex()
               .id(SharedString::from(format!("branch-{name}")))
+              .test_support()
               .min_h_8()
               .gap_2()
               .px_3()

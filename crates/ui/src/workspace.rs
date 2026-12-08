@@ -489,7 +489,9 @@ pub struct Workspace {
   /// The branch the History list is compared with, if one was chosen.
   compare: Option<CompareView>,
   /// The branches the field offers while it is open; `None` while they are being read.
-  compare_choices: Option<BranchChoices>,
+  compare_choices: Option<Result<BranchChoices, SharedString>>,
+  /// Owns the read for the open branch picker so a newer request can replace it.
+  compare_choices_task: Option<Task<()>>,
   compare_open: bool,
   compare_filter: Entity<InputState>,
   compare_epoch: u64,
@@ -766,6 +768,7 @@ impl Workspace {
       history: Vec::new(),
       compare: None,
       compare_choices: None,
+      compare_choices_task: None,
       compare_open: false,
       compare_filter: compare_filter.clone(),
       compare_epoch: 0,

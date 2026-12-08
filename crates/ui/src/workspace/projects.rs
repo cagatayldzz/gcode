@@ -811,6 +811,7 @@ impl Workspace {
     self.compare = None;
     self.compare_open = false;
     self.compare_choices = None;
+    self.compare_choices_task = None;
     self.history_limit = HISTORY_PAGE;
     self.selected_commit = None;
     let after = self.projects.active.clone();
@@ -1030,7 +1031,12 @@ impl Workspace {
             let changed: HashSet<_> = status.changes.iter().map(|change| &change.path).collect();
             this.excluded.retain(|path| changed.contains(path));
           }
+          // The picker excludes the checked-out branch and measures every row against it.
+          let branch_changed = this.git.as_ref().map(|git| &git.branch) != git.as_ref().map(|git| &git.branch);
           this.git = git;
+          if branch_changed {
+            this.reload_compare_choices(cx);
+          }
           this.remember_remote();
           // The view of an extension shows the repository that is open.
           if this.sidebar_tab == SidebarTab::Contributed {

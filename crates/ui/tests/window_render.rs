@@ -342,6 +342,73 @@ fn open_window_with_project(cx: &mut TestAppContext) -> (Scratch, gpui_kit::AnyW
   (data, handle)
 }
 
+/// Changing branches through the toolbar refreshes the History picker while it is open.
+#[gpui_kit::test]
+fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestEventExt as _;
+
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(&["branch", "topic"]);
+
+  // Let the repository refresh discover the Git state, then open Git and History.
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(6.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tabs = window.find("git-view-header").bounds();
+    let point = gpui_kit::point(tabs.origin.x + tabs.size.width * 0.75, tabs.center().y);
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.within("compare-field").click("input-state", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("compare-close").is_some(), "the comparison picker opened");
+    window.find("compare-branch-topic");
+    assert!(window.try_find("compare-branch-main").is_none());
+    window.click("branch-trigger", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.click("branch-topic", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("compare-close").is_some());
+    assert!(window.try_find("compare-branch-main").is_some());
+    assert!(window.try_find("compare-branch-topic").is_none());
+  })
+  .unwrap();
+}
+
 /// Search rows share the viewport width, and the current file stays visible when its matches scroll.
 #[gpui_kit::test]
 fn search_pins_the_current_file_above_full_width_results(cx: &mut TestAppContext) {

@@ -435,28 +435,35 @@ impl Workspace {
     if self.compare.is_some() {
       self.clear_compare(window, cx);
     }
-    let Some(root) = self.projects.active.clone() else { return };
-    self.compare_open = true;
+    self.compare_open = self.projects.active.is_some();
+    self.reload_compare_choices(cx);
+  }
+
+  /// Read branch choices against the current HEAD while preserving the open picker and its filter.
+  pub(super) fn reload_compare_choices(&mut self, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone().filter(|_| self.compare_open) else { return };
     self.compare_choices = None;
     self.compare_epoch += 1;
     let epoch = self.compare_epoch;
     let work = cx.background_executor().spawn(async move { ws_git::compare_choices(&root) });
-    cx.spawn(async move |this, cx| {
+    self.compare_choices_task = Some(cx.spawn(async move |this, cx| {
       let found = work.await;
       let _ = this.update(cx, |this, cx| {
+        // A later checkout or a closed picker must not receive an older branch list.
         if this.compare_epoch == epoch && this.compare_open {
-          this.compare_choices = Some(found.unwrap_or_default());
+          this.compare_choices = Some(found.map_err(SharedString::from));
+          this.compare_choices_task = None;
           cx.notify();
         }
       });
-    })
-    .detach();
+    }));
     cx.notify();
   }
 
   /// Closes the list of branches and empties the field.
   pub(super) fn close_compare_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.compare_open = false;
+    self.compare_choices_task = None;
     self.compare_epoch += 1;
     self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
     window.blur(cx);
@@ -468,7 +475,7 @@ impl Workspace {
   pub(super) fn matching_compare_branches(&self, cx: &App) -> CompareGroups {
     let query = self.compare_filter.read(cx).value().trim().to_lowercase();
     let fits = |branch: &BranchRef| query.is_empty() || branch.name.to_lowercase().contains(&query);
-    let Some(choices) = &self.compare_choices else { return CompareGroups::default() };
+    let Some(Ok(choices)) = &self.compare_choices else { return CompareGroups::default() };
     let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path)).unwrap_or_default();
     let (favorites, rest): (Vec<_>, Vec<_>) =
       choices.branches.iter().filter(|branch| fits(branch)).cloned().partition(|branch| starred.contains(&branch.name));

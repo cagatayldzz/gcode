@@ -962,7 +962,14 @@ impl Workspace {
         .size_full()
         // Match the branch bar, review toolbar and diff controls across the split.
         .child(
-          v_flex().flex_none().justify_center().px_3().when(self.all_changes_open && self.git_view == GitView::Changes, |row| row.h_12()).child(tabs),
+          v_flex()
+            .id("git-view-header")
+            .test_support()
+            .flex_none()
+            .justify_center()
+            .px_3()
+            .when(self.all_changes_open && self.git_view == GitView::Changes, |row| row.h_12())
+            .child(tabs),
         )
         .child(body),
     )
@@ -1218,7 +1225,7 @@ impl Workspace {
       })
     };
     let field = div().w_full().child(field).into_any_element();
-    div().child(field).into_any_element()
+    div().id("compare-field").test_support().child(field).into_any_element()
   }
 
   /// The branches under the compare field: the default one, the ones used lately and all the others, each with how many commits
@@ -1236,6 +1243,10 @@ impl Workspace {
         .child(Label::new("Reading branches…").text_color(theme.muted_foreground))
         .into_any_element();
     }
+    // Keep read failures visible in the picker so they are distinct from an empty filter result.
+    if let Some(Err(error)) = &self.compare_choices {
+      return Label::new(format!("Could not read branches: {error}")).px_3().py_2().text_color(theme.danger).into_any_element();
+    }
     let groups = self.matching_compare_branches(cx);
     if groups.default.is_none() && groups.favorites.is_empty() && groups.recent.is_empty() && groups.other.is_empty() {
       return Label::new("No matching branches").px_2().py_1().text_color(theme.muted_foreground).into_any_element();
@@ -1248,6 +1259,7 @@ impl Workspace {
       let name = branch.name.clone();
       h_flex()
         .id(SharedString::from(format!("compare-branch-{}", branch.name)))
+        .test_support()
         .h_8()
         // The list scrolls, so a row must never shrink to fit: its height is what keeps the rows apart.
         .flex_none()
