@@ -158,6 +158,10 @@ pub struct Preferences {
   pub code_font_size: u32,
   /// The size of file and folder names in Explorer, in pixels.
   pub explorer_font_size: u32,
+  /// Write edited files to disk after a pause in typing.
+  pub auto_save: bool,
+  /// Reuse a temporary tab when files are opened with a single click.
+  pub preview_editors: bool,
   /// The instructions the commit message generator follows besides its rules; `None` is the built-in text, `Some("")` none at all.
   pub commit_instructions: Option<String>,
   /// Ask GitHub for a newer release when the app starts.
@@ -182,6 +186,8 @@ impl Default for Preferences {
       projects_dir: None,
       code_font_size: DEFAULT_CODE_FONT_SIZE,
       explorer_font_size: DEFAULT_EXPLORER_FONT_SIZE,
+      auto_save: false,
+      preview_editors: true,
       commit_instructions: None,
       check_updates: true,
       worktrees: true,
@@ -204,6 +210,8 @@ impl Preferences {
       projects_dir: root.get("projects_dir").and_then(Value::as_str).map(PathBuf::from),
       code_font_size: font_size(root.get("code_font_size"), DEFAULT_CODE_FONT_SIZE),
       explorer_font_size: font_size(root.get("explorer_font_size"), DEFAULT_EXPLORER_FONT_SIZE),
+      auto_save: root.get("auto_save").and_then(Value::as_bool).unwrap_or(false),
+      preview_editors: root.get("preview_editors").and_then(Value::as_bool).unwrap_or(true),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
@@ -221,6 +229,8 @@ impl Preferences {
       "projects_dir": self.projects_dir.as_ref().map(|path| path.to_string_lossy()),
       "code_font_size": self.code_font_size,
       "explorer_font_size": self.explorer_font_size,
+      "auto_save": self.auto_save,
+      "preview_editors": self.preview_editors,
       "commit_instructions": self.commit_instructions,
       "check_updates": self.check_updates,
       "worktrees": self.worktrees,

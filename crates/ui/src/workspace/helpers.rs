@@ -249,35 +249,6 @@ pub(super) fn count_badge(count: usize, cx: &App) -> Div {
   status_badge(cx).px_1().text_size(BADGE_FONT_SIZE).child(if count > 99 { "99+".to_string() } else { count.to_string() })
 }
 
-/// Choose the Explorer icon and color from the entry's name or language.
-pub(super) fn explorer_file_icon(path: &Path, palette: &crate::theme::Colors) -> Icon {
-  let (icon, color) = match path.file_name().and_then(|name| name.to_str()) {
-    Some(".editorconfig") => ("icons/settings.svg", palette.text_secondary),
-    Some(".gitignore") => ("icons/git-branch.svg", palette.text_secondary),
-    Some("README.md") => ("icons/info.svg", palette.link),
-    Some("bun.lock") => ("icons/braces.svg", palette.modified),
-    Some("Cargo.lock") => ("icons/list.svg", palette.text_secondary),
-    _ => match crate::editor::language_for(path) {
-      "toml" => ("icons/settings.svg", palette.text_secondary),
-      "json" => ("icons/braces.svg", palette.modified),
-      "rust" => ("icons/file-code.svg", palette.plist_icon),
-      "markdown" => ("icons/arrow-down-to-line.svg", palette.link),
-      "javascript" => ("icons/code.svg", palette.modified),
-      "typescript" | "tsx" => ("icons/file-braces.svg", palette.link),
-      "bash" => ("icons/terminal.svg", palette.text_secondary),
-      "html" | "xml" => ("icons/code-xml.svg", palette.plist_icon),
-      "css" => ("icons/palette.svg", palette.link),
-      "python" => ("icons/file-code-corner.svg", palette.link),
-      "swift" => ("icons/feather.svg", palette.plist_icon),
-      "go" => ("icons/file-code.svg", palette.link),
-      "yaml" => ("icons/list-tree.svg", palette.modified),
-      _ if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("plist")) => ("icons/rss.svg", palette.plist_icon),
-      _ => ("icons/file-text.svg", palette.text_secondary),
-    },
-  };
-  Icon::empty().path(icon).size_3().text_color(color)
-}
-
 /// Build a small button of the title band with the shared icon, selected state, and click target.
 pub(super) fn rail_button(
   id: impl Into<ElementId>,

@@ -65,7 +65,6 @@ pub(crate) struct Colors {
   pub explorer_guide: Hsla,
   pub explorer_selected: Hsla,
   pub explorer_selected_text: Hsla,
-  pub plist_icon: Hsla,
 
   /// Orange for the open activity log and running terminal commands.
   pub activity_accent: Hsla,
@@ -173,7 +172,6 @@ impl Colors {
       explorer_guide: hex(0x21262d),
       explorer_selected: hex_alpha(0x6e768166),
       explorer_selected_text: hex(0xe6edf3),
-      plist_icon: hex(0xf0883e),
       activity_accent: hex(0xf0883e),
       hover: hex_alpha(0x6e76811a),
       rail: hex(0x0d1117),
@@ -237,7 +235,6 @@ impl Colors {
       explorer_guide: hex(0xd8dee4),
       explorer_selected: hex_alpha(0xafb8c133),
       explorer_selected_text: text,
-      plist_icon: hex(0xbc4c00),
       activity_accent: hex(0xbc4c00),
       hover: hex_alpha(0xeaeef280),
       rail: hex(0xffffff),

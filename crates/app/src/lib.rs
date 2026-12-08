@@ -53,6 +53,8 @@ pub fn run() {
       KeyBinding::new("shift-alt-down", DuplicateLineDown, Some("Input && mode == editor")),
       KeyBinding::new("cmd-shift-k", DeleteLine, Some("Input && mode == editor")),
       KeyBinding::new("cmd-x", CutEditorText, Some("Input && mode == editor")),
+      KeyBinding::new("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),
+      KeyBinding::new("cmd-k cmd-u", ws_ui::CloseSavedEditorTabs, Some("EditorGroup")),
       // Editor navigation and debugging follow the standard desktop bindings.
       KeyBinding::new("cmd-shift-o", ShowOutline, Some("Input && mode == editor")),
       KeyBinding::new("cmd-k cmd-f", FormatSelection, Some("Input && mode == editor")),

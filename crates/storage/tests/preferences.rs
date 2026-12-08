@@ -13,6 +13,8 @@ fn preferences_survive_a_save_and_load() {
     projects_dir: Some(PathBuf::from("/work")),
     code_font_size: 15,
     explorer_font_size: 18,
+    auto_save: true,
+    preview_editors: false,
     commit_instructions: Some("Be brief.".into()),
     check_updates: false,
     worktrees: false,
@@ -44,6 +46,7 @@ fn font_sizes_default_and_stay_within_their_range() {
   assert_eq!(Preferences::default().explorer_font_size, 14);
 
   std::fs::write(&file, r#"{"theme": "dark"}"#).unwrap();
+  assert!(!Preferences::load(&file).auto_save, "existing profiles opt in to Auto Save");
   assert_eq!(Preferences::load(&file).code_font_size, 13);
   std::fs::write(&file, r#"{"code_font_size": 400}"#).unwrap();
   assert_eq!(Preferences::load(&file).code_font_size, 24);

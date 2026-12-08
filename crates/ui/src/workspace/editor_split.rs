@@ -8,6 +8,22 @@ impl Workspace {
     std::iter::once(self.editor_panel.clone()).chain(self.split_editor.clone())
   }
 
+  /// Share the active project's Git status with the Explorer and both editor groups.
+  pub(super) fn set_git_summary(&mut self, git: Option<Summary>, cx: &mut Context<Self>) {
+    let files = match (&self.projects.active, &git) {
+      (Some(root), Some(git)) => git.changes.iter().map(|change| (root.join(&change.path), change.kind)).collect(),
+      _ => HashMap::new(),
+    };
+    self.git = git;
+    // A branch or fetch update can leave the changed files identical. Keep tab rendering idle in that case.
+    if *self.file_status != files {
+      self.file_status = Rc::new(files);
+      for panel in self.editor_panels() {
+        panel.update(cx, |editor, cx| editor.set_file_status(self.file_status.clone(), cx));
+      }
+    }
+  }
+
   /// Resolve keyboard and menu actions to the editable group that last had document focus.
   pub(super) fn focused_editor(&self, window: &Window, cx: &App) -> Entity<EditorPanel> {
     self
@@ -90,7 +106,9 @@ impl Workspace {
     let trusted = self.editor_panel.read(cx).trusted_root();
     editor.update(cx, |editor, cx| {
       editor.share_recovery(&self.editor_panel, window, cx);
+      editor.set_tab_preferences(self.settings.clone());
       editor.set_root(root.clone(), cx);
+      editor.set_file_status(self.file_status.clone(), cx);
       for project in &self.projects.projects {
         editor.set_editor_preferences(project.path.clone(), project.editor, cx);
       }

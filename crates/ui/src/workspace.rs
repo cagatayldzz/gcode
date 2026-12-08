@@ -401,6 +401,8 @@ pub struct Workspace {
   /// The settings of the profile, shared by its windows.
   settings: Entity<SettingsModel>,
   git: Option<Summary>,
+  /// Git status by absolute path, shared by the Explorer and the editable groups.
+  file_status: Rc<HashMap<PathBuf, ws_git::ChangeKind>>,
   expanded: HashSet<PathBuf>,
   rows: Vec<explorer::Row>,
   selected_entry: Option<PathBuf>,
@@ -671,6 +673,7 @@ impl Workspace {
     let placement = Rc::new(Cell::new(None));
     let (dock, _skin) = DockSkin::dock_area("workspace-dock", Some(1), window, cx);
     let editor_panel = cx.new(|cx| EditorPanel::new(window, cx));
+    editor_panel.update(cx, |editor, _| editor.set_tab_preferences(settings.clone()));
     let mut projects = ProjectList::load(&profile.projects_path());
     // After a launch that did not finish, the first window opens without the project that was open: it may be what crashed. The saved
     // list stays as it is, so the project is one pick away.
@@ -708,6 +711,7 @@ impl Workspace {
       profile,
       settings: settings.clone(),
       git: None,
+      file_status: Rc::default(),
       expanded: HashSet::new(),
       rows: Vec::new(),
       selected_entry: None,
@@ -897,6 +901,16 @@ impl Workspace {
           this.announce_update(window, cx);
           this.report_rail_update(window, cx);
           let preferences = settings.read(cx).preferences.clone();
+          // Turning Auto Save off cancels every write that is still waiting on a timer.
+          if !preferences.auto_save {
+            this.editor_autosaves.clear();
+          }
+          // Keep an existing preview open as a normal tab in each group when previews are disabled.
+          if !preferences.preview_editors {
+            for editor in this.editor_panels() {
+              editor.update(cx, |editor, cx| editor.keep_preview_when_disabled(cx));
+            }
+          }
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
             eprintln!("Could not save the settings: {error}");
           }

@@ -367,6 +367,8 @@ impl SettingsWindow {
   fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let code = self.store.0.read(cx).preferences.code_font_size;
+    let auto_save = self.store.0.read(cx).preferences.auto_save;
+    let store = self.store.clone();
     let theme = cx.theme().clone();
     let preview = div()
       .px_4()
@@ -400,6 +402,12 @@ impl SettingsWindow {
             "Explorer font size",
             "The size of file and folder names in Explorer.",
             self.size_control("explorer-size", DEFAULT_EXPLORER_FONT_SIZE, |preferences| &mut preferences.explorer_font_size, cx),
+            &palette,
+          ),
+          row(
+            "Auto Save",
+            "Save edited files after a short pause in typing.",
+            Switch::new("auto-save").checked(auto_save).on_change(move |value, _, cx| store.update(cx, |preferences| preferences.auto_save = *value)),
             &palette,
           ),
         ],

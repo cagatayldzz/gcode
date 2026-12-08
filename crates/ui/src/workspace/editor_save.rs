@@ -89,6 +89,10 @@ impl Workspace {
 
   /// Reset the file's timer on each edit and save once other work on the buffer finishes.
   pub(super) fn schedule_autosave(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    // Only edits made with Auto Save enabled should schedule a disk write.
+    if !self.settings.read(cx).preferences.auto_save {
+      return;
+    }
     self.editor_autosaves.insert(
       path.clone(),
       cx.spawn_in(window, async move |this, cx| loop {

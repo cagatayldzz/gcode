@@ -29,6 +29,7 @@ mod diff_view;
 mod editor;
 mod explorer;
 mod extensions;
+mod file_icons;
 mod find_bar;
 mod job_scope;
 mod labels;
@@ -148,6 +149,12 @@ actions!(
     ReplaceInFile,
     // Closes the selected editor tab.
     CloseTab,
+    // Close all eligible tabs in the focused editor group.
+    CloseAllEditorTabs,
+    // Close saved tabs in the focused editor group.
+    CloseSavedEditorTabs,
+    // Open the focused group's searchable tab picker.
+    ShowOpenedEditors,
     // In a terminal: close the pane that has the keyboard. Only from menus: ⌘W never closes a terminal.
     ClosePane,
     // Inserts paths selected from the project mention picker into the terminal.
@@ -249,6 +256,7 @@ pub fn init(cx: &mut App) {
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Bold.ttf")),
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
+    std::borrow::Cow::Borrowed(include_bytes!("../assets/seti/seti.ttf")),
   ]) {
     eprintln!("Could not load fonts: {error}");
   }

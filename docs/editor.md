@@ -60,6 +60,7 @@ Two systems cover all languages:
 ## Files and saving
 
 - Only text files up to 2 MB open (images are previewed). A refused file shows a notification.
+- Edits stay in the buffer until you save with ⌘S. Enable **Auto Save** in **Settings → Editor** to save after a 500 ms pause in typing.
 - A background save compares the current file's resolved path and content hash with the editor's base version, or with the disk version
   approved in a conflict dialog. Storage stages the write atomically and rechecks the approved version before replacing the target.
   Deleted files can be recreated only after confirmation and only while the path is vacant.
@@ -113,11 +114,14 @@ direct edits to the current file and verifies that the document has not changed 
 Under the tabs a line shows the open file's path from the project's folder, one step per folder, with the file's icon at the end
 (`EditorPanel::render_breadcrumb`).
 
+Each editor group has a scrollable tab strip with fixed split and menu buttons. **Show Opened Editors** searches that group's open
+tabs in recently used order. The menu also closes all or saved tabs and controls the profile's preview-tab preference.
+
 ## Explorer marks
 
 The Explorer colors what the uncommitted changes touch: a changed file takes the color of its kind (new, modified, deleted, renamed,
-conflicted) and shows its one-letter mark; a folder that holds a changed file is colored and has a dot at its right. They are worked out
-once per frame from the repository summary (`ExplorerMarks`).
+conflicted) and shows its one-letter mark; a folder that holds a changed file is colored and has a dot at its right. The file tabs
+share the Explorer's status snapshot.
 
 ## Image previews
 

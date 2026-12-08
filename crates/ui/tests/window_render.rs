@@ -580,6 +580,8 @@ fn the_split_editor_saves_its_focused_file_with_the_terminal_docked(cx: &mut Tes
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   let data = scratch_data_dir();
+  // Exercise the opt-in background save path in the split editor.
+  ws_storage::Preferences { auto_save: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
   let project = data.path().join("project");
   fs::create_dir(&project).unwrap();
   let first = project.join("first.txt");
@@ -1087,6 +1089,11 @@ fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut T
   cx.dispatch_action(handle, ws_ui::MoveLineDown);
   cx.dispatch_action(handle, ws_ui::DuplicateLineDown);
   cx.dispatch_action(handle, ws_ui::DeleteLine);
+  // With default preferences, pausing after an edit leaves the disk contents alone.
+  cx.run_until_parked();
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "one\ntwo\nthree");
   cx.dispatch_action(handle, ws_ui::SaveFile);
   draw_every_window(cx);
   assert_eq!(fs::read_to_string(&file).unwrap(), "two\none\nthree");
@@ -1129,4 +1136,23 @@ fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut T
   cx.dispatch_action(handle, ws_ui::SaveFile);
   draw_every_window(cx);
   assert_eq!(fs::read_to_string(&file).unwrap(), "two\noXne\none\nthree");
+
+  // The opened-editor picker includes saved tabs and can return focus to one through its filter.
+  cx.dispatch_action(handle, ws_ui::ShowOpenedEditors);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    let row = gpui_kit::SharedString::from(format!("opened-editor-close:{}", file.display()));
+    assert!(window.try_find(row).is_some());
+    window.input("lines.css", cx);
+  })
+  .unwrap();
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  cx.dispatch_action(handle, ws_ui::CloseSavedEditorTabs);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, _| {
+    let tab = gpui_kit::SharedString::from(format!("close-tab:{}", file.display()));
+    assert!(window.try_find(tab).is_none());
+  })
+  .unwrap();
 }

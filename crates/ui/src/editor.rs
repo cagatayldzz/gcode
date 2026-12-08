@@ -1,7 +1,7 @@
 //! The editor area: tabs of code editors.
 
 use crate::close_order::CloseOrder;
-use crate::components::{strip, strip_tab};
+use crate::components::strip;
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
 use crate::minimap::{line_styles, Minimap};
@@ -40,6 +40,8 @@ mod formatting;
 pub(crate) mod git_changes;
 mod indentation;
 mod problems;
+mod selection_matches;
+mod tab_actions;
 pub(crate) use problems::problem_origin;
 mod recovery;
 mod save;
@@ -329,6 +331,10 @@ impl EventEmitter<ActiveTab> for EditorPanel {}
 /// Owns one group of editor tabs, buffers, previews, and file-specific background work.
 pub(crate) struct EditorPanel {
   tabs: Tabs,
+  /// Profile settings for the main and split tab strips.
+  tab_preferences: Option<crate::settings::Store>,
+  /// The active project's working-tree status for labels on file tabs.
+  file_status: Rc<HashMap<PathBuf, ws_git::ChangeKind>>,
   read_only: bool,
   /// Editors that are ready, by path. Reopening one is instant and keeps its unsaved text.
   files: HashMap<PathBuf, ReadyFile>,
@@ -494,6 +500,8 @@ impl EditorPanel {
     });
     Self {
       tabs: Tabs::default(),
+      tab_preferences: None,
+      file_status: Rc::default(),
       read_only,
       files: HashMap::new(),
       images: HashMap::new(),
@@ -637,6 +645,12 @@ impl EditorPanel {
     self.root = root;
   }
 
+  /// Update tab decorations from the same status snapshot the Explorer uses.
+  pub(crate) fn set_file_status(&mut self, status: Rc<HashMap<PathBuf, ws_git::ChangeKind>>, cx: &mut Context<Self>) {
+    self.file_status = status;
+    cx.notify();
+  }
+
   /// The path of the open file, a folder per step, under the tabs.
   fn render_breadcrumb(&self, path: &Path, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
@@ -660,12 +674,7 @@ impl EditorPanel {
       }
       row = if index == last {
         row.child(
-          gpui_kit::component::h_flex()
-            .gap_1()
-            .items_center()
-            .text_color(theme.foreground)
-            .child(Icon::new(IconName::File).size_4().text_color(theme.muted_foreground))
-            .child(name),
+          gpui_kit::component::h_flex().gap_1().items_center().text_color(theme.foreground).child(crate::file_icons::render(path, cx)).child(name),
         )
       } else {
         row.child(name)
@@ -759,15 +768,7 @@ impl EditorPanel {
         self.tabs.pinned.remove(path);
       }
       _ => {
-        let closing: Vec<_> = self.matching_tabs(*command, index).rev().collect();
-        for index in closing {
-          self.remove_tab(index);
-        }
-        if self.closes_search_report(*command) {
-          self.search_report = None;
-          self.report_active = false;
-        }
-        self.tabs.close_order.reset();
+        self.close_matching_tabs(*command, index);
         if *command == TabCommand::CloseOthers {
           if let Some(index) = self.tabs.items.iter().position(|open| open == path) {
             self.tabs.active = index;
@@ -810,7 +811,7 @@ impl EditorPanel {
       self.touch(&path);
     }
     self.report_active = false;
-    if preview {
+    if preview && self.preview_editors_enabled(cx) {
       if let Some(replaced) = self.tabs.show_preview(path) {
         self.images.remove(&replaced);
         self.svg_source.remove(&replaced);
@@ -1012,7 +1013,7 @@ impl EditorPanel {
         }
       }
     });
-    let cursor = cx.observe(&state, |_, _, cx| cx.notify());
+    let cursor = selection_matches::observe(&state, cx);
     let minimap = cx.new(|cx| Minimap::new(state.clone(), language, cx));
     let config_path = path.to_path_buf();
     let state_id = state.entity_id();
@@ -1482,18 +1483,26 @@ impl BasePanel for EditorPanel {
 impl EditorPanel {
   /// The tab bar, drawn by the panel itself so the first tab sits at the edge of the pane.
   fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = crate::theme::colors(cx);
     let tabs = self.tabs.items.iter().enumerate().map(|(index, path)| {
       let panel = cx.entity().downgrade();
       let target = path.clone();
       let close_target = path.clone();
       let close_focus = self.focus_handle.clone();
       let focus = self.focus_handle.clone();
+      let active = !self.report_active && index == self.tabs.active;
       let name = format!("{}{}", display_name(path), if self.is_dirty(path) { " •" } else { "" });
+      // Unsaved buffer edits keep their own dot. The name and letter reflect the file's Git status.
+      let status = self.file_status.get(path).copied();
       let label = gpui_kit::component::h_flex()
         .gap_1()
         .when(self.tabs.preview.as_ref() == Some(path), |label| label.italic())
         .when(self.tabs.pinned.contains(path), |label| label.child(Icon::empty().path("icons/pin.svg").size_3()))
-        .child(name);
+        .child(crate::file_icons::render(path, cx))
+        .child(div().max_w_48().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
+        .when_some(status, |label, kind| {
+          label.text_color(crate::components::kind_color(kind, &palette)).child(div().text_size(crate::theme::FONT_SIZE_SM).child(kind.mark()))
+        });
       let close = Button::new(SharedString::from(format!("close-tab:{}", path.display())))
         .ghost()
         .xsmall()
@@ -1503,7 +1512,8 @@ impl EditorPanel {
           cx.stop_propagation();
           close_focus.dispatch_action(&EditorTabAction(TabCommand::Close, close_target.clone()), window, cx);
         });
-      strip_tab(SharedString::from(format!("editor-tab:{}", path.display())), label, !self.report_active && index == self.tabs.active, close, cx)
+      self
+        .compact_tab(SharedString::from(format!("editor-tab:{}", path.display())), label, active, close, cx)
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
           this.activate(index, cx);
           if event.click_count() >= 2 {
@@ -1542,18 +1552,34 @@ impl EditorPanel {
             .item(PopupMenuItem::new(pin_label).action(Box::new(EditorTabAction(pin_command, target.clone()))))
         })
     });
-    strip(cx).children(tabs).children(self.search_report.as_ref().map(|(title, _)| {
+    let report = self.search_report.as_ref().map(|(title, _)| {
       let close = Button::new("close-search-report").ghost().xsmall().icon(IconName::Close).tooltip("Close search results").on_click(cx.listener(
         |this, _, _, cx| {
           cx.stop_propagation();
           this.close_report(cx);
         },
       ));
-      strip_tab("search-report-tab".into(), title.clone(), self.report_active, close, cx).on_click(cx.listener(|this, _, _, cx| {
+      self.compact_tab("search-report-tab".into(), title.clone(), self.report_active, close, cx).on_click(cx.listener(|this, _, _, cx| {
         this.report_active = true;
         this.announce(cx);
       }))
-    }))
+    });
+    // Scroll only the tab list so group controls remain available when many files are open.
+    strip(cx)
+      .child(
+        gpui_kit::component::h_flex()
+          .id("editor-tab-list")
+          .flex_1()
+          .min_w_0()
+          .h_full()
+          .gap_1()
+          .px_2()
+          .items_center()
+          .overflow_x_scroll()
+          .children(tabs)
+          .children(report),
+      )
+      .when(self.tab_preferences.is_some(), |bar| bar.child(self.tab_strip_actions(cx)))
   }
 }
 
@@ -1725,7 +1751,12 @@ impl Render for EditorPanel {
     let tabs = (!self.tabs.items.is_empty() || self.search_report.is_some()).then(|| self.render_tabs(cx));
     v_flex()
       .track_focus(&self.focus_handle)
+      .key_context("EditorGroup")
       .on_action(cx.listener(Self::run_tab_action))
+      .on_action(cx.listener(Self::close_all_editor_tabs))
+      .on_action(cx.listener(Self::close_saved_editor_tabs))
+      .on_action(cx.listener(Self::show_opened_editors))
+      .on_action(cx.listener(Self::toggle_preview_editors))
       .relative()
       .size_full()
       .children(tabs)

@@ -110,6 +110,8 @@ their original files. Force quit or a crash restores only changes that reached a
   "projects_dir": null,
   "code_font_size": 13,
   "explorer_font_size": 14,
+  "auto_save": false,
+  "preview_editors": true,
   "commit_instructions": null,
   "check_updates": true,
   "worktrees": true,

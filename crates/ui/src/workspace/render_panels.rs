@@ -2,33 +2,29 @@
 
 use super::*;
 
-/// What the project's uncommitted changes mean for the Explorer: the changed files with their kind, and every folder that holds
-/// one. Worked out once per frame, not per row.
-#[derive(Default)]
-pub(super) struct ExplorerMarks {
-  files: HashMap<PathBuf, ws_git::ChangeKind>,
-  folders: HashSet<PathBuf>,
-}
-
 impl Workspace {
-  /// Compute the working-tree status marks shown beside Explorer entries.
-  fn explorer_marks(&self) -> ExplorerMarks {
-    let mut marks = ExplorerMarks::default();
-    let (Some(root), Some(git)) = (self.projects.active.as_ref(), self.git.as_ref()) else { return marks };
-    for change in &git.changes {
-      let path = root.join(&change.path);
+  /// Collect folders that contain working-tree changes once for the Explorer.
+  fn explorer_changed_folders(&self) -> HashSet<PathBuf> {
+    let mut folders = HashSet::new();
+    let Some(root) = &self.projects.active else { return folders };
+    for path in self.file_status.keys() {
       for folder in path.ancestors().skip(1).take_while(|folder| folder.starts_with(root) && *folder != root.as_path()) {
-        if !marks.folders.insert(folder.to_path_buf()) {
+        if !folders.insert(folder.to_path_buf()) {
           break;
         }
       }
-      marks.files.insert(path, change.kind);
     }
-    marks
+    folders
   }
 
   /// One line of the folder tree.
-  pub(super) fn explorer_row(&self, row: &explorer::Row, marks: &ExplorerMarks, font_size: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn explorer_row(
+    &self,
+    row: &explorer::Row,
+    changed_folders: &HashSet<PathBuf>,
+    font_size: Pixels,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     let path = row.path.clone();
@@ -36,15 +32,12 @@ impl Workspace {
       if self.explorer_selection.is_empty() { self.selected_entry.as_ref() == Some(&row.path) } else { self.explorer_selection.contains(&row.path) };
     let dim = if row.ignored && !selected { 0.55 } else { 1. };
     // A changed file takes the color of its kind, and a folder that holds changed files the color of a modified one.
-    let change_color = |kind: ws_git::ChangeKind| match kind {
-      ws_git::ChangeKind::New => palette.new,
-      ws_git::ChangeKind::Modified => palette.modified,
-      ws_git::ChangeKind::Deleted => palette.deleted,
-      ws_git::ChangeKind::Renamed => palette.renamed,
-      ws_git::ChangeKind::Conflicted => palette.conflicted,
+    let changed = self.file_status.get(&row.path).copied();
+    let mark_color = if row.is_dir {
+      changed_folders.contains(&row.path).then_some(palette.modified)
+    } else {
+      changed.map(|kind| crate::components::kind_color(kind, &palette))
     };
-    let changed = marks.files.get(&row.path).copied();
-    let mark_color = if row.is_dir { marks.folders.contains(&row.path).then_some(palette.modified) } else { changed.map(change_color) };
     let icon_color = if selected { palette.explorer_selected_text } else { theme.muted_foreground };
     let open = self.expanded.contains(&row.path);
     let menu = self.explorer_menu(Some(row), cx);
@@ -70,7 +63,7 @@ impl Workspace {
       }))
       // Use the simple folder silhouette for both collapsed and expanded directories.
       .when(row.is_dir, |entry| entry.child(Icon::empty().path("icons/folder.svg").size_4().text_color(icon_color).opacity(dim)))
-      .when(!row.is_dir, |entry| entry.child(explorer_file_icon(&row.path, &palette).opacity(dim)))
+      .when(!row.is_dir, |entry| entry.child(crate::file_icons::render(&row.path, cx).opacity(dim)))
       .child(
         Label::new(row.name.clone())
           .text_size(font_size)
@@ -78,7 +71,8 @@ impl Workspace {
           .when_some(mark_color, |label, color| label.text_color(color))
           // Git ignored entries use a foreground token instead of a blend with the sidebar.
           .when(row.ignored, |label| label.text_color(palette.ignored))
-          .when(selected, |label| label.text_color(palette.explorer_selected_text))
+          // Keep a changed file's status color even while it is selected.
+          .when(selected && changed.is_none(), |label| label.text_color(palette.explorer_selected_text))
           .flex_1()
           .min_w_0()
           .overflow_hidden()
@@ -151,7 +145,7 @@ impl Workspace {
   /// Render the visible rows of the active project's Explorer and their actions.
   pub(super) fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
     // Only the lines in view are built, laid out and drawn: a project can have thousands of entries.
-    let marks = self.explorer_marks();
+    let marks = self.explorer_changed_folders();
     let list = uniform_list(
       "explorer-rows",
       self.rows.len(),
@@ -301,8 +295,8 @@ impl Workspace {
           }
           workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
         });
-        // Show a blue dot on the Git button when the project has changed files.
-        let badge = (tab == SidebarTab::Git && changed > 0).then(|| activity_corner_dot(cx.theme().primary, cx));
+        // Both views show working-tree changes, so use the same status dot for their shortcuts.
+        let badge = (matches!(tab, SidebarTab::Explorer | SidebarTab::Git) && changed > 0).then(|| activity_corner_dot(cx.theme().primary, cx));
         (tab.id().to_string(), cell().child(button_frame().child(button).children(badge)).into_any_element())
       })
       .collect();

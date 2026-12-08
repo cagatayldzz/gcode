@@ -848,7 +848,7 @@ impl Workspace {
     self.reload_project_config(window, cx);
     // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
     // follows from the background, so that switching projects does not wait for it.
-    self.git = git_known;
+    self.set_git_summary(git_known, cx);
     // A clone has not produced a stable repository yet; defer indexing and file watchers until it finishes.
     if after.as_ref().is_some_and(|root| self.clone_work.as_ref().is_some_and(|work| &work.root == root)) {
       self.rows.clear();
@@ -1033,7 +1033,7 @@ impl Workspace {
           }
           // The picker excludes the checked-out branch and measures every row against it.
           let branch_changed = this.git.as_ref().map(|git| &git.branch) != git.as_ref().map(|git| &git.branch);
-          this.git = git;
+          this.set_git_summary(git, cx);
           if branch_changed {
             this.reload_compare_choices(cx);
           }
