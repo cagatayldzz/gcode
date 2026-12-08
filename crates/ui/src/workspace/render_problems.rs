@@ -1,6 +1,7 @@
 //! The Problems panel: the errors and warnings the language server found in the project's files.
 
 use super::*;
+use gpui_kit::component::clipboard::Clipboard;
 use ws_language::Severity;
 
 impl Workspace {
@@ -55,12 +56,7 @@ impl Workspace {
           Severity::Error => ("icons/circle-x.svg", palette.deleted),
           _ => ("icons/triangle-alert.svg", palette.modified),
         };
-        let origin = match (&problem.source, &problem.code) {
-          (Some(source), Some(code)) => format!("{source}({code})"),
-          (None, Some(code)) => code.clone(),
-          (Some(source), None) => source.clone(),
-          (None, None) => String::new(),
-        };
+        let origin = crate::editor::problem_origin(&problem);
         let id = SharedString::from(format!(
           "problem:{}:{}:{}:{}",
           file.path.display(),
@@ -72,7 +68,7 @@ impl Workspace {
         let (line, column) = (problem.line, problem.column);
         list = list.child(
           h_flex()
-            .id(id)
+            .id(id.clone())
             .px_6()
             .py_1()
             .gap_2()
@@ -80,13 +76,17 @@ impl Workspace {
             .cursor_pointer()
             .hover(|row| row.bg(palette.hover))
             .child(Icon::empty().path(icon).size_4().flex_none().text_color(color))
-            .child(Label::new(problem.message).flex_none().max_w_full().overflow_hidden().whitespace_nowrap().text_ellipsis())
+            .child(Label::new(problem.message.clone()).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
             .child(Label::new(origin).flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
             .child(
               Label::new(format!("[Ln {}, Col {}]", problem.line + 1, problem.column + 1))
                 .flex_none()
                 .text_size(FONT_SIZE_SM)
                 .text_color(palette.text_secondary),
+            )
+            // Offer the full message even when the row truncates it.
+            .child(
+              div().flex_none().child(Clipboard::new(SharedString::from(format!("{id}-copy"))).value(problem.message).tooltip("Copy diagnostic")),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.open_problem(path.clone(), line, column, window, cx))),
         );

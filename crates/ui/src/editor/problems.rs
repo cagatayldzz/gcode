@@ -237,7 +237,8 @@ impl EditorPanel {
       let text = state.text().clone();
       if let Some(set) = state.diagnostics_mut() {
         set.reset(&text);
-        set.extend(problems.iter().map(diagnostic));
+        // Kit opens one hover per position. Group messages that start there while keeping each original problem for navigation and fixes.
+        set.extend(problems.chunk_by(|left, right| (left.line, left.column) == (right.line, right.column)).map(diagnostic));
       }
       cx.notify();
     });
@@ -268,15 +269,41 @@ impl EditorPanel {
   }
 }
 
-/// Apply a diagnostic update only where its document version still matches.
-fn diagnostic(problem: &Problem) -> Diagnostic {
+/// Build the selectable Markdown card and underline for problems at the same start position.
+fn diagnostic(problems: &[Problem]) -> Diagnostic {
+  let problem = &problems[0];
+  let end = problems.iter().map(|problem| (problem.end_line, problem.end_column)).max().unwrap_or((problem.end_line, problem.end_column));
+  let severity =
+    if problems.iter().any(|problem| problem.severity == Severity::Error) { DiagnosticSeverity::Error } else { DiagnosticSeverity::Warning };
+  let message = problems
+    .iter()
+    .map(|problem| {
+      let label = if problem.severity == Severity::Error { "Error" } else { "Warning" };
+      let description = crate::components::plain_markdown(&problem.message);
+      let origin = problem_origin(problem);
+      if origin.is_empty() {
+        format!("**{label}** · {description}")
+      } else {
+        format!("**{label}** · {description} · *{}*", crate::components::plain_markdown(&origin))
+      }
+    })
+    .collect::<Vec<_>>()
+    .join("\n\n");
   Diagnostic {
-    range: Position { line: problem.line, character: problem.column }..Position { line: problem.end_line, character: problem.end_column },
-    severity: if problem.severity == Severity::Error { DiagnosticSeverity::Error } else { DiagnosticSeverity::Warning },
-    code: problem.code.clone().map(Into::into),
-    source: problem.source.clone().map(Into::into),
-    message: problem.message.clone().into(),
+    range: Position { line: problem.line, character: problem.column }..Position { line: end.0, character: end.1 },
+    severity,
+    message: message.into(),
     ..Default::default()
+  }
+}
+
+/// Format the source and code shared by the hover and Problems panel.
+pub(crate) fn problem_origin(problem: &Problem) -> String {
+  match (&problem.source, &problem.code) {
+    (Some(source), Some(code)) => format!("{source}({code})"),
+    (None, Some(code)) => code.clone(),
+    (Some(source), None) => source.clone(),
+    (None, None) => String::new(),
   }
 }
 

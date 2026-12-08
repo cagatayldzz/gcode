@@ -172,8 +172,8 @@ pub(crate) fn skeleton_lines(count: usize) -> AnyElement {
 /// The text size of a path in the Changes list.
 pub(crate) const CHANGE_PATH_FONT_SIZE: Pixels = px(14.);
 
-/// Escapes what Markdown would read as formatting, so that a path shows as it is written.
-fn plain_markdown(text: &str) -> String {
+/// Escape Markdown punctuation so plain text displays as written.
+pub(crate) fn plain_markdown(text: &str) -> String {
   let mut escaped = String::with_capacity(text.len());
   for character in text.chars() {
     if "\\`*_{}[]<>()#+-.!|~".contains(character) {

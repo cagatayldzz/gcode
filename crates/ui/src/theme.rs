@@ -309,6 +309,16 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     style.editor_line_number = Some(c.editor_line_number);
     style.editor_invisible = Some(c.editor_whitespace);
     style.editor_active_line_number = Some(c.text);
+    // Use the editor widget surface for diagnostic cards while retaining severity colors for underlines.
+    if let Ok(mut status) = serde_json::to_value(&style.status) {
+      status["error.background"] = serde_json::json!(c.widget);
+      status["error.border"] = serde_json::json!(c.border);
+      status["warning.background"] = serde_json::json!(c.widget);
+      status["warning.border"] = serde_json::json!(c.border);
+      if let Ok(status) = serde_json::from_value(status) {
+        style.status = status;
+      }
+    }
     crate::syntax::apply_palette(&mut style.syntax, c.text, dark);
 
     let colors = &mut theme.colors;

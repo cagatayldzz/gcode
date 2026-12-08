@@ -40,6 +40,7 @@ mod formatting;
 pub(crate) mod git_changes;
 mod indentation;
 mod problems;
+pub(crate) use problems::problem_origin;
 mod recovery;
 mod save;
 mod symbols;
