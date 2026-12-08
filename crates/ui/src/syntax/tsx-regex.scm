@@ -3,6 +3,7 @@
 (character_class_escape) @constant
 (group_name) @variable
 [
+  (count_quantifier)
   (start_assertion)
   (end_assertion)
   (boundary_assertion)

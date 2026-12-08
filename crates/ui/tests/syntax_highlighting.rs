@@ -101,7 +101,7 @@ fn github_themes_match_the_reference_colors() {
     ("sample.html", include_str!("syntax-samples/sample.html"), 15),
     ("sample.js", include_str!("syntax-samples/sample.js"), 48),
     ("sample.mjs", include_str!("syntax-samples/sample.mjs"), 7),
-    ("sample.ts", include_str!("syntax-samples/sample.ts"), 60),
+    ("sample.ts", include_str!("syntax-samples/sample.ts"), 1),
     ("sample.tsx", include_str!("syntax-samples/sample.tsx"), 0),
     ("sample.json", include_str!("syntax-samples/sample.json"), 4),
     ("bun.lock", include_str!("syntax-samples/bun.lock"), 0),

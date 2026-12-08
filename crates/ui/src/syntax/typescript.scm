@@ -8,13 +8,24 @@
 (escape_sequence) @keyword
 (regex ["/"] @string)
 (regex_flags) @keyword
+(template_substitution (member_expression "." @string))
+(template_substitution (call_expression function: (member_expression "." @string)))
 (template_substitution (call_expression arguments: (arguments ["(" ")"] @string)))
 (comment) @comment
-[(number) (true) (false) (null) (undefined) (this) (super) (predefined_type)] @constant
+[(number) (true) (false) (null) (undefined) (this) (super) (this_type) (predefined_type)] @constant
 
 ; Constructor declarations, predicates and index signatures have explicit syntactic roles.
 ((method_definition name: (property_identifier) @keyword) (#eq? @keyword "constructor"))
 (index_signature name: (identifier) @constructor ":" @keyword)
+(type_predicate_annotation ":" @keyword)
+(asserts_annotation ":" @keyword)
+(asserts "asserts" @keyword)
+(asserts (identifier) @constructor)
+(type_predicate name: (identifier) @constructor "is" @keyword)
+
+; Labels are entity names, and a namespace wildcard is an import operand.
+(statement_identifier) @constructor
+(namespace_import "*" @constant)
 
 ; Calls and declarations use the function color including methods and arrow-valued bindings.
 [
@@ -24,6 +35,9 @@
   (generator_function name: (identifier) @function)
   (method_definition name: [(property_identifier) (private_property_identifier)] @function)
   (method_signature name: (property_identifier) @function)
+  (abstract_method_signature name: (property_identifier) @function)
+  (required_parameter pattern: (identifier) @function type: (type_annotation (function_type)))
+  (optional_parameter pattern: (identifier) @function type: (type_annotation (function_type)))
   (property_signature name: (property_identifier) @function type: (type_annotation (function_type)))
   (call_expression function: (identifier) @function)
   (new_expression constructor: (identifier) @function)
@@ -62,6 +76,10 @@
 (lexical_declaration kind: "const" (variable_declarator name: (identifier) @constant))
 (lexical_declaration kind: "const" (variable_declarator name: (array_pattern (identifier) @constant)))
 (lexical_declaration kind: "const" (variable_declarator name: (object_pattern (shorthand_property_identifier_pattern) @constant)))
+; Tree-sitter stores a for-of binding directly on the loop rather than in a declarator.
+(for_in_statement kind: "const" left: (identifier) @constant)
+(for_in_statement kind: "const" left: (array_pattern (identifier) @constant))
+(for_in_statement kind: "const" left: (object_pattern (shorthand_property_identifier_pattern) @constant))
 (enum_assignment name: (property_identifier) @constant)
 (enum_body name: (property_identifier) @constant)
 
