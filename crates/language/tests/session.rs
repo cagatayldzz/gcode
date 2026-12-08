@@ -18,7 +18,8 @@ fn initialization_sends_the_latest_open_text_before_changes_and_requests() {
   session.sync(&path, "🦀 workspace");
   let update = block_on(updates.next()).unwrap();
   assert_eq!(update.path, path);
-  assert_eq!(update.problems[0].message, "Current diagnostic");
+  let ws_language::UpdateKind::Problems(problems) = update.kind else { panic!("expected diagnostics") };
+  assert_eq!(problems[0].message, "Current diagnostic");
   assert!(session.matches_document(&path, update.version, "🦀 workspace"));
   assert!(!session.matches_document(&path, update.version, "🦀 new text"));
 
@@ -85,4 +86,33 @@ fn formatting_capability_and_remote_errors_are_reported() {
   let edits: Vec<lsp_types::TextEdit> = serde_json::from_value(reply).unwrap();
   assert_eq!(ws_language::apply_text_edits("🦀 workspace", &edits).unwrap(), "🦀 workspace formatted");
   assert_eq!(block_on(session.request("test/error", json!({}))).unwrap().unwrap_err(), "Formatter refused");
+}
+
+/// Verify callback and constant roles, UTF-16 offsets, and rejection of superseded results.
+#[test]
+fn semantic_colors_follow_server_roles_and_the_latest_document_version() {
+  use ws_language::{SemanticToken, SymbolRole, UpdateKind};
+
+  let root = tempfile::tempdir().unwrap();
+  let path = root.path().join("index.tsx");
+  let (session, mut updates) = Session::start(&server(root.path(), "semantic")).unwrap();
+  let initial = "🦀 handleClick\r\ntotalPages";
+  session.sync(&path, initial);
+  let update = block_on(updates.next()).unwrap();
+  assert_eq!(update.path, path);
+  assert!(session.matches_document(&path, update.version, initial));
+  assert_eq!(
+    update.kind,
+    UpdateKind::Semantic(vec![
+      SemanticToken { range: 5..16, role: SymbolRole::Function },
+      SemanticToken { range: 18..28, role: SymbolRole::Constant },
+    ])
+  );
+  assert_eq!(block_on(updates.next()).unwrap().kind, UpdateKind::Problems(Vec::new()));
+
+  session.sync(&path, "older");
+  session.sync(&path, "new handleClick");
+  let update = block_on(updates.next()).unwrap();
+  assert!(session.matches_document(&path, update.version, "new handleClick"));
+  assert_eq!(update.kind, UpdateKind::Semantic(vec![SemanticToken { range: 4..15, role: SymbolRole::Function }]));
 }

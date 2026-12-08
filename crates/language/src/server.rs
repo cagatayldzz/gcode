@@ -1,6 +1,10 @@
 //! Owns TypeScript language-server discovery, JSON-RPC sessions, and the lifecycle of open documents.
 
-use crate::{file_path, file_uri, Location, Problem, Severity};
+use crate::{
+  file_path, file_uri,
+  semantic::{Legend, TOKEN_MODIFIERS, TOKEN_TYPES},
+  Location, Problem, SemanticToken, Severity,
+};
 use futures::channel::{
   mpsc::{channel, Receiver, Sender},
   oneshot,
@@ -15,12 +19,19 @@ use std::{
   time::{Duration, Instant},
 };
 
-/// The problems of one file, as the server last reported them. An empty list means the file is clean.
+/// A language server result tied to an exact document version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Update {
   pub path: PathBuf,
   pub version: i64,
-  pub problems: Vec<Problem>,
+  pub kind: UpdateKind,
+}
+
+/// Independent overlays that can be refreshed without changing one another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdateKind {
+  Problems(Vec<Problem>),
+  Semantic(Vec<SemanticToken>),
 }
 
 /// How to start a language server: a program, its arguments and the project folder it serves. Files that share a root
@@ -122,6 +133,7 @@ struct Document {
 enum Reply {
   Request(oneshot::Sender<Result<Value, String>>),
   Diagnostic(PathBuf, i64),
+  Semantic(PathBuf, i64),
 }
 
 /// Associates an outstanding request with its reply handler and timeout.
@@ -136,6 +148,8 @@ struct State {
   ready: bool,
   stopped: bool,
   supports_pull_diagnostics: bool,
+  /// The semantic-token indices advertised by the current server.
+  semantic_legend: Option<Legend>,
   incremental_sync: bool,
   formatting: bool,
   /// Whether the server advertises formatting a selected range.
@@ -201,6 +215,23 @@ impl Shared {
       );
     }
   }
+  /// Request the current symbol roles after opening or changing a document.
+  fn semantic_tokens(&self, state: &mut State, path: &Path, version: i64) {
+    if state.semantic_legend.is_none() {
+      return;
+    }
+    // A response for an earlier document version cannot update its colors.
+    state.pending.retain(|_, pending| !matches!(&pending.reply, Reply::Semantic(other, _) if other == path));
+    if let Some(id) = state.request_id(Reply::Semantic(path.to_path_buf(), version)) {
+      self.write(
+        state,
+        json!({
+          "jsonrpc": "2.0", "id": id, "method": "textDocument/semanticTokens/full",
+          "params": { "textDocument": { "uri": file_uri(path) } },
+        }),
+      );
+    }
+  }
 }
 
 /// A running language server for one project.
@@ -210,7 +241,7 @@ pub struct Session {
 }
 
 impl Session {
-  /// Problems arrive until the server exits or the connection is closed.
+  /// Diagnostics and semantic tokens arrive until the server exits or the connection is closed.
   pub fn start(server: &Server) -> io::Result<(Session, Receiver<Update>)> {
     let mut child = Command::new(&server.program)
       .args(&server.args)
@@ -281,7 +312,11 @@ impl Session {
             "diagnostic": { "dynamicRegistration": false },
             "completion": { "completionItem": { "snippetSupport": false, "documentationFormat": ["markdown", "plaintext"] } },
             "codeAction": { "codeActionLiteralSupport": { "codeActionKind": { "valueSet": ["quickfix"] } } },
-            "hover": { "contentFormat": ["markdown", "plaintext"] }
+            "hover": { "contentFormat": ["markdown", "plaintext"] },
+            "semanticTokens": {
+              "requests": { "full": true }, "formats": ["relative"],
+              "tokenTypes": TOKEN_TYPES, "tokenModifiers": TOKEN_MODIFIERS
+            }
           },
           "workspace": { "configuration": true }
         },
@@ -330,6 +365,7 @@ impl Session {
     };
     self.shared.write(&mut state, message);
     self.shared.diagnostics(&mut state, path, version);
+    self.shared.semantic_tokens(&mut state, path, version);
   }
 
   /// Sends a request and resolves it or cancels the receiver at its deadline.
@@ -491,6 +527,7 @@ fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
           state.stop();
           return;
         }
+        state.semantic_legend = Legend::from_provider(&message["result"]["capabilities"]["semanticTokensProvider"]);
         state.supports_pull_diagnostics = message.pointer("/result/capabilities/diagnosticProvider").is_some_and(Value::is_object);
         shared.write(&mut state, json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }));
         let sync = &message["result"]["capabilities"]["textDocumentSync"];
@@ -505,6 +542,7 @@ fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
           if let Some(language) = language_id(path) {
             shared.write(&mut state, open_message(path, language, document.version, &document.text));
             shared.diagnostics(&mut state, path, document.version);
+            shared.semantic_tokens(&mut state, path, document.version);
           }
         }
         if !state.stopped {
@@ -519,6 +557,17 @@ fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
               None => Ok(message["result"].clone()),
             };
             let _ = sender.send(response);
+          }
+          Reply::Semantic(path, version) => {
+            if let Some((document, legend)) = state.documents.get(&path).zip(state.semantic_legend.as_ref()) {
+              if document.version == version && message.get("error").is_none() {
+                // Decode away from the session lock so applying an edit never waits for the token scan.
+                let (text, legend) = (document.text.clone(), legend.clone());
+                drop(state);
+                let tokens = legend.decode(&text, &message["result"]);
+                let _ = updates.try_send(Update { path, version, kind: UpdateKind::Semantic(tokens) });
+              }
+            }
           }
           Reply::Diagnostic(path, version) => {
             if state.documents.get(&path).is_some_and(|document| document.version == version)
@@ -539,7 +588,7 @@ fn handle(message: &Value, shared: &Shared, updates: &mut Sender<Update>) {
 fn report(updates: &mut Sender<Update>, path: PathBuf, version: i64, diagnostics: &Value) -> bool {
   const MAX_DIAGNOSTICS: usize = 5000;
   let problems = diagnostics.as_array().map(|items| items.iter().take(MAX_DIAGNOSTICS).filter_map(problem).collect()).unwrap_or_default();
-  updates.try_send(Update { path, version, problems }).is_ok()
+  updates.try_send(Update { path, version, kind: UpdateKind::Problems(problems) }).is_ok()
 }
 
 /// Decode a server diagnostic into the range and severity shown by the editor.

@@ -4,7 +4,7 @@
 use super::*;
 use futures::StreamExt as _;
 use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity, Position};
-use ws_language::{Problem, Server, Session, Severity};
+use ws_language::{Problem, Server, Session, Severity, UpdateKind};
 
 /// How long typing pauses before the language server is told the new text.
 const SYNC_DELAY: Duration = Duration::from_millis(300);
@@ -49,8 +49,8 @@ impl EditorPanel {
     self.trusted_language_root = None;
     self.sync_tasks.clear();
     for (path, server) in &self.servers {
-      if let Some(file) = server.as_ref().and_then(|_| self.files.get(path)) {
-        file.state.update(cx, |state, cx| state.dismiss_lsp_overlays(cx));
+      if let Some(file) = server.as_ref().and_then(|_| self.files.get_mut(path)) {
+        file.clear_server_overlays(cx);
       }
     }
     self.servers.clear();
@@ -139,7 +139,15 @@ impl EditorPanel {
               .get(&update.path)
               .is_some_and(|file| connection.matches_document(&update.path, update.version, &file.state.read(cx).value()))
             {
-              this.take_problems(update.path, update.problems, cx);
+              // Diagnostics and semantic colors arrive separately from the same versioned connection.
+              match update.kind {
+                UpdateKind::Problems(problems) => this.take_problems(update.path, problems, cx),
+                UpdateKind::Semantic(tokens) => {
+                  if let Some(file) = this.files.get_mut(&update.path) {
+                    file.semantic.get_or_insert_with(|| semantic_colors::SemanticColors::new(&file.state, cx)).set(&file.state, tokens, cx);
+                  }
+                }
+              }
             }
           })
           .is_err()
@@ -185,8 +193,8 @@ impl EditorPanel {
       return false;
     }
     for path in files {
-      if let Some(file) = self.files.get(&path) {
-        file.state.update(cx, |state, cx| state.dismiss_lsp_overlays(cx));
+      if let Some(file) = self.files.get_mut(&path) {
+        file.clear_server_overlays(cx);
       }
       self.take_problems(path, Vec::new(), cx);
     }
@@ -265,6 +273,17 @@ impl EditorPanel {
       if let Some(Some(language)) = self.languages.get(&server.root) {
         language.session.close(path);
       }
+    }
+  }
+}
+
+// Keep the overlays owned by the buffer and clear them together when its server disappears.
+impl ReadyFile {
+  /// Dismiss transient language UI and remove cached symbol colors.
+  fn clear_server_overlays(&mut self, cx: &mut App) {
+    self.state.update(cx, |state, cx| state.dismiss_lsp_overlays(cx));
+    if let Some(semantic) = &mut self.semantic {
+      semantic.clear(cx);
     }
   }
 }

@@ -256,7 +256,6 @@ pub fn init(cx: &mut App) {
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Bold.ttf")),
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
-    std::borrow::Cow::Borrowed(include_bytes!("../assets/seti/seti.ttf")),
   ]) {
     eprintln!("Could not load fonts: {error}");
   }

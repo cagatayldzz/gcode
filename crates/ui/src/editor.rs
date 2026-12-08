@@ -41,6 +41,7 @@ pub(crate) mod git_changes;
 mod indentation;
 mod problems;
 mod selection_matches;
+mod semantic_colors;
 mod tab_actions;
 pub(crate) use problems::problem_origin;
 mod recovery;
@@ -108,8 +109,10 @@ struct ReadyFile {
   /// The JSX closing lines from the latest outline parse and the observer that preserves them.
   jsx_closers: Vec<FoldRange>,
   _jsx_folds: Option<Subscription>,
-  /// Keeps the fold fill synchronized with the global theme.
+  /// Keeps code colors and the fold fill synchronized with the global theme.
   _theme: Subscription,
+  /// The approved language server’s symbol overlay, allocated on the first result.
+  semantic: Option<semantic_colors::SemanticColors>,
   minimap: Entity<Minimap>,
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
@@ -978,17 +981,24 @@ impl EditorPanel {
       state
     });
     // Keep folded regions on the reference fill as the application appearance changes.
-    let (git, theme) = state.update(cx, |state, cx| {
+    let git = state.update(cx, |state, cx| {
       state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx);
       // The Kit positions this clickable marker at the end of the folded opening line.
       state.set_fold_placeholder_renderer(
         Some(Rc::new(|row| div().px_1().child(gpui_kit::component::label::Label::new("…").id(("fold-marker", row)).text_xs()).into_any_element())),
         cx,
       );
-      let theme = cx.observe_global::<gpui_kit::component::Theme>(|state, cx| {
-        state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx);
-      });
-      (git_changes::GitChanges::new(state, cx), theme)
+      git_changes::GitChanges::new(state, cx)
+    });
+    let theme_path = path.to_path_buf();
+    let theme = cx.observe_global::<gpui_kit::component::Theme>(move |panel, cx| {
+      // Update overlays from the panel so a decoration collection can update its editor entity.
+      if let Some(file) = panel.files.get(&theme_path) {
+        file.state.update(cx, |state, cx| state.set_fold_background(Some(crate::theme::colors(cx).editor_fold), cx));
+        if let Some(semantic) = &file.semantic {
+          semantic.theme_changed(&file.state.read(cx).text().clone(), cx);
+        }
+      }
     });
     let owner = path.to_path_buf();
     let changes = cx.subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| {
@@ -1037,6 +1047,7 @@ impl EditorPanel {
         jsx_closers: Vec::new(),
         _jsx_folds: jsx_folds,
         _theme: theme,
+        semantic: None,
         minimap,
         git,
         git_preview: None,

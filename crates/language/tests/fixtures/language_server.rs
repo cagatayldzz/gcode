@@ -41,6 +41,10 @@ fn main() {
   let mut output = io::stdout().lock();
   let init = receive(&mut input).unwrap();
   assert_eq!(init["method"], "initialize");
+  if scenario == "semantic" {
+    semantic_session(&mut input, &mut output, &init);
+    return;
+  }
   let invalid_frame = match scenario.as_str() {
     "oversized" => "Content-Length: 1000000000\r\n\r\n",
     "truncated" => "Content-Length: 200\r\n\r\n{}",
@@ -100,4 +104,42 @@ fn main() {
     };
     send(&mut output, json!({"id": message["id"], "result": result}));
   }
+}
+
+/// Publish semantic results independently of diagnostics and return an outdated result after an edit.
+fn semantic_session(input: &mut impl BufRead, output: &mut impl Write, init: &Value) {
+  assert_eq!(init.pointer("/params/capabilities/textDocument/semanticTokens/requests/full"), Some(&json!(true)));
+  send(
+    output,
+    json!({"id": init["id"], "result": {"capabilities": {
+      "textDocumentSync": 1, "semanticTokensProvider": {
+        "full": true, "legend": { "tokenTypes": ["function", "variable", "comment"], "tokenModifiers": ["readonly"] }
+      }
+    }}}),
+  );
+  assert_eq!(receive(input).unwrap()["method"], "initialized");
+  let opened = receive(input).unwrap();
+  let version = opened["params"]["textDocument"]["version"].clone();
+  assert_eq!(opened["params"]["textDocument"]["text"], "🦀 handleClick\r\ntotalPages");
+  let request = receive(input).unwrap();
+  assert_eq!(request["method"], "textDocument/semanticTokens/full");
+  // Use UTF-16 offsets after an emoji and reset the column after a CRLF line.
+  send(output, json!({"id": request["id"], "result": {"data": [0, 3, 11, 0, 0, 1, 0, 10, 1, 1]}}));
+  send(
+    output,
+    json!({"method": "textDocument/publishDiagnostics", "params": {
+      "uri": opened["params"]["textDocument"]["uri"], "version": version, "diagnostics": []
+    }}),
+  );
+
+  assert_eq!(receive(input).unwrap()["method"], "textDocument/didChange");
+  let stale = receive(input).unwrap();
+  assert_eq!(stale["method"], "textDocument/semanticTokens/full");
+  assert_eq!(receive(input).unwrap()["method"], "textDocument/didChange");
+  let current = receive(input).unwrap();
+  assert_eq!(current["method"], "textDocument/semanticTokens/full");
+  // The first reply is stale. The current reply skips an unmapped role but retains its relative coordinate.
+  send(output, json!({"id": stale["id"], "result": {"data": []}}));
+  send(output, json!({"id": current["id"], "result": {"data": [0, 0, 3, 2, 0, 0, 4, 11, 0, 0]}}));
+  let _ = io::copy(input, &mut io::sink());
 }

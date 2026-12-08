@@ -1,5 +1,6 @@
 Seti file icons and theme mappings
-https://github.com/microsoft/vscode/tree/main/extensions/theme-seti
+SVG artwork: https://github.com/jesseweed/seti-ui/tree/v1.11.0/icons
+Color associations: https://github.com/microsoft/vscode/tree/main/extensions/theme-seti
 
 MIT License
 

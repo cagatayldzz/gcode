@@ -92,6 +92,7 @@ disconnect clears that server's diagnostics and triggers one delayed restart whi
 - the wire uses UTF-16 columns. Provider responses and diagnostics are translated to the editor's character columns; versioned
   diagnostics for older text are dropped;
 - the server answers a `textDocument/diagnostic` request (or pushes `publishDiagnostics`) and the result arrives through a channel;
+- servers that advertise full semantic tokens supply symbol colors after opening a file and after the edit debounce. The editor layers these colors over Tree-sitter and discards stale replies, keeping syntax coloring available when the server has no semantic-token support;
 - errors and warnings become the editor's own diagnostics (underlines and hover text) and fill the counts in the status bar and the
   Problems panel, which the counts open. A row in the panel opens the file at the problem.
 
@@ -112,7 +113,7 @@ direct edits to the current file and verifies that the document has not changed 
 ## Path above the text
 
 Under the tabs a line shows the open file's path from the project's folder, one step per folder, with the file's icon at the end
-(`EditorPanel::render_breadcrumb`).
+(`EditorPanel::render_breadcrumb`). The breadcrumb, Explorer, and editor tabs share embedded SVGs for 50 extension types and common project files.
 
 Each editor group has a scrollable tab strip with fixed split and menu buttons. **Show Opened Editors** searches that group's open
 tabs in recently used order. The menu also closes all or saved tabs and controls the profile's preview-tab preference.

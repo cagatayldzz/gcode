@@ -1,8 +1,8 @@
-//! The bundled Seti file icon definitions and filename associations.
+//! Resolves file-type SVGs and their light and dark palette colors.
 
 use gpui_kit::{
   component::{h_flex, ActiveTheme as _, Icon},
-  div, relative, rems, App, Div, Hsla, ParentElement as _, SharedString, Styled as _,
+  App, Div, Hsla, ParentElement as _, Styled as _,
 };
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path, sync::LazyLock};
@@ -12,14 +12,10 @@ static THEME: LazyLock<Option<IconTheme>> = LazyLock::new(|| {
   serde_json::from_str(include_str!("../assets/seti/icon-theme.json")).map_err(|error| eprintln!("Could not load file icons: {error}")).ok()
 });
 
-/// The shared name of the embedded icon font.
-pub(crate) const FONT_FAMILY: &str = "seti";
-
-/// The glyph and color keyed by an icon definition in the bundled theme.
+/// The color keyed by an icon definition in the bundled theme.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IconDefinition {
-  font_character: String,
   font_color: Option<Hsla>,
 }
 
@@ -33,7 +29,7 @@ struct Associations {
   language_ids: HashMap<String, String>,
 }
 
-/// The base associations and the appearance-specific overrides share one icon font.
+/// The base color associations and the light appearance overrides.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IconTheme {
@@ -43,16 +39,15 @@ struct IconTheme {
   light: Associations,
 }
 
-/// Resolve a file using the exact name, longest matching extension, language and then the default glyph.
-pub(crate) fn for_path(path: &Path, dark: bool) -> Option<(SharedString, Option<Hsla>)> {
+/// Resolve the palette color using Seti's exact names, compound extensions and language associations.
+fn color_for(path: &Path, name: &str, dark: bool) -> Option<Hsla> {
   let theme = THEME.as_ref()?;
-  let name = path.file_name()?.to_str()?.to_ascii_lowercase();
   let base = &theme.dark;
   let appearance = if dark { base } else { &theme.light };
   let id = appearance
     .file_names
-    .get(&name)
-    .or_else(|| base.file_names.get(&name))
+    .get(name)
+    .or_else(|| base.file_names.get(name))
     .or_else(|| {
       name.match_indices('.').find_map(|(dot, _)| {
         let extension = &name[dot + 1..];
@@ -60,13 +55,11 @@ pub(crate) fn for_path(path: &Path, dark: bool) -> Option<(SharedString, Option<
       })
     })
     .or_else(|| {
-      let language = language_id(path, &name);
+      let language = language_id(path, name);
       appearance.language_ids.get(language).or_else(|| base.language_ids.get(language))
     })
     .unwrap_or(&appearance.file);
-  let icon = theme.icon_definitions.get(id)?;
-  let glyph = char::from_u32(u32::from_str_radix(icon.font_character.strip_prefix('\\')?, 16).ok()?)?;
-  Some((glyph.to_string().into(), icon.font_color))
+  theme.icon_definitions.get(id)?.font_color
 }
 
 /// Recognize special files and translate editor language names to the theme's language IDs.
@@ -81,6 +74,11 @@ fn language_id(path: &Path, name: &str) -> &'static str {
     _ if name.starts_with("dockerfile.") || name.starts_with("containerfile.") => "dockerfile",
     _ if name.ends_with(".tsbuildinfo") => "json",
     _ if name.ends_with(".jsx") => "javascriptreact",
+    _ if name.ends_with(".scss") => "scss",
+    _ if name.ends_with(".dart") => "dart",
+    _ if name.ends_with(".lua") => "lua",
+    _ if name.ends_with(".ps1") => "powershell",
+    _ if name.ends_with(".sql") => "sql",
     _ => match crate::syntax::language_for(path) {
       "bash" => "shellscript",
       "tsx" => "typescriptreact",
@@ -90,20 +88,52 @@ fn language_id(path: &Path, name: &str) -> &'static str {
   }
 }
 
-/// Draw the Seti glyph in the shared file icon slot.
-pub(crate) fn render(path: &Path, cx: &App) -> Div {
-  let slot = h_flex().size_3().flex_none().justify_center().items_center();
-  // Keep a Kit file glyph available when a path cannot be matched to the bundled theme.
-  let Some((glyph, color)) = crate::file_icons::for_path(path, cx.theme().is_dark()) else {
-    return slot.child(Icon::empty().path("icons/file-text.svg").size_3().text_color(cx.theme().muted_foreground));
+/// Choose a bundled SVG for a file name, sharing artwork with equivalent extensions.
+fn svg_for(name: &str) -> Option<&'static str> {
+  // Named project files come before extensions so a package manifest keeps its package icon.
+  let key = match name {
+    "package.json" | "package-lock.json" => "package",
+    "cargo.lock" => "rs",
+    ".gitignore" | ".gitattributes" | ".gitmodules" => "gitignore",
+    "dockerfile" | "containerfile" | ".dockerignore" => "dockerfile",
+    "makefile" | "gnumakefile" => "makefile",
+    ".env" | ".editorconfig" => "toml",
+    _ if name.starts_with(".env.") => "toml",
+    _ if name.starts_with("dockerfile.") || name.starts_with("containerfile.") => "dockerfile",
+    _ => match Path::new(name).extension()?.to_str()? {
+      "bash" | "zsh" | "fish" => "sh",
+      "cc" | "cxx" | "c++" => "cpp",
+      "hh" | "hxx" => "hpp",
+      "htm" | "xhtml" => "html",
+      "ini" | "cfg" | "conf" => "toml",
+      "jpeg" => "jpg",
+      "bmp" | "ico" | "webp" => "png",
+      "json5" | "lock" => "json",
+      "markdown" => "md",
+      "mts" | "cts" => "ts",
+      "kts" => "kt",
+      "pyi" => "py",
+      "plist" => "xml",
+      extension => extension,
+    },
   };
-  // Scale down the padded Seti glyphs while keeping the file names aligned.
-  slot.child(
-    div()
-      .font_family(crate::file_icons::FONT_FAMILY)
-      .text_size(rems(1.375))
-      .line_height(relative(1.))
-      .text_color(color.unwrap_or(cx.theme().foreground))
-      .child(glyph),
-  )
+  crate::assets::file_icon_path(key)
+}
+
+/// Draw the SVG in the shared file slot used by the Explorer, breadcrumb, and editor tabs.
+pub(crate) fn render(path: &Path, cx: &App) -> Div {
+  let theme = cx.theme();
+  let slot = h_flex().size_4().flex_none().justify_center().items_center();
+  let name = path.file_name().and_then(|name| name.to_str()).map(str::to_ascii_lowercase);
+  let svg = name.as_deref().and_then(svg_for);
+  let Some(svg) = svg else {
+    return slot.child(Icon::empty().path("icons/file-text.svg").size_3().text_color(theme.muted_foreground));
+  };
+  // SVG masks receive the same appearance-aware colors in every file list.
+  let color = if svg == "file-icons/astro.svg" {
+    theme.warning
+  } else {
+    name.as_deref().and_then(|name| color_for(path, name, theme.is_dark())).unwrap_or(theme.muted_foreground)
+  };
+  slot.child(Icon::empty().path(svg).size_4().text_color(color))
 }
