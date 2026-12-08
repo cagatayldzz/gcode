@@ -24,27 +24,10 @@ actions!(
 const OPENED_EDITORS_WIDTH: Pixels = px(520.);
 
 impl EditorPanel {
-  /// Draw the compact pill used for file and report tabs in an editor group.
-  pub(super) fn compact_tab(&self, id: SharedString, label: impl IntoElement, active: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {
-    let palette = crate::theme::colors(cx);
-    h_flex()
-      .id(id)
-      .group("editor-tab")
-      .flex_none()
-      .h_7()
-      .gap_1()
-      .px_2()
-      .items_center()
-      .rounded_md()
-      .border_1()
-      .border_color(cx.theme().transparent)
-      .text_size(crate::theme::FONT_SIZE_SM)
-      .text_color(palette.text_secondary)
-      .cursor_pointer()
-      .hover(|tab| tab.bg(palette.hover))
-      .when(active, |tab| tab.bg(palette.hover).border_color(palette.control_border).text_color(palette.text))
-      .child(label)
-      .child(div().flex_none().when(!active, |button| button.opacity(0.).group_hover("editor-tab", |button| button.opacity(1.))).child(close))
+  /// Fit file and report tabs flush into the strip, reserving close space even when the button is hidden.
+  pub(super) fn editor_tab(&self, id: SharedString, label: impl IntoElement, active: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {
+    let close = div().flex_none().when(!active, |button| button.opacity(0.).group_hover("editor-tab", |button| button.opacity(1.))).child(close);
+    crate::components::strip_tab(id, label, active, close, cx).group("editor-tab").flex_none()
   }
 
   /// Use the same tab preference in both editor groups of the profile.
@@ -103,8 +86,8 @@ impl EditorPanel {
     let menu_focus = focus.clone();
     h_flex()
       .flex_none()
-      .gap_1()
-      .px_2()
+      .gap_0p5()
+      .px_1()
       .items_center()
       .child(
         Button::new("split-editor-from-tabs")

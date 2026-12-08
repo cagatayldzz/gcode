@@ -663,8 +663,8 @@ impl EditorPanel {
     let mut row = gpui_kit::component::h_flex()
       .id("breadcrumb")
       .flex_none()
-      .h_7()
-      .px_3()
+      .h_6()
+      .px_4()
       .gap_1()
       .items_center()
       .overflow_hidden()
@@ -676,19 +676,10 @@ impl EditorPanel {
         row = row.child(Icon::new(IconName::ChevronRight).size_3());
       }
       row = if index == last {
-        row.child(
-          gpui_kit::component::h_flex().gap_1().items_center().text_color(theme.foreground).child(crate::file_icons::render(path, cx)).child(name),
-        )
+        row.child(gpui_kit::component::h_flex().gap_1().items_center().child(crate::file_icons::render(path, cx)).child(name))
       } else {
         row.child(name)
       };
-    }
-    // Append the enclosing symbols after the file path, from the outermost scope inward.
-    if let Some(file) = self.files.get(path) {
-      let line = file.state.read(cx).cursor_position().line as usize;
-      for symbol in symbols::enclosing(&file.symbols, line) {
-        row = row.child(Icon::new(IconName::ChevronRight).size_3()).child(symbol.name.clone());
-      }
     }
     row
   }
@@ -1522,7 +1513,7 @@ impl EditorPanel {
           close_focus.dispatch_action(&EditorTabAction(TabCommand::Close, close_target.clone()), window, cx);
         });
       self
-        .compact_tab(SharedString::from(format!("editor-tab:{}", path.display())), label, active, close, cx)
+        .editor_tab(SharedString::from(format!("editor-tab:{}", path.display())), label, active, close, cx)
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
           this.activate(index, cx);
           if event.click_count() >= 2 {
@@ -1568,26 +1559,15 @@ impl EditorPanel {
           this.close_report(cx);
         },
       ));
-      self.compact_tab("search-report-tab".into(), title.clone(), self.report_active, close, cx).on_click(cx.listener(|this, _, _, cx| {
+      self.editor_tab("search-report-tab".into(), title.clone(), self.report_active, close, cx).on_click(cx.listener(|this, _, _, cx| {
         this.report_active = true;
         this.announce(cx);
       }))
     });
     // Scroll only the tab list so group controls remain available when many files are open.
     strip(cx)
-      .child(
-        gpui_kit::component::h_flex()
-          .id("editor-tab-list")
-          .flex_1()
-          .min_w_0()
-          .h_full()
-          .gap_1()
-          .px_2()
-          .items_center()
-          .overflow_x_scroll()
-          .children(tabs)
-          .children(report),
-      )
+      .h_8()
+      .child(gpui_kit::component::h_flex().id("editor-tab-list").flex_1().min_w_0().h_full().overflow_x_scroll().children(tabs).children(report))
       .when(self.tab_preferences.is_some(), |bar| bar.child(self.tab_strip_actions(cx)))
   }
 }
@@ -1644,13 +1624,6 @@ impl Render for EditorPanel {
             None => self.files.get(path).map_or_else(
               || div().into_any_element(),
               |file| {
-                // Keep the nearest offscreen enclosing scope above the viewport while reading its body.
-                let editor = file.state.read(cx);
-                let sticky = editor.visible_row_range().and_then(|rows| {
-                  // The Kit already reports buffer lines here, including when earlier rows are folded.
-                  let line = rows.start;
-                  symbols::enclosing(&file.symbols, line).filter(|symbol| symbol.row < line).last().cloned()
-                });
                 let git_path = path.clone();
                 div()
                   .flex()
@@ -1675,25 +1648,6 @@ impl Render for EditorPanel {
                           .bordered(false)
                           .size_full(),
                       )
-                      .when_some(sticky, |container, symbol| {
-                        let state = file.state.clone();
-                        container.child(
-                          div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right_0()
-                            .bg(cx.theme().background)
-                            .border_b_1()
-                            .border_color(cx.theme().border)
-                            .px_2()
-                            .child(Button::new(("sticky-symbol", symbol.row)).ghost().xsmall().label(symbol.name).on_click(move |_, window, cx| {
-                              state.update(cx, |state, cx| {
-                                state.set_cursor_position(gpui_kit::component::input::Position::new(symbol.row as u32, 0), window, cx)
-                              });
-                            })),
-                        )
-                      })
                       .when_some(self.search_reveal.filter(|(id, _)| *id == file.state.entity_id()), |container, request| {
                         let state = file.state.clone();
                         let panel = cx.entity().downgrade();
@@ -1754,7 +1708,7 @@ impl Render for EditorPanel {
     let active_editor = self.active_file().and_then(|path| self.files.get(path)).map(|file| &file.state);
     let hidden = self.preview.clone().filter(|state| Some(state) != active_editor).or_else(|| self.warmup.clone());
     let breadcrumb = self.tabs.current().filter(|_| !self.report_active).cloned().map(|path| {
-      let controls = self.git_controls(&path, cx);
+      let controls = self.review_controls(&path, cx);
       gpui_kit::component::h_flex().child(div().flex_1().min_w_0().child(self.render_breadcrumb(&path, cx))).children(controls)
     });
     let git_preview = self.active_file().map(Path::to_owned).and_then(|path| self.render_git_preview(&path, cx));

@@ -3,16 +3,15 @@
 use super::*;
 use gpui_kit::{base::input::RopeExt as _, component::highlighter::SyntaxHighlighter};
 
-/// A named declaration and the logical lines of its scope.
+/// A named declaration and its position in the file outline.
 #[derive(Clone)]
 pub(crate) struct Symbol {
   pub name: SharedString,
   pub row: usize,
-  pub end_row: usize,
   pub depth: usize,
 }
 
-/// Collect declarations in source order, recording nesting for the outline and breadcrumbs.
+/// Collect declarations in outline order and identify closing lines for JSX folds.
 fn parse_symbols(language: &str, text: &Rope) -> (Arc<[Symbol]>, Vec<FoldRange>) {
   let mut parser = SyntaxHighlighter::new(language);
   if !parser.update(None, text, Some(Duration::from_millis(80))) {
@@ -47,7 +46,7 @@ fn parse_symbols(language: &str, text: &Rope) -> (Arc<[Symbol]>, Vec<FoldRange>)
     let name = declaration.then(|| node.child_by_field_name("name").or_else(|| node.child_by_field_name("type"))).flatten();
     if let Some(name) = name {
       let label = text.slice(name.byte_range()).to_string();
-      symbols.push(Symbol { name: label.into(), row: node.start_position().row, end_row: node.end_position().row, depth });
+      symbols.push(Symbol { name: label.into(), row: node.start_position().row, depth });
     }
     // Preserve a separate closing tag line when the element has content to fold.
     let tags = (node.kind() == "jsx_element").then(|| (node.child_by_field_name("open_tag"), node.child_by_field_name("close_tag")));
@@ -100,9 +99,4 @@ impl EditorPanel {
   pub(crate) fn active_symbols(&self) -> &[Symbol] {
     self.active_file().and_then(|path| self.files.get(path)).map_or(&[], |file| &file.symbols)
   }
-}
-
-/// Find the outer-to-inner named scopes containing a line.
-pub(super) fn enclosing(symbols: &[Symbol], row: usize) -> impl Iterator<Item = &Symbol> {
-  symbols.iter().take_while(move |symbol| symbol.row <= row).filter(move |symbol| row <= symbol.end_row)
 }

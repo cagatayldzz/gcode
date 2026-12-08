@@ -168,12 +168,12 @@ impl EditorPanel {
     (*row == file.state.read(cx).cursor_position().line).then_some(blame)
   }
 
-  /// Build the editor's change navigation and patch actions.
-  pub(super) fn git_controls(&self, path: &Path, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+  /// Show conflict navigation and staged review when the open file has either.
+  pub(super) fn review_controls(&self, path: &Path, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let file = self.files.get(path)?;
     let git = &file.git.diff;
     let conflicts = file.git.conflicts.len();
-    if conflicts == 0 && git.changes.is_empty() && git.staged.is_empty() && git.unstaged.is_empty() {
+    if conflicts == 0 && git.staged.is_empty() {
       return None;
     }
     let mut controls = h_flex().gap_1().flex_none();
@@ -198,28 +198,12 @@ impl EditorPanel {
         );
       }
     }
-    for (id, label, icon, forward) in
-      [("previous-editor-change", "Previous change", IconName::ChevronUp, false), ("next-editor-change", "Next change", IconName::ChevronDown, true)]
-    {
+    if !git.staged.is_empty() {
       let path = path.to_owned();
-      controls = controls.child(
-        Button::new(id)
-          .ghost()
-          .xsmall()
-          .icon(Icon::new(icon))
-          .tooltip(label)
-          .accessibility_label(label)
-          .on_click(cx.listener(move |this, _, window, cx| this.jump_git_change(&path, forward, window, cx))),
-      );
-    }
-    for (id, label, patch) in [("unstaged-editor-diff", "Unstaged", &git.unstaged), ("staged-editor-diff", "Staged", &git.staged)] {
-      if patch.is_empty() {
-        continue;
-      }
-      let path = path.to_owned();
-      controls = controls.child(Button::new(id).ghost().xsmall().label(label).on_click(cx.listener(move |this, _, window, cx| {
-        this.open_buffer_diff(&path, label, window, cx);
-      })));
+      controls =
+        controls.child(Button::new("staged-editor-diff").ghost().xsmall().label("Staged").on_click(cx.listener(move |this, _, window, cx| {
+          this.open_buffer_diff(&path, true, window, cx);
+        })));
     }
     Some(controls)
   }
@@ -242,9 +226,9 @@ impl EditorPanel {
     {
       return;
     }
-    let kind = if file.git.diff.unstaged.is_empty() { "Staged" } else { "Unstaged" };
+    let staged = file.git.diff.unstaged.is_empty();
     self.reveal_position(path, line, 0, window, cx);
-    self.open_buffer_diff(path, kind, window, cx);
+    self.open_buffer_diff(path, staged, window, cx);
   }
 
   /// Moves the cursor to the first conflict marker of a file, if it has one. Reads the buffer itself, since a file that was
@@ -272,26 +256,9 @@ impl EditorPanel {
     }
   }
 
-  /// Navigate to an adjacent Git change boundary.
-  fn jump_git_change(&mut self, path: &Path, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(file) = self.files.get(path) else { return };
-    let state = file.state.read(cx);
-    let line = state.cursor_position().line as usize;
-    let starts = || file.git.diff.changes.iter().map(|change| change.lines.start.min(state.text().lines_len().saturating_sub(1)));
-    let target = if forward {
-      starts().find(|start| *start > line).or_else(|| starts().next())
-    } else {
-      starts().rfind(|start| *start < line).or_else(|| starts().next_back())
-    };
-    if let Some(target) = target {
-      self.reveal_position(path, target, 0, window, cx);
-    }
-  }
-
   /// Open a comparison based on the current editor contents.
-  fn open_buffer_diff(&mut self, path: &Path, label: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+  fn open_buffer_diff(&mut self, path: &Path, staged: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.files.get_mut(path) else { return };
-    let staged = label == "Staged";
     let patch = if staged { &file.git.diff.staged } else { &file.git.diff.unstaged };
     if patch.is_empty() {
       return;
