@@ -12,6 +12,7 @@ use gpui_kit::{
   base::{SelectableText, TextSelection},
   component::{
     button::{Button, ButtonVariants as _},
+    clipboard::Clipboard,
     empty::{Empty, EmptyHeader, EmptyTitle},
     h_flex,
     input::{InputEvent, InputState},
@@ -498,9 +499,12 @@ impl ExtensionPage {
     Self::detail(text, text).text_lg().font_weight(FontWeight::SEMIBOLD)
   }
 
-  /// A row of the facts column: a name and its value, striped like a table.
-  fn fact(name: &'static str, value: String, striped: bool, cx: &App) -> impl IntoElement {
+  /// A row of the facts column: a name and its value, striped like a table. A copyable value has a copy button at the end.
+  fn fact(name: &'static str, value: String, copyable: bool, striped: bool, cx: &App) -> impl IntoElement {
     let palette = colors(cx);
+    let copy = copyable.then(|| {
+      Clipboard::new(SharedString::from(format!("copy-extension-{name}"))).value(value.clone()).tooltip(format!("Copy the {}", name.to_lowercase()))
+    });
     h_flex()
       .gap_3()
       .px_2()
@@ -508,7 +512,9 @@ impl ExtensionPage {
       .when(striped, |row| row.bg(palette.surface))
       .id(name)
       .child(Self::detail("name", name).w_20().flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+      .items_center()
       .child(Self::detail("value", value).flex_1().text_size(FONT_SIZE_SM))
+      .children(copy)
   }
 }
 
@@ -577,10 +583,10 @@ impl Render for ExtensionPage {
       None => "Not installed",
     };
     let facts = [
-      ("Identifier", entry.id.clone()),
-      ("Version", format!("v{}", entry.version)),
-      ("Publisher", entry.publisher.clone()),
-      ("Status", status.to_string()),
+      ("Identifier", entry.id.clone(), true),
+      ("Version", format!("v{}", entry.version), false),
+      ("Publisher", entry.publisher.clone(), false),
+      ("Status", status.to_string(), false),
     ];
     // Key the detail tree by extension so switching entries cannot reuse its text selection.
     v_flex()
@@ -663,12 +669,9 @@ impl Render for ExtensionPage {
           )
           .child(
             v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading("Installation")).child(
-              v_flex()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border)
-                .overflow_hidden()
-                .children(facts.into_iter().enumerate().map(|(index, (name, value))| Self::fact(name, value, index % 2 == 0, cx))),
+              v_flex().rounded_md().border_1().border_color(theme.border).overflow_hidden().children(
+                facts.into_iter().enumerate().map(|(index, (name, value, copyable))| Self::fact(name, value, copyable, index % 2 == 0, cx)),
+              ),
             ),
           ),
       )

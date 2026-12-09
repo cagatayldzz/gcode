@@ -72,7 +72,10 @@ pub(super) fn project_status_marks(scope: &str, path: &Path, status: Option<&Pro
         .flex_none()
         .items_center()
         .justify_center()
-        .when(!on_accent && scope != "favorite", |mark| mark.px_2().rounded_full().bg(palette.hover))
+        // The arrow sits in a soft pill in the lists and in the title bar; the tab of the title bar needs a tint that shows on its own fill.
+        .when(!on_accent, |mark| {
+          mark.px_2().rounded_full().bg(if scope == "favorite" { cx.theme().muted_foreground.opacity(0.25) } else { palette.hover })
+        })
         .tooltip(|window, cx| Tooltip::new("Commits waiting to be pushed").build(window, cx))
         .child(Icon::empty().path("icons/arrow-up.svg").size_3p5().text_color(arrow))
         .into_any_element(),
@@ -233,10 +236,19 @@ pub(super) fn category_label(index: usize, category: &Category) -> String {
 
 /// A square icon button for the title bar, as tall as the repository switcher. The Kit's `Button` fixes its icon at a small
 /// size, so this draws the icon itself at `size_5`.
-/// A small blue circle with a count (99+ above that), for the files with changes.
+/// A small gray rounded pill for a count (99+ above that), as the reference editor draws its counters: not a full circle.
 pub(super) fn status_badge(cx: &App) -> Div {
   let palette = colors(cx);
-  div().min_w_4().h_4().flex().flex_none().items_center().justify_center().rounded_full().bg(cx.theme().primary).text_color(palette.on_accent)
+  div()
+    .min_w_4()
+    .h_4()
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .rounded_md()
+    .bg(cx.theme().muted_foreground.opacity(0.25))
+    .text_color(palette.text)
 }
 
 /// Center a status dot over the activity button's top-right corner. The rail-colored ring separates it from the button.

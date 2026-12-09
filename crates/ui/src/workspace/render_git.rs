@@ -311,26 +311,17 @@ impl Workspace {
                     .text_ellipsis(),
                 ),
             )
-            // Pair a smaller incoming count with a more prominent arrow inside the short pull pill.
+            // The count with an arrow for the direction (up to push, down to pull), in the shared gray pill.
             .when(count > 0, |row| {
+              let arrow = if sync.behind > 0 { "icons/arrow-down.svg" } else { "icons/arrow-up.svg" };
               row.child(
-                div()
-                  .min_w_5()
-                  .h_5()
-                  .when(sync.behind > 0, |badge| badge.h_3p5())
+                status_badge(cx)
                   .px_1p5()
-                  .flex()
-                  .flex_none()
                   .gap_0p5()
-                  .items_center()
-                  .justify_center()
-                  .rounded_full()
-                  .bg(theme.primary)
-                  .text_color(palette.on_accent)
-                  .text_size(if sync.behind > 0 { FONT_SIZE_XS } else { FONT_SIZE_SM })
+                  .text_size(FONT_SIZE_XS)
                   .font_weight(FontWeight::SEMIBOLD)
                   .child(count.to_string())
-                  .when(sync.behind > 0, |badge| badge.child(Icon::empty().path("icons/arrow-down.svg").size_3().text_color(palette.on_accent))),
+                  .child(Icon::empty().path(arrow).size_3().text_color(palette.text)),
               )
             }),
         )
