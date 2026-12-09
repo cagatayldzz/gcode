@@ -249,15 +249,24 @@ fn check_name(name: &str) -> Result<(), String> {
 /// Writes `bytes` as `directory/file_name`, readable by the user only, and returns the path. A copy that already has these
 /// bytes is left alone.
 fn write_private(directory: &Path, file_name: &str, bytes: &[u8]) -> io::Result<String> {
-  use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
   let path = directory.join(file_name);
   if fs::read(&path).is_ok_and(|current| current == bytes) {
     return Ok(path.to_string_lossy().into_owned());
   }
-  fs::DirBuilder::new().recursive(true).mode(0o700).create(directory)?;
+  let mut builder = fs::DirBuilder::new();
+  builder.recursive(true);
+  // Unix restricts the directory to the user; other platforms keep the user profile's own access rules.
+  #[cfg(unix)]
+  std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+  builder.create(directory)?;
   // The copy is replaced through a temporary file so a program reading it never sees half of it.
   let temporary = directory.join(format!(".{file_name}.tmp"));
-  let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temporary)?;
+  let mut options = fs::OpenOptions::new();
+  options.write(true).create(true).truncate(true);
+  // Unix makes the copy readable by the user only; other platforms rely on the profile's access rules.
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  let mut file = options.open(&temporary)?;
   io::Write::write_all(&mut file, bytes)?;
   fs::rename(&temporary, &path)?;
   Ok(path.to_string_lossy().into_owned())
