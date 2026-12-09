@@ -1,0 +1,72 @@
+use std::fs;
+use ws_hosting::{is_secret_name, MemoryStore, SecretKind, Secrets};
+
+/// Names must be usable as environment variables.
+#[test]
+fn secret_names_follow_environment_variable_rules() {
+  assert!(is_secret_name("ANDROID_KEY_PASSWORD"));
+  assert!(is_secret_name("_token2"));
+  assert!(!is_secret_name(""));
+  assert!(!is_secret_name("2FAST"));
+  assert!(!is_secret_name("HAS SPACE"));
+  assert!(!is_secret_name("A=B"));
+}
+
+/// A saved secret is listed, survives a reload, keeps its category and gives its value; removing it clears both.
+#[test]
+fn secrets_are_listed_stored_and_removed() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("secrets.json");
+  let files = directory.path().join("files");
+  let store = MemoryStore::default();
+  let mut secrets = Secrets::load(&path);
+  secrets.set_in(&store, "API_KEY", "android", "abc").unwrap();
+  // Saving the same name again replaces the value without listing it twice.
+  secrets.set_in(&store, "API_KEY", "android", "def").unwrap();
+  let reloaded = Secrets::load(&path);
+  assert_eq!(reloaded.items.len(), 1);
+  assert_eq!(reloaded.items[0].category, "android");
+  assert_eq!(reloaded.categories(), vec!["android".to_string()]);
+  let values = secrets.values_in(&store, &files);
+  assert_eq!((values[0].name.as_str(), values[0].value.as_str()), ("API_KEY", "def"));
+  assert!(secrets.set_in(&store, "bad name", "", "x").is_err());
+  assert!(secrets.set_in(&store, "EMPTY", "", "").is_err());
+  assert!(secrets.set_in(&store, "MULTI", "", "a\nb").is_err());
+  secrets.set_category("API_KEY", "ios").unwrap();
+  assert_eq!(Secrets::load(&path).items[0].category, "ios");
+  secrets.remove_in(&store, "API_KEY");
+  assert!(Secrets::load(&path).items.is_empty());
+  assert!(secrets.values_in(&store, &files).is_empty());
+}
+
+/// A file larger than one Keychain item comes back byte for byte as a private copy whose path is the value.
+#[test]
+fn a_stored_file_comes_back_as_a_private_copy() {
+  use std::os::unix::fs::PermissionsExt as _;
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("secrets.json");
+  let files = directory.path().join("files");
+  let source = directory.path().join("key.p12");
+  let bytes: Vec<u8> = (0..9000u32).map(|n| (n * 7 % 256) as u8).collect();
+  fs::write(&source, &bytes).unwrap();
+  let store = MemoryStore::default();
+  let mut secrets = Secrets::load(&path);
+  secrets.set_file_in(&store, "KEYSTORE", "android", &source).unwrap();
+  assert_eq!(secrets.items[0].kind, SecretKind::File { file_name: "key.p12".into() });
+  let reloaded = Secrets::load(&path);
+  let values = reloaded.values_in(&store, &files);
+  assert!(values[0].value.ends_with("KEYSTORE/key.p12"));
+  assert_eq!(fs::read(&values[0].value).unwrap(), bytes);
+  assert_eq!(fs::metadata(&values[0].value).unwrap().permissions().mode() & 0o777, 0o600);
+  // Replacing it with a text value leaves no piece behind.
+  let mut reloaded = reloaded;
+  reloaded.set_in(&store, "KEYSTORE", "android", "plain").unwrap();
+  assert_eq!(reloaded.values_in(&store, &files)[0].value, "plain");
+  assert!(store_has_no_pieces(&store));
+}
+
+/// No `NAME#n` item is left in the store.
+fn store_has_no_pieces(store: &MemoryStore) -> bool {
+  use ws_hosting::TokenStore as _;
+  (0..10).all(|index| store.get(&format!("KEYSTORE#{index}")).is_none())
+}

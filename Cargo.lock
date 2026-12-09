@@ -9466,6 +9466,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-cli"
+version = "0.1.0"
+dependencies = [
+ "ws-hosting",
+]
+
+[[package]]
 name = "ws-commitgen"
 version = "0.1.0"
 dependencies = [
@@ -9509,7 +9516,9 @@ dependencies = [
 name = "ws-hosting"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "serde_json",
+ "tempfile",
  "ureq",
  "ws-activity",
  "ws-product",

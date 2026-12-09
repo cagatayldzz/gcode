@@ -8,7 +8,12 @@ use ws_terminal::{Palette, Session, SessionEvent, SessionOptions};
 
 fn run(script: &str) -> (Session, mpsc::Receiver<SessionEvent>) {
   let (sender, receiver) = mpsc::channel();
-  let options = SessionOptions { program: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])), working_directory: None, palette: None };
+  let options = SessionOptions {
+    program: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+    working_directory: None,
+    palette: None,
+    ..Default::default()
+  };
   let session = Session::spawn(options, 40, 5, move |event| {
     let _ = sender.send(event);
   })
@@ -265,8 +270,12 @@ fn background_color_queries_use_the_session_palette() {
       "import os,select,termios,tty; tty.setraw(0); os.write(1, b'\\x1b]11;?\\x07'); r,_,_=select.select([0],[],[],3); data=os.read(0,128) if r else b''; os.write(1, b'MATCH' if b'{expected}' in data else b'MISMATCH')"
     );
     let (sender, receiver) = mpsc::channel();
-    let options =
-      SessionOptions { program: Some(("python3".into(), vec!["-c".into(), script])), working_directory: None, palette: Some(palette.clone()) };
+    let options = SessionOptions {
+      program: Some(("python3".into(), vec!["-c".into(), script])),
+      working_directory: None,
+      palette: Some(palette.clone()),
+      ..Default::default()
+    };
     let session = Session::spawn(options, 40, 5, move |event| {
       let _ = sender.send(event);
     })
@@ -315,7 +324,7 @@ fn reads_the_shell_working_directory_on_demand() {
 #[test]
 fn reads_the_directory_of_the_default_login_shell() {
   let (sender, _receiver) = mpsc::channel();
-  let options = SessionOptions { program: None, working_directory: None, palette: None };
+  let options = SessionOptions { program: None, working_directory: None, palette: None, ..Default::default() };
   let session = Session::spawn(options, 40, 5, move |event| {
     let _ = sender.send(event);
   })

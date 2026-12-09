@@ -175,6 +175,10 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     return model.clone();
   }
   let first = !cx.has_global::<SettingsRegistry>();
+  // The Keychain is read in the background so the first terminal starts without waiting for it.
+  if first {
+    ws_hosting::warm_secrets(crate::secrets_list::secrets_path());
+  }
   // Keep simulator accounts in a separate keychain namespace as well as separate files.
   let simulated = ws_simulations::is_active(cx);
   let keychain_namespace =

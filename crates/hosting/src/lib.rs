@@ -5,6 +5,8 @@
 mod accounts;
 mod api;
 mod remote;
+mod secrets;
+pub mod secrets_cli;
 mod traffic;
 
 pub use accounts::{Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
@@ -13,3 +15,7 @@ pub use api::{
   repository_api_path, repository_request, verify, verify_permissions, NewPullRequest, PermissionReport, PullRequest, Repository, TokenAccess,
 };
 pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};
+pub use secrets::{
+  environment as secret_environment, files_directory as secret_files_directory, is_valid_name as is_secret_name, warm as warm_secrets,
+  Entry as SecretEntry, Kind as SecretKind, Secret, Secrets,
+};

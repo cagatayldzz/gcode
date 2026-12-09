@@ -20,6 +20,7 @@ repository/
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
 │   ├── index/             project file index, fuzzy matching, line highlighters
+│   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run`, logic in `ws_hosting::secrets_cli`
 │   ├── hosting/           hosting-service accounts and APIs
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── language/          language server client: errors and warnings of open files

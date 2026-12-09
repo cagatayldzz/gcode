@@ -19,8 +19,10 @@ doctest = false
 ws-activity.workspace = true
 ws-product.workspace = true
 serde_json.workspace = true
+base64 = "0.22.1"
 ureq.workspace = true
 ws-storage.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+tempfile = "3.27.0"

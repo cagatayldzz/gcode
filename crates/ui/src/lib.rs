@@ -54,6 +54,7 @@ mod quick_open;
 mod recent;
 mod repository_picker;
 mod script_view;
+mod secrets_list;
 mod selection;
 mod settings;
 mod settings_window;

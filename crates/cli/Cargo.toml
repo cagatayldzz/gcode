@@ -1,0 +1,20 @@
+# The command line tool: manages the shared secrets and runs programs with them.
+
+[package]
+name = "ws-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Command line tool for the shared secrets"
+
+[lints]
+workspace = true
+
+[dependencies]
+ws-hosting.workspace = true
+
+[[bin]]
+name = "ws-cli"
+path = "src/main.rs"

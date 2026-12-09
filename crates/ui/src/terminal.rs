@@ -138,7 +138,15 @@ impl Terminal {
     let pending = Arc::new(AtomicBool::new(false));
     let notify_pending = pending.clone();
     let is_shell = program.is_none();
-    let options = SessionOptions { program, working_directory: Some(directory.clone()), palette: Some(palette(cx)) };
+    let options = SessionOptions {
+      program,
+      working_directory: Some(directory.clone()),
+      palette: Some(palette(cx)),
+      environment: ws_hosting::secret_environment(&ws_storage::data_dir().join("secrets.json"))
+        .into_iter()
+        .map(|entry| (entry.name, entry.value))
+        .collect(),
+    };
     let session = Session::spawn(options, 80, 24, move |event| {
       // Redraws are coalesced: one queued wakeup covers any number that follow.
       if event == SessionEvent::Wakeup && notify_pending.swap(true, Ordering::AcqRel) {

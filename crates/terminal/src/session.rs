@@ -46,6 +46,8 @@ pub struct SessionOptions {
   pub working_directory: Option<PathBuf>,
   /// The initial colors used to answer terminal color queries.
   pub palette: Option<Palette>,
+  /// Variables added to the shell's environment, such as the user's secrets.
+  pub environment: Vec<(String, String)>,
 }
 
 /// Terminal modes that change how input is encoded.
@@ -252,7 +254,12 @@ impl Session {
     let pty_options = Options {
       shell: options.program.map(|(program, args)| Shell::new(program, args)),
       working_directory: options.working_directory,
-      env: child_environment(),
+      env: {
+        // The caller's variables come first so the terminal's own (`TERM` and friends) cannot be overridden by them.
+        let mut environment: HashMap<String, String> = options.environment.into_iter().collect();
+        environment.extend(child_environment());
+        environment
+      },
       ..Options::default()
     };
     let pty = tty::new(&pty_options, window_size(columns, lines), 0)?;

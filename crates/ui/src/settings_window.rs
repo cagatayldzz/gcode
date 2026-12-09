@@ -7,6 +7,7 @@ use crate::{
   connections::AccountsList,
   profiles::ProfileManager,
   project_manager::ProjectManager,
+  secrets_list::SecretsList,
   settings::{activity_layout, activity_row, choose_projects_folder, SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   updates::UpdatePanel,
@@ -37,6 +38,7 @@ pub(crate) enum Page {
   Projects,
   Profiles,
   Accounts,
+  Secrets,
   About,
 }
 
@@ -44,7 +46,7 @@ pub(crate) enum Page {
 const SECTIONS: [(&str, &[Page]); 4] = [
   ("Application", &[Page::General, Page::Editor, Page::ActivityBar]),
   ("Workspace", &[Page::Projects, Page::Profiles]),
-  ("Connections", &[Page::Accounts]),
+  ("Connections", &[Page::Accounts, Page::Secrets]),
   ("Product", &[Page::About]),
 ];
 
@@ -63,6 +65,7 @@ impl Page {
       Self::Projects => "Projects",
       Self::Profiles => "Profiles",
       Self::Accounts => "Accounts",
+      Self::Secrets => "Secrets",
       Self::About => "About",
     }
   }
@@ -76,6 +79,7 @@ impl Page {
       Self::Projects => "icons/folder-git-2.svg",
       Self::Profiles => "icons/users.svg",
       Self::Accounts => "icons/key-round.svg",
+      Self::Secrets => "icons/key-round.svg",
       Self::About => "icons/info.svg",
     }
   }
@@ -95,6 +99,7 @@ impl Page {
         "A connected account lets {} list your repositories to clone, list and open pull requests, and gives Git the token for that host over HTTPS. Tokens are kept in the macOS Keychain.",
         ws_product::NAME
       ),
+      Self::Secrets => "Passwords and keys that every terminal gets as environment variables, in every project. They are kept in the macOS Keychain.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }
   }
@@ -108,6 +113,7 @@ impl Page {
       Self::Projects => "folder directory clone new create add all repositories list rename color icon category group reorder remove menu title bar",
       Self::Profiles => "profile window accounts separate",
       Self::Accounts => "github gitlab azure devops token keychain connect pull request permission",
+      Self::Secrets => "password key token environment variable env keychain signing api secret terminal",
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
   }
@@ -128,6 +134,7 @@ pub(crate) struct SettingsWindow {
   projects: Entity<ProjectManager>,
   profiles: Entity<ProfileManager>,
   accounts: Entity<AccountsList>,
+  secrets: Entity<SecretsList>,
   updates: Entity<UpdatePanel>,
   search: Entity<InputState>,
   scroll: ScrollHandle,
@@ -149,6 +156,7 @@ impl SettingsWindow {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Self {
+    let secrets = cx.new(|cx| SecretsList::new(model.clone(), window, cx));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
     let subscriptions = vec![
       // A change made here or in another window of the profile redraws the controls.
@@ -174,6 +182,7 @@ impl SettingsWindow {
       projects,
       profiles,
       accounts,
+      secrets,
       updates,
       search,
       scroll: ScrollHandle::new(),
@@ -579,6 +588,7 @@ impl SettingsWindow {
       Page::Projects => v_flex().gap_4().child(self.projects_page(cx)).child(self.projects.clone()).into_any_element(),
       Page::Profiles => self.profiles.clone().into_any_element(),
       Page::Accounts => self.accounts.clone().into_any_element(),
+      Page::Secrets => self.secrets.clone().into_any_element(),
       Page::About => self.about(cx).into_any_element(),
     };
     let page = self.page;
