@@ -495,7 +495,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
             }),
         )
         .on_click(send(json!({"kind": "select", "id": id})));
-      if let Some(action) = data.native.and_then(|native| (native.row_action)(id)) {
+      if let Some(action) = data.native.and_then(|native| (native.row_action)(id, title)) {
         let view = view.downgrade();
         let busy = data.pending_row.is_some() || data.native_task.is_some();
         row

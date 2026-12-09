@@ -15,6 +15,9 @@ use std::{
 /// The marker file in the data directory; it holds how many launches in a row have started without finishing.
 const MARKER: &str = "launching";
 
+/// Development builds share profile data with releases but track their own startup.
+const DEVELOPMENT_MARKER: &str = "launching-dev";
+
 /// How a launch starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LaunchOutcome {
@@ -40,7 +43,8 @@ static BEGUN: OnceLock<LaunchOutcome> = OnceLock::new();
 
 /// The marker file of a data directory.
 fn marker_path(dir: &Path) -> PathBuf {
-  dir.join(MARKER)
+  // The debug and installed applications can both be running under different bundle identifiers.
+  dir.join(if cfg!(debug_assertions) { DEVELOPMENT_MARKER } else { MARKER })
 }
 
 /// Decides how the launch starts and leaves the marker behind. Writing is best effort: a folder that cannot be written costs the

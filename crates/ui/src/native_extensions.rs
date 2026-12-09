@@ -16,7 +16,7 @@ pub(crate) struct NativeExtension {
   pub register: fn(&mut Bindings<'_>),
   pub present: fn(&str, Entity<ScriptView>, &mut Window, &mut App),
   pub pending_label: fn(&str) -> Option<&'static str>,
-  pub row_action: fn(&str) -> Option<RowAction>,
+  pub row_action: fn(&str, &str) -> Option<RowAction>,
 }
 
 /// A confirmed action on a contributed row, supplied only by trusted compiled companions.

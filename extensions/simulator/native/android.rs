@@ -84,8 +84,15 @@ pub(crate) fn open(executable: &Path, name: &str) -> Result<(), String> {
   if name.starts_with('-') || !devices(executable)?.iter().any(|device| device == name) {
     return Err("This Android device is no longer available. Refresh the device list.".into());
   }
+  // Virtual devices made with a tiny default profile look blurry when the host scales them up, so give them a phone display.
+  let avd_home = avd_home();
+  // Without a virtual keyboard the emulator has nowhere to send Back, Home and Overview, so the toolbar buttons do nothing.
+  if let Some(home) = &avd_home {
+    let _ = enable_keyboard(home, name);
+  }
   let mut child = Command::new(executable)
     .args(["-avd", name])
+    .args(avd_home.map(|home| display_arguments(&home, name)).unwrap_or_default())
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null())
@@ -119,6 +126,50 @@ pub(crate) fn open(executable: &Path, name: &str) -> Result<(), String> {
     let _ = child.wait();
   });
   result
+}
+
+/// Locate the directory that holds the virtual device definitions, honouring Android's override variable.
+fn avd_home() -> Option<PathBuf> {
+  std::env::var_os("ANDROID_AVD_HOME")
+    .map(PathBuf::from)
+    .or_else(|| std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(|home| PathBuf::from(home).join(".android/avd")))
+}
+
+/// Turn on the virtual keyboard of a device made by the SDK command-line tools, which leave it off.
+pub(crate) fn enable_keyboard(avd_home: &Path, name: &str) -> std::io::Result<()> {
+  let path = avd_home.join(format!("{name}.avd")).join("config.ini");
+  let config = std::fs::read_to_string(&path)?;
+  let is_keyboard = |line: &str| line.split_once('=').is_some_and(|(key, _)| key.trim() == "hw.keyboard");
+  // Leave the file untouched when the device already has the keyboard.
+  if config.lines().any(|line| is_keyboard(line) && line.split_once('=').is_some_and(|(_, value)| value.trim() == "yes")) {
+    return Ok(());
+  }
+  // Replace the existing setting, or add it when the file does not mention it, keeping every other line as it was.
+  let mut lines: Vec<String> = config.lines().map(|line| if is_keyboard(line) { "hw.keyboard=yes".to_owned() } else { line.to_owned() }).collect();
+  if !lines.iter().any(|line| is_keyboard(line)) {
+    lines.push("hw.keyboard=yes".to_owned());
+  }
+  ws_storage::write_atomic(&path, format!("{}\n", lines.join("\n")).as_bytes())
+}
+
+/// Narrowest screen, in pixels, that still looks sharp on a high-density host display.
+const MIN_SHARP_WIDTH: u32 = 720;
+
+/// Phone-sized display flags for a virtual device whose own screen is too small, or nothing when it is fine.
+pub(crate) fn display_arguments(avd_home: &Path, name: &str) -> Vec<String> {
+  // The configuration is optional: a missing or unreadable file means the device keeps its own settings.
+  let Ok(config) = std::fs::read_to_string(avd_home.join(format!("{name}.avd")).join("config.ini")) else { return Vec::new() };
+  let width = config
+    .lines()
+    .filter_map(|line| line.split_once('='))
+    .find(|(key, _)| key.trim() == "hw.lcd.width")
+    .and_then(|(_, value)| value.trim().parse::<u32>().ok());
+  // Leave devices the user sized deliberately alone, and override only the small default profile.
+  // The saved snapshot was taken at the old size, so skip loading it and let the device boot fresh at the new one.
+  match width {
+    Some(width) if width < MIN_SHARP_WIDTH => ["-skin", "1080x2400", "-dpi-device", "420", "-no-snapshot-load"].map(str::to_owned).to_vec(),
+    _ => Vec::new(),
+  }
 }
 
 /// Check only the AVD requested by the user, even if several emulators are connected.

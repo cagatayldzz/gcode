@@ -34,9 +34,21 @@ fn safe_mode_can_be_asked_for() {
   assert!(outcome.safe && outcome.forced && outcome.failures == 0);
 }
 
+/// An invalid marker from this build must still trigger safe start.
 #[test]
 fn an_unreadable_marker_counts_as_one_failure() {
   let dir = tempfile::tempdir().unwrap();
-  std::fs::write(dir.path().join("launching"), "garbage").unwrap();
+  std::fs::write(dir.path().join(if cfg!(debug_assertions) { "launching-dev" } else { "launching" }), "garbage").unwrap();
   assert!(begin_launch_in(dir.path(), false).safe);
+}
+/// Starting and finishing one build must leave the other build's launch guard alone.
+#[test]
+fn development_and_installed_builds_use_separate_markers() {
+  let dir = tempfile::tempdir().unwrap();
+  let other = dir.path().join(if cfg!(debug_assertions) { "launching" } else { "launching-dev" });
+  std::fs::write(&other, "1").unwrap();
+
+  assert!(!begin_launch_in(dir.path(), false).safe);
+  finish_launch_in(dir.path());
+  assert_eq!(std::fs::read_to_string(other).unwrap(), "1");
 }

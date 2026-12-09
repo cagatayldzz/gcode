@@ -38,11 +38,12 @@ Only the newest 20 reports are kept (`KEPT_REPORTS`). Open the folder with `open
 ## Safe start
 
 If the app crashes while it starts, it would crash again at every launch, because it restores the same project. `ws_storage::begin_launch`
-(called right after the panic hook) writes `launching` in the data directory, and `finish_launch` removes it once a window has stayed up for
-3 seconds, and when the app quits on purpose. A `launching` file found at startup means the previous launch never finished, so this launch
+(called right after the panic hook) writes `launching` for installed builds or `launching-dev` for debug builds in the data directory.
+`finish_launch` removes the build’s marker once a window has stayed up for
+3 seconds, and when the app quits on purpose. A marker from the same build found at startup means the previous launch never finished, so this launch
 is a safe start: the first window opens without the active project (the saved list is not changed), ignores the saved window placement, and
 shows a notification. Later windows open normally. Safe mode can also be asked for with `--safe-mode` or the `SAFE_MODE` environment
-variable of the product (prefix in `product.toml`). Reports of the crash are in `logs/`; deleting `launching` resets the guard.
+variable of the product (prefix in `product.toml`). Reports of the crash are in `logs/`; deleting the matching marker resets the guard.
 
 ## Safe writing
 

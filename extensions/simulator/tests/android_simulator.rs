@@ -100,3 +100,35 @@ esac
   android_simulator::delete(&emulator, "Pixel_API_35").unwrap();
   assert!(!device.exists() && other.exists());
 }
+
+/// Give a device with a tiny screen a phone display and leave deliberately sized or unknown devices alone.
+#[test]
+fn android_emulator_enlarges_only_tiny_screens() {
+  let home = tempfile::tempdir().unwrap();
+  for (name, config) in [("Tiny", "hw.lcd.width = 320\nhw.lcd.height = 640\n"), ("Phone", "hw.lcd.width=1080\nhw.lcd.height=2400\n")] {
+    let directory = home.path().join(format!("{name}.avd"));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("config.ini"), config).unwrap();
+  }
+  assert_eq!(android_simulator::display_arguments(home.path(), "Tiny"), ["-skin", "1080x2400", "-dpi-device", "420", "-no-snapshot-load"]);
+  assert!(android_simulator::display_arguments(home.path(), "Phone").is_empty());
+  assert!(android_simulator::display_arguments(home.path(), "Missing").is_empty());
+}
+
+/// Switch the virtual keyboard on without touching other settings, and do nothing for a device that has it.
+#[test]
+fn android_emulator_enables_the_virtual_keyboard() {
+  let home = tempfile::tempdir().unwrap();
+  let directory = home.path().join("Phone.avd");
+  std::fs::create_dir_all(&directory).unwrap();
+  std::fs::write(directory.join("config.ini"), "hw.keyboard=no\nhw.lcd.width=1080\n").unwrap();
+  android_simulator::enable_keyboard(home.path(), "Phone").unwrap();
+  assert_eq!(std::fs::read_to_string(directory.join("config.ini")).unwrap(), "hw.keyboard=yes\nhw.lcd.width=1080\n");
+  // A device without the setting gets it added, and a device that has it stays as it is.
+  std::fs::write(directory.join("config.ini"), "hw.lcd.width=1080\n").unwrap();
+  android_simulator::enable_keyboard(home.path(), "Phone").unwrap();
+  assert_eq!(std::fs::read_to_string(directory.join("config.ini")).unwrap(), "hw.lcd.width=1080\nhw.keyboard=yes\n");
+  android_simulator::enable_keyboard(home.path(), "Phone").unwrap();
+  assert_eq!(std::fs::read_to_string(directory.join("config.ini")).unwrap(), "hw.lcd.width=1080\nhw.keyboard=yes\n");
+  assert!(android_simulator::enable_keyboard(home.path(), "Missing").is_err());
+}

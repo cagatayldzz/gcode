@@ -11,7 +11,7 @@ use ws_extensions::Bindings;
 
 /// Android emulator tools and device operations.
 mod android;
-/// Apple device discovery and launch.
+/// Apple device discovery, launch, and deletion.
 mod ios;
 /// Interactive Android SDK setup.
 mod setup_dialog;
@@ -55,18 +55,28 @@ fn pending_label(id: &str) -> Option<&'static str> {
   id.starts_with("android:").then_some("Starting…")
 }
 
-/// Supply deletion for Android devices only, with an explicit data-loss confirmation.
-fn row_action(id: &str) -> Option<RowAction> {
-  let name = id.strip_prefix("android:")?;
+/// The native operation for deleting one confirmed device.
+type DeleteDevice = fn(&str) -> Result<(), String>;
+
+/// Offer the same confirmation for either platform while retaining the device's exact identity.
+fn row_action(id: &str, title: &str) -> Option<RowAction> {
+  // Android IDs contain a name, while the iOS tool must receive a single device UDID.
+  let (target, success, run): (&str, &str, DeleteDevice) = if let Some(name) = id.strip_prefix("android:") {
+    (name, "Android device deleted.", |name| android::delete(&android::emulator_path(), name))
+  } else if cfg!(target_os = "macos") && ios::is_device_id(id) {
+    (id, "iOS device deleted.", ios::delete)
+  } else {
+    return None;
+  };
   Some(RowAction {
     label: "Delete Device…",
     icon: "icons/trash-2.svg",
-    title: format!("Delete {name}?").into(),
+    title: format!("Delete {title}?").into(),
     description: "This permanently deletes the virtual device and its data, including installed apps and snapshots.",
     confirm: "Delete",
-    success: "Android device deleted.",
-    target: name.into(),
-    run: |name| android::delete(&android::emulator_path(), name),
+    success,
+    target: target.into(),
+    run,
     refresh: json!({"kind": "click", "id": "refresh"}),
   })
 }
