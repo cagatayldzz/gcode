@@ -28,7 +28,7 @@ Behavior worth knowing:
 - **Open and close files.** Click an existing tab to switch to it. The Explorer follows the active file. Click **×** or press `⌘W` to close the current editor tab.
 - **Save your work.** A dot beside the filename marks unsaved edits. Press `⌘S` to save.
 - **Handle changes from another process.** Choose **Compare Changes** to inspect the difference, **Reload and Discard Edits** to use the disk version, or **Save As…** to keep your edits in a new file. **Overwrite** and **Recreate File** write to the original path. A later disk change asks for a new decision.
-- **Recover a draft.** Closing a tab keeps its unsaved text. Restarting restores drafts in the project where you edited them, including drafts for deleted files. After a crash, the latest background checkpoint is restored. `⌘Q` saves pending drafts before quitting.
+- **Recover a draft.** Closing a tab with unsaved edits asks whether to save them (Save, Don't Save or Cancel); a file you chose not to save is dropped. Restarting restores drafts in the project where you edited them, including drafts for deleted files. After a crash, the latest background checkpoint is restored. `⌘Q` saves pending drafts before quitting.
 
 Text files can be up to 2 MB. [Supported images](#images) open in a preview. The red window button minimizes the window and keeps terminals and agents running. Use `⌘Q` to quit the app.
 

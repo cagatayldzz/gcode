@@ -9,6 +9,14 @@
     <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-1f6feb">
   </p>
   <p>
+    <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&sort=semver&color=2ea043"></a>
+    <img alt="Signed and notarized" src="https://img.shields.io/badge/release-signed%20%26%20notarized-2ea043?logo=apple&logoColor=white">
+    <img alt="Agents: Codex and Claude" src="https://img.shields.io/badge/agents-Codex%20%C2%B7%20Claude-8957e5">
+    <img alt="Hosting: GitHub, GitLab, Azure DevOps" src="https://img.shields.io/badge/hosting-GitHub%20%C2%B7%20GitLab%20%C2%B7%20Azure%20DevOps-0969da">
+    <img alt="TypeScript language server" src="https://img.shields.io/badge/language%20server-TypeScript-3178c6?logo=typescript&logoColor=white">
+    <img alt="Light and dark" src="https://img.shields.io/badge/theme-light%20%26%20dark-555555">
+  </p>
+  <p>
     <a href="https://github.com/cagatayldzz/gcode/releases/latest"><strong>Download for macOS</strong></a>
     &nbsp;·&nbsp;
     <a href="apps/gcode-web/guide/index.md">User guide</a>
@@ -79,33 +87,40 @@ hunk-level staging, and AI agents that work in their own worktrees. It follows t
 
 ## Git, the way you read a diff
 
-<table>
-  <tr>
-    <td width="50%"><img src="apps/gcode-web/static/images/git-light.svg" alt="Light theme: a partially staged file, an inline diff and the Commit Staged button"></td>
-    <td width="50%"><img src="apps/gcode-web/static/images/git-dark.svg" alt="Dark theme: a partially staged file, an inline diff and the Commit Staged button"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Light</sub></td>
-    <td align="center"><sub>Dark</sub></td>
-  </tr>
-</table>
-
 Tick the files, pick single lines or hunks, write the message and commit. History, branch comparison, rebase and worktrees are one click
 away in the same panel.
+
+- **Stage exactly what you mean.** Partial staging by file, hunk or line, with an inline diff and a *Commit Staged* button.
+- **Merge without leaving the window.** Compare two branches, see how many files would conflict before you merge, and resolve each
+  conflict by taking a side or editing the file. Uncommitted changes in the way can be stashed for the merge.
+- **History and branches.** Browse commits, compare branches by what each side is missing, rebase, and manage linked worktrees.
+- **Hosting.** Connect GitHub, GitLab or Azure DevOps to open pull requests and see a repository's issues.
 
 ## Extensions
 
 Features that not everyone needs are extensions with their own code, installed from the Extensions view and removed completely when you
 switch them off: their button leaves the activity bar and their settings disappear. [How extensions work](docs/extensions.md)
 
+| Extension | What it adds |
+| --- | --- |
+| **AI Agent** | Codex and Claude sessions in their own view, and AI commit messages in the commit box. |
+| **Issues** | The issues of the repository's host: browse, open and close them without leaving the app. |
+| **Simulator** | Browse and launch iOS simulators and Android virtual devices, with Android Emulator set up without Android Studio. |
+
+A project can recommend extensions in `.gcode/extensions.json`; they are marked **Recommended** in the Extensions view.
+
 ## Start with the keyboard
 
 | Shortcut | Action |
 | --- | --- |
 | `⇧⌘P` | Open the Command Palette |
-| `⌘P` | Open a project file |
+| `⌘P` | Go to a project file |
+| `⇧⌘F` | Search in the project |
 | `⌘J` | Toggle the terminal |
 | `⇧⌘A` | Toggle the AI view |
+| `⌘D` | Add the next occurrence of the selection (multiple cursors) |
+| `⌘W` | Close the tab; unsaved files ask to save first |
+| `⇧⌘G` | Open the repository on its hosting service |
 
 See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
 
