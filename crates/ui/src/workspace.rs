@@ -9,7 +9,7 @@ use crate::{
   change_view::ChangeView,
   commit_settings::{CommitSettings, CommitSettingsSaved},
   commit_view::CommitView,
-  components::{avatar_look, display_path, strip, strip_tab, CenteredModal as _},
+  components::{avatar_look, display_path, strip, strip_tab, tab_close, CenteredModal as _},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
   editor::{ActiveTab, BufferEdited, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
@@ -1066,12 +1066,12 @@ impl Workspace {
       return;
     }
     if let Some(side) = self.file_actions.focused_side(window, cx) {
-      side.update(cx, |editor, cx| editor.close_by_shortcut(cx));
+      side.update(cx, |editor, cx| editor.close_by_shortcut(window, cx));
       self.focus_handle.focus(window, cx);
       return;
     }
     let editor = self.focused_editor(window, cx);
-    if editor.update(cx, |editor, cx| editor.close_by_shortcut(cx)) {
+    if editor.update(cx, |editor, cx| editor.close_by_shortcut(window, cx)) {
       // The closed tab held the focus; without a focused element in the window the next ⌘W would reach nothing.
       editor.update(cx, |editor, cx| editor.focus_document(window, cx));
     }

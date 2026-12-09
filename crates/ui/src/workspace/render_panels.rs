@@ -470,16 +470,16 @@ impl Workspace {
         let first = tab.panes().first().cloned();
         let label = first.as_ref().map(|terminal| terminal.read(cx).title()).unwrap_or_default();
         let key = first.map_or_else(|| index.to_string(), |terminal| terminal.entity_id().to_string());
-        let close = Button::new(SharedString::from(format!("close-terminal-tab-{key}")))
-          .ghost()
-          .xsmall()
-          .icon(Icon::empty().path("icons/x.svg").size_4())
-          .tooltip("Close")
-          .on_click(cx.listener(move |this, _, window, cx| {
-            // The click must not also reach the tab and select it.
-            cx.stop_propagation();
-            this.close_terminal_tab(index, window, cx);
-          }));
+        let owner = cx.weak_entity();
+        let close = tab_close(
+          SharedString::from(format!("close-terminal-tab-{key}")),
+          false,
+          index == arrangement.active,
+          move |_, window, cx| {
+            let _ = owner.update(cx, |this, cx| this.close_terminal_tab(index, window, cx));
+          },
+          cx,
+        );
         strip_tab(SharedString::from(format!("terminal-tab-{key}")), label, index == arrangement.active, close, cx)
           .on_click(cx.listener(move |this, _, window, cx| this.select_terminal_tab(index, window, cx)))
       });

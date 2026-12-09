@@ -7,7 +7,7 @@ use crate::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
-    button::ButtonCustomVariant,
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
     clipboard::Clipboard,
     dialog::{AlertDialog, Dialog, DialogEntrance},
     h_flex,
@@ -101,26 +101,68 @@ pub(crate) fn avatar_look(project: &Project, selected: bool, cx: &App) -> Avatar
   }
 }
 
-/// One tab of a tab strip (editor files, terminals): a divider on its right; the shown tab uses the editor background with an accent line on top.
-/// The caller adds the click handler.
+/// One tab of a tab strip (editor files, terminals): a divider on its right; the shown tab uses the editor background, without any accent color.
+/// The tab is the `strip-tab` group that `tab_close` reacts to. The caller adds the click handler.
 pub(crate) fn strip_tab(id: SharedString, label: impl IntoElement, shown: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {
   let c = colors(cx);
   h_flex()
     .id(id)
     .relative()
     .h_full()
-    .px_2()
+    .px_3()
     .gap_2()
     .items_center()
     .border_r_1()
     .border_color(c.border)
     .text_size(FONT_SIZE)
     .cursor_pointer()
-    .when(shown, |tab| tab.bg(c.background).text_color(c.text).child(div().absolute().top_0().left_0().right_0().h_0p5().bg(c.tab_indicator)))
+    .group("strip-tab")
+    .when(shown, |tab| tab.bg(c.background).text_color(c.text))
     // A hovered inactive tab takes the editor surface, consistent with the reference tab strip.
     .when(!shown, |tab| tab.text_color(c.text_secondary).hover(|tab| tab.bg(c.background)))
     .child(label)
     .child(close)
+}
+
+/// The close control of a tab, sized like the reference editor's: a small square with a small close icon and a soft hover background.
+/// The icon shows on the shown tab and on any hovered tab. A tab with unsaved changes shows a dot instead until the pointer is on the tab.
+pub(crate) fn tab_close(
+  id: impl Into<ElementId>,
+  dirty: bool,
+  shown: bool,
+  on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+  cx: &App,
+) -> impl IntoElement {
+  let c = colors(cx);
+  // The icon is hidden while the dot stands in for it, and while an inactive tab is not hovered.
+  let icon_hidden = dirty || !shown;
+  // A Kit button keeps the control observable and accessible; the wrapper fades it with the tab's hover group.
+  let button =
+    Button::new(id).ghost().compact().size_4().p_0().rounded_sm().icon(Icon::empty().path("icons/x.svg").size_3p5()).tooltip("Close (⌘W)").on_click(
+      move |event, window, cx| {
+        // The click must not also reach the tab and select it.
+        cx.stop_propagation();
+        on_click(event, window, cx);
+      },
+    );
+  div()
+    .relative()
+    .flex_none()
+    .size_4()
+    .child(div().when(icon_hidden, |icon| icon.opacity(0.)).group_hover("strip-tab", |icon| icon.opacity(1.)).child(button))
+    .when(dirty, |slot| {
+      // The dot is centered over the button and fades out when the tab is hovered.
+      slot.child(
+        div()
+          .absolute()
+          .inset_0()
+          .flex()
+          .items_center()
+          .justify_center()
+          .group_hover("strip-tab", |dot| dot.opacity(0.))
+          .child(div().size_2().rounded_full().bg(c.text)),
+      )
+    })
 }
 
 /// The strip that holds the tabs: gray, with a line under it.

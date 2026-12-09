@@ -120,6 +120,39 @@ fn a_merge_blocked_by_local_changes_names_the_files() {
 }
 
 #[test]
+fn starting_a_merge_blocked_by_local_changes_names_the_files() {
+  let dir = repository("start-local-changes");
+  commit_file(&dir, "a.txt", "one\n", "feat: base", 1_000);
+  ws_git::create_branch(&dir, "other").unwrap();
+  commit_file(&dir, "a.txt", "other\n", "feat: other", 2_000);
+  checkout(&dir, "main");
+  fs::write(dir.join("a.txt"), "local edit\n").unwrap();
+  let Err(error) = ws_git::start_merge(&dir, "other", "main") else { panic!("the merge should be refused") };
+  assert!(error.contains("\n• a.txt") && error.contains("Commit or stash"), "{error}");
+  assert!(!error.contains("Aborting") && !error.contains("strategy"), "{error}");
+  assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "local edit\n");
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn merging_over_local_changes_sets_them_aside_and_opens_the_conflicts() {
+  use ws_git::{start_merge_over_local_changes, MergeOutcome};
+
+  let dir = repository("stash-merge");
+  commit_file(&dir, "a.txt", "base\n", "base", 1_000);
+  ws_git::create_branch(&dir, "other").unwrap();
+  commit_file(&dir, "a.txt", "other\n", "other", 2_000);
+  checkout(&dir, "main");
+  commit_file(&dir, "a.txt", "main\n", "main", 3_000);
+  fs::write(dir.join("a.txt"), "local edit\n").unwrap();
+  assert!(ws_git::start_merge(&dir, "other", "main").is_err());
+  let MergeOutcome::Conflicted(state) = start_merge_over_local_changes(&dir, "other", "main").unwrap() else { panic!("expected a conflict") };
+  assert_eq!(state.files[0].path, "a.txt");
+  assert!(ws_git::has_stash(&dir, "main"));
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_name_that_looks_like_an_option_is_refused() {
   let dir = repository("option");
   commit_file(&dir, "a.txt", "one\n", "feat: base", 1_000);

@@ -712,20 +712,54 @@ impl EditorPanel {
   }
 
   /// The close shortcut: the shown tab first, then the others from the last to the first. Returns false when no tab is open.
-  pub fn close_by_shortcut(&mut self, cx: &mut Context<Self>) -> bool {
+  pub fn close_by_shortcut(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
     if self.report_active {
       self.close_report(cx);
       return true;
     }
     let Some(index) = self.tabs.close_order.next(self.tabs.items.len(), self.tabs.active) else { return false };
-    self.close_tab(index, cx);
+    self.close_tab(index, window, cx);
     true
   }
 
-  /// Closes a tab. A file with unsaved text keeps it in memory: opening the file again brings it back.
-  fn close_tab(&mut self, index: usize, cx: &mut Context<Self>) {
-    self.remove_tab(index);
-    self.announce(cx);
+  /// Closes a tab. A file with unsaved text first asks, in the system's own alert, whether to save it; saved files close at once.
+  fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(path) = self.tabs.items.get(index).cloned() else { return };
+    if !self.is_dirty(&path) {
+      self.remove_tab(index);
+      self.announce(cx);
+      return;
+    }
+    // Show the tab being asked about, so the alert refers to what is on screen.
+    self.activate(index, cx);
+    let name = display_name(&path);
+    let answer = window.prompt(
+      PromptLevel::Warning,
+      &format!("Do you want to save the changes you made to {name}?"),
+      Some("Your changes will be lost if you don't save them."),
+      &["Save", "Don't Save", "Cancel"],
+      cx,
+    );
+    // The answer arrives later; the tab is found again by path because the list may have changed meanwhile.
+    cx.spawn_in(window, async move |this, cx| {
+      let Ok(choice) = answer.await else { return };
+      let _ = this.update_in(cx, |this, window, cx| match choice {
+        0 => {
+          // Save through the shared command (it handles formatting and conflicts), then close: the buffer stays in memory until the write ends.
+          window.focus(&this.focus_handle, cx);
+          this.focus_handle.dispatch_action(&crate::SaveFile, window, cx);
+          if let Some(index) = this.tabs.items.iter().position(|open| *open == path) {
+            this.remove_tab(index);
+            this.announce(cx);
+          }
+        }
+        // Throw the unsaved text away together with the tab.
+        1 => this.forget(&path, cx),
+        // Cancel keeps everything as it was.
+        _ => {}
+      });
+    })
+    .detach();
   }
 
   /// Remove the tab and update its retained buffer and preview state.
@@ -763,7 +797,7 @@ impl EditorPanel {
   }
 
   /// Apply the command to the path identified in the tab menu.
-  fn run_tab_action(&mut self, action: &EditorTabAction, _: &mut Window, cx: &mut Context<Self>) {
+  fn run_tab_action(&mut self, action: &EditorTabAction, window: &mut Window, cx: &mut Context<Self>) {
     let EditorTabAction(command, path) = action;
     let Some(index) = self.tabs.items.iter().position(|open| open == path) else { return };
     match command {
@@ -774,6 +808,11 @@ impl EditorPanel {
       }
       TabCommand::Unpin => {
         self.tabs.pinned.remove(path);
+      }
+      // A single close may ask about unsaved text first.
+      TabCommand::Close => {
+        self.close_tab(index, window, cx);
+        return;
       }
       _ => {
         self.close_matching_tabs(*command, index);
@@ -1514,7 +1553,9 @@ impl EditorPanel {
       let close_focus = self.focus_handle.clone();
       let focus = self.focus_handle.clone();
       let active = !self.report_active && index == self.tabs.active;
-      let name = format!("{}{}", display_name(path), if self.is_dirty(path) { " •" } else { "" });
+      // Unsaved edits are marked by the dot in the close control, not by the name.
+      let dirty = self.is_dirty(path);
+      let name = display_name(path);
       // Unsaved buffer edits keep their own dot. The name and letter reflect the file's Git status.
       let status = self.file_status.get(path).copied();
       let label = gpui_kit::component::h_flex()
@@ -1522,19 +1563,17 @@ impl EditorPanel {
         .when(self.tabs.preview.as_ref() == Some(path), |label| label.italic())
         .when(self.tabs.pinned.contains(path), |label| label.child(Icon::empty().path("icons/pin.svg").size_3()))
         .child(crate::file_icons::render(path, cx))
-        .child(div().max_w_48().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
+        .child(div().max_w_48().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name.to_string()))
         .when_some(status, |label, kind| {
           label.text_color(crate::components::kind_color(kind, &palette)).child(div().text_size(crate::theme::FONT_SIZE_SM).child(kind.mark()))
         });
-      let close = Button::new(SharedString::from(format!("close-tab:{}", path.display())))
-        .ghost()
-        .xsmall()
-        .icon(Icon::empty().path("icons/x.svg").size_4())
-        .tooltip("Close")
-        .on_click(move |_, window, cx| {
-          cx.stop_propagation();
-          close_focus.dispatch_action(&EditorTabAction(TabCommand::Close, close_target.clone()), window, cx);
-        });
+      let close = crate::components::tab_close(
+        SharedString::from(format!("close-tab:{}", path.display())),
+        dirty,
+        active,
+        move |_, window, cx| close_focus.dispatch_action(&EditorTabAction(TabCommand::Close, close_target.clone()), window, cx),
+        cx,
+      );
       self
         .editor_tab(SharedString::from(format!("editor-tab:{}", path.display())), label, active, close, cx)
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
@@ -1576,12 +1615,16 @@ impl EditorPanel {
         })
     });
     let report = self.search_report.as_ref().map(|(title, _)| {
-      let close = Button::new("close-search-report").ghost().xsmall().icon(IconName::Close).tooltip("Close search results").on_click(cx.listener(
-        |this, _, _, cx| {
-          cx.stop_propagation();
-          this.close_report(cx);
+      let panel = cx.entity().downgrade();
+      let close = crate::components::tab_close(
+        "close-search-report",
+        false,
+        self.report_active,
+        move |_, _, cx| {
+          let _ = panel.update(cx, |this, cx| this.close_report(cx));
         },
-      ));
+        cx,
+      );
       self.editor_tab("search-report-tab".into(), title.clone(), self.report_active, close, cx).on_click(cx.listener(|this, _, _, cx| {
         this.report_active = true;
         this.announce(cx);
@@ -1589,7 +1632,7 @@ impl EditorPanel {
     });
     // Scroll only the tab list so group controls remain available when many files are open.
     strip(cx)
-      .h_8()
+      .h_9()
       .child(gpui_kit::component::h_flex().id("editor-tab-list").flex_1().min_w_0().h_full().overflow_x_scroll().children(tabs).children(report))
       .when(self.tab_preferences.is_some(), |bar| bar.child(self.tab_strip_actions(cx)))
   }

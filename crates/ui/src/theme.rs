@@ -78,7 +78,6 @@ pub(crate) struct Colors {
   pub rail_text: Hsla,
   /// The accent for selection controls and badges.
   pub accent: Hsla,
-  pub tab_indicator: Hsla,
   pub accent_hover: Hsla,
   /// Text and icons drawn on the accent color.
   pub on_accent: Hsla,
@@ -179,7 +178,6 @@ impl Colors {
       rail_item_hover: hex(0x212830),
       rail_text: hex(0x7d8590),
       accent: hex(0x1f6feb),
-      tab_indicator: hex(0xf78166),
       accent_hover: hex(0x1c62d2),
       on_accent: hex(0xffffff),
       primary_button: hex(0x238636),
@@ -242,7 +240,6 @@ impl Colors {
       rail_item_hover: hex(0xd1d9e0),
       rail_text: hex(0x656d76),
       accent: hex(0x0969da),
-      tab_indicator: hex(0xfd8c73),
       accent_hover: hex(0x0759bd),
       on_accent: hex(0xffffff),
       primary_button: hex(0x1f883d),

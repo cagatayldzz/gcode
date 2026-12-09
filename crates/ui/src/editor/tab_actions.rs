@@ -24,10 +24,9 @@ actions!(
 const OPENED_EDITORS_WIDTH: Pixels = px(520.);
 
 impl EditorPanel {
-  /// Fit file and report tabs flush into the strip, reserving close space even when the button is hidden.
+  /// Fit file and report tabs flush into the strip; the close control keeps its space even when its icon is hidden.
   pub(super) fn editor_tab(&self, id: SharedString, label: impl IntoElement, active: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {
-    let close = div().flex_none().when(!active, |button| button.opacity(0.).group_hover("editor-tab", |button| button.opacity(1.))).child(close);
-    crate::components::strip_tab(id, label, active, close, cx).group("editor-tab").flex_none()
+    crate::components::strip_tab(id, label, active, close, cx).flex_none()
   }
 
   /// Use the same tab preference in both editor groups of the profile.
@@ -186,11 +185,11 @@ impl Render for OpenedEditors {
               .xsmall()
               .icon(IconName::Close)
               .tooltip("Close Editor")
-              .on_click(move |_, _, cx| {
+              .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 let _ = panel.update(cx, |editor, cx| {
                   if let Some(index) = editor.tabs.items.iter().position(|path| *path == close_target) {
-                    editor.close_tab(index, cx);
+                    editor.close_tab(index, window, cx);
                   }
                 });
               }),

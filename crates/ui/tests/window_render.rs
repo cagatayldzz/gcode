@@ -1157,6 +1157,57 @@ fn editor_line_commands_apply_to_the_focused_file_and_undo_atomically(cx: &mut T
   .unwrap();
 }
 
+/// Route line commands through the workspace and verify that one undo reverses the last command.
+#[gpui_kit::test]
+fn add_next_occurrence_selects_the_next_match_below_even_after_multibyte_lines(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let file = project.join("lines.txt");
+  fs::write(&file, "−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n# a\n# b\n# c\n# d\n# e\n").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+
+  // Open the document through Explorer so the same editor focus gate applies as in the real workspace.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", file.display())));
+    let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("file in Explorer").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  // Opening a preview in an unsplit workspace keeps Explorer focus until the text is clicked.
+  cx.update_window(handle, |_, window, cx| {
+    let viewport = window.viewport_size();
+    let point = gpui_kit::point(viewport.width * 0.65, viewport.height * 0.35);
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  cx.simulate_keystrokes(handle, "cmd-up down down down down down down down down down down down shift-right");
+  cx.dispatch_action(handle, ws_ui::SelectNextOccurrence);
+  cx.simulate_keystrokes(handle, "X");
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n−−−−−−−−−−−−−−−−−−−−\n# a\n# b\nX c\nX d\n# e\n");
+}
+
 /// Keep JSX closing tags visible and resist wheel overshoot after folding most of a document.
 #[gpui_kit::test]
 fn jsx_fold_keeps_its_closing_line_and_stays_visible_at_the_scroll_limit(cx: &mut TestAppContext) {

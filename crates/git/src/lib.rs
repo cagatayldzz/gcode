@@ -34,7 +34,7 @@ pub use history_edit::{
 pub use operation::{operation, resume_operation, Operation, OperationStep};
 
 pub mod shell_path;
-pub use merge::{read_merge, start_merge, MergeOutcome, MergeSide, MergeState};
+pub use merge::{read_merge, start_merge, start_merge_over_local_changes, MergeOutcome, MergeSide, MergeState};
 
 pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchRef, Comparison, COMPARE_LIMIT};
 

@@ -73,6 +73,10 @@ fn checked(output: Output) -> Result<(), String> {
   let stderr = String::from_utf8_lossy(&output.stderr);
   let stdout = String::from_utf8_lossy(&output.stdout);
   let message = stderr.trim();
+  // Local changes in the way: name the files and say what to do, instead of git's raw lines ending on "Aborting".
+  if let Some(refusal) = crate::overwritten_files_message(&stderr) {
+    return Err(refusal);
+  }
   Err(if !message.is_empty() {
     message.to_string()
   } else if !stdout.trim().is_empty() {
@@ -162,6 +166,31 @@ pub fn start_merge(path: &Path, branch: &str, current_branch: &str) -> Result<Me
   }
   checked(output)?;
   Ok(MergeOutcome::Finished)
+}
+
+/// Merges over uncommitted changes: they are set aside in the branch's stash first. A merge that finishes puts them back; with conflicts,
+/// or when the merge fails, they stay in the stash (a failed merge changes nothing, so they are put back at once) and the caller says so.
+pub fn start_merge_over_local_changes(path: &Path, branch: &str, current_branch: &str) -> Result<MergeOutcome, String> {
+  crate::stash_changes(path, current_branch)?;
+  match start_merge(path, branch, current_branch) {
+    // The merge is done: bring the changes back. If they cannot be restored they remain in the stash.
+    Ok(MergeOutcome::Finished) => match crate::restore_stash(path, current_branch) {
+      Ok(()) => {
+        let _ = crate::discard_stash(path, current_branch);
+        Ok(MergeOutcome::Finished)
+      }
+      Err(error) => Err(format!("The merge finished, but your changes could not be put back. They are kept in this branch's stash: {error}")),
+    },
+    // The conflicts are resolved first; the changes wait in the stash meanwhile.
+    Ok(conflicted) => Ok(conflicted),
+    Err(error) => match crate::restore_stash(path, current_branch) {
+      Ok(()) => {
+        let _ = crate::discard_stash(path, current_branch);
+        Err(error)
+      }
+      Err(restore) => Err(format!("{error} Your changes are kept in this branch's stash: {restore}")),
+    },
+  }
 }
 
 impl MergeState {

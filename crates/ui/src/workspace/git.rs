@@ -564,6 +564,11 @@ impl Workspace {
 
   /// Starts the explicitly requested merge or reopens its conflict resolver.
   pub(super) fn merge_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.merge_compare_with(false, window, cx);
+  }
+
+  /// As [`Self::merge_compare`]; with `stash` the uncommitted changes are set aside first, so a merge they would block can start.
+  pub(super) fn merge_compare_with(&mut self, stash: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.merge_task.is_some() || self.remote_work.is_some() || self.committing || self.discarding {
       return;
@@ -583,6 +588,8 @@ impl Workspace {
       async move {
         if pending {
           ws_git::read_merge(&root).map(ws_git::MergeOutcome::Conflicted)
+        } else if stash {
+          ws_git::start_merge_over_local_changes(&root, branch.as_deref().unwrap_or_default(), &current)
         } else {
           ws_git::start_merge(&root, branch.as_deref().unwrap_or_default(), &current)
         }
@@ -604,6 +611,11 @@ impl Workspace {
               Self::show_merge_dialog(dialog.clone(), window, cx);
               cx.notify();
               return;
+            }
+            // The set-aside changes wait in the stash while the conflicts are resolved.
+            if stash {
+              window
+                .push_notification(Notification::info("Your uncommitted changes are kept in this branch's stash. Restore them after the merge."), cx);
             }
             let source = if pending { "incoming changes".into() } else { branch.unwrap_or_default().into() };
             let dialog = cx.new(|_| MergeDialog::new(root.clone(), source, state));
@@ -627,7 +639,26 @@ impl Workspace {
             this.merge_dialog = Some((root, dialog.clone(), subscription));
             Self::show_merge_dialog(dialog, window, cx);
           }
-          Err(message) => window.push_notification(crate::failure(message), cx),
+          Err(message) => {
+            let mut notification = crate::failure(message.clone());
+            // Local changes in the way: offer to set them aside, merge, and then resolve the conflicts in the resolver.
+            if !stash && message.contains(ws_git::LOCAL_CHANGES_IN_THE_WAY) {
+              let workspace = cx.entity().downgrade();
+              notification = notification.autohide(false).content(move |_, _, cx| {
+                let workspace = workspace.clone();
+                h_flex()
+                  .pt_2()
+                  .child(Button::new("stash-and-merge").label("Stash and merge").small().primary().on_click(cx.listener(
+                    move |this, _, window, cx| {
+                      this.dismiss(window, cx);
+                      let _ = workspace.update(cx, |workspace, cx| workspace.merge_compare_with(true, window, cx));
+                    },
+                  )))
+                  .into_any_element()
+              });
+            }
+            window.push_notification(notification, cx);
+          }
         }
         cx.notify();
       });
