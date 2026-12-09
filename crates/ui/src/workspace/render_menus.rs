@@ -77,13 +77,13 @@ impl Workspace {
           ButtonCustomVariant::new(cx)
             .color(gpui_kit::transparent_black())
             .foreground(palette.rail_text)
-            // Keep the icon as the only visual indicator while hovering over a panel control.
-            .hover(gpui_kit::transparent_black())
-            .active(gpui_kit::transparent_black()),
+            // Match the rounded hover fill used by Add project in the same title band.
+            .hover(palette.rail_hover)
+            .active(palette.rail_hover),
         )
         .selected(selected)
         .cursor_pointer()
-        .size_8()
+        .size_7()
         .p_0()
         .rounded_md()
         // Fill only the open pane inside the Kit icon so the button keeps a transparent selected state.
@@ -128,8 +128,8 @@ impl Workspace {
       div().right_0().top_0().bottom_0().w_1(),
     )
     .on_click(move |_, window, cx| focus.dispatch_action(&ToggleAgents, window, cx));
-    // Reduce the gaps inside the right-aligned group while keeping each button's hit area.
-    h_flex().flex_none().items_center().gap_0p5().child(sidebar).child(bottom).child(right)
+    // Pack the controls together so their icons read as one group.
+    h_flex().flex_none().items_center().child(sidebar).child(bottom).child(right)
   }
 
   /// Give a menu list a scrollbar strip only when its content exceeds the viewport.

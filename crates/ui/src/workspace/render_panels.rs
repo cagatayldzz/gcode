@@ -184,30 +184,37 @@ impl Workspace {
       .iter()
       .find(|project| self.projects.active.as_ref() == Some(&project.path))
       .map_or_else(|| SharedString::from(ws_product::NAME), |project| SharedString::from(project.name()));
-    let action =
-      |id: &'static str, icon: &'static str, tooltip: &'static str| Button::new(id).ghost().xsmall().icon(Icon::empty().path(icon)).tooltip(tooltip);
-    let header = h_flex()
-      .gap_1()
+    // Use muted outline glyphs to keep the toolbar quieter than the project name.
+    let action = |id: &'static str, icon: &'static str, label: &'static str| {
+      Button::new(id).ghost().small().icon(Icon::empty().path(icon).text_color(cx.theme().muted_foreground)).tooltip(label).accessibility_label(label)
+    };
+    let actions = h_flex()
+      .flex_none()
+      .gap_0p5()
       .items_center()
-      .pl_5()
-      .pr_3()
-      .id("explorer-header")
-      .context_menu(self.explorer_menu(None, cx))
-      .child(Label::new(name).flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis())
       .child(
-        action("explorer-new-file", "icons/file-plus.svg", "New file").on_click(cx.listener(|this, _, window, cx| this.new_entry(false, window, cx))),
+        action("explorer-new-file", "icons/file-plus-corner.svg", "New file")
+          .on_click(cx.listener(|this, _, window, cx| this.new_entry(false, window, cx))),
       )
       .child(
         action("explorer-new-folder", "icons/folder-plus.svg", "New folder")
           .on_click(cx.listener(|this, _, window, cx| this.new_entry(true, window, cx))),
       )
-      .child(action("explorer-refresh", "icons/refresh-cw.svg", "Refresh").on_click(cx.listener(|this, _, _, cx| {
+      .child(action("explorer-refresh", "icons/rotate-cw.svg", "Refresh").on_click(cx.listener(|this, _, _, cx| {
         this.refresh_with_explorer_reveal(None, cx);
       })))
       .child(
-        action("explorer-collapse", "icons/list-chevrons-down-up.svg", "Collapse folders")
-          .on_click(cx.listener(|this, _, _, cx| this.collapse_folders(cx))),
+        action("explorer-collapse", "icons/square-minus.svg", "Collapse folders").on_click(cx.listener(|this, _, _, cx| this.collapse_folders(cx))),
       );
+    let header = h_flex()
+      .gap_2()
+      .items_center()
+      .pl_5()
+      .pr_2()
+      .id("explorer-header")
+      .context_menu(self.explorer_menu(None, cx))
+      .child(Label::new(name).flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis())
+      .child(actions);
     v_flex().flex_1().min_h_0().gap_2().child(header).child(rows).into_any_element()
   }
 
