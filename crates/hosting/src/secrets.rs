@@ -164,6 +164,42 @@ impl Secrets {
     Ok(())
   }
 
+  /// Gives a secret a new name and keeps its content, category and kind.
+  pub fn rename(&mut self, old: &str, new: &str) -> Result<(), String> {
+    self.rename_in(&KeychainStore::new(Some(NAMESPACE.into())), old, new)
+  }
+
+  /// [`Secrets::rename`] with the store chosen by the caller, for tests.
+  pub fn rename_in(&mut self, store: &dyn TokenStore, old: &str, new: &str) -> Result<(), String> {
+    check_name(new)?;
+    let Some(item) = self.items.iter().find(|item| item.name == old).cloned() else {
+      return Err(format!("There is no secret named {old}."));
+    };
+    if old == new {
+      return Ok(());
+    }
+    if self.items.iter().any(|other| other.name == new) {
+      return Err(format!("A secret named {new} already exists."));
+    }
+    // Every Keychain item is copied under the new name before the old ones go, so a failure loses nothing.
+    let keys: Vec<(String, String)> = match item.kind {
+      Kind::Text => vec![(old.to_owned(), new.to_owned())],
+      Kind::File { .. } => (0..item.chunks).map(|index| (chunk_key(old, index), chunk_key(new, index))).collect(),
+    };
+    for (from, to) in &keys {
+      let value = store.get(from).ok_or_else(|| format!("The content of {old} is missing from the Keychain."))?;
+      store.set(to, &value)?;
+    }
+    for (from, _) in &keys {
+      store.delete(from);
+    }
+    if let Some(entry) = self.items.iter_mut().find(|entry| entry.name == old) {
+      entry.name = new.to_owned();
+    }
+    forget_cache();
+    self.save().map_err(|error| format!("Could not save the list of secrets: {error}"))
+  }
+
   /// Puts `secret` in the list (replacing one with the same name) and saves it.
   fn record(&mut self, secret: Secret) -> Result<(), String> {
     match self.items.iter_mut().find(|item| item.name == secret.name) {

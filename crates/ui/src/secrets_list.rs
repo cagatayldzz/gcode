@@ -2,19 +2,19 @@
 //! environment variables.
 
 use crate::{
-  components::soft_input,
+  components::{soft_input, CenteredModal as _},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonVariant, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState},
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
-    v_flex, ActiveTheme as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -37,8 +37,6 @@ pub(crate) struct SecretsList {
   adding: bool,
   /// A file chosen to be stored instead of the typed value.
   file: Option<PathBuf>,
-  /// The secret whose delete button was pressed once and waits for a second press.
-  confirming: Option<String>,
   /// The categories folded away; folding is only for the current session.
   collapsed: HashSet<String>,
   /// What is wrong with the last attempt to save, shown under the form.
@@ -87,7 +85,6 @@ impl SecretsList {
       moving: None,
       adding,
       file: None,
-      confirming: None,
       collapsed: HashSet::new(),
       error: None,
       _subscriptions: vec![on_filter, on_value, on_move],
@@ -150,15 +147,28 @@ impl SecretsList {
     cx.notify();
   }
 
-  /// The first press of a secret's delete button asks again; the second one deletes.
-  fn delete(&mut self, name: &str, cx: &mut Context<Self>) {
-    if self.confirming.as_deref() == Some(name) {
-      self.secrets.remove(name);
-      self.confirming = None;
-    } else {
-      self.confirming = Some(name.to_owned());
-    }
-    cx.notify();
+  /// Asks in a modal before deleting a secret, so a stray click never removes one.
+  fn confirm_delete(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    let (title, list) = (SharedString::from(format!("Delete {name}?")), cx.entity());
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (list, name) = (list.clone(), name.clone());
+      alert
+        .centered_modal()
+        .title(title.clone())
+        .description("Its value is removed from the Keychain. Open terminals keep the values they started with.")
+        .width(px(430.))
+        .confirm()
+        .ok_text("Delete")
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, _, cx| {
+          // Only the confirmed press removes the secret.
+          list.update(cx, |this, cx| {
+            this.secrets.remove(&name);
+            cx.notify();
+          });
+          true
+        })
+    });
   }
 
   /// The form that adds a secret: name, category with a menu of the existing ones, value or file.
@@ -235,7 +245,6 @@ impl SecretsList {
     };
     let (removed, moved, started) = (item.name.clone(), item.name.clone(), item.name.clone());
     let (categories, current, list) = (self.secrets.categories(), item.category.clone(), cx.entity());
-    let confirming = self.confirming.as_deref() == Some(item.name.as_str());
     let moving = self.moving.as_deref() == Some(item.name.as_str());
     let current_label = if current.is_empty() { SharedString::from("No category") } else { SharedString::from(current.clone()) };
     h_flex()
@@ -301,9 +310,8 @@ impl SecretsList {
           .ghost()
           .xsmall()
           .icon(Icon::empty().path("icons/trash.svg"))
-          .when(confirming, |button| button.label("Delete?").text_color(theme.danger))
-          .tooltip(if confirming { "Press again to delete it" } else { "Delete" })
-          .on_click(cx.listener(move |this, _, _, cx| this.delete(&removed, cx))),
+          .tooltip("Delete")
+          .on_click(cx.listener(move |this, _, window, cx| this.confirm_delete(removed.clone(), window, cx))),
       )
   }
 

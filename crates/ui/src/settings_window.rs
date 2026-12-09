@@ -79,7 +79,7 @@ impl Page {
       Self::Projects => "icons/folder-git-2.svg",
       Self::Profiles => "icons/users.svg",
       Self::Accounts => "icons/key-round.svg",
-      Self::Secrets => "icons/key-round.svg",
+      Self::Secrets => "icons/lock-keyhole.svg",
       Self::About => "icons/info.svg",
     }
   }

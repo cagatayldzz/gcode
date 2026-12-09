@@ -1,4 +1,4 @@
-//! The commands of the command line tool: list, add, categorize and remove secrets, and run a program with them.
+//! The commands of the command line tool: list, add, categorize, rename and remove secrets, and run a program with them.
 
 use crate::{
   accounts::KeychainStore,
@@ -15,6 +15,7 @@ const USAGE: &str = "Usage:
   secrets list [--category NAME]
   secrets set NAME [--category NAME] [--file PATH]   the value is read from standard input (a line) unless --file is given
   secrets category NAME CATEGORY                     move a secret to a category (empty text removes it)
+  secrets rename NAME NEW_NAME                       keep the content and the category under another name
   secrets remove NAME
   secrets env [--category NAME]                      print export lines for a shell: eval \"$(tool secrets env)\"
   secrets run [--category NAME] -- COMMAND [ARGS]    run a program with the secrets as environment variables";
@@ -104,6 +105,11 @@ fn command(args: Vec<String>) -> Result<i32, String> {
         return Err(format!("no secret named {name}"));
       }
       secrets.set_category(name, category)?;
+      Ok(0)
+    }
+    "rename" => {
+      let [old, new] = args.as_slice() else { return Err("rename needs a NAME and a NEW_NAME".into()) };
+      secrets.rename(old, new)?;
       Ok(0)
     }
     "remove" => {

@@ -1,5 +1,5 @@
 use std::fs;
-use ws_hosting::{is_secret_name, MemoryStore, SecretKind, Secrets};
+use ws_hosting::{is_secret_name, MemoryStore, SecretKind, Secrets, TokenStore as _};
 
 /// Names must be usable as environment variables.
 #[test]
@@ -69,4 +69,32 @@ fn a_stored_file_comes_back_as_a_private_copy() {
 fn store_has_no_pieces(store: &MemoryStore) -> bool {
   use ws_hosting::TokenStore as _;
   (0..10).all(|index| store.get(&format!("KEYSTORE#{index}")).is_none())
+}
+
+/// Renaming keeps the value, the category and a file's pieces under the new name, and refuses a name that is taken.
+#[test]
+fn a_renamed_secret_keeps_its_content_and_category() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("secrets.json");
+  let source = directory.path().join("upload.p12");
+  fs::write(&source, vec![7u8; 5000]).unwrap();
+  let files = directory.path().join("files");
+  let store = MemoryStore::default();
+  let mut secrets = Secrets::load(&path);
+  secrets.set_in(&store, "OLD_KEY", "android", "abc").unwrap();
+  secrets.set_file_in(&store, "OLD_FILE", "android", &source).unwrap();
+  secrets.set_in(&store, "TAKEN", "", "x").unwrap();
+  secrets.rename_in(&store, "OLD_KEY", "NEW_KEY").unwrap();
+  secrets.rename_in(&store, "OLD_FILE", "NEW_FILE").unwrap();
+  assert!(secrets.rename_in(&store, "NEW_KEY", "TAKEN").is_err());
+  assert!(secrets.rename_in(&store, "MISSING", "OTHER").is_err());
+  assert!(secrets.rename_in(&store, "NEW_KEY", "bad name").is_err());
+  let reloaded = Secrets::load(&path);
+  let names: Vec<_> = reloaded.items.iter().map(|item| item.name.as_str()).collect();
+  assert_eq!(names, ["NEW_KEY", "NEW_FILE", "TAKEN"]);
+  assert_eq!(reloaded.items[0].category, "android");
+  let values = reloaded.values_in(&store, &files);
+  assert_eq!(values.iter().find(|entry| entry.name == "NEW_KEY").unwrap().value, "abc");
+  assert_eq!(fs::read(&values.iter().find(|entry| entry.name == "NEW_FILE").unwrap().value).unwrap(), vec![7u8; 5000]);
+  assert!(store.get("OLD_KEY").is_none());
 }
