@@ -35,6 +35,7 @@ pub(crate) enum Page {
   General,
   Editor,
   ActivityBar,
+  ProjectsFolder,
   Projects,
   Profiles,
   Accounts,
@@ -45,7 +46,7 @@ pub(crate) enum Page {
 /// The headings of the list on the left and the pages under each.
 const SECTIONS: [(&str, &[Page]); 4] = [
   ("Application", &[Page::General, Page::Editor, Page::ActivityBar]),
-  ("Workspace", &[Page::Projects, Page::Profiles]),
+  ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
   ("Connections", &[Page::Accounts, Page::Secrets]),
   ("Product", &[Page::About]),
 ];
@@ -62,6 +63,7 @@ impl Page {
       Self::General => "General",
       Self::Editor => "Editor",
       Self::ActivityBar => "Activity bar",
+      Self::ProjectsFolder => "Projects folder",
       Self::Projects => "Projects",
       Self::Profiles => "Profiles",
       Self::Accounts => "Accounts",
@@ -76,6 +78,7 @@ impl Page {
       Self::General => "icons/sliders-horizontal.svg",
       Self::Editor => "icons/code.svg",
       Self::ActivityBar => "icons/panel-left.svg",
+      Self::ProjectsFolder => "icons/folder-cog.svg",
       Self::Projects => "icons/folder-git-2.svg",
       Self::Profiles => "icons/users.svg",
       Self::Accounts => "icons/key-round.svg",
@@ -90,16 +93,16 @@ impl Page {
       Self::General => "How the app looks.".into(),
       Self::Editor => "The size of text in the editor, in a file's changes and in Explorer.".into(),
       Self::ActivityBar => "Order the buttons of the bar at the left edge and choose which ones show. A hidden button's shortcut still works.".into(),
+      Self::ProjectsFolder => "Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu.".into(),
       Self::Projects => {
-        "Where new and cloned projects are created, and the projects of the menu in the title bar: rename, recolor, reorder, group or remove them. Right-click a project in that menu to move it to a category."
-          .into()
+        "The projects of the menu in the title bar: rename, recolor, reorder, group or remove them. Right-click a project in that menu to move it to a category.".into()
       }
       Self::Profiles => "Each profile keeps its own projects, settings and connected accounts, like a browser profile. Choose one from the Profiles menu to open its window.".into(),
       Self::Accounts => format!(
         "A connected account lets {} list your repositories to clone, list and open pull requests, and gives Git the token for that host over HTTPS. Tokens are kept in the macOS Keychain.",
         ws_product::NAME
       ),
-      Self::Secrets => "Passwords and keys that every terminal gets as environment variables, in every project. They are kept in the macOS Keychain.".into(),
+      Self::Secrets => "Passwords and keys that every terminal gets as environment variables, in every project. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }
   }
@@ -110,10 +113,13 @@ impl Page {
       Self::General => "appearance theme light dark system color mode",
       Self::Editor => "font size text code explorer files preview",
       Self::ActivityBar => "buttons order show hide sidebar rail shortcut",
-      Self::Projects => "folder directory clone new create add all repositories list rename color icon category group reorder remove menu title bar",
+      Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset",
+      Self::Projects => "list rename color icon category group reorder remove menu title bar",
       Self::Profiles => "profile window accounts separate",
       Self::Accounts => "github gitlab azure devops token keychain connect pull request permission",
-      Self::Secrets => "password key token environment variable env keychain signing api secret terminal",
+      Self::Secrets => {
+        "password key token environment variable env keychain signing api secret terminal import export backup bundle dotenv rename select"
+      }
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
   }
@@ -446,8 +452,8 @@ impl SettingsWindow {
     )
   }
 
-  /// Show the settings view used to organize projects.
-  fn projects_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// Show the settings view that chooses the projects folder and adds the repositories inside it.
+  fn projects_folder_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let chosen = self.store.0.read(cx).preferences.projects_dir.clone();
     let path = chosen.clone().unwrap_or_else(|| self.fallback_dir.clone());
@@ -585,7 +591,8 @@ impl SettingsWindow {
       Page::General => self.general(cx).into_any_element(),
       Page::Editor => self.editor(cx).into_any_element(),
       Page::ActivityBar => self.activity_bar(cx).into_any_element(),
-      Page::Projects => v_flex().gap_4().child(self.projects_page(cx)).child(self.projects.clone()).into_any_element(),
+      Page::ProjectsFolder => self.projects_folder_page(cx).into_any_element(),
+      Page::Projects => self.projects.clone().into_any_element(),
       Page::Profiles => self.profiles.clone().into_any_element(),
       Page::Accounts => self.accounts.clone().into_any_element(),
       Page::Secrets => self.secrets.clone().into_any_element(),

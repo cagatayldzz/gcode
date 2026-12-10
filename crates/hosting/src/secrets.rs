@@ -12,7 +12,7 @@ use std::{
 };
 
 /// The Keychain namespace of secrets, apart from every profile's account tokens.
-const NAMESPACE: &str = "secret";
+pub(crate) const NAMESPACE: &str = "secret";
 
 /// How many base64 characters one Keychain item holds. `security -i` reads one line of limited length, so a file goes in pieces.
 const CHUNK: usize = 2000;
@@ -136,14 +136,26 @@ impl Secrets {
   pub fn set_file_in(&mut self, store: &dyn TokenStore, name: &str, category: &str, path: &Path) -> Result<(), String> {
     check_name(name)?;
     let bytes = fs::read(path).map_err(|error| format!("Could not read the file: {error}"))?;
+    let file_name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    self.set_bytes_in(store, name, category, file_name, &bytes)
+  }
+
+  /// Stores `bytes` as a file secret. `file_name` is reduced to a plain, visible file name, because the private copy is written
+  /// under it; a bundle from another machine is not trusted to hold a safe one.
+  pub(crate) fn set_bytes_in(&mut self, store: &dyn TokenStore, name: &str, category: &str, file_name: &str, bytes: &[u8]) -> Result<(), String> {
+    check_name(name)?;
     if bytes.is_empty() {
       return Err("The file is empty.".into());
     }
     if bytes.len() > MAX_FILE_BYTES {
       return Err(format!("The file is larger than {} KB.", MAX_FILE_BYTES / 1024));
     }
-    let file_name =
-      path.file_name().and_then(|name| name.to_str()).filter(|name| !name.is_empty() && !name.starts_with('.')).unwrap_or("secret").to_owned();
+    let file_name = Path::new(file_name)
+      .file_name()
+      .and_then(|name| name.to_str())
+      .filter(|name| !name.is_empty() && !name.starts_with('.'))
+      .unwrap_or("secret")
+      .to_owned();
     let encoded = STANDARD.encode(bytes);
     let pieces: Vec<&str> = encoded.as_bytes().chunks(CHUNK).map(|piece| std::str::from_utf8(piece).unwrap_or_default()).collect();
     self.drop_pieces(store, name);

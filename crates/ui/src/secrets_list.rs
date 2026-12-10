@@ -10,18 +10,44 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariant, ButtonVariants as _},
+    checkbox::Checkbox,
     h_flex,
     input::{InputEvent, InputState},
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
-    v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
+    notification::Notification,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
 use std::{collections::HashSet, path::PathBuf};
-use ws_hosting::{SecretKind, Secrets};
+use ws_hosting::{
+  secrets_transfer::{self, Content, Portable},
+  SecretKind, Secrets,
+};
 
-/// The list of secrets: a search field, a form that adds one, and the secrets grouped by category.
+/// A file chosen for import, read and waiting for the user to confirm.
+struct ImportDraft {
+  /// The file's name, shown in the review.
+  source: SharedString,
+  items: Vec<Portable>,
+  /// How many of `items` already exist.
+  conflicts: usize,
+  /// Whether the secrets that already exist are replaced; otherwise they are kept.
+  replace: bool,
+}
+
+/// How an export is written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportFormat {
+  /// `NAME="value"` lines; files are left out.
+  Env,
+  /// A JSON bundle with files.
+  Bundle,
+}
+
+/// The list of secrets: a toolbar (filter, import, export, add), a form that adds one, an import review, and the secrets grouped
+/// by category with a checkbox on each for bulk actions.
 pub(crate) struct SecretsList {
   secrets: Secrets,
   /// Narrows the list to the names that contain the typed text.
@@ -41,6 +67,18 @@ pub(crate) struct SecretsList {
   collapsed: HashSet<String>,
   /// What is wrong with the last attempt to save, shown under the form.
   error: Option<SharedString>,
+  /// The names ticked for a bulk action.
+  selected: HashSet<String>,
+  /// The new name typed in a row that is being renamed.
+  rename_input: Entity<InputState>,
+  /// The secret whose name is being edited in its row.
+  renaming: Option<String>,
+  /// A file read for import, until it is imported or dismissed.
+  import: Option<ImportDraft>,
+  /// Whether a Keychain or file job runs in the background; buttons that start another one wait.
+  working: bool,
+  /// The running background job, kept on its owner so closing the page cancels it.
+  job: Option<Task<()>>,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -52,6 +90,7 @@ impl SecretsList {
     let value = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Value"));
     let category = cx.new(|cx| InputState::new(window, cx).placeholder("Category (optional)"));
     let move_input = cx.new(|cx| InputState::new(window, cx).placeholder("New category"));
+    let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("NEW_NAME"));
     let secrets = Secrets::load(&secrets_path());
     // Typing in the filter redraws the list; Enter in the value field saves, like the account form.
     let on_filter = cx.subscribe_in(&filter, window, |_, _, event: &InputEvent, _, cx| {
@@ -73,6 +112,15 @@ impl SecretsList {
         }
       }
     });
+    // Enter in a row's name field renames the secret.
+    let on_rename = cx.subscribe_in(&rename_input, window, |this, input, event: &InputEvent, _, cx| {
+      if let InputEvent::PressEnter { .. } = event {
+        if let Some(old) = this.renaming.take() {
+          let typed = input.read(cx).value().trim().to_owned();
+          this.rename(&old, &typed, cx);
+        }
+      }
+    });
     // With nothing stored yet the form is the only useful thing, so it starts open.
     let adding = secrets.items.is_empty();
     Self {
@@ -87,7 +135,13 @@ impl SecretsList {
       file: None,
       collapsed: HashSet::new(),
       error: None,
-      _subscriptions: vec![on_filter, on_value, on_move],
+      selected: HashSet::new(),
+      rename_input,
+      renaming: None,
+      import: None,
+      working: false,
+      job: None,
+      _subscriptions: vec![on_filter, on_value, on_move, on_rename],
     }
   }
 
@@ -117,7 +171,7 @@ impl SecretsList {
   /// Asks for a file; it is stored under the typed name when saved.
   fn choose_file(&mut self, cx: &mut Context<Self>) {
     let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-    cx.spawn(async move |this, cx| {
+    self.job = Some(cx.spawn(async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(path) = paths.into_iter().next() else { return };
       this
@@ -126,8 +180,205 @@ impl SecretsList {
           cx.notify();
         })
         .ok();
-    })
-    .detach();
+    }));
+  }
+
+  /// Asks for an `.env` file or a bundle and opens the import review for it. Nothing is stored before the user confirms.
+  fn choose_import(&mut self, cx: &mut Context<Self>) {
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    self.job = Some(cx.spawn(async move |this, cx| {
+      let Ok(Ok(Some(paths))) = picked.await else { return };
+      let Some(path) = paths.into_iter().next() else { return };
+      // Reading and parsing stay off the interface thread; a bundle with files can be large.
+      let parsed = cx
+        .background_spawn(async move {
+          let text = std::fs::read_to_string(&path).map_err(|error| format!("Could not read the file: {error}"))?;
+          let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+          secrets_transfer::parse(&text).map(|items| (name, items))
+        })
+        .await;
+      this
+        .update(cx, |this, cx| {
+          match parsed {
+            Ok((name, items)) => {
+              let conflicts = this.secrets.conflicts(&items);
+              this.error = None;
+              this.import = Some(ImportDraft { source: name.into(), items, conflicts, replace: false });
+            }
+            Err(error) => this.error = Some(error.into()),
+          }
+          cx.notify();
+        })
+        .ok();
+    }));
+  }
+
+  /// Stores the reviewed import in the background, then shows what was added, replaced and left out.
+  fn run_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(draft) = self.import.take() else { return };
+    let (mut secrets, items, replace) = (self.secrets.clone(), draft.items, draft.replace);
+    self.working = true;
+    self.job = Some(cx.spawn_in(window, async move |this, cx| {
+      let (secrets, report) = cx
+        .background_spawn(async move {
+          let report = secrets.import(&items, replace);
+          (secrets, report)
+        })
+        .await;
+      this
+        .update_in(cx, |this, window, cx| {
+          this.secrets = secrets;
+          this.working = false;
+          this.error = (!report.skipped.is_empty()).then(|| format!("Left out: {}", report.skipped.join("; ")).into());
+          let mut message = format!("Imported {} secret(s)", report.added + report.replaced);
+          if report.replaced > 0 {
+            message.push_str(&format!(", {} replaced", report.replaced));
+          }
+          window.push_notification(Notification::info(format!("{message}.")), cx);
+          cx.notify();
+        })
+        .ok();
+    }));
+  }
+
+  /// Warns that an export is readable text, then asks where to write it.
+  fn confirm_export(&mut self, names: Vec<String>, format: ExportFormat, window: &mut Window, cx: &mut Context<Self>) {
+    if names.is_empty() {
+      return;
+    }
+    let list = cx.entity();
+    let description = match format {
+      ExportFormat::Env => "The file holds the values as plain text. Files are left out; use a bundle to include them.",
+      ExportFormat::Bundle => "The file holds every value and file as plain text. Anyone who gets it can read them.",
+    };
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (list, names) = (list.clone(), names.clone());
+      alert
+        .centered_modal()
+        .title(format!("Export {} secret(s)?", names.len()))
+        .description(description)
+        .width(px(430.))
+        .confirm()
+        .ok_text("Choose where…")
+        .on_ok(move |_, window, cx| {
+          // Only the confirmed press asks for a destination.
+          list.update(cx, |this, cx| this.export(names.clone(), format, window, cx));
+          true
+        })
+    });
+  }
+
+  /// Asks for a destination, reads the contents from the Keychain in the background and writes the file for the user only.
+  fn export(&mut self, names: Vec<String>, format: ExportFormat, window: &mut Window, cx: &mut Context<Self>) {
+    let folder = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads")).unwrap_or_else(std::env::temp_dir);
+    let suggested = if format == ExportFormat::Env { "secrets.env" } else { "secrets.json" };
+    let selected = cx.prompt_for_new_path(&folder, Some(suggested));
+    let secrets = self.secrets.clone();
+    self.working = true;
+    self.job = Some(cx.spawn_in(window, async move |this, cx| {
+      let destination = match selected.await {
+        Ok(Ok(Some(destination))) => destination,
+        _ => {
+          this
+            .update(cx, |this, cx| {
+              this.working = false;
+              cx.notify();
+            })
+            .ok();
+          return;
+        }
+      };
+      let written = cx
+        .background_spawn(async move {
+          let items = secrets.export(&names);
+          if items.len() < names.len() {
+            return Err(format!("{} secret(s) have no content in the Keychain.", names.len() - items.len()));
+          }
+          let (text, files) = match format {
+            ExportFormat::Env => secrets_transfer::to_env(&items),
+            ExportFormat::Bundle => (secrets_transfer::to_bundle(&items), 0),
+          };
+          write_private_file(&destination, text.as_bytes()).map_err(|error| format!("Could not write the file: {error}"))?;
+          Ok((items.len() - files, files))
+        })
+        .await;
+      this
+        .update_in(cx, |this, window, cx| {
+          this.working = false;
+          match written {
+            Ok((count, files)) => {
+              this.error = None;
+              let extra = if files > 0 { format!(" {files} file(s) were left out; export a bundle to include them.") } else { String::new() };
+              window.push_notification(Notification::info(format!("Exported {count} secret(s).{extra}")), cx);
+            }
+            Err(error) => window.push_notification(crate::failure(error), cx),
+          }
+          cx.notify();
+        })
+        .ok();
+    }));
+  }
+
+  /// Ticks or unticks one secret for the bulk actions.
+  fn toggle(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
+    if on {
+      self.selected.insert(name.to_owned());
+    } else {
+      self.selected.remove(name);
+    }
+    cx.notify();
+  }
+
+  /// Gives a secret a new name and shows a failure; a selection of the old name moves with it.
+  fn rename(&mut self, old: &str, new: &str, cx: &mut Context<Self>) {
+    match self.secrets.rename(old, new) {
+      Ok(()) => {
+        self.error = None;
+        if self.selected.remove(old) {
+          self.selected.insert(new.to_owned());
+        }
+      }
+      Err(error) => self.error = Some(error.into()),
+    }
+    cx.notify();
+  }
+
+  /// Opens the rename field in a row.
+  fn start_rename(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    self.moving = None;
+    self.rename_input.update(cx, |input, cx| {
+      input.set_value(name.clone(), window, cx);
+      input.focus(window, cx);
+    });
+    self.renaming = Some(name);
+    cx.notify();
+  }
+
+  /// Opens the form with the name and category of a stored secret, so saving replaces its value or file.
+  fn start_replace(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+    let category = self.secrets.items.iter().find(|item| item.name == name).map(|item| item.category.clone()).unwrap_or_default();
+    self.name.update(cx, |input, cx| input.set_value(name.to_owned(), window, cx));
+    self.category.update(cx, |input, cx| input.set_value(category, window, cx));
+    self.value.update(cx, |input, cx| {
+      input.set_value("", window, cx);
+      input.focus(window, cx);
+    });
+    self.file = None;
+    self.error = None;
+    self.adding = true;
+    cx.notify();
+  }
+
+  /// Moves every secret in `names` to `category` (empty for none).
+  fn move_many(&mut self, names: &[String], category: &str, cx: &mut Context<Self>) {
+    for name in names {
+      if let Err(error) = self.secrets.set_category(name, category) {
+        self.error = Some(error.into());
+        break;
+      }
+    }
+    self.collapsed.remove(category);
+    cx.notify();
   }
 
   /// Moves a secret to `category` (empty for none) and shows a failure to save.
@@ -147,28 +398,56 @@ impl SecretsList {
     cx.notify();
   }
 
-  /// Asks in a modal before deleting a secret, so a stray click never removes one.
-  fn confirm_delete(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-    let (title, list) = (SharedString::from(format!("Delete {name}?")), cx.entity());
+  /// Asks in a modal before deleting secrets, so a stray click never removes one.
+  fn confirm_delete(&mut self, names: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    let title = if names.len() == 1 {
+      SharedString::from(format!("Delete {}?", names[0]))
+    } else {
+      SharedString::from(format!("Delete {} secrets?", names.len()))
+    };
+    let list = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
-      let (list, name) = (list.clone(), name.clone());
+      let (list, names) = (list.clone(), names.clone());
       alert
         .centered_modal()
         .title(title.clone())
-        .description("Its value is removed from the Keychain. Open terminals keep the values they started with.")
+        .description("The values are removed from the Keychain. Open terminals keep the values they started with.")
         .width(px(430.))
         .confirm()
         .ok_text("Delete")
         .ok_variant(ButtonVariant::Danger)
-        .on_ok(move |_, _, cx| {
-          // Only the confirmed press removes the secret.
-          list.update(cx, |this, cx| {
-            this.secrets.remove(&name);
-            cx.notify();
-          });
+        .on_ok(move |_, window, cx| {
+          // Only the confirmed press removes the secrets; the Keychain work runs in the background.
+          list.update(cx, |this, cx| this.remove_many(names.clone(), window, cx));
           true
         })
     });
+  }
+
+  /// Deletes secrets in the background and drops them from the selection.
+  fn remove_many(&mut self, names: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    let mut secrets = self.secrets.clone();
+    for name in &names {
+      self.selected.remove(name);
+    }
+    self.working = true;
+    self.job = Some(cx.spawn_in(window, async move |this, cx| {
+      let secrets = cx
+        .background_spawn(async move {
+          for name in &names {
+            secrets.remove(name);
+          }
+          secrets
+        })
+        .await;
+      this
+        .update(cx, |this, cx| {
+          this.secrets = secrets;
+          this.working = false;
+          cx.notify();
+        })
+        .ok();
+    }));
   }
 
   /// The form that adds a secret: name, category with a menu of the existing ones, value or file.
@@ -236,17 +515,21 @@ impl SecretsList {
       .children(self.error.clone().map(|error| Label::new(error).text_size(FONT_SIZE_SM).text_color(theme.danger)))
   }
 
-  /// One row: the icon, the name and what it holds, the category menu and the delete button.
+  /// One row: a checkbox, the icon, the name (or its rename field) and what it holds, the category menu and a menu of actions.
   fn row(&self, item: &ws_hosting::Secret, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let (icon, detail) = match &item.kind {
       SecretKind::Text => ("icons/key-round.svg", "Value".to_string()),
       SecretKind::File { file_name } => ("icons/file.svg", format!("File: {file_name}")),
     };
-    let (removed, moved, started) = (item.name.clone(), item.name.clone(), item.name.clone());
+    let (moved, started, ticked) = (item.name.clone(), item.name.clone(), item.name.clone());
     let (categories, current, list) = (self.secrets.categories(), item.category.clone(), cx.entity());
     let moving = self.moving.as_deref() == Some(item.name.as_str());
+    let renaming = self.renaming.as_deref() == Some(item.name.as_str());
     let current_label = if current.is_empty() { SharedString::from("No category") } else { SharedString::from(current.clone()) };
+    let selected = self.selected.contains(&item.name);
+    let menu_list = list.clone();
+    let name = item.name.clone();
     h_flex()
       .id(SharedString::from(format!("secret-{}", item.name)))
       .gap_2()
@@ -255,14 +538,40 @@ impl SecretsList {
       .py_1()
       .rounded_md()
       .hover(|row| row.bg(theme.muted))
-      .child(Icon::empty().path(icon).size_4().text_color(theme.muted_foreground))
       .child(
+        Checkbox::new(SharedString::from(format!("secret-pick-{}", item.name)))
+          .checked(selected)
+          .on_click(cx.listener(move |this, checked: &bool, _, cx| this.toggle(&ticked, *checked, cx))),
+      )
+      .child(Icon::empty().path(icon).size_4().text_color(theme.muted_foreground))
+      .child(if renaming {
+        // The row's own field for the new name, with a button that gives up.
+        h_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_1()
+          .items_center()
+          .child(div().flex_1().child(soft_input(&self.rename_input, cx)))
+          .child(
+            Button::new(SharedString::from(format!("secret-rename-cancel-{}", item.name)))
+              .ghost()
+              .xsmall()
+              .icon(Icon::empty().path("icons/x.svg"))
+              .tooltip("Cancel")
+              .on_click(cx.listener(|this, _, _, cx| {
+                this.renaming = None;
+                cx.notify();
+              })),
+          )
+          .into_any_element()
+      } else {
         v_flex()
           .flex_1()
           .min_w_0()
           .child(Label::new(item.name.clone()))
-          .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
-      )
+          .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .into_any_element()
+      })
       .child(if moving {
         // The row's own field for a category that does not exist yet.
         div().w_40().flex_none().child(soft_input(&self.move_input, cx)).into_any_element()
@@ -306,38 +615,198 @@ impl SecretsList {
           .into_any_element()
       })
       .child(
-        Button::new(SharedString::from(format!("secret-remove-{}", item.name)))
+        Button::new(SharedString::from(format!("secret-actions-{}", item.name)))
           .ghost()
           .xsmall()
-          .icon(Icon::empty().path("icons/trash.svg"))
-          .tooltip("Delete")
-          .on_click(cx.listener(move |this, _, window, cx| this.confirm_delete(removed.clone(), window, cx))),
+          .icon(Icon::empty().path("icons/ellipsis.svg"))
+          .tooltip("Actions")
+          .dropdown_menu(move |menu, _, _| {
+            let (rename, replace, delete) = (menu_list.clone(), menu_list.clone(), menu_list.clone());
+            let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
+            menu
+              .item(
+                PopupMenuItem::new("Rename").on_click(move |_, window, cx| rename.update(cx, |this, cx| this.start_rename(n1.clone(), window, cx))),
+              )
+              .item(
+                PopupMenuItem::new("Replace value…")
+                  .on_click(move |_, window, cx| replace.update(cx, |this, cx| this.start_replace(&n2, window, cx))),
+              )
+              .item(PopupMenuItem::new("Copy name").on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(n3.clone()));
+              }))
+              .separator()
+              .item(
+                PopupMenuItem::new("Delete")
+                  .on_click(move |_, window, cx| delete.update(cx, |this, cx| this.confirm_delete(vec![n4.clone()], window, cx))),
+              )
+          }),
       )
   }
 
-  /// The title row of a category: a fold toggle, the name and how many secrets it holds.
-  fn group_header(&self, category: &str, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The title row of a category: a checkbox that ticks the whole group, a fold toggle, the name and how many secrets it holds.
+  fn group_header(&self, category: &str, names: Vec<String>, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let folded = self.collapsed.contains(category);
     let title = if category.is_empty() { "No category".to_string() } else { category.to_owned() };
     let key = category.to_owned();
+    let count = names.len();
+    let all = names.iter().all(|name| self.selected.contains(name));
     h_flex()
-      .id(SharedString::from(format!("secret-group-{category}")))
       .gap_1()
       .items_center()
       .px_1()
-      .cursor_pointer()
-      .on_click(cx.listener(move |this, _, _, cx| {
-        if !this.collapsed.remove(&key) {
-          this.collapsed.insert(key.clone());
-        }
-        cx.notify();
-      }))
+      .child(Checkbox::new(SharedString::from(format!("secret-group-pick-{category}"))).checked(all).on_click(cx.listener(
+        move |this, checked: &bool, _, cx| {
+          for name in &names {
+            this.toggle(name, *checked, cx);
+          }
+        },
+      )))
       .child(
-        Icon::empty().path(if folded { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" }).size_4().text_color(theme.muted_foreground),
+        h_flex()
+          .id(SharedString::from(format!("secret-group-{category}")))
+          .gap_1()
+          .items_center()
+          .cursor_pointer()
+          .on_click(cx.listener(move |this, _, _, cx| {
+            if !this.collapsed.remove(&key) {
+              this.collapsed.insert(key.clone());
+            }
+            cx.notify();
+          }))
+          .child(
+            Icon::empty().path(if folded { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" }).size_4().text_color(theme.muted_foreground),
+          )
+          .child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground))
+          .child(Label::new(count.to_string()).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
       )
-      .child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground))
-      .child(Label::new(count.to_string()).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+  }
+
+  /// The two ways to export, as a dropdown menu of `names`.
+  fn export_menu(&self, id: &'static str, label: &'static str, names: Vec<String>, cx: &mut Context<Self>) -> impl IntoElement {
+    let list = cx.entity();
+    Button::new(id)
+      .label(label)
+      .icon(Icon::empty().path("icons/upload.svg"))
+      .small()
+      .outline()
+      .disabled(self.working || names.is_empty())
+      .dropdown_menu(move |menu, _, _| {
+        let (env, bundle) = (list.clone(), list.clone());
+        let (env_names, bundle_names) = (names.clone(), names.clone());
+        menu
+          .item(
+            PopupMenuItem::new("As .env file (values only)")
+              .on_click(move |_, window, cx| env.update(cx, |this, cx| this.confirm_export(env_names.clone(), ExportFormat::Env, window, cx))),
+          )
+          .item(
+            PopupMenuItem::new("As bundle (values and files)").on_click(move |_, window, cx| {
+              bundle.update(cx, |this, cx| this.confirm_export(bundle_names.clone(), ExportFormat::Bundle, window, cx))
+            }),
+          )
+      })
+  }
+
+  /// The review of a file chosen for import: what it holds, whether to replace the secrets that exist, and the confirm button.
+  fn import_review(&self, draft: &ImportDraft, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let theme = cx.theme().clone();
+    let files = draft.items.iter().filter(|item| matches!(item.content, Content::File { .. })).count();
+    let fresh = draft.items.len() - draft.conflicts;
+    let mut summary = format!("{} secret(s): {fresh} new", draft.items.len());
+    if draft.conflicts > 0 {
+      summary.push_str(&format!(", {} already stored", draft.conflicts));
+    }
+    if files > 0 {
+      summary.push_str(&format!(", {files} file(s)"));
+    }
+    v_flex()
+      .gap_2()
+      .p_3()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .child(Label::new(format!("Import {}", draft.source)).font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(summary).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+      .when(draft.conflicts > 0, |panel| {
+        panel.child(
+          Checkbox::new("secret-import-replace")
+            .label(format!("Replace the {} that already exist (otherwise they are kept)", draft.conflicts))
+            .checked(draft.replace)
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+              if let Some(draft) = this.import.as_mut() {
+                draft.replace = *checked;
+              }
+              cx.notify();
+            })),
+        )
+      })
+      .child(
+        h_flex()
+          .gap_2()
+          .child(
+            Button::new("secret-import-run")
+              .label("Import")
+              .icon(Icon::empty().path("icons/download.svg"))
+              .small()
+              .outline()
+              .disabled(self.working)
+              .on_click(cx.listener(|this, _, window, cx| this.run_import(window, cx))),
+          )
+          .child(Button::new("secret-import-cancel").label("Cancel").small().ghost().on_click(cx.listener(|this, _, _, cx| {
+            this.import = None;
+            cx.notify();
+          }))),
+      )
+  }
+
+  /// The bar shown while secrets are ticked: how many, and the actions that apply to all of them.
+  fn selection_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let theme = cx.theme().clone();
+    let mut names: Vec<String> = self.selected.iter().cloned().collect();
+    names.sort();
+    let (categories, list) = (self.secrets.categories(), cx.entity());
+    let (move_names, delete_names) = (names.clone(), names.clone());
+    let delete_list = list.clone();
+    h_flex()
+      .gap_2()
+      .items_center()
+      .px_3()
+      .py_2()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .child(div().flex_1().child(Label::new(format!("{} selected", names.len())).text_color(theme.muted_foreground)))
+      .child(Button::new("secret-bulk-move").label("Move to").icon(Icon::empty().path("icons/folder-input.svg")).small().outline().dropdown_menu(
+        move |menu, _, _| {
+          let mut menu = menu;
+          for category in &categories {
+            let (list, names, target) = (list.clone(), move_names.clone(), category.clone());
+            menu = menu
+              .item(PopupMenuItem::new(category.clone()).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, &target, cx))));
+          }
+          let (list, names) = (list.clone(), move_names.clone());
+          menu.item(PopupMenuItem::new("No category").on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, "", cx))))
+        },
+      ))
+      .child(self.export_menu("secret-bulk-export", "Export", names, cx))
+      .child(
+        Button::new("secret-bulk-delete")
+          .label("Delete")
+          .icon(Icon::empty().path("icons/trash.svg"))
+          .small()
+          .outline()
+          .disabled(self.working)
+          .on_click(move |_, window, cx| {
+            let names = delete_names.clone();
+            delete_list.update(cx, |this, cx| this.confirm_delete(names, window, cx));
+          }),
+      )
+      .child(Button::new("secret-bulk-clear").label("Clear").small().ghost().on_click(cx.listener(|this, _, _, cx| {
+        this.selected.clear();
+        cx.notify();
+      })))
   }
 }
 
@@ -346,8 +815,19 @@ pub(crate) fn secrets_path() -> PathBuf {
   ws_storage::data_dir().join("secrets.json")
 }
 
+/// Writes an export that holds secrets in plain text, readable by the user only; an existing file is replaced.
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+  let mut options = std::fs::OpenOptions::new();
+  options.write(true).create(true).truncate(true);
+  // Unix gives the new file to the user alone; other platforms rely on the profile's access rules.
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  let mut file = options.open(path)?;
+  std::io::Write::write_all(&mut file, bytes)
+}
+
 impl Render for SecretsList {
-  /// The search field and the add button, the form when open, then the secrets under a heading per category.
+  /// The toolbar, the form and the import review when open, the selection bar, then the secrets under a heading per category.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
@@ -366,6 +846,7 @@ impl Render for SecretsList {
       })
       .collect();
     let total = self.secrets.items.len();
+    let all_names: Vec<String> = self.secrets.items.iter().map(|item| item.name.clone()).collect();
     v_flex()
       .gap_3()
       .child(
@@ -373,6 +854,16 @@ impl Render for SecretsList {
           .gap_2()
           .items_center()
           .child(div().flex_1().child(soft_input(&self.filter, cx).prefix(Icon::empty().path("icons/search.svg").size_4())))
+          .child(
+            Button::new("secret-import")
+              .label("Import")
+              .icon(Icon::empty().path("icons/download.svg"))
+              .small()
+              .outline()
+              .disabled(self.working)
+              .on_click(cx.listener(|this, _, _, cx| this.choose_import(cx))),
+          )
+          .child(self.export_menu("secret-export", "Export all", all_names, cx))
           .child(
             Button::new("secret-new")
               .label(if self.adding { "Close" } else { "Add secret" })
@@ -386,16 +877,22 @@ impl Render for SecretsList {
           ),
       )
       .when(self.adding, |page| page.child(self.form(cx)))
+      .when_some(self.import.as_ref(), |page, draft| page.child(self.import_review(draft, cx)))
+      .when(!self.selected.is_empty(), |page| page.child(self.selection_bar(cx)))
+      .when(!self.adding && self.import.is_none(), |page| {
+        page.children(self.error.clone().map(|error| Label::new(error).text_size(FONT_SIZE_SM).text_color(theme.danger)))
+      })
       .children(sections.into_iter().map(|(category, rows)| {
         let folded = !searching && self.collapsed.contains(&category);
+        let names = rows.iter().map(|item| item.name.clone()).collect();
         v_flex()
           .gap_1()
-          .child(self.group_header(&category, rows.len(), cx))
+          .child(self.group_header(&category, names, cx))
           .when(!folded, |group| {
             group.child(v_flex().p_1().rounded_md().border_1().border_color(palette.border).children(rows.iter().map(|item| self.row(item, cx))))
           })
       }))
-      .when(total == 0, |list| list.child(Label::new("No secret is stored yet.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
+      .when(total == 0, |list| list.child(Label::new("No secret is stored yet. Add one, or import an .env file.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
       .when(total > 0 && searching && !self.secrets.items.iter().any(|item| item.name.to_lowercase().contains(&query)), |list| {
         list.child(Label::new("No secret matches the filter.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
