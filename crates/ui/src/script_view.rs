@@ -4,7 +4,7 @@
 //! removed simply has no view any more.
 
 use crate::{
-  components::{soft_input, soft_textarea, CenteredModal as _},
+  components::{icon_tile, section_heading, soft_input, soft_textarea, CenteredModal as _},
   native_extensions::{NativeExtension, RowAction},
   theme::{colors, row_divider, FONT_SIZE, FONT_SIZE_SM},
 };
@@ -419,6 +419,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       let color = tone_color(*tone, cx).unwrap_or(palette.text_secondary);
       div().flex_none().px_1p5().rounded_md().bg(color.opacity(0.14)).text_size(FONT_SIZE_SM).text_color(color).child(text.clone()).into_any_element()
     }
+    Node::Heading { text, count } => section_heading(text.clone(), (!count.is_empty()).then(|| count.clone().into()), &palette).into_any_element(),
     Node::Button { id, label, icon, style, disabled, tooltip } => {
       let button = Button::new(SharedString::from(format!("{}-{id}", data.key))).disabled(*disabled);
       let button = if label.is_empty() { button.ghost().xsmall() } else { button.small().label(label.clone()) };
@@ -462,19 +463,17 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       let row = h_flex()
         .id(SharedString::from(format!("{}-item-{id}", data.key)))
         .w_full()
-        .gap_2p5()
+        .gap_3()
         .px_3()
         .py_2()
-        .items_start()
+        .items_center()
         .border_b_1()
         .border_color(row_divider(&palette))
         .cursor_pointer()
         .when(*selected || pending.is_some(), |row| row.bg(palette.selected))
         .hover(|row| row.bg(if *selected { palette.selected_hover } else { palette.hover }))
-        .when_some(icon.clone(), |row, icon| {
-          let icon = Icon::empty().path(SharedString::from(icon)).size_4();
-          row.child(div().flex_none().pt_0p5().child(icon.when_some(tone_color(*tone, cx), |icon, color| icon.text_color(color))))
-        })
+        // The icon sits in the same bordered tile as the rows of the Extensions list.
+        .when_some(icon.clone(), |row, icon| row.child(icon_tile(SharedString::from(icon), tone_color(*tone, cx), &palette)))
         .child(
           v_flex()
             .flex_1()

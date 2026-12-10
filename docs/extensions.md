@@ -64,7 +64,7 @@ the state:
 ```
 
 `view` returns `#{ sidebar: element, page: element | () }`; the sidebar fills the sidebar and the page the main area. An element is a map with a
-`kind` (`column`, `row`, `text`, `badge`, `button`, `input`, `tabs`, `list`, `item`, `spinner`, `empty`, `scroll`, `divider`; see
+`kind` (`column`, `row`, `text`, `badge`, `heading`, `button`, `input`, `tabs`, `list`, `item`, `spinner`, `empty`, `scroll`, `divider`; see
 `crates/extensions/src/view.rs`), drawn with the app's own components, so every extension looks like the app and none can draw outside the
 places it was given. Events are `init` (the view is shown, or another repository is open), `click`, `select`, `tab` and `input`, each with the
 `values` of the text fields.

@@ -2,7 +2,7 @@
 
 use crate::{
   project_settings::icon_path,
-  theme::{colors, project_color, row_divider, Colors, FONT_SIZE},
+  theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -12,6 +12,7 @@ use gpui_kit::{
     dialog::{AlertDialog, Dialog, DialogEntrance},
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
+    label::Label,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
@@ -20,6 +21,34 @@ use gpui_kit::{
   *,
 };
 use ws_storage::Project;
+
+/// The bordered square that holds an icon in a list row: the Extensions list and the lists of extensions' own panels share it.
+/// `tint` colors the icon; without one it takes the text color.
+pub(crate) fn icon_tile(path: impl Into<SharedString>, tint: Option<Hsla>, palette: &Colors) -> Div {
+  div()
+    .flex_none()
+    .size_8()
+    .rounded_md()
+    .border_1()
+    .border_color(palette.border)
+    .bg(palette.surface_alt)
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(Icon::empty().path(path.into()).size_4().text_color(tint.unwrap_or(palette.text)))
+}
+
+/// The heading of a group of rows: its name in bold and, when given, how many rows it holds in a quieter color.
+pub(crate) fn section_heading(title: impl Into<SharedString>, count: Option<SharedString>, palette: &Colors) -> Div {
+  h_flex()
+    .gap_2()
+    .px_3()
+    .pt_3()
+    .pb_1()
+    .items_center()
+    .child(Label::new(title.into()).font_weight(FontWeight::SEMIBOLD))
+    .children(count.map(|count| Label::new(count).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)))
+}
 
 /// Shares the fade transition for centered dialogs and alerts.
 pub(crate) trait CenteredModal {

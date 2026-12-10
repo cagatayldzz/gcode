@@ -74,6 +74,11 @@ pub enum Node {
     text: String,
     tone: Tone,
   },
+  /// The heading of a group of rows, with how many rows it holds when `count` is not empty.
+  Heading {
+    text: String,
+    count: String,
+  },
   Button {
     id: String,
     label: String,
@@ -178,6 +183,11 @@ impl Node {
         tone,
       },
       "badge" => Node::Badge { text: text("text"), tone },
+      // A count may be written as a number or as text.
+      "heading" => Node::Heading {
+        text: text("text"),
+        count: value["count"].as_u64().map(|count| count.to_string()).or_else(|| value["count"].as_str().map(str::to_owned)).unwrap_or_default(),
+      },
       "button" => Node::Button {
         id: text("id"),
         label: text("label"),

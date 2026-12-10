@@ -335,19 +335,7 @@ impl ExtensionsPanel {
       .cursor_pointer()
       .when(selected, |row| row.bg(palette.selected))
       .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-      .child(
-        div()
-          .flex_none()
-          .size_8()
-          .rounded_md()
-          .border_1()
-          .border_color(palette.border)
-          .bg(palette.surface_alt)
-          .flex()
-          .items_center()
-          .justify_center()
-          .child(Icon::empty().path(SharedString::from(entry.icon.clone())).size_4().text_color(palette.text)),
-      )
+      .child(crate::components::icon_tile(SharedString::from(entry.icon.clone()), None, &palette))
       .child(
         v_flex()
           .flex_1()
@@ -367,15 +355,7 @@ impl ExtensionsPanel {
 
   /// Build the heading for the selected extension's details.
   fn heading(&self, title: &'static str, count: usize, cx: &App) -> impl IntoElement {
-    let palette = colors(cx);
-    h_flex()
-      .gap_2()
-      .px_3()
-      .pt_3()
-      .pb_1()
-      .items_center()
-      .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
-      .child(Label::new(count.to_string()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+    crate::components::section_heading(title, Some(count.to_string().into()), &colors(cx))
   }
 }
 

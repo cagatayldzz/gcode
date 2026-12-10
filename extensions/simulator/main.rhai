@@ -66,16 +66,9 @@ fn update(state, event) {
   state
 }
 
-// Pair the platform heading with its device count after discovery succeeds.
-fn section(title, count, ready, content) {
-  let heading = [#{ kind: "text", text: title, style: "bold" }];
-  if ready {
-    heading.push(#{ kind: "badge", text: count.to_string(), tone: "muted" });
-  }
-  #{ kind: "column", gap: "small", children: [
-    #{ kind: "row", between: true, children: heading },
-    content
-  ] }
+// Head a platform's rows like the groups of the Extensions list; the count follows once discovery has succeeded.
+fn section(title, count, ready) {
+  #{ kind: "heading", text: title, count: if ready { count.to_string() } else { "" } }
 }
 
 // Render an inline status with an optional setup action instead of a large empty-state illustration.
@@ -89,7 +82,7 @@ fn status(title, description, setup) {
       #{ kind: "button", id: "android-setup", label: "Set up Android Emulator", style: "primary", tooltip: "Install Android SDK tools without Android Studio" }
     ] });
   }
-  #{ kind: "column", gap: "small", children: children }
+  #{ kind: "column", gap: "small", pad: true, children: children }
 }
 
 // Present device identity and boot state using standard extension list elements.
@@ -103,7 +96,7 @@ fn view(state) {
       icon: "icons/smartphone.svg", selected: state.selected == device.id });
   }
   let content = if state.error != "" && rows.len() > 0 {
-    #{ kind: "column", gap: "small", children: [
+    #{ kind: "column", gap: "none", children: [
       status("Could not open iOS Simulator", state.error, false),
       #{ kind: "list", children: rows }
     ] }
@@ -124,7 +117,7 @@ fn view(state) {
       icon: "icons/smartphone.svg", selected: state.selected == id });
   }
   let android_content = if state.android_error != "" && android_rows.len() > 0 {
-    #{ kind: "column", gap: "small", children: [
+    #{ kind: "column", gap: "none", children: [
       status("Could not open Android Emulator", state.android_error, false),
       #{ kind: "list", children: android_rows }
     ] }
@@ -143,10 +136,11 @@ fn view(state) {
       #{ kind: "button", id: "refresh", icon: "icons/refresh-cw.svg", tooltip: "Refresh devices", style: "ghost" }
     ] }] },
     #{ kind: "divider" },
-    #{ kind: "scroll", id: "devices", children: [#{ kind: "column", gap: "medium", pad: true, children: [
-      section("iOS devices", rows.len(), state.loaded && (state.error == "" || rows.len() > 0), content),
-      #{ kind: "divider" },
-      section("Android devices", android_rows.len(), state.loaded && (state.android_error == "" || android_rows.len() > 0), android_content)
+    #{ kind: "scroll", id: "devices", children: [#{ kind: "column", gap: "none", children: [
+      section("iOS devices", rows.len(), state.loaded && (state.error == "" || rows.len() > 0)),
+      content,
+      section("Android devices", android_rows.len(), state.loaded && (state.android_error == "" || android_rows.len() > 0)),
+      android_content
     ] }] }
   ] }, page: () }
 }
