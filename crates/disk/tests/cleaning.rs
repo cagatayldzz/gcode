@@ -67,3 +67,20 @@ fn folders_without_git_offer_nothing_and_hidden_ones_are_not_projects() {
   assert!(scan(&root).artifacts.is_empty());
   assert_eq!(project_folders(directory.path()), vec![root]);
 }
+
+/// An iOS project's `build` folder (Xcode DerivedData) is found next to an Xcode project or XcodeGen's `project.yml`, and only when
+/// Git ignores it.
+#[test]
+fn xcode_build_folders_are_found_next_to_their_project() {
+  let directory = tempfile::tempdir().unwrap();
+  let root = directory.path().join("ios");
+  git2::Repository::init(&root).unwrap();
+  fs::write(root.join(".gitignore"), "/app/build/\n").unwrap();
+  fs::create_dir_all(root.join("app/App.xcodeproj")).unwrap();
+  file(&root.join("app/build/derived/Build/Products/app"), 40_000);
+  file(&root.join("tools/project.yml"), 10);
+  // Not ignored: kept out even though a marker sits next to it.
+  file(&root.join("tools/build/keep.txt"), 10);
+  let found: Vec<_> = scan(&root).artifacts.iter().map(|artifact| (artifact.kind, artifact.path.strip_prefix(&root).unwrap().to_owned())).collect();
+  assert_eq!(found, vec![("Xcode build", "app/build".into())]);
+}

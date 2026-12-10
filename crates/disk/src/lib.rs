@@ -8,7 +8,8 @@ use std::{
 };
 use ws_git::IgnoreRules;
 
-/// A kind of generated folder: its name, what to call it, and the files of which one must sit next to it.
+/// A kind of generated folder: its name, what to call it, and the files of which one must sit next to it. A marker written as
+/// `*.ext` is any entry with that extension (an Xcode project is a folder named `App.xcodeproj`).
 struct Rule {
   name: &'static str,
   kind: &'static str,
@@ -29,6 +30,9 @@ const RULES: &[Rule] = &[
   Rule { name: "Pods", kind: "CocoaPods", markers: &["Podfile"] },
   Rule { name: ".dart_tool", kind: "Dart cache", markers: &["pubspec.yaml"] },
   Rule { name: "build", kind: "Build output", markers: &["package.json", "build.gradle", "build.gradle.kts", "pubspec.yaml", "CMakeLists.txt"] },
+  // Xcode builds into `build/derived…` (DerivedData); XcodeGen's `project.yml` or an Xcode project marks the iOS and macOS projects.
+  Rule { name: "build", kind: "Xcode build", markers: &["project.yml", "*.xcodeproj", "*.xcworkspace", "Package.swift"] },
+  Rule { name: "DerivedData", kind: "Xcode build", markers: &[] },
   Rule { name: "dist", kind: "Build output", markers: &["package.json"] },
   Rule { name: "coverage", kind: "Test coverage", markers: &["package.json"] },
   Rule { name: "__pycache__", kind: "Python cache", markers: &[] },
@@ -111,11 +115,23 @@ fn folder_bytes(directory: &Path) -> u64 {
   total
 }
 
+/// Whether `parent` holds the marker: a file of that name, or for `*.ext` any entry with that extension.
+fn has_marker(parent: &Path, marker: &str) -> bool {
+  match marker.strip_prefix("*.") {
+    Some(extension) => fs::read_dir(parent)
+      .into_iter()
+      .flatten()
+      .flatten()
+      .any(|entry| Path::new(&entry.file_name()).extension().is_some_and(|found| found == extension)),
+    None => parent.join(marker).is_file(),
+  }
+}
+
 /// The rule a folder follows: its name is known and a marker file sits next to it.
 fn rule_for(path: &Path) -> Option<&'static Rule> {
   let name = path.file_name()?.to_str()?;
   let parent = path.parent()?;
-  RULES.iter().find(|rule| rule.name == name && (rule.markers.is_empty() || rule.markers.iter().any(|marker| parent.join(marker).is_file())))
+  RULES.iter().find(|rule| rule.name == name && (rule.markers.is_empty() || rule.markers.iter().any(|marker| has_marker(parent, marker))))
 }
 
 /// Walks `directory`, adding what it holds to the total and collecting the generated folders on the way.
