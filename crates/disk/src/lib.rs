@@ -32,6 +32,7 @@ const RULES: &[Rule] = &[
   Rule { name: "dist", kind: "Build output", markers: &["package.json"] },
   Rule { name: "coverage", kind: "Test coverage", markers: &["package.json"] },
   Rule { name: "__pycache__", kind: "Python cache", markers: &[] },
+  Rule { name: ".wrangler", kind: "Wrangler cache", markers: &[] },
 ];
 
 /// A generated folder inside a project.

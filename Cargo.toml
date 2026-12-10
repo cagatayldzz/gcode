@@ -78,6 +78,13 @@ unimplemented = "deny"
 [profile.release]
 strip = "debuginfo"
 
+# The workspace crates keep line tables only (backtraces and panics still show file and line) and are split into 16 code units
+# instead of the 256 of an incremental build. Full debug information and 256 units made the library of `ws-ui` 430 MB, and every
+# rebuild left about 256 more object files in `target`, which grew to hundreds of GB.
+[profile.dev]
+debug = "line-tables-only"
+codegen-units = 16
+
 # Dependencies (the editor's syntax highlighting above all) are slow without optimization, so they are optimized
 # in development builds too. Only the workspace's own crates stay unoptimized, which keeps rebuilds quick.
 [profile.dev.package."*"]
