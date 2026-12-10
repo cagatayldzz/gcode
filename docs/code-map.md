@@ -19,6 +19,7 @@ repository/
 │   ├── terminal/          PTY + emulator
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
+│   ├── disk/              disk usage of project folders and removal of generated folders (`target`, `node_modules`, `dist`…), only those Git ignores
 │   ├── index/             project file index, fuzzy matching, line highlighters
 │   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run`, logic in `ws_hosting::secrets_cli`
 │   ├── hosting/           hosting-service accounts and APIs
@@ -109,6 +110,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
 | `project_settings.rs` | per-project settings: General (display name, folder rename, repository rename, Git remote), Appearance, Index, Remove; the workspace applies a save in `workspace/projects.rs` (`apply_project_settings`) |
 | `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle, both plain text, so an export asks first and is written with mode `0600`), rename, replace, bulk move and delete |
+| `disk_usage.rs` | the Disk usage section of the Projects folder page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `project_manager.rs` | the project list and categories on the Projects page of Settings (the folder setting is the Projects folder page) |
 | `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |

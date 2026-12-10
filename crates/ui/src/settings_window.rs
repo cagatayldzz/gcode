@@ -5,6 +5,7 @@
 use crate::{
   components::{display_path, soft_input},
   connections::AccountsList,
+  disk_usage::DiskUsage,
   profiles::ProfileManager,
   project_manager::ProjectManager,
   secrets_list::SecretsList,
@@ -93,7 +94,7 @@ impl Page {
       Self::General => "How the app looks.".into(),
       Self::Editor => "The size of text in the editor, in a file's changes and in Explorer.".into(),
       Self::ActivityBar => "Order the buttons of the bar at the left edge and choose which ones show. A hidden button's shortcut still works.".into(),
-      Self::ProjectsFolder => "Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu.".into(),
+      Self::ProjectsFolder => "Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu. See what the projects take on disk and clean the build output.".into(),
       Self::Projects => {
         "The projects of the menu in the title bar: rename, recolor, reorder, group or remove them. Right-click a project in that menu to move it to a category.".into()
       }
@@ -113,7 +114,7 @@ impl Page {
       Self::General => "appearance theme light dark system color mode",
       Self::Editor => "font size text code explorer files preview",
       Self::ActivityBar => "buttons order show hide sidebar rail shortcut",
-      Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset",
+      Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
       Self::Projects => "list rename color icon category group reorder remove menu title bar",
       Self::Profiles => "profile window accounts separate",
       Self::Accounts => "github gitlab azure devops token keychain connect pull request permission",
@@ -141,6 +142,7 @@ pub(crate) struct SettingsWindow {
   profiles: Entity<ProfileManager>,
   accounts: Entity<AccountsList>,
   secrets: Entity<SecretsList>,
+  disk: Entity<DiskUsage>,
   updates: Entity<UpdatePanel>,
   search: Entity<InputState>,
   scroll: ScrollHandle,
@@ -163,6 +165,7 @@ impl SettingsWindow {
     cx: &mut Context<Self>,
   ) -> Self {
     let secrets = cx.new(|cx| SecretsList::new(model.clone(), window, cx));
+    let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
     let subscriptions = vec![
       // A change made here or in another window of the profile redraws the controls.
@@ -189,6 +192,7 @@ impl SettingsWindow {
       profiles,
       accounts,
       secrets,
+      disk,
       updates,
       search,
       scroll: ScrollHandle::new(),
@@ -591,7 +595,7 @@ impl SettingsWindow {
       Page::General => self.general(cx).into_any_element(),
       Page::Editor => self.editor(cx).into_any_element(),
       Page::ActivityBar => self.activity_bar(cx).into_any_element(),
-      Page::ProjectsFolder => self.projects_folder_page(cx).into_any_element(),
+      Page::ProjectsFolder => v_flex().gap_6().child(self.projects_folder_page(cx)).child(self.disk.clone()).into_any_element(),
       Page::Projects => self.projects.clone().into_any_element(),
       Page::Profiles => self.profiles.clone().into_any_element(),
       Page::Accounts => self.accounts.clone().into_any_element(),

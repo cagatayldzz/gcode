@@ -1,0 +1,23 @@
+# Measure project folders and remove the build output that can be generated again, without a dependency on the interface.
+
+[package]
+name = "ws-disk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Disk usage of project folders and cleaning of generated folders"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ws-git.workspace = true
+
+[dev-dependencies]
+git2.workspace = true
+tempfile = "3.27.0"

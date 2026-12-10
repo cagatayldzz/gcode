@@ -23,6 +23,7 @@ ws-storage.workspace = true
 ws-index.workspace = true
 ws-terminal.workspace = true
 ws-git.workspace = true
+ws-disk.workspace = true
 ws-commitgen.workspace = true
 ws-language.workspace = true
 anyhow = "1.0.105"

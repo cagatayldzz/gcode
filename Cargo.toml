@@ -57,6 +57,7 @@ futures = "0.3.34"
 serde_json = "1.0.157"
 git2 = { version = "0.21.0", default-features = false }
 ws-git = { path = "crates/git" }
+ws-disk = { path = "crates/disk" }
 ws-commitgen = { path = "extensions/ai-agent/commitgen" }
 ws-language = { path = "crates/language" }
 ws-hosting = { path = "crates/hosting" }
