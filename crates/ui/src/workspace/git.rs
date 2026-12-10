@@ -116,6 +116,29 @@ impl Workspace {
     self.run_remote_sync(root, sync, stash, window, cx);
   }
 
+  /// Fetches the remote whatever the toolbar button offers: a push the remote turned down ("fetch first") needs the remote's
+  /// new commits, which the button, still based on the last fetch, does not know about.
+  pub(crate) fn fetch_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.run_chosen_sync(false, window, cx);
+  }
+
+  /// Pulls from the remote whatever the toolbar button offers, with the user's `pull.rebase` setting honored (see `ws_git::pull`).
+  pub(crate) fn pull_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.run_chosen_sync(true, window, cx);
+  }
+
+  /// Runs a fetch (`pull` false) or a pull (`pull` true) for the open project: the cached branch status is changed to say so, and
+  /// the one remote job runs as for the toolbar button, with the same progress and failure notifications.
+  fn run_chosen_sync(&mut self, pull: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let (Some(root), Some(sync)) = (self.projects.active.clone(), self.git.as_ref().and_then(|git| git.sync.clone())) else { return };
+    if !sync.has_commits || !sync.upstream || !self.remote_sync_ready() {
+      return;
+    }
+    // Nothing ahead, and one commit behind for a pull: the job picks the operation from these counts.
+    let chosen = ws_git::Sync { ahead: 0, behind: usize::from(pull), ..sync };
+    self.run_remote_sync(root, chosen, false, window, cx);
+  }
+
   /// Keep remote operations from overlapping each other or a branch switch or merge.
   pub(super) fn remote_sync_ready(&self) -> bool {
     self.remote_work.is_none()

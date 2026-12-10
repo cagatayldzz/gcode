@@ -65,6 +65,10 @@ The sync button is a direct function of this value (`render_git_toolbar`):
  otherwise        → "Fetch <remote>"
 ```
 
+An arrow beside the button opens **Fetch <remote>** and **Pull <remote>**, which run whatever the button's choice is (it rests on the
+last fetch, so it cannot know the remote moved). A push the remote turns down with "fetch first" shows a notification with a
+**Fetch origin** button; after the fetch the button reads "Pull" and the branch can be brought up to date.
+
 ## Operations in detail
 
 ### Commit

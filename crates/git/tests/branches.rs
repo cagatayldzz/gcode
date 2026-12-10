@@ -514,3 +514,37 @@ fn renamed_previews_read_the_original_path_and_binary_patches_track_edits() {
   let second_patch = ws_git::file_diff(dir.path(), current).unwrap();
   assert_ne!(first_patch, second_patch);
 }
+
+#[test]
+fn a_push_behind_the_remote_says_to_fetch_first_and_a_fetch_then_shows_the_commits() {
+  let remote = std::env::temp_dir().join(format!("ws-git-fetch-first-remote-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&remote);
+  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main")).unwrap();
+  let (first, second) = (repository("fetch-first-a"), repository("fetch-first-b"));
+  fs::write(first.join("a.txt"), "a").unwrap();
+  commit_all(&first, "first");
+  git2::Repository::open(&first).unwrap().remote("origin", remote.to_str().unwrap()).unwrap();
+  ws_git::push(&first, None, |_| {}).unwrap();
+  // A second clone of the remote pushes a commit the first one has not fetched.
+  let run = |dir: &PathBuf, args: &[&str]| assert!(std::process::Command::new("git").current_dir(dir).args(args).status().unwrap().success());
+  fs::remove_dir_all(&second).unwrap();
+  assert!(std::process::Command::new("git").args(["clone", "-q", remote.to_str().unwrap(), second.to_str().unwrap()]).status().unwrap().success());
+  run(&second, &["config", "user.email", "t@example.com"]);
+  run(&second, &["config", "user.name", "T"]);
+  fs::write(second.join("b.txt"), "b").unwrap();
+  run(&second, &["add", "."]);
+  run(&second, &["commit", "-q", "-m", "second"]);
+  run(&second, &["push", "-q"]);
+  // The first one commits too, and its push is turned down.
+  fs::write(first.join("c.txt"), "c").unwrap();
+  commit_all(&first, "third");
+  let error = ws_git::push(&first, None, |_| {}).unwrap_err();
+  assert!(error.contains(ws_git::FETCH_FIRST), "{error}");
+  // Fetching shows the commit that was missing.
+  ws_git::fetch(&first, None, |_| {}).unwrap();
+  let sync = summary(&first).unwrap().sync.unwrap();
+  assert_eq!((sync.ahead, sync.behind), (1, 1));
+  for dir in [first, second, remote] {
+    fs::remove_dir_all(dir).unwrap();
+  }
+}

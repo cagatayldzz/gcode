@@ -101,6 +101,20 @@ impl Workspace {
           .into_any_element()
       });
     }
+    // The remote has commits the branch lacks: git says to fetch first, so the notification offers it.
+    if message.contains(ws_git::FETCH_FIRST) {
+      let workspace = cx.entity().downgrade();
+      notification = notification.autohide(false).content(move |_, _, cx| {
+        let workspace = workspace.clone();
+        h_flex()
+          .pt_2()
+          .child(Button::new("fetch-first").label("Fetch origin").small().primary().on_click(cx.listener(move |this, _, window, cx| {
+            this.dismiss(window, cx);
+            let _ = workspace.update(cx, |workspace, cx| workspace.fetch_remote(window, cx));
+          })))
+          .into_any_element()
+      });
+    }
     window.push_notification(notification, cx);
   }
 

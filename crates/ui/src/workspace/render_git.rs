@@ -3,7 +3,7 @@
 use super::*;
 use crate::{SelectNextRow, SelectPreviousRow};
 use gpui_kit::component::avatar::Avatar;
-use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::separator::Separator;
 use gpui_kit::component::ElementExt as _;
 
@@ -394,6 +394,35 @@ impl Workspace {
             })
           };
           div().relative().h_12().overflow_hidden().border_r_1().border_color(palette.border).child(button).children(fill)
+        }))
+        // The arrow beside the button opens the other remote actions, which the button's choice, based on the last fetch, hides.
+        .children(self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.upstream && sync.has_commits).map(|sync| {
+          let (workspace, remote) = (cx.entity().downgrade(), sync.remote.clone());
+          let ready = self.remote_sync_ready();
+          div().h_12().border_r_1().border_color(palette.border).child(
+            Button::new("sync-menu")
+              .custom(ButtonCustomVariant::new(cx).color(palette.rail).foreground(palette.text).hover(palette.hover).active(palette.hover))
+              .cursor_pointer()
+              .border_0()
+              .h_12()
+              .rounded_none()
+              .disabled(!ready)
+              .icon(Icon::empty().path("icons/chevron-down.svg").size_4())
+              .dropdown_menu(move |menu, _, _| {
+                let (fetch, pull) = (workspace.clone(), workspace.clone());
+                menu
+                  .item(PopupMenuItem::new(format!("Fetch {remote}")).icon(Icon::empty().path("icons/refresh-cw.svg")).on_click(
+                    move |_, window, cx| {
+                      let _ = fetch.update(cx, |workspace, cx| workspace.fetch_remote(window, cx));
+                    },
+                  ))
+                  .item(PopupMenuItem::new(format!("Pull {remote}")).icon(Icon::empty().path("icons/arrow-down.svg")).on_click(
+                    move |_, window, cx| {
+                      let _ = pull.update(cx, |workspace, cx| workspace.pull_remote(window, cx));
+                    },
+                  ))
+              }),
+          )
         }))
         .into_any_element(),
     )

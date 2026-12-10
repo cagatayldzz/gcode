@@ -699,6 +699,9 @@ fn missing_hook_command(stderr: &str) -> Option<String> {
 /// What the message of a refused pull, merge or checkout says when local changes are in the way: the interface offers to stash them.
 pub const LOCAL_CHANGES_IN_THE_WAY: &str = "would be overwritten by";
 
+/// What git says when the remote has commits the branch lacks: the push was turned down until they are fetched.
+pub const FETCH_FIRST: &str = "fetch first";
+
 /// The refusal of a merge, pull or checkout that would overwrite local changes: git lists the files on indented lines after the
 /// `error:` line, which a one-line message would lose. The message names them and says what to do.
 fn overwritten_files_message(stderr: &str) -> Option<String> {
