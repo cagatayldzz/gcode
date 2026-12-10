@@ -12,7 +12,7 @@ fn app_name() -> String {
   format!("{}.app", ws_product::NAME)
 }
 
-/// How the fake `open` makes the new version behave on its first launch.
+/// How the fake `open` (tests/fixtures/open) makes the new version behave on its first launch.
 #[derive(Clone, Copy)]
 enum Launch {
   /// Starts, writes the launch marker, and removes it a moment later, like a window that stayed up.
@@ -23,9 +23,21 @@ enum Launch {
   Silent,
 }
 
-/// A scratch folder with fake `open`, `pgrep` and `pkill`, so the installer can be watched without starting an app.
+impl Launch {
+  /// The word the fake `open` reads from `$LAUNCH`.
+  fn word(self) -> &'static str {
+    match self {
+      Self::Works => "works",
+      Self::Crashes => "crashes",
+      Self::Silent => "silent",
+    }
+  }
+}
+
+/// A scratch folder with fake `open`, `pgrep` and `pkill` (from tests/fixtures), so the installer can be watched without starting an app.
 struct Scratch {
   dir: PathBuf,
+  launch: Launch,
 }
 
 impl Scratch {
@@ -34,26 +46,10 @@ impl Scratch {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("bin")).unwrap();
     fs::create_dir_all(dir.join("data")).unwrap();
-    // The first launch follows `launch`; later ones (the previous app, after an undo) only run.
-    let behavior = match launch {
-      Launch::Works => "touch \"$D/running\" \"$M\"; (sleep 1.2; rm -f \"$M\") &",
-      Launch::Crashes => "touch \"$D/running\" \"$M\"; (sleep 0.3; rm -f \"$D/running\") &",
-      Launch::Silent => ":",
-    };
-    let open = format!(
-      "#!/bin/sh\nD=\"{d}\"; M=\"{d}/data/launching\"\necho \"$1\" >> \"$D/opened\"\nif [ \"$(wc -l < \"$D/opened\" | tr -d ' ')\" = 1 ]; then\n{behavior}\nelse\ntouch \"$D/running\"\nfi\n",
-      d = dir.display()
-    );
-    let tools = [
-      ("open", open),
-      ("pgrep", format!("#!/bin/sh\n[ -e \"{}/running\" ]\n", dir.display())),
-      ("pkill", format!("#!/bin/sh\nrm -f \"{}/running\"\n", dir.display())),
-    ];
-    for (name, text) in tools {
-      fs::write(dir.join("bin").join(name), text).unwrap();
-      Command::new("chmod").arg("+x").arg(dir.join("bin").join(name)).status().unwrap();
+    for tool in ["open", "pgrep", "pkill"] {
+      fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(tool), dir.join("bin").join(tool)).unwrap();
     }
-    Self { dir }
+    Self { dir, launch }
   }
 
   /// The launch marker the installer watches.
@@ -82,6 +78,8 @@ impl Scratch {
       .arg("2.0.0")
       .env("PATH", path)
       .env("WATCH_STEPS", steps.to_string())
+      .env("SCRATCH", &self.dir)
+      .env("LAUNCH", self.launch.word())
       .status()
       .unwrap();
     assert!(status.success());

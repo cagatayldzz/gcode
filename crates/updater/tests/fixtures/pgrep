@@ -1,0 +1,3 @@
+#!/bin/sh
+# A fake `pgrep` for the installer tests: the app counts as running while `$SCRATCH/running` exists.
+[ -e "$SCRATCH/running" ]

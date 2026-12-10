@@ -1,0 +1,3 @@
+#!/bin/sh
+# A fake `pkill` for the installer tests: it ends the fake app.
+rm -f "$SCRATCH/running"

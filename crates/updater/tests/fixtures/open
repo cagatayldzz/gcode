@@ -1,0 +1,13 @@
+#!/bin/sh
+# A fake `open` for the installer tests. It records what it was asked to open; the first launch behaves as `$LAUNCH` says
+# (works: the launch marker appears and goes, crashes: it appears and the process dies, silent: nothing starts), later ones only run.
+echo "$1" >> "$SCRATCH/opened"
+if [ "$(wc -l < "$SCRATCH/opened" | tr -d ' ')" = 1 ]; then
+  case "$LAUNCH" in
+    works) touch "$SCRATCH/running" "$SCRATCH/data/launching"; (sleep 1.2; rm -f "$SCRATCH/data/launching") & ;;
+    crashes) touch "$SCRATCH/running" "$SCRATCH/data/launching"; (sleep 0.3; rm -f "$SCRATCH/running") & ;;
+    *) ;;
+  esac
+else
+  touch "$SCRATCH/running"
+fi

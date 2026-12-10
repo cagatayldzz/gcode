@@ -35,7 +35,7 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 
 ## A version that does not start
 
-`SWAP_SCRIPT` keeps the app it replaces as `.<name>-previous.app` beside the installed app (one copy; the next update replaces it) and then watches
+`SWAP_SCRIPT` (the file `crates/updater/src/swap.sh`, built into the program with `include_str!`) keeps the app it replaces as `.<name>-previous.app` beside the installed app (one copy; the next update replaces it) and then watches
 the launch marker of [Safe start](./persistence.md): the new version writes `launching` when it starts and removes it once a window has stayed up.
 
 | What the installer sees | What it does |

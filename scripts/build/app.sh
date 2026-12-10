@@ -45,10 +45,10 @@ command -v cargo >/dev/null 2>&1 || fail "Rust was not found. Install the Rust t
 # Formatting, clippy and tests.
 run_check() {
   local script
-  # Check every shell script, including files inside category directories.
+  # Check every shell script, including files inside category directories and the ones that crates build in.
   while IFS= read -r -d '' script; do
     bash -n "$script"
-  done < <(find scripts -type f -name '*.sh' -print0)
+  done < <(find scripts crates -type f -name '*.sh' -print0)
   bash scripts/tests/run.sh
   cargo fmt --all -- --check
   cargo clippy --locked --workspace --all-targets -- -D warnings

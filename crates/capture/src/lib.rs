@@ -22,13 +22,8 @@ impl Bounds {
 /// AppleScript that prints `x, y, width, height` of the first window of the process `process`.
 pub fn bounds_script(process: &str) -> String {
   let process = process.replace('\\', "\\\\").replace('"', "\\\"");
-  format!(
-    "tell application \"System Events\" to tell process \"{process}\"\n\
-     set {{x, y}} to position of window 1\n\
-     set {{w, h}} to size of window 1\n\
-     return (x as text) & \", \" & (y as text) & \", \" & (w as text) & \", \" & (h as text)\n\
-     end tell"
-  )
+  // The script is a file of its own; only the process name is filled in.
+  include_str!("window_bounds.applescript").replace("@PROCESS@", &process)
 }
 
 /// Reads the output of [`bounds_script`]. `None` when it is not four whole numbers or the window has no area.
