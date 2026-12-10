@@ -93,12 +93,14 @@ SVG
   echo "Ready: $resources/AppIcon.icns and $resources/DevIcon.icns"
 }
 
-# Build the binary, wrap it in dist/<name>.app and sign it.
+# Build the binary and prune the old build output.
 compile() {
   local profile_flags=()
   [[ "$configuration" == release ]] && profile_flags=(--release)
 
   cargo build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
+  # Keep only the newest two builds of each crate in target; the rest is never used again and fills the disk.
+  bash "$project_dir/scripts/build/prune-target.sh" || true
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.

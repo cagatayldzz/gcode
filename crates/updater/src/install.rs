@@ -9,6 +9,7 @@ use std::{
   fs,
   path::{Path, PathBuf},
   process::{Command, Stdio},
+  time::Duration,
 };
 
 /// The file name of the app bundle.
@@ -42,12 +43,42 @@ pub fn bundle_of(executable: &Path) -> Option<PathBuf> {
   (bundle.extension()? == "app" && executable.parent()?.file_name()? == "MacOS").then(|| bundle.to_path_buf())
 }
 
+/// Whether a process with this id is running, asked with `kill -0` (which sends no signal).
+fn process_alive(pid: u32) -> bool {
+  Command::new("/bin/kill").args(["-0", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
+}
+
+/// Removes the staging folders (`.<name>-update-<pid>`) that earlier runs left beside the app. A download that was never installed,
+/// a crash, or a failed swap leaves one behind, and each holds a whole copy of the app. A folder is kept when its process still
+/// runs or when it changed less than `older_than` ago, so an installer that is still swapping is not disturbed.
+pub fn remove_stale_staging(current_app: &Path, older_than: Duration) {
+  let Some(parent) = current_app.parent() else { return };
+  let prefix = format!(".{}-update-", ws_product::NAME);
+  for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+    let name = entry.file_name();
+    let Some(pid) = name.to_string_lossy().strip_prefix(&prefix).and_then(|rest| rest.parse::<u32>().ok()) else { continue };
+    // The folder of this run, or of another run that is alive, is in use.
+    if pid == std::process::id() || process_alive(pid) {
+      continue;
+    }
+    let idle = entry.metadata().and_then(|metadata| metadata.modified()).ok().and_then(|modified| modified.elapsed().ok());
+    if idle.is_some_and(|idle| idle >= older_than) {
+      let _ = fs::remove_dir_all(entry.path());
+    }
+  }
+}
+
+/// How long a staging folder must have been untouched before it is considered abandoned.
+pub const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
+
 /// Downloads the release next to the running app, verifies it, and returns the
 /// replacement. Staging beside the app keeps the final swap an atomic rename.
 pub fn prepare(release: &Release, current_app: &Path, mut on_stage: impl FnMut(Stage)) -> Result<Staged, UpdateError> {
   let parent = current_app.parent().ok_or_else(|| UpdateError::new(format!("Could not locate the {} folder.", ws_product::NAME)))?;
   let directory = parent.join(format!(".{}-update-{}", ws_product::NAME, std::process::id()));
   let _ = fs::remove_dir_all(&directory);
+  // Earlier attempts that were never installed are removed before another full copy is downloaded.
+  remove_stale_staging(current_app, STALE_AFTER);
   // Restrict staging permissions on Unix, where the bundle installer runs.
   let builder = fs::DirBuilder::new();
   #[cfg(unix)]
@@ -164,10 +195,13 @@ pub const SWAP_SCRIPT: &str = r#"#!/bin/bash
 pid="$1"; current="$2"; replacement="$3"; staging="$4"
 for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
 backup="$staging/previous.app"
-if mv "$current" "$backup" && mv "$replacement" "$current"; then
-  rm -rf "$staging"
-elif [ -d "$backup" ] && [ ! -d "$current" ]; then
-  mv "$backup" "$current"
+if ! { mv "$current" "$backup" && mv "$replacement" "$current"; }; then
+  if [ -d "$backup" ] && [ ! -d "$current" ]; then
+    mv "$backup" "$current"
+  fi
 fi
+# The staging folder holds the download and the old app; it goes in every case once the app is in place, so a failed
+# update does not leave a second copy of the app behind. It stays when even the restore failed, because the old app is in it.
+[ -d "$current" ] && rm -rf "$staging"
 open "$current"
 "#;

@@ -105,7 +105,13 @@ impl SettingsModel {
     cx.notify();
     Self::run_update_task(
       cx,
-      |_| ws_updater::check(APP_VERSION),
+      |_| {
+        // Every check also clears the leftovers of updates that were downloaded but never installed (on this background thread).
+        if let Ok(app) = ws_updater::current_app_bundle() {
+          ws_updater::remove_stale_staging(&app, ws_updater::STALE_AFTER);
+        }
+        ws_updater::check(APP_VERSION)
+      },
       |_, _, _| {},
       |model, result, _| {
         model.updates.checked = Some(SystemTime::now());

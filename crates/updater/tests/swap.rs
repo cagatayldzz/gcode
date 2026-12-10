@@ -78,4 +78,28 @@ fn a_failed_swap_brings_the_old_app_back_and_reopens_it() {
   scratch.run(&current, &missing, &staging);
   assert_eq!(fs::read_to_string(current.join("version")).unwrap(), "old");
   assert_eq!(scratch.opened(), current.display().to_string());
+  assert!(!staging.exists(), "the staging folder is removed after a failed swap too, not left as a second copy");
+}
+
+#[test]
+fn staging_folders_of_finished_processes_are_removed_and_live_ones_kept() {
+  let scratch = Scratch::new("stale");
+  let current = app(&scratch.dir, &app_name(), "old");
+  let name = |pid: u32| scratch.dir.join(format!(".{}-update-{pid}", ws_product::NAME));
+  // A dead process, this process, a process of the same user that is alive, and an unrelated folder.
+  let mut alive = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+  for folder in [name(999_999), name(std::process::id()), name(alive.id()), scratch.dir.join("other")] {
+    fs::create_dir_all(folder.join("extracted")).unwrap();
+  }
+  ws_updater::remove_stale_staging(&current, std::time::Duration::ZERO);
+  assert!(!name(999_999).exists(), "the folder of a finished process is removed");
+  assert!(name(std::process::id()).exists());
+  assert!(name(alive.id()).exists());
+  assert!(scratch.dir.join("other").exists());
+  // A recently changed folder is kept even when its process is gone, in case an installer is still working in it.
+  fs::create_dir_all(name(999_998)).unwrap();
+  ws_updater::remove_stale_staging(&current, std::time::Duration::from_secs(3600));
+  assert!(name(999_998).exists());
+  alive.kill().unwrap();
+  alive.wait().unwrap();
 }

@@ -5,7 +5,9 @@ mod install;
 mod process;
 mod release;
 
-pub use install::{bundle_of, current_app_bundle, discard, install, prepare, team_identifier, Stage, Staged, SWAP_SCRIPT};
+pub use install::{
+  bundle_of, current_app_bundle, discard, install, prepare, remove_stale_staging, team_identifier, Stage, Staged, STALE_AFTER, SWAP_SCRIPT,
+};
 pub use release::{check, checksum_for, parse_release, repository_slug, Release};
 
 use std::fmt;

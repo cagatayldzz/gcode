@@ -1,0 +1,49 @@
+#!/bin/bash
+# Pruning of old build output: the newest copies of each unit stay, the older ones go.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source scripts/tests/lib.sh
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+target="$work/target"
+
+# A build folder of a package with a fingerprint of the given kind, last invoked at the given time (touch -t format).
+unit() {
+  local package="$1" hash="$2" kind="$3" time="$4"
+  mkdir -p "$target/debug/build/$package/$hash/fingerprint" "$target/debug/build/$package/$hash/out"
+  echo x >"$target/debug/build/$package/$hash/out/object.o"
+  : >"$target/debug/build/$package/$hash/fingerprint/$kind"
+  touch -t "$time" "$target/debug/build/$package/$hash/fingerprint/invoked.timestamp"
+}
+
+# An incremental cache folder of a crate, changed at the given time.
+cache() {
+  mkdir -p "$target/debug/incremental/$1"
+  touch -t "$2" "$target/debug/incremental/$1"
+}
+
+unit ui aaa dep-lib-ui 202601010000
+unit ui bbb dep-lib-ui 202601020000
+unit ui ccc dep-lib-ui 202601030000
+unit ui ddd dep-lib-ui 202601040000
+# Another kind of the same package is counted apart, so a test build is not pushed out by library builds.
+unit ui eee dep-test-lib-ui 202601010000
+unit app fff dep-lib-app 202601010000
+cache ui-1 202601010000
+cache ui-2 202601020000
+cache ui-3 202601030000
+cache app-1 202601010000
+
+output="$(bash scripts/build/prune-target.sh "$target" 2)"
+
+assert_contains "Pruned 3 old build folder(s)" "$output" "the two oldest library builds and the oldest cache are counted"
+assert_eq "no" "$([[ -d $target/debug/build/ui/aaa ]] && echo yes || echo no)" "the oldest build is removed"
+assert_eq "no" "$([[ -d $target/debug/build/ui/bbb ]] && echo yes || echo no)" "the second oldest build is removed"
+assert_eq "yes" "$([[ -d $target/debug/build/ui/ccc && -d $target/debug/build/ui/ddd ]] && echo yes || echo no)" "the newest two builds stay"
+assert_eq "yes" "$([[ -d $target/debug/build/ui/eee && -d $target/debug/build/app/fff ]] && echo yes || echo no)" "other kinds and packages stay"
+assert_eq "no" "$([[ -d $target/debug/incremental/ui-1 ]] && echo yes || echo no)" "the oldest incremental cache is removed"
+assert_eq "yes" "$([[ -d $target/debug/incremental/ui-2 && -d $target/debug/incremental/ui-3 && -d $target/debug/incremental/app-1 ]] && echo yes || echo no)" "the newest caches stay"
+assert_fails "refuses a keep below one" bash scripts/build/prune-target.sh "$target" 0
+
+finish

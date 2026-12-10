@@ -33,6 +33,13 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 **Restart to Update** (`restart_to_update`) quits and runs `SWAP_SCRIPT`, which waits for the app to exit, swaps `gCode.app` and reopens it,
 **restoring the old app if the swap fails**.
 
+## Leftovers
+
+The download is staged in a hidden folder beside the app (`.<name>-update-<pid>`), which holds the archive, the new app and, during the swap, the old one.
+`SWAP_SCRIPT` removes it once the app is in place, **also after a failed swap** (it stays only when even the restore failed, because the old app is in it).
+A download that is never installed (the app quits first, a crash) would leave a full copy of the app per attempt, so every update check and every
+download first runs `ws_updater::remove_stale_staging`: a folder goes when its process is gone and it has been untouched for an hour (`STALE_AFTER`).
+
 ## Rules
 
 - All of it runs on background threads; progress reaches the model through a channel.
