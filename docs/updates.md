@@ -33,6 +33,21 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 **Restart to Update** (`restart_to_update`) quits and runs `SWAP_SCRIPT`, which waits for the app to exit, swaps `gCode.app` and reopens it,
 **restoring the old app if the swap fails**.
 
+## A version that does not start
+
+`SWAP_SCRIPT` keeps the app it replaces as `.<name>-previous.app` beside the installed app (one copy; the next update replaces it) and then watches
+the launch marker of [Safe start](./persistence.md): the new version writes `launching` when it starts and removes it once a window has stayed up.
+
+| What the installer sees | What it does |
+| --- | --- |
+| the marker appears and goes | the version works; nothing else happens |
+| the marker appears, the process is gone | it crashed |
+| no marker, or no finish within a minute (`WATCH_STEPS`) | it never started, or hangs |
+
+A crashed, silent or hung version is replaced by the previous app, which is reopened (the marker is removed first, so it does not start in safe mode).
+The version is written to `update-failed` in the data directory: the update check skips that release, the next one is offered as usual, and the
+first window says once that the version did not start. Until the next release the user keeps working with the previous version.
+
 ## Leftovers
 
 The download is staged in a hidden folder beside the app (`.<name>-update-<pid>`), which holds the archive, the new app and, during the swap, the old one.

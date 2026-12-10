@@ -47,6 +47,12 @@ fn marker_path(dir: &Path) -> PathBuf {
   dir.join(if cfg!(debug_assertions) { DEVELOPMENT_MARKER } else { MARKER })
 }
 
+/// The marker file of this build in the data directory. The installer of an update watches it: it appears when the new version
+/// starts and is removed once its window has stayed up, which is how a version that does not start is told from one that does.
+pub fn launch_marker() -> PathBuf {
+  marker_path(&data_dir())
+}
+
 /// Decides how the launch starts and leaves the marker behind. Writing is best effort: a folder that cannot be written costs the
 /// guard, never the launch.
 pub fn begin_launch_in(dir: &Path, forced: bool) -> LaunchOutcome {

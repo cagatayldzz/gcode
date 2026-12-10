@@ -29,6 +29,8 @@ pub enum Stage {
 pub struct Staged {
   pub app: PathBuf,
   pub directory: PathBuf,
+  /// The version of the staged app, remembered if it turns out not to start.
+  pub version: String,
 }
 
 /// The `.app` bundle the running executable lives in.
@@ -124,7 +126,7 @@ fn stage(release: &Release, current_app: &Path, directory: &Path, on_stage: &mut
   verify_app(&app, current_app, &release.version)?;
   let replacement = directory.join(app_name());
   fs::rename(&app, &replacement).map_err(|e| UpdateError::new(format!("Could not stage the update: {e}")))?;
-  Ok(Staged { app: replacement, directory: directory.to_path_buf() })
+  Ok(Staged { app: replacement, directory: directory.to_path_buf(), version: release.version.clone() })
 }
 
 /// Check the staged bundle's version and signing identity against the installed application.
@@ -164,10 +166,29 @@ pub fn discard(staged: &Staged) {
   let _ = fs::remove_dir_all(&staged.directory);
 }
 
+/// Where the app that an update replaced is kept, beside the installed app, so that a version that does not start can be undone.
+pub fn previous_app(current_app: &Path) -> PathBuf {
+  current_app.with_file_name(format!(".{}-previous.app", ws_product::NAME))
+}
+
+/// The file in which the installer notes the version it had to undo, next to the launch marker.
+fn failed_file(launch_marker: &Path) -> PathBuf {
+  launch_marker.with_file_name("update-failed")
+}
+
+/// The version that was installed and did not start, so the installer put the previous app back; `None` when there is none. The
+/// update check skips that release, and the next release is offered as usual.
+pub fn failed_version(launch_marker: &Path) -> Option<String> {
+  fs::read_to_string(failed_file(launch_marker)).ok().map(|text| text.trim().to_owned()).filter(|version| !version.is_empty())
+}
+
 /// Waits for this process to exit, swaps the staged app into place, and reopens
 /// it. The caller must quit right after this returns. A failed swap restores
-/// the previous app and reopens it.
-pub fn install(staged: &Staged, current_app: &Path) -> Result<(), UpdateError> {
+/// the previous app and reopens it. The app that was replaced is kept (see
+/// [`previous_app`]) and the installer watches `launch_marker`: when the new
+/// version does not finish starting, the kept app is put back and the version is
+/// remembered (see [`failed_version`]).
+pub fn install(staged: &Staged, current_app: &Path, launch_marker: &Path) -> Result<(), UpdateError> {
   let script = staged.directory.join("swap.sh");
   fs::write(&script, SWAP_SCRIPT).map_err(|e| UpdateError::new(format!("Could not prepare the installer: {e}")))?;
   let mut installer = Command::new("/bin/bash");
@@ -177,6 +198,9 @@ pub fn install(staged: &Staged, current_app: &Path) -> Result<(), UpdateError> {
     .arg(current_app)
     .arg(&staged.app)
     .arg(&staged.directory)
+    .arg(previous_app(current_app))
+    .arg(launch_marker)
+    .arg(&staged.version)
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null());
@@ -190,18 +214,61 @@ pub fn install(staged: &Staged, current_app: &Path) -> Result<(), UpdateError> {
   installer.spawn().map(|_| ()).map_err(|e| UpdateError::new(format!("Could not start the installer: {e}")))
 }
 
-/// The installer script: waits for the app to quit, swaps the verified app in, and reopens it; a failed swap restores the old app.
+/// The installer script: waits for the app to quit, swaps the verified app in and reopens it, keeping the old app as the previous
+/// one. A failed swap restores the old app. Then it watches the launch marker (written when the new version starts, removed once
+/// its window has stayed up): a marker that appears and goes means the version works. A version that never starts, dies, or does
+/// not finish within `WATCH_STEPS` half seconds (120 unless set) is replaced by the previous app, and its version is written to
+/// `update-failed` next to the marker.
 pub const SWAP_SCRIPT: &str = r#"#!/bin/bash
-pid="$1"; current="$2"; replacement="$3"; staging="$4"
+pid="$1"; current="$2"; replacement="$3"; staging="$4"; previous="$5"; marker="$6"; version="$7"
+steps="${WATCH_STEPS:-120}"
+failed="$(dirname "$marker")/update-failed"
 for _ in $(seq 1 150); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
 backup="$staging/previous.app"
 if ! { mv "$current" "$backup" && mv "$replacement" "$current"; }; then
+  # The swap did not happen: put the old app back. The staging folder holds the download and the old app, so it goes once the app is
+  # in place, and stays only when even the restore failed.
   if [ -d "$backup" ] && [ ! -d "$current" ]; then
     mv "$backup" "$current"
   fi
+  [ -d "$current" ] && rm -rf "$staging"
+  open "$current"
+  exit 0
 fi
-# The staging folder holds the download and the old app; it goes in every case once the app is in place, so a failed
-# update does not leave a second copy of the app behind. It stays when even the restore failed, because the old app is in it.
-[ -d "$current" ] && rm -rf "$staging"
+# The replaced app becomes the previous one, in place of the one before it; the staging folder is not needed any more.
+rm -rf "$previous"
+mv "$backup" "$previous"
+rm -rf "$staging"
+# A leftover marker of an earlier launch must not pass for the new version's.
+rm -f "$marker" "$failed"
+open "$current"
+started=0
+for _ in $(seq 1 "$steps"); do
+  sleep 0.5
+  if [ -e "$marker" ]; then
+    started=1
+  elif [ "$started" = 1 ]; then
+    # The marker appeared and was removed: the window has been up, the version works.
+    exit 0
+  fi
+  # The version started and is gone without removing the marker: it crashed.
+  if [ "$started" = 1 ] && ! pgrep -f "$current/Contents/MacOS/" >/dev/null 2>&1; then
+    break
+  fi
+done
+# The new version did not start, or did not finish starting: bring the previous app back.
+pkill -f "$current/Contents/MacOS/" >/dev/null 2>&1
+sleep 0.5
+if [ -d "$previous" ]; then
+  broken="$(dirname "$current")/.broken-$$.app"
+  if mv "$current" "$broken" && mv "$previous" "$current"; then
+    rm -rf "$broken"
+    printf '%s' "$version" > "$failed"
+  elif [ ! -d "$current" ] && [ -d "$broken" ]; then
+    mv "$broken" "$current"
+  fi
+fi
+# The previous app must not start in safe mode because of the failed launch of the version that was undone.
+rm -f "$marker"
 open "$current"
 "#;

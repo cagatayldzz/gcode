@@ -9,6 +9,7 @@ Everything gCode owns lives in one data directory:
 ├── activity.log             only when `ws_activity::start` is called; the bug button's panel reads the log from memory instead
 ├── logs/crash-<date>-<time>-<pid>.log   one report per crash (a panic), the newest 20 stay; see Crash reports
 ├── launching                a launch in progress (the number of launches in a row that did not finish); see Safe start
+├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
 ├── secrets.json             names, categories and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
 ├── window.json              window placement, shared by all profiles

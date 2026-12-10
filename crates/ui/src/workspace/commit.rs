@@ -18,6 +18,17 @@ impl Workspace {
         _ => None,
       }
     };
+    // After an update that did not start, the installer put the previous version back; say so once.
+    let undone = self.settings.update(cx, |model, _| model.updates.undone.take());
+    if let Some(version) = undone {
+      window.push_notification(
+        crate::failure(format!(
+          "{} {version} did not start, so the previous version was restored. {version} is skipped; the next release will be offered.",
+          ws_product::NAME
+        )),
+        cx,
+      );
+    }
     if let Some((tag, version)) = announce {
       self.settings.update(cx, |model, _| model.updates.announced = Some(tag));
       window.push_notification(

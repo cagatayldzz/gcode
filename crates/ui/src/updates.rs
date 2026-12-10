@@ -58,6 +58,8 @@ pub(crate) struct UpdateState {
   pub announced: Option<String>,
   /// Tracks a sidebar update request until the workspace can report its result.
   pub report_rail_result: bool,
+  /// The version that was installed, did not start and was undone by the installer; announced once, in the first window.
+  pub undone: Option<String>,
   last_release: Option<Release>,
   staged: Option<Staged>,
   /// Owns the in-memory update timer so dropping the settings model cancels it.
@@ -72,6 +74,8 @@ impl UpdateState {
       checked: None,
       announced: None,
       report_rail_result: false,
+      // A real run reads what the installer noted when it put the previous version back.
+      undone: if simulated || !UPDATES_ENABLED { None } else { ws_updater::failed_version(&ws_storage::launch_marker()) },
       last_release: None,
       staged: None,
       simulated_download: None,
@@ -110,7 +114,9 @@ impl SettingsModel {
         if let Ok(app) = ws_updater::current_app_bundle() {
           ws_updater::remove_stale_staging(&app, ws_updater::STALE_AFTER);
         }
-        ws_updater::check(APP_VERSION)
+        // A release that was installed before and did not start is not offered again; the next one is.
+        let failed = ws_updater::failed_version(&ws_storage::launch_marker());
+        ws_updater::check(APP_VERSION).map(|found| found.filter(|release| failed.as_deref() != Some(release.version.as_str())))
       },
       |_, _, _| {},
       |model, result, _| {
@@ -208,7 +214,7 @@ impl SettingsModel {
       return;
     }
     let Some(staged) = self.updates.staged.take() else { return };
-    match ws_updater::current_app_bundle().and_then(|current| ws_updater::install(&staged, &current)) {
+    match ws_updater::current_app_bundle().and_then(|current| ws_updater::install(&staged, &current, &ws_storage::launch_marker())) {
       Ok(()) => cx.quit(),
       Err(error) => {
         ws_updater::discard(&staged);

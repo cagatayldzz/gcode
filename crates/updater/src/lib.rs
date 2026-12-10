@@ -6,7 +6,8 @@ mod process;
 mod release;
 
 pub use install::{
-  bundle_of, current_app_bundle, discard, install, prepare, remove_stale_staging, team_identifier, Stage, Staged, STALE_AFTER, SWAP_SCRIPT,
+  bundle_of, current_app_bundle, discard, failed_version, install, prepare, previous_app, remove_stale_staging, team_identifier, Stage, Staged,
+  STALE_AFTER, SWAP_SCRIPT,
 };
 pub use release::{check, checksum_for, parse_release, repository_slug, Release};
 
