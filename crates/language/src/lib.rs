@@ -4,10 +4,12 @@
 //! It knows nothing about the interface: problems come out of a channel.
 
 mod edits;
+mod formatter;
 mod semantic;
 mod server;
 
 pub use edits::apply_text_edits;
+pub use formatter::{find_formatter, Formatter};
 mod uri;
 
 pub use semantic::{SemanticToken, SymbolRole};

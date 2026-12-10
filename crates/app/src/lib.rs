@@ -3,10 +3,10 @@
 use gpui_kit::*;
 use ws_ui::{
   AddLineComment, Assets, ClearBuffer, CloseTab, CopySelection, CutEditorText, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp,
-  FindInFile, FindReferences, FormatSelection, GoToFile, GoToLine, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal, NextProblem,
-  OpenCommandPalette, OpenSearchResults, OpenSettings, PasteClipboard, PreviousProblem, Quit, RemoveLineComment, ReplaceInFile, SaveFile,
-  SearchProject, SelectNextOccurrence, SelectNextRow, SelectPreviousRow, ShowOutline, SplitDown, SplitRight, ToggleAgents, ToggleBlockComment,
-  ToggleLineComment, ToggleTerminal, ViewOnHost,
+  FindInFile, FindReferences, FormatDocument, FormatSelection, GoToFile, GoToLine, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal,
+  NextProblem, OpenCommandPalette, OpenSearchResults, OpenSettings, PasteClipboard, PreviousProblem, Quit, RemoveLineComment, ReplaceInFile,
+  SaveFile, SearchProject, SelectNextOccurrence, SelectNextRow, SelectPreviousRow, ShowOutline, SplitDown, SplitRight, ToggleAgents,
+  ToggleBlockComment, ToggleLineComment, ToggleTerminal, ViewOnHost,
 };
 
 /// How long a window must stay up before the launch counts as finished.
@@ -57,6 +57,7 @@ pub fn run() {
       KeyBinding::new("cmd-k cmd-u", ws_ui::CloseSavedEditorTabs, Some("EditorGroup")),
       // Editor navigation and debugging follow the standard desktop bindings.
       KeyBinding::new("cmd-shift-o", ShowOutline, Some("Input && mode == editor")),
+      KeyBinding::new("shift-alt-f", FormatDocument, Some("Input && mode == editor")),
       KeyBinding::new("cmd-k cmd-f", FormatSelection, Some("Input && mode == editor")),
       KeyBinding::new("alt-f8", NextProblem, Some("Input && mode == editor")),
       KeyBinding::new("shift-alt-f8", PreviousProblem, Some("Input && mode == editor")),

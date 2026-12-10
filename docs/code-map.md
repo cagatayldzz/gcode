@@ -24,7 +24,7 @@ repository/
 │   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run`, logic in `ws_hosting::secrets_cli`
 │   ├── hosting/           hosting-service accounts and APIs
 │   ├── activity/         activity log (debug button opens its bottom panel)
-│   ├── language/          language server client: errors and warnings of open files
+│   ├── language/          language server client (errors, warnings) and formatter programs
 │   ├── simulations/      debug workflow fixtures and shared update control
 │   ├── updater/           self-update
 │   ├── version/           version comparison
@@ -146,7 +146,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
-| **`ws-language`** | `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
+| **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification |
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in), `Release` |
 | **`ws-extensions`** | See [Extensions](./extensions.md): `fetch_index`, `install`, `uninstall`, `installed`, `Available`, `Manifest`, and the sandboxed script runtime (`Script`, `Host`, `View`) |

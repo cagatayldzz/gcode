@@ -328,11 +328,11 @@ impl ProjectSettings {
           },
         )))
         .child(h_flex().gap_3().child(Label::new("Line endings on save")).child(endings))
-        .child(Checkbox::new("project-format-on-save").label("Format on save using the language server").checked(settings.format_on_save).on_click(
-          cx.listener(|this, value: &bool, _, cx| {
+        .child(Checkbox::new("project-format-on-save").label("Format on save").checked(settings.format_on_save).on_click(cx.listener(
+          |this, value: &bool, _, cx| {
             this.change_editor(|preferences| preferences.format_on_save = *value, cx);
-          }),
-        )),
+          },
+        ))),
       cx,
     )
   }

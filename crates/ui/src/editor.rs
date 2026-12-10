@@ -444,6 +444,11 @@ impl EditorPanel {
     self.trusted_language_root.clone()
   }
 
+  /// Whether a formatter can serve the file: a language server's language, or a program that formats it.
+  pub(crate) fn can_format(&self, path: &Path) -> bool {
+    ws_language::language_id(path).is_some() || ws_language::find_formatter(path, self.trusted_language_root.as_deref()).is_some()
+  }
+
   /// Tell the workspace whether this group has visible documents.
   pub fn has_tabs(&self) -> bool {
     !self.tabs.items.is_empty()

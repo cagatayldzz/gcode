@@ -10,17 +10,32 @@ pub(crate) struct FormatResult {
   state: EntityId,
   source: SharedString,
   formatted: String,
-  session: Arc<ws_language::Session>,
+  /// The language session that answered; `None` when a formatter program did.
+  session: Option<Arc<ws_language::Session>>,
 }
 
 impl EditorPanel {
-  /// Request formatting for the current document through its language session.
+  /// Request formatting for the current document. The project's own formatter (Biome or Prettier) goes first, then the language
+  /// session, then the defaults (`rustfmt`, `gofmt`, Biome through Bun). A selection can only be formatted by the session.
   pub(crate) fn request_format(&self, path: &Path, selection_only: bool, cx: &App) -> Result<Task<Result<FormatResult, String>>, String> {
     let file = self.files.get(path).ok_or("Open a text file to format it.")?;
-    let session = self
-      .session_for(path)
-      .filter(|session| if selection_only { session.supports_range_formatting() } else { session.supports_formatting() })
-      .ok_or("No formatter is available. Enable a project language server that supports document formatting.")?;
+    let session =
+      self.session_for(path).filter(|session| if selection_only { session.supports_range_formatting() } else { session.supports_formatting() });
+    let program = if selection_only { None } else { ws_language::find_formatter(path, self.trusted_language_root.as_deref()) };
+    // A formatter the project configured beats the language server's; the other programs only stand in for a missing session.
+    let program = program.filter(|program| program.project || session.is_none());
+    if let Some(program) = program {
+      let (source, state) = (file.state.read(cx).value(), file.state.entity_id());
+      return Ok(cx.background_executor().spawn(async move {
+        let formatted = program.format(&source)?;
+        Ok(FormatResult { state, source, formatted, session: None })
+      }));
+    }
+    let session = session.ok_or(if selection_only {
+      "No formatter is available. Enable a project language server that supports range formatting."
+    } else {
+      "No formatter is available for this file. Install rustfmt or gofmt, or Bun for JavaScript and TypeScript, or enable a language server that formats."
+    })?;
     let editor = file.state.read(cx);
     let source = editor.value();
     let state = file.state.entity_id();
@@ -48,7 +63,7 @@ impl EditorPanel {
       let result = reply.await.map_err(|_| "The formatter stopped or did not answer in time.")??;
       let edits: Option<Vec<TextEdit>> = serde_json::from_value(result).map_err(|error| error.to_string())?;
       let formatted = ws_language::apply_text_edits(&source, edits.as_deref().unwrap_or_default())?;
-      Ok(FormatResult { state, source, formatted, session })
+      Ok(FormatResult { state, source, formatted, session: Some(session) })
     }))
   }
 
@@ -57,7 +72,10 @@ impl EditorPanel {
     let Some(file) = self.files.get(path).filter(|file| file.state.entity_id() == result.state && !self.replacement_files.contains(path)) else {
       return false;
     };
-    if file.state.read(cx).value() != result.source || !self.session_for(path).is_some_and(|session| Arc::ptr_eq(&session, &result.session)) {
+    // A session's answer is void once the session was replaced; a program's answer only needs the same text.
+    let session_changed =
+      result.session.as_ref().is_some_and(|answered| !self.session_for(path).is_some_and(|session| Arc::ptr_eq(&session, answered)));
+    if file.state.read(cx).value() != result.source || session_changed {
       return false;
     }
     replace_document(&file.state, &result.source, result.formatted, window, cx);

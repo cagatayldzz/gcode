@@ -21,7 +21,9 @@ impl Workspace {
       return;
     }
     if let Some(path) = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf) {
-      if ws_language::language_id(&path).is_some() && self.editor_for_path(&path, cx).read(cx).editor_preferences(&path).format_on_save {
+      if self.editor_for_path(&path, cx).read(cx).can_format(&path)
+        && self.editor_for_path(&path, cx).read(cx).editor_preferences(&path).format_on_save
+      {
         self.run_formatter(path, false, true, window, cx);
       } else {
         self.save_editor_file(path, None, false, window, cx);

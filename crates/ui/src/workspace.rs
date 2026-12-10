@@ -300,6 +300,8 @@ struct ProjectView {
   expanded: HashSet<PathBuf>,
   selected_entry: Option<PathBuf>,
   selected_change: Option<PathBuf>,
+  /// The text typed in the Changes filter: it filters this project's files only.
+  changes_filter: String,
   /// What the Git status said when the project was left: shown at once when it is opened again, until the status is read anew.
   git: Option<Summary>,
 }

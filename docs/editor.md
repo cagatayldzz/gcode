@@ -99,8 +99,19 @@ disconnect clears that server's diagnostics and triggers one delayed restart whi
 
 ## Formatting and Quick Fix
 
-The project settings select indentation, line endings on save, and optional format on save. A document-format request uses
-the approved session. The edit list is validated against the original document using UTF-16 positions, then applied in one undoable
+The project settings select indentation, line endings on save, and optional format on save. **Format Document** (⇧⌥F) picks the
+formatter by the file (`ws_language::find_formatter`, `crates/language/src/formatter.rs`):
+
+1. The project's own formatter, when it configures one and has it installed: Biome (`biome.json`) or Prettier (a `.prettierrc*`,
+   `prettier.config.*` or a `prettier` key in `package.json`), run from `node_modules/.bin`. It is project code, so it runs only in
+   an approved folder.
+2. The language server's formatting, when the file has a session that supports it.
+3. The defaults: `rustfmt` (with the edition from `Cargo.toml`), `gofmt`, and Biome through `bun x` for JavaScript, TypeScript, JSON
+   and CSS (approved folders only).
+
+The programs are found on `PATH` and in the usual install folders (Homebrew, `~/.cargo/bin`, `~/.bun/bin`, `~/go/bin`). They run off the
+interface thread with a 30 second limit; a failure (a syntax error, say) shows as a notification. **Format Selection** needs a
+language server. A document-format request through a session uses the approved session. The edit list is validated against the original document using UTF-16 positions, then applied in one undoable
 replacement. An edited or replaced buffer and a revoked language session invalidate the formatting result. Quick Fix supports
 direct edits to the current file and verifies that the document has not changed since the action was offered.
 

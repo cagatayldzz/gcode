@@ -779,6 +779,7 @@ impl Workspace {
         expanded: std::mem::take(&mut self.expanded),
         selected_entry: self.selected_entry.take(),
         selected_change: self.selected_change.take(),
+        changes_filter: self.changes_filter.read(cx).value().to_string(),
         git: self.git.clone(),
       };
       self.explorer_selection.clear();
@@ -827,6 +828,9 @@ impl Workspace {
     let git_known = view.git;
     self.selected_entry = view.selected_entry;
     self.selected_change = view.selected_change;
+    // The filter text belongs to the project it was typed for; a project opened for the first time starts with none.
+    self.changes_filter.update(cx, |input, cx| input.set_value(view.changes_filter, window, cx));
+    self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
     let draft = after.as_ref().map(|root| self.drafts.take(root)).unwrap_or_default();
     self.commit_summary.update(cx, |input, cx| input.set_value(draft.summary, window, cx));
     self.commit_description.update(cx, |input, cx| input.set_value(draft.description, window, cx));
