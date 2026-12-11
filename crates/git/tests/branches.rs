@@ -240,6 +240,26 @@ fn fetching_shows_new_remote_commits_as_behind_and_pulling_catches_up() {
   }
 }
 
+/// A release tag fetched onto an existing commit invalidates History even when both branch tips stay put.
+#[test]
+fn fetching_a_release_tag_invalidates_history_without_moving_the_branch() {
+  let (dir, remote) = remote_pair("release-tag");
+  ws_git::push(&dir, None, |_| {}).unwrap();
+  let stamp = ws_git::history_stamp(&dir).unwrap();
+  let commit = ws_git::head_id(&dir).unwrap();
+  ws_git::create_tag(&remote, &commit, "v0.76.0").unwrap();
+
+  assert_eq!(ws_git::history_stamp(&dir).unwrap(), stamp);
+  ws_git::fetch(&dir, None, |_| {}).unwrap();
+
+  let sync = summary(&dir).unwrap().sync.unwrap();
+  assert_eq!((sync.ahead, sync.behind), (0, 0));
+  assert_ne!(ws_git::history_stamp(&dir).unwrap(), stamp);
+  assert_eq!(ws_git::history(&dir, 1).unwrap()[0].tags, ["v0.76.0"]);
+  fs::remove_dir_all(dir).unwrap();
+  fs::remove_dir_all(remote).unwrap();
+}
+
 #[test]
 fn a_push_reports_git_s_progress_while_it_runs() {
   let (dir, remote) = remote_pair("progress");

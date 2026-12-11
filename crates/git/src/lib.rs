@@ -1,7 +1,10 @@
 //! Git access for the app. Never depends on the interface.
 
 use git2::{build::CheckoutBuilder, DiffFormat, DiffOptions, Repository, Status, StatusOptions};
-use std::path::{Path, PathBuf};
+use std::{
+  hash::{DefaultHasher, Hash, Hasher},
+  path::{Path, PathBuf},
+};
 
 pub mod conflict_markers;
 pub mod editor_diff;
@@ -977,8 +980,7 @@ pub fn set_remote_url(path: &Path, url: &str) -> Result<(), String> {
   .map_err(|error| error.message().to_string())
 }
 
-/// A cheap stamp of what the History view lists: the commit HEAD is at and the one its upstream is at. It changes when a commit is
-/// made, a branch is switched, or a fetch or push moves the upstream, and not otherwise, so the list is read again only then.
+/// A cheap stamp of the branch tips and tag refs that affect History, without walking commits or peeling tag objects.
 pub fn history_stamp(path: &Path) -> Option<String> {
   let repository = Repository::discover(path).ok()?;
   let head = repository.head().ok();
@@ -991,7 +993,18 @@ pub fn history_stamp(path: &Path) -> Option<String> {
     .and_then(|upstream| upstream.get().target())
     .map(|id| id.to_string())
     .unwrap_or_default();
-  Some(format!("{target}:{upstream}"))
+  // A release can add a tag without moving either branch tip. Sort by ref name and object ID so storage order is irrelevant.
+  let mut tags = Vec::new();
+  repository
+    .tag_foreach(|id, name| {
+      tags.push((name.to_vec(), id));
+      true
+    })
+    .ok()?;
+  tags.sort_unstable();
+  let mut tag_hash = DefaultHasher::new();
+  tags.hash(&mut tag_hash);
+  Some(format!("{target}:{upstream}:{:016x}", tag_hash.finish()))
 }
 
 /// The first line of the last commit's message.

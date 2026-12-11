@@ -270,15 +270,14 @@ impl Workspace {
       return;
     }
     self.git_view = view;
-    // Going back and forth between Changes and History reads the commits only when they changed since the list was read.
+    // Going back and forth between Changes and History reloads the list only when its inputs changed.
     if view == GitView::History && !self.history_is_current() {
       self.load_history(cx);
     }
     cx.notify();
   }
 
-  /// Whether the list shown is what the repository has now: it was read for this project and page size, and HEAD and its upstream have
-  /// not moved since (`history_stamp` is renewed by every refresh).
+  /// Whether the list matches this project, page size, branch tips and tags (`history_stamp` is renewed by every refresh).
   fn history_is_current(&self) -> bool {
     match (&self.history_loaded, &self.projects.active, &self.history_stamp) {
       (Some((root, limit, stamp)), Some(active), Some(now)) => root == active && *limit == self.history_limit && stamp == now,

@@ -51,6 +51,25 @@ fn the_projects_biome_beats_prettier_and_needs_its_configuration() {
   assert!(found.args.iter().any(|argument| argument.starts_with("--stdin-file-path=")));
 }
 
+/// Checks that the native Bun formatter applies project options to TypeScript buffers.
+#[test]
+fn typescript_uses_the_approved_projects_bun_formatter() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path().canonicalize().unwrap();
+  fs::create_dir(root.join("src")).unwrap();
+  fs::write(root.join("bunfig.toml"), "[fmt] # Project formatting\nsemi = false\nsingleQuote = true\n").unwrap();
+  let file = root.join("src/app.ts");
+  fs::write(&file, "const saved = true;\n").unwrap();
+  assert_eq!(find_formatter(&file, None), None);
+  // Bun is optional on machines that only build or test the Rust workspace.
+  let Some(found) = find_formatter(&file, Some(&root)) else { return };
+  assert!(found.project);
+  assert_eq!(found.folder, root);
+  assert_eq!(found.args, ["fmt", "--no-script", &format!("--stdin-filepath={}", file.display())]);
+  assert_eq!(found.format("const label=\"test\";\n").unwrap(), "const label = 'test'\n");
+  assert_eq!(fs::read_to_string(file).unwrap(), "const saved = true;\n");
+}
+
 #[test]
 fn rust_files_are_formatted_with_the_edition_the_manifest_names() {
   let dir = tempfile::tempdir().unwrap();

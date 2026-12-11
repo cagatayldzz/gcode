@@ -103,8 +103,9 @@ The project settings select indentation, line endings on save, and optional form
 formatter by the file (`ws_language::find_formatter`, `crates/language/src/formatter.rs`):
 
 1. The project's own formatter, when it configures one and has it installed: Biome (`biome.json`) or Prettier (a `.prettierrc*`,
-   `prettier.config.*` or a `prettier` key in `package.json`), run from `node_modules/.bin`. It is project code, so it runs only in
-   an approved folder.
+   `prettier.config.*` or a `prettier` key in `package.json`), run from `node_modules/.bin`, or Bun's built-in formatter for supported
+   files when `bunfig.toml` has a `[fmt]` section. Project formatters run in approved folders. Bun reads the current buffer
+   through standard input and uses the project's formatting options.
 2. The language server's formatting, when the file has a session that supports it.
 3. The defaults: `rustfmt` (with the edition from `Cargo.toml`), `gofmt`, and Biome through `bun x` for JavaScript, TypeScript, JSON
    and CSS (approved folders only).

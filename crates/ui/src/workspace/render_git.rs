@@ -396,6 +396,7 @@ impl Workspace {
           div().relative().h_12().overflow_hidden().border_r_1().border_color(palette.border).child(button).children(fill)
         }))
         // The arrow beside the button opens the other remote actions, which the button's choice, based on the last fetch, hides.
+        // Align the menu's right edge with the arrow so it opens beneath the button and extends left.
         .children(self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.upstream && sync.has_commits).map(|sync| {
           let (workspace, remote) = (cx.entity().downgrade(), sync.remote.clone());
           let ready = self.remote_sync_ready();
@@ -408,7 +409,7 @@ impl Workspace {
               .rounded_none()
               .disabled(!ready)
               .icon(Icon::empty().path("icons/chevron-down.svg").size_4())
-              .dropdown_menu(move |menu, _, _| {
+              .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 let (fetch, pull) = (workspace.clone(), workspace.clone());
                 menu
                   .item(PopupMenuItem::new(format!("Fetch {remote}")).icon(Icon::empty().path("icons/refresh-cw.svg")).on_click(

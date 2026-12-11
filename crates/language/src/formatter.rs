@@ -38,11 +38,11 @@ pub struct Formatter {
   pub program: PathBuf,
   pub args: Vec<String>,
   pub folder: PathBuf,
-  /// The project set this formatter up (Biome or Prettier configuration), so it goes before a language server's formatting.
+  /// The project configured this formatter, so it goes before a language server's formatting.
   pub project: bool,
 }
 
-/// Picks the formatter for `file`. A formatter the project configures (Biome or Prettier, found in its `node_modules`) comes
+/// Picks the formatter for `file`. A formatter the project configures (Biome, Prettier or Bun) comes
 /// first, but only inside `trusted_root`, the folder the user approved, because it is project code. Without one: `rustfmt` for
 /// Rust, `gofmt` for Go, and Biome through `bun x` for JavaScript, TypeScript, JSON and CSS (also approval-gated, since Bun
 /// would prefer a copy in the project). `None` when nothing fits or the program is not installed.
@@ -77,16 +77,13 @@ pub fn find_formatter(file: &Path, trusted_root: Option<&Path>) -> Option<Format
   }
 }
 
-/// The formatter a project sets up: Biome when it has `biome.json`, Prettier when it has a Prettier configuration (a file or a
-/// `prettier` key in `package.json`), run from the project's `node_modules/.bin`.
+/// Finds the nearest project formatter configuration. Biome and Prettier run from the project's `node_modules/.bin`.
 fn project_formatter(file: &Path, root: &Path, folder: &Path, name: &str) -> Option<Formatter> {
+  let extension = file.extension()?.to_str()?;
   for ancestor in folder.ancestors().take_while(|ancestor| ancestor.starts_with(root)) {
     let bin = ancestor.join("node_modules/.bin");
     let biome = bin.join("biome");
-    if (ancestor.join("biome.json").is_file() || ancestor.join("biome.jsonc").is_file())
-      && biome.is_file()
-      && BIOME_EXTENSIONS.iter().any(|extension| file.extension().is_some_and(|found| found == *extension))
-    {
+    if (ancestor.join("biome.json").is_file() || ancestor.join("biome.jsonc").is_file()) && biome.is_file() && BIOME_EXTENSIONS.contains(&extension) {
       return Some(Formatter {
         program: biome,
         args: vec!["format".into(), format!("--stdin-file-path={name}")],
@@ -99,6 +96,19 @@ fn project_formatter(file: &Path, root: &Path, folder: &Path, name: &str) -> Opt
       || std::fs::read_to_string(ancestor.join("package.json")).is_ok_and(|text| text.contains("\"prettier\":"));
     if configured && prettier.is_file() {
       return Some(Formatter { program: prettier, args: vec![format!("--stdin-filepath={name}")], folder: ancestor.to_path_buf(), project: true });
+    }
+    // Run Bun's built-in formatter from the configuration folder so its options apply to the open buffer.
+    if BIOME_EXTENSIONS.contains(&extension)
+      && std::fs::read_to_string(ancestor.join("bunfig.toml"))
+        .is_ok_and(|text| text.lines().any(|line| line.split('#').next().is_some_and(|line| line.trim() == "[fmt]")))
+    {
+      let Some(program) = find_program("bun") else { continue };
+      return Some(Formatter {
+        program,
+        args: vec!["fmt".into(), "--no-script".into(), format!("--stdin-filepath={name}")],
+        folder: ancestor.to_path_buf(),
+        project: true,
+      });
     }
   }
   None
