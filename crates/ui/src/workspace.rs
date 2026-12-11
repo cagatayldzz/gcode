@@ -1060,10 +1060,14 @@ impl Workspace {
     }
   }
 
-  /// ⌘W: closes the open tab of the editor, then the others from the last to the first, and keeps the focus in the window so
-  /// the shortcut keeps working. It never closes the window, and does nothing while a terminal has the keyboard: a running
-  /// terminal is only closed on purpose, from its menu or its close button.
+  /// ⌘W: minimizes the window in the Git view, or closes editor tabs from the active tab to the remaining tabs.
+  /// A focused terminal is closed only on purpose, from its menu or its close button.
   pub fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+    // Git replaces the editor area, so use the window close button's behavior and keep the session alive.
+    if self.sidebar_tab == SidebarTab::Git {
+      window.minimize_window();
+      return;
+    }
     if self.terminal_focused(window, cx) {
       return;
     }
