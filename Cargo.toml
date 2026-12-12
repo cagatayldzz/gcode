@@ -59,6 +59,7 @@ git2 = { version = "0.21.0", default-features = false }
 ws-git = { path = "crates/git" }
 ws-disk = { path = "crates/disk" }
 ws-ai-agent = { path = "extensions/ai-agent" }
+ws-commitgen = { path = "crates/commitgen" }
 ws-notes = { path = "extensions/notes" }
 ws-issues = { path = "extensions/issues" }
 ws-simulator = { path = "extensions/simulator" }

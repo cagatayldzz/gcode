@@ -31,7 +31,7 @@ repository/
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection tool
 ├── extensions/            one Rust crate per extension, with its own tests
-│   ├── ai-agent/           agent sessions, worktrees, commit messages (`ui/` holds its window code)
+│   ├── ai-agent/           agent sessions and worktrees (`ui/` holds its window code)
 │   ├── issues/             repository issues and work items
 │   ├── notes/              notes about the open project
 │   └── simulator/          iOS and Android device tools
@@ -114,7 +114,7 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
 | `settings_window.rs` | the Settings view in the main area: pages grouped in a searchable list, each page cards of rows (name, description, control) |
 | `profiles.rs` | the profile list, `open_window`, profile menus |
-| `extensions/ai-agent/ui/commit_settings.rs` | the commit message dialog |
+| `commit_settings.rs` | the commit message dialog |
 | `connections.rs`, `connect_account.rs`, `repository_picker.rs`, `pull_request.rs` | accounts list, the Connect dialog, the repository list of Clone, the Create pull request dialog |
 | `updates.rs` | `UpdateState`, `AppUpdate` and the updates block of the About page |
 | `menus.rs` | the menu bar and Dock menu (recent files on top, recent projects below, then the profiles) |
@@ -144,7 +144,8 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
 | **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |
-| **`ws-ai-agent`** | `agents`, `daemon`, `worktree`, and `commit` (`Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt`) |
+| **`ws-ai-agent`** | `agents`, `daemon`, `worktree` |
+| **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification |
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in), `Release` |

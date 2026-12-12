@@ -9361,8 +9361,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "ureq",
- "ws-activity",
  "ws-extensions",
  "ws-storage",
 ]
@@ -9397,6 +9395,17 @@ dependencies = [
  "tempfile",
  "ws-git",
  "ws-hosting",
+ "ws-storage",
+]
+
+[[package]]
+name = "ws-commitgen"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "ws-activity",
  "ws-storage",
 ]
 
@@ -9570,6 +9579,7 @@ dependencies = [
  "unicode-width",
  "ws-activity",
  "ws-ai-agent",
+ "ws-commitgen",
  "ws-disk",
  "ws-extensions",
  "ws-git",

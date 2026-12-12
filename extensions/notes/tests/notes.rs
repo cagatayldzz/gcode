@@ -77,20 +77,22 @@ fn an_empty_project_offers_a_new_note() {
   assert!(buttons.contains(&"new".to_string()) && titles.is_empty());
 }
 
-/// A new note is written, titled by its first line, kept for the project and read back in a new panel.
+/// A new note has a title and a description, is kept for the project and read back in a new panel.
 #[test]
-fn a_note_is_written_titled_by_its_first_line_and_kept() {
+fn a_note_has_a_title_and_a_description_and_is_kept() {
   let (host, mut panel) = (Saved::default(), NotesPanel::default());
   run(&mut panel, &host, &[Event::Init, click("new")]);
   let (_, _, fills) = shown(&panel);
   assert!(fills, "the editor takes the height of the page");
-  run(&mut panel, &host, &[input("body", "Shopping\nmilk and eggs")]);
+  run(&mut panel, &host, &[input("title", "Shopping"), input("body", "milk and eggs")]);
   let (_, titles, _) = shown(&panel);
   assert_eq!(titles, ["Shopping"]);
   let mut again = NotesPanel::default();
   run(&mut again, &host, &[Event::Init]);
   assert_eq!(again.notes().len(), 1);
-  assert_eq!(again.notes()[0].text, "Shopping\nmilk and eggs");
+  assert_eq!(again.notes()[0].title, "Shopping");
+  assert_eq!(again.notes()[0].text, "milk and eggs");
+  assert_eq!(again.badge(), Some(1), "the button counts the notes");
 }
 
 /// A note nobody wrote in is gone when the user starts another one.
@@ -105,9 +107,9 @@ fn an_empty_note_is_not_kept() {
 #[test]
 fn search_filters_and_deleting_asks_first() {
   let (host, mut panel) = (Saved::default(), NotesPanel::default());
-  run(&mut panel, &host, &[Event::Init, click("new"), input("body", "alpha")]);
+  run(&mut panel, &host, &[Event::Init, click("new"), input("title", "alpha")]);
   let first = format!("note-{}", panel.selected());
-  run(&mut panel, &host, &[click("new"), input("body", "beta")]);
+  run(&mut panel, &host, &[click("new"), input("title", "beta")]);
   run(&mut panel, &host, &[input("query", "alp")]);
   assert_eq!(shown(&panel).1, ["alpha"]);
   run(&mut panel, &host, &[input("query", ""), Event::Select(first)]);
@@ -118,4 +120,27 @@ fn search_filters_and_deleting_asks_first() {
   run(&mut panel, &host, &[click("delete"), click("confirm")]);
   assert_eq!(panel.notes().len(), 1);
   assert_eq!(panel.selected(), "");
+}
+
+/// A note saved before titles existed gets its first line as the title.
+#[test]
+fn an_old_note_is_split_into_title_and_description() {
+  let host = Saved(Mutex::new(Some(serde_json::json!({ "notes": [{ "id": "a", "text": "Old\nbody", "updated": 1 }] }))));
+  let mut panel = NotesPanel::default();
+  run(&mut panel, &host, &[Event::Init]);
+  assert_eq!((panel.notes()[0].title.as_str(), panel.notes()[0].text.as_str()), ("Old", "body"));
+}
+
+/// A pinned note stays at the top of the list, and a duplicate is a new note with the same text.
+#[test]
+fn notes_can_be_pinned_and_duplicated() {
+  let (host, mut panel) = (Saved::default(), NotesPanel::default());
+  run(&mut panel, &host, &[Event::Init, click("new"), input("title", "first")]);
+  let first = format!("note-{}", panel.selected());
+  run(&mut panel, &host, &[click("new"), input("title", "second")]);
+  run(&mut panel, &host, &[Event::Select(first), click("pin")]);
+  assert_eq!(shown(&panel).1, ["first", "second"]);
+  run(&mut panel, &host, &[click("duplicate")]);
+  assert_eq!(panel.notes().len(), 3);
+  assert!(shown(&panel).1.contains(&"first copy".to_string()));
 }

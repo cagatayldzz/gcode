@@ -1,5 +1,6 @@
 //! Notes: plain notes about the open project, kept on this computer. A list of notes in the sidebar, the chosen note in the main
-//! area; the first line of a note is its title. The app keeps one document per project for the extension.
+//! area. A note has a title and a description, can be pinned, and shows how long it is. The app keeps one document per project for
+//! the extension.
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -14,12 +15,12 @@ const LINE_LIMIT: usize = 80;
 const INFO: Info = Info::new(
   "notes",
   "Notes",
-  "Plain notes about the open project, kept on this computer: a list of notes and an editor, as in the Notes app of the Mac.",
+  "Notes about the open project, kept on this computer: each has a title and a description, and notes can be pinned, searched and duplicated. The activity button shows how many there are.",
   "gcode",
   "0.1.0",
   "icons/notebook-pen.svg",
 )
-.contributes(&["Activity bar: Notes"]);
+.contributes(&["Activity bar: Notes, with the number of notes"]);
 
 /// The Notes extension.
 pub struct Notes;
@@ -45,7 +46,15 @@ impl Extension for Notes {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
   pub id: String,
+  /// The short name of the note, shown in the list.
+  #[serde(default)]
+  pub title: String,
+  /// The description: everything the note says besides its title.
+  #[serde(default)]
   pub text: String,
+  /// Whether the note stays at the top of the list.
+  #[serde(default)]
+  pub pinned: bool,
   /// When it was last written, in seconds since 1970.
   pub updated: u64,
 }
@@ -62,7 +71,9 @@ pub struct NotesPanel {
   notes: Vec<Note>,
   /// The id of the note in the editor; empty for none.
   selected: String,
-  /// The text the editor is given when a note is chosen.
+  /// The title the editor is given when a note is chosen.
+  editor_title: String,
+  /// The description the editor is given when a note is chosen.
   editor: String,
   query: String,
   /// Whether the chosen note is being asked about deleting.
@@ -86,11 +97,19 @@ impl NotesPanel {
   fn load(&mut self, host: &dyn Host) {
     self.loaded = true;
     self.selected.clear();
+    self.editor_title.clear();
     self.editor.clear();
     self.confirming = false;
     match load::<Saved>(host) {
       Ok(saved) => {
         self.notes = saved.unwrap_or_default().notes;
+        // Notes kept before titles existed have only text: the first line becomes the title and the rest the description.
+        for note in self.notes.iter_mut().filter(|note| note.title.is_empty() && !note.text.is_empty()) {
+          let text = std::mem::take(&mut note.text);
+          let (first, rest) = text.trim_start().split_once('\n').unwrap_or((text.trim_start(), ""));
+          note.title = first.trim().chars().take(LINE_LIMIT).collect();
+          note.text = rest.trim_start_matches('\n').to_string();
+        }
         self.error.clear();
       }
       Err(message) => {
@@ -115,7 +134,8 @@ impl NotesPanel {
 
   /// A note that nobody wrote in is not kept when the user moves on, as in the Notes app of the Mac.
   fn drop_empty(&mut self, host: &dyn Host) {
-    if let Some(at) = self.position(&self.selected).filter(|at| self.notes[*at].text.trim().is_empty()) {
+    let blank = |note: &Note| note.title.trim().is_empty() && note.text.trim().is_empty();
+    if let Some(at) = self.position(&self.selected).filter(|at| blank(&self.notes[*at])) {
       self.notes.remove(at);
       self.persist(host);
     }
@@ -137,8 +157,9 @@ impl NotesPanel {
   fn create(&mut self, host: &dyn Host) {
     self.drop_empty(host);
     let id = self.new_id();
-    self.notes.insert(0, Note { id: id.clone(), text: String::new(), updated: now() });
+    self.notes.insert(0, Note { id: id.clone(), title: String::new(), text: String::new(), pinned: false, updated: now() });
     self.selected = id;
+    self.editor_title.clear();
     self.editor.clear();
     self.confirming = false;
   }
@@ -152,17 +173,48 @@ impl NotesPanel {
     // Dropping an empty note may have moved the others, so the note is looked for again.
     let Some(at) = self.position(id) else { return };
     self.selected = id.to_string();
+    self.editor_title = self.notes[at].title.clone();
     self.editor = self.notes[at].text.clone();
     self.confirming = false;
   }
 
-  /// Takes what was typed into the note; a note that changed goes to the top of the list.
-  fn put_text(&mut self, text: &str, host: &dyn Host) {
-    let Some(at) = self.position(&self.selected).filter(|at| self.notes[*at].text != text) else { return };
+  /// Takes what was typed into the title (`title` is true) or the description of the note; a note that changed goes to the top.
+  fn put_text(&mut self, text: &str, title: bool, host: &dyn Host) {
+    let Some(at) = self.position(&self.selected).filter(|at| if title { self.notes[*at].title != text } else { self.notes[*at].text != text }) else {
+      return;
+    };
     let mut note = self.notes.remove(at);
-    note.text = text.to_string();
+    if title {
+      note.title = text.chars().take(LINE_LIMIT).collect();
+    } else {
+      note.text = text.to_string();
+    }
     note.updated = now();
     self.notes.insert(0, note);
+    self.persist(host);
+  }
+
+  /// Pins the chosen note to the top of the list, or lets it go back to its place.
+  fn toggle_pin(&mut self, host: &dyn Host) {
+    if let Some(at) = self.position(&self.selected) {
+      self.notes[at].pinned = !self.notes[at].pinned;
+      self.persist(host);
+    }
+  }
+
+  /// Makes a copy of the chosen note and shows the copy.
+  fn duplicate(&mut self, host: &dyn Host) {
+    let Some(at) = self.position(&self.selected) else { return };
+    let mut copy = self.notes[at].clone();
+    copy.id = self.new_id();
+    copy.title = format!("{} copy", copy.title.trim()).trim().chars().take(LINE_LIMIT).collect();
+    copy.pinned = false;
+    copy.updated = now();
+    self.editor_title = copy.title.clone();
+    self.editor = copy.text.clone();
+    self.selected = copy.id.clone();
+    self.notes.insert(0, copy);
+    self.confirming = false;
     self.persist(host);
   }
 
@@ -172,22 +224,31 @@ impl NotesPanel {
       self.notes.remove(at);
     }
     self.selected.clear();
+    self.editor_title.clear();
     self.editor.clear();
     self.confirming = false;
     self.persist(host);
   }
 
-  /// The notes that match the search, as rows.
+  /// The notes that match the search, as rows: pinned notes first, then the newest.
   fn rows(&self) -> Vec<Node> {
     let query = self.query.trim().to_lowercase();
-    self
+    let mut shown: Vec<&Note> = self
       .notes
       .iter()
-      .filter(|note| query.is_empty() || note.text.to_lowercase().contains(&query))
+      .filter(|note| query.is_empty() || note.title.to_lowercase().contains(&query) || note.text.to_lowercase().contains(&query))
+      .collect();
+    // The sort is stable, so the notes keep their order of recency inside each group.
+    shown.sort_by_key(|note| !note.pinned);
+    shown
+      .into_iter()
       .map(|note| {
-        Node::item(format!("note-{}", note.id), title(&note.text))
-          .subtitle(format!("{} · {}", ago_at(note.updated), preview(&note.text)))
-          .selected(note.id == self.selected)
+        let node = Node::item(format!("note-{}", note.id), title(note)).subtitle(format!("{} · {}", ago_at(note.updated), preview(note)));
+        if note.pinned {
+          node.icon("icons/pin.svg").selected(note.id == self.selected)
+        } else {
+          node.selected(note.id == self.selected)
+        }
       })
       .collect()
   }
@@ -232,7 +293,7 @@ impl NotesPanel {
     .gap(Gap::None)
   }
 
-  /// The chosen note: when it changed last, a button to delete it, and the text that fills the rest of the area.
+  /// The chosen note: its tools, the title, the description that fills the rest of the area, and how long the note is.
   fn page(&self) -> Option<Node> {
     let note = &self.notes[self.position(&self.selected)?];
     let tools = if self.confirming {
@@ -243,12 +304,24 @@ impl NotesPanel {
       ])
       .gap(Gap::Small)
     } else {
-      Node::button("delete").icon("icons/trash.svg").tooltip("Delete note").button_style(ButtonStyle::Ghost)
+      Node::row([
+        Node::button("pin")
+          .icon(if note.pinned { "icons/pin-off.svg" } else { "icons/pin.svg" })
+          .tooltip(if note.pinned { "Unpin note" } else { "Pin note to the top" })
+          .button_style(ButtonStyle::Ghost),
+        Node::button("duplicate").icon("icons/copy.svg").tooltip("Duplicate note").button_style(ButtonStyle::Ghost),
+        Node::button("delete").icon("icons/trash.svg").tooltip("Delete note").button_style(ButtonStyle::Ghost),
+      ])
+      .gap(Gap::Small)
     };
+    let words = note.title.split_whitespace().count() + note.text.split_whitespace().count();
+    let characters = note.title.chars().count() + note.text.chars().count();
     Some(
       Node::column([
         Node::row([Node::text(format!("Edited {}", ago_at(note.updated))).style(TextStyle::Small).tone(Tone::Muted), tools]).between(),
-        Node::input("body").placeholder("Start writing…").lines(20).live().fill().value(self.editor.clone()),
+        Node::input("title").placeholder("Title").live().value(self.editor_title.clone()),
+        Node::input("body").placeholder("Description").lines(20).live().fill().value(self.editor.clone()),
+        Node::text(format!("{words} words · {characters} characters")).style(TextStyle::Small).tone(Tone::Muted),
       ])
       .gap(Gap::Small)
       .pad(),
@@ -262,7 +335,8 @@ impl Panel for NotesPanel {
     match event {
       Event::Init => self.load(host),
       Event::Input { id, value } if id == "query" => self.query = value.clone(),
-      Event::Input { id, value } if id == "body" => self.put_text(value, host),
+      Event::Input { id, value } if id == "title" => self.put_text(value, true, host),
+      Event::Input { id, value } if id == "body" => self.put_text(value, false, host),
       Event::Select(id) => {
         if let Some(note) = id.strip_prefix("note-") {
           self.choose(note, host);
@@ -271,6 +345,8 @@ impl Panel for NotesPanel {
       Event::Click(id) => match id.as_str() {
         "new" => self.create(host),
         "delete" if !self.selected.is_empty() => self.confirming = true,
+        "pin" => self.toggle_pin(host),
+        "duplicate" => self.duplicate(host),
         "cancel" => self.confirming = false,
         "confirm" if self.confirming => self.delete_selected(host),
         _ => {}
@@ -284,19 +360,23 @@ impl Panel for NotesPanel {
   fn view(&self) -> View {
     View::sidebar(self.sidebar()).page(self.page())
   }
+
+  /// How many notes the open project has, for the activity button.
+  fn badge(&self) -> Option<usize> {
+    Some(self.notes.len())
+  }
 }
 
-/// The first line of a text that has something in it, cut to the length a row has room for.
-fn line(text: &str, skip: usize) -> Option<String> {
-  text.lines().map(str::trim).filter(|line| !line.is_empty()).nth(skip).map(|line| line.chars().take(LINE_LIMIT).collect())
+/// The title of a note, or what stands for it while it has none.
+fn title(note: &Note) -> String {
+  match note.title.trim() {
+    "" => "New note".into(),
+    title => title.to_string(),
+  }
 }
 
-/// The title of a note: its first line with something in it.
-fn title(text: &str) -> String {
-  line(text, 0).unwrap_or_else(|| "New note".into())
-}
-
-/// What follows the title: the next line with something in it.
-fn preview(text: &str) -> String {
-  line(text, 1).unwrap_or_else(|| "No more text".into())
+/// What follows the title in the list: the first line of the description.
+fn preview(note: &Note) -> String {
+  let first = note.text.lines().map(str::trim).find(|line| !line.is_empty());
+  first.map_or_else(|| "No description".into(), |line| line.chars().take(LINE_LIMIT).collect())
 }

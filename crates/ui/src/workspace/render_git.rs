@@ -794,7 +794,7 @@ impl Workspace {
         div()
           .relative()
           .child(crate::components::soft_textarea(&self.commit_description, cx).h(rems(4.5)).bg(palette.background).border_color(palette.border))
-          .children(self.agent_commit_control(chosen, cx)),
+          .children(self.commit_generate_control(chosen, cx)),
       )
       .when(partial_count > 0, |area| {
         area.child(

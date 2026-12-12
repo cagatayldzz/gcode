@@ -1,7 +1,7 @@
 //! Checks commit settings defaults, persistence, file permissions, and legacy import.
 
 use std::{fs, path::PathBuf};
-use ws_ai_agent::commit::{Config, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, DEFAULT_MODEL};
+use ws_commitgen::{Config, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, DEFAULT_MODEL};
 
 fn temp_dir(name: &str) -> PathBuf {
   let dir = std::env::temp_dir().join(format!("ws-ai-agent-{name}-{}", std::process::id()));

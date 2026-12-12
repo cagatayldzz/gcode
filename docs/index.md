@@ -18,6 +18,7 @@ gCode is a Cargo workspace of small libraries and one thin executable. The rule 
      ├──► storage    data directory, projects, preferences, profiles, window
      ├──► index      project file index, fuzzy ranking, line-based highlighting
      ├──► hosting    GitHub / GitLab / Azure DevOps accounts, repositories, PRs
+     ├──► commitgen       commit message generation, commit.json
      ├──► extensions      the extension contract (ws-extensions) and the extension crates in extensions/<id>
      ├──► language    language server client: problems of JavaScript and TypeScript files
      ├──► activity    the activity log (Git commands, requests), shown in a panel at the bottom of the window
@@ -27,7 +28,7 @@ gCode is a Cargo workspace of small libraries and one thin executable. The rule 
  crates/visual-check   a standalone development tool; the app does not depend on it
 ```
 
-`terminal`, `git`, `storage`, `index`, `hosting`, `extensions`, `language`, `activity`, `updater` and `version` **never depend on the interface**. They contain
+`terminal`, `git`, `storage`, `index`, `hosting`, `commitgen`, `extensions`, `language`, `activity`, `updater` and `version` **never depend on the interface**. They contain
 no GPUI types, so they are tested without a window and (for the plain-Rust ones) on Linux in CI.
 
 ## Design principles

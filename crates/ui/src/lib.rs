@@ -10,8 +10,7 @@ mod assets;
 mod change_view;
 mod close_order;
 mod command_palette;
-/// Commit generation settings of the AI Agent extension.
-#[path = "../../../extensions/ai-agent/ui/commit_settings.rs"]
+/// The commit message settings dialog.
 mod commit_settings;
 mod commit_view;
 mod components;

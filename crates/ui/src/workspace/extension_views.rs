@@ -51,6 +51,8 @@ impl Workspace {
       self.sidebar_tab = SidebarTab::Explorer;
       self.contributed_tab = None;
     }
+    // A view that was just made starts at once, so its count is there before its button is pressed.
+    self.sync_contributed(cx);
     cx.notify();
   }
 
@@ -60,15 +62,18 @@ impl Workspace {
     self.contributed.iter().find(|view| &view.id == id)
   }
 
-  /// Tells the chosen view which repository is open, so that its script shows that repository.
+  /// Tells every view which project and repository are open. Not only the chosen one: a button's count (open issues, notes) must be
+  /// right from the start, without the user having to open the view first.
   pub(super) fn sync_contributed(&mut self, cx: &mut Context<Self>) {
-    let Some(view) = self.active_contributed().map(|view| view.view.clone()) else { return };
+    let views: Vec<_> = self.contributed.iter().map(|view| view.view.clone()).collect();
     let place = Place {
       remote: self.hosted_remote(cx).map(|(url, _)| url),
       project: self.projects.active.clone(),
       data_root: Some(self.profile.dir().join("extension-data")),
     };
     let accounts = self.settings.read(cx).accounts.clone();
-    view.update(cx, |view, cx| view.sync(place, accounts, cx));
+    for view in views {
+      view.update(cx, |view, cx| view.sync(place.clone(), accounts.clone(), cx));
+    }
   }
 }

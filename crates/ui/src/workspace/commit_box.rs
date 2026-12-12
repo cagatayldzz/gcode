@@ -1,15 +1,12 @@
 //! Workspace actions for the AI commit message generator.
 
 use super::*;
-use ws_ai_agent::commit::DEFAULT_INSTRUCTIONS;
+use ws_commitgen::DEFAULT_INSTRUCTIONS;
 
-// Keep the optional commit-generation actions with the extension that enables them.
+// The AI commit message generator is part of the app; it is not an extension.
 impl Workspace {
-  /// Contribute the generation control only while the extension is enabled.
-  pub(super) fn agent_commit_control(&self, chosen: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if !crate::extensions::is_active(ws_ai_agent::ID, cx) {
-      return None;
-    }
+  /// The sparkle button of the commit box, with the generator's settings in its right-click menu.
+  pub(super) fn commit_generate_control(&self, chosen: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
     let workspace = cx.entity();
     let palette = colors(cx);
     Some(
@@ -29,21 +26,14 @@ impl Workspace {
             .tooltip("Generate the summary and description with AI")
             .on_click(cx.listener(|this, _, window, cx| this.generate_commit_message(window, cx))),
         )
-        // Right click: the settings of the generator, and switching the extension off.
+        // Right click: the settings of the generator.
         .context_menu(move |menu, _, _| {
-          let (settings, disable) = (workspace.clone(), workspace.clone());
-          menu
-            .item(
-              PopupMenuItem::new("Settings")
-                .icon(Icon::empty().path("icons/settings-2.svg"))
-                .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_commit_settings(window, cx))),
-            )
-            .separator()
-            .item(
-              PopupMenuItem::new("Disable")
-                .icon(Icon::empty().path("icons/circle-slash.svg"))
-                .on_click(move |_, window, cx| disable.update(cx, |this, cx| this.confirm_disable_ai_agent(window, cx))),
-            )
+          let settings = workspace.clone();
+          menu.item(
+            PopupMenuItem::new("Settings")
+              .icon(Icon::empty().path("icons/settings-2.svg"))
+              .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_commit_settings(window, cx))),
+          )
         })
         .into_any_element(),
     )
@@ -57,7 +47,7 @@ impl Workspace {
     };
     let form = cx.new(|cx| CommitSettings::new(config, instructions, window, cx));
     self._dialog_subscription = Some(cx.subscribe_in(&form, window, |this, _, saved: &CommitSettingsSaved, window, cx| {
-      if let Err(error) = saved.config.save(&ws_ai_agent::commit::config_path()) {
+      if let Err(error) = saved.config.save(&ws_commitgen::config_path()) {
         window.push_notification(crate::failure(format!("Could not save the commit message settings: {error}")), cx);
         return;
       }
@@ -72,36 +62,10 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("commit message settings").width(px(600.)).p_5().child(form.clone()));
   }
 
-  /// Asks before disabling the AI Agent extension from the commit box's menu.
-  pub(super) fn confirm_disable_ai_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let panel = self.extensions_panel.clone();
-    window.open_alert_dialog(cx, move |alert, _, _| {
-      let panel = panel.clone();
-      alert
-        .centered_modal()
-        .title("Disable AI Agent?")
-        .description(format!(
-          "The AI view with Codex and Claude, and the AI commit messages, stop working after {} restarts. You can switch it on again in Extensions.",
-          ws_product::NAME
-        ))
-        .width(px(430.))
-        .confirm()
-        .ok_text("Disable")
-        .on_ok(move |_, window, cx| {
-          panel.update(cx, |panel, cx| panel.set_enabled(ws_ai_agent::ID, false, window, cx));
-          true
-        })
-    });
-  }
-
   /// Capture the current patch and provider settings before requesting a message in the background.
   pub(super) fn generate_commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.generating {
-      return;
-    }
-    if !crate::extensions::is_active(ws_ai_agent::ID, cx) {
-      window.push_notification(crate::failure("Switch on the AI Agent extension in Extensions to generate commit messages."), cx);
       return;
     }
     let files: Vec<PathBuf> = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).map(|change| change.path.clone()).collect();
@@ -136,7 +100,7 @@ impl Workspace {
         ws_activity::timed(
           "ui",
           || "write the commit message".into(),
-          || ws_ai_agent::commit::generate(&config, &instructions, &diff),
+          || ws_commitgen::generate(&config, &instructions, &diff),
           |result| match result {
             Ok(message) => format!("ok: {}", message.summary),
             Err(error) => format!("failed: {error}"),

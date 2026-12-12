@@ -25,6 +25,7 @@ ws-terminal.workspace = true
 ws-git.workspace = true
 ws-disk.workspace = true
 ws-ai-agent.workspace = true
+ws-commitgen.workspace = true
 ws-language.workspace = true
 anyhow = "1.0.105"
 lsp-types = { version = "0.97.0", features = ["proposed"] }

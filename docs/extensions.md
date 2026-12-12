@@ -55,20 +55,20 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | `ws-notes` | plain notes about the open project: a list in the sidebar, an editor in the main area, saved per project | no |
 | `ws-issues` | issues of the open project's repository on GitHub, work items on Azure DevOps: list, filter, create, close and reopen | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, delete; the Android SDK setup is a `Task` written in Rust | no |
-| `ws-ai-agent` | Codex and Claude sessions, agent worktrees, AI commit messages | yes |
+| `ws-ai-agent` | Codex and Claude sessions, agent worktrees | yes |
 
 Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
 
 ### AI Agent
 
 `extensions/ai-agent/src` has the logic without any interface: `agents` (the agent kinds and their tabs), `daemon`, `worktree` (the
-records of agent worktrees) and `commit` (see [Commit messages](./commit-messages.md)). The pieces that draw into the workspace window
-(the agent pane, the commit box button, the commit settings dialog, the worktree commands) need the private state of the
+records of agent worktrees). The pieces that draw into the workspace window
+(the agent pane and the worktree commands) need the private state of the
 window, so they stay in `extensions/ai-agent/ui/*.rs` and are compiled into `ws-ui` through `#[path]` modules. Everything they use that is
 not window code comes from `ws-ai-agent`. Moving them out completely needs a contribution API in the window; that is the one coupling left.
 
-Until the extension is running, the AI agents button, the menu items, the palette entries and the shortcut do not exist, and the commit box
-has no generate button.
+Until the extension is running, the AI agents button, the menu items, the palette entries and the shortcut do not exist; the commit box
+is unchanged: AI commit messages are part of the app (`ws-commitgen`, see [Commit messages](./commit-messages.md)), not of this extension.
 
 ## Adding an extension
 

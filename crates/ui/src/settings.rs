@@ -13,7 +13,7 @@ use gpui_kit::{
   *,
 };
 use std::collections::HashMap;
-use ws_ai_agent::commit::Config;
+use ws_commitgen::Config;
 use ws_hosting::Accounts;
 use ws_storage::{Preferences, Profile};
 

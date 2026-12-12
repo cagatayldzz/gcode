@@ -1,7 +1,6 @@
 //! Commit message generation for the commit box.
 //!
 //! The settings live in `commit.json` in the data directory. Messages come from an OpenAI-compatible chat API.
-
 mod client;
 mod config;
 mod prompt;

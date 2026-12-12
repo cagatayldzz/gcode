@@ -18,7 +18,7 @@ use gpui_kit::{
   },
   *,
 };
-use ws_ai_agent::commit::{config_path, Config, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, LANGUAGES, MODELS, TOKEN_LIMITS};
+use ws_commitgen::{config_path, Config, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, LANGUAGES, MODELS, TOKEN_LIMITS};
 
 /// The tallest the form gets before it scrolls, so the buttons stay in view.
 const BODY_MAX_HEIGHT: Pixels = px(520.);

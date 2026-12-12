@@ -48,7 +48,7 @@ jobs:
           shared-key: ci-lint-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Lint core packages
-        run: cargo clippy $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-ai-agent -p ws-notes -p ws-issues -p ws-simulator -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index --all-targets -- -D warnings
+        run: cargo clippy $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-ai-agent -p ws-notes -p ws-issues -p ws-simulator -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index --all-targets -- -D warnings
 
   test:
     name: Test
@@ -65,7 +65,7 @@ jobs:
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test core packages
-        run: cargo test $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-ai-agent -p ws-notes -p ws-issues -p ws-simulator -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
+        run: cargo test $CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-ai-agent -p ws-notes -p ws-issues -p ws-simulator -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index
 
   # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner.
   interface:

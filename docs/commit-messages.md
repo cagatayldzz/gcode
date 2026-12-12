@@ -11,14 +11,14 @@ The sparkle button beside the commit description writes a message from the diff 
    ├─ diff ≤ token limit?  ── yes ─► one request
    │                       └─ no  ─► split per file  → summarize each → merge in a last request
    ▼
- ws_ai_agent::commit::generate(&config, &instructions, &diff)  →  Message { summary, description }
+ ws_commitgen::generate(&config, &instructions, &diff)  →  Message { summary, description }
    ▼
  fills the Summary and Description fields (only if the project is still the same one)
 ```
 
 ## Where it lives
 
-The library is the `commit` module of the AI Agent extension (`extensions/ai-agent/src/commit/`); the commit box button is in `extensions/ai-agent/ui/commit.rs`.
+The library is the `ws-commitgen` crate (`crates/commitgen/`). It belongs to the app, not to an extension: the commit box button is in `crates/ui/src/workspace/commit_box.rs` and the settings dialog in `crates/ui/src/commit_settings.rs`.
 
 | File | Role |
 | --- | --- |

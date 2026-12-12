@@ -1042,10 +1042,8 @@ impl Workspace {
             this.reload_compare_choices(cx);
           }
           this.remember_remote();
-          // The view of an extension shows the repository that is open.
-          if this.sidebar_tab == SidebarTab::Contributed {
-            this.sync_contributed(cx);
-          }
+          // The views of the extensions follow the repository that is open, shown or not.
+          this.sync_contributed(cx);
           cx.notify();
         }
         // A tree read only matches the project and the folder expansion it started with.

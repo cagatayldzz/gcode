@@ -77,9 +77,6 @@ use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
 use ws_storage::{Category, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod accounts;
-/// Commit-message actions of the AI Agent extension; the extension keeps its code in its own folder.
-#[path = "../../../extensions/ai-agent/ui/commit.rs"]
-mod agent_commit;
 /// Agent session commands and panel of the AI Agent extension.
 #[path = "../../../extensions/ai-agent/ui/workspace.rs"]
 mod agent_workspace;
@@ -90,6 +87,8 @@ mod branches;
 mod changes;
 mod command_palette;
 mod commit;
+/// The commit box's AI message generation.
+mod commit_box;
 mod editor_save;
 mod editor_split;
 mod entries;

@@ -1,6 +1,6 @@
 //! Checks prompt instructions, patch chunking boundaries, and parsing of generated messages.
 
-use ws_ai_agent::commit::{estimate_tokens, parse_message, split_diff, system_prompt, Config};
+use ws_commitgen::{estimate_tokens, parse_message, split_diff, system_prompt, Config};
 
 #[test]
 fn the_default_prompt_asks_for_one_conventional_line_without_scope() {
@@ -79,6 +79,6 @@ fn fences_and_quotes_around_the_answer_are_removed() {
 #[test]
 fn shortening_keeps_the_start_of_each_file_and_marks_the_cut() {
   let diff = "diff --git a/a b/a\n1\n2\n3\n4\ndiff --git a/b b/b\n1\n";
-  let short = ws_ai_agent::commit::shorten_files(diff, 3);
+  let short = ws_commitgen::shorten_files(diff, 3);
   assert_eq!(short, "diff --git a/a b/a\n1\n2\n[2 more lines left out]\ndiff --git a/b b/b\n1\n");
 }
