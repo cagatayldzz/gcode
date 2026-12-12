@@ -31,3 +31,15 @@ fn walk_visits_every_nested_element() {
   });
   assert_eq!(titles, ["A", "B"]);
 }
+
+/// Only known image formats are stored, under a name made from their content, so the same picture is kept once.
+#[test]
+fn attachments_are_stored_by_content() {
+  let dir = tempfile::tempdir().unwrap();
+  let png = [0x89, b'P', b'N', b'G', 1, 2, 3];
+  let first = ws_extensions::write_attachment(dir.path(), &png).unwrap();
+  assert_eq!(first, ws_extensions::write_attachment(dir.path(), &png).unwrap());
+  assert!(first.ends_with(".png") && ws_extensions::is_attachment_name(&first));
+  assert!(ws_extensions::write_attachment(dir.path(), b"not an image").is_err());
+  assert!(!ws_extensions::is_attachment_name("../secret.png"));
+}

@@ -108,6 +108,12 @@ pub enum Node {
     live: bool,
     /// A multi-line field that takes all the height left in its column, as the editor of a note does.
     fill: bool,
+    /// A field that hands the images pasted into it to the panel (see [`Event::Attach`]) instead of ignoring them.
+    attach: bool,
+  },
+  /// Text written in Markdown, drawn formatted. An image written as `![name](attachment:FILE)` shows the file the panel attached.
+  Markdown {
+    text: String,
   },
   /// A row of choices of which one is chosen.
   Tabs {
@@ -191,7 +197,12 @@ impl Node {
 
   /// A one-line text field.
   pub fn input(id: impl Into<String>) -> Node {
-    Node::Input { id: id.into(), placeholder: String::new(), value: String::new(), lines: 1, live: false, fill: false }
+    Node::Input { id: id.into(), placeholder: String::new(), value: String::new(), lines: 1, live: false, fill: false, attach: false }
+  }
+
+  /// Text written in Markdown, drawn formatted.
+  pub fn markdown(text: impl Into<String>) -> Node {
+    Node::Markdown { text: text.into() }
   }
 
   /// A row of choices (`id`, label) of which `value` is chosen.
@@ -358,6 +369,14 @@ impl Node {
   pub fn live(mut self) -> Node {
     if let Node::Input { live, .. } = &mut self {
       *live = true;
+    }
+    self
+  }
+
+  /// A text field that passes the images pasted into it to the panel.
+  pub fn attachments(mut self) -> Node {
+    if let Node::Input { attach, .. } = &mut self {
+      *attach = true;
     }
     self
   }

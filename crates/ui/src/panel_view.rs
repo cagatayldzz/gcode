@@ -20,6 +20,7 @@ use gpui_kit::{
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
+    text::TextView,
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
@@ -79,6 +80,20 @@ impl WorkspaceHost {
     (context.remote.clone(), context.accounts.clone())
   }
 
+  /// The folder the extension keeps the files it attached to the open project in.
+  fn attachment_dir(&self) -> Result<PathBuf, String> {
+    let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match (&context.data_root, &context.project) {
+      (Some(root), Some(project)) => Ok(ws_extensions::attachment_dir(root, &self.extension, project)),
+      _ => Err("Open a project to keep files for it.".into()),
+    }
+  }
+
+  /// The file an `attachment:NAME` reference of Markdown stands for; `None` for a name that is not one this app made.
+  fn attachment_path(&self, name: &str) -> Option<PathBuf> {
+    ws_extensions::is_attachment_name(name).then(|| self.attachment_dir().ok().map(|dir| dir.join(name)))?
+  }
+
   /// The file the extension keeps its document in for the open project.
   fn data_file(&self) -> Result<PathBuf, String> {
     let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -124,6 +139,11 @@ impl Host for WorkspaceHost {
   /// Replace the document saved for the open project.
   fn save_data(&self, value: Value) -> Result<(), String> {
     ws_extensions::write_data(&self.data_file()?, &value)
+  }
+
+  /// Store an image beside the document of the open project.
+  fn save_attachment(&self, bytes: &[u8]) -> Result<String, String> {
+    ws_extensions::write_attachment(&self.attachment_dir()?, bytes)
   }
 }
 
@@ -328,10 +348,10 @@ impl PanelView {
     let fields = Fields(self.fields.iter().map(|(id, field)| (id.clone(), field.value(cx))).collect());
     let panel = self.slot.panel.clone();
     // The row's text is asked for before the work starts, so that the row shows it while the work runs.
-    self.slot.pending_row = Self::selected_row(&event).and_then(|row| {
-      let label = panel.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pending(&event)?;
-      Some((row.to_string(), label))
-    });
+    self.slot.pending_row = {
+      let panel = panel.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      panel.pending_row(&event).zip(panel.pending(&event))
+    };
     cx.notify();
     let host = self.slot.host.clone();
     // The project the work belongs to: its result must not be drawn for another project that is open by the time it ends.
@@ -369,6 +389,7 @@ impl PanelView {
         Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
         Effect::Error(message) => window.push_notification(crate::failure(message), cx),
         Effect::OpenUrl(url) => cx.open_url(&url),
+        Effect::PickImage => self.pick_image(cx),
         // The view does not own the Settings window, so it tells the workspace that holds it.
         Effect::OpenAccounts => cx.emit(PanelViewEvent::OpenAccounts),
         Effect::Task(task) => {
@@ -396,6 +417,28 @@ impl PanelView {
     if current {
       self.pump(cx);
     }
+  }
+
+  /// Asks the user for an image file and hands its bytes to the panel as an attachment.
+  fn pick_image(&mut self, cx: &mut Context<Self>) {
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    let handle = self.window;
+    cx.spawn(async move |this, cx| {
+      let Ok(Ok(Some(paths))) = picked.await else { return };
+      let Some(path) = paths.into_iter().next() else { return };
+      // Reading the file stays off the interface thread; a photo can be large.
+      let bytes = cx.background_spawn(async move { std::fs::read(&path) }).await;
+      match bytes {
+        Ok(bytes) => {
+          let _ = this.update(cx, |this, cx| this.send_event(Event::Attach(bytes), cx));
+        }
+        // A file that cannot be read is told to the user, not only dropped.
+        Err(error) => {
+          let _ = handle.update(cx, |_, window, cx| window.push_notification(crate::failure(format!("Could not read the image: {error}")), cx));
+        }
+      }
+    })
+    .detach();
   }
 
   /// Synchronize visible fields, retiring their values and subscriptions when the script removes them.
@@ -531,13 +574,41 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         .on_click(send(Event::Click(id.clone())))
         .into_any_element()
     }
-    Node::Input { id, fill, .. } => match data.fields.get(id) {
+    Node::Input { id, fill, attach, .. } => match data.fields.get(id) {
       Some(Field::Line(input)) => soft_input(input, cx).bg(palette.background).into_any_element(),
-      // A filling field takes the height its column has left; any other keeps the height of the field.
-      Some(Field::Area(input)) if *fill => soft_textarea(input, cx).flex_1().min_h_0().into_any_element(),
-      Some(Field::Area(input)) => soft_textarea(input, cx).into_any_element(),
+      Some(Field::Area(input)) => {
+        let area = soft_textarea(input, cx);
+        // A field that takes attachments keeps the images (or copied image files) out of the text and gives them to the panel.
+        let area = if *attach {
+          let view = view.downgrade();
+          area.on_paste(move |item, _, cx| {
+            let Some(bytes) = pasted_image(item) else { return false };
+            let _ = view.update(cx, |this, cx| this.send_event(Event::Attach(bytes), cx));
+            true
+          })
+        } else {
+          area
+        };
+        // A filling field takes the height its column has left; any other keeps the height of the field.
+        if *fill {
+          area.flex_1().min_h_0().into_any_element()
+        } else {
+          area.into_any_element()
+        }
+      }
       None => div().into_any_element(),
     },
+    // Markdown is drawn formatted; the files an image names are looked up among the ones this view's panel attached.
+    Node::Markdown { text } => {
+      let host = data.slot.host.clone();
+      TextView::markdown(SharedString::from(format!("{}-markdown", data.key)), text.clone())
+        .selectable(true)
+        .image_source(move |uri| match uri.as_ref().strip_prefix("attachment:").and_then(|name| host.attachment_path(name)) {
+          Some(path) => ImageSource::Resource(Resource::Path(path.into())),
+          None => ImageSource::Resource(Resource::Uri(uri.clone())),
+        })
+        .into_any_element()
+    }
     Node::Tabs { id, items, value } => {
       // The tabs of the Git panel: underlined, each as wide as the others.
       let ids: Vec<String> = items.iter().map(|(item, _)| item.clone()).collect();
@@ -577,7 +648,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
             .flex_1()
             .min_w_0()
             .child(Label::new(title.clone()).font_weight(FontWeight::SEMIBOLD).truncate())
-            .when_some(pending, |column, label| {
+            .when_some(pending.filter(|label| !label.is_empty()), |column, label| {
               column.child(
                 h_flex()
                   .gap_1p5()
@@ -586,10 +657,12 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
                   .child(Label::new(label).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
               )
             })
-            .when(pending.is_none() && !subtitle.is_empty(), |column| {
+            .when(pending.is_none_or(|label| label.is_empty()) && !subtitle.is_empty(), |column| {
               column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
             }),
         )
+        // A row whose work has no words of its own shows only a small spinner at its end, so the row keeps its text.
+        .when(pending == Some(""), |row| row.child(Spinner::new().xsmall()))
         .on_click(send(Event::Select(id.clone())));
       if menu.is_empty() {
         row.into_any_element()
@@ -650,23 +723,24 @@ impl Render for PanelView {
   /// Render the extension's sidebar with the controls permitted by its view model.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let view = cx.entity();
-    let palette = colors(cx);
     let content = draw(&self.slot.view.sidebar, &view, self, cx);
-    v_flex().size_full().text_size(FONT_SIZE).child(content).when(self.slot.busy, |column| {
-      column.child(
-        h_flex()
-          .flex_none()
-          .gap_2()
-          .px_3()
-          .py_1p5()
-          .items_center()
-          .border_t_1()
-          .border_color(palette.border)
-          .child(Spinner::new().xsmall())
-          .child(Label::new("Working…").text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-      )
-    })
+    // Work is shown on the row it concerns, not in a bar that appears and goes while the user types.
+    v_flex().size_full().text_size(FONT_SIZE).child(content)
   }
+}
+
+/// The bytes of an image on the clipboard: a copied picture, or a copied image file. `None` when the clipboard holds neither.
+fn pasted_image(item: &ClipboardItem) -> Option<Vec<u8>> {
+  item.entries().iter().find_map(|entry| match entry {
+    ClipboardEntry::Image(image) => Some(image.bytes.clone()),
+    // A file copied in Finder: only a file that is an image, and a small one, is read on the interface thread.
+    ClipboardEntry::ExternalPaths(paths) => paths.paths().iter().find_map(|path| {
+      let extension = path.extension()?.to_string_lossy().to_lowercase();
+      (matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") && std::fs::metadata(path).ok()?.len() <= 16 * 1024 * 1024)
+        .then(|| std::fs::read(path).ok())?
+    }),
+    _ => None,
+  })
 }
 
 /// The page of a view, in the main area.

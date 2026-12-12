@@ -78,6 +78,8 @@ pub struct NotesPanel {
   query: String,
   /// Whether the chosen note is being asked about deleting.
   confirming: bool,
+  /// Whether the description is shown formatted (Markdown with its images) instead of as text to write.
+  preview: bool,
   loaded: bool,
   error: String,
 }
@@ -96,7 +98,7 @@ impl NotesPanel {
   /// Reads the notes saved for the open project and forgets what was chosen.
   fn load(&mut self, host: &dyn Host) {
     self.loaded = true;
-    self.selected.clear();
+    let kept = std::mem::take(&mut self.selected);
     self.editor_title.clear();
     self.editor.clear();
     self.confirming = false;
@@ -111,12 +113,36 @@ impl NotesPanel {
           note.text = rest.trim_start_matches('\n').to_string();
         }
         self.error.clear();
+        // Reading again (the repository became known, the view was shown) keeps the note that is open, as long as it is still saved.
+        if let Some(note) = self.notes.iter().find(|note| note.id == kept) {
+          self.selected = kept;
+          self.editor_title = note.title.clone();
+          self.editor = note.text.clone();
+        }
       }
       Err(message) => {
         self.notes.clear();
         self.error = message;
       }
     }
+  }
+
+  /// Stores a picture and writes a Markdown reference to it at the end of the description of the chosen note. A failure is shown.
+  fn attach(&mut self, bytes: &[u8], host: &dyn Host) -> Vec<Effect> {
+    let Some(at) = self.position(&self.selected) else { return Vec::new() };
+    let name = match host.save_attachment(bytes) {
+      Ok(name) => name,
+      Err(message) => return vec![Effect::Error(message)],
+    };
+    let mut text = self.notes[at].text.clone();
+    if !text.is_empty() && !text.ends_with('\n') {
+      text.push('\n');
+    }
+    text.push_str(&format!("![image](attachment:{name})\n"));
+    // The editor is given the new text, so that the field shows the reference that was added.
+    self.editor = text.clone();
+    self.put_text(&text, false, host);
+    Vec::new()
   }
 
   /// Keeps the notes; a failure is shown in the list instead of being lost.
@@ -162,6 +188,8 @@ impl NotesPanel {
     self.editor_title.clear();
     self.editor.clear();
     self.confirming = false;
+    // A new note starts in the editor, not in the preview.
+    self.preview = false;
   }
 
   /// Shows the note `id` in the editor.
@@ -305,6 +333,11 @@ impl NotesPanel {
       .gap(Gap::Small)
     } else {
       Node::row([
+        Node::button("preview")
+          .icon(if self.preview { "icons/pencil.svg" } else { "icons/eye.svg" })
+          .tooltip(if self.preview { "Edit description" } else { "Preview Markdown" })
+          .button_style(ButtonStyle::Ghost),
+        Node::button("attach").icon("icons/image-plus.svg").tooltip("Add an image (or paste one)").button_style(ButtonStyle::Ghost),
         Node::button("pin")
           .icon(if note.pinned { "icons/pin-off.svg" } else { "icons/pin.svg" })
           .tooltip(if note.pinned { "Unpin note" } else { "Pin note to the top" })
@@ -316,11 +349,23 @@ impl NotesPanel {
     };
     let words = note.title.split_whitespace().count() + note.text.split_whitespace().count();
     let characters = note.title.chars().count() + note.text.chars().count();
+    // Writing shows the text field, which takes pasted images; previewing shows the same text formatted, with its pictures.
+    let body = if self.preview {
+      Node::scroll("preview", [Node::column([Node::markdown(note.text.clone())]).pad()])
+    } else {
+      Node::input("body")
+        .placeholder("Description (Markdown). Paste an image to add it.")
+        .lines(20)
+        .live()
+        .fill()
+        .attachments()
+        .value(self.editor.clone())
+    };
     Some(
       Node::column([
         Node::row([Node::text(format!("Edited {}", ago_at(note.updated))).style(TextStyle::Small).tone(Tone::Muted), tools]).between(),
         Node::input("title").placeholder("Title").live().value(self.editor_title.clone()),
-        Node::input("body").placeholder("Description").lines(20).live().fill().value(self.editor.clone()),
+        body,
         Node::text(format!("{words} words · {characters} characters")).style(TextStyle::Small).tone(Tone::Muted),
       ])
       .gap(Gap::Small)
@@ -337,6 +382,7 @@ impl Panel for NotesPanel {
       Event::Input { id, value } if id == "query" => self.query = value.clone(),
       Event::Input { id, value } if id == "title" => self.put_text(value, true, host),
       Event::Input { id, value } if id == "body" => self.put_text(value, false, host),
+      Event::Attach(bytes) => return self.attach(bytes, host),
       Event::Select(id) => {
         if let Some(note) = id.strip_prefix("note-") {
           self.choose(note, host);
@@ -346,6 +392,8 @@ impl Panel for NotesPanel {
         "new" => self.create(host),
         "delete" if !self.selected.is_empty() => self.confirming = true,
         "pin" => self.toggle_pin(host),
+        "preview" => self.preview = !self.preview,
+        "attach" if !self.selected.is_empty() => return vec![Effect::PickImage],
         "duplicate" => self.duplicate(host),
         "cancel" => self.confirming = false,
         "confirm" if self.confirming => self.delete_selected(host),
@@ -354,6 +402,20 @@ impl Panel for NotesPanel {
       _ => {}
     }
     Vec::new()
+  }
+
+  /// While a change to the chosen note is being saved, its row in the list shows a small spinner.
+  fn pending(&self, event: &Event) -> Option<&'static str> {
+    matches!(event, Event::Input { id, .. } if id == "title" || id == "body").then_some("")
+  }
+
+  /// The typed text belongs to the chosen note, whose row shows the spinner.
+  fn pending_row(&self, event: &Event) -> Option<String> {
+    match event {
+      Event::Input { id, .. } if (id == "title" || id == "body") && !self.selected.is_empty() => Some(format!("note-{}", self.selected)),
+      Event::Select(id) | Event::Menu { item: id, .. } => Some(id.clone()),
+      _ => None,
+    }
   }
 
   /// Both regions of the extension.

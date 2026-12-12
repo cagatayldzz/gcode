@@ -11,7 +11,7 @@ mod registry;
 mod time;
 mod view;
 
-pub use data::{data_file, load, read_data, save, write_data, MAX_DATA_BYTES};
+pub use data::{attachment_dir, data_file, is_attachment_name, load, read_data, save, write_attachment, write_data, MAX_DATA_BYTES};
 pub use enablement::Enablement;
 pub use extension::{Extension, PanelSpec};
 pub use info::Info;

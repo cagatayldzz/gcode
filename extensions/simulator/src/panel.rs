@@ -256,8 +256,13 @@ impl Panel for SimulatorPanel {
     )
   }
 
-  /// Shows "Starting…" on the row of an Android device while its emulator boots.
+  /// Shows what is happening on the row of a device: its emulator booting, a simulator opening, or the device being deleted.
   fn pending(&self, event: &Event) -> Option<&'static str> {
-    matches!(event, Event::Select(id) if id.starts_with(ANDROID_PREFIX)).then_some("Starting…")
+    match event {
+      Event::Select(id) if id.starts_with(ANDROID_PREFIX) => Some("Starting…"),
+      Event::Select(_) => Some("Opening…"),
+      Event::Menu { action, .. } if action == "delete" => Some("Deleting…"),
+      _ => None,
+    }
   }
 }

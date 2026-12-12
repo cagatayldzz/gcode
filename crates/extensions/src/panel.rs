@@ -42,6 +42,12 @@ pub trait Host: Send + Sync {
   fn save_data(&self, _: Value) -> Result<(), String> {
     Err("This extension cannot keep data here.".into())
   }
+
+  /// Keeps an image for the open project and returns the plain file name it was stored under, which Markdown refers to as
+  /// `attachment:NAME`. The same bytes always give the same name.
+  fn save_attachment(&self, _: &[u8]) -> Result<String, String> {
+    Err("This extension cannot keep files here.".into())
+  }
 }
 
 /// Something that happened in the view of a panel.
@@ -59,6 +65,8 @@ pub enum Event {
   Input { id: String, value: String },
   /// An action of the context menu of a row was confirmed.
   Menu { item: String, action: String },
+  /// An image was pasted into a field that takes attachments, or chosen after [`Effect::PickImage`].
+  Attach(Vec<u8>),
 }
 
 /// The text in each field of the view, by the id of the field, at the time of an event.
@@ -81,6 +89,8 @@ pub enum Effect {
   Error(String),
   /// Opens an `https` address in the browser.
   OpenUrl(String),
+  /// Asks the user for an image file; the app answers with [`Event::Attach`] when one is chosen.
+  PickImage,
   /// Opens Settings on the Accounts page, where the user connects an account or gives its token more permissions.
   OpenAccounts,
   /// Opens a dialog that runs a long job the user has to agree to and may follow.
@@ -135,8 +145,18 @@ pub trait Panel: Send {
     None
   }
 
-  /// A short text to show on the row that `event` chose while the panel works on it, such as "Starting…".
+  /// A short text to show on the row that `event` concerns while the panel works on it, such as "Starting…". An empty text shows only
+  /// a small spinner on the row, and leaves the row's own words as they are.
   fn pending(&self, _event: &Event) -> Option<&'static str> {
     None
+  }
+
+  /// The id of the row `event` concerns, which shows the spinner while the work runs. By default the row that was chosen, or the one
+  /// whose menu action was confirmed.
+  fn pending_row(&self, event: &Event) -> Option<String> {
+    match event {
+      Event::Select(id) | Event::Menu { item: id, .. } => Some(id.clone()),
+      _ => None,
+    }
   }
 }

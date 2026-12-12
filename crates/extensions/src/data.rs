@@ -21,6 +21,48 @@ pub fn data_file(root: &Path, extension: &str, project: &Path) -> PathBuf {
   root.join(extension).join(format!("{key}.json"))
 }
 
+/// The folder that holds the files `extension` attached to `project`, next to its data file and named like it.
+pub fn attachment_dir(root: &Path, extension: &str, project: &Path) -> PathBuf {
+  data_file(root, extension, project).with_extension("files")
+}
+
+/// The most an attached image may weigh.
+pub const MAX_ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
+
+/// The extension a stored image gets, from what its first bytes say it is; `None` for anything that is not a known image.
+pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+  match bytes {
+    [0x89, b'P', b'N', b'G', ..] => Some("png"),
+    [0xff, 0xd8, 0xff, ..] => Some("jpg"),
+    [b'G', b'I', b'F', b'8', ..] => Some("gif"),
+    [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+    _ => None,
+  }
+}
+
+/// Stores `bytes` as an image in `dir` under a name made from its content, so that attaching the same picture twice keeps one file.
+/// Returns the name.
+pub fn write_attachment(dir: &Path, bytes: &[u8]) -> Result<String, String> {
+  let extension = image_extension(bytes).ok_or("Only PNG, JPEG, GIF and WebP images can be attached.")?;
+  if bytes.len() > MAX_ATTACHMENT_BYTES {
+    return Err("This image is too large to attach.".into());
+  }
+  let digest = Sha256::digest(bytes);
+  let key: String = digest.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
+  let name = format!("{key}.{extension}");
+  fs::create_dir_all(dir).map_err(|error| format!("Could not save the image: {error}"))?;
+  let file = dir.join(&name);
+  if !file.exists() {
+    fs::write(&file, bytes).map_err(|error| format!("Could not save the image: {error}"))?;
+  }
+  Ok(name)
+}
+
+/// Whether `name` is a plain file name such as [`write_attachment`] makes, so that no reference can leave the attachment folder.
+pub fn is_attachment_name(name: &str) -> bool {
+  !name.is_empty() && name.len() < 64 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') && !name.starts_with('.') && !name.contains("..")
+}
+
 /// Reads the document in `file`; `None` when nothing was saved there yet.
 pub fn read_data(file: &Path) -> Result<Option<Value>, String> {
   let text = match fs::read_to_string(file) {

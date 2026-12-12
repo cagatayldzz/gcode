@@ -23,10 +23,10 @@ does not download or interpret anything: extensions are compiled in, and the use
 | `Extension` | `info()` (identity, text, icon, version, whether it needs a restart, what it contributes) and an optional `panel()` |
 | `Info` | `Info::new(id, name, description, publisher, version, icon)` with `.restart()`, `.contributes(&[..])`, `.planned()` |
 | `Panel` | the state machine of a panel: `update(&Event, &Fields, &dyn Host) -> Vec<Effect>`, then `view() -> View`; also `badge()` and `pending()` |
-| `Event` | `Init`, `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu) |
-| `Effect` | `Notify`, `Error`, `OpenUrl`, `OpenAccounts`, `Task` (a long job in a dialog) |
-| `Host` | what a panel may ask the app for: `repository()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project) |
-| `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `button`, `input`, `tabs`, `list`, `item`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
+| `Event` | `Init`, `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked) |
+| `Effect` | `Notify`, `Error`, `OpenUrl`, `OpenAccounts`, `PickImage` (ask for an image file), `Task` (a long job in a dialog) |
+| `Host` | what a panel may ask the app for: `repository()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
+| `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
 | `Task`, `TaskIo` | a job with a log, progress, cancel and an optional review step (for example license prompts); shown by the task dialog |
 | `Enablement` | which extensions are switched on, in `extensions.json` in the data directory |
 | `Registry` | the extensions the app is built with; `planned()` makes a "soon" placeholder |
@@ -52,7 +52,7 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 
 | Crate | What it is | Restart |
 | --- | --- | --- |
-| `ws-notes` | plain notes about the open project: a list in the sidebar, an editor in the main area, saved per project | no |
+| `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
 | `ws-issues` | issues of the open project's repository on GitHub, work items on Azure DevOps: list, filter, create, close and reopen | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, delete; the Android SDK setup is a `Task` written in Rust | no |
 | `ws-ai-agent` | Codex and Claude sessions, agent worktrees | yes |

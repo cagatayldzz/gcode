@@ -159,5 +159,5 @@ fn a_confirmed_deletion_reaches_the_backend_for_each_platform() {
 fn android_rows_show_that_they_are_starting() {
   let panel = SimulatorPanel::new(Devices::new(true));
   assert_eq!(panel.pending(&Event::Select("android:Pixel_API_35".into())), Some("Starting…"));
-  assert_eq!(panel.pending(&Event::Select("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into())), None);
+  assert_eq!(panel.pending(&Event::Select("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into())), Some("Opening…"));
 }

@@ -299,8 +299,14 @@ impl Workspace {
           }
           workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
         });
-        // Both views show working-tree changes, so their shortcuts carry the same blue pill with the number of changed files.
-        let badge = (matches!(tab, SidebarTab::Explorer | SidebarTab::Git) && changed > 0).then(|| activity_corner_count(changed, cx));
+        // Git carries the number of changed files; the Explorer only shows a blue dot that says something changed.
+        let badge = (changed > 0)
+          .then(|| match tab {
+            SidebarTab::Git => Some(activity_corner_count(changed, cx)),
+            SidebarTab::Explorer => Some(activity_corner_dot(cx.theme().primary, cx)),
+            _ => None,
+          })
+          .flatten();
         (tab.id().to_string(), cell().child(button_frame().child(button).children(badge)).into_any_element())
       })
       .collect();

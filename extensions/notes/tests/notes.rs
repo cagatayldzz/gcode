@@ -144,3 +144,52 @@ fn notes_can_be_pinned_and_duplicated() {
   assert_eq!(panel.notes().len(), 3);
   assert!(shown(&panel).1.contains(&"first copy".to_string()));
 }
+
+/// Pasting a picture stores it through the host and writes a Markdown reference to it into the description.
+#[test]
+fn an_attached_image_is_referenced_in_the_description() {
+  /// A host that also keeps attachments, naming them by their length.
+  #[derive(Default)]
+  struct WithFiles(Saved);
+
+  impl Host for WithFiles {
+    fn repository(&self) -> Option<Repository> {
+      None
+    }
+
+    fn request(&self, _: &str, _: &str, _: Option<Value>) -> Result<Value, String> {
+      Err("No repository.".into())
+    }
+
+    fn load_data(&self) -> Result<Option<Value>, String> {
+      self.0.load_data()
+    }
+
+    fn save_data(&self, value: Value) -> Result<(), String> {
+      self.0.save_data(value)
+    }
+
+    fn save_attachment(&self, bytes: &[u8]) -> Result<String, String> {
+      Ok(format!("file{}.png", bytes.len()))
+    }
+  }
+
+  let host = WithFiles::default();
+  let mut panel = NotesPanel::default();
+  for event in [Event::Init, click("new"), input("body", "Look:")] {
+    panel.update(&event, &Fields::default(), &host);
+  }
+  panel.update(&Event::Attach(vec![1, 2, 3]), &Fields::default(), &host);
+  assert_eq!(panel.notes()[0].text, "Look:\n![image](attachment:file3.png)\n");
+}
+
+/// Reading the notes again keeps the open note, so a refresh does not throw the user out of the editor.
+#[test]
+fn reading_again_keeps_the_open_note() {
+  let host = Saved::default();
+  let mut panel = NotesPanel::default();
+  run(&mut panel, &host, &[Event::Init, click("new"), input("title", "Plan")]);
+  let open = panel.selected().to_string();
+  run(&mut panel, &host, &[Event::Init]);
+  assert_eq!(panel.selected(), open);
+}
