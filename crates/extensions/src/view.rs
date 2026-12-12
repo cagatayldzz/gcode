@@ -137,6 +137,10 @@ pub enum Node {
   Spinner {
     text: String,
   },
+  /// Grey placeholders shaped like list rows, shown while a list is being read.
+  Skeleton {
+    rows: u8,
+  },
   Empty {
     title: String,
     description: String,
@@ -223,6 +227,11 @@ impl Node {
   /// A spinner with a line of text.
   pub fn spinner(text: impl Into<String>) -> Node {
     Node::Spinner { text: text.into() }
+  }
+
+  /// `rows` placeholder rows that stand for a list that is being read.
+  pub fn skeleton(rows: u8) -> Node {
+    Node::Skeleton { rows }
   }
 
   /// A note that there is nothing to show, with what it means.

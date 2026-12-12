@@ -120,7 +120,7 @@ pub fn sidebar(panel: &IssuesPanel) -> Node {
   let body = if !panel.error.is_empty() {
     nothing(panel)
   } else if !panel.loaded {
-    Node::spinner("Loading…")
+    Node::skeleton(3)
   } else if found.is_empty() {
     nothing(panel)
   } else {

@@ -18,6 +18,7 @@ use gpui_kit::{
     menu::{ContextMenuExt as _, PopupMenuItem},
     notification::Notification,
     scroll::ScrollableElement as _,
+    skeleton::Skeleton,
     spinner::Spinner,
     tab::{Tab, TabBar},
     text::TextView,
@@ -692,6 +693,23 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       .items_center()
       .child(Spinner::new().small())
       .child(Label::new(text.clone()).text_color(palette.text_secondary))
+      .into_any_element(),
+    // Placeholder rows with the shape of an item: a tile, a title line and a shorter second line.
+    Node::Skeleton { rows } => v_flex()
+      .w_full()
+      .children((0..*rows).map(|row| {
+        h_flex()
+          .id(SharedString::from(format!("{}-skeleton-{row}", data.key)))
+          .w_full()
+          .gap_3()
+          .px_3()
+          .py_2()
+          .items_center()
+          .border_b_1()
+          .border_color(row_divider(&palette))
+          .child(Skeleton::new().size_10().rounded_md().flex_none())
+          .child(v_flex().flex_1().min_w_0().gap_1p5().child(Skeleton::new().h_4().w_3_4()).child(Skeleton::new().h_3().w_1_2()))
+      }))
       .into_any_element(),
     Node::Empty { title, description, icon } => Empty::new()
       .w_full()
