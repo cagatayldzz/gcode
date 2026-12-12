@@ -15,7 +15,7 @@ Everything gCode owns lives in one data directory:
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
-├── extensions/<id>/manifest.json   an installed extension (see Extensions); shared by all profiles
+├── extensions.json          the extensions switched on (see Extensions); shared by all profiles
 ├── projects.json            ┐
 ├── accounts.json            ├─ the "default" profile keeps these directly here
 ├── preferences.json         ┘
@@ -75,7 +75,7 @@ profiles do not.
 | --- | --- | --- |
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
-| `commit.json` | `ws_commitgen::Config` (provider, API key, model, language, style, push after commit) | when the commit message settings are saved |
+| `commit.json` | `ws_ai_agent::commit::Config` (API key, API URL, model, language, style, push after commit) | when the commit message settings are saved |
 | `secrets.json` | list of `{name, category, file?, chunks?}`; a text value is a Keychain item (account `secret:<NAME>`), a file is `chunks` items `secret:<NAME>#<n>` of base64 | when a secret is saved, recategorized or deleted in Settings or with the command line tool |
 | `window.json` | `WindowPlacement` (position, size, maximized or full screen) | half a second after the window stops moving or resizing, and at once when the window closes or the app quits |
 | `index/<hash>.idx` | `ProjectIndex` of one project | in the background when a project is opened and its saved index is no longer right |

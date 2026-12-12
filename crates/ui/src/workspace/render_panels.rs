@@ -255,7 +255,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Show a view of the sidebar: Explorer reveals the open file, Extensions loads its list, and the editor and the sidebar come back
+  /// Show a view of the sidebar: Explorer reveals the open file, and the editor and the sidebar come back
   /// when the terminals or the AI view were taking the main area.
   pub(super) fn select_sidebar_tab(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) {
     let entering_explorer = tab == SidebarTab::Explorer && self.sidebar_tab != tab;
@@ -263,9 +263,6 @@ impl Workspace {
     self.sidebar_visible = true;
     self.sidebar_tab = tab;
     self.hovered_folder = None;
-    if tab == SidebarTab::Extensions {
-      self.extensions_panel.update(cx, |panel, cx| panel.ensure_loaded(cx));
-    }
     if entering_explorer {
       let active_file = self.focused_editor(window, cx).read(cx).active_file().map(Path::to_path_buf);
       if let (Some(root), Some(path)) = (self.projects.active.clone(), active_file) {

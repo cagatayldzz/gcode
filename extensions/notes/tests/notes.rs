@@ -1,0 +1,121 @@
+//! Runs the Notes panel against a host that keeps one document, as the app does for a project.
+
+use serde_json::Value;
+use std::sync::Mutex;
+use ws_extensions::{Event, Extension as _, Fields, Host, Node, Panel as _, Repository};
+use ws_notes::{Notes, NotesPanel};
+
+/// A host with one saved document and no repository.
+#[derive(Default)]
+struct Saved(Mutex<Option<Value>>);
+
+impl Host for Saved {
+  fn repository(&self) -> Option<Repository> {
+    None
+  }
+
+  fn request(&self, _: &str, _: &str, _: Option<Value>) -> Result<Value, String> {
+    Err("No repository.".into())
+  }
+
+  fn load_data(&self) -> Result<Option<Value>, String> {
+    Ok(self.0.lock().unwrap().clone())
+  }
+
+  fn save_data(&self, value: Value) -> Result<(), String> {
+    *self.0.lock().unwrap() = Some(value);
+    Ok(())
+  }
+}
+
+/// Sends events to the panel one after the other.
+fn run(panel: &mut NotesPanel, host: &Saved, events: &[Event]) {
+  for event in events {
+    panel.update(event, &Fields::default(), host);
+  }
+}
+
+/// A click on the control `id`.
+fn click(id: &str) -> Event {
+  Event::Click(id.into())
+}
+
+/// Text typed in the field `id`.
+fn input(id: &str, value: &str) -> Event {
+  Event::Input { id: id.into(), value: value.into() }
+}
+
+/// The ids of the buttons and the titles of the rows of both regions, and whether an editor fills the page.
+fn shown(panel: &NotesPanel) -> (Vec<String>, Vec<String>, bool) {
+  let view = panel.view();
+  let (mut buttons, mut titles, mut fills) = (Vec::new(), Vec::new(), false);
+  for root in [Some(&view.sidebar), view.page.as_ref()].into_iter().flatten() {
+    root.walk(&mut |node| match node {
+      Node::Button { id, .. } => buttons.push(id.clone()),
+      Node::Item { title, .. } => titles.push(title.clone()),
+      Node::Input { fill: true, .. } => fills = true,
+      _ => {}
+    });
+  }
+  (buttons, titles, fills)
+}
+
+/// The extension describes itself and adds one panel.
+#[test]
+fn the_extension_contributes_a_panel_without_a_restart() {
+  assert_eq!(Notes.info().id, "notes");
+  assert!(!Notes.info().restart);
+  assert!(Notes.panel().is_some());
+}
+
+/// A project with no notes offers to write the first one.
+#[test]
+fn an_empty_project_offers_a_new_note() {
+  let (host, mut panel) = (Saved::default(), NotesPanel::default());
+  run(&mut panel, &host, &[Event::Init]);
+  let (buttons, titles, _) = shown(&panel);
+  assert!(buttons.contains(&"new".to_string()) && titles.is_empty());
+}
+
+/// A new note is written, titled by its first line, kept for the project and read back in a new panel.
+#[test]
+fn a_note_is_written_titled_by_its_first_line_and_kept() {
+  let (host, mut panel) = (Saved::default(), NotesPanel::default());
+  run(&mut panel, &host, &[Event::Init, click("new")]);
+  let (_, _, fills) = shown(&panel);
+  assert!(fills, "the editor takes the height of the page");
+  run(&mut panel, &host, &[input("body", "Shopping\nmilk and eggs")]);
+  let (_, titles, _) = shown(&panel);
+  assert_eq!(titles, ["Shopping"]);
+  let mut again = NotesPanel::default();
+  run(&mut again, &host, &[Event::Init]);
+  assert_eq!(again.notes().len(), 1);
+  assert_eq!(again.notes()[0].text, "Shopping\nmilk and eggs");
+}
+
+/// A note nobody wrote in is gone when the user starts another one.
+#[test]
+fn an_empty_note_is_not_kept() {
+  let (host, mut panel) = (Saved::default(), NotesPanel::default());
+  run(&mut panel, &host, &[Event::Init, click("new"), click("new")]);
+  assert_eq!(panel.notes().len(), 1, "the first, empty note was dropped");
+}
+
+/// The search keeps the notes that have its text, and deleting asks first.
+#[test]
+fn search_filters_and_deleting_asks_first() {
+  let (host, mut panel) = (Saved::default(), NotesPanel::default());
+  run(&mut panel, &host, &[Event::Init, click("new"), input("body", "alpha")]);
+  let first = format!("note-{}", panel.selected());
+  run(&mut panel, &host, &[click("new"), input("body", "beta")]);
+  run(&mut panel, &host, &[input("query", "alp")]);
+  assert_eq!(shown(&panel).1, ["alpha"]);
+  run(&mut panel, &host, &[input("query", ""), Event::Select(first)]);
+  assert_eq!(panel.notes().len(), 2);
+  // Asking and cancelling keeps the note; confirming removes it.
+  run(&mut panel, &host, &[click("delete"), click("cancel")]);
+  assert_eq!(panel.notes().len(), 2);
+  run(&mut panel, &host, &[click("delete"), click("confirm")]);
+  assert_eq!(panel.notes().len(), 1);
+  assert_eq!(panel.selected(), "");
+}

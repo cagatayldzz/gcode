@@ -1,28 +1,22 @@
 //! The interface: projects, editor, terminal and Git in one window, built with GPUI Kit.
 
 mod activity_panel;
-/// Commands exposed by the bundled agent extension.
-#[path = "../../../extensions/ai-agent/native/commands.rs"]
+/// Commands exposed by the AI Agent extension; the extension keeps its code in its own folder.
+#[path = "../../../extensions/ai-agent/ui/commands.rs"]
 mod agent_commands;
-/// Agent session models contributed by the bundled extension.
-#[path = "../../../extensions/ai-agent/native/agents.rs"]
-mod agents;
 pub use agent_commands::{NewClaude, NewClaudeWorktree, NewCodex, NewCodexWorktree, ShowAgentChanges, ToggleAgents};
 mod all_changes;
 mod assets;
 mod change_view;
 mod close_order;
 mod command_palette;
-/// Commit generation settings contributed by the bundled extension.
-#[path = "../../../extensions/ai-agent/native/commit_settings.rs"]
+/// Commit generation settings of the AI Agent extension.
+#[path = "../../../extensions/ai-agent/ui/commit_settings.rs"]
 mod commit_settings;
 mod commit_view;
 mod components;
 mod connect_account;
 mod connections;
-/// Codex daemon operations contributed by the bundled agent extension.
-#[path = "../../../extensions/ai-agent/native/daemon.rs"]
-mod daemon;
 mod diff_model;
 mod diff_table;
 mod diff_view;
@@ -42,9 +36,8 @@ mod merge_dialog;
 mod minimap;
 mod model_preview;
 mod model_viewer;
-/// Registry and interface hooks for bundled native extensions.
-mod native_extensions;
 mod occurrences;
+mod panel_view;
 mod profiles;
 mod project_manager;
 mod project_search;
@@ -54,12 +47,12 @@ mod pull_request;
 mod quick_open;
 mod recent;
 mod repository_picker;
-mod script_view;
 mod secrets_list;
 mod selection;
 mod settings;
 mod settings_window;
 mod syntax;
+mod task_dialog;
 mod terminal;
 mod terminal_layout;
 mod theme;
@@ -69,6 +62,7 @@ mod workspace;
 use gpui_kit::*;
 
 pub use assets::Assets;
+pub use extensions::{is_active as extension_active, use_extensions};
 pub use mention_picker::{MentionChoice, MentionPicker, ProjectsChosen};
 pub use menus::menus;
 pub use profiles::{open_last_window, open_window, quit};

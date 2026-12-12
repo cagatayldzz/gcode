@@ -139,9 +139,9 @@ pub fn open_last_window(cx: &mut App) {
   switch_profile(&id, cx);
 }
 
-/// Preserves unsaved text from every profile before closing the application.
-pub fn quit(cx: &mut App) {
-  let mut can_quit = true;
+/// Preserves unsaved text from every profile; `false` when one of them could not be preserved and the user was told to save first.
+fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
+  let mut preserved = true;
   for handle in cx.windows() {
     let Some(root) = handle.downcast::<gpui_kit::base::Root>() else { continue };
     let result = root.update(cx, |root, window, cx| {
@@ -150,17 +150,30 @@ pub fn quit(cx: &mut App) {
         use gpui_kit::component::WindowExt as _;
 
         window.activate_window();
-        window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before quitting.")), cx);
+        window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before {action}.")), cx);
         return false;
       }
       true
     });
-    can_quit &= result.unwrap_or(false);
+    preserved &= result.unwrap_or(false);
   }
-  if can_quit {
+  preserved
+}
+
+/// Preserves unsaved text from every profile before closing the application.
+pub fn quit(cx: &mut App) {
+  if preserve_unsaved_text("quitting", cx) {
     // A deliberate quit is not a failed launch, even when it comes right after startup.
     ws_storage::finish_launch();
     cx.quit();
+  }
+}
+
+/// Preserves unsaved text from every profile, then starts the application again; extensions that need a restart take effect then.
+pub(crate) fn restart(cx: &mut App) {
+  if preserve_unsaved_text("restarting", cx) {
+    ws_storage::finish_launch();
+    cx.restart();
   }
 }
 
@@ -187,7 +200,7 @@ pub(crate) fn init(cx: &mut App) {
   ensure_loaded(cx);
   // The menu bar until the first window sets its own.
   let list = profile_list(cx);
-  cx.set_menus(crate::menus(None, &list.profiles, &list.last));
+  cx.set_menus(crate::menus(None, &list.profiles, &list.last, crate::extensions::is_active(ws_ai_agent::ID, cx)));
   crate::recent::refresh_dock_menu(cx);
   cx.on_action(|action: &SwitchProfile, cx| {
     let id = action.id.clone();

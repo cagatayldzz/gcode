@@ -14,7 +14,6 @@ usage="Usage: scripts/build/app.sh --dev | [debug|release] --build | --check | -
 resources="$project_dir/apps/gcode-mac/resources"
 # The product's name comes from product.toml and appears nowhere else in the build.
 product_name="$("$project_dir/scripts/lib/product.sh" name)"
-product_slug="$("$project_dir/scripts/lib/product.sh" slug)"
 product_bundle_id="$("$project_dir/scripts/lib/product.sh" bundle_id)"
 app_dir="$project_dir/dist/$product_name.app"
 
@@ -110,15 +109,6 @@ bundle() {
   cp "$project_dir/target/$configuration/ws-desktop" "$app_dir/Contents/MacOS/$product_name"
   # TypeScript loads its standard declarations next to the executable.
   bash "$project_dir/scripts/build/typescript.sh" "$project_dir/target" "$app_dir/Contents/Resources/TypeScript"
-  if [[ "$(uname -m)" == arm64 ]]; then
-    # Apple Intelligence needs the macOS 26 SDK; a release without it would lose the feature, so it is refused.
-    if [[ "$configuration" == release && "$(xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" -lt 26 ]]; then
-      echo "A release needs the macOS 26 SDK (Xcode 26) for Apple Intelligence." >&2
-      exit 1
-    fi
-    xcrun --sdk macosx swiftc -parse-as-library -O -target arm64-apple-macosx15.0 \
-      "$project_dir/extensions/ai-agent/commitgen/AppleIntelligence.swift" -o "$app_dir/Contents/MacOS/$product_slug-apple-intelligence"
-  fi
   sed -e "s#@NAME@#$product_name#g" -e "s#@BUNDLE_ID@#$product_bundle_id#g" "$resources/Info.plist" >"$app_dir/Contents/Info.plist"
   if [[ "$configuration" == debug ]]; then
     cp "$resources/DevIcon.icns" "$app_dir/Contents/Resources/DevIcon.icns"
@@ -143,7 +133,7 @@ sign() {
   identity="$(signing_identity)"
   identity="${identity:--}"
   # Seal nested executables before sealing the containing application.
-  for helper in "$app_dir/Contents/MacOS/$product_slug-apple-intelligence" "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
+  for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
     if [[ -x "$helper" ]]; then
       output="$(codesign --force --sign "$identity" "$helper" 2>&1)" || fail "$output"
     fi

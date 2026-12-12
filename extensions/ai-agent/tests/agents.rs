@@ -1,9 +1,6 @@
 //! Checks agent session selection, tab closing order, and shell argument construction.
 
-#[path = "../native/agents.rs"]
-mod agents;
-
-use agents::{AgentKind, AgentTabs};
+use ws_ai_agent::agents::{self, AgentKind, AgentTabs};
 
 fn sessions(tabs: &AgentTabs<u32>) -> Vec<(AgentKind, u32)> {
   tabs.tabs.iter().map(|tab| (tab.kind, tab.session)).collect()

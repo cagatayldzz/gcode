@@ -18,7 +18,7 @@ impl Workspace {
     let host = self.web_repository(cx).map(|found| found.service);
     let profiles = crate::profiles::profile_list(cx).profiles;
     if always || host != self.menu_host || profiles != self.menu_profiles {
-      cx.set_menus(crate::menus(host.as_deref(), &profiles, &self.profile.id));
+      cx.set_menus(crate::menus(host.as_deref(), &profiles, &self.profile.id, crate::extensions::is_active(ws_ai_agent::ID, cx)));
       self.menu_host = host;
       self.menu_profiles = profiles;
     }

@@ -1,6 +1,8 @@
 //! The application: startup, windows and key bindings. `apps/gcode-mac` only calls [`run`].
 
 use gpui_kit::*;
+use std::sync::Arc;
+use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
   AddLineComment, Assets, ClearBuffer, CloseTab, CopySelection, CutEditorText, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp,
   FindInFile, FindReferences, FormatDocument, FormatSelection, GoToFile, GoToLine, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal,
@@ -11,6 +13,29 @@ use ws_ui::{
 
 /// How long a window must stay up before the launch counts as finished.
 const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Every extension the app is built with, in the order the Extensions view lists them. Each lives in its own crate under `extensions/`;
+/// the sketches at the end are announced and do nothing yet.
+fn extensions() -> Registry {
+  let sketch = |id, name, description, icon| ws_extensions::planned(Info::new(id, name, description, "gcode", "0.0.0", icon));
+  let built: [Arc<dyn Extension>; 4] = [ws_ai_agent::extension(), ws_issues::extension(), ws_notes::extension(), ws_simulator::extension()];
+  Registry::new(built.into_iter().chain([
+    sketch("spotify", "Spotify", "Spotify, inside the app. In development.", "icons/music.svg"),
+    sketch("youtube-music", "YouTube Music", "YouTube Music, inside the app. In development.", "icons/headphones.svg"),
+    sketch(
+      "actions",
+      "Actions",
+      "The CI runs and workflows of the repository's host, with their status and logs. In development.",
+      "icons/workflow.svg",
+    ),
+    sketch(
+      "scanning",
+      "Scanning",
+      "Code analysis, dependency updates like Dependabot, and security alerts for the repository. In development.",
+      "icons/shield-check.svg",
+    ),
+  ]))
+}
 
 /// Starts the application and runs it until it quits.
 pub fn run() {
@@ -72,7 +97,6 @@ pub fn run() {
       KeyBinding::new("down", SelectNextRow, Some("HistoryList")),
       KeyBinding::new("cmd-j", ToggleTerminal, None),
       KeyBinding::new("cmd-alt-j", ws_ui::ToggleTerminalDock, None),
-      KeyBinding::new("cmd-shift-a", ToggleAgents, None),
       KeyBinding::new("cmd-shift-g", ViewOnHost, None),
       KeyBinding::new("cmd-shift-m", MentionProjects, None),
       KeyBinding::new("cmd-shift-f", SearchProject, None),
@@ -90,6 +114,12 @@ pub fn run() {
       KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
       KeyBinding::new("cmd-k", ClearBuffer, Some("Terminal")),
     ]);
+    // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
+    ws_ui::use_extensions(extensions(), cx);
+    // The shortcut of the AI agents exists only while the extension that brings the command is running.
+    if ws_ui::extension_active(ws_ai_agent::ID, cx) {
+      cx.bind_keys([KeyBinding::new("cmd-shift-a", ToggleAgents, None)]);
+    }
     ws_ui::init(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // The Profiles menu is handled by `ws_ui::init`.

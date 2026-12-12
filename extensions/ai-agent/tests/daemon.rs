@@ -1,13 +1,10 @@
 //! Checks managed daemon discovery, command timeouts, and process diagnostics.
 
-#[path = "../native/daemon.rs"]
-#[allow(dead_code)]
-mod daemon;
-
 use std::{
   path::{Path, PathBuf},
   time::{Duration, Instant},
 };
+use ws_ai_agent::daemon;
 
 #[test]
 fn the_managed_codex_is_tried_before_the_one_on_the_path() {

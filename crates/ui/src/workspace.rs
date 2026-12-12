@@ -4,7 +4,6 @@ use crate::job_scope::{self, Draft, Drafts};
 use crate::line_comments::CommentMode;
 use crate::line_edits::{Direction as LineDirection, Operation as LineOperation};
 use crate::{
-  agents::{AgentKind, AgentTabs},
   all_changes::{AllChanges, OpenChangedFile},
   change_view::ChangeView,
   commit_settings::{CommitSettings, CommitSettingsSaved},
@@ -72,19 +71,20 @@ use std::{
   },
   time::{Duration, Instant},
 };
+use ws_ai_agent::agents::{AgentKind, AgentTabs};
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
 use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
 use ws_storage::{Category, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod accounts;
-/// Commit-message actions contributed by the bundled agent extension.
-#[path = "../../../extensions/ai-agent/native/commit.rs"]
+/// Commit-message actions of the AI Agent extension; the extension keeps its code in its own folder.
+#[path = "../../../extensions/ai-agent/ui/commit.rs"]
 mod agent_commit;
-/// Agent session commands and panel contributed to the workspace.
-#[path = "../../../extensions/ai-agent/native/workspace.rs"]
+/// Agent session commands and panel of the AI Agent extension.
+#[path = "../../../extensions/ai-agent/ui/workspace.rs"]
 mod agent_workspace;
-/// Workspace hooks contributed by the bundled agent extension.
-#[path = "../../../extensions/ai-agent/native/worktrees.rs"]
+/// Worktree commands of the AI Agent extension.
+#[path = "../../../extensions/ai-agent/ui/worktrees.rs"]
 mod agent_worktrees;
 mod branches;
 mod changes;
@@ -886,7 +886,7 @@ impl Workspace {
         // Keep the right panel open and refresh its extension setup prompt when availability changes.
         cx.subscribe(&extensions_panel, |_, _, _: &extensions::ExtensionsChanged, cx| cx.notify()),
         // Installing, removing, switching on or off an extension, in any window, adds or takes away the views it contributes.
-        cx.observe_global_in::<extensions::InstalledExtensions>(window, |this, window, cx| this.reconcile_extension_views(window, cx)),
+        cx.observe_global_in::<extensions::ExtensionState>(window, |this, window, cx| this.reconcile_extension_views(window, cx)),
         // Choosing an extension shows its page in the main area.
         cx.subscribe(&extensions_panel, |_, _, _: &extensions::ExtensionSelected, cx| cx.notify()),
         cx.subscribe(&project_filter, |_, _, _: &InputEvent, cx| cx.notify()),

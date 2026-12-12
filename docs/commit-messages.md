@@ -11,30 +11,25 @@ The sparkle button beside the commit description writes a message from the diff 
    ├─ diff ≤ token limit?  ── yes ─► one request
    │                       └─ no  ─► split per file  → summarize each → merge in a last request
    ▼
- ws_commitgen::generate(&config, &instructions, &diff)  →  Message { summary, description }
+ ws_ai_agent::commit::generate(&config, &instructions, &diff)  →  Message { summary, description }
    ▼
  fills the Summary and Description fields (only if the project is still the same one)
 ```
 
-## Crate layout
+## Where it lives
+
+The library is the `commit` module of the AI Agent extension (`extensions/ai-agent/src/commit/`); the commit box button is in `extensions/ai-agent/ui/commit.rs`.
 
 | File | Role |
 | --- | --- |
 | `config.rs` | `Config`, the `commit.json` file; `DEFAULT_MODEL`, `MODELS`, `TOKEN_LIMITS`, `LANGUAGES` |
 | `prompt.rs` | `system_prompt`, `estimate_tokens`, `split_diff`, `parse_message` |
 | `client.rs` | `generate`: the chat API request |
-| `apple.rs` | the on-device Apple Intelligence helper client |
 
 ## Configuration
 
 - Settings live in **`commit.json`** in the data directory (mode `0600`; it holds the API key). The first start without that file imports
   the values of an earlier `~/.opencommit` file once and never reads it again. `GCODE_DATA_DIR` moves the file for scratch runs.
 - The **commit instructions** are in `preferences.json` (`commit_instructions`: `None` is the built-in text, `Some("")` none at all).
-- The `provider` key selects OpenAI-compatible (default) or **Apple Intelligence**.
+- Any OpenAI-compatible service works. A `provider` key written by an earlier version is ignored.
 - **Push after commit**: the commit button runs `git push` right after committing.
-
-## Apple Intelligence
-
-The arm64 app ships a signed Swift helper in `Contents/MacOS`. It calls the on-device Foundation Models framework on macOS 26 or later and
-exchanges **JSON over stdin and text over stdout**. It uses a smaller diff budget and merges draft messages in batches. The app reports
-availability errors and keeps requests with the selected provider.

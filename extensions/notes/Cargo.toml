@@ -1,0 +1,23 @@
+# Plain notes about the open project, kept on this computer.
+
+[package]
+name = "ws-notes"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The Notes extension"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ws-extensions.workspace = true
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -14,7 +14,7 @@ agents; this page explains the *why*.
 ## Layout rules
 
 ```text
- apps/gcode-mac ─► app ─► ui ─► terminal, git, storage, index, hosting, commitgen, language, updater
+ apps/gcode-mac ─► app ─► ui ─► terminal, git, storage, index, hosting, extensions, language, updater
 ```
 
 - Keep `apps/gcode-mac` a thin entry point; put application logic in `crates/*`.

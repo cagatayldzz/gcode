@@ -10,7 +10,6 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
 done
 
 product_name="$("$project_dir/scripts/lib/product.sh" name)"
-product_slug="$("$project_dir/scripts/lib/product.sh" slug)"
 app_dir="$project_dir/dist/$product_name.app"
 test -d "$app_dir" || { echo "Build $product_name.app before notarizing." >&2; exit 1; }
 signing_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/signing.XXXXXX")"
@@ -51,7 +50,7 @@ identity="$(security find-identity -v -p codesigning "$keychain_path" | \
 [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Expected one valid Developer ID Application identity for APPLE_TEAM_ID." >&2; exit 1; }
 
 # Seal the app with hardened runtime and a secure timestamp.
-for helper in "$app_dir/Contents/MacOS/$product_slug-apple-intelligence" "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
+for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
   if [[ -x "$helper" ]]; then
     codesign --force --sign "$identity" --keychain "$keychain_path" --options runtime --timestamp "$helper"
   fi

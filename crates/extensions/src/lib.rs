@@ -1,24 +1,24 @@
-//! Shared extension registry, installer, script sandbox, and view model. Trusted native companions register their own capabilities
-//! at the desktop boundary. The runtime does not depend on the interface.
+//! The contract between the app and its extensions. An extension is a Rust crate under `extensions/<id>/` that implements
+//! [`Extension`]; the app compiles it in and this crate only describes it ([`Info`]), runs its panel ([`Panel`]) and remembers which
+//! extensions the user switched on ([`Enablement`]). Nothing here names a particular extension, and nothing depends on the interface.
 
 mod data;
-mod http;
-mod index;
-mod manifest;
-mod script;
-mod store;
+mod enablement;
+mod extension;
+mod info;
+mod panel;
+mod registry;
 mod time;
 mod view;
 
-pub use data::{data_file, read_data, write_data, MAX_DATA_BYTES};
-pub use index::{fetch_index, index_url, parse_index, repository_slug, Available};
-pub use manifest::{is_newer, parse_manifest, ActivityButton, Manifest, PackageFile};
-pub use script::{Bindings, Effect, Host, Script, Update};
-pub use store::{
-  install, install_from, installed, installed_in, script_source, script_source_in, set_enabled, set_enabled_in, uninstall, uninstall_in, Installed,
-};
+pub use data::{data_file, load, read_data, save, write_data, MAX_DATA_BYTES};
+pub use enablement::Enablement;
+pub use extension::{Extension, PanelSpec};
+pub use info::Info;
+pub use panel::{Effect, Event, Fields, Host, Panel, Provider, Repository, Task, TaskIo};
+pub use registry::{planned, Registry};
 pub use time::{ago, ago_at, now, parse_timestamp};
-pub use view::{ButtonStyle, Gap, Node, TextStyle, Tone, View};
+pub use view::{ButtonStyle, Confirm, Gap, ItemAction, Node, TextStyle, Tone, View};
 
 use std::fmt;
 

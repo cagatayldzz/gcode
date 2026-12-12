@@ -1,0 +1,142 @@
+//! How a panel talks to the app: the events it receives, the effects it asks for, and what the app lends it.
+
+use crate::View;
+use serde_json::Value;
+use std::{collections::HashMap, sync::Arc};
+
+/// The service that hosts a repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+  GitHub,
+  GitLab,
+  AzureDevOps,
+}
+
+/// The open project's repository on a service for which the user connected an account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Repository {
+  pub provider: Provider,
+  pub owner: String,
+  pub name: String,
+  /// The address the project's remote has.
+  pub url: String,
+  /// What the service's API paths for this repository start with; [`Host::request`] accepts only paths that continue it.
+  pub path: String,
+}
+
+/// What the app lends a panel, answering for the open project.
+pub trait Host: Send + Sync {
+  /// The open project's repository, or `None` when no connected account serves it.
+  fn repository(&self) -> Option<Repository>;
+
+  /// A request to the open project's repository on its service, signed in with the account the user connected. `path` must continue
+  /// [`Repository::path`]; the host refuses any other. The panel never sees the token.
+  fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;
+
+  /// The document the extension saved for the open project, or `None` when it saved nothing yet.
+  fn load_data(&self) -> Result<Option<Value>, String> {
+    Err("This extension cannot keep data here.".into())
+  }
+
+  /// Replaces the document the extension keeps for the open project.
+  fn save_data(&self, _: Value) -> Result<(), String> {
+    Err("This extension cannot keep data here.".into())
+  }
+}
+
+/// Something that happened in the view of a panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+  /// The view is shown, or another project is open: read what the panel shows.
+  Init,
+  /// A button was pressed.
+  Click(String),
+  /// A row of a list was chosen.
+  Select(String),
+  /// Another choice of a row of tabs was made.
+  Tab { id: String, value: String },
+  /// The text of a live field changed.
+  Input { id: String, value: String },
+  /// An action of the context menu of a row was confirmed.
+  Menu { item: String, action: String },
+}
+
+/// The text in each field of the view, by the id of the field, at the time of an event.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fields(pub HashMap<String, String>);
+
+impl Fields {
+  /// The text in the field `id`; empty when the view has no such field.
+  pub fn get(&self, id: &str) -> &str {
+    self.0.get(id).map_or("", String::as_str)
+  }
+}
+
+/// Something a panel asks the app to do, once the call that returned it has ended.
+#[derive(Clone)]
+pub enum Effect {
+  /// Shows a short message.
+  Notify(String),
+  /// Shows a message about something that failed.
+  Error(String),
+  /// Opens an `https` address in the browser.
+  OpenUrl(String),
+  /// Opens Settings on the Accounts page, where the user connects an account or gives its token more permissions.
+  OpenAccounts,
+  /// Opens a dialog that runs a long job the user has to agree to and may follow.
+  Task(Arc<dyn Task>),
+}
+
+/// A long job with its own dialog, such as installing a toolchain. The app asks the user to continue, runs it off the interface thread
+/// and shows what it reports; the panel is told to read again when the job has ended.
+pub trait Task: Send + Sync {
+  /// The title of the dialog.
+  fn title(&self) -> String;
+
+  /// What the job does, shown before the user agrees to it.
+  fn intro(&self) -> String;
+
+  /// A page the user may read before agreeing: its label and address.
+  fn terms(&self) -> Option<(String, String)> {
+    None
+  }
+
+  /// Does the work. Returns the message to show when it failed.
+  fn run(&self, io: &mut dyn TaskIo) -> Result<(), String>;
+}
+
+/// What a running [`Task`] can tell the user and ask of them.
+pub trait TaskIo {
+  /// Adds a line to the details of the job.
+  fn log(&mut self, line: &str);
+
+  /// Reports how far the job is (`None` while that is not known) and what it is doing.
+  fn progress(&mut self, percent: Option<f32>, step: &str);
+
+  /// Shows `text` and asks whether to go on; blocks until the user answers. `false` means the user declined or cancelled.
+  fn review(&mut self, prompt: &str, text: &str) -> bool;
+
+  /// Whether the user cancelled the job; a job that notices this stops what it runs and returns.
+  fn cancelled(&self) -> bool;
+}
+
+/// The code of an extension's view: it keeps its own state, reacts to events and says what to show. The app runs it on a background
+/// thread, one event at a time, and draws the [`View`] it returns with its own components, so every extension looks like the app.
+pub trait Panel: Send {
+  /// Handles an event. `fields` holds the text of the fields of the view; the panel reaches the service and its saved data only
+  /// through `host`.
+  fn update(&mut self, event: &Event, fields: &Fields, host: &dyn Host) -> Vec<Effect>;
+
+  /// What to show now: the sidebar, and a page for the main area when there is one.
+  fn view(&self) -> View;
+
+  /// The number on the extension's activity button (nothing when `None` or 0).
+  fn badge(&self) -> Option<usize> {
+    None
+  }
+
+  /// A short text to show on the row that `event` chose while the panel works on it, such as "Starting…".
+  fn pending(&self, _event: &Event) -> Option<&'static str> {
+    None
+  }
+}

@@ -69,11 +69,14 @@ fn upstream_parsers_load_and_parse_representative_source() {
   assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Rhai files receive syntax colors in the actual extension source rather than falling back to plain text.
+/// A short Rhai script with a comment, functions, bindings and strings.
+const RHAI_SAMPLE: &str = "// Keep the list of devices in the state.\nfn init() { #{ devices: [], error: \"\" } }\nfn view(state) {\n  let rows = [];\n  let runtime = \"iOS\";\n  rows.push(\"iOS Simulator unavailable\");\n  rows.push(`${runtime} 18`);\n  rows\n}\n";
+
+/// Rhai files receive syntax colors rather than falling back to plain text.
 #[test]
 fn rhai_extension_source_highlights_keywords_comments_and_strings() {
   syntax::register_highlights();
-  let source = include_str!("../../../extensions/simulator/main.rhai");
+  let source = RHAI_SAMPLE;
   assert_eq!(syntax::language_for(Path::new("main.rhai")), "rhai");
   let mut highlighter = SyntaxHighlighter::new("rhai");
   assert!(highlighter.update(None, &Rope::from(source), None));

@@ -1,6 +1,6 @@
 # Issues
 
-Open **Extensions → Marketplace → Issues** and choose **Install**. Then select **Issues** in the activity bar to browse or update GitHub issues or Azure DevOps work items for the open project. Edits are saved on the hosting service.
+Open **Extensions → Issues** and choose **Enable**. Then select **Issues** in the activity bar to browse or update GitHub issues or Azure DevOps work items for the open project. Edits are saved on the hosting service.
 
 - Connect an account for the repository's host in [Accounts](./accounts.md). For a fine-grained GitHub token, grant **Issues: Read and write** on the repository.
 - **Open** and **Closed** switch the list; the field filters by title, number or author.

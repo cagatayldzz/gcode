@@ -18,4 +18,9 @@ doctest = false
 [dependencies]
 ws-ui.workspace = true
 ws-storage.workspace = true
+ws-extensions.workspace = true
+ws-ai-agent.workspace = true
+ws-issues.workspace = true
+ws-notes.workspace = true
+ws-simulator.workspace = true
 gpui-kit.workspace = true

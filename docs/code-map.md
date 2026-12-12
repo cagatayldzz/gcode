@@ -30,10 +30,11 @@ repository/
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection tool
-├── extensions/            extension packages, native companions, and dedicated tests
-│   ├── ai-agent/           agent sessions, worktrees, and the ws-commitgen crate
-│   ├── issues/             repository issue management in Rhai
-│   └── simulator/          device picker and native iOS and Android tools
+├── extensions/            one Rust crate per extension, with its own tests
+│   ├── ai-agent/           agent sessions, worktrees, commit messages (`ui/` holds its window code)
+│   ├── issues/             repository issues and work items
+│   ├── notes/              notes about the open project
+│   └── simulator/          iOS and Android device tools
 ├── docs/                  architecture and subsystem documentation
 ├── scripts/
 │   ├── build/              desktop build, bundle, and checks
@@ -54,14 +55,10 @@ repository/
 | `.gcode/settings.json` | Editor overrides for this repository, including indentation and line endings. |
 | `.gcode/tasks.json` | Project commands shown by the desktop task picker. |
 | `.gcode/extensions.json` | Extension IDs recommended when this repository is opened. |
-| `extensions/index.json` | Registry entries linking extension IDs to manifests and their SHA-256 digests. |
-| `extensions/ai-agent/manifest.json` | Declares the built-in agent actions contributed by the AI Agent extension. |
-| `extensions/issues/manifest.json` | Declares the Issues script, its file digest, permissions, and activity button. |
 | `Cargo.lock` and `bun.lock` | Generated dependency resolutions used by locked builds. |
 | `crates/ui/tests/syntax-samples/sample.json` | Strict JSON fixture for checking how keys, values, escapes, and nested objects are colored. |
 
-The package and extension files use strict JSON. Keep their explanations in the docs so parsers receive valid JSON.
-When a packaged extension file changes, refresh its digest in the manifest and then refresh the manifest digest in the registry.
+The package files use strict JSON. Keep their explanations in the docs so parsers receive valid JSON.
 
 ## `crates/ui` — the interface
 
@@ -98,8 +95,9 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | `commit_view.rs` | `CommitView`: a commit of History (message, files, diff) |
 | `all_changes.rs` | `AllChanges`: one virtualized diff of the whole working tree |
 | `diff_view.rs` | `ShownDiff`: the Kit `Diff` with theme-colored lines, `parse_patch` (language-aware), and `warm`: hunks are colored in the background when a patch is read (and for files that just got changes) and kept in a cache by language and text, so a diff paints with its colors from the first frame |
-| `script_view.rs` | `ScriptView` / `ScriptPage`: run an extension's script off the interface thread and draw the elements it returns in the sidebar and the main area; `WorkspaceHost` (what a script may ask the app for) |
-| `extensions.rs` | `ExtensionsPanel` (the Extensions view: installed list, marketplace, install and uninstall), the shared state of what is installed, `enabled_agents` |
+| `panel_view.rs` | `PanelView` / `PanelPage`: run an extension's panel off the interface thread and draw the `View` it returns in the sidebar and the main area; `WorkspaceHost` (what a panel may ask the app for) |
+| `task_dialog.rs` | `TaskDialog`: runs an extension's `Task` with a log, progress, cancel and a review step |
+| `extensions.rs` | `ExtensionsPanel` (the Extensions view: enable, disable, restart), `ExtensionState` (the registry and what is switched on), `use_extensions`, `is_active`, `active_panels` |
 | `diff_model.rs` | the lines of one file's patch, the layout of folded runs and expanded lines, and the words that changed within a line; no interface code, tested in `crates/ui/tests/diff_model.rs` |
 | `diff_table.rs` | `DiffTable`: the diff of one file in Changes and History, drawn with a virtual list instead of the Kit `Diff` (number columns with rules, a band of folded lines with expand arrows, unified and side by side, wrapped or scrolling lines, text and line selection with Copy) |
 | `merge_dialog.rs` | the merge conflict resolver |
@@ -116,7 +114,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
 | `settings_window.rs` | the Settings view in the main area: pages grouped in a searchable list, each page cards of rows (name, description, control) |
 | `profiles.rs` | the profile list, `open_window`, profile menus |
-| `extensions/ai-agent/native/commit_settings.rs` | the commit message dialog |
+| `extensions/ai-agent/ui/commit_settings.rs` | the commit message dialog |
 | `connections.rs`, `connect_account.rs`, `repository_picker.rs`, `pull_request.rs` | accounts list, the Connect dialog, the repository list of Clone, the Create pull request dialog |
 | `updates.rs` | `UpdateState`, `AppUpdate` and the updates block of the About page |
 | `menus.rs` | the menu bar and Dock menu (recent files on top, recent projects below, then the profiles) |
@@ -126,7 +124,7 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 
 | File | Owns |
 | --- | --- |
-| `extensions/ai-agent/native/agents.rs` | `AgentKind` (Codex, Claude), the shell line that runs each, `AgentTabs` |
+| `extensions/ai-agent/src/agents.rs` | `AgentKind` (Codex, Claude), the shell line that runs each, `AgentTabs` |
 | `terminal_layout.rs` | `Arrangement`, `Node`, `Direction`: tabs and split panes as data |
 | `selection.rs` | terminal selection math (words, extending, arrow keys) |
 | `close_order.rs` | the order `⌘W` closes tabs in |
@@ -145,7 +143,8 @@ When a packaged extension file changes, refresh its digest in the manifest and t
 | **`ws-storage`** | `data_dir`, `write_atomic`/`write_json`/`read_json`, `Preferences`, `ProjectList`, `ProfileList`, `WindowPlacement` |
 | **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
-| **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
+| **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |
+| **`ws-ai-agent`** | `agents`, `daemon`, `worktree`, and `commit` (`Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt`) |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification |
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in), `Release` |

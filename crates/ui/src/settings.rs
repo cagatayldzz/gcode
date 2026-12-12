@@ -13,7 +13,7 @@ use gpui_kit::{
   *,
 };
 use std::collections::HashMap;
-use ws_commitgen::Config;
+use ws_ai_agent::commit::Config;
 use ws_hosting::Accounts;
 use ws_storage::{Preferences, Profile};
 
@@ -84,10 +84,8 @@ pub(crate) const PRIMARY_ACTIVITY_ITEMS: [(&str, &str); 3] = [("explorer", "Expl
 /// The shortcut buttons contributed by enabled extensions, in their default order.
 fn extension_activity_items(cx: &App) -> Vec<(String, String)> {
   let mut items = Vec::new();
-  for extension in crate::extensions::scripted(cx) {
-    for button in &extension.manifest.activity_bar {
-      items.push((contributed_id(&extension.manifest.id, &button.id), button.title.clone()));
-    }
+  for (extension, panel) in crate::extensions::active_panels(cx) {
+    items.push((contributed_id(extension, panel.id), panel.title.to_string()));
   }
   items
 }

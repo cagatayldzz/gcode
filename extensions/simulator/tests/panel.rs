@@ -1,0 +1,163 @@
+//! The device picker, against a stand-in for the simulators and the Android SDK.
+
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
+use ws_extensions::{Effect, Event, Fields, Host, Node, Panel as _, Repository, Task};
+use ws_simulator::{Backend, IosDevice, SimulatorPanel};
+
+/// A host with no repository, which the picker never asks anything of.
+struct NoHost;
+
+impl Host for NoHost {
+  fn repository(&self) -> Option<Repository> {
+    None
+  }
+
+  fn request(&self, _: &str, _: &str, _: Option<Value>) -> Result<Value, String> {
+    Err("not supported".into())
+  }
+}
+
+/// Devices that exist only in memory; what was opened and deleted is recorded.
+struct Devices {
+  android_available: bool,
+  log: Mutex<Vec<String>>,
+}
+
+impl Devices {
+  /// A stand-in with one iOS device and, when `android_available`, one Android device.
+  fn new(android_available: bool) -> Arc<Self> {
+    Arc::new(Self { android_available, log: Mutex::default() })
+  }
+
+  /// What was done so far.
+  fn log(&self) -> Vec<String> {
+    self.log.lock().unwrap().clone()
+  }
+}
+
+impl Backend for Devices {
+  fn ios_devices(&self) -> Result<Vec<IosDevice>, String> {
+    Ok(vec![IosDevice {
+      id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(),
+      name: "iPhone".into(),
+      state: "Shutdown".into(),
+      runtime: "com.apple.CoreSimulator.SimRuntime.iOS-18-0".into(),
+    }])
+  }
+
+  fn open_ios(&self, id: &str) -> Result<(), String> {
+    self.log.lock().unwrap().push(format!("open {id}"));
+    Ok(())
+  }
+
+  fn delete_ios(&self, id: &str) -> Result<(), String> {
+    self.log.lock().unwrap().push(format!("delete {id}"));
+    Ok(())
+  }
+
+  fn android_devices(&self) -> Result<Vec<String>, String> {
+    if self.android_available {
+      Ok(vec!["Pixel_API_35".into()])
+    } else {
+      Err("Android SDK unavailable".into())
+    }
+  }
+
+  fn open_android(&self, name: &str) -> Result<(), String> {
+    self.log.lock().unwrap().push(format!("open android:{name}"));
+    Ok(())
+  }
+
+  fn delete_android(&self, name: &str) -> Result<(), String> {
+    self.log.lock().unwrap().push(format!("delete android:{name}"));
+    Ok(())
+  }
+
+  fn android_setup(&self) -> Result<Arc<dyn Task>, String> {
+    self.log.lock().unwrap().push("setup".into());
+    Err("setup is not run in this test".into())
+  }
+}
+
+/// Everything the sidebar says, as one string, and the ids of its rows.
+fn shown(panel: &SimulatorPanel) -> (String, Vec<String>) {
+  let mut text = String::new();
+  let mut rows = Vec::new();
+  panel.view().sidebar.walk(&mut |node| match node {
+    Node::Text { text: line, .. } => text += &format!("{line}\n"),
+    Node::Heading { text: line, count } => text += &format!("{line} {count}\n"),
+    Node::Item { id, title, subtitle, .. } => {
+      text += &format!("{title} {subtitle}\n");
+      rows.push(id.clone());
+    }
+    _ => {}
+  });
+  (text, rows)
+}
+
+/// Sends one event to the panel.
+fn send(panel: &mut SimulatorPanel, event: Event) -> Vec<Effect> {
+  panel.update(&event, &Fields::default(), &NoHost)
+}
+
+/// Both platforms are listed with their counts, and only a listed device is opened.
+#[test]
+fn lists_both_platforms_and_opens_only_listed_devices() {
+  let devices = Devices::new(true);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  let (text, rows) = shown(&panel);
+  assert!(text.contains("iPhone iOS 18.0 · Shutdown") && text.contains("iOS devices 1") && text.contains("Android devices 1"));
+  assert_eq!(rows, ["AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", "android:Pixel_API_35"]);
+  for id in ["unknown", "android:unknown"] {
+    send(&mut panel, Event::Select(id.into()));
+  }
+  assert!(devices.log().is_empty());
+  send(&mut panel, Event::Select("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into()));
+  send(&mut panel, Event::Select("android:Pixel_API_35".into()));
+  assert_eq!(devices.log(), ["open AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", "open android:Pixel_API_35"]);
+}
+
+/// A missing Android SDK does not hide an available iOS simulator, and offers the setup.
+#[test]
+fn android_failure_keeps_ios_devices_visible_and_offers_setup() {
+  let mut panel = SimulatorPanel::new(Devices::new(false));
+  send(&mut panel, Event::Init);
+  let (text, _) = shown(&panel);
+  assert!(text.contains("iPhone") && text.contains("Android Emulator unavailable"));
+  let mut setup = false;
+  panel.view().sidebar.walk(&mut |node| setup |= matches!(node, Node::Button { id, .. } if id == "android-setup"));
+  assert!(setup);
+}
+
+/// The setup button asks the backend for the job and shows why it cannot start when it refuses.
+#[test]
+fn the_setup_button_asks_the_backend() {
+  let devices = Devices::new(false);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  assert!(send(&mut panel, Event::Click("android-setup".into())).is_empty());
+  assert_eq!(devices.log(), ["setup"]);
+  assert!(shown(&panel).0.contains("setup is not run in this test"));
+}
+
+/// Deleting a device is a menu action of its row, and the list is read again afterwards.
+#[test]
+fn a_confirmed_deletion_reaches_the_backend_for_each_platform() {
+  let devices = Devices::new(true);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  let effects = send(&mut panel, Event::Menu { item: "android:Pixel_API_35".into(), action: "delete".into() });
+  assert!(matches!(effects.as_slice(), [Effect::Notify(message)] if message == "Android device deleted."));
+  send(&mut panel, Event::Menu { item: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(), action: "delete".into() });
+  assert_eq!(devices.log(), ["delete android:Pixel_API_35", "delete AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"]);
+}
+
+/// An Android row shows "Starting…" while its emulator boots; an iOS row does not.
+#[test]
+fn android_rows_show_that_they_are_starting() {
+  let panel = SimulatorPanel::new(Devices::new(true));
+  assert_eq!(panel.pending(&Event::Select("android:Pixel_API_35".into())), Some("Starting…"));
+  assert_eq!(panel.pending(&Event::Select("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into())), None);
+}

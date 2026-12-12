@@ -1,6 +1,8 @@
-//! The data an extension script keeps for one project: a single JSON document in a file of the app's data directory. The script never
+//! The data an extension keeps for one project: a single JSON document in a file of the app's data directory. The extension never
 //! sees a path; the app picks the file from the extension and the open project, and keeps writes whole with a rename.
 
+use crate::Host;
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,7 +10,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-/// The largest document a script may keep, so that a script cannot fill the disk.
+/// The largest document an extension may keep, so that it cannot fill the disk.
 pub const MAX_DATA_BYTES: usize = 4 * 1024 * 1024;
 
 /// The file that holds the data of `extension` for `project`, under `root`. The project is named by a hash of its path, so that
@@ -39,4 +41,17 @@ pub fn write_data(file: &Path, value: &Value) -> Result<(), String> {
   fs::create_dir_all(parent).map_err(|error| format!("Could not save the data: {error}"))?;
   let temporary = file.with_extension("json.tmp");
   fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, file)).map_err(|error| format!("Could not save the data: {error}"))
+}
+
+/// Reads the document the extension saved for the open project as `T`; `None` when nothing was saved yet.
+pub fn load<T: DeserializeOwned>(host: &dyn Host) -> Result<Option<T>, String> {
+  match host.load_data()? {
+    Some(value) => serde_json::from_value(value).map(Some).map_err(|error| format!("The saved data is not readable: {error}")),
+    None => Ok(None),
+  }
+}
+
+/// Saves `value` as the document of the extension for the open project.
+pub fn save<T: Serialize>(host: &dyn Host, value: &T) -> Result<(), String> {
+  host.save_data(serde_json::to_value(value).map_err(|error| error.to_string())?)
 }

@@ -1,11 +1,5 @@
-//! What an extension's script shows: a tree of plain elements that the app draws with its own components. The script never draws
-//! anything and never reaches the interface; it describes what should be there, and the app decides how it looks.
-
-use serde_json::Value;
-
-/// The most elements one view may have and how deep they may nest; more is cut, so a script cannot make the app draw without end.
-const MAX_NODES: usize = 3000;
-const MAX_DEPTH: usize = 24;
+//! What a panel shows: a tree of plain elements that the app draws with its own components. A panel never draws anything; it
+//! describes what should be there, and the app decides how it looks.
 
 /// How an element is colored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +42,24 @@ pub enum ButtonStyle {
   Ghost,
 }
 
+/// A question the user answers before an action of a row runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Confirm {
+  pub title: String,
+  pub description: String,
+  /// The label of the button that goes ahead.
+  pub ok: String,
+}
+
+/// An action in the context menu of a row. Choosing it (after its confirmation, when it has one) sends `Event::Menu`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemAction {
+  pub id: String,
+  pub label: String,
+  pub icon: Option<String>,
+  pub confirm: Option<Confirm>,
+}
+
 /// One element of a view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {
@@ -87,7 +99,7 @@ pub enum Node {
     disabled: bool,
     tooltip: String,
   },
-  /// A text field. The app keeps what is typed; the script reads it from the `values` of the next event, or at once when `live`.
+  /// A text field. The app keeps what is typed; the panel reads it from the fields of the next event, or at once when `live`.
   Input {
     id: String,
     placeholder: String,
@@ -114,6 +126,7 @@ pub enum Node {
     icon: Option<String>,
     tone: Tone,
     selected: bool,
+    menu: Vec<ItemAction>,
   },
   Spinner {
     text: String,
@@ -121,7 +134,7 @@ pub enum Node {
   Empty {
     title: String,
     description: String,
-    /// The path of an icon of the extension shown above the title; empty for none.
+    /// The path of an icon shown above the title; empty for none.
     icon: String,
   },
   /// A region that scrolls; its `id` keeps the scroll position between redraws.
@@ -132,112 +145,253 @@ pub enum Node {
   Divider,
 }
 
-/// What `view(state)` returns: the sidebar, and a page for the main area when there is one.
+/// What a panel shows: the sidebar, and a page for the main area when there is one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
   pub sidebar: Node,
   pub page: Option<Node>,
 }
 
-impl View {
-  /// Reads `{"sidebar": node, "page": node | null}`.
-  pub fn parse(value: &Value) -> Result<View, String> {
-    let mut budget = MAX_NODES;
-    let sidebar = Node::parse(&value["sidebar"], 0, &mut budget).ok_or("The view has no sidebar.")?;
-    let page = Node::parse(&value["page"], 0, &mut budget);
-    Ok(View { sidebar, page })
+/// An icon path is only accepted when it names an icon of the app.
+fn icon_path(icon: &str) -> Option<String> {
+  (icon.starts_with("icons/") && !icon.contains("..")).then(|| icon.to_string())
+}
+
+// Constructors: one for each kind of element, with the plain defaults.
+impl Node {
+  /// Children one under another.
+  pub fn column(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Column { children: children.into_iter().collect(), gap: Gap::Medium, pad: false }
+  }
+
+  /// Children side by side.
+  pub fn row(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Row { children: children.into_iter().collect(), gap: Gap::Medium, between: false, center: false, wrap: false }
+  }
+
+  /// A line of body text.
+  pub fn text(text: impl Into<String>) -> Node {
+    Node::Text { text: text.into(), style: TextStyle::Body, tone: Tone::Normal }
+  }
+
+  /// A small colored pill.
+  pub fn badge(text: impl Into<String>) -> Node {
+    Node::Badge { text: text.into(), tone: Tone::Normal }
+  }
+
+  /// The heading of a group of rows; `count` is empty for none.
+  pub fn heading(text: impl Into<String>, count: impl Into<String>) -> Node {
+    Node::Heading { text: text.into(), count: count.into() }
+  }
+
+  /// A button; give it a label, an icon or both with [`Node::label`] and [`Node::icon`].
+  pub fn button(id: impl Into<String>) -> Node {
+    Node::Button { id: id.into(), label: String::new(), icon: None, style: ButtonStyle::Outline, disabled: false, tooltip: String::new() }
+  }
+
+  /// A one-line text field.
+  pub fn input(id: impl Into<String>) -> Node {
+    Node::Input { id: id.into(), placeholder: String::new(), value: String::new(), lines: 1, live: false, fill: false }
+  }
+
+  /// A row of choices (`id`, label) of which `value` is chosen.
+  pub fn tabs(id: impl Into<String>, items: impl IntoIterator<Item = (&'static str, &'static str)>, value: impl Into<String>) -> Node {
+    Node::Tabs { id: id.into(), items: items.into_iter().map(|(id, label)| (id.to_string(), label.to_string())).collect(), value: value.into() }
+  }
+
+  /// Rows that can be chosen.
+  pub fn list(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::List { children: children.into_iter().collect() }
+  }
+
+  /// A row of a list.
+  pub fn item(id: impl Into<String>, title: impl Into<String>) -> Node {
+    Node::Item { id: id.into(), title: title.into(), subtitle: String::new(), icon: None, tone: Tone::Normal, selected: false, menu: Vec::new() }
+  }
+
+  /// A spinner with a line of text.
+  pub fn spinner(text: impl Into<String>) -> Node {
+    Node::Spinner { text: text.into() }
+  }
+
+  /// A note that there is nothing to show, with what it means.
+  pub fn empty(title: impl Into<String>, description: impl Into<String>) -> Node {
+    Node::Empty { title: title.into(), description: description.into(), icon: String::new() }
+  }
+
+  /// A region that scrolls.
+  pub fn scroll(id: impl Into<String>, children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Scroll { id: id.into(), children: children.into_iter().collect() }
+  }
+
+  /// A thin line across the width.
+  pub fn divider() -> Node {
+    Node::Divider
   }
 }
 
+// Modifiers: each one changes what it applies to and leaves any other kind of element as it was.
 impl Node {
-  /// Decode a supported view node while respecting the shared size and nesting limits.
-  fn parse(value: &Value, depth: usize, budget: &mut usize) -> Option<Node> {
-    if !value.is_object() || depth > MAX_DEPTH || *budget == 0 {
-      return None;
+  /// The space between the children of a column or a row.
+  pub fn gap(mut self, value: Gap) -> Node {
+    if let Node::Column { gap, .. } | Node::Row { gap, .. } = &mut self {
+      *gap = value;
     }
-    *budget -= 1;
-    let text = |key: &str| value[key].as_str().unwrap_or_default().to_string();
-    let flag = |key: &str| value[key].as_bool().unwrap_or(false);
-    let optional = |key: &str| Some(text(key)).filter(|text| !text.is_empty());
-    let tone = Tone::from_name(value["tone"].as_str().unwrap_or_default());
-    let children = |key: &str, budget: &mut usize| -> Vec<Node> {
-      value[key].as_array().map(|items| items.iter().filter_map(|item| Node::parse(item, depth + 1, budget)).collect()).unwrap_or_default()
-    };
-    Some(match value["kind"].as_str()? {
-      "column" => {
-        Node::Column { children: children("children", budget), gap: Gap::from_name(value["gap"].as_str().unwrap_or_default()), pad: flag("pad") }
-      }
-      "row" => Node::Row {
-        children: children("children", budget),
-        gap: Gap::from_name(value["gap"].as_str().unwrap_or_default()),
-        between: flag("between"),
-        center: flag("center"),
-        wrap: flag("wrap"),
-      },
-      "text" => Node::Text {
-        text: text("text"),
-        style: match value["style"].as_str().unwrap_or_default() {
-          "title" => TextStyle::Title,
-          "bold" => TextStyle::Bold,
-          "small" => TextStyle::Small,
-          _ => TextStyle::Body,
-        },
-        tone,
-      },
-      "badge" => Node::Badge { text: text("text"), tone },
-      // A count may be written as a number or as text.
-      "heading" => Node::Heading {
-        text: text("text"),
-        count: value["count"].as_u64().map(|count| count.to_string()).or_else(|| value["count"].as_str().map(str::to_owned)).unwrap_or_default(),
-      },
-      "button" => Node::Button {
-        id: text("id"),
-        label: text("label"),
-        icon: optional("icon").filter(|icon| icon.starts_with("icons/") && !icon.contains("..")),
-        style: match value["style"].as_str().unwrap_or_default() {
-          "primary" => ButtonStyle::Primary,
-          "ghost" => ButtonStyle::Ghost,
-          _ => ButtonStyle::Outline,
-        },
-        disabled: flag("disabled"),
-        tooltip: text("tooltip"),
-      },
-      "input" => Node::Input {
-        id: text("id"),
-        placeholder: text("placeholder"),
-        value: text("value"),
-        lines: value["lines"].as_u64().unwrap_or(1).clamp(1, 20) as u32,
-        live: flag("live"),
-        fill: flag("fill"),
-      },
-      "tabs" => Node::Tabs {
-        id: text("id"),
-        items: value["items"]
-          .as_array()
-          .map(|items| {
-            items
-              .iter()
-              .map(|item| (item["id"].as_str().unwrap_or_default().to_string(), item["label"].as_str().unwrap_or_default().to_string()))
-              .collect()
-          })
-          .unwrap_or_default(),
-        value: text("value"),
-      },
-      "list" => Node::List { children: children("children", budget) },
-      "item" => Node::Item {
-        id: text("id"),
-        title: text("title"),
-        subtitle: text("subtitle"),
-        icon: optional("icon").filter(|icon| icon.starts_with("icons/") && !icon.contains("..")),
-        tone,
-        selected: flag("selected"),
-      },
-      "spinner" => Node::Spinner { text: text("text") },
-      "empty" => Node::Empty { title: text("title"), description: text("description"), icon: text("icon") },
-      "scroll" => Node::Scroll { id: text("id"), children: children("children", budget) },
-      "divider" => Node::Divider,
-      other => Node::Text { text: format!("(unknown element: {other})"), style: TextStyle::Small, tone: Tone::Danger },
-    })
+    self
+  }
+
+  /// Space around the children of a column.
+  pub fn pad(mut self) -> Node {
+    if let Node::Column { pad, .. } = &mut self {
+      *pad = true;
+    }
+    self
+  }
+
+  /// A row with its first child at the left edge and its last at the right edge.
+  pub fn between(mut self) -> Node {
+    if let Node::Row { between, .. } = &mut self {
+      *between = true;
+    }
+    self
+  }
+
+  /// A row with its children in the middle.
+  pub fn center(mut self) -> Node {
+    if let Node::Row { center, .. } = &mut self {
+      *center = true;
+    }
+    self
+  }
+
+  /// A row whose children continue on the next line when they do not fit.
+  pub fn wrap(mut self) -> Node {
+    if let Node::Row { wrap, .. } = &mut self {
+      *wrap = true;
+    }
+    self
+  }
+
+  /// How a piece of text is set.
+  pub fn style(mut self, value: TextStyle) -> Node {
+    if let Node::Text { style, .. } = &mut self {
+      *style = value;
+    }
+    self
+  }
+
+  /// The color of a text, a badge or the icon of a row.
+  pub fn tone(mut self, value: Tone) -> Node {
+    if let Node::Text { tone, .. } | Node::Badge { tone, .. } | Node::Item { tone, .. } = &mut self {
+      *tone = value;
+    }
+    self
+  }
+
+  /// The words on a button.
+  pub fn label(mut self, value: impl Into<String>) -> Node {
+    if let Node::Button { label, .. } = &mut self {
+      *label = value.into();
+    }
+    self
+  }
+
+  /// The icon of a button or a row; a path that is not an icon of the app is ignored.
+  pub fn icon(mut self, value: &str) -> Node {
+    match &mut self {
+      Node::Button { icon, .. } | Node::Item { icon, .. } => *icon = icon_path(value),
+      Node::Empty { icon, .. } => *icon = icon_path(value).unwrap_or_default(),
+      _ => {}
+    }
+    self
+  }
+
+  /// How a button looks.
+  pub fn button_style(mut self, value: ButtonStyle) -> Node {
+    if let Node::Button { style, .. } = &mut self {
+      *style = value;
+    }
+    self
+  }
+
+  /// A button that cannot be pressed.
+  pub fn disabled(mut self, value: bool) -> Node {
+    if let Node::Button { disabled, .. } = &mut self {
+      *disabled = value;
+    }
+    self
+  }
+
+  /// The hint that shows on a button when the pointer rests on it.
+  pub fn tooltip(mut self, value: impl Into<String>) -> Node {
+    if let Node::Button { tooltip, .. } = &mut self {
+      *tooltip = value.into();
+    }
+    self
+  }
+
+  /// The hint in an empty text field.
+  pub fn placeholder(mut self, value: impl Into<String>) -> Node {
+    if let Node::Input { placeholder, .. } = &mut self {
+      *placeholder = value.into();
+    }
+    self
+  }
+
+  /// The text a field is given; a field is only overwritten when the panel says something different from the last time.
+  pub fn value(mut self, text: impl Into<String>) -> Node {
+    if let Node::Input { value, .. } = &mut self {
+      *value = text.into();
+    }
+    self
+  }
+
+  /// A text area of this many lines.
+  pub fn lines(mut self, count: u32) -> Node {
+    if let Node::Input { lines, .. } = &mut self {
+      *lines = count.clamp(1, 20);
+    }
+    self
+  }
+
+  /// A field that sends its text at every change.
+  pub fn live(mut self) -> Node {
+    if let Node::Input { live, .. } = &mut self {
+      *live = true;
+    }
+    self
+  }
+
+  /// A text area that takes the height left in its column.
+  pub fn fill(mut self) -> Node {
+    if let Node::Input { fill, .. } = &mut self {
+      *fill = true;
+    }
+    self
+  }
+
+  /// The second line of a row.
+  pub fn subtitle(mut self, text: impl Into<String>) -> Node {
+    if let Node::Item { subtitle, .. } = &mut self {
+      *subtitle = text.into();
+    }
+    self
+  }
+
+  /// A row that is the chosen one.
+  pub fn selected(mut self, value: bool) -> Node {
+    if let Node::Item { selected, .. } = &mut self {
+      *selected = value;
+    }
+    self
+  }
+
+  /// The actions in the context menu of a row.
+  pub fn menu(mut self, actions: impl IntoIterator<Item = ItemAction>) -> Node {
+    if let Node::Item { menu, .. } = &mut self {
+      *menu = actions.into_iter().collect();
+    }
+    self
   }
 
   /// Calls `visit` for this element and every element below it.
@@ -252,28 +406,34 @@ impl Node {
   }
 }
 
-impl Tone {
-  /// Map a script's tone to a host palette role and fall back for unknown names.
-  fn from_name(name: &str) -> Tone {
-    match name {
-      "muted" => Tone::Muted,
-      "success" => Tone::Success,
-      "danger" => Tone::Danger,
-      "warning" => Tone::Warning,
-      "accent" => Tone::Accent,
-      _ => Tone::Normal,
-    }
+impl ItemAction {
+  /// An action of the context menu of a row.
+  pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+    Self { id: id.into(), label: label.into(), icon: None, confirm: None }
+  }
+
+  /// The action with an icon of the app.
+  pub fn icon(mut self, icon: &str) -> Self {
+    self.icon = icon_path(icon);
+    self
+  }
+
+  /// The action, which asks the user first.
+  pub fn confirm(mut self, title: impl Into<String>, description: impl Into<String>, ok: impl Into<String>) -> Self {
+    self.confirm = Some(Confirm { title: title.into(), description: description.into(), ok: ok.into() });
+    self
   }
 }
 
-impl Gap {
-  /// Map a script's spacing name to a supported layout gap.
-  fn from_name(name: &str) -> Gap {
-    match name {
-      "none" => Gap::None,
-      "small" => Gap::Small,
-      "large" => Gap::Large,
-      _ => Gap::Medium,
-    }
+impl View {
+  /// A view with a sidebar only.
+  pub fn sidebar(sidebar: Node) -> View {
+    View { sidebar, page: None }
+  }
+
+  /// The same view with a page in the main area.
+  pub fn page(mut self, page: Option<Node>) -> View {
+    self.page = page;
+    self
   }
 }

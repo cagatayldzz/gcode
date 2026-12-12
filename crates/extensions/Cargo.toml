@@ -1,4 +1,4 @@
-# Build the Rhai extension host and the installer that verifies registry packages.
+# Define what an extension is: its description, panel contract, view elements, and which extensions are switched on.
 
 [package]
 name = "ws-extensions"
@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Extensions that are installed from a package published on GitHub"
+description = "The contract between the app and the extensions that are compiled into it"
 
 [lints]
 workspace = true
@@ -17,16 +17,10 @@ workspace = true
 doctest = false
 
 [dependencies]
-ws-activity.workspace = true
-ws-product.workspace = true
 ws-storage.workspace = true
+serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
-rhai.workspace = true
 sha2 = "0.11.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"
-
-[[test]]
-name = "simulator"
-path = "../../extensions/simulator/tests/script.rs"

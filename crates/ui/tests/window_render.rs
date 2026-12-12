@@ -754,9 +754,7 @@ fn an_agent_starts_in_its_own_worktree_and_its_changes_open_in_git(cx: &mut Test
   git(&["init", "--initial-branch=main"]);
   git(&["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial"]);
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": source }], "active": source }).to_string()).unwrap();
-  let extension = data.path().join("extensions/ai-agent");
-  fs::create_dir_all(&extension).unwrap();
-  fs::write(extension.join("manifest.json"), include_str!("../../../extensions/ai-agent/manifest.json")).unwrap();
+  enable_extensions(&data, &[ws_ai_agent::ID]);
 
   let shell = data.path().join("mock-shell");
   fs::write(
@@ -784,6 +782,7 @@ fn an_agent_starts_in_its_own_worktree_and_its_changes_open_in_git(cx: &mut Test
   allow_shell_threads(cx);
   cx.update(|cx| {
     gpui_kit::init(cx);
+    use_test_extensions(cx);
     ws_ui::init(cx);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
@@ -792,7 +791,7 @@ fn an_agent_starts_in_its_own_worktree_and_its_changes_open_in_git(cx: &mut Test
 
   cx.dispatch_action(handle, ws_ui::NewCodexWorktree);
   draw_every_window(cx);
-  let sessions = ws_storage::AgentWorktree::list(&Profile::default_profile(), &source).unwrap();
+  let sessions = ws_ai_agent::worktree::AgentWorktree::list(&Profile::default_profile(), &source).unwrap();
   let [(checkout, session)] = sessions.as_slice() else { panic!("expected one agent worktree, got {sessions:?}") };
   let output = checkout.join("agent-output.txt");
   let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -837,35 +836,51 @@ fn an_agent_starts_in_its_own_worktree_and_its_changes_open_in_git(cx: &mut Test
   drop(previous_shell);
 }
 
-/// Installs an extension with its own script into the scratch data directory, as the Extensions view would.
-fn install_scripted_extension(data: &Scratch) {
-  use sha2::{Digest, Sha256};
-  let hash = |text: &str| Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-  let script = "fn update(state, event) { state }\nfn view(state) { #{ sidebar: #{ kind: \"text\", text: \"Hello\" }, page: #{ kind: \"text\", text: \"A page\" } } }";
-  let manifest = format!(
-    r#"{{"id":"demo","name":"Demo","version":"0.1.0","main":"main.rhai","files":[{{"path":"main.rhai","sha256":"{}"}}],"contributes":{{"activity_bar":[{{"id":"demo","title":"Demo","icon":"icons/package.svg"}}]}}}}"#,
-    hash(script)
-  );
-  let available = ws_extensions::Available {
-    id: "demo".into(),
-    name: "Demo".into(),
-    description: String::new(),
-    publisher: String::new(),
-    version: "0.1.0".into(),
-    icon: "icons/package.svg".into(),
-    package_url: String::new(),
-    sha256: hash(&manifest),
-    draft: false,
-  };
-  ws_extensions::install_from(&data.path().join("extensions"), &available, &manifest, |_| Ok(script.to_string())).expect("install the extension");
+/// An extension with a panel, which the tests register in place of the extensions of the app.
+struct Demo;
+
+/// The panel of [`Demo`]: a line in the sidebar and another on its page.
+struct DemoPanel;
+
+impl ws_extensions::Extension for Demo {
+  fn info(&self) -> &ws_extensions::Info {
+    const INFO: ws_extensions::Info = ws_extensions::Info::new("demo", "Demo", "", "", "0.1.0", "icons/package.svg");
+    &INFO
+  }
+
+  fn panel(&self) -> Option<ws_extensions::PanelSpec> {
+    Some(ws_extensions::PanelSpec { id: "demo", title: "Demo", icon: "icons/package.svg", create: || Box::new(DemoPanel) })
+  }
+}
+
+impl ws_extensions::Panel for DemoPanel {
+  fn update(&mut self, _: &ws_extensions::Event, _: &ws_extensions::Fields, _: &dyn ws_extensions::Host) -> Vec<ws_extensions::Effect> {
+    Vec::new()
+  }
+
+  fn view(&self) -> ws_extensions::View {
+    ws_extensions::View::sidebar(ws_extensions::Node::text("Hello")).page(Some(ws_extensions::Node::text("A page")))
+  }
+}
+
+/// Switches the extensions with these ids on in the scratch data directory, as the Extensions view would.
+fn enable_extensions(data: &Scratch, ids: &[&str]) {
+  fs::write(data.path().join("extensions.json"), serde_json::json!({ "enabled": ids }).to_string()).unwrap();
+}
+
+/// Makes the extensions of the tests the extensions of the app; call it before `ws_ui::init`.
+fn use_test_extensions(cx: &mut gpui_kit::App) {
+  let registry = ws_extensions::Registry::new([std::sync::Arc::new(Demo) as std::sync::Arc<dyn ws_extensions::Extension>, ws_ai_agent::extension()]);
+  ws_ui::use_extensions(registry, cx);
 }
 
 #[gpui_kit::test]
 fn a_window_draws_the_view_of_an_installed_extension(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
-  install_scripted_extension(&data);
+  enable_extensions(&data, &["demo"]);
   cx.update(|cx| {
     gpui_kit::init(cx);
+    use_test_extensions(cx);
     ws_ui::init(cx);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
@@ -884,7 +899,7 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
   };
 
   let data = scratch_data_dir();
-  install_scripted_extension(&data);
+  enable_extensions(&data, &["demo"]);
   let root = data.path().join("project");
   fs::create_dir(&root).unwrap();
   let mut projects = ws_storage::ProjectList::default();
@@ -893,6 +908,7 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
   allow_shell_threads(cx);
   cx.update(|cx| {
     gpui_kit::init(cx);
+    use_test_extensions(cx);
     ws_ui::init(cx);
     cx.bind_keys([gpui_kit::KeyBinding::new("cmd-c", ws_ui::CopySelection, Some("ExtensionPage"))]);
     ws_ui::open_window(Profile::default_profile(), cx);
