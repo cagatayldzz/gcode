@@ -153,13 +153,11 @@ struct Outcome {
   effects: Vec<Effect>,
 }
 
-/// One view of an extension: its panel, and what it last drew.
-pub(crate) struct PanelView {
-  /// `extension/panel`, so that every element id is unique in the window.
-  key: SharedString,
+/// What a view keeps for one project: its own panel and host, so that the state, the queue and the work still running for a project can
+/// never show up in, or write data to, another project.
+struct Slot {
   panel: SharedPanel,
   host: Arc<WorkspaceHost>,
-  window: AnyWindowHandle,
   view: View,
   badge: Option<usize>,
   /// Events waiting for the panel, which handles one at a time.
@@ -169,6 +167,38 @@ pub(crate) struct PanelView {
   pending_row: Option<(String, &'static str)>,
   /// Where the panel was last told it is; it is asked to start again when that changes.
   place: Option<Place>,
+}
+
+impl Slot {
+  /// A slot with a new panel of the extension that has read nothing yet.
+  fn new(extension: &str, create: fn() -> Box<dyn Panel>) -> Self {
+    let panel = create();
+    Self {
+      view: panel.view(),
+      badge: panel.badge(),
+      panel: Arc::new(Mutex::new(panel)),
+      host: Arc::new(WorkspaceHost::new(extension)),
+      queue: VecDeque::new(),
+      busy: false,
+      pending_row: None,
+      place: None,
+    }
+  }
+}
+
+/// One view of an extension: its panel, and what it last drew.
+pub(crate) struct PanelView {
+  /// `extension/panel`, so that every element id is unique in the window.
+  key: SharedString,
+  extension: String,
+  create: fn() -> Box<dyn Panel>,
+  window: AnyWindowHandle,
+  /// The project whose slot is in use (`slot`).
+  project: Option<PathBuf>,
+  /// The slot of the open project; its fields are what the view draws.
+  slot: Slot,
+  /// The slots of the projects that were left, which come back as they were when the project is opened again.
+  away: HashMap<Option<PathBuf>, Slot>,
   fields: HashMap<String, Field>,
   /// What the panel last put in each field, so that a field is only overwritten when it says something new.
   supplied: HashMap<String, String>,
@@ -186,20 +216,14 @@ impl EventEmitter<PanelViewEvent> for PanelView {}
 impl PanelView {
   /// Create the view of the panel `spec` of the extension `extension`.
   pub fn new(extension: &str, spec: &PanelSpec, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let panel = (spec.create)();
-    let view = panel.view();
-    let badge = panel.badge();
     let mut this = Self {
       key: format!("{extension}/{}", spec.id).into(),
-      panel: Arc::new(Mutex::new(panel)),
-      host: Arc::new(WorkspaceHost::new(extension)),
+      extension: extension.to_string(),
+      create: spec.create,
       window: window.window_handle(),
-      view,
-      badge,
-      queue: VecDeque::new(),
-      busy: false,
-      pending_row: None,
-      place: None,
+      project: None,
+      slot: Slot::new(extension, spec.create),
+      away: HashMap::new(),
       fields: HashMap::new(),
       supplied: HashMap::new(),
       _subscriptions: HashMap::new(),
@@ -210,21 +234,39 @@ impl PanelView {
 
   /// The number the panel wants on its activity button; `None` when it reports none.
   pub fn badge(&self) -> Option<usize> {
-    self.badge
+    self.slot.badge
   }
 
   /// The page for the main area, if the panel has one right now.
   pub fn page(&self) -> Option<&Node> {
-    self.view.page.as_ref()
+    self.slot.view.page.as_ref()
   }
 
   /// Tells the panel which project and repository are open (it is asked to start when that is a different place than before).
   pub fn sync(&mut self, place: Place, accounts: Accounts, cx: &mut Context<Self>) {
-    self.host.set(&place, accounts);
-    if self.place.as_ref() != Some(&place) {
-      self.place = Some(place);
+    // Another project: what was shown for the old one is put away and the new one's own state comes back at once (or starts empty), so
+    // the view never shows the previous project's list while the new one is read.
+    if self.project != place.project {
+      let fresh = self.away.remove(&place.project).unwrap_or_else(|| Slot::new(&self.extension, self.create));
+      let left = std::mem::replace(&mut self.slot, fresh);
+      let old = std::mem::replace(&mut self.project, place.project.clone());
+      self.away.insert(old, left);
+      // The text fields belong to the project that is shown; they need the window, which the caller may be holding, so this is deferred.
+      let handle = self.window;
+      cx.spawn(async move |this, cx| {
+        let Some(view) = this.upgrade() else { return };
+        let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.sync_fields(window, cx)));
+      })
+      .detach();
+      // Events that were waiting when the project was left start again now that it is shown.
+      self.pump(cx);
+    }
+    self.slot.host.set(&place, accounts);
+    if self.slot.place.as_ref() != Some(&place) {
+      self.slot.place = Some(place);
       self.send_event(Event::Init, cx);
     }
+    cx.notify();
   }
 
   /// The id of the row a selection event chooses.
@@ -263,33 +305,37 @@ impl PanelView {
   pub(crate) fn send_event(&mut self, event: Event, cx: &mut Context<Self>) {
     // A row that is being chosen is not chosen again by the clicks that follow.
     if let Some(id) = Self::selected_row(&event) {
-      if self.pending_row.as_ref().is_some_and(|(row, _)| row == id) || self.queue.iter().any(|waiting| Self::selected_row(waiting) == Some(id)) {
+      if self.slot.pending_row.as_ref().is_some_and(|(row, _)| row == id)
+        || self.slot.queue.iter().any(|waiting| Self::selected_row(waiting) == Some(id))
+      {
         return;
       }
     }
     if let Event::Input { id, .. } = &event {
-      self.queue.retain(|waiting| !matches!(waiting, Event::Input { id: waiting_id, .. } if waiting_id == id));
+      self.slot.queue.retain(|waiting| !matches!(waiting, Event::Input { id: waiting_id, .. } if waiting_id == id));
     }
-    self.queue.push_back(event);
+    self.slot.queue.push_back(event);
     self.pump(cx);
   }
 
   /// Runs the next waiting event on a background thread; its result comes back to `finish`.
   fn pump(&mut self, cx: &mut Context<Self>) {
-    if self.busy {
+    if self.slot.busy {
       return;
     }
-    let Some(event) = self.queue.pop_front() else { return };
-    self.busy = true;
+    let Some(event) = self.slot.queue.pop_front() else { return };
+    self.slot.busy = true;
     let fields = Fields(self.fields.iter().map(|(id, field)| (id.clone(), field.value(cx))).collect());
-    let panel = self.panel.clone();
+    let panel = self.slot.panel.clone();
     // The row's text is asked for before the work starts, so that the row shows it while the work runs.
-    self.pending_row = Self::selected_row(&event).and_then(|row| {
+    self.slot.pending_row = Self::selected_row(&event).and_then(|row| {
       let label = panel.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pending(&event)?;
       Some((row.to_string(), label))
     });
     cx.notify();
-    let host = self.host.clone();
+    let host = self.slot.host.clone();
+    // The project the work belongs to: its result must not be drawn for another project that is open by the time it ends.
+    let project = self.project.clone();
     let work = cx.background_executor().spawn(async move {
       let mut panel = panel.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
       let effects = panel.update(&event, &fields, host.as_ref());
@@ -299,18 +345,25 @@ impl PanelView {
     cx.spawn(async move |this, cx| {
       let outcome = work.await;
       let Some(view) = this.upgrade() else { return };
-      let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.finish(outcome, window, cx)));
+      let _ = handle.update(cx, |_, window, cx| view.update(cx, |this, cx| this.finish(project, outcome, window, cx)));
     })
     .detach();
   }
 
   /// Applies what a panel's update produced.
-  fn finish(&mut self, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
-    self.busy = false;
-    self.pending_row = None;
-    self.view = outcome.view;
-    self.badge = outcome.badge;
-    self.sync_fields(window, cx);
+  fn finish(&mut self, project: Option<PathBuf>, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
+    // Work of a project that was left meanwhile only updates what that project shows when it comes back.
+    let current = self.project == project;
+    let slot = if current { Some(&mut self.slot) } else { self.away.get_mut(&project) };
+    if let Some(slot) = slot {
+      slot.busy = false;
+      slot.pending_row = None;
+      slot.view = outcome.view;
+      slot.badge = outcome.badge;
+    }
+    if current {
+      self.sync_fields(window, cx);
+    }
     for effect in outcome.effects {
       match effect {
         Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
@@ -340,12 +393,14 @@ impl PanelView {
       }
     }
     cx.notify();
-    self.pump(cx);
+    if current {
+      self.pump(cx);
+    }
   }
 
   /// Synchronize visible fields, retiring their values and subscriptions when the script removes them.
   fn sync_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let view = self.view.clone();
+    let view = self.slot.view.clone();
     let mut nodes = Vec::new();
     for root in [Some(&view.sidebar), view.page.as_ref()].into_iter().flatten() {
       root.walk(&mut |node| nodes.push(node.clone()));
@@ -502,7 +557,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
     Node::List { children } => v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx))).into_any_element(),
     Node::Item { id, title, subtitle, icon, tone, selected, menu } => {
       // The row the panel is working on shows its own text and a spinner in place of the subtitle.
-      let pending = data.pending_row.as_ref().filter(|(row, _)| row == id).map(|(_, label)| *label);
+      let pending = data.slot.pending_row.as_ref().filter(|(row, _)| row == id).map(|(_, label)| *label);
       let row = h_flex()
         .id(SharedString::from(format!("{}-item-{id}", data.key)))
         .w_full()
@@ -540,7 +595,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         row.into_any_element()
       } else {
         let (view, item, actions) = (view.downgrade(), id.clone(), menu.clone());
-        let busy = data.pending_row.is_some() || data.busy;
+        let busy = data.slot.pending_row.is_some() || data.slot.busy;
         row
           .context_menu(move |menu, _, _| {
             actions.iter().fold(menu, |menu, action| {
@@ -596,8 +651,8 @@ impl Render for PanelView {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let view = cx.entity();
     let palette = colors(cx);
-    let content = draw(&self.view.sidebar, &view, self, cx);
-    v_flex().size_full().text_size(FONT_SIZE).child(content).when(self.busy, |column| {
+    let content = draw(&self.slot.view.sidebar, &view, self, cx);
+    v_flex().size_full().text_size(FONT_SIZE).child(content).when(self.slot.busy, |column| {
       column.child(
         h_flex()
           .flex_none()

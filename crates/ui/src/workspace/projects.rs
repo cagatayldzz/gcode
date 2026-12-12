@@ -853,6 +853,9 @@ impl Workspace {
     // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
     // follows from the background, so that switching projects does not wait for it.
     self.set_git_summary(git_known, cx);
+    // The views of the extensions (issues, notes) switch to the project at once, with what they showed for it before, instead of
+    // showing the old project's list until the Git status has been read.
+    self.sync_contributed(cx);
     // A clone has not produced a stable repository yet; defer indexing and file watchers until it finishes.
     if after.as_ref().is_some_and(|root| self.clone_work.as_ref().is_some_and(|work| &work.root == root)) {
       self.rows.clear();
