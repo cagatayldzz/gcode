@@ -302,8 +302,8 @@ impl Workspace {
           }
           workspace.update(cx, |this, cx| this.select_sidebar_tab(tab, window, cx))
         });
-        // Both views show working-tree changes, so use the same status dot for their shortcuts.
-        let badge = (matches!(tab, SidebarTab::Explorer | SidebarTab::Git) && changed > 0).then(|| activity_corner_dot(cx.theme().primary, cx));
+        // Both views show working-tree changes, so their shortcuts carry the same blue pill with the number of changed files.
+        let badge = (matches!(tab, SidebarTab::Explorer | SidebarTab::Git) && changed > 0).then(|| activity_corner_count(changed, cx));
         (tab.id().to_string(), cell().child(button_frame().child(button).children(badge)).into_any_element())
       })
       .collect();
@@ -333,7 +333,9 @@ impl Workspace {
           })
         },
       );
-      buttons.insert(contributed.id.clone(), cell().child(button).into_any_element());
+      // A view whose script reports a number (the open issues) shows it in the same blue pill.
+      let badge = contributed.view.read(cx).badge().filter(|count| *count > 0).map(|count| activity_corner_count(count, cx));
+      buttons.insert(contributed.id.clone(), cell().child(button_frame().child(button).children(badge)).into_any_element());
     }
     let layout = self.settings.read(cx).preferences.activity_bar.clone();
     let ids = extension_activity_ids(cx);

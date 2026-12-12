@@ -3,7 +3,7 @@
 
 // Initialize the serializable state shared by event handling and view rendering.
 fn init() {
-  #{ filter: "open", issues: [], query: "", selected: (), composing: false, reviewing: false, draft: #{ title: "", body: "" }, kind: "Task", error: "", form_error: "", loaded: false }
+  #{ filter: "open", issues: [], query: "", selected: (), composing: false, reviewing: false, draft: #{ title: "", body: "" }, kind: "Task", error: "", form_error: "", loaded: false, badge: 0 }
 }
 
 // ---- elements -------------------------------------------------------------------------------------------------------------------
@@ -138,6 +138,15 @@ fn azure_toggle(current) {
 
 // Load the selected open or closed list through the repository host connection.
 fn load(state) {
+  let state = fetch(state);
+  // The activity button counts the open ones; the closed list does not change that count, and a failed load has none to count.
+  if state.error != "" { state.badge = 0; }
+  else if state.filter == "open" { state.badge = state.issues.len(); }
+  state
+}
+
+// Read the selected list from the repository host into the state.
+fn fetch(state) {
   state.loaded = true;
   let repo = repository();
   if repo == () {

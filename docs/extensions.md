@@ -69,6 +69,8 @@ the state:
 places it was given. Events are `init` (the view is shown, or another repository is open), `click`, `select`, `tab` and `input`, each with the
 `values` of the text fields.
 
+A state with a number in `badge` puts that number in a blue pill on the extension's button in the activity bar (nothing when it is 0).
+
 | Function the script can call | Needs | What it does |
 | --- | --- | --- |
 | `repository()` | `repository` | the open project's repository: `provider`, `owner`, `name`, `url`, `path` (what its API paths start with), or `()` when no connected account serves it |

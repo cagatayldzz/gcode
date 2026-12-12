@@ -33,10 +33,10 @@
       "name": "Issues",
       "description": "The issues of the repository's host: browse, open and close them without leaving the app.",
       "publisher": "gcode",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "icon": "icons/circle-dot.svg",
       "package": "issues/manifest.json",
-      "sha256": "552ad5e263e42c725c4039d260a1d15861488ce5b76acc35cff5d1cf8c1ff9a9"
+      "sha256": "3e22ddce14650b12d37116cfd40a18a645f7f59f0bea56bb7f110d8458af2526"
     },
     {
       "id": "actions",

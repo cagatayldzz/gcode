@@ -189,6 +189,11 @@ impl ScriptView {
     this
   }
 
+  /// The number the script wants on its activity button, read from `badge` in its state; `None` when it reports none.
+  pub fn badge(&self) -> Option<usize> {
+    self.state.get("badge").and_then(Value::as_u64).map(|count| count as usize)
+  }
+
   /// The page for the main area, if the script has one right now.
   pub fn page(&self) -> Option<&Node> {
     self.view.as_ref().and_then(|view| view.page.as_ref())

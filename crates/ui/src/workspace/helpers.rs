@@ -256,6 +256,24 @@ pub(super) fn activity_corner_dot(color: Hsla, cx: &App) -> Div {
   div().absolute().top_neg_1p5().right_neg_1p5().size_3().flex_none().rounded_full().bg(color).border_2().border_color(colors(cx).rail)
 }
 
+/// A blue pill with a count (99+ above that) over the activity button's top-right corner. It has the radius of the shared count
+/// badge, and the rail-colored ring separates it from the button, as it does for the dot.
+pub(super) fn activity_corner_count(count: usize, cx: &App) -> Div {
+  let theme = cx.theme();
+  status_badge(cx)
+    .absolute()
+    .top_neg_1p5()
+    .right_neg_1p5()
+    .px_1()
+    .bg(theme.primary)
+    .text_color(theme.primary_foreground)
+    .text_size(BADGE_FONT_SIZE)
+    .font_weight(FontWeight::SEMIBOLD)
+    .border_2()
+    .border_color(colors(cx).rail)
+    .child(if count > 99 { "99+".to_string() } else { count.to_string() })
+}
+
 /// Show a count using the compact badge shared by workspace controls.
 pub(super) fn count_badge(count: usize, cx: &App) -> Div {
   status_badge(cx).px_1().text_size(BADGE_FONT_SIZE).child(if count > 99 { "99+".to_string() } else { count.to_string() })
