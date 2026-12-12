@@ -6,7 +6,7 @@
    "Uninstall"   ─► ws_extensions::uninstall(id)         remove the folder
 ```
 
-An **extension** is optional: nothing is installed on a fresh start. **Issues** is an extension with its own script: it lists the issues of the
+An **extension** is optional: nothing is installed on a fresh start. **Notes** is an extension with its own script too: plain notes about the open project, a list in the sidebar and an editor in the main area, kept per project with the `storage` permission. **Issues** is an extension with its own script: it lists the issues of the
 open project's repository on GitHub, and opens, closes and reopens them (see [The script](#the-script)). The first extension is **AI Agent** (Codex and Claude sessions in their own
 view). Until it is installed, the AI agents activity button is hidden, and the AI commands (menu, palette, shortcut) open the Extensions
 view with a note instead of starting a session.
@@ -46,7 +46,7 @@ confirmation. Native companions own the commands, labels, and screens specific t
 | Part | What it is |
 | --- | --- |
 | `files` | every file of the package with its SHA-256; installing downloads each and refuses a mismatch, and the script is checked again each time it is loaded |
-| `permissions` | what the script may call. Only the functions a permission names exist for it (`repository`: the open project's repository and requests to it) |
+| `permissions` | what the script may call. Only the functions a permission names exist for it (`repository`: the open project's repository and requests to it; `storage`: a saved document per project) |
 | `contributes` | where the extension shows in the interface. Today: `activity_bar` (a button, its sidebar view and its page in the main area), and for AI Agent `agents` |
 
 **AI Agent** uses a manifest without a script. Its native source and commit-generation library are in `extensions/ai-agent/`.
@@ -69,6 +69,8 @@ the state:
 places it was given. Events are `init` (the view is shown, or another repository is open), `click`, `select`, `tab` and `input`, each with the
 `values` of the text fields.
 
+An `input` with `lines` above 1 is a text area; `live` sends its text at every change, and `fill` makes it take the height left in its column.
+
 A state with a number in `badge` puts that number in a blue pill on the extension's button in the activity bar (nothing when it is 0).
 
 | Function the script can call | Needs | What it does |
@@ -80,6 +82,8 @@ A state with a number in `badge` puts that number in a blue pill on the extensio
 | `setup_android_emulator()` | `simulator` | open the Simulator companion’s macOS setup dialog for the download and license review |
 | `notify(text)`, `open_url(https_url)`, `open_accounts()` | none | done by the app after the call ends (`open_accounts` shows Settings → Accounts) |
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
+| `now()`, `age(seconds)` | none | the time as seconds since 1970, and "5m ago" for such a time (a script has no clock of its own) |
+| `load_data()`, `save_data(value)` | `storage` | the one document the script keeps for the open project (`()` when nothing was saved); the app writes it whole to `<profile folder>/extension-data/<extension id>/<hash of the project path>.json`, at most 4 MiB, and the script never sees the path |
 
 The **Simulator** extension groups iOS and Android devices separately. Android discovery checks `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the platform's default SDK directory, and `PATH`; an unavailable SDK does not hide the other platform's devices.
 On macOS, **Set up Android Emulator** writes `simulator/android-setup.command` in the app data directory and opens a setup dialog that presents download progress and license choices. The interactive script installs an isolated JDK if needed, verifies downloads, installs SDK packages after the user reviews and approves the outstanding licenses together, and creates an Android API 35 device with a Pixel 7 hardware profile if it does not already exist. Verified archives in `simulator/downloads/` are reused. The Simulator panel refreshes when the installer exits.

@@ -24,6 +24,16 @@ pub trait Host: Send + Sync {
   /// A request to the open project's repository on its service, authenticated by the account the user connected. `path` is relative to
   /// the repository (the host refuses any other). The script never sees the token.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;
+
+  /// The document the script saved for the open project, or `None` when it saved nothing yet.
+  fn load_data(&self) -> Result<Option<Value>, String> {
+    Err("This extension cannot keep data here.".into())
+  }
+
+  /// Replaces the document the script keeps for the open project.
+  fn save_data(&self, _: Value) -> Result<(), String> {
+    Err("This extension cannot keep data here.".into())
+  }
 }
 
 /// Something a script asked the app to do; done once its call has ended.
@@ -117,8 +127,27 @@ impl Script {
     let list = effects.clone();
     engine.register_fn("open_accounts", move || list.lock().unwrap_or_else(|e| e.into_inner()).push(Effect::OpenAccounts));
     engine.register_fn("ago", |timestamp: &str| crate::time::ago(timestamp));
+    // A script has no clock of its own: it asks for the time as seconds, and words how long ago a time was.
+    engine.register_fn("now", || crate::time::now() as i64);
+    engine.register_fn("age", |seconds: i64| crate::time::ago_at(seconds.max(0) as u64));
 
     register(&mut Bindings { engine: &mut engine, effects: effects.clone() });
+
+    // The `storage` permission gives a script one document per project, which the app keeps in its data folder.
+    if manifest.allows("storage") {
+      let reader = host.clone();
+      engine.register_fn("load_data", move || -> Result<Dynamic, Box<EvalAltResult>> {
+        match reader.load_data().map_err(failure)? {
+          Some(value) => to_dynamic(value),
+          None => Ok(Dynamic::UNIT),
+        }
+      });
+      let writer = host.clone();
+      engine.register_fn("save_data", move |value: Dynamic| -> Result<(), Box<EvalAltResult>> {
+        let value: Value = from_dynamic(&value)?;
+        writer.save_data(value).map_err(failure)
+      });
+    }
 
     if manifest.allows("repository") {
       let repository = host.clone();

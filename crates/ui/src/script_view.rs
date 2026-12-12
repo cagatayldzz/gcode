@@ -28,32 +28,65 @@ use gpui_kit::{
 use serde_json::{json, Value};
 use std::{
   collections::{HashMap, HashSet, VecDeque},
+  path::PathBuf,
   sync::{Arc, Mutex},
 };
 use ws_extensions::{ButtonStyle, Effect, Gap, Host, Manifest, Node, Script, TextStyle, Tone, Update, View};
 use ws_hosting::{Accounts, Provider, RepoRef};
 
-/// What the host of a script knows: the open project's remote and the accounts that can serve it.
+/// What the host of a script knows: the open project, its remote, the accounts that can serve it, and where scripts keep data.
 #[derive(Default)]
 struct HostContext {
   remote: Option<String>,
   accounts: Accounts,
+  project: Option<PathBuf>,
+  data_root: Option<PathBuf>,
 }
 
-/// The app's side of what a script may ask for (see [`Host`]): the open project's repository, and requests to it with the user's account.
-#[derive(Default)]
-struct WorkspaceHost(Mutex<HostContext>);
+/// Where a view sits: what the app tells a script about the open project (see [`ScriptView::sync`]).
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct Place {
+  /// The project's remote, when it has one.
+  pub remote: Option<String>,
+  /// The project's folder.
+  pub project: Option<PathBuf>,
+  /// The folder under which extensions keep their data, for the profile of the window.
+  pub data_root: Option<PathBuf>,
+}
+
+/// The app's side of what a script may ask for (see [`Host`]): the open project's repository, requests to it with the user's account,
+/// and the one document the script keeps for the project.
+struct WorkspaceHost {
+  /// The extension the script belongs to; it names the folder of its data.
+  extension: String,
+  context: Mutex<HostContext>,
+}
 
 impl WorkspaceHost {
-  /// Update the remote and accounts exposed to the running extension.
-  fn set(&self, remote: Option<String>, accounts: Accounts) {
-    *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = HostContext { remote, accounts };
+  /// A host for the script of `extension`, which knows no project yet.
+  fn new(extension: &str) -> Self {
+    Self { extension: extension.to_string(), context: Mutex::default() }
+  }
+
+  /// Update the project, remote and accounts exposed to the running extension.
+  fn set(&self, place: &Place, accounts: Accounts) {
+    *self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+      HostContext { remote: place.remote.clone(), accounts, project: place.project.clone(), data_root: place.data_root.clone() };
   }
 
   /// Read a consistent snapshot of the current extension host connection.
   fn current(&self) -> (Option<String>, Accounts) {
-    let context = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     (context.remote.clone(), context.accounts.clone())
+  }
+
+  /// The file the script keeps its document in for the open project.
+  fn data_file(&self) -> Result<PathBuf, String> {
+    let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match (&context.data_root, &context.project) {
+      (Some(root), Some(project)) => Ok(ws_extensions::data_file(root, &self.extension, project)),
+      _ => Err("Open a project to keep data for it.".into()),
+    }
   }
 }
 
@@ -82,6 +115,16 @@ impl Host for WorkspaceHost {
       .for_remote(&url, &accounts.keychain())
       .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Accounts.")?;
     ws_hosting::repository_request(&connection, &repository, method, path, body)
+  }
+
+  /// Read the document saved for the open project.
+  fn load_data(&self) -> Result<Option<Value>, String> {
+    ws_extensions::read_data(&self.data_file()?)
+  }
+
+  /// Replace the document saved for the open project.
+  fn save_data(&self, value: Value) -> Result<(), String> {
+    ws_extensions::write_data(&self.data_file()?, &value)
   }
 }
 
@@ -121,8 +164,8 @@ pub(crate) struct ScriptView {
   pending_row: Option<String>,
   /// Prevent concurrent native row actions while a confirmed operation is running.
   native_task: Option<Task<()>>,
-  /// The remote the script was last told about; `Some(None)` is a project without one.
-  remote: Option<Option<String>>,
+  /// Where the script was last told it is; it is asked to start again when that changes.
+  place: Option<Place>,
   fields: HashMap<String, Field>,
   /// What the script last put in each field, so that a field is only overwritten when the script says something new.
   supplied: HashMap<String, String>,
@@ -143,7 +186,7 @@ pub(crate) struct Prepared {
 impl Prepared {
   /// Compiles `source` for the button `button` of the extension `manifest` and draws its first view.
   pub fn new(manifest: &Manifest, button: &str, source: &str) -> Result<Self, String> {
-    let host = Arc::new(WorkspaceHost::default());
+    let host = Arc::new(WorkspaceHost::new(&manifest.id));
     let native = crate::native_extensions::find(manifest);
     let script = Arc::new(Script::load_with(manifest, source, host.clone(), |bindings| {
       if let Some(native) = native {
@@ -180,7 +223,7 @@ impl ScriptView {
       native: prepared.native,
       pending_row: None,
       native_task: None,
-      remote: None,
+      place: None,
       fields: HashMap::new(),
       supplied: HashMap::new(),
       _subscriptions: HashMap::new(),
@@ -199,11 +242,11 @@ impl ScriptView {
     self.view.as_ref().and_then(|view| view.page.as_ref())
   }
 
-  /// Tells the script which repository is open (it is asked to start when that is a different one than before).
-  pub fn sync(&mut self, remote: Option<String>, accounts: Accounts, cx: &mut Context<Self>) {
-    self.host.set(remote.clone(), accounts);
-    if self.remote.as_ref() != Some(&remote) {
-      self.remote = Some(remote);
+  /// Tells the script which project and repository are open (it is asked to start when that is a different place than before).
+  pub fn sync(&mut self, place: Place, accounts: Accounts, cx: &mut Context<Self>) {
+    self.host.set(&place, accounts);
+    if self.place.as_ref() != Some(&place) {
+      self.place = Some(place);
       self.send_event(json!({"kind": "init"}), cx);
     }
   }
@@ -342,10 +385,22 @@ impl ScriptView {
     self._subscriptions.retain(|id, _| visible.contains(id));
     for node in nodes {
       // Reconcile only input fields here; the Kit owns scroll state in the window.
-      if let Node::Input { id, placeholder, value, lines, live } = node {
+      if let Node::Input { id, placeholder, value, lines, live, .. } = node {
         if !self.fields.contains_key(&id) {
           let field = if lines > 1 {
-            Field::Area(cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder.clone())))
+            let area = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder.clone()));
+            // A live text area tells the script at every change, as a live line does; the editor of a note saves from it.
+            if live {
+              let field_id = id.clone();
+              let subscription = cx.subscribe(&area, move |this, area, event: &InputEvent, cx| {
+                if let InputEvent::Change = event {
+                  let value = area.read(cx).value().to_string();
+                  this.send_event(json!({"kind": "input", "id": field_id, "value": value}), cx);
+                }
+              });
+              self._subscriptions.insert(id.clone(), subscription);
+            }
+            Field::Area(area)
           } else {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.clone()));
             if live {
@@ -400,7 +455,7 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
       // Bound columns that host a viewport so the toolbar stays outside the scrolling content.
       let column = v_flex()
         .w_full()
-        .when(children.iter().any(|child| matches!(child, Node::Scroll { .. })), |column| column.flex_1().min_h_0())
+        .when(children.iter().any(|child| matches!(child, Node::Scroll { .. } | Node::Input { fill: true, .. })), |column| column.flex_1().min_h_0())
         .children(children.iter().map(|child| draw(child, view, data, cx)));
       let column = match gap {
         Gap::None => column,
@@ -450,8 +505,10 @@ fn draw(node: &Node, view: &Entity<ScriptView>, data: &ScriptView, cx: &App) -> 
         .on_click(send(json!({"kind": "click", "id": id})))
         .into_any_element()
     }
-    Node::Input { id, .. } => match data.fields.get(id) {
+    Node::Input { id, fill, .. } => match data.fields.get(id) {
       Some(Field::Line(input)) => soft_input(input, cx).bg(palette.background).into_any_element(),
+      // A filling field takes the height its column has left; any other keeps the height of the field.
+      Some(Field::Area(input)) if *fill => soft_textarea(input, cx).flex_1().min_h_0().into_any_element(),
       Some(Field::Area(input)) => soft_textarea(input, cx).into_any_element(),
       None => div().into_any_element(),
     },

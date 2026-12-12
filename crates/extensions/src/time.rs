@@ -16,11 +16,19 @@ pub fn parse_timestamp(text: &str) -> Option<u64> {
   u64::try_from(days * 86_400 + hour * 3_600 + minute * 60 + second).ok()
 }
 
+/// The seconds since the Unix epoch now.
+pub fn now() -> u64 {
+  SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
+}
+
 /// How long ago a timestamp was, for a label: "just now", "5m ago", "3h ago", "2d ago"; empty when it is not a timestamp.
 pub fn ago(timestamp: &str) -> String {
-  let Some(then) = parse_timestamp(timestamp) else { return String::new() };
-  let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-  match now.saturating_sub(then) {
+  parse_timestamp(timestamp).map(ago_at).unwrap_or_default()
+}
+
+/// How long ago a time was, given as seconds since the Unix epoch, as `ago` words it.
+pub fn ago_at(then: u64) -> String {
+  match now().saturating_sub(then) {
     0..=59 => "just now".into(),
     seconds @ 60..=3599 => format!("{}m ago", seconds / 60),
     seconds @ 3600..=86399 => format!("{}h ago", seconds / 3600),

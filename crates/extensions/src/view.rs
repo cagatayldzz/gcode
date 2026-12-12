@@ -94,6 +94,8 @@ pub enum Node {
     value: String,
     lines: u32,
     live: bool,
+    /// A multi-line field that takes all the height left in its column, as the editor of a note does.
+    fill: bool,
   },
   /// A row of choices of which one is chosen.
   Tabs {
@@ -206,6 +208,7 @@ impl Node {
         value: text("value"),
         lines: value["lines"].as_u64().unwrap_or(1).clamp(1, 20) as u32,
         live: flag("live"),
+        fill: flag("fill"),
       },
       "tabs" => Node::Tabs {
         id: text("id"),

@@ -2,7 +2,7 @@
 //! installed and switched on, so switching an extension off or removing it takes its button, its sidebar and its page away.
 
 use super::*;
-use crate::script_view::{Prepared, ScriptPage, ScriptView, ScriptViewEvent};
+use crate::script_view::{Place, Prepared, ScriptPage, ScriptView, ScriptViewEvent};
 use crate::settings::contributed_id;
 
 /// A view an extension contributes: its sidebar and its page in the main area.
@@ -77,8 +77,12 @@ impl Workspace {
   /// Tells the chosen view which repository is open, so that its script shows that repository.
   pub(super) fn sync_contributed(&mut self, cx: &mut Context<Self>) {
     let Some(view) = self.active_contributed().map(|view| view.view.clone()) else { return };
-    let remote = self.hosted_remote(cx).map(|(url, _)| url);
+    let place = Place {
+      remote: self.hosted_remote(cx).map(|(url, _)| url),
+      project: self.projects.active.clone(),
+      data_root: Some(self.profile.dir().join("extension-data")),
+    };
     let accounts = self.settings.read(cx).accounts.clone();
-    view.update(cx, |view, cx| view.sync(remote, accounts, cx));
+    view.update(cx, |view, cx| view.sync(place, accounts, cx));
   }
 }

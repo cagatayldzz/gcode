@@ -113,3 +113,12 @@ open repository's API path (`/repos/{owner}/{name}` on GitHub, `/projects/{path}
 `/_apis/wit/…`, the work items, can be reached; `repository_api_path`), the method is one of `GET`/`POST`/`PATCH`/`PUT`/`DELETE`, and `..`, `//`,
 `#` and spaces are refused, and `%` after the app's own prefix. Work item changes are sent as `application/json-patch+json`. The account's token is added here, so the script never sees it,
 and the request goes through the same cache, rate-limit handling and activity log as the app's own.
+
+## Reading issues from the command line
+
+`ws-cli issues list [--state open|closed|all] [--repo PATH] [--json]` and `ws-cli issues show NUMBER [--repo PATH] [--json]` print what the Issues
+panel shows, so that a tool or an agent that cannot see the window can read the issues of a repository. The logic is `ws_cli::issues`: the
+remote of the folder (`ws_git::remote_url`) picks the account of the last used profile that serves its host, with its token from the Keychain,
+and the request goes through `repository_request`, so it is limited to that repository like an extension's. It only reads, and pull requests are
+left out of the list. GitHub and GitLab are supported (Azure DevOps work items are read with the queries of the Issues script, not here);
+a list is cut at 100 issues. Without a connected account, or with a token that lacks the permission, the error says what to fix in Settings → Accounts.

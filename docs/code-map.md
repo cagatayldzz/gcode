@@ -21,7 +21,7 @@ repository/
 │   ├── storage/           files gCode owns
 │   ├── disk/              disk usage of project folders and removal of generated folders (`target`, `node_modules`, `dist`…), only those Git ignores
 │   ├── index/             project file index, fuzzy matching, line highlighters
-│   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run`, logic in `ws_hosting::secrets_cli`
+│   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run` (logic in `ws_hosting::secrets_cli`) and `issues list|show` (logic in `ws_cli::issues`)
 │   ├── hosting/           hosting-service accounts and APIs
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── language/          language server client (errors, warnings) and formatter programs

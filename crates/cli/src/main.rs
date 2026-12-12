@@ -1,6 +1,10 @@
-//! Entry point of the command line tool; the commands live in `ws_hosting::secrets_cli`.
+//! Entry point of the command line tool; the secrets commands live in `ws_hosting::secrets_cli`, the issues commands in `ws_cli::issues`.
 
 /// Runs the command given on the command line and exits with its status.
 fn main() {
-  std::process::exit(ws_hosting::secrets_cli::run(std::env::args().skip(1).collect()));
+  let args: Vec<String> = std::env::args().skip(1).collect();
+  // `issues` reads from the service of the repository; everything else is about the shared secrets.
+  let status =
+    if args.first().map(String::as_str) == Some("issues") { ws_cli::issues::run(args[1..].to_vec()) } else { ws_hosting::secrets_cli::run(args) };
+  std::process::exit(status);
 }

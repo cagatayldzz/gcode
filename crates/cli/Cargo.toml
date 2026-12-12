@@ -1,4 +1,4 @@
-# The command line tool: manages the shared secrets and runs programs with them.
+# The command line tool: manages the shared secrets, runs programs with them and lists the issues of the open repository.
 
 [package]
 name = "ws-cli"
@@ -7,13 +7,24 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Command line tool for the shared secrets"
+description = "Command line tool for the shared secrets and the issues of a repository"
 
 [lints]
 workspace = true
 
+[lib]
+name = "ws_cli"
+path = "src/lib.rs"
+doctest = false
+
 [dependencies]
 ws-hosting.workspace = true
+ws-git.workspace = true
+ws-storage.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [[bin]]
 name = "ws-cli"

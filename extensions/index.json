@@ -39,6 +39,16 @@
       "sha256": "3e22ddce14650b12d37116cfd40a18a645f7f59f0bea56bb7f110d8458af2526"
     },
     {
+      "id": "notes",
+      "name": "Notes",
+      "description": "Plain notes about the open project, kept on this computer: a list of notes and an editor, as in the Notes app of the Mac.",
+      "publisher": "gcode",
+      "version": "0.1.0",
+      "icon": "icons/notebook-pen.svg",
+      "package": "notes/manifest.json",
+      "sha256": "f6887424fdf336c6b4c9c4dd5e9b2e85c765e75a28afc29fd91b1d00cbcb75cd"
+    },
+    {
       "id": "actions",
       "name": "Actions",
       "description": "The CI runs and workflows of the repository's host, with their status and logs. In development.",
