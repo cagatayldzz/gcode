@@ -9469,7 +9469,7 @@ dependencies = [
 
 [[package]]
 name = "ws-issues"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "ws-extensions",
@@ -9508,7 +9508,7 @@ dependencies = [
 
 [[package]]
 name = "ws-simulator"
-version = "0.4.0"
+version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2 0.11.3",
