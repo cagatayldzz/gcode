@@ -1,14 +1,14 @@
 {
   "id": "issues",
   "name": "Issues",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "The issues of the repository's host: browse, open and close them without leaving the app.",
   "publisher": "gcode",
   "main": "main.rhai",
   "files": [
     {
       "path": "main.rhai",
-      "sha256": "d1006ddbeaadf970008ce3ba220292fcb4ae6e63f897fab53d8768e259c1ec99"
+      "sha256": "8a45d288a9b93bcd5ba7bb60d03fd52bf46b3aca3a9c0df5c0a64ad1c5dcd15c"
     }
   ],
   "permissions": [

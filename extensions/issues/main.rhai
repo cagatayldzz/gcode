@@ -284,6 +284,7 @@ fn update(state, event) {
     if id == "review" && state.composing && !state.reviewing { return review(state, event.values); }
     if id == "edit" && state.reviewing { state.reviewing = false; state.form_error = ""; }
     if id == "publish" && state.composing && state.reviewing { return create(state); }
+    if id == "accounts" { open_accounts(); }
     if id == "toggle" && state.selected != () { return toggle(state); }
     if id == "browser" && state.selected != () { open_url(state.selected.url); }
   }
@@ -331,6 +332,13 @@ fn nothing(state) {
   let azure = repository() != () && repository().provider == "azure-devops";
   let noun = if azure { "work items" } else { "issues" };
   if state.error != "" {
+    // The host refused the token: a private repository needs a token that may read it, so say so and offer the page that fixes it.
+    if state.error.contains("the token lacks a permission") || state.error.contains("rejected the token") {
+      return column([
+        empty("icons/info.svg", "Permission needed", "The token of your account cannot read the " + noun + " of this repository. If the repository is private, give the token access to it and the Issues permission (Read and write for a fine-grained token, or the `repo` scope for a classic one). " + state.error),
+        #{ kind: "row", center: true, children: [button("accounts", "Open Accounts", "primary")] }
+      ], "none", false);
+    }
     return column([empty("icons/info.svg", "Cannot show the " + noun, state.error)], "none", false);
   }
   if state.query != "" {

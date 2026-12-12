@@ -156,6 +156,14 @@ impl Prepared {
   }
 }
 
+/// What a view asks of the workspace that holds it.
+pub(crate) enum ScriptViewEvent {
+  /// The script asked for the Accounts page of the Settings.
+  OpenAccounts,
+}
+
+impl EventEmitter<ScriptViewEvent> for ScriptView {}
+
 impl ScriptView {
   /// Create the extension view from its prepared script and workspace context.
   pub fn new(prepared: Prepared, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -300,6 +308,8 @@ impl ScriptView {
           match effect {
             Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
             Effect::OpenUrl(url) => cx.open_url(&url),
+            // The view does not own the Settings window, so it tells the workspace that holds it.
+            Effect::OpenAccounts => cx.emit(ScriptViewEvent::OpenAccounts),
             Effect::Native(effect) => {
               if let Some(native) = self.native {
                 (native.present)(&effect, cx.entity(), window, cx);

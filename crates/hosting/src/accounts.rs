@@ -99,7 +99,7 @@ impl Provider {
   /// The permission a refused request most likely lacks, for an error message.
   pub fn permission_hint(self) -> &'static str {
     match self {
-      Self::GitHub => "Contents and Pull requests: Read and write, or the `repo` scope",
+      Self::GitHub => "Contents, Pull requests and Issues: Read and write, or the `repo` scope",
       Self::GitLab => "the `api` scope",
       Self::AzureDevOps => "Code: Read & write",
     }

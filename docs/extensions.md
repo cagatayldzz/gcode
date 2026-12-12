@@ -76,7 +76,7 @@ places it was given. Events are `init` (the view is shown, or another repository
 | `simulator_devices()`, `open_simulator(id)` | `simulator` | list available iOS devices and open a selected available device in Apple Simulator on macOS; the host chooses the commands and checks the identifier |
 | `android_devices()`, `open_android_emulator(name)` | `simulator` | list configured Android virtual devices and start a selected device using the Android SDK emulator; the host verifies the device name |
 | `setup_android_emulator()` | `simulator` | open the Simulator companion’s macOS setup dialog for the download and license review |
-| `notify(text)`, `open_url(https_url)` | none | done by the app after the call ends |
+| `notify(text)`, `open_url(https_url)`, `open_accounts()` | none | done by the app after the call ends (`open_accounts` shows Settings → Accounts) |
 | `ago(timestamp)` | none | "5m ago" for a service's timestamp |
 
 The **Simulator** extension groups iOS and Android devices separately. Android discovery checks `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the platform's default SDK directory, and `PATH`; an unavailable SDK does not hide the other platform's devices.

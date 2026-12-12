@@ -126,6 +126,36 @@ fn a_repository_without_an_account_says_what_to_do() {
   assert!(state["error"].as_str().unwrap().contains("Settings → Accounts"));
 }
 
+/// A host that refuses every request the way GitHub refuses a token that cannot read a private repository.
+struct Refusing;
+
+impl Host for Refusing {
+  fn repository(&self) -> Option<Value> {
+    Fake::github().repository.clone()
+  }
+
+  fn request(&self, _: &str, _: &str, _: Option<Value>) -> Result<Value, String> {
+    Err("GitHub refused the request: the token lacks a permission. It needs Issues. Resource not accessible by personal access token".into())
+  }
+}
+
+#[test]
+fn a_refused_token_offers_the_accounts_page() {
+  let (manifest, source) = issues_package();
+  let script = Script::load(&manifest, &source, Arc::new(Refusing)).unwrap();
+  let state = script.update(&script.init().unwrap(), &event("init", "")).unwrap().state;
+  let view = script.view(&state).unwrap();
+  let mut buttons = Vec::new();
+  view.sidebar.walk(&mut |node| {
+    if let Node::Button { id, .. } = node {
+      buttons.push(id.clone());
+    }
+  });
+  assert!(buttons.contains(&"accounts".to_string()), "the permission screen has a button to the accounts");
+  let clicked = script.update(&state, &event("click", "accounts")).unwrap();
+  assert_eq!(clicked.effects, [Effect::OpenAccounts]);
+}
+
 #[test]
 fn a_script_can_only_use_what_its_manifest_permits_and_cannot_run_forever() {
   let (mut manifest, source) = issues_package();

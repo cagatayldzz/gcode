@@ -33,6 +33,8 @@ pub enum Effect {
   Notify(String),
   /// Opens an `https` address in the browser.
   OpenUrl(String),
+  /// Opens Settings on the Accounts page, where the user connects an account or gives its token more permissions.
+  OpenAccounts,
   /// Requests a presentation effect from the extension’s bundled companion.
   Native(String),
 }
@@ -111,6 +113,9 @@ impl Script {
         list.lock().unwrap_or_else(|e| e.into_inner()).push(Effect::OpenUrl(url.to_string()));
       }
     });
+    // A script cannot reach the interface, so it only asks; the window decides what opening the accounts looks like.
+    let list = effects.clone();
+    engine.register_fn("open_accounts", move || list.lock().unwrap_or_else(|e| e.into_inner()).push(Effect::OpenAccounts));
     engine.register_fn("ago", |timestamp: &str| crate::time::ago(timestamp));
 
     register(&mut Bindings { engine: &mut engine, effects: effects.clone() });

@@ -2,7 +2,7 @@
 //! installed and switched on, so switching an extension off or removing it takes its button, its sidebar and its page away.
 
 use super::*;
-use crate::script_view::{Prepared, ScriptPage, ScriptView};
+use crate::script_view::{Prepared, ScriptPage, ScriptView, ScriptViewEvent};
 use crate::settings::contributed_id;
 
 /// A view an extension contributes: its sidebar and its page in the main area.
@@ -16,6 +16,8 @@ pub(super) struct ContributedView {
   pub view: Entity<ScriptView>,
   pub page: Entity<ScriptPage>,
   _observer: Subscription,
+  /// Carries what the view asks of the window, such as opening the Accounts page.
+  _requests: Subscription,
 }
 
 impl Workspace {
@@ -41,6 +43,10 @@ impl Workspace {
           let page = cx.new(|cx| ScriptPage::new(view.clone(), cx));
           // A page that appears or goes shows or hides the main area's content.
           let observer = cx.observe(&view, |_, _, cx| cx.notify());
+          // The script cannot open Settings itself, so the window does it when the view asks.
+          let requests = cx.subscribe_in(&view, window, |this, _, event: &ScriptViewEvent, window, cx| match event {
+            ScriptViewEvent::OpenAccounts => this.open_settings_page("Accounts", window, cx),
+          });
           self.contributed.push(ContributedView {
             id,
             title: button.title.into(),
@@ -49,6 +55,7 @@ impl Workspace {
             view,
             page,
             _observer: observer,
+            _requests: requests,
           });
         }
         Err(message) => window.push_notification(crate::failure(format!("{} could not start: {message}", manifest.name)), cx),
