@@ -175,6 +175,9 @@ pub struct Preferences {
   /// The projects (their canonical folders) whose language servers the user approved: a server can run code from the project, so each
   /// project is approved once, and this list is how it is remembered.
   pub language_projects: Vec<PathBuf>,
+  /// Names of inherited environment variables that agent sessions may keep although they look like credentials. Agent sessions start
+  /// without the cloud tokens and keys of the app's environment; a name listed here is the user's opt-in for one of them.
+  pub agent_environment: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -194,6 +197,7 @@ impl Default for Preferences {
       activity_bar: ActivityBarLayout::default(),
       sidebar_width: None,
       language_projects: Vec::new(),
+      agent_environment: Vec::new(),
     }
   }
 }
@@ -218,6 +222,7 @@ impl Preferences {
       activity_bar: ActivityBarLayout { order: strings(root.get("activity_order")), hidden: strings(root.get("activity_hidden")) },
       sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
+      agent_environment: strings(root.get("agent_environment")),
     }
   }
 
@@ -238,6 +243,7 @@ impl Preferences {
       "activity_hidden": self.activity_bar.hidden,
       "sidebar_width": self.sidebar_width,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
+      "agent_environment": self.agent_environment,
     });
     crate::write_json(path, &value)
   }

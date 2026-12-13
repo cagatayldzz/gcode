@@ -79,3 +79,19 @@ is unchanged: AI commit messages are part of the app (`ws-commitgen`, see [Commi
 4. Add the package to the `cargo clippy` and `cargo test` lists in `.github/workflows/ci.yml` and `release.yml`.
 
 Everything else (the view, the page, the data, the notifications) comes from the contract.
+
+## Trust and capabilities
+
+An extension asks the app for what reaches outside its own data through `Host`, and the app answers for the open project with `Host::allows(Capability)`:
+
+| `Capability` | Meaning | Needs a trusted project |
+| --- | --- | --- |
+| `Network` | a request to the project's repository host with the connected account (`Host::request`) | yes |
+| `Process` | starting a process for the project | yes |
+| `ProjectFiles` | reading the project's files | yes |
+| `OwnData` | the extension's own document and attachments, kept in the app's data folder | no |
+
+In a project that is not trusted (`Trust Project`, see persistence) the app denies the first three: `Host::request` fails with `NOT_TRUSTED` and the
+panel shows why, with a button that sends `Effect::AskTrust`, which opens the same trust dialog as scripts and terminals. Trusting or revoking changes the place of the view, so panels read
+again at once. Issues is the panel that uses `Network`; Notes only uses `OwnData`; the Simulator starts the user's own emulators and no project code. Account tokens
+are not entries of the secrets list, so they are covered by trust itself and not by grants; secrets reach processes only through grants (`ProcessKind`).

@@ -74,6 +74,16 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) -> Option<Entity<Terminal>> {
     let environment = self.credential_environment(&launch, cx);
+    // An agent session starts without the credentials that sit in the app's own environment (cloud tokens, keys, the SSH agent), except
+    // the ones the user listed (`agent_environment`) and the secrets granted to agents. Shells and scripts keep what the user's own tools need.
+    let program = match (launch.kind, program) {
+      (ProcessKind::Agent, Some(program)) => {
+        let inherited = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok());
+        let granted: Vec<String> = environment.iter().map(|(name, _)| name.clone()).collect();
+        Some(ws_terminal::without_credentials(program, inherited, &self.settings.read(cx).preferences.agent_environment, &granted))
+      }
+      (_, program) => program,
+    };
     let started = match Terminal::start(root, program, environment, cx) {
       Ok(started) => started,
       Err(error) => {

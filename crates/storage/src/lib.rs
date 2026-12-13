@@ -25,5 +25,5 @@ pub use project_config::{config_folder, ConfigTask, EditorOverrides, ProjectConf
 pub use projects::{Category, LineEndings, Project, ProjectEditorSettings, ProjectList};
 pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
-pub use trust::{Grant, ProcessKind, Trust};
+pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};

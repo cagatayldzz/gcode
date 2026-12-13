@@ -21,6 +21,7 @@ fn preferences_survive_a_save_and_load() {
     activity_bar: ActivityBarLayout { order: vec!["git".into(), "explorer".into()], hidden: vec!["agents".into()] },
     sidebar_width: Some(412),
     language_projects: vec![PathBuf::from("/work/app")],
+    agent_environment: vec!["EXAMPLE_API_KEY".into()],
   };
   saved.save(&file).unwrap();
   assert_eq!(Preferences::load(&file), saved);

@@ -4,10 +4,10 @@
 
 use crate::{
   components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine,
-  DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, FindReferences,
-  GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile,
-  SearchProject, SelectNextOccurrence, ShowOutline, ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment,
-  ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
+  DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, FindReferences, GoToFile, GoToLine, MoveLineDown,
+  MoveLineUp, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence,
+  ShowOutline, ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal,
+  TrustProject, ViewOnHost,
 };
 use gpui_kit::{
   component::{
@@ -114,8 +114,7 @@ fn commands(worktrees: bool, agents: bool) -> Vec<Entry> {
     entry("Toggle All Changes", &["git", "diff", "review"], ToggleAllChanges),
     entry("Show Branch Stashes", &["git", "restore", "stash"], crate::ShowBranchStashes),
     entry("Toggle Project Settings", &["index", "project"], ToggleProjectSettings),
-    entry("Enable Language Servers for This Project", &["trust", "lsp", "typescript"], EnableProjectLanguageServers),
-    entry("Disable Language Servers for This Project", &["revoke", "trust", "lsp"], DisableProjectLanguageServers),
+    entry("Enable Language Servers for This Project", &["trust", "lsp", "typescript", "format"], EnableProjectLanguageServers),
     entry("Trust This Project", &["trust", "workspace", "tasks", "scripts", "credentials"], TrustProject),
     entry("Revoke Trust for This Project", &["revoke", "trust", "workspace", "credentials"], RevokeProjectTrust),
     entry("View Repository on Host", &["github", "gitlab", "browser", "remote"], ViewOnHost),

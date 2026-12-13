@@ -183,6 +183,10 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
   let simulated = ws_simulations::is_active(cx);
   let keychain_namespace =
     if simulated { Some(format!("simulator:{}:{}", ws_storage::data_dir().display(), profile.id)) } else { profile.keychain_namespace() };
+  // Approvals of language servers given before workspace trust existed become trust, so that nobody is asked again.
+  if let Err(error) = ws_storage::migrate_language_approvals(&profile.preferences_path(), &profile.trust_path()) {
+    eprintln!("Could not move the language server approvals to the trusted projects: {error}");
+  }
   let model = cx.new(|_| SettingsModel {
     profile: profile.clone(),
     preferences: Preferences::load(&profile.preferences_path()),

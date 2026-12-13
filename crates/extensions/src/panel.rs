@@ -24,8 +24,38 @@ pub struct Repository {
   pub path: String,
 }
 
+/// What an extension may ask the app to do for the open project. A project the user did not trust is denied every capability that
+/// reaches outside the extension's own data, and the extension is told how to ask for trust instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+  /// A request to the project's repository host with the account the user connected ([`Host::request`]).
+  Network,
+  /// Starting a process for the project.
+  Process,
+  /// Reading the project's files.
+  ProjectFiles,
+  /// Keeping the extension's own document and attachments, in the app's data folder and not in the project.
+  OwnData,
+}
+
+impl Capability {
+  /// Whether the capability needs the project to be trusted: everything but the extension's own data.
+  pub fn needs_trust(self) -> bool {
+    !matches!(self, Capability::OwnData)
+  }
+}
+
+/// What an extension tells the user when the project is not trusted and it was refused a capability.
+pub const NOT_TRUSTED: &str = "Trust this project to let extensions use its repository account. Until then they only keep their own data.";
+
 /// What the app lends a panel, answering for the open project.
 pub trait Host: Send + Sync {
+  /// Whether the extension may use `capability` for the open project. The app denies those that need trust (see
+  /// [`Capability::needs_trust`]) in a project the user has not trusted.
+  fn allows(&self, _capability: Capability) -> bool {
+    true
+  }
+
   /// The open project's repository, or `None` when no connected account serves it.
   fn repository(&self) -> Option<Repository>;
 
@@ -94,6 +124,8 @@ pub enum Effect {
   OpenUrl(String),
   /// Asks the user for an image file; the app answers with [`Event::Attach`] when one is chosen.
   PickImage,
+  /// Asks the user to trust the open project, which is what lifts the denial of a [`Capability`].
+  AskTrust,
   /// Opens Settings on the Accounts page, where the user connects an account or gives its token more permissions.
   OpenAccounts,
   /// Opens a dialog that runs a long job the user has to agree to and may follow.

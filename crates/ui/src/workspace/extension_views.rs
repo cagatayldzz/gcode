@@ -21,6 +21,8 @@ pub(super) struct ContributedView {
 impl Workspace {
   /// Asks every contributed panel to read its service again, so that the numbers on the activity bar follow changes made elsewhere.
   pub(super) fn refresh_panels(&mut self, cx: &mut Context<Self>) {
+    // Trust may have changed in Settings meanwhile; a view whose place changed starts again by itself.
+    self.sync_contributed(cx);
     for contributed in &self.contributed {
       contributed.view.update(cx, |view, cx| view.refresh(cx));
     }
@@ -43,6 +45,7 @@ impl Workspace {
       // The panel cannot open Settings itself, so the window does it when the view asks.
       let requests = cx.subscribe_in(&view, window, |this, _, event: &PanelViewEvent, window, cx| match event {
         PanelViewEvent::OpenAccounts => this.open_settings_page("Accounts", window, cx),
+        PanelViewEvent::AskTrust => this.trust_project(&TrustProject, window, cx),
       });
       self.contributed.push(ContributedView {
         id,
@@ -77,6 +80,7 @@ impl Workspace {
       remote: self.hosted_remote(cx).map(|(url, _)| url),
       project: self.projects.active.clone(),
       data_root: Some(self.profile.dir().join("extension-data")),
+      trusted: self.projects.active.as_ref().is_some_and(|project| self.project_trusted(project, cx)),
     };
     let accounts = self.settings.read(cx).accounts.clone();
     for view in views {

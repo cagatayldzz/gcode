@@ -55,6 +55,7 @@ mod task_dialog;
 mod terminal;
 mod terminal_layout;
 mod theme;
+mod trust_list;
 mod updates;
 mod word_select;
 mod workspace;
@@ -176,8 +177,6 @@ actions!(
     AbortGitOperation,
     // Asks the user to approve running the active project's language server.
     EnableProjectLanguageServers,
-    // Stops the language session and removes the project's approval.
-    DisableProjectLanguageServers,
     // Trusts the active project: its tasks, scripts and agent instructions may run, and granted credentials may reach them.
     TrustProject,
     // Takes trust and every credential grant of the active project back.

@@ -2,6 +2,7 @@
 //! key encoding. Nothing here depends on the interface; the UI reads
 //! [`Snapshot`]s and writes bytes produced by [`encode_key`].
 
+mod environment;
 mod keys;
 mod mouse;
 mod palette;
@@ -10,6 +11,7 @@ mod search;
 mod session;
 mod snapshot;
 
+pub use environment::{is_credential_name, without_credentials};
 pub use keys::{dropped_paths, encode_key, paste_bytes, Modifiers};
 pub use mouse::{encode_mouse, MouseAction, MouseButton, MouseEvent};
 pub use palette::{Palette, Rgb};

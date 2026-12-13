@@ -46,6 +46,11 @@ Stored secrets (Settings → Secrets) are **denied by default**. A process recei
 `Workspace::credential_environment` builds each terminal's environment from `ws_hosting::granted_secret_environment`; the Keychain is not read at all when
 nothing can be granted. Taking trust back (*Revoke Trust for This Project*) removes the project's own grants; deleting or renaming a secret removes or moves
 its grants. Untrusted projects cannot run project tasks or manifest scripts, and the agent instructions of their config folder are not sent to agents.
+Trust also covers the project's language servers and formatters and the capabilities extensions need (see extensions). Where to see and change it:
+the status bar shows **Trusted** or **Restricted** for the open project (a click opens Settings → Trust, or the trust dialog), and **Settings → Trust** lists the
+trusted projects with the secrets each may receive, a button to take a project's trust back and one to remove the grants made for that project alone. The access
+menu of a secret (Settings → Secrets) uses checked menu items for its grants. Grants for every project stay in the Secrets menu. Terminals keep the inherited
+environment, but agent sessions start without credential-like variables (see terminal).
 Language servers keep their separate per-project approval. The command line tool's `secrets run` is a deliberate command by the user and is not filtered.
 
 ## Transport security (`transport`)

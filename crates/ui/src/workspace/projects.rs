@@ -4,72 +4,37 @@ use super::*;
 use std::cell::Cell;
 
 impl Workspace {
-  /// Ask before trusting a project's own language server executable.
+  /// Asks to trust the project, which is what approves its language servers and formatters: they run code from the project. When the
+  /// project is trusted already, they start at once.
   pub(super) fn confirm_enable_language_servers(&mut self, _: &EnableProjectLanguageServers, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.active.clone() else {
       window.push_notification(crate::failure("Open a project before enabling language servers."), cx);
       return;
     };
-    let Ok(root) = project.canonicalize() else {
-      window.push_notification(crate::failure("Could not locate the project folder. Reopen the project and try again."), cx);
+    if self.project_trusted(&project, cx) {
+      self.apply_language_approval(window, cx);
+      window.push_notification(Notification::info("Language servers enabled for this project."), cx);
       return;
-    };
-    let description: SharedString = format!(
-      "Language servers can run code from {}. Enable them only if you trust this project. The app remembers your approval when you reopen the project.",
-      display_path(&root)
-    )
-    .into();
-    let workspace = cx.entity();
-    window.open_alert_dialog(cx, move |alert, _, _| {
-      let (workspace, project, root) = (workspace.clone(), project.clone(), root.clone());
-      alert.centered_modal().title("Enable language servers?").description(description.clone()).confirm().ok_text("Enable").on_ok(
-        move |_, window, cx| {
-          workspace.update(cx, |this, cx| {
-            if this.projects.active.as_ref() == Some(&project) && project.canonicalize().ok().as_ref() == Some(&root) {
-              for panel in this.editor_panels() {
-                panel.update(cx, |editor, cx| editor.enable_language_servers(project.clone(), root.clone(), window, cx));
-              }
-              this.remember_language_approval(root.clone(), true, cx);
-              // Replace the permission prompt with confirmation once approval is saved.
-              window.remove_notification::<EnableProjectLanguageServers>(cx);
-              window.push_notification(Notification::info("Language servers enabled for this project."), cx);
-            } else {
-              window.push_notification(crate::failure("The project folder changed. Enable language servers again for the current project."), cx);
-            }
-          });
-          true
-        },
-      )
-    });
-  }
-
-  /// Revoke language-server approval and stop the project's editor sessions.
-  pub(super) fn disable_language_servers(&mut self, _: &DisableProjectLanguageServers, window: &mut Window, cx: &mut Context<Self>) {
-    for panel in self.editor_panels() {
-      panel.update(cx, |editor, cx| editor.disable_language_servers(cx));
     }
-    if let Some(root) = self.projects.active.as_ref().and_then(|project| project.canonicalize().ok()) {
-      self.remember_language_approval(root, false, cx);
-    }
-    window.push_notification(Notification::info("Project language servers disabled."), cx);
+    self.ask_to_trust(
+      project,
+      "run its code",
+      |this, window, cx| {
+        // Replace the permission prompt with confirmation once trust is saved.
+        window.remove_notification::<EnableProjectLanguageServers>(cx);
+        window.push_notification(Notification::info("Language servers enabled for this project."), cx);
+        this.apply_language_approval(window, cx);
+      },
+      window,
+      cx,
+    );
   }
 
-  /// Keeps the approval of a project's language servers (or takes it back), so that it is asked once and not at every start.
-  fn remember_language_approval(&mut self, root: PathBuf, approved: bool, cx: &mut Context<Self>) {
-    self.settings.update(cx, |model, cx| {
-      model.preferences.language_projects.retain(|known| *known != root);
-      if approved {
-        model.preferences.language_projects.push(root);
-      }
-      cx.notify();
-    });
-  }
-
-  /// Starts the language servers of the open project when the user approved them before.
+  /// Starts the language servers and formatters of the open project when it is trusted; in a project that is not, they stay off.
   pub(super) fn apply_language_approval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.active.clone() else { return };
     let Ok(root) = project.canonicalize() else { return };
-    if !self.settings.read(cx).preferences.language_projects.contains(&root) {
+    if !self.project_trusted(&project, cx) {
       return;
     }
     for panel in self.editor_panels() {

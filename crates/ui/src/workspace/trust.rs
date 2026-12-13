@@ -21,14 +21,33 @@ impl Workspace {
     self.ask_to_trust(root, "run its code", |_, _, _| {}, window, cx);
   }
 
-  /// Takes trust, and every credential granted to the project, back. Processes already running keep what they received.
+  /// Takes trust, and every credential granted to the active project, back. Processes already running keep what they received.
   pub(super) fn revoke_project_trust(&mut self, _: &RevokeProjectTrust, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.as_ref().map(|root| Self::trust_key(root)) else { return };
-    let result = self.settings.update(cx, |model, cx| model.change_trust(|trust| trust.distrust(&root), cx));
+    let Some(root) = self.projects.active.clone() else { return };
+    self.revoke_trust_for(root, window, cx);
+  }
+
+  /// Takes trust, and every credential granted to the project at `root`, back, and stops what that trust allowed: the project's
+  /// language servers and formatters, and the extensions' use of its repository account.
+  pub(crate) fn revoke_trust_for(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let key = Self::trust_key(&root);
+    let result = self.settings.update(cx, |model, cx| model.change_trust(|trust| trust.distrust(&key), cx));
+    // Extensions lose the capabilities that need trust at once.
+    self.sync_contributed(cx);
+    // Language servers and formatters run code from the project, so they stop with its trust.
+    if self.projects.active.as_ref().is_some_and(|active| Self::trust_key(active) == key) {
+      for panel in self.editor_panels() {
+        panel.update(cx, |editor, cx| editor.disable_language_servers(cx));
+      }
+    }
     match result {
-      Ok(()) => window.push_notification(Notification::info("This project is no longer trusted. Its credentials were taken back."), cx),
+      Ok(()) => window.push_notification(
+        Notification::info("This project is no longer trusted. Its credentials were taken back and its language servers stopped."),
+        cx,
+      ),
       Err(error) => window.push_notification(crate::failure(format!("Could not save the trust settings: {error}")), cx),
     }
+    cx.notify();
   }
 
   /// Asks whether to trust the project at `root` and, when the user agrees, remembers it and runs `then`. `purpose` finishes the
@@ -42,7 +61,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     let description: SharedString = format!(
-      "Trusting {} lets it {purpose}: its tasks, scripts and the instructions it gives to agents. A project you did not write can run anything on this computer. Credentials are still shared only where you allow them.",
+      "Trusting {} lets it {purpose}: its tasks, scripts, language servers, formatters and the instructions it gives to agents. A project you did not write can run anything on this computer. Credentials are still shared only where you allow them.",
       display_path(&root)
     )
     .into();
@@ -59,6 +78,10 @@ impl Workspace {
             window.push_notification(crate::failure(format!("Could not save the trust settings: {error}")), cx);
           }
           if this.projects.active.as_ref() == Some(&root) {
+            // Extensions that were refused a capability read again now that the project is trusted.
+            this.sync_contributed(cx);
+            // Trust also approves the project's language servers and formatters.
+            this.apply_language_approval(window, cx);
             then(this, window, cx);
           }
         });

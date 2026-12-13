@@ -9,7 +9,7 @@ pub use azure::plain;
 pub use issue::{Comment, Issue};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use ws_extensions::{Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View};
+use ws_extensions::{Capability, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, NOT_TRUSTED};
 
 /// What the Extensions view says about the extension.
 const INFO: Info = Info::new(
@@ -161,6 +161,9 @@ impl IssuesPanel {
 
   /// Reads one list for the open project's repository; `None` when there is no repository or the service did not answer.
   fn read(host: &dyn Host, filter: Filter) -> Option<Vec<Issue>> {
+    if !host.allows(Capability::Network) {
+      return None;
+    }
     let repository = Self::repository(host)?;
     match repository.provider {
       Provider::AzureDevOps => azure::load(host, &repository, filter),
@@ -192,6 +195,11 @@ impl IssuesPanel {
   fn fetch(&mut self, host: &dyn Host) {
     self.loaded = true;
     self.issues.clear();
+    // The account's token is only used for a project the user trusts.
+    if !host.allows(Capability::Network) {
+      self.error = NOT_TRUSTED.into();
+      return;
+    }
     let Some(repository) = Self::repository(host) else {
       self.error = "Connect the account of this repository's host in Settings → Accounts to see its issues.".into();
       return;
@@ -336,6 +344,7 @@ impl IssuesPanel {
       }
       "publish" if self.composing && self.reviewing => return self.create(host),
       "accounts" => return vec![Effect::OpenAccounts],
+      "trust" => return vec![Effect::AskTrust],
       "toggle" if self.selected.is_some() => return self.toggle(host),
       "browser" => return self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
       _ => {}

@@ -208,6 +208,30 @@ impl Workspace {
           })),
       );
     }
+    // The trust of the open project decides what runs for it (scripts, language servers, agent instructions, credentials), so it is
+    // always in sight: a trusted project opens the Trust page, an untrusted one asks for trust.
+    if let Some(root) = self.projects.active.as_ref() {
+      let trusted = self.project_trusted(root, cx);
+      bar = bar.left(
+        Button::new(if trusted { "status-trusted" } else { "status-untrusted" })
+          .custom(status_variant())
+          .xsmall()
+          .icon(Icon::empty().path(if trusted { "icons/shield-check.svg" } else { "icons/shield-alert.svg" }))
+          .label(if trusted { "Trusted" } else { "Restricted" })
+          .tooltip(if trusted {
+            "This project is trusted. Open the trust settings."
+          } else {
+            "This project is restricted: it runs no scripts, language servers or agent instructions and receives no secrets. Click to trust it."
+          })
+          .on_click(cx.listener(move |this, _, window, cx| {
+            if trusted {
+              this.open_settings_page("Trust", window, cx);
+            } else {
+              this.trust_project(&TrustProject, window, cx);
+            }
+          })),
+      );
+    }
     // Keep attribution with the cursor status and show the full commit details on hover.
     if let Some(blame) = self.focused_editor(window, cx).read(cx).active_line_blame(cx) {
       bar = bar.right(

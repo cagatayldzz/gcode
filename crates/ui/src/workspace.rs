@@ -27,11 +27,10 @@ use crate::{
   terminal_layout::{Arrangement, Direction, Node},
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM, FONT_SIZE_XS},
   updates::{AppUpdate, UpdatePanel},
-  AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, CutEditorText, DeleteLine,
-  DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile,
-  MentionProjects, MoveLineDown, MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust,
-  SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment,
-  ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
+  AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, CutEditorText, DeleteLine, DuplicateLineDown,
+  DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, MoveLineDown, MoveLineUp, NewClaude,
+  NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SearchProject, SelectNextOccurrence, SplitDown,
+  SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
@@ -1404,7 +1403,6 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::skip_git_operation))
       .on_action(cx.listener(Self::abort_git_operation))
       .on_action(cx.listener(Self::confirm_enable_language_servers))
-      .on_action(cx.listener(Self::disable_language_servers))
       .on_action(cx.listener(Self::trust_project))
       .on_action(cx.listener(Self::revoke_project_trust))
       .on_action(cx.listener(Self::open_search_results))

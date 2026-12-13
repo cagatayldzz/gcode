@@ -954,7 +954,7 @@ impl Render for SecretsList {
 }
 
 /// One menu entry that shows, and flips, whether `secret` may go to `process` (any kind for `None`) in `project` (every trusted
-/// project for `None`). A ticked entry is a recorded grant; it takes effect only in trusted projects.
+/// project for `None`). A checked entry is a recorded grant; it takes effect only in trusted projects.
 fn access_item(
   list: &Entity<SecretsList>,
   model: &Entity<SettingsModel>,
@@ -967,6 +967,5 @@ fn access_item(
   let grant = ws_storage::Grant { secret: secret.to_owned(), project, process };
   let ticked = model.read(cx).trust.has(&grant);
   let list = list.clone();
-  PopupMenuItem::new(format!("{}{label}", if ticked { "✓ " } else { "    " }))
-    .on_click(move |_, _, cx| list.update(cx, |this, cx| this.toggle_grant(grant.clone(), cx)))
+  PopupMenuItem::new(label.to_owned()).checked(ticked).on_click(move |_, _, cx| list.update(cx, |this, cx| this.toggle_grant(grant.clone(), cx)))
 }

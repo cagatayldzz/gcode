@@ -331,13 +331,20 @@ fn open_window_with_project(cx: &mut TestAppContext) -> (Scratch, gpui_kit::AnyW
 
 /// Like [`open_window_with_project`]; with `trusted` the profile already trusts the project, as after the user approved it.
 fn open_window_with_project_trust(cx: &mut TestAppContext, trusted: bool) -> (Scratch, gpui_kit::AnyWindowHandle) {
+  open_window_with_trust_grants(cx, trusted, serde_json::json!([]))
+}
+
+/// Like [`open_window_with_project_trust`], with these grants in the profile's trust file (the project is `{project}` in them).
+fn open_window_with_trust_grants(cx: &mut TestAppContext, trusted: bool, grants: serde_json::Value) -> (Scratch, gpui_kit::AnyWindowHandle) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(&project).expect("create the project");
   if trusted {
     // Trust is recorded under the canonical folder, which differs from the temporary path on macOS.
     let canonical = project.canonicalize().expect("canonical project folder");
-    fs::write(data.path().join("trust.json"), serde_json::json!({ "projects": [canonical], "grants": [] }).to_string()).expect("write trust");
+    let grants = grants.to_string().replace("{project}", &canonical.to_string_lossy());
+    let grants: serde_json::Value = serde_json::from_str(&grants).expect("grants");
+    fs::write(data.path().join("trust.json"), serde_json::json!({ "projects": [canonical], "grants": grants }).to_string()).expect("write trust");
   }
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string())
     .expect("write the project list");
@@ -743,6 +750,48 @@ fn an_untrusted_project_does_not_run_its_scripts(cx: &mut TestAppContext) {
   cx.run_until_parked();
   assert!(!marker.exists(), "the script must wait for the user's trust");
   assert!(!data.path().join("trust.json").exists(), "asking must not trust the project by itself");
+}
+
+/// The status bar shows whether the open project is trusted.
+#[gpui_kit::test]
+fn the_status_bar_shows_that_a_project_is_restricted(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, false);
+  cx.update_window(handle, |_, window, _| {
+    assert!(window.try_find("status-untrusted").is_some(), "an untrusted project says so");
+    assert!(window.try_find("status-trusted").is_none());
+  })
+  .unwrap();
+}
+
+/// A trusted project says so, and the trust page lists it with the secrets it may receive and takes its trust back.
+#[gpui_kit::test]
+fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext) {
+  let grants = serde_json::json!([{ "secret": "EXAMPLE_KEY", "project": "{project}", "process": null }]);
+  let (data, handle) = open_window_with_trust_grants(cx, true, grants);
+  let canonical = data.path().join("project").canonicalize().unwrap();
+  cx.update_window(handle, |_, window, cx| {
+    assert!(window.try_find("status-trusted").is_some(), "a trusted project says so");
+    window.click("status-trusted", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find(format!("trust-remove-{}-EXAMPLE_KEY", canonical.display())).is_some(), "the secret the project may receive is listed");
+    window.click(format!("trust-revoke-{}", canonical.display()), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.run_until_parked();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("trust.json")).unwrap()).unwrap();
+  assert_eq!(saved["projects"], serde_json::json!([]), "revoking takes the trust back");
+  assert_eq!(saved["grants"], serde_json::json!([]), "and the grants made for the project");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find(format!("trust-revoke-{}", canonical.display())).is_none(), "the page no longer lists the project");
+  })
+  .unwrap();
 }
 
 #[gpui_kit::test]

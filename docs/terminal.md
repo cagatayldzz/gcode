@@ -58,3 +58,11 @@ in the current window. A restart waits for the previous child to exit before lau
 ## Node debugger
 
 **Debug Current File with Node** (F5) opens a separate terminal with Node's inspector for a saved JavaScript or supported TypeScript entry point. Use `setBreakpoint(line)` to set a breakpoint, `next` to step over a line, and `repl` to inspect variables in the paused process. The project must have a compatible Node executable available on the application's PATH.
+
+## Inherited environment
+
+A shell and a project script keep the environment the app was started with, because the user's own tools (a cloud CLI, a package registry) rely on it. An **agent
+session** does not: it starts through `/usr/bin/env -u NAME …`, which removes the inherited variables that hold or give access to credentials (`ws_terminal::is_credential_name`: names
+with TOKEN, SECRET, PASSWORD, API_KEY and similar, the `AWS_`/`AZURE_`/`GCP_` families, the SSH agent socket, `KUBECONFIG`). The app's own environment is not changed, so Git operations of the app keep working.
+Two things stay: secrets the user granted to agents (see hosting), and the names the user listed in `agent_environment` of `preferences.json` (an array of variable names, for example
+the API key an agent tool reads from the environment). Without the list, an agent tool that reads a key from the environment starts without it.

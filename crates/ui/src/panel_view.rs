@@ -32,7 +32,10 @@ use std::{
   path::PathBuf,
   sync::{Arc, Mutex},
 };
-use ws_extensions::{ButtonStyle, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle, Tone, View};
+use ws_extensions::{
+  ButtonStyle, Capability, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle, Tone, View,
+  NOT_TRUSTED,
+};
 use ws_hosting::{Accounts, RepoRef};
 
 /// What the host of a panel knows: the open project, its remote, the accounts that can serve it, and where extensions keep data.
@@ -42,6 +45,8 @@ struct HostContext {
   accounts: Accounts,
   project: Option<PathBuf>,
   data_root: Option<PathBuf>,
+  /// Whether the user trusts the project, which decides what the extension may do for it.
+  trusted: bool,
 }
 
 /// Where a view sits: what the app tells a panel about the open project (see [`PanelView::sync`]).
@@ -53,6 +58,8 @@ pub(crate) struct Place {
   pub project: Option<PathBuf>,
   /// The folder under which extensions keep their data, for the profile of the window.
   pub data_root: Option<PathBuf>,
+  /// Whether the user trusts the project.
+  pub trusted: bool,
 }
 
 /// The app's side of what a panel may ask for (see [`Host`]): the open project's repository, requests to it with the user's account,
@@ -71,8 +78,13 @@ impl WorkspaceHost {
 
   /// Update the project, remote and accounts exposed to the running extension.
   fn set(&self, place: &Place, accounts: Accounts) {
-    *self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-      HostContext { remote: place.remote.clone(), accounts, project: place.project.clone(), data_root: place.data_root.clone() };
+    *self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = HostContext {
+      remote: place.remote.clone(),
+      accounts,
+      project: place.project.clone(),
+      data_root: place.data_root.clone(),
+      trusted: place.trusted,
+    };
   }
 
   /// Read a consistent snapshot of the current extension host connection.
@@ -106,6 +118,11 @@ impl WorkspaceHost {
 }
 
 impl Host for WorkspaceHost {
+  /// Everything that reaches outside the extension's own data waits for the user's trust in the project.
+  fn allows(&self, capability: Capability) -> bool {
+    !capability.needs_trust() || self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).trusted
+  }
+
   /// Resolve the open project to the repository available to the extension.
   fn repository(&self) -> Option<Repository> {
     let (remote, accounts) = self.current();
@@ -124,6 +141,9 @@ impl Host for WorkspaceHost {
 
   /// Route an allowed extension request through the hosting account for the project.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    if !self.allows(Capability::Network) {
+      return Err(NOT_TRUSTED.into());
+    }
     let (remote, accounts) = self.current();
     let url = remote.ok_or("This project has no repository on a connected account.")?;
     let (connection, repository) = accounts
@@ -230,6 +250,8 @@ pub(crate) struct PanelView {
 pub(crate) enum PanelViewEvent {
   /// The panel asked for the Accounts page of the Settings.
   OpenAccounts,
+  /// The panel was refused a capability and asks the user to trust the project.
+  AskTrust,
 }
 
 impl EventEmitter<PanelViewEvent> for PanelView {}
@@ -401,6 +423,7 @@ impl PanelView {
         Effect::PickImage => self.pick_image(cx),
         // The view does not own the Settings window, so it tells the workspace that holds it.
         Effect::OpenAccounts => cx.emit(PanelViewEvent::OpenAccounts),
+        Effect::AskTrust => cx.emit(PanelViewEvent::AskTrust),
         Effect::Task(task) => {
           let view = cx.entity().downgrade();
           let dialog = cx.new(|_| {

@@ -1,7 +1,7 @@
 //! What the Issues panel shows: the list in the sidebar, and an issue or the form for a new one in the main area.
 
 use crate::{Filter, IssuesPanel};
-use ws_extensions::{ago, ButtonStyle, Gap, Node, Provider, TextStyle, Tone};
+use ws_extensions::{ago, ButtonStyle, Gap, Node, Provider, TextStyle, Tone, NOT_TRUSTED};
 
 /// The word for what the list holds on the open project's service.
 fn noun(panel: &IssuesPanel) -> &'static str {
@@ -80,6 +80,14 @@ fn rows(panel: &IssuesPanel) -> Vec<Node> {
 fn nothing(panel: &IssuesPanel) -> Node {
   let noun = noun(panel);
   if !panel.error.is_empty() {
+    // The project is not trusted: say what that costs and offer the dialog that fixes it.
+    if panel.error == NOT_TRUSTED {
+      return Node::column([
+        Node::empty("Trust needed", panel.error.clone()).icon("icons/info.svg"),
+        Node::row([button("trust", "Trust Project", ButtonStyle::Primary)]).center(),
+      ])
+      .gap(Gap::None);
+    }
     // The host refused the token: a private repository needs a token that may read it, so say so and offer the page that fixes it.
     if panel.error.contains("the token lacks a permission") || panel.error.contains("rejected the token") {
       return Node::column([

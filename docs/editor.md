@@ -75,10 +75,12 @@ the editor's scroll position, so dragging it never blocks typing.
 
 ## Problems
 
-`EditorPanel` tells a language server about JavaScript and TypeScript files (`ws-language`) after the user approves the active project's
-canonical root. The approval is remembered per profile (`language_projects` in `preferences.json`), so it is asked once for a project; a
-project switch drops the sessions of the project left and starts those of the one entered when it was approved. Revocation (Disable
-Language Servers) forgets the approval and drops the sessions, pending sync tasks and diagnostics. A ⌘-click or hover that finds no server tells the
+`EditorPanel` tells a language server about JavaScript and TypeScript files (`ws-language`) after the user trusts the active project's
+canonical root. Language servers and formatters have no approval of their own: they run code from the project, so they follow the
+workspace trust of the project (`trust.json`, see persistence), which is asked once with *Enable Language Servers for This Project* or
+*Trust Project*. A project switch drops the sessions of the project left and starts those of the one entered when it is trusted.
+Revoking trust (*Revoke Project Trust*) drops the sessions, pending sync tasks and diagnostics and stops the formatters. Approvals that
+older versions kept in `language_projects` of `preferences.json` are moved into the trusted projects at start. A ⌘-click or hover that finds no server tells the
 user once why (`LanguageHint`): the project is not approved yet (with an Enable button), or no TypeScript server was found. `find_server` requires the file to resolve inside the approved root and looks up to that root for the
 project's own TypeScript (`node_modules/@typescript/typescript-<platform>/lib/tsc --lsp --stdio`, then `node_modules/.bin/typescript-language-server`),
 then for the bundled native TypeScript server in macOS app resources, then for a `typescript-language-server` on the path. A packaged macOS app includes the server and its standard library declarations. An approved project can use them without installing Node or a separate language server. One server runs per discovered project folder

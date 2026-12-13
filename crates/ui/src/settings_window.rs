@@ -11,6 +11,7 @@ use crate::{
   secrets_list::SecretsList,
   settings::{activity_layout, activity_row, choose_projects_folder, SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
+  trust_list::TrustList,
   updates::UpdatePanel,
   workspace::Workspace,
 };
@@ -41,6 +42,7 @@ pub(crate) enum Page {
   Profiles,
   Accounts,
   Secrets,
+  Trust,
   About,
 }
 
@@ -48,7 +50,7 @@ pub(crate) enum Page {
 const SECTIONS: [(&str, &[Page]); 4] = [
   ("Application", &[Page::General, Page::Editor, Page::ActivityBar]),
   ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
-  ("Connections", &[Page::Accounts, Page::Secrets]),
+  ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust]),
   ("Product", &[Page::About]),
 ];
 
@@ -69,6 +71,7 @@ impl Page {
       Self::Profiles => "Profiles",
       Self::Accounts => "Accounts",
       Self::Secrets => "Secrets",
+      Self::Trust => "Trust",
       Self::About => "About",
     }
   }
@@ -84,6 +87,7 @@ impl Page {
       Self::Profiles => "icons/users.svg",
       Self::Accounts => "icons/key-round.svg",
       Self::Secrets => "icons/lock-keyhole.svg",
+      Self::Trust => "icons/shield-check.svg",
       Self::About => "icons/info.svg",
     }
   }
@@ -104,6 +108,7 @@ impl Page {
         ws_product::NAME
       ),
       Self::Secrets => "Passwords and keys that every terminal gets as environment variables, in every project. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
+      Self::Trust => "The projects you trust to run their own scripts, language servers and agent instructions, and the secrets each may receive. Everything is denied until you trust a project. Take trust or a secret back here.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }
   }
@@ -121,6 +126,7 @@ impl Page {
       Self::Secrets => {
         "password key token environment variable env keychain signing api secret terminal import export backup bundle dotenv rename select"
       }
+      Self::Trust => "trust trusted project revoke permission access secret grant language server script agent extension security",
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
   }
@@ -142,6 +148,7 @@ pub(crate) struct SettingsWindow {
   profiles: Entity<ProfileManager>,
   accounts: Entity<AccountsList>,
   secrets: Entity<SecretsList>,
+  trust: Entity<TrustList>,
   disk: Entity<DiskUsage>,
   updates: Entity<UpdatePanel>,
   search: Entity<InputState>,
@@ -165,6 +172,7 @@ impl SettingsWindow {
     cx: &mut Context<Self>,
   ) -> Self {
     let secrets = cx.new(|cx| SecretsList::new(model.clone(), window, cx));
+    let trust = cx.new(|cx| TrustList::new(model.clone(), workspace.clone(), cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
     let subscriptions = vec![
@@ -192,6 +200,7 @@ impl SettingsWindow {
       profiles,
       accounts,
       secrets,
+      trust,
       disk,
       updates,
       search,
@@ -600,6 +609,7 @@ impl SettingsWindow {
       Page::Profiles => self.profiles.clone().into_any_element(),
       Page::Accounts => self.accounts.clone().into_any_element(),
       Page::Secrets => self.secrets.clone().into_any_element(),
+      Page::Trust => self.trust.clone().into_any_element(),
       Page::About => self.about(cx).into_any_element(),
     };
     let page = self.page;

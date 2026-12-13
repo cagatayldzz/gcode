@@ -11,12 +11,19 @@ struct Service {
   requests: Mutex<Vec<(String, String, Option<Value>)>>,
   /// Whether every request fails, as when the service cannot be reached.
   failing: std::sync::atomic::AtomicBool,
+  /// Whether the project is untrusted, which denies the network.
+  untrusted: bool,
 }
 
 impl Service {
   /// A repository on `provider`.
   fn new(provider: Provider) -> Self {
-    Self { provider, requests: Mutex::default(), failing: Default::default() }
+    Self { provider, requests: Mutex::default(), failing: Default::default(), untrusted: false }
+  }
+
+  /// A repository on `provider` in a project the user has not trusted.
+  fn untrusted(provider: Provider) -> Self {
+    Self { untrusted: true, ..Self::new(provider) }
   }
 
   /// Makes every later request fail.
@@ -31,6 +38,10 @@ impl Service {
 }
 
 impl Host for Service {
+  fn allows(&self, capability: ws_extensions::Capability) -> bool {
+    !(self.untrusted && capability.needs_trust())
+  }
+
   fn repository(&self) -> Option<Repository> {
     let path = match self.provider {
       Provider::AzureDevOps => "org/project/_git/repo".to_string(),
@@ -131,6 +142,19 @@ fn the_count_follows_the_service_on_both_lists_and_on_refresh() {
   let before = host.log().len();
   panel.update(&Event::Refresh, &Fields::default(), &host);
   assert_eq!(host.log().len(), before);
+}
+
+/// In a project that is not trusted nothing is asked of the service; the panel says why and offers the trust dialog.
+#[test]
+fn an_untrusted_project_makes_no_request_and_asks_for_trust() {
+  let (host, mut panel) = (Service::untrusted(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Refresh, &Fields::default(), &host);
+  assert!(host.log().is_empty(), "no request may leave an untrusted project");
+  assert_eq!(panel.badge(), Some(0));
+  assert!(shown(&panel).0.contains(&"trust".to_string()));
+  let effects = panel.update(&click("trust"), &Fields::default(), &host);
+  assert!(matches!(effects.as_slice(), [Effect::AskTrust]));
 }
 
 /// A failed quiet refresh keeps the list and the count that were known.

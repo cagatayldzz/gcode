@@ -115,3 +115,58 @@ fn an_unknown_process_kind_is_never_widened() {
   assert!(!trust.allows("TOKEN", Path::new("/work/a"), ProcessKind::Shell));
   assert!(trust.allows("OK", Path::new("/work/a"), ProcessKind::Shell));
 }
+
+/// Language server approvals given before workspace trust existed become trusted projects, and the old list is emptied.
+#[test]
+fn old_language_approvals_become_trusted_projects() {
+  let dir = tempfile::tempdir().unwrap();
+  let project = dir.path().join("app");
+  std::fs::create_dir(&project).unwrap();
+  let gone = dir.path().join("gone");
+  let (preferences_path, trust_path) = (dir.path().join("preferences.json"), dir.path().join("trust.json"));
+  let preferences = ws_storage::Preferences { language_projects: vec![project.clone(), gone.clone()], ..Default::default() };
+  preferences.save(&preferences_path).unwrap();
+  assert_eq!(ws_storage::migrate_language_approvals(&preferences_path, &trust_path).unwrap(), 2);
+  let trust = Trust::load(&trust_path);
+  // A project that still exists is trusted; one that is gone is not.
+  assert!(trust.is_trusted(&project));
+  assert!(!trust.is_trusted(&gone));
+  assert!(ws_storage::Preferences::load(&preferences_path).language_projects.is_empty());
+  // Nothing is left to move the second time, and the trust stays.
+  assert_eq!(ws_storage::migrate_language_approvals(&preferences_path, &trust_path).unwrap(), 0);
+  assert!(Trust::load(&trust_path).is_trusted(&project));
+}
+
+/// When the trust file cannot be written the approvals stay where they were, so the next start tries again.
+#[test]
+fn a_failed_migration_keeps_the_old_approvals() {
+  let dir = tempfile::tempdir().unwrap();
+  let project = dir.path().join("app");
+  std::fs::create_dir(&project).unwrap();
+  let preferences_path = dir.path().join("preferences.json");
+  ws_storage::Preferences { language_projects: vec![project.clone()], ..Default::default() }.save(&preferences_path).unwrap();
+  // A folder where the trust file should be makes the write fail.
+  let trust_path = dir.path().join("trust.json");
+  std::fs::create_dir(&trust_path).unwrap();
+  assert!(ws_storage::migrate_language_approvals(&preferences_path, &trust_path).is_err());
+  assert_eq!(ws_storage::Preferences::load(&preferences_path).language_projects, vec![project]);
+}
+
+/// The access list of a project merges its own grants and the grants for every project, and is empty without trust.
+#[test]
+fn the_access_list_merges_grants_and_needs_trust() {
+  let root = Path::new("/work/a");
+  let mut trust = Trust::default();
+  trust.grant(grant("ZED", None, Some(ProcessKind::Shell)));
+  trust.grant(grant("ALPHA", Some("/work/a"), None));
+  trust.grant(grant("ALPHA", None, Some(ProcessKind::Agent)));
+  trust.grant(grant("OTHER", Some("/work/b"), None));
+  assert!(trust.access_for(root).is_empty(), "an untrusted project receives nothing");
+  trust.trust(root);
+  let access = trust.access_for(root);
+  assert_eq!(access.iter().map(|entry| entry.secret.as_str()).collect::<Vec<_>>(), ["ALPHA", "ZED"]);
+  assert_eq!(access[0].kinds, ProcessKind::ALL);
+  assert!(access[0].project_grant);
+  assert_eq!(access[1].kinds, [ProcessKind::Shell]);
+  assert!(!access[1].project_grant);
+}

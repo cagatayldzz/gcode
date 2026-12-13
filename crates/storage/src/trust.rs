@@ -5,6 +5,7 @@
 //! a secret, the project it may go to (`None`: every trusted project of the profile) and the kind of process it may go to (`None`:
 //! every kind). A grant never reaches a project that is not trusted, so taking trust back also takes every credential back.
 
+use crate::Preferences;
 use serde_json::{json, Value};
 use std::{
   io,
@@ -64,6 +65,16 @@ pub struct Trust {
   /// Canonical folders of the projects the user trusts.
   pub projects: Vec<PathBuf>,
   pub grants: Vec<Grant>,
+}
+
+/// One secret a trusted project may receive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Access {
+  pub secret: String,
+  /// The kinds of process that get it, in the order of [`ProcessKind::ALL`].
+  pub kinds: Vec<ProcessKind>,
+  /// Whether a grant that names this project is among the reasons.
+  pub project_grant: bool,
 }
 
 impl Trust {
@@ -148,6 +159,30 @@ impl Trust {
     self.grants.retain(|existing| existing != grant);
   }
 
+  /// The secrets the project at `root` may receive and which kinds of process get them, for a list that lets the user review access.
+  /// Only a trusted project receives anything; for an untrusted one the list is empty. Sorted by the name of the secret.
+  pub fn access_for(&self, root: &Path) -> Vec<Access> {
+    if !self.is_trusted(root) {
+      return Vec::new();
+    }
+    let mut names: Vec<&str> = self.grants.iter().map(|grant| grant.secret.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+      .into_iter()
+      .filter_map(|secret| {
+        let kinds: Vec<ProcessKind> =
+          ProcessKind::ALL.into_iter().filter(|kind| self.grants.iter().any(|grant| grant.covers(secret, root, *kind))).collect();
+        (!kinds.is_empty()).then(|| Access {
+          secret: secret.to_owned(),
+          kinds,
+          // A grant made for this project alone can be taken back from the project's own row; the others belong to the secret.
+          project_grant: self.grants.iter().any(|grant| grant.secret == secret && grant.project.as_deref() == Some(root)),
+        })
+      })
+      .collect()
+  }
+
   /// Drops every grant of a secret that no longer exists, so a new secret with the same name starts without access.
   pub fn forget_secret(&mut self, secret: &str) {
     self.grants.retain(|grant| grant.secret != secret);
@@ -159,4 +194,26 @@ impl Trust {
       grant.secret = new.to_owned();
     }
   }
+}
+
+/// Moves the projects whose language servers were approved before workspace trust existed (`language_projects` of the preferences)
+/// into the trusted projects, so that nobody is asked again. A language server runs code from the project, which is what trust
+/// means. The trust file is written first: when that fails nothing is removed from the preferences, and the next start tries again.
+/// Returns how many approvals were moved.
+pub fn migrate_language_approvals(preferences_path: &Path, trust_path: &Path) -> io::Result<usize> {
+  let mut preferences = Preferences::load(preferences_path);
+  if preferences.language_projects.is_empty() {
+    return Ok(0);
+  }
+  let mut trust = Trust::load(trust_path);
+  let moved = preferences.language_projects.len();
+  for root in std::mem::take(&mut preferences.language_projects) {
+    // Approvals were recorded under canonical roots; a folder that is gone is not trusted by a stale entry.
+    if root.exists() {
+      trust.trust(&root);
+    }
+  }
+  trust.save(trust_path)?;
+  preferences.save(preferences_path)?;
+  Ok(moved)
 }
