@@ -185,12 +185,33 @@ impl Workspace {
     if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
       return;
     }
+    // A script is the project's own code: it runs only in a project the user trusts, which is asked once.
+    if !self.project_trusted(&key.root, cx) {
+      let (key, script) = (key.clone(), script.clone());
+      self.ask_to_trust(
+        key.root.clone(),
+        "run its scripts",
+        move |this, window, cx| this.start_script(key.clone(), script.clone(), window, cx),
+        window,
+        cx,
+      );
+      return;
+    }
     // Start a new tab after the previous output has been dismissed. Commands are passed as literal arguments.
     let shell = std::env::var("SHELL")
       .ok()
       .filter(|shell| Path::new(shell).file_name().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "zsh" | "bash" | "sh" | "ksh")))
       .unwrap_or_else(|| "/bin/sh".into());
-    let Some(terminal) = self.start_program(key.root.clone(), Some(script.invocation(shell)), &script.name, window, cx) else { return };
+    let Some(terminal) = self.start_program(
+      key.root.clone(),
+      Some(script.invocation(shell)),
+      Launch { project: key.root.clone(), kind: ProcessKind::Script },
+      &script.name,
+      window,
+      cx,
+    ) else {
+      return;
+    };
     if let Some(old) = self.script_runs.remove(&key).and_then(|run| run.terminal) {
       if let Some(tabs) = self.terminal_tabs.get_mut(&key.root) {
         tabs.remove(&old);

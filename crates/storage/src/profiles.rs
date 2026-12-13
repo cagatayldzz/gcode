@@ -54,6 +54,11 @@ impl Profile {
     self.dir().join("accounts.json")
   }
 
+  /// Locate the trusted projects and credential grants owned by this profile.
+  pub fn trust_path(&self) -> PathBuf {
+    self.dir().join("trust.json")
+  }
+
   /// The prefix of this profile's entries in the Keychain, so that the same account connected in two profiles keeps two tokens.
   /// `None` for the default profile, whose entries are the ones that existed before profiles.
   pub fn keychain_namespace(&self) -> Option<String> {

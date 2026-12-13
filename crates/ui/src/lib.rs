@@ -177,6 +177,10 @@ actions!(
     EnableProjectLanguageServers,
     // Stops the language session and removes the project's approval.
     DisableProjectLanguageServers,
+    // Trusts the active project: its tasks, scripts and agent instructions may run, and granted credentials may reach them.
+    TrustProject,
+    // Takes trust and every credential grant of the active project back.
+    RevokeProjectTrust,
     // Switches between a combined patch and the selected file's patch.
     ToggleAllChanges,
     // Terminal panes: split side by side, split one above the other.

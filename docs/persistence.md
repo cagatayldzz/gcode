@@ -18,7 +18,8 @@ Everything gCode owns lives in one data directory:
 ├── extensions.json          the extensions switched on (see Extensions); shared by all profiles
 ├── projects.json            ┐
 ├── accounts.json            ├─ the "default" profile keeps these directly here
-├── preferences.json         ┘
+├── preferences.json         │
+├── trust.json               ┘  trusted projects and credential grants (mode 0600)
 ├── agent-worktrees/<profile>/<session>/{session.json,checkout/}
 ├── editor-recovery/         private unsaved editor snapshots for the default profile
 └── profiles/<id>/           another profile: its own projects.json, accounts.json, preferences.json, editor-recovery/
@@ -76,6 +77,7 @@ profiles do not.
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
 | `commit.json` | `ws_commitgen::Config` (API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
+| `trust.json` | `ws_storage::Trust`: `projects` (canonical folders the user trusts) and `grants` (`{secret, project?, process?}`); a missing or damaged file trusts nothing | when a project is trusted or revoked, or a grant is switched on or off in Settings → Secrets |
 | `secrets.json` | list of `{name, category, file?, chunks?}`; a text value is a Keychain item (account `secret:<NAME>`), a file is `chunks` items `secret:<NAME>#<n>` of base64 | when a secret is saved, recategorized or deleted in Settings or with the command line tool |
 | `window.json` | `WindowPlacement` (position, size, maximized or full screen) | half a second after the window stops moving or resizing, and at once when the window closes or the app quits |
 | `index/<hash>.idx` | `ProjectIndex` of one project | in the background when a project is opened and its saved index is no longer right |

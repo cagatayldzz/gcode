@@ -3,7 +3,35 @@
 use super::*;
 use crate::{CopySelection, GoToFile, OpenCommandPalette, PasteClipboard, SaveFile, SearchProject, ShowShortcuts};
 
+/// Which project a process starts for and what kind of process it is: together they decide which credentials it may receive.
+#[derive(Clone, Debug)]
+pub(crate) struct Launch {
+  /// The project folder (not the worktree or folder the process runs in).
+  pub project: PathBuf,
+  pub kind: ProcessKind,
+}
+
 impl Workspace {
+  /// The folder trust and grants are recorded under: the canonical path, so a link or a changed spelling never reads as another project.
+  pub(crate) fn trust_key(root: &Path) -> PathBuf {
+    root.canonicalize().unwrap_or_else(|_| root.to_owned())
+  }
+
+  /// Whether the user trusts the project at `root` to run its own tasks, scripts and agent instructions.
+  pub(crate) fn project_trusted(&self, root: &Path, cx: &App) -> bool {
+    self.settings.read(cx).trust.is_trusted(&Self::trust_key(root))
+  }
+
+  /// The credentials a process may receive: only the secrets granted for this project and kind, and none in an untrusted project.
+  /// Nothing is read from the Keychain when nothing can be granted.
+  fn credential_environment(&self, launch: &Launch, cx: &App) -> Vec<(String, String)> {
+    let trust = &self.settings.read(cx).trust;
+    ws_hosting::granted_secret_environment(&ws_storage::data_dir().join("secrets.json"), trust, &Self::trust_key(&launch.project), launch.kind)
+      .into_iter()
+      .map(|entry| (entry.name, entry.value))
+      .collect()
+  }
+
   /// The tabs of the open project's shells.
   pub(super) fn arrangement(&self) -> Option<&Arrangement<Entity<Terminal>>> {
     self.projects.active.as_ref().and_then(|root| self.terminal_tabs.get(root))
@@ -30,19 +58,23 @@ impl Workspace {
 
   /// Starts a shell in `root`; the caller puts it in a tab or a pane.
   pub(super) fn start_terminal(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Terminal>> {
-    self.start_program(root, None, "a shell", window, cx)
+    let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
+    self.start_program(root, None, launch, "a shell", window, cx)
   }
 
-  /// Starts `program` in `root` (the login shell for `None`); `what` names it in the notification when it cannot start.
-  pub(super) fn start_program(
+  /// Starts `program` in `root` (the login shell for `None`); `launch` says which project and kind of process the credentials are
+  /// granted for, and `what` names the program in the notification when it cannot start.
+  pub(crate) fn start_program(
     &mut self,
     root: PathBuf,
     program: Option<(String, Vec<String>)>,
+    launch: Launch,
     what: &str,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Option<Entity<Terminal>> {
-    let started = match Terminal::start(root, program, cx) {
+    let environment = self.credential_environment(&launch, cx);
+    let started = match Terminal::start(root, program, environment, cx) {
       Ok(started) => started,
       Err(error) => {
         window.push_notification(crate::failure(format!("Could not start {what}: {error}")), cx);
@@ -429,7 +461,8 @@ impl Workspace {
     }
     // Pass the file as a literal argument to Node and keep debugger input and output in its own terminal.
     let program = Some(("node".into(), vec!["inspect".into(), file.to_string_lossy().into_owned()]));
-    let Some(terminal) = self.start_program(root.clone(), program, "the Node debugger", window, cx) else { return };
+    let launch = Launch { project: root.clone(), kind: ProcessKind::Script };
+    let Some(terminal) = self.start_program(root.clone(), program, launch, "the Node debugger", window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     self.leave_project_settings();
     self.terminal_open = true;

@@ -28,6 +28,8 @@ pub(crate) struct SettingsModel {
   pub commitgen: Config,
   /// The connected hosting accounts (`accounts.json`); their tokens are in the Keychain.
   pub accounts: Accounts,
+  /// The trusted projects and credential grants of the profile (`trust.json`); everything is denied until the user allows it.
+  pub trust: ws_storage::Trust,
   /// The app's own updates.
   pub updates: UpdateState,
   /// The accounts whose permissions are being checked, by key.
@@ -186,6 +188,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     preferences: Preferences::load(&profile.preferences_path()),
     commitgen: if simulated { Config::default() } else { Config::load_or_import(&ws_hosting::KeychainStore::new(None)) },
     accounts: Accounts::load_in(&profile.accounts_path(), keychain_namespace),
+    trust: ws_storage::Trust::load(&profile.trust_path()),
     updates: UpdateState::new(simulated),
     rechecking: Vec::new(),
   });
@@ -240,4 +243,14 @@ pub(crate) fn choose_projects_folder(store: Store, cx: &mut App) {
     cx.update(|cx| store.update(cx, |preferences| preferences.projects_dir = Some(path)));
   })
   .detach();
+}
+
+impl SettingsModel {
+  /// Applies `change` to the profile's trust and grants and saves them at once, so a revocation takes effect for the next process
+  /// that starts. The error says why the file could not be written; the change still holds for this run.
+  pub(crate) fn change_trust(&mut self, change: impl FnOnce(&mut ws_storage::Trust), cx: &mut Context<Self>) -> std::io::Result<()> {
+    change(&mut self.trust);
+    cx.notify();
+    self.trust.save(&self.profile.trust_path())
+  }
 }

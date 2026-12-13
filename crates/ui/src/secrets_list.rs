@@ -25,6 +25,7 @@ use ws_hosting::{
   secrets_transfer::{self, Content, Portable},
   SecretKind, Secrets,
 };
+use ws_storage::ProcessKind;
 
 /// A file chosen for import, read and waiting for the user to confirm.
 struct ImportDraft {
@@ -79,12 +80,14 @@ pub(crate) struct SecretsList {
   working: bool,
   /// The running background job, kept on its owner so closing the page cancels it.
   job: Option<Task<()>>,
+  /// The profile's settings: its trust and credential grants are edited from the rows' menus.
+  model: Entity<SettingsModel>,
   _subscriptions: Vec<Subscription>,
 }
 
 impl SecretsList {
-  /// Reads the list and prepares the form. `_model` ties the list to a profile's window like the other pages.
-  pub fn new(_model: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  /// Reads the list and prepares the form. `model` ties the list to a profile's window and holds the grants of its secrets.
+  pub fn new(model: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter secrets"));
     let name = cx.new(|cx| InputState::new(window, cx).placeholder("NAME_OF_THE_VARIABLE"));
     let value = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Value"));
@@ -141,6 +144,7 @@ impl SecretsList {
       import: None,
       working: false,
       job: None,
+      model,
       _subscriptions: vec![on_filter, on_value, on_move, on_rename],
     }
   }
@@ -334,6 +338,8 @@ impl SecretsList {
     match self.secrets.rename(old, new) {
       Ok(()) => {
         self.error = None;
+        // The grants follow the secret to its new name.
+        self.change_trust(|trust| trust.rename_secret(old, new), cx);
         if self.selected.remove(old) {
           self.selected.insert(new.to_owned());
         }
@@ -427,6 +433,7 @@ impl SecretsList {
   /// Deletes secrets in the background and drops them from the selection.
   fn remove_many(&mut self, names: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
     let mut secrets = self.secrets.clone();
+    let removed = names.clone();
     for name in &names {
       self.selected.remove(name);
     }
@@ -444,10 +451,37 @@ impl SecretsList {
         .update(cx, |this, cx| {
           this.secrets = secrets;
           this.working = false;
+          // A deleted secret keeps no access, so a new secret with the same name starts without any.
+          for name in &removed {
+            this.change_trust(|trust| trust.forget_secret(name), cx);
+          }
           cx.notify();
         })
         .ok();
     }));
+  }
+
+  /// Applies a change to the profile's trust and grants and says so when it cannot be saved.
+  fn change_trust(&mut self, change: impl FnOnce(&mut ws_storage::Trust), cx: &mut Context<Self>) {
+    let result = self.model.update(cx, |model, cx| model.change_trust(change, cx));
+    if let Err(error) = result {
+      self.error = Some(format!("Could not save the credential access: {error}").into());
+    }
+  }
+
+  /// Turns one grant of a secret on or off.
+  fn toggle_grant(&mut self, grant: ws_storage::Grant, cx: &mut Context<Self>) {
+    self.change_trust(
+      |trust| {
+        if trust.has(&grant) {
+          trust.revoke(&grant);
+        } else {
+          trust.grant(grant);
+        }
+      },
+      cx,
+    );
+    cx.notify();
   }
 
   /// The form that adds a secret: name, category with a menu of the existing ones, value or file.
@@ -530,6 +564,7 @@ impl SecretsList {
     let selected = self.selected.contains(&item.name);
     let menu_list = list.clone();
     let name = item.name.clone();
+    let model = self.model.clone();
     h_flex()
       .id(SharedString::from(format!("secret-{}", item.name)))
       .gap_2()
@@ -620,10 +655,10 @@ impl SecretsList {
           .xsmall()
           .icon(Icon::empty().path("icons/ellipsis.svg"))
           .tooltip("Actions")
-          .dropdown_menu(move |menu, _, _| {
+          .dropdown_menu(move |menu, _, cx| {
             let (rename, replace, delete) = (menu_list.clone(), menu_list.clone(), menu_list.clone());
-            let (n1, n2, n3, n4) = (name.clone(), name.clone(), name.clone(), name.clone());
-            menu
+            let (n1, n2, n3, n4, n5) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
+            let menu = menu
               .item(
                 PopupMenuItem::new("Rename").on_click(move |_, window, cx| rename.update(cx, |this, cx| this.start_rename(n1.clone(), window, cx))),
               )
@@ -635,10 +670,19 @@ impl SecretsList {
                 cx.write_to_clipboard(ClipboardItem::new_string(n3.clone()));
               }))
               .separator()
-              .item(
-                PopupMenuItem::new("Delete")
-                  .on_click(move |_, window, cx| delete.update(cx, |this, cx| this.confirm_delete(vec![n4.clone()], window, cx))),
-              )
+              .label("Who may receive it")
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Shell), "Shells in every trusted project", cx))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Script), "Scripts in every trusted project", cx))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Agent), "Agents in every trusted project", cx));
+            // A project grant is listed for each trusted project: an untrusted one gets nothing even if it is ticked.
+            let menu = model.read(cx).trust.projects.clone().into_iter().fold(menu, |menu, project| {
+              let folder = project.file_name().map_or_else(|| project.display().to_string(), |name| name.to_string_lossy().into_owned());
+              menu.item(access_item(&menu_list, &model, &n5, Some(project), None, &format!("Everything in {folder}"), cx))
+            });
+            menu.separator().item(
+              PopupMenuItem::new("Delete")
+                .on_click(move |_, window, cx| delete.update(cx, |this, cx| this.confirm_delete(vec![n4.clone()], window, cx))),
+            )
           }),
       )
   }
@@ -902,4 +946,22 @@ impl Render for SecretsList {
           .text_color(theme.muted_foreground),
       )
   }
+}
+
+/// One menu entry that shows, and flips, whether `secret` may go to `process` (any kind for `None`) in `project` (every trusted
+/// project for `None`). A ticked entry is a recorded grant; it takes effect only in trusted projects.
+fn access_item(
+  list: &Entity<SecretsList>,
+  model: &Entity<SettingsModel>,
+  secret: &str,
+  project: Option<PathBuf>,
+  process: Option<ProcessKind>,
+  label: &str,
+  cx: &App,
+) -> PopupMenuItem {
+  let grant = ws_storage::Grant { secret: secret.to_owned(), project, process };
+  let ticked = model.read(cx).trust.has(&grant);
+  let list = list.clone();
+  PopupMenuItem::new(format!("{}{label}", if ticked { "✓ " } else { "    " }))
+    .on_click(move |_, _, cx| list.update(cx, |this, cx| this.toggle_grant(grant.clone(), cx)))
 }

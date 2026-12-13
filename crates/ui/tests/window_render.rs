@@ -326,9 +326,19 @@ fn a_window_moved_right_before_it_closes_is_still_remembered(cx: &mut TestAppCon
 
 /// Opens a window whose profile has one project, and returns it with the data directory that holds the project.
 fn open_window_with_project(cx: &mut TestAppContext) -> (Scratch, gpui_kit::AnyWindowHandle) {
+  open_window_with_project_trust(cx, false)
+}
+
+/// Like [`open_window_with_project`]; with `trusted` the profile already trusts the project, as after the user approved it.
+fn open_window_with_project_trust(cx: &mut TestAppContext, trusted: bool) -> (Scratch, gpui_kit::AnyWindowHandle) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(&project).expect("create the project");
+  if trusted {
+    // Trust is recorded under the canonical folder, which differs from the temporary path on macOS.
+    let canonical = project.canonicalize().expect("canonical project folder");
+    fs::write(data.path().join("trust.json"), serde_json::json!({ "projects": [canonical], "grants": [] }).to_string()).expect("write trust");
+  }
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string())
     .expect("write the project list");
   allow_shell_threads(cx);
@@ -682,7 +692,7 @@ fn the_split_editor_saves_its_focused_file_with_the_terminal_docked(cx: &mut Tes
 
 #[gpui_kit::test]
 fn project_scripts_run_only_on_request_and_keep_the_terminal_output(cx: &mut TestAppContext) {
-  let (data, handle) = open_window_with_project(cx);
+  let (data, handle) = open_window_with_project_trust(cx, true);
   let project = data.path().join("project");
   let marker = project.join("script-ran");
   fs::write(project.join("Makefile"), "smoke:\n\tprintf ran > script-ran\n").unwrap();
@@ -711,6 +721,28 @@ fn project_scripts_run_only_on_request_and_keep_the_terminal_output(cx: &mut Tes
     assert!(window.try_find("script-Makefile-smoke-Show Output").is_some());
   })
   .unwrap();
+}
+
+/// A project the user has not trusted does not run its scripts: Run asks for trust first and starts nothing.
+#[gpui_kit::test]
+fn an_untrusted_project_does_not_run_its_scripts(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let project = data.path().join("project");
+  let marker = project.join("script-ran");
+  fs::write(project.join("Makefile"), "smoke:\n\tprintf ran > script-ran\n").unwrap();
+
+  cx.dispatch_action(handle, ws_ui::ShowProjectScripts);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("script-Makefile-smoke-Run", cx);
+  })
+  .unwrap();
+  allow_shell_threads(cx);
+  std::thread::sleep(std::time::Duration::from_millis(500));
+  cx.run_until_parked();
+  assert!(!marker.exists(), "the script must wait for the user's trust");
+  assert!(!data.path().join("trust.json").exists(), "asking must not trust the project by itself");
 }
 
 #[gpui_kit::test]

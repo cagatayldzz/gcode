@@ -98,3 +98,24 @@ fn a_renamed_secret_keeps_its_content_and_category() {
   assert_eq!(fs::read(&values.iter().find(|entry| entry.name == "NEW_FILE").unwrap().value).unwrap(), vec![7u8; 5000]);
   assert!(store.get("OLD_KEY").is_none());
 }
+
+/// Only the secrets that a grant covers reach a process, and nothing reaches an untrusted project.
+#[test]
+fn only_granted_secrets_reach_a_trusted_project() {
+  use std::path::Path;
+  use ws_hosting::{filter_granted_secrets, SecretEntry};
+  use ws_storage::{Grant, ProcessKind, Trust};
+
+  let entry = |name: &str| SecretEntry { name: name.into(), category: String::new(), value: "value".into() };
+  let all = || vec![entry("A"), entry("B")];
+  let root = Path::new("/work/app");
+
+  let mut trust = Trust::default();
+  trust.grant(Grant { secret: "A".into(), project: None, process: Some(ProcessKind::Agent) });
+  assert!(filter_granted_secrets(all(), &trust, root, ProcessKind::Agent).is_empty(), "the project is not trusted");
+
+  trust.trust(root);
+  let names = |kind| filter_granted_secrets(all(), &trust, root, kind).into_iter().map(|entry| entry.name).collect::<Vec<_>>();
+  assert_eq!(names(ProcessKind::Agent), ["A"]);
+  assert!(names(ProcessKind::Shell).is_empty());
+}

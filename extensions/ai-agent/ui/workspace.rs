@@ -106,8 +106,13 @@ impl Workspace {
       .active
       .as_ref()
       .filter(|active| **active == root)
+      .filter(|_| self.project_trusted(&root, cx))
       .and(self.project_config.agent_instructions.as_deref())
       .map(ws_ai_agent::agents::instructions_message);
+    // Instructions written by the project reach the agent only when the user trusts the project.
+    if self.project_config.agent_instructions.is_some() && message.is_none() && !self.project_trusted(&root, cx) {
+      window.push_notification(Notification::info("This project's agent instructions were not sent. Trust the project to send them."), cx);
+    }
     if let Some(checkout) = &worktree {
       let Some(checkout) = checkout.to_str() else {
         window.push_notification(crate::failure("The agent worktree path is not valid UTF-8."), cx);
@@ -128,7 +133,10 @@ impl Workspace {
     }
     let program = (shell, arguments);
     let cwd = worktree.clone().unwrap_or_else(|| root.clone());
-    let Some(terminal) = self.start_program(cwd, Some(program), kind.label(), window, cx) else { return false };
+    let Some(terminal) = self.start_program(cwd, Some(program), Launch { project: root.clone(), kind: ProcessKind::Agent }, kind.label(), window, cx)
+    else {
+      return false;
+    };
     let active = self.projects.active.as_ref() == Some(&root);
     self.agent_tabs.entry(root).or_default().add(kind, terminal.clone(), worktree);
     if active {

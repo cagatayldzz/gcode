@@ -36,6 +36,18 @@ page for **View on …**, using an account to recognize a self-hosted host.
 Tokens reach the Keychain through the **standard input of `security -i`**, never through a command line. Everything that touches the network or
 the Keychain runs on a background thread.
 
+## Who may receive a stored secret (workspace trust)
+
+Stored secrets (Settings → Secrets) are **denied by default**. A process receives one only when both hold, per profile (`trust.json`, `ws_storage::Trust`):
+
+1. the project it starts for is **trusted** (the *Trust This Project* command, or the prompt when a project script runs), and
+2. a **grant** covers the start: a secret, the project (`None` = every trusted project) and the kind of process (`None` = every kind: shell, script, agent).
+
+`Workspace::credential_environment` builds each terminal's environment from `ws_hosting::granted_secret_environment`; the Keychain is not read at all when
+nothing can be granted. Taking trust back (*Revoke Trust for This Project*) removes the project's own grants; deleting or renaming a secret removes or moves
+its grants. Untrusted projects cannot run project tasks or manifest scripts, and the agent instructions of their config folder are not sent to agents.
+Language servers keep their separate per-project approval. The command line tool's `secrets run` is a deliberate command by the user and is not filtered.
+
 ## Asking the services less (`traffic`)
 
 Every request goes through `crates/hosting/src/traffic.rs`, so the app does not ask twice and does not run into a service's rate limit:

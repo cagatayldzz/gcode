@@ -131,9 +131,9 @@ impl Terminal {
     }
   }
 
-  /// Starts `program` (with its arguments) in `directory`, or the login shell for `None`. Kept apart from [`Terminal::new`] so a
+  /// Starts `program` (with its arguments) in `directory`, or the login shell for `None`, with `environment` added to its variables. Kept apart from [`Terminal::new`] so a
   /// failure can be reported before an entity exists.
-  pub fn start(directory: PathBuf, program: Option<(String, Vec<String>)>, cx: &App) -> std::io::Result<Started> {
+  pub fn start(directory: PathBuf, program: Option<(String, Vec<String>)>, environment: Vec<(String, String)>, cx: &App) -> std::io::Result<Started> {
     let (sender, receiver) = futures::channel::mpsc::unbounded::<SessionEvent>();
     let pending = Arc::new(AtomicBool::new(false));
     let notify_pending = pending.clone();
@@ -142,10 +142,8 @@ impl Terminal {
       program,
       working_directory: Some(directory.clone()),
       palette: Some(palette(cx)),
-      environment: ws_hosting::secret_environment(&ws_storage::data_dir().join("secrets.json"))
-        .into_iter()
-        .map(|entry| (entry.name, entry.value))
-        .collect(),
+      // The caller decides which credentials the process may receive (see `Workspace::credential_environment`).
+      environment,
     };
     let session = Session::spawn(options, 80, 24, move |event| {
       // Redraws are coalesced: one queued wakeup covers any number that follow.

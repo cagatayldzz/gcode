@@ -17,6 +17,7 @@ pub use api::{
 };
 pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use secrets::{
-  environment as secret_environment, files_directory as secret_files_directory, is_valid_name as is_secret_name, warm as warm_secrets,
-  Entry as SecretEntry, Kind as SecretKind, Secret, Secrets,
+  environment as secret_environment, files_directory as secret_files_directory, filter_granted as filter_granted_secrets,
+  granted_environment as granted_secret_environment, is_valid_name as is_secret_name, warm as warm_secrets, Entry as SecretEntry, Kind as SecretKind,
+  Secret, Secrets,
 };

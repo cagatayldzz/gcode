@@ -345,6 +345,21 @@ pub fn environment(list: &Path) -> Vec<Entry> {
   values
 }
 
+/// Keeps the entries that `trust` lets a process of `kind` started in the project at `root` receive. Nothing is kept for a project
+/// that is not trusted, and a secret without a covering grant never is.
+pub fn filter_granted(entries: Vec<Entry>, trust: &ws_storage::Trust, root: &Path, kind: ws_storage::ProcessKind) -> Vec<Entry> {
+  entries.into_iter().filter(|entry| trust.allows(&entry.name, root, kind)).collect()
+}
+
+/// The secrets a process of `kind` started in the project at `root` may receive: [`environment`] limited by [`filter_granted`].
+/// When nothing can be granted (no trust, no grant) the Keychain is not read at all.
+pub fn granted_environment(list: &Path, trust: &ws_storage::Trust, root: &Path, kind: ws_storage::ProcessKind) -> Vec<Entry> {
+  if !trust.is_trusted(root) || trust.grants.is_empty() {
+    return Vec::new();
+  }
+  filter_granted(environment(list), trust, root, kind)
+}
+
 /// Reads the Keychain on a background thread so that the first terminal does not wait for it.
 pub fn warm(list: PathBuf) {
   std::thread::spawn(move || {

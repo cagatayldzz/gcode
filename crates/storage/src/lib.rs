@@ -10,6 +10,7 @@ mod project_config;
 mod projects;
 mod recent;
 mod recovery;
+mod trust;
 mod window;
 
 pub use crash_log::{format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
@@ -24,4 +25,5 @@ pub use project_config::{config_folder, ConfigTask, EditorOverrides, ProjectConf
 pub use projects::{Category, LineEndings, Project, ProjectEditorSettings, ProjectList};
 pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
+pub use trust::{Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};

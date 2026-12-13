@@ -29,9 +29,9 @@ use crate::{
   updates::{AppUpdate, UpdatePanel},
   AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, CutEditorText, DeleteLine,
   DisableProjectLanguageServers, DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile,
-  MentionProjects, MoveLineDown, MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, SearchProject,
-  SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings,
-  ToggleTerminal, ViewOnHost,
+  MentionProjects, MoveLineDown, MoveLineUp, NewClaude, NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust,
+  SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment,
+  ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
@@ -74,7 +74,7 @@ use std::{
 use ws_ai_agent::agents::{AgentKind, AgentTabs};
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
 use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
-use ws_storage::{Category, Profile, Project, ProjectList, WindowMode, WindowPlacement};
+use ws_storage::{Category, ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod accounts;
 /// Agent session commands and panel of the AI Agent extension.
@@ -111,10 +111,12 @@ mod render_problems;
 mod safe_start;
 mod search;
 mod terminals;
+mod trust;
 mod worktrees;
 
 use file_actions::FileActions;
 use helpers::*;
+use terminals::Launch;
 
 /// Height of the top band: the traffic lights and the title.
 pub const TOOLBAR_HEIGHT: Pixels = px(40.);
@@ -1394,6 +1396,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::abort_git_operation))
       .on_action(cx.listener(Self::confirm_enable_language_servers))
       .on_action(cx.listener(Self::disable_language_servers))
+      .on_action(cx.listener(Self::trust_project))
+      .on_action(cx.listener(Self::revoke_project_trust))
       .on_action(cx.listener(Self::open_search_results))
       .on_action(cx.listener(Self::new_terminal))
       .on_action(cx.listener(Self::toggle_sidebar))
