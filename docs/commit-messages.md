@@ -28,7 +28,7 @@ The library is the `ws-commitgen` crate (`crates/commitgen/`). It belongs to the
 
 ## Configuration
 
-- Settings live in **`commit.json`** in the data directory (mode `0600`; it holds the API key). The first start without that file imports
+- Settings live in **`commit.json`** in the data directory (mode `0600` from creation). The **API key is not in it**: it is kept in the system credential store (`ws_hosting::TokenStore`, the macOS Keychain) under `commit:api-key`, and the file holds only the reference `api_key_ref`. A key an earlier version wrote into the file moves to the store on the first start and is removed from the file; if the store refuses it, the file is left as it was so the key is not lost. The key is read on demand (opening the settings, generating a message), never at startup. The first start without that file imports
   the values of an earlier `~/.opencommit` file once and never reads it again. `GCODE_DATA_DIR` moves the file for scratch runs.
 - The **commit instructions** are in `preferences.json` (`commit_instructions`: `None` is the built-in text, `Some("")` none at all).
 - Any OpenAI-compatible service works. A `provider` key written by an earlier version is ignored.

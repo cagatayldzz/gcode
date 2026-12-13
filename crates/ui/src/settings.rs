@@ -184,7 +184,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
   let model = cx.new(|_| SettingsModel {
     profile: profile.clone(),
     preferences: Preferences::load(&profile.preferences_path()),
-    commitgen: if simulated { Config::default() } else { Config::load_or_import() },
+    commitgen: if simulated { Config::default() } else { Config::load_or_import(&ws_hosting::KeychainStore::new(None)) },
     accounts: Accounts::load_in(&profile.accounts_path(), keychain_namespace),
     updates: UpdateState::new(simulated),
     rechecking: Vec::new(),

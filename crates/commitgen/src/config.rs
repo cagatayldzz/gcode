@@ -2,9 +2,13 @@
 
 use serde_json::{json, Map, Value};
 use std::{
-  fs, io,
+  fs,
   path::{Path, PathBuf},
 };
+use ws_hosting::TokenStore;
+
+/// The name the API key has in the credential store; `commit.json` holds only this reference, never the key.
+pub const API_KEY_REF: &str = "commit:api-key";
 
 pub const DEFAULT_MODEL: &str = "gpt-4o-mini";
 pub const DEFAULT_MAX_INPUT_TOKENS: u32 = 32_000;
@@ -37,8 +41,11 @@ pub const LANGUAGES: [(&str, &str); 10] = [
 /// The commit message settings, kept in one JSON file in the data directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
-  /// The API key; empty when none is set.
+  /// The API key; empty when none is set or while it has not been read from the credential store yet (see
+  /// [`Config::resolve_api_key`]). It is never written to `commit.json`.
   pub api_key: String,
+  /// A key is kept in the credential store under [`API_KEY_REF`], whether or not it has been read into `api_key` yet.
+  pub api_key_saved: bool,
   /// The base URL of an OpenAI-compatible API; empty for OpenAI.
   pub api_url: String,
   pub model: String,
@@ -64,6 +71,7 @@ impl Default for Config {
   fn default() -> Self {
     Self {
       api_key: String::new(),
+      api_key_saved: false,
       api_url: String::new(),
       model: DEFAULT_MODEL.into(),
       max_input_tokens: DEFAULT_MAX_INPUT_TOKENS,
@@ -96,14 +104,26 @@ fn flag(map: &Map<String, Value>, key: &str, default: bool) -> bool {
 impl Config {
   /// Tell the settings form whether the service needs a credential that is not set yet.
   pub fn needs_api_key(&self) -> bool {
-    self.api_key.is_empty() && self.api_url.is_empty()
+    self.api_key.is_empty() && !self.api_key_saved && self.api_url.is_empty()
+  }
+
+  /// Reads the key from the credential store into `api_key` when one is saved and it has not been read yet. This starts a
+  /// system program, so call it on demand (opening the settings, generating a message), never while the application starts.
+  pub fn resolve_api_key(&mut self, store: &dyn TokenStore) {
+    if self.api_key.is_empty() && self.api_key_saved {
+      self.api_key = store.get(API_KEY_REF).unwrap_or_default();
+    }
   }
 
   /// Reads the file; a missing or unreadable one gives the defaults, and a key that is not there keeps its default.
+  ///
+  /// A `commit.json` written by an earlier version holds the key itself (`api_key`); it is returned in `api_key` so
+  /// [`Config::load_migrated`] can move it. A current file holds only a reference, which sets `api_key_saved`.
   pub fn load(path: &Path) -> Self {
     let mut config = Self::default();
     let Some(Value::Object(map)) = fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()) else { return config };
     config.api_key = text(&map, "api_key").unwrap_or_default();
+    config.api_key_saved = text(&map, "api_key_ref").is_some();
     config.api_url = text(&map, "api_url").unwrap_or_default();
     config.model = text(&map, "model").unwrap_or(config.model);
     config.language = text(&map, "language").unwrap_or(config.language);
@@ -119,19 +139,33 @@ impl Config {
   }
 
   /// Loads `commit.json`. The first time (no file yet), takes over the settings of an earlier setup's `~/.opencommit` file and saves them.
-  pub fn load_or_import() -> Self {
+  /// A key found in either place moves into `store`.
+  pub fn load_or_import(store: &dyn TokenStore) -> Self {
     let path = config_path();
     if path.exists() {
-      return Self::load(&path);
+      return Self::load_migrated(&path, store);
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     match Self::import_dotfile(&home.join(".opencommit")) {
-      Some(config) => {
-        let _ = config.save(&path);
+      Some(mut config) => {
+        // When the key cannot be stored the settings stay usable for this run and the dotfile still has the key, so the
+        // next start imports it again.
+        let _ = config.save(&path, store);
         config
       }
       None => Self::default(),
     }
+  }
+
+  /// Loads the file and moves a key that an earlier version kept in it as plain text into `store`, then rewrites the file
+  /// without the key. If the key cannot be stored, the file is left alone and the key stays usable in memory, so it is never lost.
+  pub fn load_migrated(path: &Path, store: &dyn TokenStore) -> Self {
+    let mut config = Self::load(path);
+    // A key in the loaded file can only be the legacy plain text one: a current file holds a reference.
+    if !config.api_key.is_empty() {
+      let _ = config.save(path, store);
+    }
+    config
   }
 
   /// Reads the settings an earlier setup kept in a `KEY=value` dotfile (the `~/.opencommit` file), so an API key already there is not lost.
@@ -161,10 +195,22 @@ impl Config {
     Some(config)
   }
 
-  /// Writes the settings. The file is private to the user (it holds the key).
-  pub fn save(&self, path: &Path) -> io::Result<()> {
+  /// Writes the settings. The key goes to `store` and the file keeps only a reference to it; the file is private to the user
+  /// from the moment it is created. The caller must have read the key first ([`Config::resolve_api_key`]): an empty `api_key`
+  /// removes the saved one.
+  ///
+  /// If the key cannot be stored, nothing is written, so a file that still holds an older plain text key keeps it.
+  pub fn save(&mut self, path: &Path, store: &dyn TokenStore) -> Result<(), String> {
+    // The key is stored before the file is rewritten: a failure leaves the previous file, and the key it may hold, intact.
+    if self.api_key.is_empty() {
+      store.delete(API_KEY_REF);
+      self.api_key_saved = false;
+    } else {
+      store.set(API_KEY_REF, &self.api_key)?;
+      self.api_key_saved = true;
+    }
     let value = json!({
-      "api_key": self.api_key,
+      "api_key_ref": self.api_key_saved.then_some(API_KEY_REF),
       "api_url": self.api_url,
       "model": self.model,
       "language": self.language,
@@ -177,15 +223,9 @@ impl Config {
       "git_push": self.git_push,
     });
     if let Some(parent) = path.parent() {
-      fs::create_dir_all(parent)?;
+      fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let temporary = path.with_extension("tmp");
-    fs::write(&temporary, serde_json::to_string_pretty(&value).map_err(io::Error::other)? + "\n")?;
-    #[cfg(unix)]
-    {
-      use std::os::unix::fs::PermissionsExt as _;
-      fs::set_permissions(&temporary, fs::Permissions::from_mode(0o600))?;
-    }
-    fs::rename(&temporary, path)
+    let bytes = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())? + "\n";
+    ws_storage::write_private(path, bytes.as_bytes()).map_err(|error| error.to_string())
   }
 }

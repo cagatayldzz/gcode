@@ -124,3 +124,20 @@ fn a_corrupt_project_list_without_a_backup_loads_empty() {
   assert!(dir.join("projects.json.corrupt").exists());
   std::fs::remove_dir_all(dir).unwrap();
 }
+
+// A private write creates the file owner-only and narrows the mode of an earlier, wider copy.
+#[cfg(unix)]
+#[test]
+fn a_private_write_is_owner_only_and_narrows_an_older_copy() {
+  use std::os::unix::fs::PermissionsExt as _;
+  let dir = temp_dir("private");
+  let file = dir.join("secret.json");
+  ws_storage::write_private(&file, b"one").unwrap();
+  assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+  std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+  ws_storage::write_private(&file, b"two").unwrap();
+  assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
+  assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+  assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+  std::fs::remove_dir_all(dir).unwrap();
+}

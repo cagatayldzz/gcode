@@ -41,17 +41,21 @@ impl Workspace {
 
   /// Opens the dialog for the commit message generator: the commit message settings and the commit instructions.
   pub(crate) fn open_commit_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let (config, instructions) = {
+    let (mut config, instructions) = {
       let model = self.settings.read(cx);
       (model.commitgen.clone(), model.preferences.commit_instructions.clone())
     };
+    // The form shows the saved key, so it is read from the credential store now, when the user asks for the settings.
+    config.resolve_api_key(&commit_key_store(cx));
     let form = cx.new(|cx| CommitSettings::new(config, instructions, window, cx));
     self._dialog_subscription = Some(cx.subscribe_in(&form, window, |this, _, saved: &CommitSettingsSaved, window, cx| {
-      if let Err(error) = saved.config.save(&ws_commitgen::config_path()) {
+      // The key goes to the credential store; `commit.json` keeps only a reference to it.
+      let mut saved_config = saved.config.clone();
+      if let Err(error) = saved_config.save(&ws_commitgen::config_path(), &commit_key_store(cx)) {
         window.push_notification(crate::failure(format!("Could not save the commit message settings: {error}")), cx);
         return;
       }
-      let (config, instructions) = (saved.config.clone(), saved.instructions.clone());
+      let (config, instructions) = (saved_config, saved.instructions.clone());
       this.settings.update(cx, |model, cx| {
         model.commitgen = config;
         model.preferences.commit_instructions = instructions;
@@ -73,7 +77,8 @@ impl Workspace {
       window.push_notification(crate::failure("Choose at least one changed file to describe."), cx);
       return;
     }
-    let (config, instructions) = {
+    let store = commit_key_store(cx);
+    let (mut config, instructions) = {
       let model = self.settings.read(cx);
       (model.commitgen.clone(), model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()))
     };
@@ -88,6 +93,8 @@ impl Workspace {
       let root = root.clone();
       async move {
         let count = files.len();
+        // Reading the key starts a system program, so it happens here, off the interface thread.
+        config.resolve_api_key(&store);
         let diff = ws_activity::timed(
           "ui",
           || format!("build the diff of {count} files for the commit message"),
@@ -127,4 +134,10 @@ impl Workspace {
     })
     .detach();
   }
+}
+
+/// Where the commit message API key is kept: the system credential store, in its own namespace while a simulator is active so a
+/// simulated run never reads or replaces the user's key.
+pub(crate) fn commit_key_store(cx: &App) -> ws_hosting::KeychainStore {
+  ws_hosting::KeychainStore::new(ws_simulations::is_active(cx).then(|| format!("simulator:{}", ws_storage::data_dir().display())))
 }

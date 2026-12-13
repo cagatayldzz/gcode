@@ -108,6 +108,24 @@ fn write_atomic_checked(path: &Path, bytes: &[u8], check: impl FnOnce(&Path) -> 
   Ok(true)
 }
 
+/// Writes `bytes` to `path` atomically like [`write_atomic`], but the file is private to the user from the moment it exists: the
+/// temporary file is created with the owner-only mode (never widened and narrowed later), and the mode replaces the one of an
+/// earlier copy, so a file that held a secret never keeps looser permissions than this one.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+  // A symbolic link is followed so the link stays a link, as in `write_atomic`.
+  let target = match fs::symlink_metadata(path) {
+    Ok(_) => fs::canonicalize(path)?,
+    Err(error) if error.kind() == io::ErrorKind::NotFound => path.to_path_buf(),
+    Err(error) => return Err(error),
+  };
+  // `public = false` makes `tempfile` create the file with the owner-only mode on Unix.
+  let mut temporary = temporary_for(&target, false)?;
+  temporary.write_all(bytes)?;
+  temporary.as_file().sync_all()?;
+  temporary.persist(target).map_err(|error| error.error)?;
+  Ok(())
+}
+
 /// Creates a new file atomically and refuses to replace a destination that already exists.
 pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
   let mut temporary = temporary_for(path, true)?;

@@ -13,7 +13,7 @@ mod recovery;
 mod window;
 
 pub use crash_log::{format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
-pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, FileVersion};
+pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, write_private, FileVersion};
 pub use launch_guard::{
   begin_launch, begin_launch_in, finish_launch, finish_launch_in, launch_marker, safe_start_pending, take_safe_start, LaunchOutcome,
 };
