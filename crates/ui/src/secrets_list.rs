@@ -433,24 +433,29 @@ impl SecretsList {
   /// Deletes secrets in the background and drops them from the selection.
   fn remove_many(&mut self, names: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
     let mut secrets = self.secrets.clone();
-    let removed = names.clone();
     for name in &names {
       self.selected.remove(name);
     }
     self.working = true;
     self.job = Some(cx.spawn_in(window, async move |this, cx| {
-      let secrets = cx
+      let (secrets, removed, failure) = cx
         .background_spawn(async move {
+          let (mut removed, mut failure) = (Vec::new(), None);
           for name in &names {
-            secrets.remove(name);
+            // A secret that cannot be removed stays listed with its content; the first reason is shown.
+            match secrets.remove(name) {
+              Ok(()) => removed.push(name.clone()),
+              Err(error) => failure = failure.or(Some(error)),
+            }
           }
-          secrets
+          (secrets, removed, failure)
         })
         .await;
       this
         .update(cx, |this, cx| {
           this.secrets = secrets;
           this.working = false;
+          this.error = failure.map(SharedString::from);
           // A deleted secret keeps no access, so a new secret with the same name starts without any.
           for name in &removed {
             this.change_trust(|trust| trust.forget_secret(name), cx);

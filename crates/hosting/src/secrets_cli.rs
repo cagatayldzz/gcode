@@ -114,7 +114,7 @@ fn command(args: Vec<String>) -> Result<i32, String> {
     }
     "remove" => {
       let [name] = args.as_slice() else { return Err("remove needs a NAME".into()) };
-      secrets.remove(name);
+      secrets.remove(name)?;
       Ok(0)
     }
     "env" | "run" => {

@@ -34,7 +34,7 @@ fn secrets_are_listed_stored_and_removed() {
   assert!(secrets.set_in(&store, "MULTI", "", "a\nb").is_err());
   secrets.set_category("API_KEY", "ios").unwrap();
   assert_eq!(Secrets::load(&path).items[0].category, "ios");
-  secrets.remove_in(&store, "API_KEY");
+  secrets.remove_in(&store, "API_KEY").unwrap();
   assert!(Secrets::load(&path).items.is_empty());
   assert!(secrets.values_in(&store, &files).is_empty());
 }
