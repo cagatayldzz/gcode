@@ -5,6 +5,19 @@ use serde_json::Value;
 #[cfg(target_os = "macos")]
 use std::process::Command;
 
+/// The oldest iOS version whose simulators are offered; devices on older runtimes are left out of the list.
+pub const MIN_IOS_VERSION: u32 = 17;
+
+/// The major version of an iOS runtime identifier such as `com.apple.CoreSimulator.SimRuntime.iOS-18-0`; `None` for any other platform.
+pub fn runtime_major(runtime: &str) -> Option<u32> {
+  runtime.strip_prefix("com.apple.CoreSimulator.SimRuntime.iOS-")?.split('-').next()?.parse().ok()
+}
+
+/// Whether simulators of this runtime are offered: an iOS runtime of at least [`MIN_IOS_VERSION`].
+pub fn is_supported_runtime(runtime: &str) -> bool {
+  runtime_major(runtime).is_some_and(|major| major >= MIN_IOS_VERSION)
+}
+
 /// An iOS device that Xcode lists as available.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IosDevice {
@@ -145,7 +158,8 @@ fn list_devices(xcrun: &std::path::Path) -> Result<Vec<IosDevice>, String> {
   let value: Value = serde_json::from_slice(&output.stdout).map_err(|error| format!("Invalid simulator device list: {error}"))?;
   let mut devices = Vec::new();
   for (runtime, entries) in value.get("devices").and_then(Value::as_object).into_iter().flatten() {
-    if !runtime.starts_with("com.apple.CoreSimulator.SimRuntime.iOS-") {
+    // Other Apple platforms and iOS versions older than the minimum are not offered.
+    if !is_supported_runtime(runtime) {
       continue;
     }
     for device in entries.as_array().into_iter().flatten().filter(|device| device["isAvailable"].as_bool() == Some(true)) {

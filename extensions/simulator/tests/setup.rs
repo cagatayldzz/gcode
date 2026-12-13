@@ -90,8 +90,8 @@ fn setup_installs_packages_only_after_the_licenses_are_accepted() {
   assert!(io.reviewed[0].contains("License text"));
   let commands = std::fs::read_to_string(log).unwrap();
   assert!(commands.contains("--licenses"));
-  assert!(commands.contains("--install platform-tools emulator system-images;android-35;google_apis;arm64-v8a"));
-  assert!(commands.contains("create avd --name Android_API_35"));
+  assert!(commands.contains("--install platform-tools emulator system-images;android-36;google_apis;arm64-v8a"));
+  assert!(commands.contains("create avd --name Android_API_36"));
   // The review pass declined every license and the second pass accepted them, in that order.
   let declined = commands.find("declined").unwrap();
   assert!(commands.find("accepted").unwrap() > declined);

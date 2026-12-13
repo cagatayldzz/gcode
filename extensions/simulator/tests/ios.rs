@@ -41,3 +41,17 @@ esac
   ios::delete_with(&tool, id).unwrap();
   assert_eq!(fs::read_to_string(deleted).unwrap().trim(), id);
 }
+
+/// Only iOS runtimes of the minimum version or newer are offered; older ones and other Apple platforms are not.
+#[test]
+fn only_ios_runtimes_from_the_minimum_version_are_offered() {
+  let runtime = |name: &str| format!("com.apple.CoreSimulator.SimRuntime.{name}");
+  assert_eq!(ios::MIN_IOS_VERSION, 17);
+  assert_eq!(ios::runtime_major(&runtime("iOS-18-0")), Some(18));
+  assert_eq!(ios::runtime_major(&runtime("watchOS-11-0")), None);
+  assert!(ios::is_supported_runtime(&runtime("iOS-17-0")));
+  assert!(ios::is_supported_runtime(&runtime("iOS-27-0")));
+  assert!(!ios::is_supported_runtime(&runtime("iOS-16-4")));
+  assert!(!ios::is_supported_runtime(&runtime("tvOS-18-0")));
+  assert!(!ios::is_supported_runtime("iOS-18-0"));
+}
