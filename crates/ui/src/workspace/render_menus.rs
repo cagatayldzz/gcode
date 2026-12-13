@@ -351,7 +351,7 @@ impl Workspace {
 
       // The tabs: Branches, and Pull Requests when a connected account serves the repository.
       let count = match &state {
-        PullRequests::Loaded(found) if !found.is_empty() => format!(" ({})", found.len()),
+        PullRequests::Loaded(found) if !found.items.is_empty() => format!(" ({}{})", found.items.len(), if found.next.is_some() { "+" } else { "" }),
         _ => String::new(),
       };
       let tabs = hosted.as_ref().map(|_| {
@@ -510,6 +510,20 @@ impl Workspace {
               .tooltip("Refresh")
               .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.load_pull_requests(true, cx)))
           };
+          // Keep the next-page action visible even when none of the loaded rows matches the filter.
+          let footer = match &state {
+            PullRequests::Loaded(listing) => {
+              let workspace = workspace.clone();
+              Some(crate::hosting_listing::listing_footer(
+                listing.next.is_some(),
+                self.pr_task.is_some(),
+                listing.error.clone().or_else(|| listing.status.clone()),
+                cx,
+                move |_, _, cx| workspace.update(cx, |this, cx| this.load_more_pull_requests(cx)),
+              ))
+            }
+            _ => None,
+          };
           let list = match state {
             PullRequests::Idle | PullRequests::Loading => h_flex()
               .gap_2()
@@ -522,6 +536,7 @@ impl Workspace {
             PullRequests::Failed(message) => Label::new(message).p_2().text_color(theme.danger).into_any_element(),
             PullRequests::Loaded(found) => {
               let shown: Vec<_> = found
+                .items
                 .iter()
                 .filter(|request| {
                   lowered.is_empty()
@@ -531,10 +546,10 @@ impl Workspace {
                 })
                 .cloned()
                 .collect();
-              if found.is_empty() {
+              if found.items.is_empty() && found.next.is_none() {
                 Label::new("No open pull requests").px_2().py_3().text_center().text_color(theme.muted_foreground).into_any_element()
               } else if shown.is_empty() {
-                Label::new("No matching pull requests").px_2().py_1().text_color(theme.muted_foreground).into_any_element()
+                Label::new("No matching pull requests in loaded results").px_2().py_1().text_color(theme.muted_foreground).into_any_element()
               } else {
                 Self::scrolling_list(
                   div().id("pull-request-list").max_h(menu_height).overflow_y_scroll().track_scroll(&self.branch_scroll).child(v_flex().children(
@@ -585,6 +600,7 @@ impl Workspace {
             .gap_2()
             .child(h_flex().gap_2().items_center().px_3().child(div().flex_1().child(crate::components::soft_input(&filter, cx))).child(refresh))
             .child(div().child(list))
+            .children(footer.map(|footer| div().px_3().child(footer)))
             .child(div().h_px().bg(palette.border))
             .child(div().px_3().pb_3().child(create))
             .into_any_element()

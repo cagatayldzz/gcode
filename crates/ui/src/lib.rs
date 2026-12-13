@@ -25,6 +25,7 @@ mod explorer;
 mod extensions;
 mod file_icons;
 mod find_bar;
+mod hosting_listing;
 mod job_scope;
 mod labels;
 mod line_comments;

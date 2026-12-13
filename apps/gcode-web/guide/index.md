@@ -8,7 +8,7 @@ Open a project, edit a file, run a command, and review your changes in one macOS
 
 ## Install
 
-You need an Apple Silicon Mac running macOS 15 or later.
+The macOS installation below requires an Apple Silicon Mac running macOS 15 or later. See [platform support](./platforms.md) for Linux and Windows archives and their validation status.
 
 1. Download the latest macOS ZIP from [GitHub Releases](https://github.com/cagatayldzz/gcode/releases/latest).
 2. Unzip the download and move the app to **Applications**.

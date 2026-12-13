@@ -4,7 +4,7 @@ use crate::traffic::{self, Answer};
 use crate::transport;
 use crate::{Connection, Provider, RepoRef};
 use serde_json::{json, Value};
-use std::time::Instant;
+use std::{collections::HashSet, time::Instant};
 
 /// A repository the account can see.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +44,12 @@ pub struct NewPullRequest {
 
 const AZURE_VERSION: &str = "7.1";
 const PAGE_SIZE: usize = 100;
-const MAX_PAGES: usize = 3;
+
+/// Identifies a response reused within the cache freshness interval.
+const CACHED_RESPONSE: &str = "ok (kept, not asked again)";
+
+/// Identifies an older cached response served while the provider is rate limiting reads.
+const STALE_RESPONSE: &str = "ok (an older answer: the service is limiting requests)";
 
 /// Encode the credentials used by the Azure DevOps Basic authorization header.
 fn base64(input: &[u8]) -> String {
@@ -152,7 +157,7 @@ impl Connection {
     // Held while asking: an identical read waits here and then finds the answer fresh.
     let mut slot = traffic::lock(&slot);
     if let Some(answer) = slot.fresh() {
-      return Ok((answer.value.clone(), captured(answer), "ok (kept, not asked again)"));
+      return Ok((answer.value.clone(), captured(answer), CACHED_RESPONSE));
     }
     let conditional: Vec<(&str, String)> = match (&slot.etag, &slot.answer) {
       (Some(etag), Some(_)) => vec![("If-None-Match", etag.clone())],
@@ -171,7 +176,7 @@ impl Connection {
       // While the service must be left alone, the last answer is better than none.
       Err(error) if error.contains(traffic::RATE_LIMITED) && slot.answer.is_some() => {
         let answer = slot.answer.clone().unwrap_or_else(|| Answer { value: Value::Null, headers: Vec::new() });
-        Ok((answer.value.clone(), captured(&answer), "ok (an older answer: the service is limiting requests)"))
+        Ok((answer.value.clone(), captured(&answer), STALE_RESPONSE))
       }
       Err(error) => Err(error),
     }
@@ -366,67 +371,158 @@ pub fn verify(connection: &Connection) -> Result<String, String> {
   }
 }
 
-/// The repositories the account can see, most recently active first, up to a few hundred.
-pub fn repositories(connection: &Connection) -> Result<Vec<Repository>, String> {
-  let api = connection.api();
-  let mut found = Vec::new();
-  match connection.account.provider {
-    Provider::GitHub | Provider::GitLab => {
-      for page in 1..=MAX_PAGES {
-        let url = match connection.account.provider {
-          Provider::GitHub => format!("{api}/user/repos?per_page={PAGE_SIZE}&sort=pushed&page={page}"),
-          _ => format!("{api}/projects?membership=true&per_page={PAGE_SIZE}&order_by=last_activity_at&page={page}"),
-        };
-        let items = connection.get(&url)?;
-        let items = items.as_array().cloned().unwrap_or_default();
-        let count = items.len();
-        for item in items {
-          let text = |key: &str| item[key].as_str().unwrap_or_default().to_string();
-          found.push(if connection.account.provider == Provider::GitHub {
-            Repository {
-              name: text("full_name"),
-              clone_url: text("clone_url"),
-              private: item["private"].as_bool().unwrap_or(false),
-              description: text("description"),
-            }
-          } else {
-            Repository {
-              name: text("path_with_namespace"),
-              clone_url: text("http_url_to_repo"),
-              private: item["visibility"].as_str() == Some("private"),
-              description: text("description"),
-            }
-          });
-        }
-        if count < PAGE_SIZE {
-          break;
-        }
-      }
+/// The next request for one listing. The original endpoint ties it to the same listing.
+#[derive(Clone)]
+pub struct PageCursor {
+  first: String,
+  url: String,
+  offset: usize,
+  visited: HashSet<String>,
+}
+
+/// One page and the provider status observed while loading it.
+pub struct ListingPage<T> {
+  pub items: Vec<T>,
+  pub next: Option<PageCursor>,
+  pub status: Option<String>,
+}
+
+/// Extract the next target from a GitHub or GitLab Link response header.
+fn next_link(header: &str) -> Option<&str> {
+  header.split('<').skip(1).find_map(|link| {
+    let (target, attributes) = link.split_once('>')?;
+    let attributes = attributes.trim().trim_end_matches(',');
+    attributes.split(';').any(|attribute| matches!(attribute.trim(), "rel=\"next\"" | "rel=next")).then_some(target)
+  })
+}
+
+/// Read one provider page, validating its continuation before it can be used with credentials.
+fn listing_page<T>(
+  connection: &Connection,
+  first: String,
+  cursor: Option<&PageCursor>,
+  azure_offset: bool,
+  parse: impl Fn(&Value) -> Option<T>,
+) -> Result<ListingPage<T>, String> {
+  let mut offset = 0;
+  let mut url = first.as_str();
+  if let Some(cursor) = cursor {
+    if cursor.first != first {
+      return Err("The listing changed. Refresh it before loading more results.".into());
     }
-    Provider::AzureDevOps => {
-      let items = connection.get(&format!("{api}/_apis/git/repositories?api-version={AZURE_VERSION}"))?;
-      for item in items["value"].as_array().cloned().unwrap_or_default() {
-        let name = item["name"].as_str().unwrap_or_default();
-        let project = item["project"]["name"].as_str().unwrap_or_default();
-        // The address Azure DevOps gives has the organization as a user name (`https://org@dev.azure.com/…`).
-        let remote = item["remoteUrl"].as_str().unwrap_or_default();
-        let clone_url = match remote.split_once('@') {
-          Some((scheme, rest)) if scheme.contains("://") => format!("{}://{rest}", scheme.split("://").next().unwrap_or("https")),
-          _ => remote.to_string(),
-        };
-        if !item["isDisabled"].as_bool().unwrap_or(false) {
-          found.push(Repository {
-            name: format!("{project}/{name}"),
-            clone_url,
-            private: item["project"]["visibility"].as_str() == Some("private"),
-            description: String::new(),
-          });
-        }
-      }
-      found.sort_by_key(|repository| repository.name.to_lowercase());
-    }
+    url = &cursor.url;
+    offset = cursor.offset;
   }
-  Ok(found)
+  let provider = connection.account.provider;
+  let (answer, headers, how) = connection.exchange("GET", url, None, &["link", "x-next-page"])?;
+  let values = if provider == Provider::AzureDevOps { &answer["value"] } else { &answer };
+  let values = values.as_array().ok_or("The hosting service did not return a valid list.")?;
+
+  // GitLab can omit the Link header on self-hosted instances. Azure PRs use numeric offsets.
+  let next = if matches!(provider, Provider::GitHub | Provider::GitLab) {
+    if let Some(target) = headers[0].as_deref().and_then(next_link) {
+      // Apply the same origin restriction as HTTP redirects before sending a token.
+      let target = if target.starts_with('?') { format!("{}{target}", url.split('?').next().unwrap_or(url)) } else { target.to_owned() };
+      Some(transport::redirect_target(url, &target)?)
+    } else if provider == Provider::GitLab {
+      headers[1].as_deref().and_then(|page| page.parse::<usize>().ok()).filter(|page| *page > 0).map(|page| format!("{first}&page={page}"))
+    } else {
+      None
+    }
+  } else if azure_offset && values.len() >= PAGE_SIZE {
+    offset += values.len();
+    Some(format!("{first}&$skip={offset}"))
+  } else {
+    None
+  };
+
+  // Surface stale cached rows while the provider is asking us to wait.
+  let wait = traffic::blocked(traffic::host_of(url));
+  let status = match (how == STALE_RESPONSE, wait) {
+    (true, Some(wait)) => Some(format!("Showing older cached results. The service is rate limiting requests {}.", traffic::describe_wait(wait))),
+    (true, None) => Some("Showing older cached results. Refresh to check for updates.".into()),
+    (false, Some(wait)) => Some(traffic::rate_limited(provider.label(), wait)),
+    (false, None) if how == CACHED_RESPONSE => Some("Showing recent cached results.".into()),
+    (false, None) => None,
+  };
+  // Detect cycles in both complete listings and incremental requests.
+  let mut visited = cursor.map_or_else(HashSet::new, |cursor| cursor.visited.clone());
+  visited.insert(url.to_owned());
+  if next.as_ref().is_some_and(|next| visited.contains(next)) {
+    return Err("The hosting service repeated a pagination link. Refresh the list and try again.".into());
+  }
+  let items = values.iter().filter_map(parse).collect();
+  Ok(ListingPage { items, status, next: next.map(|url| PageCursor { first, url, offset, visited }) })
+}
+
+/// Follow every page for callers that need the complete listing, rejecting cyclic provider links.
+fn collect_pages<T>(mut fetch: impl FnMut(Option<&PageCursor>) -> Result<ListingPage<T>, String>) -> Result<Vec<T>, String> {
+  let mut cursor = None;
+  let mut items = Vec::new();
+  loop {
+    let page = fetch(cursor.as_ref())?;
+    items.extend(page.items);
+    let Some(next) = page.next else { return Ok(items) };
+    cursor = Some(next);
+  }
+}
+
+/// Read a page of repositories visible to the connected account.
+pub fn repository_page(connection: &Connection, cursor: Option<&PageCursor>) -> Result<ListingPage<Repository>, String> {
+  let api = connection.api();
+  let provider = connection.account.provider;
+  let first = match provider {
+    Provider::GitHub => format!("{api}/user/repos?per_page={PAGE_SIZE}&sort=pushed"),
+    Provider::GitLab => format!("{api}/projects?membership=true&per_page={PAGE_SIZE}&order_by=last_activity_at"),
+    Provider::AzureDevOps => format!("{api}/_apis/git/repositories?api-version={AZURE_VERSION}"),
+  };
+  let mut page = listing_page(connection, first, cursor, false, |item| parse_repository(provider, item))?;
+  if provider == Provider::AzureDevOps {
+    page.items.sort_by_key(|repository| repository.name.to_lowercase());
+  }
+  Ok(page)
+}
+
+/// The complete set of visible repositories.
+pub fn repositories(connection: &Connection) -> Result<Vec<Repository>, String> {
+  collect_pages(|cursor| repository_page(connection, cursor))
+}
+
+/// Normalize the repository fields used by the clone picker.
+fn parse_repository(provider: Provider, item: &Value) -> Option<Repository> {
+  let text = |key: &str| item[key].as_str().unwrap_or_default().to_string();
+  Some(match provider {
+    Provider::GitHub => Repository {
+      name: text("full_name"),
+      clone_url: text("clone_url"),
+      private: item["private"].as_bool().unwrap_or(false),
+      description: text("description"),
+    },
+    Provider::GitLab => Repository {
+      name: text("path_with_namespace"),
+      clone_url: text("http_url_to_repo"),
+      private: item["visibility"].as_str() == Some("private"),
+      description: text("description"),
+    },
+    Provider::AzureDevOps => {
+      if item["isDisabled"].as_bool().unwrap_or(false) {
+        return None;
+      }
+      let project = item["project"]["name"].as_str().unwrap_or_default();
+      // Azure DevOps may include the organization as the username in the clone URL.
+      let remote = item["remoteUrl"].as_str().unwrap_or_default();
+      let clone_url = match remote.split_once('@') {
+        Some((scheme, rest)) if scheme.contains("://") => format!("{}://{rest}", scheme.split("://").next().unwrap_or("https")),
+        _ => remote.to_string(),
+      };
+      Repository {
+        name: format!("{project}/{}", text("name")),
+        clone_url,
+        private: item["project"]["visibility"].as_str() == Some("private"),
+        description: String::new(),
+      }
+    }
+  })
 }
 
 /// Normalize the provider response into the pull request model shown by the app.
@@ -472,24 +568,26 @@ fn azure_repository_path(api: &str, repository: &RepoRef) -> String {
   format!("{api}/{}/_apis/git/repositories/{}", encode(repository.project.as_deref().unwrap_or_default()), encode(&repository.name))
 }
 
-/// The open pull requests of a repository, newest first.
-pub fn pull_requests(connection: &Connection, repository: &RepoRef) -> Result<Vec<PullRequest>, String> {
+/// Read a page of open pull requests.
+pub fn pull_request_page(connection: &Connection, repository: &RepoRef, cursor: Option<&PageCursor>) -> Result<ListingPage<PullRequest>, String> {
   let api = connection.api();
   let provider = connection.account.provider;
-  let (url, field) = match provider {
-    Provider::GitHub => (format!("{api}/repos/{}/{}/pulls?state=open&per_page={PAGE_SIZE}", repository.namespace, repository.name), None),
+  let first = match provider {
+    Provider::GitHub => format!("{api}/repos/{}/{}/pulls?state=open&per_page={PAGE_SIZE}", repository.namespace, repository.name),
     Provider::GitLab => {
-      (format!("{api}/projects/{}/merge_requests?state=opened&order_by=created_at&per_page={PAGE_SIZE}", encode(&repository.full_name())), None)
+      format!("{api}/projects/{}/merge_requests?state=opened&order_by=created_at&per_page={PAGE_SIZE}", encode(&repository.full_name()))
     }
     Provider::AzureDevOps => {
-      (format!("{}/pullrequests?searchCriteria.status=active&api-version={AZURE_VERSION}", azure_repository_path(&api, repository)), Some("value"))
+      format!("{}/pullrequests?searchCriteria.status=active&api-version={AZURE_VERSION}&$top={PAGE_SIZE}", azure_repository_path(&api, repository))
     }
   };
-  let answer = connection.get(&url)?;
-  let items = field.map_or(&answer, |field| &answer[field]).as_array().cloned().unwrap_or_default();
-  let base = connection.account.base_url();
-  let base = format!("{base}/{}", connection.account.organization.as_deref().unwrap_or_default());
-  Ok(items.iter().map(|item| parse_request(provider, item, repository, &base)).collect())
+  let base = format!("{}/{}", connection.account.base_url(), connection.account.organization.as_deref().unwrap_or_default());
+  listing_page(connection, first, cursor, true, |item| Some(parse_request(provider, item, repository, &base)))
+}
+
+/// The complete set of open pull requests, newest first.
+pub fn pull_requests(connection: &Connection, repository: &RepoRef) -> Result<Vec<PullRequest>, String> {
+  collect_pages(|cursor| pull_request_page(connection, repository, cursor))
 }
 
 /// Opens a pull request.

@@ -342,7 +342,7 @@ impl RemoteWork {
 enum PullRequests {
   Idle,
   Loading,
-  Loaded(Vec<PullRequest>),
+  Loaded(crate::hosting_listing::HostingListing<PullRequest>),
   Failed(SharedString),
 }
 
@@ -519,6 +519,8 @@ pub struct Workspace {
   pull_requests: PullRequests,
   /// Which load the listed pull requests belong to, so a slow answer for another project is ignored.
   pr_epoch: u64,
+  /// Retain the active pull request page while the workspace owns it.
+  pr_task: Option<Task<()>>,
   /// Which read of the history the listed commits belong to.
   history_epoch: u64,
   /// What `ws_git::history_stamp` said at the last refresh: the History list is read again when it changes.
@@ -578,8 +580,8 @@ pub struct Workspace {
   agent_tabs: HashMap<PathBuf, AgentTabs<Entity<Terminal>>>,
   agent_worktree_task: Option<Task<()>>,
   agent_review_task: Option<Task<()>>,
-  /// A commit message is being generated.
-  generating: bool,
+  /// Own the active commit message job so closing the workspace cancels it.
+  commit_generation: Option<commit_box::CommitGeneration>,
   /// What each project holds, read when the project menu opens and while it is open.
   project_status: HashMap<PathBuf, ProjectStatus>,
   /// Preview changed files, outgoing commits, and terminal activity on the active simulated project.
@@ -798,6 +800,7 @@ impl Workspace {
       all_changes_open: false,
       pull_requests: PullRequests::Idle,
       pr_epoch: 0,
+      pr_task: None,
       history_epoch: 0,
       history_stamp: None,
       history_loaded: None,
@@ -832,7 +835,7 @@ impl Workspace {
       agent_tabs: HashMap::new(),
       agent_worktree_task: None,
       agent_review_task: None,
-      generating: false,
+      commit_generation: None,
       project_status: HashMap::new(),
       simulation_project_marks: [false; 3],
       simulation_panel_open: false,

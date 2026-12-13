@@ -13,6 +13,8 @@ Open **File → Add Project…** or click **+** in the title bar. The selected p
 | A repository in a connected account | **Clone → Browse my repositories…**, then select the repository to fill in its URL. |
 | A project you want to start from scratch | **New**, then enter a name and location. The app creates a folder and an empty Git repository on `main`. Choose a location where that folder name is available. |
 
+Use **Load more** to fetch the next page of repositories. The filter searches the repositories already loaded.
+
 Cloning uses a [connected account](./accounts.md) when its host matches the repository. Otherwise it uses your SSH key or Git credential helper. If authentication fails, the dialog shows Git’s error.
 
 ## Switching projects

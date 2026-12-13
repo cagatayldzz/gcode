@@ -728,7 +728,11 @@ impl Workspace {
       return;
     }
     self.branch_tab = tab;
-    self.branch_filter.update(cx, |input, cx| input.set_value("", window, cx));
+    // Make it clear that the PR filter searches only the rows already loaded.
+    self.branch_filter.update(cx, |input, cx| {
+      input.set_placeholder(if tab == BranchTab::PullRequests { "Filter loaded pull requests" } else { "Find or create a branch" }, window, cx);
+      input.set_value("", window, cx);
+    });
     if tab == BranchTab::PullRequests {
       self.load_pull_requests(false, cx);
     }
@@ -738,9 +742,27 @@ impl Workspace {
   /// Reads the open pull requests of the repository off the interface thread. What was read a minute ago is used again; `fresh` (the
   /// Refresh button) asks the service, which costs nothing against its limit when nothing changed.
   pub(super) fn load_pull_requests(&mut self, fresh: bool, cx: &mut Context<Self>) {
+    self.load_pull_request_page(fresh, None, cx);
+  }
+
+  /// Load the current continuation without clearing the filter or existing rows.
+  pub(super) fn load_more_pull_requests(&mut self, cx: &mut Context<Self>) {
+    if let PullRequests::Loaded(listing) = &self.pull_requests {
+      if let Some(next) = listing.next.clone().filter(|_| self.pr_task.is_none()) {
+        self.load_pull_request_page(false, Some(next), cx);
+      }
+    }
+  }
+
+  /// Request the first or a subsequent page on the background executor.
+  fn load_pull_request_page(&mut self, fresh: bool, cursor: Option<ws_hosting::PageCursor>, cx: &mut Context<Self>) {
     let (Some((url, _)), Some(root)) = (self.hosted_remote(cx), self.projects.active.clone()) else { return };
     let accounts = self.settings.read(cx).accounts.clone();
-    self.pull_requests = PullRequests::Loading;
+    // Only a first-page request replaces the visible list with a loading indicator.
+    let more = cursor.is_some();
+    if !more {
+      self.pull_requests = PullRequests::Loading;
+    }
     self.pr_epoch += 1;
     let epoch = self.pr_epoch;
     let work = cx.background_executor().spawn(async move {
@@ -750,21 +772,24 @@ impl Workspace {
       if fresh {
         connection.expire();
       }
-      ws_hosting::pull_requests(&connection, &repository)
+      ws_hosting::pull_request_page(&connection, &repository, cursor.as_ref())
     });
-    cx.spawn(async move |this, cx| {
+    self.pr_task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         if this.pr_epoch == epoch && this.projects.active.as_ref() == Some(&root) {
-          this.pull_requests = match result {
-            Ok(found) => PullRequests::Loaded(found),
-            Err(message) => PullRequests::Failed(message.into()),
-          };
+          this.pr_task = None;
+          // Keep loaded rows and the continuation available for retry if a later page fails.
+          match (&mut this.pull_requests, result) {
+            (PullRequests::Loaded(listing), Ok(page)) if more => listing.append(page, |item| &item.number),
+            (PullRequests::Loaded(listing), Err(message)) if more => listing.error = Some(message.into()),
+            (_, Ok(page)) => this.pull_requests = PullRequests::Loaded(page.into()),
+            (_, Err(message)) => this.pull_requests = PullRequests::Failed(message.into()),
+          }
           cx.notify();
         }
       });
-    })
-    .detach();
+    }));
   }
 
   /// Opens the dialog that creates a pull request for the current branch.
@@ -805,7 +830,11 @@ impl Workspace {
       if let Some(root) = &self.projects.active {
         self.branches = ws_git::branch_entries(root).unwrap_or_default();
       }
-      self.branch_filter.update(cx, |input, cx| input.set_value("", window, cx));
+      // Reopening always returns to the branch tab and its search prompt.
+      self.branch_filter.update(cx, |input, cx| {
+        input.set_placeholder("Find or create a branch", window, cx);
+        input.set_value("", window, cx);
+      });
     }
     cx.notify();
   }

@@ -3,7 +3,7 @@ export default {
     {
       type: 'category',
       label: 'Start',
-      items: ['guide/index', 'overview']
+      items: ['guide/index', 'guide/platforms', 'overview']
     },
     {
       type: 'category',

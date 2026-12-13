@@ -13,8 +13,9 @@ pub mod transport;
 
 pub use accounts::{Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
 pub use api::{
-  check_access, create_pull_request, current_name, default_branch, is_permission_problem, pull_requests, rename_repository, repositories,
-  repository_api_path, repository_request, verify, verify_permissions, NewPullRequest, PermissionReport, PullRequest, Repository, TokenAccess,
+  check_access, create_pull_request, current_name, default_branch, is_permission_problem, pull_request_page, pull_requests, rename_repository,
+  repositories, repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest, PageCursor,
+  PermissionReport, PullRequest, Repository, TokenAccess,
 };
 pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use secrets::{

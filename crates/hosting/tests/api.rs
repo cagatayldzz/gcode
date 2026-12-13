@@ -438,3 +438,81 @@ fn an_extension_reaches_only_the_work_items_of_the_open_azure_project() {
   }
   assert!(requests.try_recv().is_err(), "nothing else reached the service");
 }
+
+/// A GitHub account with more than 300 repositories and 100 PRs returns every page in provider order.
+#[test]
+fn github_lists_repositories_and_pull_requests_beyond_the_first_pages() {
+  let (base, requests) = serve_with_headers(|_, target| {
+    let (path, query) = target.split_once('?').unwrap();
+    let page = query.split('&').find_map(|parameter| parameter.strip_prefix("page=")).unwrap_or("1").parse::<usize>().unwrap();
+    let repositories = path.ends_with("/repos");
+    let total = if repositories { 345 } else { 112 };
+    let start = (page - 1) * 100;
+    let rows: Vec<_> = (start..(start + 100).min(total))
+      .map(|index| {
+        if repositories {
+          serde_json::json!({"full_name": format!("octo/repo-{index}"), "clone_url": format!("https://example.com/octo/repo-{index}")})
+        } else {
+          serde_json::json!({"number": index + 1, "title": format!("PR {index}")})
+        }
+      })
+      .collect();
+    let next = match (repositories, page) {
+      (true, 1) => Some("</api/v3/user/repos?page=2>; rel=\"next\""),
+      (true, 2) => Some("</api/v3/user/repos?page=3>; rel=\"next\""),
+      (true, 3) => Some("</api/v3/user/repos?page=4>; rel=\"next\""),
+      (false, 1) => Some("<?page=2>; rel=\"next\""),
+      _ => None,
+    };
+    (200, next.map(|value| vec![("Link", value)]).unwrap_or_default(), serde_json::to_string(&rows).unwrap())
+  });
+  let connection = connection(Provider::GitHub, &base, None);
+  let found = repositories(&connection).unwrap();
+  assert_eq!(found.len(), 345);
+  assert_eq!(found.last().unwrap().name, "octo/repo-344");
+  let found = pull_requests(&connection, &github_repo()).unwrap();
+  assert_eq!(found.len(), 112);
+  assert_eq!(found.last().unwrap().number, 112);
+  assert_eq!(requests.try_iter().count(), 6);
+}
+
+/// GitLab's page header works without Link and cache reuse is surfaced to the caller.
+#[test]
+fn gitlab_continues_using_the_next_page_header_and_reports_cache_reuse() {
+  let (base, _) = serve_with_headers(|_, target| {
+    if target.ends_with("&page=2") {
+      (200, Vec::new(), r#"[{"path_with_namespace":"group/second"}]"#.into())
+    } else {
+      (200, vec![("X-Next-Page", "2")], r#"[{"path_with_namespace":"group/first"}]"#.into())
+    }
+  });
+  let connection = connection(Provider::GitLab, &base, None);
+  let first = ws_hosting::repository_page(&connection, None).unwrap();
+  let next = ws_hosting::repository_page(&connection, first.next.as_ref()).unwrap();
+  assert_eq!(next.items[0].name, "group/second");
+  assert!(next.next.is_none());
+  assert!(ws_hosting::repository_page(&connection, None).unwrap().status.unwrap().contains("cached"));
+}
+
+/// Azure DevOps PR lists use the documented offset after a full page.
+#[test]
+fn azure_devops_fetches_the_next_pull_request_offset() {
+  let (base, requests) = serve(|_, target| {
+    let numbers = if target.ends_with("&$skip=100") { 101..104 } else { 1..101 };
+    let rows: Vec<_> = numbers.map(|number| serde_json::json!({"pullRequestId": number})).collect();
+    (200, serde_json::json!({"value": rows}).to_string())
+  });
+  let connection = connection(Provider::AzureDevOps, &base, Some("org"));
+  let repo = RepoRef { provider: Provider::AzureDevOps, namespace: "project".into(), name: "app".into(), project: Some("project".into()) };
+  assert_eq!(pull_requests(&connection, &repo).unwrap().len(), 103);
+  assert!(requests.try_iter().last().unwrap().target.ends_with("&$skip=100"));
+}
+
+/// A provider cannot use a continuation to send the account token to a different origin.
+#[test]
+fn a_cross_origin_pagination_link_is_refused() {
+  let (base, _) = serve_with_headers(|_, _| (200, vec![("Link", "<https://example.com/other>; rel=\"next\"")], "[]".into()));
+  let connection = connection(Provider::GitHub, &base, None);
+  let error = repositories(&connection).unwrap_err();
+  assert!(error.contains("different address"), "{error}");
+}

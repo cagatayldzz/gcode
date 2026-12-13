@@ -3,6 +3,7 @@
 use crate::{
   components::selected_style,
   connections::provider_icon,
+  hosting_listing::{listing_footer, HostingListing},
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,7 +19,7 @@ use gpui_kit::{
   },
   *,
 };
-use ws_hosting::{Account, KeychainStore, Repository, TokenStore as _};
+use ws_hosting::{Account, KeychainStore, PageCursor, Repository, TokenStore as _};
 
 /// The tallest the list gets before it scrolls.
 const LIST_MAX_HEIGHT: Pixels = px(240.);
@@ -32,7 +33,7 @@ impl EventEmitter<RepositoryChosen> for RepositoryPicker {}
 /// Tracks the loading state of the repository list for a connected account.
 enum Listing {
   Loading,
-  Loaded(Vec<Repository>),
+  Loaded(HostingListing<Repository>),
   Failed(SharedString),
 }
 
@@ -48,17 +49,28 @@ pub(crate) struct RepositoryPicker {
   filter: Entity<InputState>,
   /// Which load the shown list belongs to, so that a slow answer for another account is ignored.
   epoch: u64,
+  /// Retain the active page request while this picker owns it.
+  task: Option<Task<()>>,
   _subscription: Subscription,
 }
 
 impl RepositoryPicker {
   /// Initialize the clone source picker from the profile's connected accounts.
   pub fn new(accounts: Vec<Account>, keychain: KeychainStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter repositories"));
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter loaded repositories"));
     let subscription = cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify());
-    let mut this =
-      Self { accounts, keychain, selected: 0, current: Vec::new(), listing: Listing::Loading, filter, epoch: 0, _subscription: subscription };
-    this.load(cx);
+    let mut this = Self {
+      accounts,
+      keychain,
+      selected: 0,
+      current: Vec::new(),
+      listing: Listing::Loading,
+      filter,
+      epoch: 0,
+      task: None,
+      _subscription: subscription,
+    };
+    this.load(None, cx);
     this
   }
 
@@ -76,9 +88,13 @@ impl RepositoryPicker {
   }
 
   /// Fetch the selected account's repository list before refreshing the picker.
-  fn load(&mut self, cx: &mut Context<Self>) {
+  fn load(&mut self, cursor: Option<PageCursor>, cx: &mut Context<Self>) {
     let Some(account) = self.accounts.get(self.selected).cloned() else { return };
-    self.listing = Listing::Loading;
+    // Keep the loaded rows and current selection while requesting another page.
+    let more = cursor.is_some();
+    if !more {
+      self.listing = Listing::Loading;
+    }
     self.epoch += 1;
     let epoch = self.epoch;
     cx.notify();
@@ -87,21 +103,24 @@ impl RepositoryPicker {
       let token = keychain
         .get(&account.key())
         .ok_or_else(|| "The token is not in the Keychain any more. Disconnect the account in Settings and connect it again.".to_string())?;
-      ws_hosting::repositories(&ws_hosting::Connection { account, token })
+      ws_hosting::repository_page(&ws_hosting::Connection { account, token }, cursor.as_ref())
     });
-    cx.spawn(async move |this, cx| {
+    self.task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         if this.epoch == epoch {
-          this.listing = match result {
-            Ok(found) => Listing::Loaded(found),
-            Err(message) => Listing::Failed(message.into()),
-          };
+          this.task = None;
+          // A failed continuation can be retried without discarding loaded repositories.
+          match (&mut this.listing, result) {
+            (Listing::Loaded(listing), Ok(page)) if more => listing.append(page, |item| &item.clone_url),
+            (Listing::Loaded(listing), Err(message)) if more => listing.error = Some(message.into()),
+            (_, Ok(page)) => this.listing = Listing::Loaded(page.into()),
+            (_, Err(message)) => this.listing = Listing::Failed(message.into()),
+          }
           cx.notify();
         }
       });
-    })
-    .detach();
+    }));
   }
 }
 
@@ -121,7 +140,7 @@ impl Render for RepositoryPicker {
         .on_click(cx.listener(move |this, _, _, cx| {
           if this.selected != index {
             this.selected = index;
-            this.load(cx);
+            this.load(None, cx);
           }
         }))
     });
@@ -137,6 +156,7 @@ impl Render for RepositoryPicker {
       Listing::Failed(message) => Label::new(message.clone()).text_color(theme.danger).p_2().into_any_element(),
       Listing::Loaded(found) => {
         let rows: Vec<AnyElement> = found
+          .items
           .iter()
           .filter(|repository| query.is_empty() || repository.name.to_lowercase().contains(&query))
           .map(|repository| {
@@ -204,10 +224,14 @@ impl Render for RepositoryPicker {
           })
           .collect();
         if rows.is_empty() {
-          Label::new(if found.is_empty() { "This account has no repositories." } else { "No repository matches." })
-            .text_color(theme.muted_foreground)
-            .p_2()
-            .into_any_element()
+          Label::new(if found.items.is_empty() && found.next.is_none() {
+            "This account has no repositories."
+          } else {
+            "No repository matches in loaded results."
+          })
+          .text_color(theme.muted_foreground)
+          .p_2()
+          .into_any_element()
         } else {
           v_flex().id("repository-list").max_h(LIST_MAX_HEIGHT).overflow_y_scrollbar().gap_0p5().p_1().children(rows).into_any_element()
         }
@@ -217,9 +241,24 @@ impl Render for RepositoryPicker {
       .gap_2()
       .when(self.accounts.len() > 1, |column| column.child(h_flex().gap_2().flex_wrap().children(accounts)))
       .child(Input::new(&self.filter).border_color(palette.border))
-      .when(matches!(self.listing, Listing::Loaded(ref found) if !found.is_empty()), |column| {
+      .when(matches!(self.listing, Listing::Loaded(ref found) if !found.items.is_empty()), |column| {
         column.child(Label::new("⌘-click to select multiple repositories").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
       .child(v_flex().rounded_md().border_1().border_color(palette.border).min_h_16().child(body))
+      .children(match &self.listing {
+        Listing::Loaded(listing) => {
+          let next = listing.next.clone();
+          Some(listing_footer(
+            next.is_some(),
+            self.task.is_some(),
+            listing.error.clone().or_else(|| listing.status.clone()),
+            cx,
+            cx.listener(move |this, _, _, cx| {
+              this.load(next.clone(), cx);
+            }),
+          ))
+        }
+        _ => None,
+      })
   }
 }

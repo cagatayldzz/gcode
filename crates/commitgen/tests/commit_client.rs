@@ -95,7 +95,7 @@ fn a_large_diff_is_summarized_in_parts_and_merged() {
   let config = Config { max_input_tokens: 2_200, ..config(&url) };
   let message = generate(&config, "", &diff).unwrap();
   assert_eq!(message.summary, "feat: both parts");
-  // The parts are sent at the same time, so they arrive in either order; the merge always comes last.
+  // Both summaries are requested before the final merge.
   let parts = [requests.recv().unwrap(), requests.recv().unwrap()];
   let merge = requests.recv().unwrap();
   assert!(parts.iter().any(|part| part.contains("a/a") && !part.contains("a/b")));
@@ -156,4 +156,24 @@ fn a_loopback_model_over_plain_http_keeps_working() {
   let (url, _) = serve(vec![answer("feat: local model")]);
   assert!(url.starts_with("http://127.0.0.1"));
   assert_eq!(generate(&config(&url), "", DIFF).unwrap().summary, "feat: local model");
+}
+
+/// A large collection of files uses at most four summaries and a merge, even after per-file shortening.
+#[test]
+fn oversized_multi_file_diffs_stay_within_the_generation_budget() {
+  let diff: String = (0..100).map(|file| format!("diff --git a/{file} b/{file}\n+{}\n", "x".repeat(2_000))).collect();
+  let (url, requests) = serve(vec![answer("feat: summarize changes"); 5]);
+  let config = Config { max_input_tokens: 1_800, ..config(&url) };
+  let (message, truncated) = ws_commitgen::generate_with_status(&config, "", &diff, || false).unwrap();
+  assert_eq!(message.summary, "feat: summarize changes");
+  assert!(truncated);
+  assert_eq!(requests.try_iter().count(), 5);
+}
+
+/// Cancelling a job during rate-limit backoff prevents sending the patch again.
+#[test]
+fn cancelling_during_backoff_stops_retries() {
+  let (url, requests) = serve(vec![(429, r#"{"error":{"message":"Please try again in 5s."}}"#.into())]);
+  let error = ws_commitgen::generate_with_status(&config(&url), "", DIFF, || requests.try_recv().is_ok()).unwrap_err();
+  assert!(error.contains("cancelled"), "{error}");
 }

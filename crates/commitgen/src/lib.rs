@@ -5,7 +5,7 @@ mod client;
 mod config;
 mod prompt;
 
-pub use client::generate;
+pub use client::{generate, generate_with_status};
 pub use config::{
   config_path, Config, API_KEY_REF, DEFAULT_INSTRUCTIONS, DEFAULT_LANGUAGE, DEFAULT_MAX_INPUT_TOKENS, DEFAULT_MODEL, LANGUAGES, MODELS, TOKEN_LIMITS,
 };

@@ -124,6 +124,10 @@ A project can recommend extensions in `.gcode/extensions.json`; they are marked 
 
 See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
 
+## Platform support
+
+The desktop app is validated on Apple Silicon with macOS 15 or later. Releases also package Linux x86-64 and AArch64 and Windows x86-64. See the [support matrix](apps/gcode-web/guide/platforms.md) for archive names, test coverage, and update behavior.
+
 ## Run from source
 
 On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, Rust 1.100.1, Bun and Git. [Development setup](apps/gcode-web/development/index.md)

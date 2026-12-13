@@ -141,9 +141,22 @@ pub fn send(
   headers: &[(&str, String)],
   body: Option<&Value>,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
+  send_with_budget(agent, method, url, headers, body, |_| Ok(()))
+}
+
+/// Apply the same transport policy while charging the caller for every HTTP hop, including redirects.
+pub fn send_with_budget(
+  agent: &ureq::Agent,
+  method: &str,
+  url: &str,
+  headers: &[(&str, String)],
+  body: Option<&Value>,
+  mut charge: impl FnMut(bool) -> Result<(), String>,
+) -> Result<ureq::http::Response<ureq::Body>, String> {
   let (mut method, mut url, mut body) = (method.to_owned(), url.to_owned(), body);
   for _ in 0..=MAX_REDIRECTS {
     check_endpoint(&url)?;
+    charge(body.is_some())?;
     let response = match (method.as_str(), body) {
       ("POST", Some(body)) => with_headers(agent.post(&url), headers).send_json(body),
       ("PATCH", Some(body)) => with_headers(agent.patch(&url), headers).send_json(body),

@@ -2,14 +2,32 @@
 
 use super::*;
 use gpui_kit::component::dialog::DialogFooter;
+use std::sync::{
+  atomic::{AtomicBool, Ordering},
+  Arc,
+};
 use ws_commitgen::{Finding, Message, DEFAULT_INSTRUCTIONS};
 
 /// What the background work of a commit message request produced.
 enum Written {
   /// The service wrote a message.
-  Message(Message),
+  Message(Message, bool),
   /// Likely credentials are in the diff, so nothing was sent; the user decides first.
   Review(Vec<Finding>),
+}
+
+/// Owns the task and signals the blocking worker when the user leaves or cancels.
+pub(super) struct CommitGeneration {
+  cancelled: Arc<AtomicBool>,
+  _task: Task<()>,
+}
+
+// Signal the worker before the task stops awaiting its result.
+impl Drop for CommitGeneration {
+  /// Prevent the worker from sending more requests after the owner drops the job.
+  fn drop(&mut self) {
+    self.cancelled.store(true, Ordering::Relaxed);
+  }
 }
 
 /// How many findings the review lists before summarizing the rest.
@@ -21,6 +39,9 @@ impl Workspace {
   pub(super) fn commit_generate_control(&self, chosen: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
     let workspace = cx.entity();
     let palette = colors(cx);
+    // The same space offers cancellation while a request is running.
+    let generating = self.commit_generation.is_some();
+    let label = if generating { "Cancel AI commit message" } else { "Generate the summary and description with AI" };
     Some(
       div()
         .id("generate-message-area")
@@ -32,11 +53,17 @@ impl Workspace {
             .custom(ButtonCustomVariant::new(cx).color(palette.surface).foreground(cx.theme().primary).hover(palette.hover).active(palette.hover))
             .cursor_pointer()
             .small()
-            .icon(Icon::empty().path("icons/sparkles.svg"))
-            .loading(self.generating)
-            .disabled(chosen == 0 || self.generating)
-            .tooltip("Generate the summary and description with AI")
-            .on_click(cx.listener(|this, _, window, cx| this.generate_commit_message(window, cx))),
+            .icon(Icon::empty().path(if generating { "icons/x.svg" } else { "icons/sparkles.svg" }))
+            .accessibility_label(label)
+            .disabled(chosen == 0 && !generating)
+            .tooltip(label)
+            .on_click(cx.listener(|this, _, window, cx| {
+              if this.commit_generation.take().is_some() {
+                cx.notify();
+              } else {
+                this.generate_commit_message(window, cx);
+              }
+            })),
         )
         // Right click: the settings of the generator.
         .context_menu(move |menu, _, _| {
@@ -87,7 +114,7 @@ impl Workspace {
   /// the findings (`reviewed`), a diff with findings is not sent and the review dialog opens instead.
   fn write_commit_message(&mut self, reviewed: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
-    if self.generating {
+    if self.commit_generation.is_some() {
       return;
     }
     let files: Vec<PathBuf> = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).map(|change| change.path.clone()).collect();
@@ -105,10 +132,11 @@ impl Workspace {
       self.open_commit_settings(window, cx);
       return;
     }
-    self.generating = true;
-    cx.notify();
+    // The completion task owns the worker, and both share the cancellation signal.
+    let cancelled = Arc::new(AtomicBool::new(false));
     let work = cx.background_executor().spawn({
       let root = root.clone();
+      let cancelled = cancelled.clone();
       async move {
         let count = files.len();
         // Reading the key starts a system program, so it happens here, off the interface thread.
@@ -132,25 +160,29 @@ impl Workspace {
         ws_activity::timed(
           "ui",
           || "write the commit message".into(),
-          || ws_commitgen::generate(&config, &instructions, &diff),
+          || ws_commitgen::generate_with_status(&config, &instructions, &diff, || cancelled.load(Ordering::Relaxed)),
           |result| match result {
-            Ok(message) => format!("ok: {}", message.summary),
+            Ok((message, _)) => format!("ok: {}", message.summary),
             Err(error) => format!("failed: {error}"),
           },
         )
-        .map(Written::Message)
+        .map(|(message, truncated)| Written::Message(message, truncated))
       }
     });
-    cx.spawn_in(window, async move |this, cx| {
+    let task = cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
-        this.generating = false;
+        this.commit_generation = None;
         // The user may have moved to another project while the message was being written.
         if this.projects.active.as_ref() == Some(&root) {
           match result {
-            Ok(Written::Message(message)) => {
+            Ok(Written::Message(message, truncated)) => {
               this.commit_summary.update(cx, |input, cx| input.set_value(message.summary, window, cx));
               this.commit_description.update(cx, |input, cx| input.set_value(message.description, window, cx));
+              // Explain when the generated message only reflects part of the patch.
+              if truncated {
+                window.push_notification(Notification::info("Some changes were left out of the AI prompt. Review the generated message."), cx);
+              }
             }
             Ok(Written::Review(findings)) => this.review_commit_findings(findings, window, cx),
             Err(message) => window.push_notification(crate::failure(message), cx),
@@ -158,8 +190,9 @@ impl Workspace {
         }
         cx.notify();
       });
-    })
-    .detach();
+    });
+    self.commit_generation = Some(CommitGeneration { cancelled, _task: task });
+    cx.notify();
   }
 }
 

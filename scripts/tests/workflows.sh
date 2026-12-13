@@ -12,7 +12,7 @@ assert_contains "pull_request:" "$ci" "CI runs on pull requests"
 for job in Checks Lint Test Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
-assert_contains "cargo test \$CI_CARGO_FLAGS -p ws-ui --test window_render" "$ci" "CI exercises the interface headlessly"
+assert_contains "bash scripts/ci/test-workspace.sh full" "$ci" "CI runs the full workspace on macOS"
 # Catch configuration fragments that would violate the release workflow contract.
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
 assert_contains "runs-on: macos-15" "$ci" "CI builds the interface on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"
@@ -20,8 +20,8 @@ assert_contains "runs-on: ubuntu-24.04" "$ci" "CI lints and tests the core crate
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"
 assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
-assert_contains "cargo test \$CI_CARGO_FLAGS -p ws-terminal -p ws-git -p ws-storage -p ws-commitgen -p ws-ai-agent -p ws-notes -p ws-issues -p ws-simulator -p ws-language -p ws-activity -p ws-hosting -p ws-version -p ws-updater -p ws-extensions -p ws-index" "$ci" "CI tests the core crates"
-assert_contains "-D warnings" "$ci" "CI treats warnings as errors"
+assert_contains "bash scripts/ci/test-workspace.sh core" "$ci" "CI tests the core crates"
+assert_contains "core lint" "$ci" "CI invokes the shared lint rules"
 
 assert_contains "workflow_dispatch:" "$release" "release is started by hand"
 assert_not_contains "inputs.release-tag" "$release" "the release asks for no version; it continues from the latest tag"
@@ -34,12 +34,17 @@ prepare_job="$(sed -n '/^  prepare:$/,/^  release:$/p' <<<"$release")"
 assert_contains "needs: test" "$prepare_job" "preparation starts after tests pass"
 assert_contains "needs: [prepare, test]" "$release" "platform builds wait for preparation and tests"
 assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
-assert_contains "runs-on: ubuntu-24.04" "$test_job" "the release tests run on Linux, so they do not queue for a second macOS runner"
-assert_contains "cargo test" "$test_job" "the release tests run the core package tests"
+assert_contains "runner: macos-15, coverage: full" "$test_job" "release runs the full workspace on macOS"
+assert_contains "scripts/ci/test-workspace.sh" "$test_job" "release and CI share Rust test selection"
 assert_contains "bash scripts/tests/run.sh" "$test_job" "the release tests run the release automation tests"
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
   assert_contains "platform: $platform" "$release" "the release matrix builds $platform"
 done
+# Every new release target must have a matching archive entry in the public guide.
+support_matrix="$(cat apps/gcode-web/guide/platforms.md)"
+while IFS= read -r platform; do
+  assert_contains "$platform." "$support_matrix" "the support matrix documents the archive suffix for $platform"
+done < <(sed -nE 's/.*platform: ([a-z0-9_-]+),.*/\1/p' <<<"$release")
 assert_contains 'gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt' "$release" "publishing uploads platform archives and their checksum manifest"
 assert_not_contains "install.sh" "$release" "publishing omits the standalone installer"
 assert_contains "--draft" "$release" "the release is created as a draft first"

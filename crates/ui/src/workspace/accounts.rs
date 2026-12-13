@@ -157,8 +157,11 @@ impl Workspace {
         let (repository, url) = match own {
           Some(found) => found,
           None => {
-            let first =
-              ws_hosting::repositories(&connection)?.into_iter().next().ok_or("This account has no repository to check the permissions in.")?;
+            let first = ws_hosting::repository_page(&connection, None)?
+              .items
+              .into_iter()
+              .next()
+              .ok_or("This account has no repository to check the permissions in.")?;
             let repository = RepoRef::for_account(&account, &first.clone_url).ok_or("Could not tell which repository that is.")?;
             (repository, first.clone_url)
           }

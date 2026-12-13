@@ -91,7 +91,7 @@ worktree to make changes on the branch.
 ### Pull requests
 
 When a connected account serves the host, the second tab lists the repository's **open pull requests** with a filter and a refresh
-button. Click one to open it in the browser. With none open it says *You're all set!*.
+button. Use **Load more** to fetch another page. The filter searches the loaded pull requests. The menu shows a status when it uses cached results or the host asks you to wait. Click a pull request to open it in the browser.
 
 **Create pull request…** (for the current branch) asks for a title, description, target branch and whether it is a draft. The branch
 must be published first. See [Accounts](./accounts.md) for the permissions the token needs.

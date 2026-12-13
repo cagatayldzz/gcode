@@ -764,6 +764,12 @@ impl Workspace {
     }
     self.close_project_search(cx);
     change(&mut self.projects);
+    // Commit messages and pull request listings belong to the project that requested them.
+    if self.projects.active != before {
+      self.commit_generation = None;
+      self.pr_task = None;
+      self.pull_requests = PullRequests::Idle;
+    }
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
       eprintln!("Could not save the project list: {error}");
     }
