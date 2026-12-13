@@ -8,7 +8,7 @@
 #   <profile>/incremental/<crate>-<id> the incremental cache, kept per crate
 # Removing a copy that is still needed only costs a rebuild of that crate, and a build script's copy is needed by every crate that
 # depends on it: `build`, `test` and `check` each use a different set of features, so more than `keep` copies are in regular use, and
-# pruning one made the next `bun run dev` rebuild the whole GPUI dependency tree. So a build folder is also kept while it is
+# pruning one made the next development build rebuild the whole GPUI dependency tree. So a build folder is also kept while it is
 # younger than `max_age_days` (default 14, the third argument); only the incremental caches, which nothing else depends on, are
 # pruned by count alone.
 
