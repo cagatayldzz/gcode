@@ -6,7 +6,7 @@ mod issue;
 mod view;
 
 pub use azure::plain;
-pub use issue::Issue;
+pub use issue::{Comment, Issue};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use ws_extensions::{Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View};
@@ -77,6 +77,9 @@ pub struct IssuesPanel {
   pub(crate) issues: Vec<Issue>,
   pub(crate) query: String,
   pub(crate) selected: Option<Issue>,
+  /// The comments under the chosen issue, and why they could not be read.
+  pub(crate) comments: Vec<Comment>,
+  pub(crate) comments_error: String,
   pub(crate) composing: bool,
   pub(crate) reviewing: bool,
   pub(crate) draft: Draft,
@@ -99,6 +102,8 @@ impl Default for IssuesPanel {
       issues: Vec::new(),
       query: String::new(),
       selected: None,
+      comments: Vec::new(),
+      comments_error: String::new(),
       composing: false,
       reviewing: false,
       draft: Draft::default(),
@@ -116,6 +121,11 @@ impl IssuesPanel {
   /// The issues that were read.
   pub fn issues(&self) -> &[Issue] {
     &self.issues
+  }
+
+  /// The comments under the issue shown in the main area.
+  pub fn comments(&self) -> &[Comment] {
+    &self.comments
   }
 
   /// The issue shown in the main area.
@@ -201,6 +211,8 @@ impl IssuesPanel {
         self.form_error.clear();
         self.filter = Filter::Open;
         self.selected = Some(created);
+        self.comments.clear();
+        self.comments_error.clear();
         self.load(host);
         vec![Effect::Notify(message)]
       }
@@ -235,13 +247,30 @@ impl IssuesPanel {
   }
 
   /// Chooses the issue whose row has this id.
-  fn select(&mut self, id: &str) {
+  fn select(&mut self, id: &str, host: &dyn Host) {
     let number = id.strip_prefix("issue-").and_then(|number| number.parse::<u64>().ok());
     if let Some(found) = self.issues.iter().find(|issue| Some(issue.number) == number) {
       self.selected = Some(found.clone());
+      self.load_comments(host);
     }
     self.composing = false;
     self.reviewing = false;
+  }
+
+  /// Reads the comments under the chosen issue. Only GitHub is asked, and only when the issue has any; a failure is shown on the page
+  /// instead of hiding the issue itself.
+  fn load_comments(&mut self, host: &dyn Host) {
+    self.comments.clear();
+    self.comments_error.clear();
+    let (Some(issue), Some(repository)) = (&self.selected, Self::repository(host)) else { return };
+    if repository.provider != Provider::GitHub || issue.comments == 0 {
+      return;
+    }
+    let path = format!("{}/issues/{}/comments?per_page=100", repository.path, issue.number);
+    match host.request("GET", &path, None) {
+      Ok(items) => self.comments = items.as_array().into_iter().flatten().map(issue::comment_from_github).collect(),
+      Err(message) => self.comments_error = message,
+    }
   }
 
   /// Handles a press of a button.
@@ -259,6 +288,7 @@ impl IssuesPanel {
         self.composing = false;
         self.reviewing = false;
         self.selected = None;
+        self.comments.clear();
       }
       "review" if self.composing && !self.reviewing => self.review(fields, host),
       "edit" if self.reviewing => {
@@ -289,7 +319,7 @@ impl Panel for IssuesPanel {
         self.load(host);
       }
       Event::Input { id, value } if id == "query" => self.query = value.clone(),
-      Event::Select(id) => self.select(id),
+      Event::Select(id) => self.select(id, host),
       _ => {}
     }
     Vec::new()
@@ -298,6 +328,11 @@ impl Panel for IssuesPanel {
   /// Both regions of the extension.
   fn view(&self) -> View {
     View::sidebar(view::sidebar(self)).page(view::page(self))
+  }
+
+  /// Choosing a row reads its comments, so the row shows a spinner meanwhile.
+  fn pending(&self, event: &Event) -> Option<&'static str> {
+    matches!(event, Event::Select(_)).then_some("")
   }
 
   /// The number of open issues.

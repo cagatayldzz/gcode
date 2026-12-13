@@ -36,13 +36,18 @@ impl Host for Service {
     self.requests.lock().unwrap().push((method.into(), path.into(), body));
     let github = |number: u64, state: &str| {
       json!({"number": number, "title": format!("Issue {number}"), "body": "text", "user": {"login": "ada"}, "html_url": format!("https://example.com/{number}"),
-        "state": state, "labels": [{"name": "bug"}, "plain"], "comments": 2, "created_at": "2026-12-01T09:30:00Z"})
+        "state": state, "labels": [{"name": "bug"}, "plain"], "comments": 2, "created_at": "2026-12-01T09:30:00Z",
+        "assignees": [{"login": "grace"}], "milestone": {"title": "v1"}})
     };
     Ok(match (method, path) {
       ("GET", path) if path.contains("/issues?state=open") => {
         json!([github(2, "open"), github(1, "open"), {"number": 9, "pull_request": {}, "title": "A pull request"}])
       }
       ("GET", path) if path.contains("/issues?state=closed") => json!([github(3, "closed")]),
+      ("GET", path) if path.contains("/issues/2/comments") => json!([
+        {"user": {"login": "grace"}, "body": "First", "created_at": "2026-12-02T09:30:00Z"},
+        {"user": {"login": "ada"}, "body": "Second", "created_at": "2026-12-03T09:30:00Z"}
+      ]),
       ("POST", path) if path.ends_with("/issues") => github(7, "open"),
       ("PATCH", path) if path.ends_with("/issues/2") => github(2, "closed"),
       ("POST", path) if path.contains("/wiql") => json!({"workItems": [{"id": 4}, {"id": 5}]}),
@@ -99,6 +104,11 @@ fn an_issue_is_chosen_and_closed_through_the_service() {
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
   assert_eq!(panel.selected().map(|issue| issue.labels.clone()), Some(vec!["bug".to_string(), "plain".to_string()]));
+  // The page carries the assignees and milestone, and the comments are read when the issue is chosen.
+  let issue = panel.selected().unwrap();
+  assert_eq!((issue.assignees.clone(), issue.milestone.as_str()), (vec!["grace".to_string()], "v1"));
+  assert_eq!(panel.comments().iter().map(|comment| comment.body.as_str()).collect::<Vec<_>>(), ["First", "Second"]);
+  assert!(host.log().contains(&"GET repos/o/r/issues/2/comments?per_page=100".to_string()));
   panel.update(&click("toggle"), &Fields::default(), &host);
   assert!(host.log().contains(&"PATCH repos/o/r/issues/2".to_string()));
   assert!(panel.selected().is_some_and(|issue| !issue.open));

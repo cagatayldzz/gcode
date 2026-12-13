@@ -44,7 +44,7 @@ fn meta(issue: &crate::Issue) -> String {
   }
   let when = ago(&issue.created);
   if !when.is_empty() {
-    text += &format!(" · {when}");
+    text += &format!(" · opened {when}");
   }
   match issue.comments {
     0 => {}
@@ -186,33 +186,97 @@ fn preview(panel: &IssuesPanel) -> Node {
   Node::scroll("page", [Node::column(children).gap(Gap::Large).pad()])
 }
 
+/// "opened 4h ago by ada": who wrote it and when, as the heading of an issue or a comment says it.
+fn byline(author: &str, created: &str, verb: &str) -> String {
+  let when = ago(created);
+  match (author.is_empty(), when.is_empty()) {
+    (false, false) => format!("{author} {verb} {when}"),
+    (false, true) => format!("{author} {verb}"),
+    (true, false) => format!("{verb} {when}"),
+    (true, true) => verb.to_string(),
+  }
+}
+
+/// One block of the side information of an issue (labels, assignees, milestone): a small heading over its values, or over "None".
+fn side(title: &str, values: Vec<Node>, none: &str) -> Node {
+  let body = if values.is_empty() { label(none, TextStyle::Small, Tone::Muted) } else { Node::row(values).gap(Gap::Small).wrap() };
+  Node::column([label(title, TextStyle::Bold, Tone::Muted), body]).gap(Gap::Small)
+}
+
+/// A text written by a person (an issue description or a comment), drawn as Markdown, or a muted note when it is empty.
+fn prose(body: &str, empty: &str) -> Node {
+  if body.trim().is_empty() {
+    label(empty, TextStyle::Body, Tone::Muted)
+  } else {
+    Node::markdown(body.to_string())
+  }
+}
+
+/// A comment: who wrote it and when, over its text.
+fn comment(comment: &crate::Comment) -> Node {
+  Node::column([
+    label(byline(&comment.author, &comment.created, "commented"), TextStyle::Small, Tone::Muted),
+    prose(&comment.body, "No description provided."),
+    Node::divider(),
+  ])
+  .gap(Gap::Small)
+}
+
 /// The form, its preview or the chosen issue, for the main area.
 pub fn page(panel: &IssuesPanel) -> Option<Node> {
   if panel.composing {
     return Some(if panel.reviewing { preview(panel) } else { form(panel) });
   }
   let issue = panel.selected.as_ref()?;
-  let tags = issue.labels.iter().map(|tag| Node::badge(tag.clone()).tone(Tone::Accent));
-  let text = if issue.body.is_empty() {
-    label("No description provided.", TextStyle::Body, Tone::Muted)
-  } else {
-    label(issue.body.clone(), TextStyle::Body, Tone::Normal)
+  let azure = panel.provider == Some(Provider::AzureDevOps);
+  let state = Node::Badge { text: if issue.open { "Open" } else { "Closed" }.into(), tone: if issue.open { Tone::Success } else { Tone::Accent } };
+  let comments = match issue.comments {
+    0 => "No comments".to_string(),
+    1 => "1 comment".to_string(),
+    count => format!("{count} comments"),
   };
-  Some(Node::scroll(
-    "page",
-    [Node::column([
-      Node::row([label(issue.title.clone(), TextStyle::Title, Tone::Normal), icon_button("close", "icons/x.svg", "Close")]).between(),
-      label(format!("{} · {}", if issue.open { "Open" } else { "Closed" }, meta(issue)), TextStyle::Body, Tone::Muted),
-      Node::row(tags).gap(Gap::Small).wrap(),
-      Node::row([
-        button("toggle", if issue.open { "Close issue" } else { "Reopen issue" }, ButtonStyle::Outline),
-        button("browser", "Open in browser", ButtonStyle::Outline),
-      ])
-      .gap(Gap::Small),
-      Node::divider(),
-      text,
+  let tags = issue.labels.iter().map(|tag| Node::badge(tag.clone()).tone(Tone::Accent)).collect();
+  let people = issue.assignees.iter().map(|name| label(name.clone(), TextStyle::Body, Tone::Normal)).collect();
+  let milestone = if issue.milestone.is_empty() { Vec::new() } else { vec![Node::badge(issue.milestone.clone())] };
+
+  // The header: the title with its number, then the state next to who opened it, like the page of the service.
+  let mut children = vec![
+    Node::row([
+      Node::row([label(issue.title.clone(), TextStyle::Title, Tone::Normal), label(format!("#{}", issue.number), TextStyle::Title, Tone::Muted)])
+        .gap(Gap::Small)
+        .wrap(),
+      icon_button("close", "icons/x.svg", "Close"),
+    ])
+    .between(),
+    Node::row([state, label(format!("{} · {comments}", byline(&issue.author, &issue.created, "opened")), TextStyle::Body, Tone::Muted)])
+      .gap(Gap::Small)
+      .wrap(),
+    Node::row([
+      button("toggle", if issue.open { "Close issue" } else { "Reopen issue" }, ButtonStyle::Outline),
+      button("browser", "Open in browser", ButtonStyle::Outline),
+    ])
+    .gap(Gap::Small),
+    Node::divider(),
+    // The side information of the service's page, stacked under the header in a narrow main area.
+    Node::row([
+      side("Assignees", people, "No one"),
+      side("Labels", tags, "None yet"),
+      side(if azure { "Iteration" } else { "Milestone" }, milestone, "No milestone"),
     ])
     .gap(Gap::Large)
-    .pad()],
-  ))
+    .wrap(),
+    Node::divider(),
+    Node::heading("Description", ""),
+    prose(&issue.body, "No description provided."),
+  ];
+
+  // The conversation: every comment in order, or why they could not be read.
+  if !panel.comments.is_empty() || !panel.comments_error.is_empty() {
+    children.push(Node::heading("Comments", panel.comments.len().to_string()));
+    children.extend(panel.comments.iter().map(comment));
+    if !panel.comments_error.is_empty() {
+      children.push(label(format!("Cannot show the comments. {}", panel.comments_error), TextStyle::Body, Tone::Danger));
+    }
+  }
+  Some(Node::scroll("page", [Node::column(children).gap(Gap::Large).pad()]))
 }

@@ -44,6 +44,14 @@ assert_eq "yes" "$([[ -d $target/debug/build/ui/ccc && -d $target/debug/build/ui
 assert_eq "yes" "$([[ -d $target/debug/build/ui/eee && -d $target/debug/build/app/fff ]] && echo yes || echo no)" "other kinds and packages stay"
 assert_eq "no" "$([[ -d $target/debug/incremental/ui-1 ]] && echo yes || echo no)" "the oldest incremental cache is removed"
 assert_eq "yes" "$([[ -d $target/debug/incremental/ui-2 && -d $target/debug/incremental/ui-3 && -d $target/debug/incremental/app-1 ]] && echo yes || echo no)" "the newest caches stay"
+
+# A recent build folder is kept even beyond the newest copies: other feature sets (build, test, check) are in regular use.
+now="$(date +%Y%m%d%H%M)"
+unit gpui r1 dep-lib-gpui "$now"
+unit gpui r2 dep-lib-gpui "$now"
+unit gpui r3 dep-lib-gpui "$now"
+output="$(bash scripts/build/prune-target.sh "$target" 2)"
+assert_eq "yes" "$([[ -d $target/debug/build/gpui/r1 && -d $target/debug/build/gpui/r2 && -d $target/debug/build/gpui/r3 ]] && echo yes || echo no)" "young builds beyond the newest two stay"
 assert_fails "refuses a keep below one" bash scripts/build/prune-target.sh "$target" 0
 
 finish

@@ -1,17 +1,22 @@
 #!/bin/bash
-# Usage: scripts/build/prune-target.sh [target-dir] [keep]
+# Usage: scripts/build/prune-target.sh [target-dir] [keep] [max-age-days]
 #
 # Cargo never removes the build output of an earlier configuration, so `target` only grows: every change of a flag, feature set
 # or compiler leaves a full copy of the crate's objects behind. This keeps the newest `keep` (default 2) copies of each unit and
 # removes the older ones:
 #   <profile>/build/<package>/<hash>   one folder per build of a package, kept per package and kind (lib, test, bin…)
 #   <profile>/incremental/<crate>-<id> the incremental cache, kept per crate
-# Removing a copy that is still needed only costs a rebuild of that crate.
+# Removing a copy that is still needed only costs a rebuild of that crate, and a build script's copy is needed by every crate that
+# depends on it: `build`, `test` and `check` each use a different set of features, so more than `keep` copies are in regular use, and
+# pruning one made the next `bun run dev` rebuild the whole GPUI dependency tree. So a build folder is also kept while it is
+# younger than `max_age_days` (default 14, the third argument); only the incremental caches, which nothing else depends on, are
+# pruned by count alone.
 
 set -euo pipefail
 
 target="${1:-$(cd "$(dirname "$0")/../.." && pwd)/target}"
 keep="${2:-2}"
+max_age_days="${3:-14}"
 [[ -d "$target" ]] || exit 0
 [[ "$keep" =~ ^[0-9]+$ && "$keep" -ge 1 ]] || { echo "keep must be a number of at least 1" >&2; exit 1; }
 
@@ -21,11 +26,13 @@ mtime() {
   stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"
 }
 
-# Reads "group<TAB>time<TAB>path" lines and prints the paths that are not among the newest `keep` of their group.
+# Reads "group<TAB>time<TAB>path" lines and prints the paths that are not among the newest `keep` of their group and are older
+# than the first argument in days (0: no age limit).
 stale_paths() {
-  sort -t "$(printf '\t')" -k1,1 -k2,2nr | awk -F '\t' -v keep="$keep" '
+  local min_age_days="${1:-0}"
+  sort -t "$(printf '\t')" -k1,1 -k2,2nr | awk -F '\t' -v keep="$keep" -v cutoff="$(($(date +%s) - min_age_days * 86400))" '
     $1 != group { group = $1; seen = 0 }
-    { seen++; if (seen > keep) print $3 }'
+    { seen++; if (seen > keep && $2 <= cutoff) print $3 }'
 }
 
 # Removes the folders named on standard input and prints the size of each in KB, so the total can be added up at the end (the
@@ -49,7 +56,7 @@ while IFS= read -r build_dir; do
     [[ -f "$stamp" ]] || continue
     kind="$(ls "$unit/fingerprint" | grep '^dep-' | head -1 || true)"
     printf '%s\t%s\t%s\n' "$(basename "$(dirname "$unit")")/$kind" "$(mtime "$stamp")" "$unit"
-  done < <(find "$build_dir" -mindepth 2 -maxdepth 2 -type d) | stale_paths | remove_all
+  done < <(find "$build_dir" -mindepth 2 -maxdepth 2 -type d) | stale_paths "$max_age_days" | remove_all
 
   # Incremental caches: the group is the crate name before the last dash.
   if [[ -d "$profile/incremental" ]]; then

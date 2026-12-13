@@ -17,6 +17,24 @@ pub struct Issue {
   pub comments: u64,
   /// When it was created, as the service words it.
   pub created: String,
+  /// The people it is assigned to.
+  pub assignees: Vec<String>,
+  /// The milestone it belongs to; empty for none.
+  pub milestone: String,
+}
+
+/// A comment under an issue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Comment {
+  pub author: String,
+  pub body: String,
+  /// When it was written, as the service words it.
+  pub created: String,
+}
+
+/// Normalizes a GitHub comment.
+pub fn comment_from_github(item: &Value) -> Comment {
+  Comment { author: text(&item["user"], "login"), body: text(item, "body"), created: text(item, "created_at") }
 }
 
 /// Normalizes a GitHub issue.
@@ -33,5 +51,7 @@ pub fn from_github(item: &Value) -> Issue {
     labels,
     comments: item["comments"].as_u64().unwrap_or_default(),
     created: text(item, "created_at"),
+    assignees: item["assignees"].as_array().into_iter().flatten().map(|person| text(person, "login")).filter(|name| !name.is_empty()).collect(),
+    milestone: text(&item["milestone"], "title"),
   }
 }

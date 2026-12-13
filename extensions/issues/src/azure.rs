@@ -9,7 +9,7 @@ const API_VERSION: &str = "api-version=7.1";
 
 /// The fields of a work item the panel shows; asking for these only keeps the answer small.
 const FIELDS: &str =
-  "System.Id,System.Title,System.State,System.WorkItemType,System.CreatedBy,System.CreatedDate,System.Description,System.Tags,System.CommentCount";
+  "System.Id,System.Title,System.State,System.WorkItemType,System.CreatedBy,System.CreatedDate,System.Description,System.Tags,System.CommentCount,System.AssignedTo";
 
 /// The states that count as closed.
 const CLOSED: [&str; 4] = ["Closed", "Done", "Removed", "Resolved"];
@@ -70,6 +70,8 @@ fn work_item(item: &Value) -> Issue {
     labels,
     comments: fields["System.CommentCount"].as_u64().unwrap_or_default(),
     created: text(fields, "System.CreatedDate"),
+    assignees: Some(text(&fields["System.AssignedTo"], "displayName")).filter(|name| !name.is_empty()).into_iter().collect(),
+    milestone: String::new(),
   }
 }
 
