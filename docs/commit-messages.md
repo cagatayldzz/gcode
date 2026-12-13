@@ -33,3 +33,7 @@ The library is the `ws-commitgen` crate (`crates/commitgen/`). It belongs to the
 - The **commit instructions** are in `preferences.json` (`commit_instructions`: `None` is the built-in text, `Some("")` none at all).
 - Any OpenAI-compatible service works. A `provider` key written by an earlier version is ignored.
 - **Push after commit**: the commit button runs `git push` right after committing.
+
+## Credentials in the diff
+
+Before a request is sent, the diff is scanned for likely credentials (`ws_activity::scan_diff`): key and token shapes, private key blocks, `password = value` assignments, passwords in URLs, and the content of sensitive files such as `.env` or `*.pem`. When something is found nothing is sent: a dialog lists the kind and the place (file and line, never the value) and offers **Cancel**, **Leave these files out** (they are unticked in the commit box and the request is made again), or **Send with values hidden**. `generate` hides the values (`redact_diff`) in every case, so even a caller that skips the review cannot send them. The activity log and crash reports go through the same rules (`ws_activity::redact_text`). Detection is by shape, so it is a safety net and not a guarantee.

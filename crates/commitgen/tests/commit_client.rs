@@ -125,3 +125,17 @@ fn a_rate_limit_that_asks_for_a_long_wait_is_reported_with_the_time() {
   assert!(error.contains("rate limiting") && error.contains("Try again in 90 seconds"), "{error}");
   assert_eq!(requests.iter().take(1).count(), 1, "it did not wait for a minute and a half");
 }
+
+/// A credential in the diff never reaches the service, and neither the log nor the error text keeps it.
+#[test]
+fn credentials_in_the_diff_are_hidden_before_the_request_is_sent() {
+  let token = format!("ghp_{}", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF0hJ3kL6");
+  let diff = format!("diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n+let token = \"{token}\";\n+let name = 1;\n");
+  let (url, requests) = serve(vec![answer("feat: add a token")]);
+  generate(&config(&url), "Be brief.", &diff).unwrap();
+  let request = requests.recv().unwrap();
+  assert!(!request.contains(&token), "the value was sent");
+  assert!(request.contains("[REDACTED") && request.contains("let name = 1;"), "the rest of the diff is sent");
+  let log: Vec<String> = ws_activity::entries().iter().map(|entry| entry.text()).collect();
+  assert!(log.iter().all(|line| !line.contains(&token)), "{log:?}");
+}

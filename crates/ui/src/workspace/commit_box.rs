@@ -1,7 +1,19 @@
 //! Workspace actions for the AI commit message generator.
 
 use super::*;
-use ws_commitgen::DEFAULT_INSTRUCTIONS;
+use gpui_kit::component::dialog::DialogFooter;
+use ws_commitgen::{Finding, Message, DEFAULT_INSTRUCTIONS};
+
+/// What the background work of a commit message request produced.
+enum Written {
+  /// The service wrote a message.
+  Message(Message),
+  /// Likely credentials are in the diff, so nothing was sent; the user decides first.
+  Review(Vec<Finding>),
+}
+
+/// How many findings the review lists before summarizing the rest.
+const REVIEW_LIST_LIMIT: usize = 8;
 
 // The AI commit message generator is part of the app; it is not an extension.
 impl Workspace {
@@ -68,6 +80,12 @@ impl Workspace {
 
   /// Capture the current patch and provider settings before requesting a message in the background.
   pub(super) fn generate_commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.write_commit_message(false, window, cx);
+  }
+
+  /// Requests a message for the chosen files. The diff is scanned for likely credentials first; unless the user already reviewed
+  /// the findings (`reviewed`), a diff with findings is not sent and the review dialog opens instead.
+  fn write_commit_message(&mut self, reviewed: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.generating {
       return;
@@ -104,6 +122,13 @@ impl Workspace {
             Err(error) => format!("failed: {error}"),
           },
         )?;
+        // Nothing leaves the machine before the user has seen what looks like a credential in it.
+        if !reviewed {
+          let findings = ws_commitgen::scan_diff(&diff);
+          if !findings.is_empty() {
+            return Ok(Written::Review(findings));
+          }
+        }
         ws_activity::timed(
           "ui",
           || "write the commit message".into(),
@@ -113,6 +138,7 @@ impl Workspace {
             Err(error) => format!("failed: {error}"),
           },
         )
+        .map(Written::Message)
       }
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -122,10 +148,11 @@ impl Workspace {
         // The user may have moved to another project while the message was being written.
         if this.projects.active.as_ref() == Some(&root) {
           match result {
-            Ok(message) => {
+            Ok(Written::Message(message)) => {
               this.commit_summary.update(cx, |input, cx| input.set_value(message.summary, window, cx));
               this.commit_description.update(cx, |input, cx| input.set_value(message.description, window, cx));
             }
+            Ok(Written::Review(findings)) => this.review_commit_findings(findings, window, cx),
             Err(message) => window.push_notification(crate::failure(message), cx),
           }
         }
@@ -133,6 +160,59 @@ impl Workspace {
       });
     })
     .detach();
+  }
+}
+
+impl Workspace {
+  /// Shows what looks like a credential in the diff (the kind and the place, never the value) and lets the user cancel, leave those
+  /// files out of the request, or send the diff with the values hidden.
+  fn review_commit_findings(&mut self, findings: Vec<Finding>, window: &mut Window, cx: &mut Context<Self>) {
+    let place = |finding: &Finding| match (&finding.file, finding.line) {
+      (Some(file), 0) => file.clone(),
+      (Some(file), line) => format!("{file}:{line}"),
+      (None, _) => "the diff".to_owned(),
+    };
+    let mut lines: Vec<String> = findings.iter().take(REVIEW_LIST_LIMIT).map(|finding| format!("• {} in {}", finding.kind, place(finding))).collect();
+    if findings.len() > REVIEW_LIST_LIMIT {
+      lines.push(format!("… and {} more", findings.len() - REVIEW_LIST_LIMIT));
+    }
+    let list: SharedString = lines.join("\n").into();
+    // The files to leave out: every file that has a finding, once.
+    let mut files: Vec<PathBuf> = Vec::new();
+    for file in findings.iter().filter_map(|finding| finding.file.as_ref()) {
+      let file = PathBuf::from(file);
+      if !files.contains(&file) {
+        files.push(file);
+      }
+    }
+    let workspace = cx.entity();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (send, leave_out, files) = (workspace.clone(), workspace.clone(), files.clone());
+      alert
+        .centered_modal()
+        .title("Possible credentials in the changes")
+        .description(SharedString::from(
+          "The changes below look like they contain keys, tokens or passwords. Their values are never sent to the service.",
+        ))
+        .child(Label::new(list.clone()))
+        .footer(
+          DialogFooter::new()
+            .child(Button::new("commit-review-cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+            .child(Button::new("commit-review-leave-out").label("Leave these files out").on_click(move |_, window, cx| {
+              window.close_dialog(cx);
+              let files = files.clone();
+              leave_out.update(cx, |this, cx| {
+                this.excluded.extend(files);
+                cx.notify();
+                this.write_commit_message(false, window, cx);
+              });
+            }))
+            .child(Button::new("commit-review-send").primary().label("Send with values hidden").on_click(move |_, window, cx| {
+              window.close_dialog(cx);
+              send.update(cx, |this, cx| this.write_commit_message(true, window, cx));
+            })),
+        )
+    });
   }
 }
 

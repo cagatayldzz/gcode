@@ -56,17 +56,19 @@ fn now_seconds() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
 }
 
-/// The text of a report. The home folder is shown as `~`, so that a report can be shared without the user's name in it.
+/// The text of a report. The home folder is shown as `~`, so that a report can be shared without the user's name in it, and likely
+/// credentials (a panic message can quote a value) are hidden.
 pub fn format_report(seconds: u64, version: &str, thread: &str, location: &str, message: &str, backtrace: &str) -> String {
   let text = format!(
     "{} crashed\n\ntime:     {} UTC\nversion:  {version}\nthread:   {thread}\nlocation: {location}\nmessage:  {message}\n\nbacktrace:\n{backtrace}\n",
     ws_product::NAME,
     stamp(seconds, true),
   );
-  match std::env::var("HOME") {
+  let text = match std::env::var("HOME") {
     Ok(home) if home.len() > 1 => text.replace(&home, "~"),
     _ => text,
-  }
+  };
+  ws_activity::redact_text(&text)
 }
 
 /// Writes a report as `crash-<date>-<time>-<pid>.log` in `dir` and removes the oldest ones beyond [`KEPT_REPORTS`]. Returns the file.

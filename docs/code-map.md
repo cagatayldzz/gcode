@@ -147,7 +147,7 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | **`ws-ai-agent`** | `agents`, `daemon`, `worktree` |
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
-| **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification |
+| **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification. `redact` (`redact_text`, `scan_diff`, `redact_diff`, `is_sensitive_file`) finds likely credentials by shape and hides their values; every log line goes through it |
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in), `Release` |
 | **`ws-extensions`** | See [Extensions](./extensions.md): `fetch_index`, `install`, `uninstall`, `installed`, `Available`, `Manifest`, and the sandboxed script runtime (`Script`, `Host`, `View`) |
 | **`ws-version`** | `is_newer` |

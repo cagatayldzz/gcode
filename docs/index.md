@@ -21,7 +21,7 @@ gCode is a Cargo workspace of small libraries and one thin executable. The rule 
      ├──► commitgen       commit message generation, commit.json
      ├──► extensions      the extension contract (ws-extensions) and the extension crates in extensions/<id>
      ├──► language    language server client: problems of JavaScript and TypeScript files
-     ├──► activity    the activity log (Git commands, requests), shown in a panel at the bottom of the window
+     ├──► activity    the activity log (Git commands, requests), shown in a panel at the bottom of the window; also the credential redaction used by the log, crash reports and AI requests
      ├──► updater ──► version    release lookup, verified self-update
      └──► product    the product's name (generated from product.toml); the lower crates use it too
 

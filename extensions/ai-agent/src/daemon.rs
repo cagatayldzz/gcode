@@ -18,6 +18,9 @@ pub fn codex_candidates(home: Option<&Path>) -> Vec<PathBuf> {
 /// What to tell the user when the restart ended with `status` and `stderr`.
 pub fn describe_failure(code: Option<i32>, stderr: &str) -> String {
   let detail = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("no details").trim();
+  // The message is shown to the user and can be copied into a report, so a credential in the program's output is hidden.
+  let detail = ws_activity::redact_text(detail);
+  let detail = detail.as_str();
   match code {
     Some(code) => format!("Could not restart the Codex daemon (exit code {code}): {detail}"),
     None => format!("Could not restart the Codex daemon: {detail}"),

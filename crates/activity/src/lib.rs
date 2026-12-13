@@ -3,7 +3,12 @@
 //! [`SLOW_MS`], `INFO` otherwise.
 //!
 //! The newest [`CAPACITY`] lines are always kept in memory (the log window of the debug button reads them with [`entries`]); a file
-//! can be written as well while [`start`] is in effect. Never contains keys, tokens or request bodies. Never depends on the interface.
+//! can be written as well while [`start`] is in effect. Never contains keys, tokens or request bodies, and every line goes through
+//! [`redact_text`] as a second guard, in memory and in the file. Never depends on the interface.
+
+mod redact;
+
+pub use redact::{is_sensitive_file, redact_diff, redact_text, scan_diff, Finding};
 
 use std::{
   collections::VecDeque,
@@ -126,8 +131,9 @@ pub const SLOW_MS: u128 = 500;
 
 /// Keep a timestamped entry in memory and mirror it to the file sink while recording.
 fn write_line(level: Level, category: &str, message: &str) {
+  // Messages are built from commands, URLs and service answers, which can carry a token; the value never reaches memory or the file.
   let entry =
-    Entry { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), time: clock(), level, category: category.to_string(), message: message.to_string() };
+    Entry { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), time: clock(), level, category: category.to_string(), message: redact_text(message) };
   if is_active() {
     if let Ok(mut sink) = SINK.lock() {
       if let Some((file, _)) = sink.as_mut() {

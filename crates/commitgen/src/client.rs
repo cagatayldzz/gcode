@@ -125,6 +125,9 @@ fn complete_untimed(config: &Config, system: &str, user: &str) -> Result<String,
 
 /// Writes a commit message for `diff` (a unified diff). A diff larger than the configured limit is split per file, each part
 /// is summarized, and the summaries are merged into one message in a last request. Blocking: call it off the interface thread.
+///
+/// Likely credentials in the diff (keys, tokens, private keys, the content of `.env` files) are hidden before anything is sent: the
+/// service never needs their values. The interface shows [`scan_diff`] to the user first so they can review or exclude files.
 pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Message, String> {
   if diff.trim().is_empty() {
     return Err("There are no changes to describe.".into());
@@ -133,7 +136,13 @@ pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Messa
     return Err("Add your API key in the commit message settings first.".into());
   }
   let system = system_prompt(config, instructions);
-  let answer = generate_openai(config, &system, diff)?;
+  // The scan is repeated here, not trusted from the caller: this is the last step before the network.
+  let found = ws_activity::scan_diff(diff).len();
+  let safe_diff = ws_activity::redact_diff(diff);
+  if found > 0 {
+    ws_activity::record("http", || format!("hid {found} likely credentials in the diff before sending it"));
+  }
+  let answer = generate_openai(config, &system, &safe_diff)?;
   let message = parse_message(&answer, config.one_line);
   if message.summary.is_empty() {
     return Err("The service sent no commit message.".into());

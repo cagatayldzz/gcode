@@ -56,3 +56,10 @@ fn a_panic_is_written_to_the_logs_folder() {
   let text = std::fs::read_to_string(&reports[0]).unwrap();
   assert!(text.contains("the profiles page read the workspace") && text.contains("crash_log.rs"), "{text}");
 }
+
+#[test]
+fn a_report_does_not_show_a_credential_from_the_panic_message() {
+  let token = format!("ghp_{}", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7cF0hJ3kL6");
+  let report = format_report(0, "0.1.0", "main", "a.rs:1:1", &format!("request failed with token {token}"), "");
+  assert!(!report.contains(&token) && report.contains("[REDACTED"), "{report}");
+}
