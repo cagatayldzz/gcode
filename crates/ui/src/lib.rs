@@ -56,6 +56,7 @@ mod terminal;
 mod terminal_layout;
 mod theme;
 mod updates;
+mod word_select;
 mod workspace;
 
 use gpui_kit::*;

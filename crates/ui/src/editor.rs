@@ -936,6 +936,24 @@ impl EditorPanel {
     true
   }
 
+  /// After the editor handled a Shift+click, grows the selection to the edge of the word under the pointer. The editor itself extends
+  /// to the exact character, which would cut the clicked word in two. Alt keeps its own meaning (cursors and block selection), and
+  /// presses that are part of a double or triple click are the editor's own word and line selection.
+  fn extend_selection_to_word(&mut self, path: &Path, event: &MouseDownEvent, cx: &mut Context<Self>) {
+    if !event.modifiers.shift || event.modifiers.alt || event.click_count != 1 {
+      return;
+    }
+    let Some(file) = self.files.get(path) else { return };
+    let state = file.state.clone();
+    let (selection, reversed) = {
+      let state = state.read(cx);
+      (state.selected_range(), state.is_selection_reversed())
+    };
+    let Some(extended) = crate::word_select::extend_to_word(state.read(cx).text(), selection, reversed) else { return };
+    // The same direction is kept, so the end that follows the keyboard is the one that was clicked.
+    state.update(cx, |state, cx| state.set_selected_range_with_direction(extended, reversed, cx));
+  }
+
   /// Move an open text buffer to a requested line and column.
   pub fn reveal_position(&mut self, path: &Path, line: usize, column: usize, window: &mut Window, cx: &mut Context<Self>) {
     if PreviewFormat::for_path(path) == Some(PreviewFormat::Svg) && !self.show_svg_source(path, window, cx) {
@@ -1711,6 +1729,7 @@ impl Render for EditorPanel {
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                           this.open_gutter_change(&git_path, event.position, window, cx);
+                          this.extend_selection_to_word(&git_path, event, cx);
                         }),
                       )
                       .child(
