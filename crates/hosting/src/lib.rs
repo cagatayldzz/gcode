@@ -9,6 +9,7 @@ mod secrets;
 pub mod secrets_cli;
 pub mod secrets_transfer;
 mod traffic;
+pub mod transport;
 
 pub use accounts::{Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
 pub use api::{

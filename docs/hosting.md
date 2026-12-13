@@ -48,6 +48,16 @@ nothing can be granted. Taking trust back (*Revoke Trust for This Project*) remo
 its grants. Untrusted projects cannot run project tasks or manifest scripts, and the agent instructions of their config folder are not sent to agents.
 Language servers keep their separate per-project approval. The command line tool's `secrets run` is a deliberate command by the user and is not filtered.
 
+## Transport security (`transport`)
+
+Every request that carries a credential (a hosting account's token, the commit message service's key) goes through `ws_hosting::transport`:
+
+- the address must be **https**; plain **http is accepted only for a loopback address** (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), so a service or a local model on this computer keeps working. A LAN address over http is refused;
+- an address with a **user name or password** in it, an unknown scheme (`ftp:`, `file:`, `javascript:`) or no host is refused, and the message never repeats the query or the password;
+- the agent **does not follow redirects by itself**. `transport::send` follows one (up to 5) only to the **same origin** (same scheme, host and port; http may upgrade to https on the default ports), and a 301/302/303 repeats as a `GET` without the body. A redirect to another address fails with a message that says the credential was not sent: an HTTP library only strips `Authorization` on a redirect, so a header such as GitLab's `PRIVATE-TOKEN` would otherwise reach the other host.
+
+The commit message service (`ws_commitgen`) checks its address before any work is done and sends through the same function.
+
 ## Asking the services less (`traffic`)
 
 Every request goes through `crates/hosting/src/traffic.rs`, so the app does not ask twice and does not run into a service's rate limit:

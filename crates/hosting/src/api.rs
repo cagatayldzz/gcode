@@ -1,6 +1,7 @@
 //! Normalizes repository and pull request operations across GitHub, GitLab, and Azure DevOps.
 
 use crate::traffic::{self, Answer};
+use crate::transport;
 use crate::{Connection, Provider, RepoRef};
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -191,21 +192,8 @@ impl Connection {
     if self.account.provider == Provider::AzureDevOps && method != "GET" && url.contains("/_apis/wit/workitems") {
       headers.push(("Content-Type", "application/json-patch+json".into()));
     }
-    macro_rules! with_headers {
-      ($request:expr) => {{
-        let mut request = $request;
-        for (name, value) in &headers {
-          request = request.header(*name, value.as_str());
-        }
-        request
-      }};
-    }
-    let sent = match (method, body) {
-      ("POST", Some(body)) => with_headers!(agent.post(url)).send_json(body),
-      ("PATCH", Some(body)) => with_headers!(agent.patch(url)).send_json(body),
-      ("PUT", Some(body)) => with_headers!(agent.put(url)).send_json(body),
-      _ => with_headers!(agent.get(url)).call(),
-    };
+    // The transport policy checks the address (https, or loopback http) and every redirect before a credential is sent.
+    let sent = transport::send(&agent, method, url, &headers, body);
     let mut response = sent.map_err(|error| format!("Could not reach {service}: {error}"))?;
     let status = response.status().as_u16();
     let received: Vec<(String, String)> =
@@ -641,22 +629,7 @@ impl Connection {
       return None;
     }
     let agent = traffic::agent();
-    let sent = match (method, body) {
-      ("POST", Some(body)) => {
-        let mut request = agent.post(url);
-        for (name, value) in headers {
-          request = request.header(name, value);
-        }
-        request.send_json(&body)
-      }
-      _ => {
-        let mut request = agent.get(url);
-        for (name, value) in headers {
-          request = request.header(name, value);
-        }
-        request.call()
-      }
-    };
+    let sent = transport::send(&agent, method, url, &headers, body.as_ref());
     sent.ok().map(|response| response.status().as_u16())
   }
 }

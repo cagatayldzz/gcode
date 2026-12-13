@@ -139,3 +139,21 @@ fn credentials_in_the_diff_are_hidden_before_the_request_is_sent() {
   let log: Vec<String> = ws_activity::entries().iter().map(|entry| entry.text()).collect();
   assert!(log.iter().all(|line| !line.contains(&token)), "{log:?}");
 }
+
+/// A custom service address that would send the diff or the key in the clear, or that is not a web address, is refused before any request.
+#[test]
+fn an_insecure_or_invalid_service_address_is_refused() {
+  for url in ["http://api.example.com/v1", "ftp://example.com/v1", "javascript:alert(1)", "api.example.com/v1", "https://user:pass@example.com/v1"] {
+    let error = generate(&config(url), "", DIFF).unwrap_err();
+    assert!(error.contains("not allowed"), "{url}: {error}");
+    assert!(!error.contains("pass@"), "{error}");
+  }
+}
+
+/// A local model on the loopback over plain http keeps working. (Redirect handling is covered by the transport tests in `ws-hosting`.)
+#[test]
+fn a_loopback_model_over_plain_http_keeps_working() {
+  let (url, _) = serve(vec![answer("feat: local model")]);
+  assert!(url.starts_with("http://127.0.0.1"));
+  assert_eq!(generate(&config(&url), "", DIFF).unwrap().summary, "feat: local model");
+}

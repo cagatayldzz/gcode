@@ -92,16 +92,18 @@ fn complete_once(config: &Config, system: &str, user: &str) -> Result<String, Fa
 
 /// Send the request, decode the provider's answer, and report retry timing for transient failures.
 fn complete_untimed(config: &Config, system: &str, user: &str) -> Result<String, Failure> {
-  let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(90))).http_status_as_error(false).build().into();
+  let agent = ws_hosting::transport::agent(Duration::from_secs(90));
   let body = json!({
     "model": config.model,
     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
   });
-  let mut request = agent.post(&endpoint(config));
+  let mut headers: Vec<(&str, String)> = Vec::new();
   if !config.api_key.is_empty() {
-    request = request.header("Authorization", format!("Bearer {}", config.api_key));
+    headers.push(("Authorization", format!("Bearer {}", config.api_key)));
   }
-  let mut response = request.send_json(&body).map_err(|error| Failure::plain(format!("Could not reach the commit message service: {error}")))?;
+  // The diff and the key go only over https (or to this computer), and a redirect never carries them to another host.
+  let mut response = ws_hosting::transport::send(&agent, "POST", &endpoint(config), &headers, Some(&body))
+    .map_err(|error| Failure::plain(format!("Could not reach the commit message service: {error}")))?;
   let status = response.status().as_u16();
   let retry_after = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).map(str::to_owned);
   let text = response.body_mut().read_to_string().map_err(|error| Failure::plain(format!("Could not read the answer: {error}")))?;
@@ -135,6 +137,8 @@ pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Messa
   if config.needs_api_key() {
     return Err("Add your API key in the commit message settings first.".into());
   }
+  // Refuse an address that would send the diff or the key in the clear before any work is done.
+  ws_hosting::transport::check_endpoint(&endpoint(config)).map_err(|error| format!("The commit message service address is not allowed. {error}"))?;
   let system = system_prompt(config, instructions);
   // The scan is repeated here, not trusted from the caller: this is the last step before the network.
   let found = ws_activity::scan_diff(diff).len();

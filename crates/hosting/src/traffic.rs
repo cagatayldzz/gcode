@@ -29,7 +29,8 @@ const DEFAULT_WAIT: Duration = Duration::from_secs(60);
 /// The agent every request goes through.
 pub(crate) fn agent() -> ureq::Agent {
   static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-  AGENT.get_or_init(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).http_status_as_error(false).build().into()).clone()
+  // Redirects are left to `transport::send`, which never forwards a credential to another address.
+  AGENT.get_or_init(|| crate::transport::agent(Duration::from_secs(30))).clone()
 }
 
 /// Recover the protected traffic state if another worker panicked while holding the lock.
