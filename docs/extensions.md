@@ -23,7 +23,7 @@ does not download or interpret anything: extensions are compiled in, and the use
 | `Extension` | `info()` (identity, text, icon, version, whether it needs a restart, what it contributes) and an optional `panel()` |
 | `Info` | `Info::new(id, name, description, publisher, version, icon)` with `.restart()`, `.contributes(&[..])`, `.planned()` |
 | `Panel` | the state machine of a panel: `update(&Event, &Fields, &dyn Host) -> Vec<Effect>`, then `view() -> View`; also `badge()` and `pending()` |
-| `Event` | `Init`, `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked) |
+| `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is: panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked) |
 | `Effect` | `Notify`, `Error`, `OpenUrl`, `OpenAccounts`, `PickImage` (ask for an image file), `Task` (a long job in a dialog) |
 | `Host` | what a panel may ask the app for: `repository()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
 | `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |

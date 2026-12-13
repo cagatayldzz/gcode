@@ -188,6 +188,9 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 /// to the window reads it at once).
 const BACKGROUND_REFRESH_EVERY: u32 = 5;
 
+/// Every this many rounds of [`REFRESH_INTERVAL`] (a minute) the panels of extensions read their service again.
+const PANEL_REFRESH_EVERY: u32 = 30;
+
 /// A routine refresh that takes at least this long (milliseconds) is written to the activity log; faster ones are not.
 pub(crate) const REFRESH_NOTABLE_MS: u128 = 150;
 
@@ -989,6 +992,8 @@ impl Workspace {
           this.announce_update(window, cx);
           this.refresh_in_background(cx);
           this.sync_projects(window, cx);
+          // What the services say may have changed while another window was in front.
+          this.refresh_panels(cx);
         }
       }),
       _refresh_task: cx.spawn_in(window, async move |this, cx| {
@@ -1000,6 +1005,10 @@ impl Workspace {
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
               this.refresh_in_background(cx);
               this.sync_projects(window, cx);
+            }
+            // Panels that show a service's data read it more slowly than the repository, and only while the window is in front.
+            if this.window_active && round.is_multiple_of(PANEL_REFRESH_EVERY) {
+              this.refresh_panels(cx);
             }
           });
           if refreshed.is_err() {

@@ -141,12 +141,51 @@ impl IssuesPanel {
   /// Reads the chosen list and updates the number on the activity button.
   fn load(&mut self, host: &dyn Host) {
     self.fetch(host);
-    // The button counts the open ones; the closed list does not change that count, and a failed load has none to count.
+    // A failed load has no issues to count.
     if !self.error.is_empty() {
       self.badge = 0;
-    } else if self.filter == Filter::Open {
-      self.badge = self.issues.len();
+    } else {
+      self.count_open(host);
     }
+  }
+
+  /// Sets the number on the activity button to the open issues: the shown list when it is the open one, otherwise a separate read, so
+  /// that the closed list never leaves the number behind. A failed read keeps the number that was known.
+  fn count_open(&mut self, host: &dyn Host) {
+    if self.filter == Filter::Open {
+      self.badge = self.issues.len();
+    } else if let Some(open) = Self::read(host, Filter::Open) {
+      self.badge = open.len();
+    }
+  }
+
+  /// Reads one list for the open project's repository; `None` when there is no repository or the service did not answer.
+  fn read(host: &dyn Host, filter: Filter) -> Option<Vec<Issue>> {
+    let repository = Self::repository(host)?;
+    match repository.provider {
+      Provider::AzureDevOps => azure::load(host, &repository, filter),
+      Provider::GitHub => github_load(host, &repository, filter),
+      Provider::GitLab => Err(String::new()),
+    }
+    .ok()
+  }
+
+  /// Reads the lists again without disturbing the user: the chosen issue and a draft stay, and when the service does not answer, the
+  /// list and the number that were known stay too. The chosen issue takes the state the service now reports.
+  fn refresh(&mut self, host: &dyn Host) {
+    // A panel that has read nothing yet waits for its own start.
+    if !self.loaded {
+      return;
+    }
+    let Some(issues) = Self::read(host, self.filter) else { return };
+    self.issues = issues;
+    self.error.clear();
+    if let Some(chosen) = self.selected.as_mut() {
+      if let Some(fresh) = self.issues.iter().find(|issue| issue.number == chosen.number) {
+        *chosen = fresh.clone();
+      }
+    }
+    self.count_open(host);
   }
 
   /// Reads the chosen list from the repository host into the panel.
@@ -311,6 +350,8 @@ impl Panel for IssuesPanel {
     self.provider = host.repository().map(|repository| repository.provider);
     match event {
       Event::Init => self.load(host),
+      // A form being filled in is not interrupted by a read that has nothing to do with it.
+      Event::Refresh if !self.composing => self.refresh(host),
       Event::Click(id) => return self.click(id, fields, host),
       Event::Tab { id, value } if id == "kind" => self.kind = value.clone(),
       Event::Tab { id, value } if id == "filter" => {

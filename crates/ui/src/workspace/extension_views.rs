@@ -19,6 +19,13 @@ pub(super) struct ContributedView {
 }
 
 impl Workspace {
+  /// Asks every contributed panel to read its service again, so that the numbers on the activity bar follow changes made elsewhere.
+  pub(super) fn refresh_panels(&mut self, cx: &mut Context<Self>) {
+    for contributed in &self.contributed {
+      contributed.view.update(cx, |view, cx| view.refresh(cx));
+    }
+  }
+
   /// Brings the views in line with the extensions that are running: new ones are started, the ones whose extension was switched off are
   /// dropped, and a view that was open when its extension went falls back to the Explorer.
   pub(super) fn reconcile_extension_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {

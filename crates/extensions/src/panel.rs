@@ -55,6 +55,9 @@ pub trait Host: Send + Sync {
 pub enum Event {
   /// The view is shown, or another project is open: read what the panel shows.
   Init,
+  /// Time passed, or the window came to the front: a panel that shows data of a service reads it again quietly, keeping what the user
+  /// has chosen or typed; the others ignore it.
+  Refresh,
   /// A button was pressed.
   Click(String),
   /// A row of a list was chosen.

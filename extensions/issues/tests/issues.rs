@@ -9,12 +9,19 @@ use ws_issues::{plain, IssuesPanel};
 struct Service {
   provider: Provider,
   requests: Mutex<Vec<(String, String, Option<Value>)>>,
+  /// Whether every request fails, as when the service cannot be reached.
+  failing: std::sync::atomic::AtomicBool,
 }
 
 impl Service {
   /// A repository on `provider`.
   fn new(provider: Provider) -> Self {
-    Self { provider, requests: Mutex::default() }
+    Self { provider, requests: Mutex::default(), failing: Default::default() }
+  }
+
+  /// Makes every later request fail.
+  fn fail_from_now(&self) {
+    self.failing.store(true, std::sync::atomic::Ordering::SeqCst);
   }
 
   /// The requests made so far, as `METHOD path`.
@@ -34,6 +41,9 @@ impl Host for Service {
 
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     self.requests.lock().unwrap().push((method.into(), path.into(), body));
+    if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
+      return Err("offline".into());
+    }
     let github = |number: u64, state: &str| {
       json!({"number": number, "title": format!("Issue {number}"), "body": "text", "user": {"login": "ada"}, "html_url": format!("https://example.com/{number}"),
         "state": state, "labels": [{"name": "bug"}, "plain"], "comments": 2, "created_at": "2026-12-01T09:30:00Z",
@@ -94,6 +104,43 @@ fn github_lists_open_issues_without_pull_requests() {
   // The closed list does not change the count on the button.
   panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), &host);
   assert_eq!(shown(&panel).1, ["Issue 3"]);
+  assert_eq!(panel.badge(), Some(2));
+}
+
+/// Reopening an issue while the closed list is shown, and a quiet refresh, both keep the count of open issues right.
+#[test]
+fn the_count_follows_the_service_on_both_lists_and_on_refresh() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  // A refresh before the panel started does nothing.
+  panel.update(&Event::Refresh, &Fields::default(), &host);
+  assert!(host.log().is_empty());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), &host);
+  // The open issues are read again for the number while the closed list is shown.
+  let reads = host.log().iter().filter(|line| line.contains("issues?state=open")).count();
+  assert_eq!(reads, 2);
+  assert_eq!(panel.badge(), Some(2));
+  // A refresh keeps the chosen issue and re-reads the shown list.
+  panel.update(&Event::Select("issue-3".into()), &Fields::default(), &host);
+  panel.update(&Event::Refresh, &Fields::default(), &host);
+  assert_eq!(panel.selected().map(|issue| issue.number), Some(3));
+  assert_eq!(shown(&panel).1, ["Issue 3"]);
+  assert_eq!(panel.badge(), Some(2));
+  // A form in progress is not interrupted.
+  panel.update(&click("new"), &Fields::default(), &host);
+  let before = host.log().len();
+  panel.update(&Event::Refresh, &Fields::default(), &host);
+  assert_eq!(host.log().len(), before);
+}
+
+/// A failed quiet refresh keeps the list and the count that were known.
+#[test]
+fn a_failed_refresh_keeps_what_was_known() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  host.fail_from_now();
+  panel.update(&Event::Refresh, &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Issue 2", "Issue 1"]);
   assert_eq!(panel.badge(), Some(2));
 }
 

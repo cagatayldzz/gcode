@@ -290,6 +290,14 @@ impl PanelView {
     cx.notify();
   }
 
+  /// Asks the panel to read its data again, unless it is busy: a quiet nudge must never queue up behind the user's own actions.
+  pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+    if self.slot.busy || !self.slot.queue.is_empty() || self.slot.place.is_none() {
+      return;
+    }
+    self.send_event(Event::Refresh, cx);
+  }
+
   /// The id of the row a selection event chooses.
   fn selected_row(event: &Event) -> Option<&str> {
     match event {
