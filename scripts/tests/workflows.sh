@@ -58,10 +58,24 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
   assert_contains "secrets.$variable" "$release" "release reads $variable"
 done
 
+# Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML
+# comments are removed first, so documentation that merely mentions a runtime is not mistaken for an invocation.
+uses_foreign_runtime() {
+  sed -E 's/^[[:space:]]*#.*$//; s/[[:space:]]#.*$//' | grep -Eq '(^|[^a-z])(bun|npm|node|python3?|ruby)( |$)'
+}
+
+# Regression cases for the detector: real invocations are caught, comments and unrelated words are not.
+uses_foreign_runtime <<<"  run: bun install" || { echo "FAIL: a bun invocation is detected" >&2; failures=$((failures + 1)); }
+uses_foreign_runtime <<<"python3 build.py" || { echo "FAIL: a python3 invocation is detected" >&2; failures=$((failures + 1)); }
+uses_foreign_runtime <<<"cargo build # node is not used" && { echo "FAIL: a trailing comment is ignored" >&2; failures=$((failures + 1)); }
+uses_foreign_runtime <<<"# the node cache is pruned too" && { echo "FAIL: a comment line is ignored" >&2; failures=$((failures + 1)); }
+uses_foreign_runtime <<<"  # Usage: bun is documented here" && { echo "FAIL: an indented comment line is ignored" >&2; failures=$((failures + 1)); }
+uses_foreign_runtime <<<"cargo build --release" && { echo "FAIL: plain cargo commands are accepted" >&2; failures=$((failures + 1)); }
+
 # App and release automation use shell and Rust. Docusaurus uses Bun in the documentation workflow.
 for file in .github/workflows/*.yml .github/actions/*/action.yml scripts/*/*.sh; do
   [[ "$file" == .github/workflows/docs.yml || "$file" == scripts/tests/* ]] && continue
-  if grep -Eq '(^|[^a-z])(bun|npm|node|python3?|ruby)( |$)' "$file"; then
+  if uses_foreign_runtime <"$file"; then
     echo "FAIL: $file uses a runtime other than shell and Rust" >&2
     failures=$((failures + 1))
   fi
