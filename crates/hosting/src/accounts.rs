@@ -218,6 +218,10 @@ impl KeychainStore {
   }
 }
 
+/// The longest line `security -i` reads. A longer command is cut, and the rest is run (and quoted in the error) as another command.
+#[cfg(target_os = "macos")]
+const COMMAND_LIMIT: usize = 4096;
+
 /// The password of a generic Keychain item, if there is one.
 #[cfg(target_os = "macos")]
 fn find_password(service: &str, account: &str) -> Option<String> {
@@ -257,6 +261,10 @@ impl TokenStore for KeychainStore {
     // The command goes through the standard input of `security -i`, never through its arguments, which other processes of
     // the user can read.
     let command = format!("add-generic-password -U -s {} -a {} -w {}\n", quote(SERVICE), quote(&self.entry(key)), quote(token));
+    // Refused before it is sent, so no part of the value can come back in an error message.
+    if command.len() >= COMMAND_LIMIT {
+      return Err("The value is too long for one Keychain item.".into());
+    }
     let mut child = Command::new("security")
       .arg("-i")
       .stdin(Stdio::piped())

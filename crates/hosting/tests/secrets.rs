@@ -161,3 +161,49 @@ fn an_older_copy_of_the_list_keeps_other_changes() {
   assert_eq!(names, ["RENAMED", "SECOND"]);
   assert_eq!(saved.items[0].description, "kept");
 }
+
+/// A store that refuses a long item, as the macOS Keychain's command line does.
+#[derive(Default)]
+struct ShortItems(MemoryStore);
+
+impl ws_hosting::TokenStore for ShortItems {
+  /// Read from the wrapped store.
+  fn get(&self, key: &str) -> Option<String> {
+    self.0.get(key)
+  }
+
+  /// Keep only what fits one item.
+  fn set(&self, key: &str, token: &str) -> Result<(), String> {
+    if token.len() > 2000 {
+      return Err("too long".into());
+    }
+    self.0.set(key, token)
+  }
+
+  /// Delete from the wrapped store.
+  fn delete(&self, key: &str) {
+    self.0.delete(key);
+  }
+}
+
+/// A long text value goes in pieces, stays a text through reload, rename and export, and leaves none behind when shortened.
+#[test]
+fn a_long_value_is_stored_in_pieces() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("secrets.json");
+  let files = directory.path().join("files");
+  let store = ShortItems::default();
+  let long = "QUJD+/=\"".repeat(900);
+  let mut secrets = Secrets::load(&path);
+  secrets.set_in(&store, "CERTIFICATE", "", &long).unwrap();
+  secrets.rename_in(&store, "CERTIFICATE", "CERT").unwrap();
+  let reloaded = Secrets::load(&path);
+  assert_eq!(reloaded.items[0].kind, SecretKind::Text);
+  assert_eq!(reloaded.values_in(&store, &files)[0].value, long);
+  let exported = reloaded.export_in(&store, &["CERT".to_string()]);
+  assert_eq!(exported[0].content, ws_hosting::secrets_transfer::Content::Text(long));
+
+  secrets.set_in(&store, "CERT", "", "short").unwrap();
+  assert_eq!(Secrets::load(&path).values_in(&store, &files)[0].value, "short");
+  assert!(store_has_no_pieces(&store.0));
+}
