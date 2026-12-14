@@ -16,7 +16,8 @@ fn discovers_package_scripts_with_the_configured_runner_before_consulting_lockfi
   assert_eq!(scripts.iter().map(|script| script.name.as_str()).collect::<Vec<_>>(), ["dev:api", "name;echo"]);
   assert_eq!(scripts[0].program, "pnpm");
   assert_eq!(scripts[0].body.as_deref(), Some("node server.js"));
-  assert_eq!(scripts[1].invocation("/bin/sh".into()).1, ["-lc", "exec \"$@\"", "project-script", "pnpm", "run", "name;echo"]);
+  // The Unix line is asked for by name: `invocation` follows the system the test runs on, and Windows has its own test below.
+  assert_eq!(scripts[1].invocation_for(false, "/bin/sh".into()).1, ["-lc", "exec \"$@\"", "project-script", "pnpm", "run", "name;echo"]);
 }
 
 #[test]
