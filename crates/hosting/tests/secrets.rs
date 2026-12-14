@@ -143,3 +143,21 @@ fn a_description_stays_with_its_secret() {
   secrets.set_description("SIGNING_KEY", "").unwrap();
   assert_eq!(Secrets::load(&path).items[0].description, "");
 }
+
+/// A list that was loaded before another writer's change does not undo it when it saves its own.
+#[test]
+fn an_older_copy_of_the_list_keeps_other_changes() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("secrets.json");
+  let store = MemoryStore::default();
+  let mut window = Secrets::load(&path);
+  window.set_in(&store, "FIRST", "", "1").unwrap();
+  let mut tool = Secrets::load(&path);
+  tool.rename_in(&store, "FIRST", "RENAMED").unwrap();
+  tool.set_description("RENAMED", "kept").unwrap();
+  window.set_in(&store, "SECOND", "", "2").unwrap();
+  let saved = Secrets::load(&path);
+  let names: Vec<_> = saved.items.iter().map(|item| item.name.as_str()).collect();
+  assert_eq!(names, ["RENAMED", "SECOND"]);
+  assert_eq!(saved.items[0].description, "kept");
+}
