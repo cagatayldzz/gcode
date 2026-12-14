@@ -61,7 +61,7 @@ bun run docs:build      # static site in apps/gcode-web/dist/
 bun run docs:preview    # serve that build
 ```
 
-For GitHub Pages set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The **Deploy website** workflow
+For GitHub Pages set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. The **Website** workflow
 (`.github/workflows/docs.yml`) builds and publishes the site when site sources change on `main`, and can be run by hand from **Actions**. The base
 path comes from `DOCS_BASE` (default `/`; the workflow passes the repository's Pages path).
 
