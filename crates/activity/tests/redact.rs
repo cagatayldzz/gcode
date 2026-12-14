@@ -116,3 +116,29 @@ fn the_activity_log_never_keeps_a_credential() {
   assert!(lines.iter().any(|line| line.contains("[REDACTED")), "{lines:?}");
   assert!(lines.iter().all(|line| !line.contains(&token)), "{lines:?}");
 }
+
+/// A private key header written inside quotes is text about a key (a scanner's own patterns and self-tests), not a key.
+#[test]
+fn a_quoted_key_header_is_a_mention_and_a_real_block_is_not() {
+  let header = format!("-----BEGIN {} PRIVATE KEY-----", "RSA");
+  let mention = format!("diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1,2 @@\n+  '{header}' \\\n+  next line\n");
+  assert!(scan_diff(&mention).is_empty(), "a header inside quotes is not a key");
+  assert_eq!(redact_text(&format!("grep \"{header}\"\nplain")), format!("grep \"{header}\"\nplain"));
+  let block = format!(
+    "diff --git a/k.txt b/k.txt\n--- a/k.txt\n+++ b/k.txt\n@@ -0,0 +1,3 @@\n+{header}\n+MIIEowIBAAKCAQEA1234\n+-----END {} PRIVATE KEY-----\n",
+    "RSA"
+  );
+  assert_eq!(scan_diff(&block).len(), 1, "a header alone on its line still starts a key");
+}
+
+/// The marker silences the question for a known stand-in, but what is sent is still redacted.
+#[test]
+fn a_marked_line_is_not_asked_about_but_is_still_hidden() {
+  let token = github_token();
+  let diff =
+    format!("diff --git a/t.rs b/t.rs\n--- a/t.rs\n+++ b/t.rs\n@@ -0,0 +1,2 @@\n+let a = \"{token}\"; // credential:allow\n+let b = \"{token}\";\n");
+  let findings = scan_diff(&diff);
+  assert_eq!(findings.len(), 1, "{findings:?}");
+  assert_eq!(findings[0].line, 2, "only the unmarked line is reported");
+  assert!(!redact_diff(&diff).contains(&token));
+}

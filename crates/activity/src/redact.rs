@@ -133,6 +133,18 @@ pub fn redact_text(text: &str) -> String {
   lines.join("\n")
 }
 
+/// A line that carries this marker is a known stand-in (a test fixture, a self-test of a scanner): `scan_diff` does not ask the user about
+/// it. The value is still hidden before anything is sent, so the marker only silences the question.
+pub const ALLOW_MARKER: &str = "credential:allow";
+
+/// Whether the key header at `range` is only mentioned (inside a string, a pattern or a comment about it) and does not start a key: a real
+/// PEM block has the header alone on its line, while a mention sits next to a quote or backtick.
+fn is_quoted_mention(line: &str, range: &Range<usize>) -> bool {
+  let before = line[..range.start].chars().next_back();
+  let after = line[range.end..].chars().next();
+  before.is_some_and(|c| matches!(c, '\'' | '"' | '`')) || after.is_some_and(|c| matches!(c, '\'' | '"' | '`'))
+}
+
 /// Redacts one line while following private key blocks: the begin line, the lines inside and the end line are one secret.
 fn redact_key_aware(line: &str, in_key: &mut bool) -> String {
   if *in_key {
@@ -141,7 +153,8 @@ fn redact_key_aware(line: &str, in_key: &mut bool) -> String {
     }
     return placeholder("private key");
   }
-  if KEY_BEGIN.is_match(line) {
+  // A header written inside quotes is text about a key, not a key: the line goes through the ordinary rules.
+  if KEY_BEGIN.find(line).is_some_and(|found| !is_quoted_mention(line, &found.range())) {
     // A block that ends on the same line (a key on one line) is not left open.
     *in_key = !KEY_END.is_match(line);
     return placeholder("private key");
@@ -230,6 +243,10 @@ pub fn scan_diff(diff: &str) -> Vec<Finding> {
         sensitive_reported.push(path.to_owned());
         findings.push(Finding { kind: "sensitive file", file: Some(path.to_owned()), line: 0 });
       }
+      return;
+    }
+    // A marked line is a known stand-in: no question for the user (its value is still hidden in what is sent).
+    if !in_key && text.contains(ALLOW_MARKER) {
       return;
     }
     let was_in_key = in_key;
