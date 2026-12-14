@@ -276,7 +276,8 @@ impl Session {
       foreground: foreground.clone(),
     };
     let term = Arc::new(FairMutex::new(Term::new(Config::default(), &Size { columns, lines }, proxy.clone())));
-    // Drain on exit: output the program wrote just before it exited still reaches the screen.
+    // Drain on exit reads what the program wrote just before it exited. On macOS that reaches the screen; on Linux and Windows the
+    // last lines can still be lost (a known limit, see the platform guide).
     let event_loop = EventLoop::new(term.clone(), proxy.clone(), pty, true, false)?;
     let sender = event_loop.channel();
     let _ = proxy.sender.set(sender.clone());

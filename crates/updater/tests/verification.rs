@@ -2,7 +2,9 @@
 
 #[cfg(target_os = "macos")]
 use std::{fs, path::Path};
-use ws_updater::{check_team, Release};
+use ws_updater::check_team;
+#[cfg(target_os = "macos")]
+use ws_updater::Release;
 
 /// The update is signed by the team built into the app, or else by the team of the installed app; with neither it is refused.
 #[test]
@@ -17,6 +19,7 @@ fn an_update_needs_the_expected_signing_team() {
 }
 
 /// The release a test pretends to have downloaded.
+#[cfg(target_os = "macos")]
 fn release() -> Release {
   let name = format!("{}-v2.0.0-macos-arm64.zip", ws_product::NAME);
   Release {
