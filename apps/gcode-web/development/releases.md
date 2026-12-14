@@ -40,13 +40,15 @@ repository's own download URLs (see [Updates](../../../docs/updates.md)).
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request:
+Checks are grouped by workflow, so a check reads as `category / job`:
 
-| Job | Runner | Does |
+| Workflow | Jobs | Runs |
 | --- | --- | --- |
-| Checks | Linux | Release automation tests and Rust formatting |
-| Lint | macOS | Clippy for the core packages, with warnings treated as errors |
-| Test | macOS | Core tests, interface compilation, and the headless `window_render` test |
+| **CI** (`ci.yml`) | *Lint*: release automation tests, formatting and Clippy. *Test*: core tests on Linux. *Interface*: the full workspace on macOS | every push to `main` and pull request |
+| **Platforms** (`platforms.yml`) | *Linux*, *Windows*: the parts that differ between systems, and whether the app starts | the same, weekly and by hand |
+| **Security** (`security.yml`) | *Dependencies*, *Secrets* | the same, weekly and by hand |
+| **Website** (`docs.yml`) | *Build*, *Publish* | a push to `main` that changes the site, and by hand |
+| **Quality** (`quality.yml`) | *Coverage*, *Fuzz* | weekly and by hand |
 
 The release workflow also lints and tests the full workspace on macOS.
 

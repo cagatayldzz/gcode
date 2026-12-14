@@ -43,7 +43,7 @@ repository/
 │   ├── lib/                shared product metadata helper
 │   ├── release/            versioning, packaging, signing, and notarization
 │   └── tests/              shell and workflow tests
-├── .github/workflows/     ci.yml · docs.yml · release.yml
+├── .github/workflows/     ci.yml · platforms.yml · security.yml · quality.yml · docs.yml · release.yml
 └── AGENTS.md              rules for contributors and AI agents
 ```
 
