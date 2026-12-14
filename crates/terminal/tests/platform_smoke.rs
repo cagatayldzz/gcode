@@ -127,9 +127,20 @@ fn a_dropped_path_is_read_by_the_default_shell() {
 /// Control+C from the keyboard interrupts the running program.
 #[test]
 fn control_c_interrupts_the_running_program() {
-  let script = if cfg!(windows) { "echo waiting & ping -n 60 127.0.0.1 >nul" } else { "echo waiting; sleep 60" };
-  let (session, receiver) = start(script, None, Vec::new());
-  wait_for(&session, "waiting");
+  // The key is pressed only once the program that waits has shown that it runs.
+  let (program, running) = if cfg!(windows) {
+    let script = format!("\"{}\\tests\\fixtures\\interruptible.ps1\"", env!("CARGO_MANIFEST_DIR"));
+    let arguments = vec!["-NoProfile".into(), "-ExecutionPolicy".into(), "Bypass".into(), "-File".into(), script];
+    (("powershell.exe".to_string(), arguments), "127.0.0.1")
+  } else {
+    (shell("echo waiting; sleep 60"), "waiting")
+  };
+  let (sender, receiver) = mpsc::channel();
+  let session = Session::spawn(SessionOptions { program: Some(program), ..SessionOptions::default() }, 200, 20, move |event| {
+    let _ = sender.send(event);
+  })
+  .expect("a pseudo-terminal");
+  wait_for(&session, running);
   let control = ws_terminal::Modifiers { control: true, ..Default::default() };
   session.write(ws_terminal::encode_key("c", None, control, false).unwrap());
   // The program ends well before its own minute is over.
