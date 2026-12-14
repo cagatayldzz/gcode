@@ -1,12 +1,10 @@
-# Line coverage on every change, and once a week many more generated cases for the parsers than a normal test run tries. A failing case
+# Once a week: line coverage, and many more generated cases for the parsers than a normal test run tries. A failing case
 # is saved as a `.proptest-regressions` file, which is committed with the fix so that the case is tried ever after.
 
 name: Quality
 
+# Not run per change: coverage repeats the tests of ci.yml, only to measure them.
 on:
-  push:
-    branches: [main]
-  pull_request:
   schedule:
     - cron: "43 4 * * 2"
   workflow_dispatch:
@@ -16,7 +14,7 @@ permissions:
 
 concurrency:
   group: quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -24,7 +22,6 @@ env:
 jobs:
   coverage:
     name: Coverage
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -51,7 +48,6 @@ jobs:
 
   fuzz:
     name: Fuzz
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:

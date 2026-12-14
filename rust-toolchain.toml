@@ -1,8 +1,8 @@
 # The one place the development toolchain is chosen. rustup reads it in this folder, so local builds, CI and releases all use the same
 # compiler and the same components; nothing else writes the version. Change `channel` here to move everything to another release.
 #
-# `workspace.package.rust-version` in Cargo.toml is a different thing: the oldest compiler the code is promised to build with. The
-# shell tests (scripts/tests/toolchain.sh) check that it is not newer than this channel.
+# `workspace.package.rust-version` in Cargo.toml is the oldest compiler the code is promised to build with. No CI job builds with an
+# older compiler, so the shell tests (scripts/tests/toolchain.sh) require it to be the release line of this channel.
 
 [toolchain]
 channel = "1.100.1"

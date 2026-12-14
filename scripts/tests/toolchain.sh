@@ -19,12 +19,10 @@ for file in .github/workflows/*.yml .github/actions/*/action.yml; do
   assert_not_contains "cargo +" "$text" "$file does not override the pinned toolchain"
 done
 
-# The promised minimum version cannot be newer than the toolchain that builds the code.
+# The promised minimum version is the release line of the pinned toolchain, so every build proves the promise and CI needs no job of
+# its own for it. A channel that moves ahead needs `rust-version` to move with it, or a CI job that builds with the older compiler.
 minimum="$(sed -n 's/^rust-version = "\([0-9.]*\)"$/\1/p' Cargo.toml)"
-newest="$(printf '%s\n%s\n' "$minimum" "$channel" | sort -V | tail -n 1)"
-[[ "$newest" == "$channel" ]] || { echo "FAIL: rust-version $minimum is newer than the pinned toolchain $channel" >&2; failures=$((failures + 1)); }
-
-assert_contains "full check" "$(cat .github/workflows/ci.yml)" "CI builds with the declared minimum version, so update pull requests are tried against it"
+[[ "$minimum" == "${channel%.*}" ]] || { echo "FAIL: rust-version $minimum is not the release line of the pinned toolchain $channel" >&2; failures=$((failures + 1)); }
 
 # Dependency updates are configured for every place that holds dependencies, grouped.
 dependabot="$(cat .github/dependabot.yml)"

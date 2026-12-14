@@ -1,5 +1,5 @@
-# Run release-script checks and keep independent lint, test and interface results visible on each change. Only the interface job
-# needs a macOS runner.
+# Keep independent lint, test and interface results visible on each change. Lint also runs the release-script and formatting checks,
+# which fail within seconds. Only the interface job needs a macOS runner.
 
 name: CI
 
@@ -23,10 +23,10 @@ env:
   CI_CARGO_FLAGS: --locked --config profile.dev.package."*".opt-level=0 --config profile.dev.package."*".debug=false
 
 jobs:
-  checks:
-    name: Checks
+  lint:
+    name: Lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # With no name, rustup installs what rust-toolchain.toml says (version and components).
@@ -35,14 +35,6 @@ jobs:
         run: bash scripts/tests/run.sh
       - name: Check formatting
         run: cargo fmt --all -- --check
-
-  lint:
-    name: Lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: ci-lint-linux
@@ -82,23 +74,3 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the full workspace, including the headless interface
         run: bash scripts/ci/test-workspace.sh full
-
-  # `rust-version` in Cargo.toml is a promise; this builds everything with exactly that compiler, so a dependency update that needs a
-  # newer one fails its pull request.
-  minimum:
-    name: Minimum Rust
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the declared minimum version
-        run: |
-          minimum="$(sed -n 's/^rust-version = "\([0-9.]*\)"$/\1/p' Cargo.toml)"
-          rustup toolchain install "$minimum" --profile minimal
-          echo "RUSTUP_TOOLCHAIN=$minimum" >>"$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: minimum-macos
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check the workspace with it
-        run: bash scripts/ci/test-workspace.sh full check

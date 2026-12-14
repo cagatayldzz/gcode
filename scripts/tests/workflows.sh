@@ -9,7 +9,7 @@ release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 
 assert_contains "pull_request:" "$ci" "CI runs on pull requests"
-for job in Checks Lint Test Interface "Minimum Rust"; do
+for job in Lint Test Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
 assert_contains "bash scripts/ci/test-workspace.sh full" "$ci" "CI runs the full workspace on macOS"
@@ -92,6 +92,12 @@ for file in .github/workflows/*.yml .github/actions/*/action.yml scripts/*/*.sh;
     failures=$((failures + 1))
   fi
 done
+
+# Quality only measures and searches: it runs weekly or by hand, so a change shows no duplicate or skipped checks.
+quality="$(cat .github/workflows/quality.yml)"
+assert_contains "schedule:" "$quality" "coverage and fuzzing run on a schedule"
+assert_not_contains "pull_request:" "$quality" "coverage and fuzzing do not run per pull request"
+assert_not_contains "push:" "$quality" "coverage and fuzzing do not run per push"
 
 platforms="$(cat .github/workflows/platforms.yml)"
 assert_contains "runs-on: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"

@@ -75,7 +75,7 @@ app did not write: language server frames, addresses and edits, patches, conflic
 each; the weekly **Quality** workflow tries 50,000. A failing case is saved as a `.proptest-regressions` file with its seed: commit it
 with the fix, and every later run tries it first. `PROPTEST_CASES=50000 bash scripts/ci/test-workspace.sh core fuzz` does the same locally.
 
-The **Quality** workflow also measures line coverage of the core packages (`test-workspace.sh core coverage`, with `cargo-llvm-cov`); the
+The same weekly workflow also measures line coverage of the core packages (`test-workspace.sh core coverage`, with `cargo-llvm-cov`); the
 table is in the run's summary and the `coverage.lcov` artifact has the detail. Concurrent saves and stale versions are tested in
 `crates/storage/tests/files.rs`.
 
@@ -84,9 +84,10 @@ table is in the run's summary and the `coverage.lcov` artifact has the detail. C
 | Where | What |
 | --- | --- |
 | `bun run check` | shell tests, `cargo fmt --check`, clippy (warnings are errors), tests |
-| CI `core` (Linux) | shell tests, format, clippy and tests of the plain-Rust crates |
-| CI `interface` (macOS) | Cargo test builds of `ui` and `app`, and the headless window render test |
-| CI `minimum` (macOS) | `cargo check` of the workspace with the `rust-version` of `Cargo.toml` |
+| CI `lint` (Linux) | shell tests, format and clippy of the plain-Rust crates |
+| CI `test` (Linux) | tests of the plain-Rust crates |
+| CI `interface` (macOS) | tests of the full workspace, including the headless window render test |
+| Quality, weekly | line coverage and 50,000 generated cases per fuzz test |
 | Release workflow | the whole workspace's clippy and tests on the release runner |
 
 For routine changes: `cargo check --locked -p <package>` and `cargo test --locked -p <package>`, then `bun run check`. None of it bundles or
