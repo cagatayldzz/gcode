@@ -37,11 +37,6 @@ const features = [
     title: 'Review before you commit',
     text: 'Read inline diffs, stage individual hunks, and resolve conflicts in the same window.',
     link: '/guide/git-changes'
-  },
-  {
-    title: 'Give agents their own worktree',
-    text: 'Run Codex or Claude alongside your editor and review their changes in Git.',
-    link: '/guide/agents'
   }
 ]
 
@@ -60,7 +55,7 @@ export default function Home() {
             <img src={appIcon} alt="" className={styles['app-icon']} width="76" height="76" />
             <p className={styles.product}>{title}</p>
             <h1 id="landing-title">Your whole project.<br /><span>One workspace.</span></h1>
-            <p className={styles.intro}>Edit code, run terminals, review Git changes, and work with AI agents in a native macOS window.</p>
+            <p className={styles.intro}>Edit code, run terminals, review Git changes, and run terminals in a native macOS window.</p>
             <div className={styles.actions}>
               <Link className={`${styles.button} ${styles.primary}`} href={downloadUrl}>Download for macOS</Link>
               <Link className={`${styles.button} ${styles.secondary}`} to="/guide/">Read the guide</Link>

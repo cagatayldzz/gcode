@@ -12,7 +12,6 @@ stays in step with the disk.
  ├─ rows: Vec<explorer::Row>         the Explorer tree
  ├─ editor_panel: Entity<EditorPanel>
  ├─ terminal_tabs: HashMap<PathBuf, Arrangement<Entity<Terminal>>>   every project's terminals, kept alive
- ├─ agent_tabs:    HashMap<PathBuf, AgentTabs<Entity<Terminal>>>
  ├─ settings: Entity<SettingsModel>  shared by windows of the same profile
  └─ views: HashMap<PathBuf, ProjectView>   per-project Explorer / Git selections, put away while another project is open
 ```

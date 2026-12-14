@@ -30,7 +30,7 @@ Behavior worth knowing:
 - **Handle changes from another process.** Choose **Compare Changes** to inspect the difference, **Reload and Discard Edits** to use the disk version, or **Save As…** to keep your edits in a new file. **Overwrite** and **Recreate File** write to the original path. A later disk change asks for a new decision.
 - **Recover a draft.** Closing a tab with unsaved edits asks whether to save them (Save, Don't Save or Cancel); a file you chose not to save is dropped. Restarting restores drafts in the project where you edited them, including drafts for deleted files. After a crash, the latest background checkpoint is restored. `⌘Q` saves pending drafts before quitting.
 
-Text files can be up to 2 MB. [Supported images](#images) open in a preview. The red window button minimizes the window and keeps terminals and agents running. Use `⌘Q` to quit the app.
+Text files can be up to 2 MB. [Supported images](#images) open in a preview. The red window button minimizes the window and keeps terminals running. Use `⌘Q` to quit the app.
 
 ### Split editor
 

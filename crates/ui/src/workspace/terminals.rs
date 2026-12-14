@@ -137,8 +137,6 @@ impl Workspace {
   pub(super) fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.leave_project_settings();
     self.terminal_open = true;
-    // A bottom terminal shares the window with agents; right and full placements need that space.
-    self.agent_open &= self.terminal_place == TerminalPlace::Bottom;
     self.ensure_terminal(window, cx);
     self.focus_terminal(window, cx);
     cx.notify();
@@ -210,8 +208,6 @@ impl Workspace {
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     self.leave_project_settings();
     self.terminal_open = true;
-    // Match the space-sharing rule for terminals opened from the toolbar.
-    self.agent_open &= self.terminal_place == TerminalPlace::Bottom;
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }
@@ -240,8 +236,6 @@ impl Workspace {
     }
     self.focus_pane(&terminal, window, cx);
     cx.notify();
-
-    self.on_shell_restarted(window, cx);
   }
 
   /// ⌘D: splits the shell that has the keyboard, side by side.
@@ -279,11 +273,10 @@ impl Workspace {
     }
   }
 
-  /// Hides the terminals and the AI view; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
+  /// Hides the terminals; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
   pub(crate) fn hide_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.leave_project_settings();
     self.terminal_open = false;
-    self.agent_open = false;
     self.focus_handle.focus(window, cx);
     cx.notify();
   }
@@ -340,16 +333,9 @@ impl Workspace {
     (self.terminal_open && self.terminal_place == TerminalPlace::Full) || self.project_settings.is_some() || self.app_settings.is_some()
   }
 
-  /// `⇧⌘M` in the AI view or in the terminals: opens the project list for the shown session or the focused pane.
+  /// `⇧⌘M` in the terminals: opens the project list for the focused pane.
   pub fn mention_projects(&mut self, _: &MentionProjects, window: &mut Window, cx: &mut Context<Self>) {
-    // When both panels are open, use the panel that owns keyboard focus.
-    let target = if self.agent_open && !self.terminal_focused(window, cx) {
-      self.agents().and_then(AgentTabs::current).map(|tab| tab.session.clone())
-    } else if self.terminal_open {
-      self.focused_terminal(window, cx)
-    } else {
-      None
-    };
+    let target = if self.terminal_open { self.focused_terminal(window, cx) } else { None };
     if let Some(terminal) = target {
       self.pick_projects_to_mention(terminal, window, cx);
     }
@@ -369,14 +355,13 @@ impl Workspace {
         ("Mention projects", &MentionProjects),
         ("Hide the terminal", &ToggleTerminal),
       ];
-      let general: [(&'static str, &dyn Action); 8] = [
+      let general: [(&'static str, &dyn Action); 7] = [
         ("Go to file", &GoToFile),
         ("Command palette", &OpenCommandPalette),
         ("Search in project", &SearchProject),
         ("Save file", &SaveFile),
         ("Close tab", &CloseTab),
         ("Show or hide the terminal", &ToggleTerminal),
-        ("Show or hide the AI view", &ToggleAgents),
         ("Settings", &OpenSettings),
       ];
       dialog.centered_modal().title("Keyboard shortcuts").width(px(440.)).p_5().child(
@@ -391,7 +376,7 @@ impl Workspace {
     });
   }
 
-  /// Opens the project list: the ones ticked are written into the prompt of the agent as paths.
+  /// Opens the project list: the ones ticked are written into the shell as paths.
   pub(super) fn pick_projects_to_mention(&mut self, terminal: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
     let choices: Vec<MentionChoice> = self
       .projects
@@ -400,7 +385,7 @@ impl Workspace {
       .map(|project| MentionChoice { path: project.path.clone(), name: project.name().into(), folder: display_path(&project.path).into() })
       .collect();
     if choices.is_empty() {
-      window.push_notification(Notification::info("Add a project to mention it in an agent."), cx);
+      window.push_notification(Notification::info("Add a project to mention it in a terminal."), cx);
       return;
     }
     let picker = cx.new(|cx| MentionPicker::new(choices, window, cx));
@@ -419,28 +404,12 @@ impl Workspace {
   /// Takes a pane out, because its shell exited or it was closed: the shell stops, a tab left without panes goes, and when the
   /// open project has no shell left the main area goes back to the editor.
   pub(crate) fn close_pane(&mut self, terminal: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
-    // Closing an agent session must leave a separately docked terminal and its focus alone.
     let closing_terminal = self.arrangement().is_some_and(|tabs| tabs.panes().iter().any(|pane| **pane == terminal));
-    let closing_focused_agent = self.agent_open
-      && self.agents().and_then(AgentTabs::current).is_some_and(|tab| tab.session == terminal)
-      && terminal.read(cx).focus_handle(cx).contains_focused(window, cx);
     self.script_terminal_closed(&terminal, cx);
     for tabs in self.terminal_tabs.values_mut() {
       tabs.remove(&terminal);
     }
     self.terminal_tabs.retain(|_, tabs| !tabs.is_empty());
-    for tabs in self.agent_tabs.values_mut() {
-      tabs.remove(&terminal);
-    }
-    self.agent_tabs.retain(|_, tabs| !tabs.is_empty());
-    // The AI view stays open when its last session ends: it shows the choice of agents again.
-    if closing_focused_agent {
-      if self.agents().is_some() {
-        self.focus_agent(window, cx);
-      } else {
-        self.focus_handle.focus(window, cx);
-      }
-    }
     if self.terminal_open && closing_terminal {
       if self.arrangement().is_some() {
         self.focus_terminal(window, cx);
@@ -476,7 +445,6 @@ impl Workspace {
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     self.leave_project_settings();
     self.terminal_open = true;
-    self.agent_open &= self.terminal_place == TerminalPlace::Bottom;
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }

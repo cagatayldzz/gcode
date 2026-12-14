@@ -1,7 +1,7 @@
 <div align="center">
   <img src="apps/gcode-mac/resources/icon.png" width="96" alt="">
   <h1>gCode</h1>
-  <p><strong>A native macOS workspace for code, terminals, Git, and AI agents.</strong></p>
+  <p><strong>A native macOS workspace for code, terminals, and Git.</strong></p>
   <p>
     <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white">
     <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-arm64-555555">
@@ -11,7 +11,6 @@
   <p>
     <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&sort=semver&color=2ea043"></a>
     <img alt="Signed and notarized" src="https://img.shields.io/badge/release-signed%20%26%20notarized-2ea043?logo=apple&logoColor=white">
-    <img alt="Agents: Codex and Claude" src="https://img.shields.io/badge/agents-Codex%20%C2%B7%20Claude-8957e5">
     <img alt="Hosting: GitHub, GitLab, Azure DevOps" src="https://img.shields.io/badge/hosting-GitHub%20%C2%B7%20GitLab%20%C2%B7%20Azure%20DevOps-0969da">
     <img alt="TypeScript language server" src="https://img.shields.io/badge/language%20server-TypeScript-3178c6?logo=typescript&logoColor=white">
     <img alt="Light and dark" src="https://img.shields.io/badge/theme-light%20%26%20dark-555555">
@@ -39,7 +38,7 @@
 </table>
 
 Everything a project needs lives in one window: an editor, terminals that keep running while you switch projects, a Git client with
-hunk-level staging, and AI agents that work in their own worktrees. It follows the system appearance.
+hunk-level staging, and AI-written commit messages. It follows the system appearance.
 
 ## Your workspace
 
@@ -66,14 +65,8 @@ hunk-level staging, and AI agents that work in their own worktrees. It follows t
   </tr>
   <tr>
     <td width="33%" valign="top">
-      <h3>AI agents</h3>
-      Run Codex and Claude in separate Git worktrees. Review each session's changes against its starting commit and commit from its own
-      Git panel.<br><br>
-      <a href="apps/gcode-web/guide/agents.md">Agent guide →</a>
-    </td>
-    <td width="33%" valign="top">
       <h3>Projects</h3>
-      Create, clone or import projects. Group and star them, and switch between them while their terminals and agents keep running.<br><br>
+      Create, clone or import projects. Group and star them, and switch between them while their terminals keep running.<br><br>
       <a href="apps/gcode-web/guide/projects.md">Project guide →</a>
     </td>
     <td width="33%" valign="top">
@@ -103,7 +96,6 @@ switch them off: their button leaves the activity bar and their settings disappe
 
 | Extension | What it adds |
 | --- | --- |
-| **AI Agent** | Codex and Claude sessions in their own view, and AI commit messages in the commit box. |
 | **Issues** | The issues of the repository's host: browse, open and close them without leaving the app. |
 | **Simulator** | Browse and launch iOS simulators and Android virtual devices, with Android Emulator set up without Android Studio. |
 
@@ -117,7 +109,6 @@ A project can recommend extensions in `.gcode/extensions.json`; they are marked 
 | `⌘P` | Go to a project file |
 | `⇧⌘F` | Search in the project |
 | `⌘J` | Toggle the terminal |
-| `⇧⌘A` | Toggle the AI view |
 | `⌘D` | Add the next occurrence of the selection (multiple cursors) |
 | `⌘W` | Close the tab; unsaved files ask to save first |
 | `⇧⌘G` | Open the repository on its hosting service |

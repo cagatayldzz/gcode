@@ -28,9 +28,9 @@ use crate::{
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM, FONT_SIZE_XS},
   updates::{AppUpdate, UpdatePanel},
   AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, CutEditorText, DeleteLine, DuplicateLineDown,
-  DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, MoveLineDown, MoveLineUp, NewClaude,
-  NewCodex, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SearchProject, SelectNextOccurrence, SplitDown,
-  SplitRight, ToggleAgents, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
+  DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal,
+  OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAllChanges,
+  ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
@@ -70,18 +70,11 @@ use std::{
   },
   time::{Duration, Instant},
 };
-use ws_ai_agent::agents::{AgentKind, AgentTabs};
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
 use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
 use ws_storage::{Category, ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod accounts;
-/// Agent session commands and panel of the AI Agent extension.
-#[path = "../../../extensions/ai-agent/ui/workspace.rs"]
-mod agent_workspace;
-/// Worktree commands of the AI Agent extension.
-#[path = "../../../extensions/ai-agent/ui/worktrees.rs"]
-mod agent_worktrees;
 mod branches;
 mod changes;
 mod command_palette;
@@ -299,7 +292,6 @@ struct ProjectView {
   terminal_open: bool,
   terminal_place: TerminalPlace,
   split_open: bool,
-  agent_open: bool,
   expanded: HashSet<PathBuf>,
   selected_entry: Option<PathBuf>,
   selected_change: Option<PathBuf>,
@@ -565,8 +557,6 @@ pub struct Workspace {
   /// How wide the panel over the right of the editor is, as the user dragged it.
   right_panel_width: Pixels,
   split_open: bool,
-  /// The AI view (Codex, Claude) shows in a panel at the right of the editor, like the terminals do; the two never show together.
-  agent_open: bool,
   /// The project tab that was last picked up; it counts as held while the pointer still drags something.
   dragged_tab: Option<PathBuf>,
   /// Where each project tab was last drawn, to slide the tabs along the bar when two of them swap.
@@ -576,10 +566,6 @@ pub struct Workspace {
   tab_swaps: u64,
   /// When the tabs last swapped: they do not swap again while they glide, which would send them back and forth.
   tab_swapped_at: Option<Instant>,
-  /// The agent sessions of each project; the sessions keep running while another project or view is shown.
-  agent_tabs: HashMap<PathBuf, AgentTabs<Entity<Terminal>>>,
-  agent_worktree_task: Option<Task<()>>,
-  agent_review_task: Option<Task<()>>,
   /// Own the active commit message job so closing the workspace cancels it.
   commit_generation: Option<commit_box::CommitGeneration>,
   /// What each project holds, read when the project menu opens and while it is open.
@@ -826,15 +812,11 @@ impl Workspace {
       terminal_place: TerminalPlace::default(),
       right_panel_width: RIGHT_PANEL_WIDTH,
       split_open: false,
-      agent_open: false,
       dragged_tab: None,
       tab_bounds: Rc::default(),
       tab_slides: HashMap::new(),
       tab_swaps: 0,
       tab_swapped_at: None,
-      agent_tabs: HashMap::new(),
-      agent_worktree_task: None,
-      agent_review_task: None,
       commit_generation: None,
       project_status: HashMap::new(),
       simulation_project_marks: [false; 3],
@@ -1273,12 +1255,6 @@ impl Render for Workspace {
     } else {
       editor_area
     };
-    // Attach the right panel above the bottom terminal so both panels can stay open.
-    let editor_area = if self.agent_open && self.project_settings.is_none() && self.app_settings.is_none() {
-      self.over_editor(editor_area, self.render_agent_area(window, cx), &palette, cx)
-    } else {
-      editor_area
-    };
     let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
     let main_area = if terminal_shown && self.terminal_place == TerminalPlace::Bottom {
       v_resizable("bottom-terminal-split")
@@ -1381,7 +1357,7 @@ impl Render for Workspace {
       .id("workspace")
       .key_context("Workspace")
       .track_focus(&self.focus_handle)
-      .when(self.full_area_open() || self.terminal_open || self.agent_open, |this| {
+      .when(self.full_area_open() || self.terminal_open, |this| {
         let command_held = window.modifiers().platform;
         this.on_modifiers_changed(move |event, window, _| {
           if event.modifiers.platform != command_held {
@@ -1414,15 +1390,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::toggle_bottom_terminal))
       .on_action(cx.listener(Self::toggle_full_terminal))
       .on_action(cx.listener(Self::toggle_terminal))
-      .on_action(cx.listener(Self::toggle_agents))
       .on_action(cx.listener(Self::toggle_project_settings))
-      .on_action(cx.listener(Self::new_codex))
-      .on_action(cx.listener(Self::new_claude))
-      .on_action(cx.listener(Self::new_codex_worktree))
-      .on_action(cx.listener(Self::new_claude_worktree))
-      .on_action(cx.listener(Self::show_agent_changes))
-      .on_action(cx.listener(Self::review_agent_worktree))
-      .on_action(cx.listener(Self::open_agent_git))
       .on_action(cx.listener(Self::toggle_all_changes))
       .on_action(cx.listener(Self::open_changed_file))
       .on_action(cx.listener(Self::run_file_command))

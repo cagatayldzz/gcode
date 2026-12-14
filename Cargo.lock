@@ -9358,23 +9358,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "ws-ai-agent"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
- "ws-activity",
- "ws-extensions",
- "ws-storage",
-]
-
-[[package]]
 name = "ws-app"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
- "ws-ai-agent",
  "ws-extensions",
  "ws-issues",
  "ws-notes",
@@ -9593,7 +9580,6 @@ dependencies = [
  "tree-sitter-xml",
  "unicode-width",
  "ws-activity",
- "ws-ai-agent",
  "ws-commitgen",
  "ws-disk",
  "ws-extensions",

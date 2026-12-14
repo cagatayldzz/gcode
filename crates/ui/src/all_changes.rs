@@ -92,33 +92,20 @@ impl AllChanges {
     cx.notify();
   }
 
-  /// Create a diff view that follows an agent worktree rather than the main checkout.
-  pub fn for_agent(settings: Entity<SettingsModel>) -> Self {
-    Self { open_in_explorer: false, ..Self::new(settings) }
-  }
-
   /// Refresh the working-tree patch for the selected project.
   pub fn reload(&mut self, root: PathBuf, cx: &mut Context<Self>) {
-    self.read_patch(root, None, cx);
-  }
-
-  /// Refresh the patch from an agent worktree against its pinned base.
-  pub fn reload_agent(&mut self, root: PathBuf, base: String, cx: &mut Context<Self>) {
-    self.read_patch(root, Some(base), cx);
+    self.read_patch(root, cx);
   }
 
   /// Load the patch before updating the view on the interface thread.
-  fn read_patch(&mut self, root: PathBuf, base: Option<String>, cx: &mut Context<Self>) {
+  fn read_patch(&mut self, root: PathBuf, cx: &mut Context<Self>) {
     if self.task.is_some() {
       return;
     }
     let previous = self.patch.clone();
     let theme = crate::diff_view::highlight_theme(cx);
     let work = cx.background_executor().spawn(async move {
-      let patch = match base {
-        Some(base) => ws_git::changes_since(&root, &base)?,
-        None => ws_git::all_changes_diff(&root)?,
-      };
+      let patch = ws_git::all_changes_diff(&root)?;
       if previous.as_deref() == Some(patch.as_str()) {
         return Ok(None);
       }

@@ -1,10 +1,6 @@
 //! The interface: projects, editor, terminal and Git in one window, built with GPUI Kit.
 
 mod activity_panel;
-/// Commands exposed by the AI Agent extension; the extension keeps its code in its own folder.
-#[path = "../../../extensions/ai-agent/ui/commands.rs"]
-mod agent_commands;
-pub use agent_commands::{NewClaude, NewClaudeWorktree, NewCodex, NewCodexWorktree, ShowAgentChanges, ToggleAgents};
 mod all_changes;
 mod assets;
 mod change_view;

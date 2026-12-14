@@ -1,13 +1,12 @@
 # The project folder
 
-Put shared editor settings, tasks, extension recommendations, and agent instructions in a `.gcode` folder at the repository root. Commit the files your team should share. Each file is optional.
+Put shared editor settings, tasks, and extension recommendations in a `.gcode` folder at the repository root. Commit the files your team should share. Each file is optional.
 
 ```text
 .gcode/
 ├── settings.json     editor settings of the project
 ├── tasks.json        commands to pick from the Command Palette
 ├── extensions.json   extensions the project recommends
-└── agents.md         what an AI agent is told when it starts here
 ```
 
 Every file is optional. gCode reads the folder when the project opens and reads it again every few seconds, so a pull that brings a new
@@ -67,8 +66,3 @@ Running, stopping, restarting and the output work as for every script.
 An extension the project recommends and you do not have is marked **Recommended** in the Extensions view, and a notification offers to show
 it, once for each project. Nothing is installed for you.
 
-## `agents.md`
-
-Plain text: the rules of the project for an AI agent, such as how to run the tests or what not to touch. When you start Codex or Claude in the
-project (also in an agent worktree), the text is the first message of the session, with a line asking the agent to follow it and wait for
-your task. A file longer than 32 KB is not used.

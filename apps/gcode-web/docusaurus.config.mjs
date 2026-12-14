@@ -24,7 +24,7 @@ function architectureLinks() {
 
 export default {
   title: productName,
-  tagline: 'A native macOS workspace for code, terminals, Git, and AI agents.',
+  tagline: 'A native macOS workspace for code, terminals, and Git.',
   url: process.env.DOCS_ORIGIN ?? 'https://cagatayldzz.github.io',
   baseUrl: `${(process.env.DOCS_BASE ?? '/').replace(/\/$/, '')}/`,
   onBrokenLinks: 'throw',

@@ -14,7 +14,7 @@ Press `⌘,` or click the gear in the activity bar to open Settings. Choose a pa
 
 ## Commit messages
 
-The sparkle button in the commit box (from the **AI Agent** extension) uses these settings; the settings button next to it opens them, they are no longer a page of Settings. They live in `commit.json` in the data folder (an earlier `~/.opencommit` file is imported once), and
+The sparkle button in the commit box uses these settings; the settings button next to it opens them, they are no longer a page of Settings. They live in `commit.json` in the data folder (an earlier `~/.opencommit` file is imported once), and
 the commit instructions are kept in `preferences.json`.
 
 - **Provider and model** — any OpenAI-compatible chat API, or the optional **Apple Intelligence** provider (on-device, macOS 26+, Apple
@@ -47,7 +47,7 @@ Only what is needed:
 | --- | --- |
 | **gCode** | Settings…, Check for Updates…, Quit gCode |
 | **File** | Add Project…, Go to File…, Save, Close Tab |
-| **View** | Command Palette…, Toggle Terminal, Toggle AI Agents, New Codex Session, New Claude Session |
+| **View** | Command Palette…, Toggle Terminal |
 | **Repository** | **View on GitHub / GitLab / Azure DevOps** (the host's name for any other; disabled while the project has no remote) |
 | **Profiles** | Every profile (checked: the one this window shows), Edit…, Add Profile… |
 

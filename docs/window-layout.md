@@ -28,8 +28,8 @@ Log out closes the current profile window after preserving unsaved editor change
 **Title band.** Right of the traffic lights: the **repository switcher** (a folder button with a filterable, category-grouped menu of every
 project and an Add button), then the favorite projects as tabs without gaps (icon and name, status marks after the name, drag to reorder), then the Add button.
 
-**Title band, right end.** The three panel buttons toggle the left
-sidebar, the bottom terminal, and the right AI agents panel. The agents panel offers extension setup when AI agents are unavailable.
+**Title band, right end.** The two panel buttons toggle the left
+sidebar and the bottom terminal.
 
 **Activity row** (`render_activity_row`). Explorer, Search, Git, and Terminal appear in that order at the top of the left rail.
 Extensions follows, with enabled extension shortcuts such as Issues and Project Settings below it. The open view is marked.
@@ -55,7 +55,7 @@ the newest line while it is at the bottom; new lines wait while text is selected
 
 ## Takeover areas
 
-The maximized terminals take the full area. The terminals (`TerminalPlace::Right`, the first place) and the AI view open as a panel
+The maximized terminals take the full area. The terminals (`TerminalPlace::Right`, the first place) open as a panel
 over the right side of the editor (`Workspace::over_editor`, `RIGHT_PANEL_WIDTH` wide at first; its left edge is a grip that drags the width, kept while the window is open): the editor keeps its width and the
 panel covers it, so the sidebar, the editor and the status bar stay in view. `ToggleTerminalDock` (`⌥⌘J`) moves the terminals to the next place: bottom (a Kit vertical resizable group under the editor), then the full area, then the
 right again; closed terminals open at the bottom with it. The place is kept in each
@@ -71,9 +71,7 @@ project's window state (`Workspace.terminal_place`).
 - `ToggleTerminal` (`⌘J`) sets `terminal_open`; `render_terminal_area` draws a tab strip when there are several tabs and the shown tab as a
   tree of panes, in the place `terminal_place` names. The status bar's keyboard button (`ShowShortcuts`) opens the shortcuts in a dialog.
 - The left rail's Terminal button (`ToggleFullTerminal`) toggles the full terminal area and shows a dot while a command runs.
-- `ToggleBottomTerminal` opens or hides the terminal in the bottom dock without closing the AI panel.
-- `ToggleAgents` (`⇧⌘A`) toggles the right AI panel. It can share the editor area with the bottom terminal. Opening it replaces a
-  right-docked or maximized terminal.
+- `ToggleBottomTerminal` opens or hides the terminal in the bottom dock.
 - The project settings view (`Workspace.project_settings`) fills the same area, and `full_area_open` counts it.
 - Showing the editor again keeps every shell running: the entities stay alive in the workspace.
 
@@ -93,18 +91,6 @@ pub(crate) struct Arrangement<T> { pub tabs: Vec<Node<T>>, pub active: usize, /*
 
 Splits render as Kit `h_resizable` / `v_resizable` groups; a pane has a header when its tab has several. `⌘T`, `⌘D`, `⇧⌘D` and `⌘W` act on
 the shell that has the keyboard, and a terminal's right-click menu uses the same actions.
-
-## The AI view
-
-Same area as the terminals, but organized by session. The header holds one tab per session (agent icon and name), a menu to start another
-agent, and the project name — no splits. A session is a `Terminal` that runs `$SHELL -l -i -c "exec codex"` (or `claude`) in the project
-folder. `NewCodex` and `NewClaude` start one there. Worktree variants start the terminal in a linked checkout.
-**Agent Changes** displays the persisted sessions and reuses the All Changes diff in a review dialog, with a button to open the
-checkout's Git view. With no session the view shows the choice of agents (`render_agent_empty`). When the last
-session ends it stays open and shows it again. Sessions live in `Workspace.agent_tabs` per project and keep running while another project
-or view is shown.
-
-The terminals and the AI view end in an info bar (`shortcut_bar`) that lists their shortcuts, read from the keymap with `Kbd`.
 
 ## Sizing rules
 
