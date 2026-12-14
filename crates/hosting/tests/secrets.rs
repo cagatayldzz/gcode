@@ -119,3 +119,27 @@ fn only_granted_secrets_reach_a_trusted_project() {
   assert_eq!(names(ProcessKind::Agent), ["A"]);
   assert!(names(ProcessKind::Shell).is_empty());
 }
+
+/// A description survives a new value, a rename and an encrypted export's bundle, and can be removed again.
+#[test]
+fn a_description_stays_with_its_secret() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("secrets.json");
+  let store = MemoryStore::default();
+  let mut secrets = Secrets::load(&path);
+  secrets.set_in(&store, "API_KEY", "", "abc").unwrap();
+  secrets.set_description("API_KEY", "  Signs\nthe releases  ").unwrap();
+  secrets.set_in(&store, "API_KEY", "", "def").unwrap();
+  secrets.rename_in(&store, "API_KEY", "SIGNING_KEY").unwrap();
+  assert_eq!(Secrets::load(&path).items[0].description, "Signs the releases");
+  assert!(secrets.set_description("MISSING", "x").is_err());
+
+  let bundle = ws_hosting::secrets_transfer::to_bundle(&secrets.export_in(&store, &["SIGNING_KEY".to_string()]));
+  let items = ws_hosting::secrets_transfer::parse(&bundle).unwrap();
+  let mut imported = Secrets::load(&directory.path().join("other.json"));
+  imported.import_in(&MemoryStore::default(), &items, false);
+  assert_eq!(imported.items[0].description, "Signs the releases");
+
+  secrets.set_description("SIGNING_KEY", "").unwrap();
+  assert_eq!(Secrets::load(&path).items[0].description, "");
+}

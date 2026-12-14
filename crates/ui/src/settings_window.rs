@@ -107,7 +107,7 @@ impl Page {
         "A connected account lets {} list your repositories to clone, list and open pull requests, and gives Git the token for that host over HTTPS. Tokens are kept in the macOS Keychain.",
         ws_product::NAME
       ),
-      Self::Secrets => "Passwords and keys that every terminal gets as environment variables, in every project. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
+      Self::Secrets => "Passwords and keys shared by every project. A program gets one as an environment variable only in a trusted project and with access from the secret's menu. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
       Self::Trust => "The projects you trust to run their own scripts, language servers and agent instructions, and the secrets each may receive. Everything is denied until you trust a project. Take trust or a secret back here.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }

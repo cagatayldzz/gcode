@@ -1,4 +1,4 @@
-//! The commands of the command line tool: list, add, categorize, rename and remove secrets, and run a program with them.
+//! The commands of the command line tool: list, add, categorize, describe, rename and remove secrets, and run a program with them.
 
 use crate::{
   accounts::KeychainStore,
@@ -14,6 +14,7 @@ use std::{
 const USAGE: &str = "Usage:
   secrets list [--category NAME]
   secrets set NAME [--category NAME] [--file PATH]   the value is read from standard input (a line) unless --file is given
+  secrets describe NAME TEXT                         say what a secret is for (empty text removes it)
   secrets category NAME CATEGORY                     move a secret to a category (empty text removes it)
   secrets rename NAME NEW_NAME                       keep the content and the category under another name
   secrets remove NAME
@@ -71,7 +72,7 @@ fn command(args: Vec<String>) -> Result<i32, String> {
       let category = take_category(&mut args)?;
       for item in secrets.items.iter().filter(|item| category.as_ref().is_none_or(|wanted| *wanted == item.category)) {
         let kind = if matches!(item.kind, Kind::File { .. }) { "file" } else { "text" };
-        println!("{}\t{}\t{}", item.name, kind, item.category);
+        println!("{}\t{}\t{}\t{}", item.name, kind, item.category, item.description);
       }
       Ok(0)
     }
@@ -105,6 +106,11 @@ fn command(args: Vec<String>) -> Result<i32, String> {
         return Err(format!("no secret named {name}"));
       }
       secrets.set_category(name, category)?;
+      Ok(0)
+    }
+    "describe" => {
+      let [name, description] = args.as_slice() else { return Err("describe needs a NAME and a TEXT".into()) };
+      secrets.set_description(name, description)?;
       Ok(0)
     }
     "rename" => {

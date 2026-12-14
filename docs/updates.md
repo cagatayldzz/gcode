@@ -43,7 +43,7 @@ the new version and watches the launch marker like the macOS installer does; a v
 minute is replaced by a copy of the previous one and remembered in `update-failed`.
 
 **Setting up the key** (once, by the repository owner): run `cargo run -p ws-release-sign -- --generate`, store the first value as the
-Actions secret `UPDATE_SIGNING_KEY` and the second as the Actions variable `UPDATE_PUBLIC_KEY`. Releases made before the key exists
+Actions secret `APPLE_UPDATE_SIGNING_KEY` and the second as the Actions variable `UPDATE_PUBLIC_KEY`. Releases made before the key exists
 cannot update themselves. Losing the private key means users have to install the next version by hand.
 
 ## Restart

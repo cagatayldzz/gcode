@@ -236,8 +236,8 @@ sbom() {
 sign() {
   require_ci
   [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before sign."
-  if [[ -z "${UPDATE_SIGNING_KEY:-}" ]]; then
-    [[ -z "${UPDATE_PUBLIC_KEY:-}" ]] || fail "The builds expect a signature (UPDATE_PUBLIC_KEY) but UPDATE_SIGNING_KEY is missing."
+  if [[ -z "${APPLE_UPDATE_SIGNING_KEY:-}" ]]; then
+    [[ -z "${UPDATE_PUBLIC_KEY:-}" ]] || fail "The builds expect a signature (UPDATE_PUBLIC_KEY) but APPLE_UPDATE_SIGNING_KEY is missing."
     echo "No signing key: Linux and Windows builds do not update themselves."
     return
   fi
