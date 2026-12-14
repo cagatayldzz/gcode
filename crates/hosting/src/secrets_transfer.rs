@@ -1,5 +1,5 @@
 //! Moving secrets between machines: a `.env` file for the text values, or a JSON bundle that also carries files. Both hold the
-//! contents in plain text, so the caller warns before writing one.
+//! contents in plain text, so the caller warns before writing one; [`crate::secrets_vault`] seals a bundle under a password.
 
 use crate::{
   accounts::{KeychainStore, TokenStore},
@@ -104,6 +104,10 @@ fn parse_bundle(text: &str) -> Result<Vec<Portable>, String> {
 
 /// Reads the secrets of an import file: a bundle when it starts with `{`, otherwise a `.env` file.
 pub fn parse(text: &str) -> Result<Vec<Portable>, String> {
+  // A sealed export also starts with `{`; say what it needs instead of calling it a broken bundle.
+  if crate::secrets_vault::is_sealed(text) {
+    return Err("The file is encrypted; its password is needed.".into());
+  }
   let items = if text.trim_start().starts_with('{') { parse_bundle(text)? } else { parse_env(text) };
   if items.is_empty() {
     return Err("The file holds no secrets.".into());

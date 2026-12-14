@@ -1,12 +1,11 @@
 //! Handles provider metadata, account persistence, credential storage, and token lookup.
 
 use serde_json::{json, Value};
+use std::{collections::HashMap, io, path::Path, sync::Mutex};
+#[cfg(target_os = "macos")]
 use std::{
-  collections::HashMap,
-  io::{self, Write},
-  path::Path,
+  io::Write as _,
   process::{Command, Stdio},
-  sync::Mutex,
 };
 
 /// A service that hosts Git repositories.
@@ -181,10 +180,9 @@ pub trait TokenStore: Send + Sync {
   fn delete(&self, key: &str);
 }
 
-/// The macOS Keychain, through the `security` program (generic passwords of the product's service name).
-///
-/// The password reaches `security -i` through its standard input, so it is never in a command line that other processes
-/// of the user could read, and it is never written to a file or a log.
+/// The system's credential store: the macOS Keychain (through the `security` program, as generic passwords of the product's service
+/// name), the Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring, KWallet). When the store is not available,
+/// saving fails with the reason; nothing is ever written to a file instead.
 ///
 /// A namespace (a profile's) prefixes every key, so the same account connected in two profiles has two tokens.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -195,9 +193,12 @@ pub struct KeychainStore {
 const SERVICE: &str = ws_product::NAME;
 
 /// The service name entries had under the product's previous name; they move to [`SERVICE`] the first time they are read.
+#[cfg(target_os = "macos")]
 const LEGACY_SERVICE: &str = ws_product::LEGACY_NAME;
 
-/// One argument of a `security -i` command line: in double quotes, with the quotes and backslashes escaped.
+/// One argument of a `security -i` command line: in double quotes, with the quotes and backslashes escaped. The password reaches the
+/// program through its standard input, so it is never in a command line that other processes of the user could read.
+#[cfg(target_os = "macos")]
 fn quote(value: &str) -> String {
   format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -218,17 +219,21 @@ impl KeychainStore {
 }
 
 /// The password of a generic Keychain item, if there is one.
+#[cfg(target_os = "macos")]
 fn find_password(service: &str, account: &str) -> Option<String> {
   let output = Command::new("security").args(["find-generic-password", "-s", service, "-a", account, "-w"]).stderr(Stdio::null()).output().ok()?;
   output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim_end_matches('\n').to_string()).filter(|token| !token.is_empty())
 }
 
 /// Delete the matching service and account entry from the macOS Keychain.
+#[cfg(target_os = "macos")]
 fn delete_password(service: &str, account: &str) {
   let _ =
     Command::new("security").args(["delete-generic-password", "-s", service, "-a", account]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
+// The Keychain of macOS.
+#[cfg(target_os = "macos")]
 impl TokenStore for KeychainStore {
   /// Look up the account token through the macOS Keychain.
   fn get(&self, key: &str) -> Option<String> {
@@ -273,6 +278,38 @@ impl TokenStore for KeychainStore {
     let entry = self.entry(key);
     delete_password(SERVICE, &entry);
     delete_password(LEGACY_SERVICE, &entry);
+  }
+}
+
+/// Says why the credential store could not be used and what to do about it.
+#[cfg(not(target_os = "macos"))]
+fn unavailable(error: keyring::v1::Error) -> String {
+  let hint = if cfg!(windows) { "" } else { " Start a Secret Service provider such as GNOME Keyring or KWallet and unlock it." };
+  format!("The system's credential store did not save the token: {error}.{hint}")
+}
+
+// The Windows Credential Manager and the Secret Service of Linux.
+#[cfg(not(target_os = "macos"))]
+impl TokenStore for KeychainStore {
+  /// Look up a token; a store that is not available has none.
+  fn get(&self, key: &str) -> Option<String> {
+    let bytes = keyring::v1::Entry::new(SERVICE, &self.entry(key)).ok()?.get_secret().ok()?;
+    String::from_utf8(bytes).ok().filter(|token| !token.is_empty())
+  }
+
+  /// Store a token. Bytes and not text are stored: Windows would keep text as UTF-16 and halve the room of its small entries.
+  fn set(&self, key: &str, token: &str) -> Result<(), String> {
+    if token.chars().any(char::is_control) {
+      return Err("The token contains characters that cannot be stored.".into());
+    }
+    keyring::v1::Entry::new(SERVICE, &self.entry(key)).and_then(|entry| entry.set_secret(token.as_bytes())).map_err(unavailable)
+  }
+
+  /// Remove a token from this profile's entries.
+  fn delete(&self, key: &str) {
+    if let Ok(entry) = keyring::v1::Entry::new(SERVICE, &self.entry(key)) {
+      let _ = entry.delete_credential();
+    }
   }
 }
 

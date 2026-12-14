@@ -82,3 +82,23 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the full workspace, including the headless interface
         run: bash scripts/ci/test-workspace.sh full
+
+  # `rust-version` in Cargo.toml is a promise; this builds everything with exactly that compiler, so a dependency update that needs a
+  # newer one fails its pull request.
+  minimum:
+    name: Minimum Rust
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the declared minimum version
+        run: |
+          minimum="$(sed -n 's/^rust-version = "\([0-9.]*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$minimum" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$minimum" >>"$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: minimum-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check the workspace with it
+        run: bash scripts/ci/test-workspace.sh full check

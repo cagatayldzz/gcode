@@ -21,10 +21,13 @@ fn user_agent() -> String {
   format!("{}/{}", ws_product::NAME, env!("CARGO_PKG_VERSION"))
 }
 
+/// The system's curl: Windows ships it as `curl.exe` on the path.
+const CURL: &str = if cfg!(windows) { "curl.exe" } else { "/usr/bin/curl" };
+
 /// HTTPS GET through curl; returns the status code and body. Redirects stay on HTTPS.
 pub fn get(url: &str) -> Result<(u16, String), UpdateError> {
   let output = run(
-    "/usr/bin/curl",
+    CURL,
     &[
       "--proto",
       "=https",
@@ -54,7 +57,7 @@ pub fn get(url: &str) -> Result<(u16, String), UpdateError> {
 pub fn download(url: &str, destination: &Path) -> Result<(), UpdateError> {
   let destination = destination.to_string_lossy();
   run(
-    "/usr/bin/curl",
+    CURL,
     &[
       "--proto",
       "=https",

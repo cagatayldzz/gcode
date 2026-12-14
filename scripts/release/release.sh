@@ -3,15 +3,22 @@
 #   scripts/release/release.sh            request a release: dispatches the Release workflow for the default branch
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
+#   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
 #   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
-#   scripts/release/release.sh finalize   (CI) check the assets and write dist/SHA256SUMS.txt
+#                                              and record its checksum beside it
+#   scripts/release/release.sh finalize   (CI) check the assets against those checksums and write dist/SHA256SUMS.txt
+#   scripts/release/release.sh sbom       (CI) write dist/<name>-<tag>-sbom.cdx.json, the list of what the build is made of
+#   scripts/release/release.sh sign       (CI) sign dist/SHA256SUMS.txt for the updaters of Linux and Windows
+#   scripts/release/release.sh publish    (CI) publish the release; safe to run again after a failure
 #
 # The version follows Conventional Commits: a breaking change is major, `feat` is minor, anything else is patch.
 # The script can be sourced (the tests do) without running anything.
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [prepare|notes|package|finalize]"
+usage="Usage: scripts/release/release.sh [gate|prepare|notes|package|finalize|sbom|sign|publish]"
+# The workflows that must have succeeded on a commit before it can be released.
+required_workflows=("ci.yml" "security.yml")
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product's name, from product.toml.
@@ -175,7 +182,7 @@ stamp_version() {
 
 # finalize_assets <directory> <tag>: check the archives, then write the shared checksum manifest.
 finalize_assets() {
-  local directory="$1" tag="$2" names name expected found
+  local directory="$1" tag="$2" names name expected found digest
   names="$(artifact_names "$tag")"
   found="$(cd "$directory" && ls -1 | grep -E '\.(zip|tar\.gz|dmg)$' | sort || true)"
   expected="$(printf '%s\n' "$names" | sort)"
@@ -183,11 +190,91 @@ finalize_assets() {
   : >"$directory/SHA256SUMS.txt"
   while IFS= read -r name; do
     [[ -s "$directory/$name" ]] || fail "Empty release asset: $name"
-    printf '%s  %s\n' "$(sha256_of "$directory/$name")" "$name" >>"$directory/SHA256SUMS.txt"
+    # The build recorded what it packaged; the archive that arrived here has to be that one.
+    [[ -f "$directory/$name.sha256" ]] || fail "No build checksum for $name."
+    digest="$(sha256_of "$directory/$name")"
+    [[ "$(cat "$directory/$name.sha256")" == "$digest" ]] || fail "$name is not the archive the build produced."
+    printf '%s  %s\n' "$digest" "$name" >>"$directory/SHA256SUMS.txt"
   done <<<"$names"
 }
 
 # Commands.
+
+# Require a successful run of every required workflow for the commit that is about to be released, not for an earlier one.
+gate() {
+  require_ci
+  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" sha="${EXPECTED_SHA:?EXPECTED_SHA is required}" workflow count
+  for workflow in "${required_workflows[@]}"; do
+    count="$(gh api "repos/$repository/actions/workflows/$workflow/runs?head_sha=$sha&event=push&status=success&per_page=1" --jq .total_count)" ||
+      fail "Could not read the runs of $workflow."
+    [[ "$count" =~ ^[1-9][0-9]*$ ]] || fail "$workflow has not succeeded for $sha. Wait for it (or fix it) and request the release again."
+  done
+}
+
+# write_sbom <tag> <output>: a CycloneDX list of every crate the lockfile resolves, with its version and license.
+write_sbom() {
+  local tag="$1" output="$2"
+  command -v jq >/dev/null 2>&1 || fail "jq is required to write the SBOM."
+  cargo metadata --locked --format-version 1 | jq --arg name "$product_name" --arg version "${tag#v}" '{
+    bomFormat: "CycloneDX", specVersion: "1.5", version: 1,
+    metadata: { component: { type: "application", name: $name, version: $version } },
+    components: [ .packages[] | select(.source != null) | {
+      type: "library", name, version, purl: "pkg:cargo/\(.name)@\(.version)",
+      licenses: (if .license then [ { expression: .license } ] else [] end) } ] }' >"$output"
+}
+
+# The SBOM of this release, published beside the archives.
+sbom() {
+  require_ci
+  local tag="${RELEASE_TAG:-}"
+  artifact_names "$tag" >/dev/null
+  mkdir -p dist
+  write_sbom "$tag" "dist/$product_name-$tag-sbom.cdx.json"
+}
+
+# Sign the checksum list with the release key. Without one the release is made as before, but then no build may expect a signature.
+sign() {
+  require_ci
+  [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before sign."
+  if [[ -z "${UPDATE_SIGNING_KEY:-}" ]]; then
+    [[ -z "${UPDATE_PUBLIC_KEY:-}" ]] || fail "The builds expect a signature (UPDATE_PUBLIC_KEY) but UPDATE_SIGNING_KEY is missing."
+    echo "No signing key: Linux and Windows builds do not update themselves."
+    return
+  fi
+  cargo run --locked --quiet -p ws-release-sign -- dist/SHA256SUMS.txt || fail "Could not sign the checksum list."
+}
+
+# Publish the release from dist/. Nothing is visible to users until the last step, and every step can be repeated: a draft left by
+# an earlier attempt is replaced, a tag already on the right commit is kept, and a tag pushed by a failed attempt is taken back.
+publish() {
+  require_ci
+  local tag="${RELEASE_TAG:-}" sha="${RELEASE_SHA:?RELEASE_SHA is required}" repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+  local state remote pushed=""
+  artifact_names "$tag" >/dev/null
+  [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before publish."
+  state="$(gh release view "$tag" --repo "$repository" --json isDraft --jq .isDraft 2>/dev/null || true)"
+  [[ "$state" != false ]] || fail "$tag is already published."
+  remote="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
+  [[ -z "$remote" || "$remote" == "$sha" ]] || fail "The tag $tag exists on another commit."
+  [[ "$state" != true ]] || gh release delete "$tag" --repo "$repository" --yes || fail "Could not replace the draft of $tag."
+  # A draft creates no tag, so a failed upload leaves nothing that the next version would be counted from.
+  (
+    cd dist
+    signature=()
+    [[ ! -f SHA256SUMS.txt.sig ]] || signature=(SHA256SUMS.txt.sig)
+    gh release create "$tag" ./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt ${signature[@]+"${signature[@]}"} \
+      --repo "$repository" --target "$sha" --title "$product_name ${tag#v}" --notes-file RELEASE_NOTES.md --draft
+  ) || fail "Could not upload $tag. Run the publish job again."
+  # The tag is created with git: the release API was refused with a 403 when it had to create it.
+  if [[ -z "$remote" ]]; then
+    git tag -f "$tag" "$sha" && git push origin "refs/tags/$tag" || fail "Could not push the tag $tag. Run the publish job again."
+    pushed=1
+  fi
+  if ! gh release edit "$tag" --repo "$repository" --verify-tag --draft=false --latest; then
+    [[ -z "$pushed" ]] || git push origin ":refs/tags/$tag"
+    fail "Could not publish $tag. Run the publish job again."
+  fi
+}
 
 # Order the stable release tags newest first while excluding prereleases.
 stable_tags() {
@@ -285,6 +372,7 @@ package() {
       rm -rf "$stage"
       mkdir -p "$stage/$product_name"
       cp "$executable" "$stage/$product_name/$product_name"
+      bash scripts/build/licenses.sh "$stage/$product_name/Licenses"
       tar -czf "dist/$archive" -C "$stage" "$product_name"
       rm -rf "$stage"
       ;;
@@ -296,11 +384,13 @@ package() {
       rm -rf "$stage"
       mkdir -p "$stage/$product_name"
       cp "$executable" "$stage/$product_name/$product_name.exe"
+      bash scripts/build/licenses.sh "$stage/$product_name/Licenses"
       # Zip from inside the stage so the archive holds the product folder, not the build paths.
       (cd "$stage" && 7z a -tzip "../$archive" "$product_name" >/dev/null)
       rm -rf "$stage"
       ;;
   esac
+  sha256_of "dist/$archive" >"dist/$archive.sha256"
 }
 
 # Validate the release asset matrix and generate its checksum manifest.
@@ -314,10 +404,14 @@ main() {
   [[ $# -le 1 ]] || fail "$usage"
   case "${1:-}" in
     "") request_release ;;
+    gate) gate ;;
     prepare) prepare ;;
     notes) notes ;;
     package) package ;;
     finalize) finalize ;;
+    sbom) sbom ;;
+    sign) sign ;;
+    publish) publish ;;
     *) fail "$usage" ;;
   esac
 }

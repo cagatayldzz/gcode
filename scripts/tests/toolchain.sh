@@ -24,6 +24,8 @@ minimum="$(sed -n 's/^rust-version = "\([0-9.]*\)"$/\1/p' Cargo.toml)"
 newest="$(printf '%s\n%s\n' "$minimum" "$channel" | sort -V | tail -n 1)"
 [[ "$newest" == "$channel" ]] || { echo "FAIL: rust-version $minimum is newer than the pinned toolchain $channel" >&2; failures=$((failures + 1)); }
 
+assert_contains "full check" "$(cat .github/workflows/ci.yml)" "CI builds with the declared minimum version, so update pull requests are tried against it"
+
 # Dependency updates are configured for every place that holds dependencies, grouped.
 dependabot="$(cat .github/dependabot.yml)"
 for ecosystem in cargo github-actions; do

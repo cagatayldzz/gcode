@@ -21,4 +21,5 @@ git2.workspace = true
 tempfile = "3.27.0"
 
 [dev-dependencies]
+proptest = "1.11"
 git2.workspace = true

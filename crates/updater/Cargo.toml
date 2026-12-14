@@ -17,7 +17,13 @@ workspace = true
 doctest = false
 
 [dependencies]
+base64 = "0.23.1"
+ring = "0.17"
+sha2 = "0.11"
 ws-activity.workspace = true
 ws-product.workspace = true
 ws-version.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

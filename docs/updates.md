@@ -27,10 +27,26 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 | Only the app after unpacking | the extraction folder holds `gCode.app` alone, and no symbolic link in it leaves the bundle (`check_extracted`) |
 | Valid signature | `codesign --verify` |
 | Accepted by Gatekeeper | `spctl` |
-| Same developer | the same Team ID as the installed app |
+| Same developer | the Team ID built into the release build (`UPDATE_TEAM_ID`, from the signing secrets), or else that of the installed app; with neither, the update is refused |
 | Same app | the same bundle identifier, and the release's version |
 
-## Install
+## Linux and Windows
+
+These archives carry no system code signature, so trust comes from the publisher: the release holds `SHA256SUMS.txt.sig`, an Ed25519
+signature of the checksum list, and release builds carry the public key (`UPDATE_PUBLIC_KEY`). A build without the key does not check for
+updates. With the key, `verify_portable` requires the signature, the checksum and an archive that holds only the product's folder. macOS
+builds with the key require the signature too.
+
+The install is two renames (`swap`): the running executable becomes `.<name>-previous`, the new one takes its place; if the second
+fails the first is undone. The previous executable then runs with `--watch-update` (`run_watcher`): it waits for the app to quit, starts
+the new version and watches the launch marker like the macOS installer does; a version that crashes or does not finish starting within a
+minute is replaced by a copy of the previous one and remembered in `update-failed`.
+
+**Setting up the key** (once, by the repository owner): run `cargo run -p ws-release-sign -- --generate`, store the first value as the
+Actions secret `UPDATE_SIGNING_KEY` and the second as the Actions variable `UPDATE_PUBLIC_KEY`. Releases made before the key exists
+cannot update themselves. Losing the private key means users have to install the next version by hand.
+
+## Install (macOS)
 
 **Restart to Update** (`restart_to_update`) quits and runs `SWAP_SCRIPT`, which waits for the app to exit, swaps `gCode.app` and reopens it,
 **restoring the old app if the swap fails**.
@@ -62,7 +78,7 @@ download first runs `ws_updater::remove_stale_staging`: a folder goes when its p
 - All of it runs on background threads; progress reaches the model through a channel.
 - Development builds (`debug_assertions`) never check or install.
 - The first window checks at launch unless `check_updates` is off in `preferences.json`, and announces an available release once.
-- Only Apple Silicon updates itself; the Linux and Windows archives in each release are installed by hand; the update state lives in the shared settings model (`UpdateState`, `AppUpdate`).
+- The update state lives in the shared settings model (`UpdateState`, `AppUpdate`).
 
 ## Debug simulation
 
@@ -75,8 +91,29 @@ The simulated update uses an in-memory timer and never fetches or installs an ar
 
 ## Release workflow
 
-`release.yml` runs **Tests** on Linux (the release scripts' tests, formatting, and lint and tests of the core packages; the interface crates and the headless window test run on macOS in `ci.yml` for every push, so a release does not wait for a second macOS runner), then **Prepare** (secret checks, version, notes). Once preparation succeeds,
-the **Build** matrix packages every platform. **Verify and publish** checks the packages, generates the checksum manifest,
-and publishes the GitHub release in the same job so the downloaded packages can be reused. The assets are
-`<name>-<tag>-macos-arm64.zip` (signed and notarized), `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip`
-(unsigned), plus `SHA256SUMS.txt`. GitHub also includes source archives.
+`release.yml` is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
+for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. **Tests** and the **Build** matrix
+run beside and after it. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
+CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-<tag>-macos-arm64.zip` (signed and notarized),
+`-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip` (unsigned), `-sbom.cdx.json` and `SHA256SUMS.txt`.
+
+Check where a download came from with `gh attestation verify <file> --repo <owner>/<repository>`.
+
+### Failures and retries
+
+Publication creates a draft, uploads to it, pushes the tag, then publishes. Run the failed job again: a draft is replaced, a tag on the
+right commit is kept, and a tag pushed by an attempt that could not publish is removed. If a runner dies between the tag and the last step,
+rerun the **Verify and publish** job of that run; a new release request would count the tag as released.
+
+### Channels (not built yet)
+
+Only a **stable** channel exists: tags `vX.Y.Z`, which the updater accepts and nothing else. If more are added:
+
+| Channel | Version | Published as | Who gets it |
+| --- | --- | --- | --- |
+| stable | `X.Y.Z` | a release marked latest | everyone |
+| beta | `X.Y.Z-beta.N` | a prerelease | users who choose beta in Settings; they also get newer stable releases |
+| nightly | `X.Y.Z-nightly.YYYYMMDD` | one moving prerelease | users who choose nightly |
+
+A channel never installs a lower version; going back to stable waits for the next stable release. `ws_version::is_newer` and
+`parse_release` accept only plain versions today and both need work before a second channel.

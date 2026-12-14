@@ -1,0 +1,96 @@
+//! The terminal behaviour every supported system has to show, through its own pseudo-terminal (ConPTY on Windows): output and exit
+//! code, typed input, working folders with spaces and non-ASCII names, added variables, and stopping a program.
+
+use std::{
+  path::Path,
+  sync::mpsc,
+  time::{Duration, Instant},
+};
+use ws_terminal::{Palette, Session, SessionEvent, SessionOptions};
+
+/// The system's own shell running one line.
+fn shell(script: &str) -> (String, Vec<String>) {
+  if cfg!(windows) {
+    ("cmd.exe".into(), vec!["/d".into(), "/v:on".into(), "/c".into(), script.into()])
+  } else {
+    ("/bin/sh".into(), vec!["-c".into(), script.into()])
+  }
+}
+
+/// A session running `script`, with the events it reports.
+fn start(script: &str, directory: Option<&Path>, environment: Vec<(String, String)>) -> (Session, mpsc::Receiver<SessionEvent>) {
+  let (sender, receiver) = mpsc::channel();
+  let options =
+    SessionOptions { program: Some(shell(script)), working_directory: directory.map(Path::to_path_buf), environment, ..SessionOptions::default() };
+  let session = Session::spawn(options, 200, 20, move |event| {
+    let _ = sender.send(event);
+  })
+  .expect("a pseudo-terminal");
+  (session, receiver)
+}
+
+/// Waits until the screen shows `text`; fails with what it shows instead.
+fn wait_for(session: &Session, text: &str) {
+  let deadline = Instant::now() + Duration::from_secs(20);
+  loop {
+    let screen = session.snapshot(&Palette::dark()).text();
+    if screen.contains(text) {
+      return;
+    }
+    assert!(Instant::now() < deadline, "the screen never showed {text:?}:\n{screen}");
+    std::thread::sleep(Duration::from_millis(20));
+  }
+}
+
+/// The code of the exit the session reports.
+fn exit_code(receiver: &mpsc::Receiver<SessionEvent>) -> Option<i32> {
+  let deadline = Instant::now() + Duration::from_secs(20);
+  while Instant::now() < deadline {
+    if let Ok(SessionEvent::Exit(code)) = receiver.recv_timeout(Duration::from_millis(100)) {
+      return code;
+    }
+  }
+  panic!("the program did not exit");
+}
+
+/// What a program prints reaches the screen, and its exit code reaches the owner.
+#[test]
+fn output_and_the_exit_code_arrive() {
+  let (session, receiver) = start(if cfg!(windows) { "echo ready & exit 3" } else { "echo ready; exit 3" }, None, Vec::new());
+  assert_eq!(exit_code(&receiver), Some(3));
+  wait_for(&session, "ready");
+}
+
+/// What is typed, ending with the Enter key, reaches the program.
+#[test]
+fn typed_input_reaches_the_program() {
+  let script = if cfg!(windows) { "set /p line= & echo got:!line!" } else { "read line; echo got:$line" };
+  let (session, _receiver) = start(script, None, Vec::new());
+  session.write(b"hello\r".as_slice());
+  wait_for(&session, "got:hello");
+}
+
+/// A program starts in a folder whose name has spaces and non-ASCII letters, with the variables given to it.
+#[test]
+fn folders_and_variables_are_passed_on() {
+  let temp = tempfile::tempdir().unwrap();
+  let folder = temp.path().join("smoke dir ü");
+  std::fs::create_dir(&folder).unwrap();
+  let script = if cfg!(windows) { "cd & echo value:%SMOKE_VALUE%" } else { "pwd; echo value:$SMOKE_VALUE" };
+  let (session, _receiver) = start(script, Some(&folder), vec![("SMOKE_VALUE".into(), "kept".into())]);
+  wait_for(&session, "smoke dir ü");
+  wait_for(&session, "value:kept");
+}
+
+/// Terminating stops the program before it gets to what it would do later.
+#[test]
+fn terminate_stops_the_program() {
+  let temp = tempfile::tempdir().unwrap();
+  let script =
+    if cfg!(windows) { "echo started & ping -n 4 127.0.0.1 >nul & echo late>late.txt" } else { "echo started; sleep 3; echo late>late.txt" };
+  let (session, _receiver) = start(script, Some(temp.path()), Vec::new());
+  wait_for(&session, "started");
+  session.terminate().unwrap();
+  std::thread::sleep(Duration::from_secs(5));
+  assert!(!temp.path().join("late.txt").exists());
+}

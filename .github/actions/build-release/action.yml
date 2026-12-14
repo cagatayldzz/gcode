@@ -44,6 +44,9 @@ runs:
     - name: Build macOS application
       if: runner.os == 'macOS'
       shell: bash
+      env:
+        # Built into the app: an update must be signed by this team.
+        UPDATE_TEAM_ID: ${{ env.APPLE_TEAM_ID }}
       run: bash scripts/build/app.sh release --build
     - name: Sign and notarize macOS application
       if: runner.os == 'macOS'
@@ -65,3 +68,4 @@ runs:
         path: |
           dist/*-${{ inputs.platform }}.zip
           dist/*-${{ inputs.platform }}.tar.gz
+          dist/*-${{ inputs.platform }}.*.sha256

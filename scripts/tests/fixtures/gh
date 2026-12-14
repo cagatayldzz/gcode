@@ -1,0 +1,23 @@
+#!/bin/bash
+# A stand-in for the GitHub CLI: releases and workflow runs are files in $FAKE_STATE.
+set -euo pipefail
+case "$1 ${2:-}" in
+  "api "*)
+    workflow="${2#*actions/workflows/}"
+    cat "$FAKE_STATE/runs-${workflow%%/*}" 2>/dev/null || echo 0
+    ;;
+  "release view")
+    [[ -f "$FAKE_STATE/release" ]] || exit 1
+    if [[ "$(cat "$FAKE_STATE/release")" == draft ]]; then echo true; else echo false; fi
+    ;;
+  "release create")
+    [[ ! -f "$FAKE_STATE/fail-create" ]] || exit 1
+    echo draft >"$FAKE_STATE/release"
+    ;;
+  "release delete") rm "$FAKE_STATE/release" ;;
+  "release edit")
+    [[ ! -f "$FAKE_STATE/fail-edit" ]] || exit 1
+    echo published >"$FAKE_STATE/release"
+    ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac

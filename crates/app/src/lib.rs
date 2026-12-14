@@ -39,6 +39,10 @@ fn extensions() -> Registry {
 
 /// Starts the application and runs it until it quits.
 pub fn run() {
+  // After an update on Linux or Windows the replaced executable is started only to watch the new one.
+  if ws_updater::run_watcher(std::env::args_os()) {
+    return;
+  }
   // A crash is written to the logs folder of the data directory before the process ends.
   ws_storage::install_panic_hook();
   // A launch that never finishes makes the next one start in safe mode; see `ws_storage::begin_launch`.

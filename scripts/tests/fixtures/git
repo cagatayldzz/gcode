@@ -1,0 +1,11 @@
+#!/bin/bash
+# A stand-in for git: the remote tag is the file $FAKE_STATE/tag.
+set -euo pipefail
+case "$1" in
+  ls-remote) [[ ! -f "$FAKE_STATE/tag" ]] || printf '%s\trefs/tags/x\n' "$(cat "$FAKE_STATE/tag")" ;;
+  tag) echo "$4" >"$FAKE_STATE/local-tag" ;;
+  push)
+    if [[ "$3" == :* ]]; then rm "$FAKE_STATE/tag"; else cp "$FAKE_STATE/local-tag" "$FAKE_STATE/tag"; fi
+    ;;
+  *) echo "unexpected git $*" >&2; exit 2 ;;
+esac

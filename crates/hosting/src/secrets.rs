@@ -9,6 +9,7 @@ use std::{
   fs, io,
   path::{Path, PathBuf},
   sync::Mutex,
+  time::{Duration, Instant, SystemTime},
 };
 
 /// The Keychain namespace of secrets, apart from every profile's account tokens.
@@ -20,8 +21,68 @@ const CHUNK: usize = 2000;
 /// The most a stored file can weigh, so a wrong pick (a disk image) does not fill the Keychain.
 pub const MAX_FILE_BYTES: usize = 256 * 1024;
 
+/// How long values read from the Keychain stay in memory.
+const CACHE_LIFETIME: Duration = Duration::from_secs(15 * 60);
+
 /// The values of the last read, so starting a terminal does not ask the Keychain again.
-static CACHE: Mutex<Option<Vec<Entry>>> = Mutex::new(None);
+static CACHE: Mutex<ValueCache> = Mutex::new(ValueCache::new(CACHE_LIFETIME));
+
+/// Secret values held in memory for a limited time. They are read again when they are older than the lifetime, and when the list
+/// file they were read from changes (another window or the command line tool saved it).
+pub struct ValueCache {
+  lifetime: Duration,
+  held: Option<Held>,
+}
+
+/// One read of the values and what it was made from.
+struct Held {
+  list: PathBuf,
+  stamp: Option<(SystemTime, u64)>,
+  at: Instant,
+  values: Vec<Entry>,
+}
+
+/// The modification time and size of the list file, which change whenever it is saved.
+fn stamp(list: &Path) -> Option<(SystemTime, u64)> {
+  let metadata = fs::metadata(list).ok()?;
+  Some((metadata.modified().ok()?, metadata.len()))
+}
+
+impl ValueCache {
+  /// An empty cache whose values live for `lifetime`.
+  pub const fn new(lifetime: Duration) -> Self {
+    Self { lifetime, held: None }
+  }
+
+  /// The held values of the list at `list`; `read` is called when there are none that are still good.
+  pub fn get_or_read(&mut self, list: &Path, read: impl FnOnce() -> Vec<Entry>) -> Vec<Entry> {
+    self.forget_expired();
+    let current = stamp(list);
+    if let Some(held) = self.held.as_ref().filter(|held| held.list == list && held.stamp == current) {
+      return held.values.clone();
+    }
+    let values = read();
+    self.held = Some(Held { list: list.to_path_buf(), stamp: current, at: Instant::now(), values: values.clone() });
+    values
+  }
+
+  /// Drops values that are older than the lifetime.
+  pub fn forget_expired(&mut self) {
+    if self.held.as_ref().is_some_and(|held| held.at.elapsed() >= self.lifetime) {
+      self.held = None;
+    }
+  }
+
+  /// Drops the values, so the next read asks the store again.
+  pub fn forget(&mut self) {
+    self.held = None;
+  }
+
+  /// Whether any value is in memory.
+  pub fn is_empty(&self) -> bool {
+    self.held.is_none()
+  }
+}
 
 /// What a secret holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,8 +407,16 @@ impl Secrets {
       return Err(format!("Could not save the list of secrets: {error}"));
     }
     keys.iter().for_each(|(from, _)| store.delete(from));
+    self.delete_copy(old);
     forget_cache();
     Ok(())
+  }
+
+  /// Deletes the plain copy of a file secret. The name is checked because it becomes a path and comes from a file.
+  fn delete_copy(&self, name: &str) {
+    if is_valid_name(name) {
+      let _ = fs::remove_dir_all(files_directory(&self.path).join(name));
+    }
   }
 
   /// Puts `secret` in the list (replacing one with the same name) and saves it. If the list cannot be saved it is left as it was.
@@ -360,6 +429,12 @@ impl Secrets {
     if let Err(error) = self.save() {
       self.items = previous;
       return Err(format!("Could not save the list of secrets: {error}"));
+    }
+    // A secret that stopped being a file keeps no copy of it.
+    if let Some(item) =
+      self.items.iter().find(|item| item.kind == Kind::Text && previous.iter().any(|old| old.name == item.name && old.kind != Kind::Text))
+    {
+      self.delete_copy(&item.name);
     }
     forget_cache();
     Ok(())
@@ -382,6 +457,7 @@ impl Secrets {
     }
     delete_pieces(store, &item);
     store.delete(name);
+    self.delete_copy(name);
     forget_cache();
     Ok(())
   }
@@ -423,7 +499,7 @@ impl Secrets {
       .filter_map(|item| {
         let value = match &item.kind {
           Kind::Text => store.get(&item.name)?,
-          Kind::File { file_name } => write_private(&files.join(&item.name), file_name, &self.file_bytes_in(store, &item.name)?).ok()?,
+          Kind::File { file_name } => write_copy(&files.join(&item.name), file_name, &self.file_bytes_in(store, &item.name)?).ok()?,
         };
         Some(Entry { name: item.name.clone(), category: item.category.clone(), value })
       })
@@ -456,29 +532,28 @@ fn check_name(name: &str) -> Result<(), String> {
   }
 }
 
-/// Writes `bytes` as `directory/file_name`, readable by the user only, and returns the path. A copy that already has these
-/// bytes is left alone.
-fn write_private(directory: &Path, file_name: &str, bytes: &[u8]) -> io::Result<String> {
+/// Writes `bytes` as `directory/file_name`, readable by the user only, and returns the path. The write is atomic through a new
+/// temporary file, a link planted at the destination is removed instead of followed, and copies under an earlier name go.
+fn write_copy(directory: &Path, file_name: &str, bytes: &[u8]) -> io::Result<String> {
   let path = directory.join(file_name);
-  if fs::read(&path).is_ok_and(|current| current == bytes) {
-    return Ok(path.to_string_lossy().into_owned());
-  }
   let mut builder = fs::DirBuilder::new();
   builder.recursive(true);
   // Unix restricts the directory to the user; other platforms keep the user profile's own access rules.
   #[cfg(unix)]
   std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
   builder.create(directory)?;
-  // The copy is replaced through a temporary file so a program reading it never sees half of it.
-  let temporary = directory.join(format!(".{file_name}.tmp"));
-  let mut options = fs::OpenOptions::new();
-  options.write(true).create(true).truncate(true);
-  // Unix makes the copy readable by the user only; other platforms rely on the profile's access rules.
+  // A directory that already existed may have been widened since it was made.
   #[cfg(unix)]
-  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-  let mut file = options.open(&temporary)?;
-  io::Write::write_all(&mut file, bytes)?;
-  fs::rename(&temporary, &path)?;
+  fs::set_permissions(directory, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+  for other in fs::read_dir(directory)?.flatten() {
+    if other.file_name() != file_name {
+      let _ = fs::remove_file(other.path());
+    }
+  }
+  if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+    fs::remove_file(&path)?;
+  }
+  ws_storage::write_private(&path, bytes)?;
   Ok(path.to_string_lossy().into_owned())
 }
 
@@ -490,19 +565,29 @@ pub fn files_directory(list: &Path) -> PathBuf {
 /// Drops the remembered values, so the next [`environment`] reads the Keychain again.
 fn forget_cache() {
   if let Ok(mut cache) = CACHE.lock() {
-    *cache = None;
+    cache.forget();
   }
 }
 
-/// The secrets a new terminal gets. The first call reads the Keychain; later calls reuse the result until a secret changes.
-/// [`warm`] does the first read in the background.
+/// The secrets a new terminal gets. The first call reads the Keychain; later calls reuse the result until a secret changes or the
+/// values are [`CACHE_LIFETIME`] old. [`warm`] does the first read in the background.
 pub fn environment(list: &Path) -> Vec<Entry> {
-  if let Some(values) = CACHE.lock().ok().and_then(|cache| cache.clone()) {
-    return values;
-  }
-  let values = Secrets::load(list).values_in(&KeychainStore::new(Some(NAMESPACE.into())), &files_directory(list));
-  if let Ok(mut cache) = CACHE.lock() {
-    *cache = Some(values.clone());
+  let mut read = false;
+  let values = match CACHE.lock() {
+    Ok(mut cache) => cache.get_or_read(list, || {
+      read = true;
+      Secrets::load(list).values_in(&KeychainStore::new(Some(NAMESPACE.into())), &files_directory(list))
+    }),
+    Err(_) => Vec::new(),
+  };
+  // The values leave memory when their time is up, also when no terminal is started again.
+  if read {
+    std::thread::spawn(|| {
+      std::thread::sleep(CACHE_LIFETIME);
+      if let Ok(mut cache) = CACHE.lock() {
+        cache.forget_expired();
+      }
+    });
   }
   values
 }

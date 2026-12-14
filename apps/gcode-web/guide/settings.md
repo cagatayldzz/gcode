@@ -32,7 +32,7 @@ When a newer release is published on GitHub, gCode tells you **once** with a not
 | Control | Does |
 | --- | --- |
 | **Check for updates** | Looks again. |
-| **Download & Install** | Downloads the new version and verifies it: checksum, code signature, macOS Gatekeeper, the same developer as the installed app. |
+| **Download & Install** | Downloads the new version and verifies it: checksum, code signature, macOS Gatekeeper, the same developer as the installed app. On Linux and Windows it verifies the publisher's signature and the checksum. |
 | **Restart to Update** | Swaps the app in and reopens gCode. If the swap fails, the old version is restored. |
 | **Check for updates on launch** | Off disables the check at startup. |
 

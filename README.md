@@ -130,6 +130,10 @@ bun install
 bun run dev
 ```
 
+## License
+
+[Apache License 2.0](LICENSE). Fonts, icons and dependencies keep their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
 <div align="center">
   <br>
   <a href="apps/gcode-web/guide/index.md">User guide</a> · <a href="docs/index.md">Architecture</a> · <a href="apps/gcode-web/development/index.md">Development</a> · <a href="AGENTS.md">Contributor conventions</a>

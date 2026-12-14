@@ -444,39 +444,40 @@ fn open_message(path: &Path, language: &str, version: i64, text: &str) -> Value 
   })
 }
 
+/// Reads the body of one protocol frame. `None` at the end of the input and for anything malformed or over the limits: the headers
+/// may hold [`MAX_HEADER`] bytes and the body [`MAX_BODY`], so a broken server cannot make the app hold more than that.
+pub fn read_frame(input: &mut impl BufRead) -> Option<Vec<u8>> {
+  let mut length = None;
+  let mut budget = MAX_HEADER;
+  loop {
+    let mut line = String::new();
+    let read = (&mut *input).take(budget).read_line(&mut line).ok()?;
+    if read == 0 || !line.ends_with('\n') {
+      return None;
+    }
+    budget -= read as u64;
+    let line = line.trim();
+    if line.is_empty() {
+      break;
+    }
+    if let Some((name, value)) = line.split_once(':') {
+      if name.eq_ignore_ascii_case("content-length") {
+        if length.is_some() {
+          return None;
+        }
+        length = value.trim().parse::<usize>().ok().filter(|length| *length > 0 && *length <= MAX_BODY);
+        length?;
+      }
+    }
+  }
+  let mut body = vec![0; length?];
+  input.read_exact(&mut body).ok()?;
+  Some(body)
+}
+
 /// Read bounded protocol frames until EOF or a malformed message stops the session.
 fn read_messages(mut input: BufReader<impl Read>, shared: &Shared, updates: &mut Sender<Update>) {
-  loop {
-    let mut length = None;
-    let mut budget = MAX_HEADER;
-    loop {
-      let mut line = String::new();
-      let Ok(read) = (&mut input).take(budget).read_line(&mut line) else { return };
-      if read == 0 || !line.ends_with('\n') {
-        return;
-      }
-      budget -= read as u64;
-      let line = line.trim();
-      if line.is_empty() {
-        break;
-      }
-      if let Some((name, value)) = line.split_once(':') {
-        if name.eq_ignore_ascii_case("content-length") {
-          if length.is_some() {
-            return;
-          }
-          length = value.trim().parse::<usize>().ok();
-          if length.is_none_or(|length| length == 0 || length > MAX_BODY) {
-            return;
-          }
-        }
-      }
-    }
-    let Some(length) = length else { return };
-    let mut body = vec![0; length];
-    if input.read_exact(&mut body).is_err() {
-      return;
-    }
+  while let Some(body) = read_frame(&mut input) {
     let Ok(message) = serde_json::from_slice::<Value>(&body) else { return };
     handle(&message, shared, updates);
   }

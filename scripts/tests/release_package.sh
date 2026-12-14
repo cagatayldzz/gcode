@@ -37,14 +37,20 @@ assert_fails "rejects an empty tag" artifact_names ""
 dist="$work/dist"
 mkdir "$dist"
 assert_fails "missing assets" finalize_assets "$dist" v1.2.3
-for name in $(artifact_names v1.2.3); do echo payload >"$dist/$name"; done
+# An archive and the checksum its build recorded.
+built() { echo payload >"$dist/$1"; sha256_of "$dist/$1" >"$dist/$1.sha256"; }
+for name in $(artifact_names v1.2.3); do built "$name"; done
 rm "$dist/$product_name-v1.2.3-windows-x86_64.zip"
 assert_fails "a missing platform" finalize_assets "$dist" v1.2.3
-echo payload >"$dist/$product_name-v1.2.3-windows-x86_64.zip"
+built "$product_name-v1.2.3-windows-x86_64.zip"
 finalize_assets "$dist" v1.2.3
 assert_eq "4" "$(wc -l <"$dist/SHA256SUMS.txt" | tr -d ' ')" "one checksum per platform"
 assert_contains "$(sha256_of "$dist/$product_name-v1.2.3-linux-x86_64.tar.gz")  $product_name-v1.2.3-linux-x86_64.tar.gz" "$(cat "$dist/SHA256SUMS.txt")" "checksum file"
-test ! -e "$dist/$product_name-v1.2.3-macos-arm64.zip.sha256"
+echo tampered >"$dist/$product_name-v1.2.3-macos-arm64.zip"
+assert_fails "an archive that differs from what was built" finalize_assets "$dist" v1.2.3
+rm "$dist/$product_name-v1.2.3-macos-arm64.zip.sha256"
+assert_fails "an archive without a build checksum" finalize_assets "$dist" v1.2.3
+built "$product_name-v1.2.3-macos-arm64.zip"
 echo extra >"$dist/$product_name-v1.2.3-freebsd.tar.gz"
 assert_fails "unexpected assets" finalize_assets "$dist" v1.2.3
 rm "$dist/$product_name-v1.2.3-freebsd.tar.gz"

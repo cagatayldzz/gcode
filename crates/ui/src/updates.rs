@@ -24,7 +24,7 @@ use ws_updater::{Release, Stage, Staged};
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Development builds never check for or install published releases.
-pub(crate) const UPDATES_ENABLED: bool = !cfg!(debug_assertions) && cfg!(target_os = "macos");
+pub(crate) const UPDATES_ENABLED: bool = !cfg!(debug_assertions) && (cfg!(target_os = "macos") || ws_updater::RELEASE_KEY.is_some());
 
 /// How tall the release notes get before they scroll.
 const NOTES_MAX_HEIGHT: Pixels = px(160.);

@@ -50,7 +50,7 @@ What the app protects, from whom, and what it assumes. It is deliberately short;
 
 **Assets**
 
-- Personal access tokens of hosting accounts, and the secrets the user stores (macOS Keychain; [hosting](./hosting.md)).
+- Personal access tokens of hosting accounts, and the secrets the user stores (the system's credential store; [hosting](./hosting.md)).
 - The user's source code and Git repositories, including uncommitted work.
 - The integrity of what the app runs: its own updates, language servers and formatters, project scripts.
 
@@ -61,12 +61,12 @@ What the app protects, from whom, and what it assumes. It is deliberately short;
 | A repository the user opens | run scripts, language servers or agent instructions; read secrets and tokens | workspace trust: nothing runs and no credential is handed out until the user trusts the project ([hosting](./hosting.md#who-may-receive-a-stored-secret-workspace-trust)) |
 | An extension | reach the network, processes or files without being asked | extensions ask `Host`, which answers by capability and trust; requests are limited to the open repository ([extensions](./extensions.md#trust-and-capabilities)) |
 | A hosting service or a network attacker | receive a token on the wrong host, read it in transit, redirect a request | https only (loopback excepted), no credentials in addresses, redirects only within the same origin ([transport security](./hosting.md#transport-security-transport)) |
-| An AI agent or a model service | receive secrets or code that should stay local | agent sessions start without credential-like variables; diffs are redacted before they are sent; the key is in the Keychain |
+| A model service | receive secrets or code that should stay local | diffs are redacted before they are sent; the key is in the system's credential store |
 | A malicious or tampered update | replace the app | updates are checked before they are installed ([updates](./updates.md)) |
 | A dependency with a vulnerability | whatever the vulnerability allows | the checks above; `unsafe` is denied in the workspace; sources are limited to crates.io |
 
 **Assumptions.** The user's account on the computer is not compromised: an attacker who can read the user's Keychain or run code as the user is out
 of scope. Tokens carry the permissions the user gave them; the app asks for what it needs and says what is missing.
 
-**Known gaps** are tracked as issues in the roadmap: encrypted export of secrets and the lifetime of temporary files, the verification of the
-publisher of an update, and symlink and archive checks of the file operations.
+**Known gaps:** the Linux and Windows archives have no system code signature, so their updates rest on the publisher's signing key, which
+the repository owner has to set up ([updates](./updates.md#linux-and-windows)); the fuzz tests are not coverage-guided.

@@ -23,7 +23,7 @@ use gpui_kit::{
 use std::{collections::HashSet, path::PathBuf};
 use ws_hosting::{
   secrets_transfer::{self, Content, Portable},
-  SecretKind, Secrets,
+  secrets_vault, SecretKind, Secrets,
 };
 use ws_storage::ProcessKind;
 
@@ -38,6 +38,12 @@ struct ImportDraft {
   replace: bool,
 }
 
+/// An encrypted file chosen for import, waiting for its password.
+struct LockedImport {
+  source: SharedString,
+  text: String,
+}
+
 /// How an export is written.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ExportFormat {
@@ -45,6 +51,8 @@ enum ExportFormat {
   Env,
   /// A JSON bundle with files.
   Bundle,
+  /// The bundle sealed under a password.
+  Encrypted,
 }
 
 /// The list of secrets: a toolbar (filter, import, export, add), a form that adds one, an import review, and the secrets grouped
@@ -76,6 +84,13 @@ pub(crate) struct SecretsList {
   renaming: Option<String>,
   /// A file read for import, until it is imported or dismissed.
   import: Option<ImportDraft>,
+  /// An encrypted file that was chosen, until its password opens it or it is dismissed.
+  locked: Option<LockedImport>,
+  /// The secrets that wait for a password before they are exported encrypted.
+  sealing: Option<Vec<String>>,
+  /// The password of an encrypted export or import, and its repetition for an export.
+  password: Entity<InputState>,
+  password_again: Entity<InputState>,
   /// Whether a Keychain or file job runs in the background; buttons that start another one wait.
   working: bool,
   /// The running background job, kept on its owner so closing the page cancels it.
@@ -94,6 +109,8 @@ impl SecretsList {
     let category = cx.new(|cx| InputState::new(window, cx).placeholder("Category (optional)"));
     let move_input = cx.new(|cx| InputState::new(window, cx).placeholder("New category"));
     let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("NEW_NAME"));
+    let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Password"));
+    let password_again = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Repeat the password"));
     let secrets = Secrets::load(&secrets_path());
     // Typing in the filter redraws the list; Enter in the value field saves, like the account form.
     let on_filter = cx.subscribe_in(&filter, window, |_, _, event: &InputEvent, _, cx| {
@@ -142,6 +159,10 @@ impl SecretsList {
       rename_input,
       renaming: None,
       import: None,
+      locked: None,
+      sealing: None,
+      password,
+      password_again,
       working: false,
       job: None,
       model,
@@ -193,21 +214,28 @@ impl SecretsList {
     self.job = Some(cx.spawn(async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(path) = paths.into_iter().next() else { return };
-      // Reading and parsing stay off the interface thread; a bundle with files can be large.
-      let parsed = cx
+      // Reading stays off the interface thread; a bundle with files can be large.
+      let read = cx
         .background_spawn(async move {
           let text = std::fs::read_to_string(&path).map_err(|error| format!("Could not read the file: {error}"))?;
           let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-          secrets_transfer::parse(&text).map(|items| (name, items))
+          if secrets_vault::is_sealed(&text) {
+            return Ok((name, Err(text)));
+          }
+          secrets_transfer::parse(&text).map(|items| (name, Ok(items)))
         })
         .await;
       this
         .update(cx, |this, cx| {
-          match parsed {
-            Ok((name, items)) => {
-              let conflicts = this.secrets.conflicts(&items);
+          this.import = None;
+          this.locked = None;
+          this.sealing = None;
+          match read {
+            Ok((name, Ok(items))) => this.review(name.into(), items),
+            // An encrypted file waits for its password before anything of it can be shown.
+            Ok((name, Err(text))) => {
               this.error = None;
-              this.import = Some(ImportDraft { source: name.into(), items, conflicts, replace: false });
+              this.locked = Some(LockedImport { source: name.into(), text });
             }
             Err(error) => this.error = Some(error.into()),
           }
@@ -215,6 +243,61 @@ impl SecretsList {
         })
         .ok();
     }));
+  }
+
+  /// Opens the import review for what a file holds.
+  fn review(&mut self, source: SharedString, items: Vec<Portable>) {
+    let conflicts = self.secrets.conflicts(&items);
+    self.error = None;
+    self.import = Some(ImportDraft { source, items, conflicts, replace: false });
+  }
+
+  /// Opens the encrypted file with the typed password. The key derivation is slow on purpose, so it runs in the background.
+  fn unlock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(locked) = self.locked.as_ref() else { return };
+    let (source, text) = (locked.source.clone(), locked.text.clone());
+    let password = self.password.read(cx).value().to_string();
+    self.working = true;
+    self.job = Some(cx.spawn_in(window, async move |this, cx| {
+      let opened = cx.background_spawn(async move { secrets_vault::open(&text, &password).and_then(|plain| secrets_transfer::parse(&plain)) }).await;
+      this
+        .update_in(cx, |this, window, cx| {
+          this.working = false;
+          match opened {
+            Ok(items) => {
+              this.locked = None;
+              this.clear_passwords(window, cx);
+              this.review(source, items);
+            }
+            Err(error) => this.error = Some(error.into()),
+          }
+          cx.notify();
+        })
+        .ok();
+    }));
+    cx.notify();
+  }
+
+  /// Empties the password fields so no password stays on the page.
+  fn clear_passwords(&self, window: &mut Window, cx: &mut Context<Self>) {
+    for input in [&self.password, &self.password_again] {
+      input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+  }
+
+  /// Checks the two passwords of an encrypted export, then asks where to write it.
+  fn seal_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let password = self.password.read(cx).value().to_string();
+    if password.chars().count() < secrets_vault::MIN_PASSWORD_CHARS {
+      self.error = Some(format!("Use a password of at least {} characters.", secrets_vault::MIN_PASSWORD_CHARS).into());
+    } else if password != self.password_again.read(cx).value().as_ref() {
+      self.error = Some("The two passwords are not the same.".into());
+    } else if let Some(names) = self.sealing.take() {
+      self.error = None;
+      self.clear_passwords(window, cx);
+      self.export(names, ExportFormat::Encrypted, password, window, cx);
+    }
+    cx.notify();
   }
 
   /// Stores the reviewed import in the background, then shows what was added, replaced and left out.
@@ -245,15 +328,23 @@ impl SecretsList {
     }));
   }
 
-  /// Warns that an export is readable text, then asks where to write it.
+  /// Warns that an export is readable text, then asks where to write it. An encrypted export asks for its password instead.
   fn confirm_export(&mut self, names: Vec<String>, format: ExportFormat, window: &mut Window, cx: &mut Context<Self>) {
     if names.is_empty() {
+      return;
+    }
+    if format == ExportFormat::Encrypted {
+      self.clear_passwords(window, cx);
+      (self.import, self.locked, self.error, self.sealing) = (None, None, None, Some(names));
+      cx.notify();
       return;
     }
     let list = cx.entity();
     let description = match format {
       ExportFormat::Env => "The file holds the values as plain text. Files are left out; use a bundle to include them.",
       ExportFormat::Bundle => "The file holds every value and file as plain text. Anyone who gets it can read them.",
+      // Never reached: an encrypted export returned above.
+      ExportFormat::Encrypted => "",
     };
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (list, names) = (list.clone(), names.clone());
@@ -266,16 +357,20 @@ impl SecretsList {
         .ok_text("Choose where…")
         .on_ok(move |_, window, cx| {
           // Only the confirmed press asks for a destination.
-          list.update(cx, |this, cx| this.export(names.clone(), format, window, cx));
+          list.update(cx, |this, cx| this.export(names.clone(), format, String::new(), window, cx));
           true
         })
     });
   }
 
   /// Asks for a destination, reads the contents from the Keychain in the background and writes the file for the user only.
-  fn export(&mut self, names: Vec<String>, format: ExportFormat, window: &mut Window, cx: &mut Context<Self>) {
+  fn export(&mut self, names: Vec<String>, format: ExportFormat, password: String, window: &mut Window, cx: &mut Context<Self>) {
     let folder = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads")).unwrap_or_else(std::env::temp_dir);
-    let suggested = if format == ExportFormat::Env { "secrets.env" } else { "secrets.json" };
+    let suggested = match format {
+      ExportFormat::Env => "secrets.env",
+      ExportFormat::Bundle => "secrets.json",
+      ExportFormat::Encrypted => "secrets.encrypted.json",
+    };
     let selected = cx.prompt_for_new_path(&folder, Some(suggested));
     let secrets = self.secrets.clone();
     self.working = true;
@@ -301,8 +396,10 @@ impl SecretsList {
           let (text, files) = match format {
             ExportFormat::Env => secrets_transfer::to_env(&items),
             ExportFormat::Bundle => (secrets_transfer::to_bundle(&items), 0),
+            ExportFormat::Encrypted => (secrets_vault::seal(&secrets_transfer::to_bundle(&items), &password)?, 0),
           };
-          write_private_file(&destination, text.as_bytes()).map_err(|error| format!("Could not write the file: {error}"))?;
+          // Atomic and readable by the user only, also when it replaces a file with looser permissions.
+          ws_storage::write_private(&destination, text.as_bytes()).map_err(|error| format!("Could not write the file: {error}"))?;
           Ok((items.len() - files, files))
         })
         .await;
@@ -741,15 +838,18 @@ impl SecretsList {
       .outline()
       .disabled(self.working || names.is_empty())
       .dropdown_menu(move |menu, _, _| {
-        let (env, bundle) = (list.clone(), list.clone());
-        let (env_names, bundle_names) = (names.clone(), names.clone());
+        let (env, bundle, sealed) = (list.clone(), list.clone(), list.clone());
+        let (env_names, bundle_names, sealed_names) = (names.clone(), names.clone(), names.clone());
         menu
+          .item(PopupMenuItem::new("As encrypted bundle (values and files)").on_click(move |_, window, cx| {
+            sealed.update(cx, |this, cx| this.confirm_export(sealed_names.clone(), ExportFormat::Encrypted, window, cx))
+          }))
           .item(
             PopupMenuItem::new("As .env file (values only)")
               .on_click(move |_, window, cx| env.update(cx, |this, cx| this.confirm_export(env_names.clone(), ExportFormat::Env, window, cx))),
           )
           .item(
-            PopupMenuItem::new("As bundle (values and files)").on_click(move |_, window, cx| {
+            PopupMenuItem::new("As plain bundle (values and files)").on_click(move |_, window, cx| {
               bundle.update(cx, |this, cx| this.confirm_export(bundle_names.clone(), ExportFormat::Bundle, window, cx))
             }),
           )
@@ -804,6 +904,43 @@ impl SecretsList {
           )
           .child(Button::new("secret-import-cancel").label("Cancel").small().ghost().on_click(cx.listener(|this, _, _, cx| {
             this.import = None;
+            cx.notify();
+          }))),
+      )
+  }
+
+  /// The password panel of an encrypted export (two fields) or of an encrypted file being imported (one field).
+  fn password_panel(&self, title: SharedString, confirm: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    v_flex()
+      .gap_2()
+      .p_3()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
+      .child(soft_input(&self.password, cx).mask_toggle())
+      .when(confirm, |panel| {
+        panel.child(soft_input(&self.password_again, cx).mask_toggle()).child(
+          Label::new("The password cannot be recovered. Without it the file cannot be opened.")
+            .text_size(FONT_SIZE_SM)
+            .text_color(cx.theme().muted_foreground),
+        )
+      })
+      .child(
+        h_flex()
+          .gap_2()
+          .child(
+            Button::new("secret-password-run")
+              .label(if confirm { "Choose where…" } else { "Unlock" })
+              .small()
+              .outline()
+              .disabled(self.working)
+              .on_click(cx.listener(move |this, _, window, cx| if confirm { this.seal_export(window, cx) } else { this.unlock(window, cx) })),
+          )
+          .child(Button::new("secret-password-cancel").label("Cancel").small().ghost().on_click(cx.listener(|this, _, window, cx| {
+            (this.sealing, this.locked, this.error) = (None, None, None);
+            this.clear_passwords(window, cx);
             cx.notify();
           }))),
       )
@@ -864,17 +1001,6 @@ pub(crate) fn secrets_path() -> PathBuf {
   ws_storage::data_dir().join("secrets.json")
 }
 
-/// Writes an export that holds secrets in plain text, readable by the user only; an existing file is replaced.
-fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-  let mut options = std::fs::OpenOptions::new();
-  options.write(true).create(true).truncate(true);
-  // Unix gives the new file to the user alone; other platforms rely on the profile's access rules.
-  #[cfg(unix)]
-  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-  let mut file = options.open(path)?;
-  std::io::Write::write_all(&mut file, bytes)
-}
-
 impl Render for SecretsList {
   /// The toolbar, the form and the import review when open, the selection bar, then the secrets under a heading per category.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -927,6 +1053,12 @@ impl Render for SecretsList {
       )
       .when(self.adding, |page| page.child(self.form(cx)))
       .when_some(self.import.as_ref(), |page, draft| page.child(self.import_review(draft, cx)))
+      .when_some(self.locked.as_ref().map(|locked| locked.source.clone()), |page, source| {
+        page.child(self.password_panel(format!("Open {source}").into(), false, cx))
+      })
+      .when_some(self.sealing.as_ref().map(Vec::len), |page, count| {
+        page.child(self.password_panel(format!("Encrypt {count} secret(s)").into(), true, cx))
+      })
       .when(!self.selected.is_empty(), |page| page.child(self.selection_bar(cx)))
       .when(!self.adding && self.import.is_none(), |page| {
         page.children(self.error.clone().map(|error| Label::new(error).text_size(FONT_SIZE_SM).text_color(theme.danger)))
