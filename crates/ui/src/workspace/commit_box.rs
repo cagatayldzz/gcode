@@ -2,9 +2,12 @@
 
 use super::*;
 use gpui_kit::component::dialog::DialogFooter;
-use std::sync::{
-  atomic::{AtomicBool, Ordering},
-  Arc,
+use std::{
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
+  time::Duration,
 };
 use ws_commitgen::{Finding, Message, DEFAULT_INSTRUCTIONS};
 
@@ -16,10 +19,18 @@ enum Written {
   Review(Vec<Finding>),
 }
 
+/// How long a request runs behind the plain loader before the button offers to cancel it. Most requests finish sooner, and a cancel
+/// button that flashes for a second is noise. Keep this behavior: the button shows only a loader until this time has passed.
+const CANCEL_OFFER_DELAY: Duration = Duration::from_secs(10);
+
 /// Owns the task and signals the blocking worker when the user leaves or cancels.
 pub(super) struct CommitGeneration {
   cancelled: Arc<AtomicBool>,
+  /// Set once the request has run longer than `CANCEL_OFFER_DELAY`; only then does the button turn into a cancel button.
+  slow: bool,
   _task: Task<()>,
+  /// Flips `slow`. It is owned here so a finished or cancelled request also stops its timer.
+  _slow_timer: Task<()>,
 }
 
 // Signal the worker before the task stops awaiting its result.
@@ -39,9 +50,16 @@ impl Workspace {
   pub(super) fn commit_generate_control(&self, chosen: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
     let workspace = cx.entity();
     let palette = colors(cx);
-    // The same space offers cancellation while a request is running.
+    // A running request shows a loader. The same button offers cancellation only once the request is slow.
     let generating = self.commit_generation.is_some();
-    let label = if generating { "Cancel AI commit message" } else { "Generate the summary and description with AI" };
+    let cancellable = self.commit_generation.as_ref().is_some_and(|generation| generation.slow);
+    let label = if cancellable {
+      "Cancel AI commit message"
+    } else if generating {
+      "Writing the commit message…"
+    } else {
+      "Generate the summary and description with AI"
+    };
     Some(
       div()
         .id("generate-message-area")
@@ -53,15 +71,20 @@ impl Workspace {
             .custom(ButtonCustomVariant::new(cx).color(palette.surface).foreground(cx.theme().primary).hover(palette.hover).active(palette.hover))
             .cursor_pointer()
             .small()
-            .icon(Icon::empty().path(if generating { "icons/x.svg" } else { "icons/sparkles.svg" }))
+            .icon(Icon::empty().path(if cancellable { "icons/x.svg" } else { "icons/sparkles.svg" }))
+            .loading(generating && !cancellable)
             .accessibility_label(label)
             .disabled(chosen == 0 && !generating)
             .tooltip(label)
             .on_click(cx.listener(|this, _, window, cx| {
-              if this.commit_generation.take().is_some() {
-                cx.notify();
-              } else {
-                this.generate_commit_message(window, cx);
+              // Before the delay passes a click does nothing: the loader is not a button. Afterwards it cancels the request.
+              match this.commit_generation.as_ref().map(|generation| generation.slow) {
+                Some(true) => {
+                  this.commit_generation = None;
+                  cx.notify();
+                }
+                Some(false) => {}
+                None => this.generate_commit_message(window, cx),
               }
             })),
         )
@@ -191,7 +214,17 @@ impl Workspace {
         cx.notify();
       });
     });
-    self.commit_generation = Some(CommitGeneration { cancelled, _task: task });
+    // After the delay the loader gives way to the cancel button.
+    let slow_timer = cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(CANCEL_OFFER_DELAY).await;
+      let _ = this.update(cx, |this, cx| {
+        if let Some(generation) = this.commit_generation.as_mut() {
+          generation.slow = true;
+          cx.notify();
+        }
+      });
+    });
+    self.commit_generation = Some(CommitGeneration { cancelled, slow: false, _task: task, _slow_timer: slow_timer });
     cx.notify();
   }
 }
