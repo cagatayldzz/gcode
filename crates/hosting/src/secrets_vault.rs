@@ -61,9 +61,8 @@ pub fn seal(plain: &str, password: &str) -> Result<String, String> {
   let (salt_text, nonce_text) = (STANDARD.encode(salt), STANDARD.encode(nonce));
   let aad = header(MEMORY_KIB, PASSES, LANES, &salt_text, &nonce_text);
   let cipher = XChaCha20Poly1305::new(&key(password, &salt, MEMORY_KIB, PASSES, LANES)?.into());
-  let sealed = cipher
-    .encrypt(XNonce::from_slice(&nonce), Payload { msg: plain.as_bytes(), aad: &aad })
-    .map_err(|_| "Could not encrypt the export.".to_owned())?;
+  let sealed =
+    cipher.encrypt(&XNonce::from(nonce), Payload { msg: plain.as_bytes(), aad: &aad }).map_err(|_| "Could not encrypt the export.".to_owned())?;
   let file = json!({
     "version": 2,
     "encrypted": { "kdf": "argon2id", "memory": MEMORY_KIB, "passes": PASSES, "lanes": LANES, "salt": salt_text, "nonce": nonce_text },
@@ -86,10 +85,11 @@ pub fn open(text: &str, password: &str) -> Result<String, String> {
   let word = |object: &Value, name: &str| object.get(name).and_then(Value::as_str).map(str::to_owned).ok_or(REFUSED);
   let (salt_text, nonce_text) = (word(settings, "salt")?, word(settings, "nonce")?);
   let salt = STANDARD.decode(&salt_text).map_err(|_| REFUSED)?;
-  let nonce = STANDARD.decode(&nonce_text).ok().filter(|nonce| nonce.len() == 24).ok_or(REFUSED)?;
+  // The nonce comes from the file: converting it to the cipher's type refuses any other length.
+  let nonce = STANDARD.decode(&nonce_text).ok().and_then(|bytes| XNonce::try_from(bytes.as_slice()).ok()).ok_or(REFUSED)?;
   let sealed = STANDARD.decode(word(&value, "data")?).map_err(|_| REFUSED)?;
   let aad = header(memory, passes, lanes, &salt_text, &nonce_text);
   let cipher = XChaCha20Poly1305::new(&key(password, &salt, memory, passes, lanes)?.into());
-  let plain = cipher.decrypt(XNonce::from_slice(&nonce), Payload { msg: &sealed, aad: &aad }).map_err(|_| REFUSED)?;
+  let plain = cipher.decrypt(&nonce, Payload { msg: &sealed, aad: &aad }).map_err(|_| REFUSED)?;
   String::from_utf8(plain).map_err(|_| REFUSED.into())
 }
