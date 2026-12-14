@@ -13,6 +13,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A release goes first: whatever else is queued or running for other commits is cancelled. It runs beside the other jobs, and
+  # nothing waits for it.
+  priority:
+    name: Free runners
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Cancel the runs of other commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: bash scripts/release/release.sh priority
+
   # Validate both core and interface tests. They run beside preparation and the platform builds instead of before them, because
   # nothing is published until they pass; this takes the test time off the length of the release.
   test:

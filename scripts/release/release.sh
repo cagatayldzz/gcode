@@ -3,6 +3,7 @@
 #   scripts/release/release.sh            request a release: dispatches the Release workflow for the default branch
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
+#   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
 #   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
 #   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
 #                                              and record its checksum beside it
@@ -16,9 +17,11 @@
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [gate|prepare|notes|package|finalize|sbom|sign|publish]"
+usage="Usage: scripts/release/release.sh [priority|gate|prepare|notes|package|finalize|sbom|sign|publish]"
 # The workflows that must have succeeded on a commit before it can be released.
 required_workflows=("ci.yml" "security.yml")
+# The workflows that give up their runners to a release. The website and the security checks are short and stay.
+yielding_workflows=("ci.yml" "platforms.yml" "quality.yml")
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product's name, from product.toml.
@@ -199,6 +202,25 @@ finalize_assets() {
 }
 
 # Commands.
+
+# Cancel what is queued or running for other commits: the release matters more, and runners (macOS above all) are few. Runs of the
+# released commit stay, since the gate asks for them. A run that cannot be listed or cancelled never stops the release.
+priority() {
+  require_ci
+  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" sha="${EXPECTED_SHA:?EXPECTED_SHA is required}"
+  local workflow status id head
+  for workflow in "${yielding_workflows[@]}"; do
+    for status in queued pending waiting in_progress; do
+      while read -r id head; do
+        [[ -n "$id" && "$head" != "$sha" ]] || continue
+        if gh run cancel "$id" --repo "$repository"; then
+          echo "Cancelled run $id of $workflow."
+        fi
+      done < <(gh api "repos/$repository/actions/workflows/$workflow/runs?status=$status&per_page=100" \
+        --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' || true)
+    done
+  done
+}
 
 # Require a successful run of every required workflow for the commit that is about to be released, not for an earlier one.
 gate() {
@@ -404,6 +426,7 @@ main() {
   [[ $# -le 1 ]] || fail "$usage"
   case "${1:-}" in
     "") request_release ;;
+    priority) priority ;;
     gate) gate ;;
     prepare) prepare ;;
     notes) notes ;;

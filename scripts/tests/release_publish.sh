@@ -29,6 +29,14 @@ assert_fails "the gate needs every required workflow" gate
 echo 1 >"$FAKE_STATE/runs-security.yml"
 gate || { echo "FAIL: the gate accepts a commit whose workflows succeeded" >&2; failures=$((failures + 1)); }
 
+# Priority: the waiting runs of other commits are cancelled, those of the released commit stay.
+reset
+printf '11 other\n12 abc123\n' >"$FAKE_STATE/waiting-ci.yml-queued"
+echo "13 other" >"$FAKE_STATE/waiting-platforms.yml-in_progress"
+echo "14 other" >"$FAKE_STATE/waiting-security.yml-queued"
+priority >/dev/null
+assert_eq $'11\n13' "$(state cancelled)" "only other commits' runs of the yielding workflows are cancelled"
+
 # Signing: nothing to do without a key, but never a build that expects a signature the release does not carry.
 reset
 (unset APPLE_UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; in_work sign >/dev/null) || { echo "FAIL: a release without a key is allowed" >&2; failures=$((failures + 1)); }
