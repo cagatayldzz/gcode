@@ -772,6 +772,28 @@ pub fn repository_api_path(provider: Provider, repository: &RepoRef) -> Option<S
   }
 }
 
+/// Whether every `%` in `rest` starts a well-formed escape (`%20`) of a harmless character. A label or a milestone with a space in its
+/// name has to be written that way, but an escape that decodes to a dot, a slash, a backslash, a percent sign or a control character could
+/// hide a path that leaves the repository from the checks above, so those stay refused.
+fn safe_escapes(rest: &str) -> bool {
+  let bytes = rest.as_bytes();
+  let mut index = 0;
+  while index < bytes.len() {
+    if bytes[index] == b'%' {
+      let decoded =
+        bytes.get(index + 1..index + 3).and_then(|pair| std::str::from_utf8(pair).ok()).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+      match decoded {
+        // Bytes above 0x7F are the parts of a UTF-8 character, which is fine in a name.
+        Some(byte) if byte >= 0x80 || !(byte < 0x20 || byte == 0x7f || matches!(byte, b'.' | b'/' | b'\\' | b'%')) => index += 3,
+        _ => return false,
+      }
+    } else {
+      index += 1;
+    }
+  }
+  true
+}
+
 /// A request that an extension makes to the repository's service: `path` continues `repository_api_path` (`/issues?state=open`), so it
 /// can reach that repository and nothing else, and the account's token is added here, where the extension cannot see it.
 pub fn repository_request(connection: &Connection, repository: &RepoRef, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
@@ -790,7 +812,7 @@ pub fn repository_request(connection: &Connection, repository: &RepoRef, method:
     && !path.contains(['\\', ' ', '#', '\n', '\r'])
     && !path.contains("..")
     && !path.contains("//")
-    && !rest.contains('%');
+    && safe_escapes(rest);
   if !allowed {
     return Err("An extension can only reach the repository that is open.".into());
   }

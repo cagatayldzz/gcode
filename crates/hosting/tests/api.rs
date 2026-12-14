@@ -415,6 +415,32 @@ fn an_extension_can_only_reach_the_open_repository_with_the_accounts_token() {
   assert!(repository_request(&azure, &repo, "GET", "/x", None).is_err());
 }
 
+/// A label or milestone with a space in its name can be asked for with a `%20`, but an escape that could hide a way out of the repository is refused.
+#[test]
+fn an_extension_may_escape_names_but_not_paths() {
+  let (base, requests) = serve(|_, _| (200, "[]".into()));
+  let github = connection(Provider::GitHub, &base, None);
+  let repo = github_repo();
+  for path in
+    ["/repos/octo/app/issues?labels=good%20first%20issue", "/repos/octo/app/labels/good%20first", "/repos/octo/app/issues?labels=%C3%A9t%C3%A9"]
+  {
+    assert!(repository_request(&github, &repo, "GET", path, None).is_ok(), "{path} is allowed");
+  }
+  for path in [
+    "/repos/octo/app/%2e%2e/other",
+    "/repos/octo/app/%2E%2E/other",
+    "/repos/octo/app/issues%2F1",
+    "/repos/octo/app/issues%5c1",
+    "/repos/octo/app/issues?x=%25",
+    "/repos/octo/app/issues?x=%0a",
+    "/repos/octo/app/issues?x=%zz",
+    "/repos/octo/app/issues?x=%2",
+  ] {
+    assert!(repository_request(&github, &repo, "GET", path, None).is_err(), "{path} is refused");
+  }
+  assert_eq!(std::iter::from_fn(|| requests.try_recv().ok()).count(), 3, "only the harmless escapes reached the service");
+}
+
 #[test]
 fn an_extension_reaches_only_the_work_items_of_the_open_azure_project() {
   let (base, requests) = serve(|method, target| match (method, target) {

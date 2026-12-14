@@ -141,11 +141,33 @@ open repository's API path (`/repos/{owner}/{name}` on GitHub, `/projects/{path}
 `#` and spaces are refused, and `%` after the app's own prefix. Work item changes are sent as `application/json-patch+json`. The account's token is added here, so the script never sees it,
 and the request goes through the same cache, rate-limit handling and activity log as the app's own.
 
-## Reading issues from the command line
+## Issues for GitHub, GitLab and Azure Boards (`ws-tracker`)
 
-`ws-cli issues list [--state open|closed|all] [--repo PATH] [--json]` and `ws-cli issues show NUMBER [--repo PATH] [--json]` print what the Issues
-panel shows, so that a tool or an agent that cannot see the window can read the issues of a repository. The logic is `ws_cli::issues`: the
-remote of the folder (`ws_git::remote_url`) picks the account of the last used profile that serves its host, with its token from the Keychain,
-and the request goes through `repository_request`, so it is limited to that repository like an extension's. It only reads, and pull requests are
-left out of the list. GitHub and GitLab are supported (Azure DevOps work items are read with the queries of the Issues script, not here);
-a list is cut at 100 issues. Without a connected account, or with a token that lacks the permission, the error says what to fix in Settings → Accounts.
+`ws-tracker` does with issues what `gh issue` does, for the three services, and knows nothing of the interface or the Keychain. A `Tracker` is made from a
+`Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). The Issues panel implements the
+`Requester` with `Host::request`; the command line tool with `repository_request`. Both therefore reach only the repository that is open.
+
+| Operation | GitHub | GitLab | Azure Boards |
+| --- | --- | --- | --- |
+| list (state, assignee, author, labels, milestone, text) | `/issues`, pull requests left out, up to 10 pages | `/issues`, every filter on the server | WIQL, read in batches of 200 |
+| view, comments | `/issues/N`, `/comments` | `/issues/N`, `/notes` without system notes | work item, `workItems/N/comments` |
+| create, edit | one `POST`/`PATCH`; labels and assignees are the current ones with the changes applied | `add_labels`/`remove_labels`, `assignee_ids` (members are looked up by name) | JSON Patch; tags and the single assignee likewise |
+| close, reopen | `state` with `state_reason` (`completed`, `not_planned`, `duplicate`, `reopened`) | `state_event` | tries `Closed`, `Done`, `Resolved` and `Active`, `To Do`, `Committed`, `Approved`, `New` |
+| comment, edit, delete a comment | yes | yes | yes |
+| lock, unlock | yes (with a reason) | `discussion_locked` | not available |
+| delete an issue | not available: GitHub deletes only through GraphQL | yes | yes (recycle bin) |
+| labels, milestones | list, create (labels), delete (labels), create milestones | the same | tags (list, delete), iterations (list) |
+
+What a service cannot do is answered with a message that says so, never with a silent no-op. The text search of a GitHub list is made on the answer, since
+that list has no search of its own. `repository_request` lets a name with a space reach the service as `%20` (a label, a milestone), and still refuses an escape that
+decodes to a dot, a slash, a backslash, a percent sign or a control character.
+
+## Issues from the command line
+
+`ws-cli issues COMMAND` is what an agent or a script uses **instead of the `gh` program**; no other tool or token is involved, only the account connected in Settings → Accounts.
+`list`, `view [--comments]`, `create`, `edit`, `close [--reason] [--comment]`, `reopen`, `comment [--edit ID | --delete ID]`, `lock`, `unlock`, `delete --yes`, `assignees`,
+`label list|create|delete` and `milestone list|create` all take `--repo PATH` and `--json`; `ws-cli issues help` lists the flags. The text of an issue or comment comes
+from `--body` or `--body-file FILE` (`-` is the standard input). Deleting asks for `--yes`. The logic is `ws_cli::issues`: the remote of the folder (`ws_git::remote_url`)
+picks the account of the last used profile that serves its host, with its token from the Keychain, and every request goes through `repository_request`. The command line tool
+does not ask for workspace trust: running it is the user's own deliberate act, like `secrets run`. Without a connected account, or with a token that lacks the permission, the
+error says what to fix in Settings → Accounts. Lists are cut at `--limit` (100 by default).

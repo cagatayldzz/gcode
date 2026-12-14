@@ -33,6 +33,10 @@ Use GPUI Kit (`gpui-kit`) and its default icons. Reference: <https://gpui-kit.co
 - Speed is a feature: opening a file, switching projects and typing must feel instant. Measure before optimizing (time the step, then the frames after it), never block the interface thread on slow work, and keep dependencies optimized in the dev profile.
 - Default to headless verification. Run focused Cargo checks and tests for the affected packages, then `bun run check`. Only build an app bundle, launch the app, or inspect its UI when the user explicitly requests it. Report visual verification only when performed.
 
+# Issues
+
+Read and change this repository's issues with `cargo run -q -p ws-cli -- issues …` (`help` lists the commands), which uses the account connected in the app, not with the `gh` program.
+
 # Git
 
 `git2` for reading state and creating repositories; the `git` program for `clone`, so the user's own credentials apply. Never run a Git command that changes the user's repository (commit, checkout, reset) from the interface without an explicit user action.

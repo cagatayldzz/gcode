@@ -1,121 +1,116 @@
-//! Lists and shows the issues of a repository from the command line, with the account that is connected in the app for its host, so that
-//! what the Issues panel shows can be read without a browser and without another tool. It only reads: nothing is opened, closed or edited.
+//! The issue commands of the command line tool: everything `gh issue` does, for GitHub, GitLab and Azure Boards, with the account that is
+//! connected in the app for the repository's host. Agents and scripts use it instead of the `gh` program, so the token of the app is
+//! the only credential involved and the same commands work on every service. The work is done by `ws_tracker`; this module reads the
+//! arguments, picks the account and prints what came back.
 
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use ws_hosting::{repository_api_path, repository_request, Accounts, Connection, Provider, RepoRef};
 use ws_storage::ProfileList;
+use ws_tracker::{Comment, Edit, Issue, Label, Milestone, NewIssue, Query, Reason, Requester, Service, State, Tracker};
 
 /// The text printed for `help` and for a command that is not understood.
-const USAGE: &str = "Usage:
-  issues list [--state open|closed|all] [--repo PATH] [--json]   the issues of the repository of PATH (the current folder)
-  issues show NUMBER [--repo PATH] [--json]                      one issue with its text
+const USAGE: &str = "Usage: issues COMMAND [ARGUMENTS] [--repo PATH] [--json]
 
-The account connected in the app for the repository's host (Settings → Accounts) is used. Pull requests are not listed.
-GitHub and GitLab are supported.";
+Issues of the repository of PATH (the current folder) on GitHub, GitLab or Azure Boards, through the account connected in the app
+(Settings → Accounts). It replaces `gh issue`; no other program or token is needed. Every command takes --repo and --json.
 
-/// How many issues one request asks for: the most GitHub gives. Longer lists are cut here and the output says so.
-const PAGE: usize = 100;
+Read
+  list [--state open|closed|all] [--assignee USER|none|@me] [--author USER] [--label NAME]... [--milestone TITLE|none]
+       [--search TEXT] [--limit N]                 --search takes words and label:, assignee:, author:, milestone: filters
+  view NUMBER [--comments]                         one issue with its text, and its conversation with --comments
+  assignees                                        who an issue can be assigned to
 
-/// One issue, with what the Issues panel shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Issue {
-  /// The number in the repository (`#50`).
-  pub number: u64,
-  /// The title.
-  pub title: String,
-  /// Whether it is open.
-  pub open: bool,
-  /// The login of whoever opened it.
-  pub author: String,
-  /// The names of its labels.
-  pub labels: Vec<String>,
-  /// When it was opened, as the service says it (`2026-12-12T18:42:29Z`).
-  pub created: String,
-  /// The text of the issue; empty when it has none.
-  pub body: String,
+Change
+  create --title TEXT [--body TEXT | --body-file FILE|-] [--label NAME]... [--assignee USER]... [--milestone TITLE] [--type KIND]
+  edit NUMBER [--title TEXT] [--body TEXT | --body-file FILE|-] [--add-label NAME]... [--remove-label NAME]...
+              [--add-assignee USER]... [--remove-assignee USER]... [--milestone TITLE | --remove-milestone]
+  close NUMBER [--reason completed|not-planned|duplicate] [--comment TEXT]     a reason is kept by GitHub only
+  reopen NUMBER [--comment TEXT]
+  comment NUMBER (--body TEXT | --body-file FILE|-)                            adds a comment
+  comment NUMBER --edit ID (--body TEXT | --body-file FILE|-)                  changes the comment with this id (see view --comments --json)
+  comment NUMBER --delete ID
+  lock NUMBER [--reason off-topic|too-heated|resolved|spam]                     GitHub and GitLab
+  unlock NUMBER
+  delete NUMBER --yes                                                           GitLab and Azure Boards; GitHub only closes
+
+Labels and milestones
+  label list | label create NAME [--color HEX] [--description TEXT] | label delete NAME --yes
+  milestone list | milestone create TITLE [--description TEXT] [--due YYYY-MM-DD]
+
+Azure Boards: labels are tags, milestones are iterations, an issue has one assignee and a kind (--type Bug|Task|…).";
+
+/// The repository of a folder with the account that serves it: what the tracker sends its requests through.
+pub struct Remote {
+  connection: Connection,
+  repository: RepoRef,
 }
 
-impl Issue {
-  /// The issue as JSON, for `--json`.
-  pub fn to_json(&self) -> Value {
-    serde_json::json!({
-      "number": self.number,
-      "title": self.title,
-      "state": if self.open { "open" } else { "closed" },
-      "author": self.author,
-      "labels": self.labels,
-      "created": self.created,
-      "body": self.body,
-    })
+impl Remote {
+  /// The remote of `connection` for `repository`.
+  pub fn new(connection: Connection, repository: RepoRef) -> Self {
+    Self { connection, repository }
   }
-}
 
-/// The issue in one answer of a service; `None` for what is not an issue (a pull request, which GitHub lists among them).
-pub fn parse_issue(provider: Provider, item: &Value) -> Option<Issue> {
-  let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_string();
-  match provider {
-    Provider::GitHub => {
-      if item.get("pull_request").is_some() {
-        return None;
-      }
-      Some(Issue {
-        number: item.get("number")?.as_u64()?,
-        title: text(item.get("title")),
-        open: item.get("state").and_then(Value::as_str) == Some("open"),
-        author: text(item.pointer("/user/login")),
-        labels: item.get("labels")?.as_array()?.iter().filter_map(|label| label.get("name").and_then(Value::as_str)).map(str::to_string).collect(),
-        created: text(item.get("created_at")),
-        body: text(item.get("body")),
-      })
+  /// The service of the account.
+  pub fn service(&self) -> Service {
+    match self.connection.account.provider {
+      Provider::GitHub => Service::GitHub,
+      Provider::GitLab => Service::GitLab,
+      Provider::AzureDevOps => Service::AzureDevOps,
     }
-    Provider::GitLab => Some(Issue {
-      number: item.get("iid")?.as_u64()?,
-      title: text(item.get("title")),
-      open: item.get("state").and_then(Value::as_str) == Some("opened"),
-      author: text(item.pointer("/author/username")),
-      labels: item.get("labels")?.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-      created: text(item.get("created_at")),
-      body: text(item.get("description")),
-    }),
-    // Work items of Azure DevOps are read with queries the app's script builds; they are not offered here.
-    Provider::AzureDevOps => None,
+  }
+
+  /// The start of every API path of the repository.
+  pub fn prefix(&self) -> Result<String, String> {
+    repository_api_path(self.connection.account.provider, &self.repository)
+      .ok_or_else(|| "This repository has no issues the app can reach.".to_string())
   }
 }
 
-/// The issues in a list answer, newest first as the service gives them.
-pub fn parse_issues(provider: Provider, answer: &Value) -> Vec<Issue> {
-  answer.as_array().into_iter().flatten().filter_map(|item| parse_issue(provider, item)).collect()
-}
-
-/// The path of the list request, continuing the repository's API path. `state` is `open`, `closed` or `all`.
-pub fn list_path(provider: Provider, repository: &RepoRef, state: &str) -> Result<String, String> {
-  let prefix = repository_api_path(provider, repository).ok_or("This service does not offer issues here yet.")?;
-  match provider {
-    Provider::GitHub => Ok(format!("{prefix}/issues?state={state}&sort=created&direction=desc&per_page={PAGE}")),
-    // GitLab calls an open issue `opened`.
-    Provider::GitLab => {
-      Ok(format!("{prefix}/issues?state={}&order_by=created_at&sort=desc&per_page={PAGE}", if state == "open" { "opened" } else { state }))
-    }
-    Provider::AzureDevOps => Err("Azure DevOps work items are not offered by this command yet.".into()),
+impl Requester for Remote {
+  /// A request limited to the repository, signed in with the account's token.
+  fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    repository_request(&self.connection, &self.repository, method, path, body)
   }
 }
 
-/// The issues of `repository` in `state` (`open`, `closed` or `all`).
-pub fn list(connection: &Connection, repository: &RepoRef, state: &str) -> Result<Vec<Issue>, String> {
-  let path = list_path(connection.account.provider, repository, state)?;
-  let answer = repository_request(connection, repository, "GET", &path, None)?;
-  Ok(parse_issues(connection.account.provider, &answer))
+/// The issue as JSON, for `--json`.
+pub fn issue_json(issue: &Issue) -> Value {
+  json!({
+    "number": issue.number,
+    "title": issue.title,
+    "state": if issue.open { "open" } else { "closed" },
+    "stateReason": issue.state_reason,
+    "locked": issue.locked,
+    "author": issue.author,
+    "url": issue.url,
+    "labels": issue.labels,
+    "assignees": issue.assignees,
+    "milestone": issue.milestone,
+    "kind": issue.kind,
+    "comments": issue.comments,
+    "created": issue.created,
+    "updated": issue.updated,
+    "closed": issue.closed,
+    "body": issue.body,
+  })
 }
 
-/// One issue of `repository` by its number.
-pub fn show(connection: &Connection, repository: &RepoRef, number: u64) -> Result<Issue, String> {
-  let prefix = repository_api_path(connection.account.provider, repository).ok_or("This service does not offer issues here yet.")?;
-  if connection.account.provider == Provider::AzureDevOps {
-    return Err("Azure DevOps work items are not offered by this command yet.".into());
-  }
-  let answer = repository_request(connection, repository, "GET", &format!("{prefix}/issues/{number}"), None)?;
-  parse_issue(connection.account.provider, &answer).ok_or_else(|| format!("#{number} is not an issue (a pull request?)."))
+/// A comment as JSON.
+pub fn comment_json(comment: &Comment) -> Value {
+  json!({"id": comment.id, "author": comment.author, "created": comment.created, "body": comment.body})
+}
+
+/// A label as JSON.
+fn label_json(label: &Label) -> Value {
+  json!({"name": label.name, "color": label.color, "description": label.description})
+}
+
+/// A milestone as JSON.
+fn milestone_json(milestone: &Milestone) -> Value {
+  json!({"id": milestone.id, "title": milestone.title, "state": if milestone.open { "open" } else { "closed" }, "due": milestone.due, "description": milestone.description})
 }
 
 /// The list as lines of text: number, state, title, labels and author, separated by tabs.
@@ -128,20 +123,28 @@ pub fn format_list(issues: &[Issue]) -> String {
     .collect()
 }
 
-/// One issue as text: its title line, its labels and author, then its text.
-pub fn format_issue(issue: &Issue) -> String {
+/// One issue as text: its title line, who opened it and what is attached to it, then its text and, when given, its conversation.
+pub fn format_issue(issue: &Issue, comments: &[Comment]) -> String {
   let state = if issue.open { "open" } else { "closed" };
-  let mut text = format!("#{} {} ({state})\n", issue.number, issue.title);
-  text.push_str(&format!(
-    "by {} on {} · labels: {}\n",
-    issue.author,
-    issue.created,
-    if issue.labels.is_empty() { "none".into() } else { issue.labels.join(", ") }
-  ));
+  let reason = if issue.state_reason.is_empty() || issue.open { String::new() } else { format!(", {}", issue.state_reason) };
+  let mut text = format!("#{} {} ({state}{reason}{})\n", issue.number, issue.title, if issue.locked { ", locked" } else { "" });
+  text.push_str(&format!("by {} on {}\n", issue.author, issue.created));
+  let none = |list: &[String]| if list.is_empty() { "none".to_string() } else { list.join(", ") };
+  text.push_str(&format!("labels: {} · assignees: {}", none(&issue.labels), none(&issue.assignees)));
+  if !issue.milestone.is_empty() {
+    text.push_str(&format!(" · milestone: {}", issue.milestone));
+  }
+  if !issue.kind.is_empty() {
+    text.push_str(&format!(" · type: {}", issue.kind));
+  }
+  text.push_str(&format!("\n{}\n", issue.url));
   if !issue.body.trim().is_empty() {
     text.push('\n');
     text.push_str(issue.body.trim_end());
     text.push('\n');
+  }
+  for comment in comments {
+    text.push_str(&format!("\n--- {} commented on {} (comment {})\n{}\n", comment.author, comment.created, comment.id, comment.body.trim_end()));
   }
   text
 }
@@ -157,6 +160,15 @@ fn take_value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, Stri
   Ok(Some(value))
 }
 
+/// Takes every `--flag VALUE` out of `args`; a value may hold several names separated by commas.
+fn take_values(args: &mut Vec<String>, flag: &str) -> Result<Vec<String>, String> {
+  let mut values = Vec::new();
+  while let Some(value) = take_value(args, flag)? {
+    values.extend(value.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_string));
+  }
+  Ok(values)
+}
+
 /// Takes a switch with no value out of `args`; whether it was there.
 fn take_switch(args: &mut Vec<String>, flag: &str) -> bool {
   let before = args.len();
@@ -164,14 +176,271 @@ fn take_switch(args: &mut Vec<String>, flag: &str) -> bool {
   args.len() != before
 }
 
+/// The text of `--body` or of `--body-file` (`-` is the standard input); `None` when neither is given.
+fn take_body(args: &mut Vec<String>) -> Result<Option<String>, String> {
+  let body = take_value(args, "--body")?;
+  let file = take_value(args, "--body-file")?;
+  match (body, file) {
+    (Some(_), Some(_)) => Err("Give --body or --body-file, not both.".into()),
+    (Some(body), None) => Ok(Some(body)),
+    (None, Some(file)) if file == "-" => {
+      let mut text = String::new();
+      std::io::stdin().read_to_string(&mut text).map_err(|error| format!("Could not read the standard input: {error}"))?;
+      Ok(Some(text))
+    }
+    (None, Some(file)) => std::fs::read_to_string(&file).map(Some).map_err(|error| format!("Could not read {file}: {error}")),
+    (None, None) => Ok(None),
+  }
+}
+
+/// The number an issue command works on: the first argument, with or without `#`.
+fn take_number(args: &mut Vec<String>, verb: &str) -> Result<u64, String> {
+  if args.is_empty() {
+    return Err(format!("{verb} needs a NUMBER"));
+  }
+  let word = args.remove(0);
+  word.trim_start_matches('#').parse().map_err(|_| format!("\"{word}\" is not an issue number"))
+}
+
+/// Refuses what is left over, so that a mistyped flag is not silently ignored.
+fn finish(args: &[String]) -> Result<(), String> {
+  match args.first() {
+    None => Ok(()),
+    Some(extra) => Err(format!("Unexpected \"{extra}\". Run `issues help` for the commands.")),
+  }
+}
+
+/// The result of a command: what to print, as text or as JSON.
+fn show(json: bool, value: Value, text: impl FnOnce() -> String) -> String {
+  if json {
+    format!("{value}\n")
+  } else {
+    text()
+  }
+}
+
+/// A one-line confirmation for a change, with the issue it concerns.
+fn done(verb: &str, issue: &Issue) -> String {
+  format!("{verb} #{} {}\n{}\n", issue.number, issue.title, issue.url)
+}
+
+/// Runs one issue command for `tracker` and returns what it prints. `args` are those after the verb, without `--repo`.
+pub fn execute(tracker: &Tracker, verb: &str, mut args: Vec<String>, json: bool) -> Result<String, String> {
+  let service = tracker.service();
+  match verb {
+    "list" => {
+      let state = take_value(&mut args, "--state")?.unwrap_or_else(|| "open".into());
+      let state = State::parse(&state).ok_or("--state is open, closed or all")?;
+      let limit = take_value(&mut args, "--limit")?.map(|limit| limit.parse::<usize>().map_err(|_| "--limit is a number".to_string())).transpose()?;
+      let query = Query {
+        state,
+        assignee: take_value(&mut args, "--assignee")?,
+        author: take_value(&mut args, "--author")?,
+        labels: take_values(&mut args, "--label")?,
+        milestone: take_value(&mut args, "--milestone")?,
+        search: take_value(&mut args, "--search")?.unwrap_or_default(),
+        limit: limit.unwrap_or(100).max(1),
+      };
+      finish(&args)?;
+      let issues = tracker.list(&query)?;
+      Ok(show(json, Value::Array(issues.iter().map(issue_json).collect()), || {
+        let mut text = format_list(&issues);
+        if issues.len() >= query.limit {
+          text.push_str(&format!("(the list is cut at {} {}s; --limit asks for more)\n", query.limit, service.noun()));
+        }
+        text
+      }))
+    }
+    // `show` is the older name of `view`.
+    "view" | "show" => {
+      let number = take_number(&mut args, verb)?;
+      let with_comments = take_switch(&mut args, "--comments");
+      finish(&args)?;
+      let issue = tracker.get_issue(number)?;
+      let comments = if with_comments { tracker.comments(number)? } else { Vec::new() };
+      let mut value = issue_json(&issue);
+      if with_comments {
+        value["commentList"] = Value::Array(comments.iter().map(comment_json).collect());
+      }
+      Ok(show(json, value, || format_issue(&issue, &comments)))
+    }
+    "create" => {
+      let title = take_value(&mut args, "--title")?.ok_or("create needs --title")?;
+      let new = NewIssue {
+        title,
+        body: take_body(&mut args)?.unwrap_or_default(),
+        labels: take_values(&mut args, "--label")?,
+        assignees: take_values(&mut args, "--assignee")?,
+        milestone: take_value(&mut args, "--milestone")?.unwrap_or_default(),
+        kind: take_value(&mut args, "--type")?.unwrap_or_default(),
+      };
+      finish(&args)?;
+      let issue = tracker.create(&new)?;
+      Ok(show(json, issue_json(&issue), || done("Opened", &issue)))
+    }
+    "edit" => {
+      let number = take_number(&mut args, verb)?;
+      let remove_milestone = take_switch(&mut args, "--remove-milestone");
+      let milestone = take_value(&mut args, "--milestone")?;
+      if remove_milestone && milestone.is_some() {
+        return Err("Give --milestone or --remove-milestone, not both.".into());
+      }
+      let edit = Edit {
+        title: take_value(&mut args, "--title")?,
+        body: take_body(&mut args)?,
+        add_labels: take_values(&mut args, "--add-label")?,
+        remove_labels: take_values(&mut args, "--remove-label")?,
+        add_assignees: take_values(&mut args, "--add-assignee")?,
+        remove_assignees: take_values(&mut args, "--remove-assignee")?,
+        milestone: if remove_milestone { Some(String::new()) } else { milestone },
+      };
+      finish(&args)?;
+      if edit.is_empty() {
+        return Err(
+          "edit needs something to change: --title, --body, --add-label, --remove-label, --add-assignee, --remove-assignee or --milestone".into(),
+        );
+      }
+      let issue = tracker.edit(number, &edit)?;
+      Ok(show(json, issue_json(&issue), || done("Edited", &issue)))
+    }
+    "close" => {
+      let number = take_number(&mut args, verb)?;
+      let reason = take_value(&mut args, "--reason")?
+        .map(|word| Reason::parse(&word).ok_or("--reason is completed, not-planned or duplicate".to_string()))
+        .transpose()?;
+      let comment = take_value(&mut args, "--comment")?;
+      finish(&args)?;
+      if reason.is_some() && !service.has_close_reasons() {
+        return Err("Only GitHub keeps a reason for closing; leave --reason out here.".into());
+      }
+      if let Some(comment) = comment {
+        tracker.comment(number, &comment)?;
+      }
+      let issue = tracker.close(number, reason)?;
+      Ok(show(json, issue_json(&issue), || done("Closed", &issue)))
+    }
+    "reopen" => {
+      let number = take_number(&mut args, verb)?;
+      let comment = take_value(&mut args, "--comment")?;
+      finish(&args)?;
+      if let Some(comment) = comment {
+        tracker.comment(number, &comment)?;
+      }
+      let issue = tracker.reopen(number)?;
+      Ok(show(json, issue_json(&issue), || done("Reopened", &issue)))
+    }
+    "comment" => {
+      let number = take_number(&mut args, verb)?;
+      let edit = take_value(&mut args, "--edit")?;
+      let delete = take_value(&mut args, "--delete")?;
+      let body = take_body(&mut args)?;
+      finish(&args)?;
+      match (edit, delete, body) {
+        (None, Some(id), None) => {
+          tracker.delete_comment(number, &id)?;
+          Ok(show(json, json!({"deleted": id}), || format!("Deleted comment {id} of #{number}\n")))
+        }
+        (Some(id), None, Some(body)) => {
+          let comment = tracker.edit_comment(number, &id, &body)?;
+          Ok(show(json, comment_json(&comment), || format!("Edited comment {} of #{number}\n", comment.id)))
+        }
+        (None, None, Some(body)) => {
+          let comment = tracker.comment(number, &body)?;
+          Ok(show(json, comment_json(&comment), || format!("Commented on #{number} (comment {})\n", comment.id)))
+        }
+        _ => Err("comment needs --body or --body-file, with --edit ID to change a comment, or --delete ID alone.".into()),
+      }
+    }
+    "lock" | "unlock" => {
+      let number = take_number(&mut args, verb)?;
+      let reason = take_value(&mut args, "--reason")?.map(|word| word.replace('-', " "));
+      finish(&args)?;
+      let issue = tracker.lock(number, verb == "lock", reason.as_deref())?;
+      Ok(show(json, issue_json(&issue), || done(if verb == "lock" { "Locked" } else { "Unlocked" }, &issue)))
+    }
+    "delete" => {
+      let number = take_number(&mut args, verb)?;
+      // Deleting cannot be undone, so it is never done by a command that was not explicit about it.
+      if !take_switch(&mut args, "--yes") {
+        return Err(format!("Deleting #{number} cannot be undone. Run the command again with --yes to delete it."));
+      }
+      finish(&args)?;
+      tracker.delete(number)?;
+      Ok(show(json, json!({"deleted": number}), || format!("Deleted #{number}\n")))
+    }
+    "assignees" => {
+      finish(&args)?;
+      let people = tracker.assignable()?;
+      Ok(show(json, json!(people), || people.iter().map(|name| format!("{name}\n")).collect()))
+    }
+    "label" => label_command(tracker, args, json),
+    "milestone" => milestone_command(tracker, args, json),
+    _ => Ok(format!("{USAGE}\n")),
+  }
+}
+
+/// `label list|create|delete`.
+fn label_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Result<String, String> {
+  let Some(action) = (!args.is_empty()).then(|| args.remove(0)) else { return Err("label needs list, create or delete".into()) };
+  match action.as_str() {
+    "list" => {
+      finish(&args)?;
+      let labels = tracker.labels()?;
+      Ok(show(json, Value::Array(labels.iter().map(label_json).collect()), || {
+        labels.iter().map(|label| format!("{}\t{}\t{}\n", label.name, label.color, label.description)).collect()
+      }))
+    }
+    "create" => {
+      let color = take_value(&mut args, "--color")?.unwrap_or_default();
+      let description = take_value(&mut args, "--description")?.unwrap_or_default();
+      let [name] = args.as_slice() else { return Err("label create needs a NAME".into()) };
+      let label = tracker.create_label(&Label { name: name.clone(), color, description })?;
+      Ok(show(json, label_json(&label), || format!("Created label {}\n", label.name)))
+    }
+    "delete" => {
+      let confirmed = take_switch(&mut args, "--yes");
+      let [name] = args.as_slice() else { return Err("label delete needs a NAME".into()) };
+      if !confirmed {
+        return Err(format!("Deleting the label {name} removes it from every issue. Run the command again with --yes."));
+      }
+      tracker.delete_label(name)?;
+      Ok(show(json, serde_json::json!({"deleted": name}), || format!("Deleted label {name}\n")))
+    }
+    _ => Err("label needs list, create or delete".into()),
+  }
+}
+
+/// `milestone list|create`.
+fn milestone_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Result<String, String> {
+  let Some(action) = (!args.is_empty()).then(|| args.remove(0)) else { return Err("milestone needs list or create".into()) };
+  match action.as_str() {
+    "list" => {
+      finish(&args)?;
+      let milestones = tracker.milestones()?;
+      Ok(show(json, Value::Array(milestones.iter().map(milestone_json).collect()), || {
+        milestones.iter().map(|m| format!("{}\t{}\t{}\n", m.title, if m.open { "open" } else { "closed" }, m.due)).collect()
+      }))
+    }
+    "create" => {
+      let description = take_value(&mut args, "--description")?.unwrap_or_default();
+      let due = take_value(&mut args, "--due")?.unwrap_or_default();
+      let [title] = args.as_slice() else { return Err("milestone create needs a TITLE".into()) };
+      let milestone = tracker.create_milestone(title, &description, &due)?;
+      Ok(show(json, milestone_json(&milestone), || format!("Created milestone {}\n", milestone.title)))
+    }
+    _ => Err("milestone needs list or create".into()),
+  }
+}
+
 /// The account and repository for a folder: the folder's remote, and the account of the last used profile that serves its host.
-fn connect(folder: &Path) -> Result<(Connection, RepoRef), String> {
+fn connect(folder: &Path) -> Result<Remote, String> {
   let url = ws_git::remote_url(folder).ok_or_else(|| format!("{} has no Git remote.", folder.display()))?;
   let profile = ProfileList::load(&ProfileList::default_path()).last_used();
   let accounts = Accounts::load_in(&profile.accounts_path(), profile.keychain_namespace());
-  accounts
+  let (connection, repository) = accounts
     .for_remote(&url, &accounts.keychain())
-    .ok_or_else(|| format!("No connected account (with a token) serves {url}: connect it in Settings → Accounts."))
+    .ok_or_else(|| format!("No connected account (with a token) serves {url}: connect it in Settings → Accounts."))?;
+  Ok(Remote::new(connection, repository))
 }
 
 /// Runs the issues commands for `args` (without the word `issues`) and returns the exit status.
@@ -192,45 +461,19 @@ fn command(args: Vec<String>) -> Result<i32, String> {
     println!("{USAGE}");
     return Ok(2);
   };
-  if verb == "help" {
+  if matches!(verb.as_str(), "help" | "--help" | "-h") {
     println!("{USAGE}");
     return Ok(0);
   }
   let folder = PathBuf::from(take_value(&mut args, "--repo")?.unwrap_or_else(|| ".".into()));
   let json = take_switch(&mut args, "--json");
-  match verb.as_str() {
-    "list" => {
-      let state = take_value(&mut args, "--state")?.unwrap_or_else(|| "open".into());
-      if !matches!(state.as_str(), "open" | "closed" | "all") {
-        return Err("--state is open, closed or all".into());
-      }
-      let (connection, repository) = connect(&folder)?;
-      let issues = list(&connection, &repository, &state)?;
-      if json {
-        println!("{}", Value::Array(issues.iter().map(Issue::to_json).collect()));
-      } else {
-        print!("{}", format_list(&issues));
-        if issues.len() >= PAGE {
-          eprintln!("note: the list is cut at {PAGE} issues.");
-        }
-      }
-      Ok(0)
-    }
-    "show" => {
-      let [number] = args.as_slice() else { return Err("show needs a NUMBER".into()) };
-      let number: u64 = number.trim_start_matches('#').parse().map_err(|_| "the NUMBER is not a number".to_string())?;
-      let (connection, repository) = connect(&folder)?;
-      let issue = show(&connection, &repository, number)?;
-      if json {
-        println!("{}", issue.to_json());
-      } else {
-        print!("{}", format_issue(&issue));
-      }
-      Ok(0)
-    }
-    _ => {
-      println!("{USAGE}");
-      Ok(2)
-    }
+  let known = ["list", "view", "show", "create", "edit", "close", "reopen", "comment", "lock", "unlock", "delete", "assignees", "label", "milestone"];
+  if !known.contains(&verb.as_str()) {
+    println!("{USAGE}");
+    return Ok(2);
   }
+  let remote = connect(&folder)?;
+  let tracker = Tracker::new(remote.service(), remote.prefix()?, &remote);
+  print!("{}", execute(&tracker, &verb, args, json)?);
+  Ok(0)
 }

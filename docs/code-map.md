@@ -21,8 +21,9 @@ repository/
 │   ├── storage/           files gCode owns
 │   ├── disk/              disk usage of project folders and removal of generated folders (`target`, `node_modules`, `dist`…), only those Git ignores
 │   ├── index/             project file index, fuzzy matching, line highlighters
-│   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run` (logic in `ws_hosting::secrets_cli`) and `issues list|show` (logic in `ws_cli::issues`)
+│   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run` (logic in `ws_hosting::secrets_cli`) and `issues list|view|create|edit|close|reopen|comment|lock|delete|label|milestone` (logic in `ws_cli::issues`, work done by `ws-tracker`)
 │   ├── hosting/           hosting-service accounts and APIs
+│   ├── tracker/           issues of GitHub, GitLab and Azure Boards behind one interface (list, create, edit, close, comment, lock, labels, milestones); used by the Issues panel and `ws-cli`
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── language/          language server client (errors, warnings) and formatter programs
 │   ├── simulations/      debug workflow fixtures and shared update control

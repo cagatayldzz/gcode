@@ -17,4 +17,5 @@ doctest = false
 
 [dependencies]
 ws-extensions.workspace = true
+ws-tracker.workspace = true
 serde_json.workspace = true

@@ -225,7 +225,7 @@ impl DiffTable {
       layout,
       list,
       split: false,
-      wrap: wraps(cx),
+      wrap: wraps(cx) || language == "markdown",
       emphasis: Emphasis::Words,
       language,
       recoloring: None,
@@ -690,7 +690,8 @@ impl Render for DiffTable {
     let palette = colors(cx);
     let size = code_font_size(&self.settings, cx);
     // The setting may have been changed from another diff: the rows are measured again with the new one.
-    let wrap = wraps(cx);
+    // Markdown wraps its long lines, as the editor does, whatever the setting says: prose is read, not scrolled sideways.
+    let wrap = wraps(cx) || self.language == "markdown";
     if wrap != self.wrap {
       cx.defer_in(window, move |this, _, cx| {
         this.wrap = wrap;

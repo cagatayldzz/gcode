@@ -31,6 +31,18 @@ impl Service {
     self.failing.store(true, std::sync::atomic::Ordering::SeqCst);
   }
 
+  /// The body of the last request `METHOD path` that had one.
+  fn sent(&self, request: &str) -> Option<Value> {
+    self
+      .requests
+      .lock()
+      .unwrap()
+      .iter()
+      .rev()
+      .find(|(method, path, body)| format!("{method} {path}") == request && body.is_some())
+      .and_then(|(_, _, body)| body.clone())
+  }
+
   /// The requests made so far, as `METHOD path`.
   fn log(&self) -> Vec<String> {
     self.requests.lock().unwrap().iter().map(|(method, path, _)| format!("{method} {path}")).collect()
@@ -66,9 +78,16 @@ impl Host for Service {
       }
       ("GET", path) if path.contains("/issues?state=closed") => json!([github(3, "closed")]),
       ("GET", path) if path.contains("/issues/2/comments") => json!([
-        {"user": {"login": "grace"}, "body": "First", "created_at": "2026-12-02T09:30:00Z"},
-        {"user": {"login": "ada"}, "body": "Second", "created_at": "2026-12-03T09:30:00Z"}
+        {"id": 10, "user": {"login": "grace"}, "body": "First", "created_at": "2026-12-02T09:30:00Z"},
+        {"id": 11, "user": {"login": "ada"}, "body": "Second", "created_at": "2026-12-03T09:30:00Z"}
       ]),
+      ("GET", path) if path.ends_with("/issues/2") => github(2, "open"),
+      ("GET", path) if path.contains("/labels") || path.contains("/assignees") => json!([]),
+      ("GET", path) if path.contains("/milestones") => json!([{"number": 1, "title": "v1", "state": "open"}]),
+      ("POST", path) if path.ends_with("/issues/2/comments") => {
+        json!({"id": 12, "user": {"login": "me"}, "body": "x", "created_at": "2026-12-04T09:30:00Z"})
+      }
+      ("DELETE", path) if path.ends_with("/issues/comments/11") => Value::Null,
       ("POST", path) if path.ends_with("/issues") => github(7, "open"),
       ("PATCH", path) if path.ends_with("/issues/2") => github(2, "closed"),
       ("POST", path) if path.contains("/wiql") => json!({"workItems": [{"id": 4}, {"id": 5}]}),
@@ -214,18 +233,17 @@ fn azure_devops_work_items_are_read_with_a_query() {
   assert_eq!(shown(&panel).1, ["Five", "Four"]);
   panel.update(&Event::Select("issue-4".into()), &Fields::default(), &host);
   let issue = panel.selected().unwrap();
-  assert_eq!(issue.labels, ["Bug", "a", "b"]);
+  assert_eq!((issue.labels.clone(), issue.kind.as_str()), (vec!["a".to_string(), "b".to_string()], "Bug"));
   assert_eq!(issue.body, "one\ntwo & three");
   assert!(issue.open);
 }
 
-/// A service without issues in the app says so instead of listing anything.
+/// GitLab is asked in its own words: its word for an open issue is `opened`.
 #[test]
-fn an_unsupported_service_explains_itself() {
+fn gitlab_is_asked_for_its_issues() {
   let (host, mut panel) = (Service::new(Provider::GitLab), IssuesPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
-  assert!(shown(&panel).1.is_empty());
-  assert_eq!(panel.badge(), Some(0));
+  assert!(host.log().iter().any(|line| line.starts_with("GET repos/o/r/issues?state=opened&")), "{:?}", host.log());
 }
 
 /// Markup in a description becomes lines of text.
@@ -233,4 +251,88 @@ fn an_unsupported_service_explains_itself() {
 fn html_becomes_plain_text() {
   assert_eq!(plain("<div>a</div><br/>b &lt;c&gt;"), "a\nb <c>");
   assert_eq!(plain("plain"), "plain");
+}
+
+/// Editing an issue sends only what changed: the new title, and the labels and assignees as additions and removals.
+#[test]
+fn editing_an_issue_sends_only_what_changed() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
+  panel.update(&click("edit-issue"), &Fields::default(), &host);
+  let edit = |name: &str| format!("edit-{name}-1");
+  let entered = fields(&[
+    (&edit("title"), "Renamed"),
+    (&edit("body"), "text"),
+    (&edit("labels"), "bug, urgent"),
+    (&edit("assignees"), "grace"),
+    (&edit("milestone"), "v1"),
+  ]);
+  let effects = panel.update(&click("save-issue"), &entered, &host);
+  assert!(matches!(effects.as_slice(), [Effect::Notify(message)] if message.contains("#2")));
+  let sent = host.sent("PATCH repos/o/r/issues/2").expect("the issue was changed");
+  // The title changed, the labels are the current ones with `plain` taken out and `urgent` added, the rest stays as it is.
+  assert_eq!(sent["title"], "Renamed");
+  assert_eq!(sent["labels"], json!(["bug", "urgent"]));
+  assert!(sent.get("body").is_none() && sent.get("milestone").is_none());
+}
+
+/// A comment is added through the comment field, which is emptied by getting a new id, and a comment can be deleted after a second press.
+#[test]
+fn comments_are_added_and_deleted() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
+  let field = panel.comment_field();
+  panel.update(&click("comment"), &fields(&[(&field, "  Thanks  ")]), &host);
+  assert_eq!(host.sent("POST repos/o/r/issues/2/comments").unwrap()["body"], "Thanks");
+  assert_ne!(panel.comment_field(), field, "the field starts empty again");
+  // Deleting needs the confirmation.
+  panel.update(&click("comment-delete-11"), &Fields::default(), &host);
+  assert!(!host.log().iter().any(|line| line.starts_with("DELETE")));
+  panel.update(&click("comment-delete-yes"), &Fields::default(), &host);
+  assert!(host.log().contains(&"DELETE repos/o/r/issues/comments/11".to_string()));
+}
+
+/// Closing goes out with the reason chosen, and with the comment when that button is used.
+#[test]
+fn closing_carries_the_reason_and_the_comment() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
+  panel.update(&Event::Tab { id: "reason".into(), value: "not-planned".into() }, &Fields::default(), &host);
+  // A comment is required for the button that closes with one.
+  let effects = panel.update(&click("toggle-comment"), &Fields::default(), &host);
+  assert!(matches!(effects.as_slice(), [Effect::Error(_)]));
+  let field = panel.comment_field();
+  panel.update(&click("toggle-comment"), &fields(&[(&field, "Out of scope")]), &host);
+  assert_eq!(host.sent("POST repos/o/r/issues/2/comments").unwrap()["body"], "Out of scope");
+  assert_eq!(host.sent("PATCH repos/o/r/issues/2").unwrap()["state_reason"], "not_planned");
+}
+
+/// A row's menu closes an issue without opening it first, and deleting is not offered where GitHub cannot do it.
+#[test]
+fn the_row_menu_closes_and_github_cannot_delete() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  let mut actions = Vec::new();
+  panel.view().sidebar.walk(&mut |node| {
+    if let Node::Item { menu, .. } = node {
+      actions = menu.iter().map(|action| action.id.clone()).collect();
+    }
+  });
+  assert_eq!(actions, ["toggle", "browser"]);
+  panel.update(&Event::Menu { item: "issue-2".into(), action: "toggle".into() }, &Fields::default(), &host);
+  assert!(host.log().contains(&"PATCH repos/o/r/issues/2".to_string()));
+}
+
+/// The filter field understands label, assignee, author and milestone words as well as plain words.
+#[test]
+fn the_filter_understands_qualifiers() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Input { id: "query".into(), value: "label:bug assignee:grace issue 1".into() }, &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Issue 1"]);
+  panel.update(&Event::Input { id: "query".into(), value: "label:nothing".into() }, &Fields::default(), &host);
+  assert!(shown(&panel).1.is_empty());
 }

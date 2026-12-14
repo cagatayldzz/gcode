@@ -1,29 +1,36 @@
-//! Checks the issues commands: what is read from the services' answers, the requests they make and how the result is printed.
+//! Checks the issue commands against a local server that answers like GitHub: the requests they make through the connected account, what
+//! they refuse, and how the result is printed.
 
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
   io::{Read, Write},
   net::TcpListener,
   sync::mpsc,
   thread,
 };
-use ws_cli::issues::{format_issue, format_list, list, list_path, parse_issue, parse_issues, show};
+use ws_cli::issues::{execute, format_issue, format_list, Remote};
 use ws_hosting::{Account, Connection, Provider, RepoRef};
+use ws_tracker::{Comment, Issue, Service, Tracker};
 
-/// Answers each request with what `route` says (a status and a body) and reports the request lines it saw.
-fn serve(route: impl Fn(&str) -> (u16, String) + Send + 'static) -> (String, mpsc::Receiver<String>) {
+/// One request the server saw: the method, the target and the body.
+type Seen = (String, String, String);
+
+/// Answers each request with what `route(method, target)` says (a status and a body) and reports what it saw.
+fn serve(route: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> (String, mpsc::Receiver<Seen>) {
   let listener = TcpListener::bind("127.0.0.1:0").unwrap();
   let base = format!("http://{}", listener.local_addr().unwrap());
   let (sender, receiver) = mpsc::channel();
   thread::spawn(move || {
     for stream in listener.incoming() {
       let Ok(mut stream) = stream else { break };
-      let mut buffer = [0u8; 8192];
+      let mut buffer = [0u8; 16384];
       let read = stream.read(&mut buffer).unwrap_or(0);
       let text = String::from_utf8_lossy(&buffer[..read]).to_string();
-      let target = text.lines().next().unwrap_or("").split(' ').nth(1).unwrap_or("").to_string();
-      let (status, answer) = route(&target);
-      let _ = sender.send(target);
+      let mut parts = text.lines().next().unwrap_or("").split(' ');
+      let (method, target) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
+      let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+      let (status, answer) = route(&method, &target);
+      let _ = sender.send((method, target, body));
       let response =
         format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
       let _ = stream.write_all(response.as_bytes());
@@ -32,99 +39,130 @@ fn serve(route: impl Fn(&str) -> (u16, String) + Send + 'static) -> (String, mps
   (base, receiver)
 }
 
-/// A connection of `provider` to the service at `base`.
-fn connection(provider: Provider, base: &str) -> Connection {
-  Connection { account: Account { provider, host: base.into(), organization: None, username: "me".into(), issue: None }, token: "pat".into() }
+/// A remote of GitHub at `base`, for the repository `octo/app`.
+fn remote(base: &str) -> Remote {
+  let account = Account { provider: Provider::GitHub, host: base.into(), organization: None, username: "me".into(), issue: None };
+  let repository = RepoRef { provider: Provider::GitHub, namespace: "octo".into(), name: "app".into(), project: None };
+  Remote::new(Connection { account, token: "pat".into() }, repository)
 }
 
-/// The repository `octo/app` on GitHub.
-fn github_repo() -> RepoRef {
-  RepoRef { provider: Provider::GitHub, namespace: "octo".into(), name: "app".into(), project: None }
+/// What GitHub answers for one issue.
+fn issue(number: u64, state: &str) -> Value {
+  json!({"number": number, "title": format!("Issue {number}"), "state": state, "user": {"login": "octocat"}, "labels": [{"name": "bug"}],
+    "created_at": "2026-12-12T18:42:29Z", "body": "Look at it.", "html_url": format!("https://example.com/{number}"), "comments": 1, "assignees": []})
 }
 
-/// What GitHub answers for two issues and a pull request.
-fn github_answer() -> String {
-  json!([
-    { "number": 50, "title": "[P3] Evaluate shared Rust game core", "state": "open", "user": { "login": "octocat" },
-      "labels": [{ "name": "enhancement" }], "created_at": "2026-12-12T18:42:29Z", "body": "Look at it." },
-    { "number": 49, "title": "A pull request", "state": "open", "user": { "login": "octocat" }, "labels": [], "created_at": "x", "pull_request": {} },
-    { "number": 20, "title": "[P1] Enable Android release lint", "state": "closed", "user": { "login": "octocat" },
-      "labels": [{ "name": "bug" }, { "name": "android" }], "created_at": "2026-12-11T10:00:00Z", "body": null },
-  ])
-  .to_string()
+/// Runs `verb` with `args` against the server and returns what it printed or why it failed.
+fn run(remote: &Remote, verb: &str, args: &[&str]) -> Result<String, String> {
+  let tracker = Tracker::new(remote.service(), remote.prefix()?, remote);
+  execute(&tracker, verb, args.iter().map(|arg| arg.to_string()).collect(), false)
 }
 
-/// A GitHub answer gives issues without the pull requests, with their labels and authors.
+/// The list goes out with every filter, labels with spaces in their names are escaped, and the output has one line per issue.
 #[test]
-fn github_issues_are_read_without_pull_requests() {
-  let issues = parse_issues(Provider::GitHub, &serde_json::from_str(&github_answer()).unwrap());
-  assert_eq!(issues.iter().map(|issue| issue.number).collect::<Vec<_>>(), [50, 20]);
-  assert_eq!(issues[0].labels, ["enhancement"]);
-  assert_eq!(issues[0].author, "octocat");
-  assert!(issues[0].open && !issues[1].open);
-  assert_eq!(issues[1].labels, ["bug", "android"]);
-  assert_eq!(issues[1].body, "", "a missing text is empty");
-}
-
-/// A GitLab answer uses `iid`, `opened`, `description` and plain label names.
-#[test]
-fn gitlab_issues_are_read() {
-  let issue = parse_issue(
-    Provider::GitLab,
-    &json!({ "iid": 7, "title": "Bug", "state": "opened", "author": { "username": "ada" }, "labels": ["a", "b"], "created_at": "t", "description": "Text" }),
-  )
-  .unwrap();
-  assert_eq!((issue.number, issue.open, issue.author.as_str(), issue.body.as_str()), (7, true, "ada", "Text"));
-  assert_eq!(issue.labels, ["a", "b"]);
-  // Azure DevOps work items are not read here.
-  assert!(parse_issue(Provider::AzureDevOps, &json!({ "number": 1 })).is_none());
-}
-
-/// The list request asks the repository's own issues in the state wanted, and GitLab's word for open is `opened`.
-#[test]
-fn the_list_request_names_the_repository_and_the_state() {
-  let github = list_path(Provider::GitHub, &github_repo(), "closed").unwrap();
-  assert!(github.starts_with("/repos/octo/app/issues?state=closed&"), "{github}");
-  let gitlab_repo = RepoRef { provider: Provider::GitLab, namespace: "group/sub".into(), name: "app".into(), project: None };
-  let gitlab = list_path(Provider::GitLab, &gitlab_repo, "open").unwrap();
-  assert!(gitlab.contains("/issues?state=opened&"), "{gitlab}");
-  let azure = RepoRef { provider: Provider::AzureDevOps, namespace: "org".into(), name: "r".into(), project: Some("P".into()) };
-  assert!(list_path(Provider::AzureDevOps, &azure, "open").is_err());
-}
-
-/// The list and one issue are read from the service with the account's token, and a refusal comes back as the service's message.
-#[test]
-fn issues_are_listed_and_shown_through_the_account() {
-  let (base, requests) = serve(|target| match target {
-    t if t.starts_with("/api/v3/repos/octo/app/issues?state=open") => (200, github_answer()),
-    "/api/v3/repos/octo/app/issues/50" => (
-      200,
-      json!({ "number": 50, "title": "Core", "state": "open", "user": { "login": "octocat" }, "labels": [], "created_at": "t", "body": "Text" })
-        .to_string(),
-    ),
-    "/api/v3/repos/octo/app/issues/49" => (200, json!({ "number": 49, "title": "PR", "pull_request": {}, "labels": [] }).to_string()),
-    _ => (403, json!({ "message": "Resource not accessible by personal access token" }).to_string()),
+fn list_sends_the_filters_and_prints_one_line_per_issue() {
+  let (base, requests) = serve(|_, target| match target {
+    t if t.starts_with("/api/v3/repos/octo/app/issues?") => {
+      (200, json!([issue(50, "open"), {"number": 49, "pull_request": {}}, issue(20, "closed")]).to_string())
+    }
+    _ => (404, "{}".into()),
   });
-  let github = connection(Provider::GitHub, &base);
-  let issues = list(&github, &github_repo(), "open").unwrap();
-  assert_eq!(issues.len(), 2);
-  assert!(requests.recv().unwrap().starts_with("/api/v3/repos/octo/app/issues?state=open"));
-  assert_eq!(show(&github, &github_repo(), 50).unwrap().body, "Text");
-  assert!(show(&github, &github_repo(), 49).unwrap_err().contains("pull request"));
-  let refused = list(&github, &github_repo(), "closed").unwrap_err();
-  assert!(refused.contains("permission") || refused.contains("not accessible"), "{refused}");
+  let remote = remote(&base);
+  let text = run(&remote, "list", &["--state", "all", "--label", "good first issue", "--assignee", "grace", "--search", "issue 5"]).unwrap();
+  assert_eq!(text, "#50\topen\tIssue 50\tbug\toctocat\n");
+  let (_, target, _) = requests.recv().unwrap();
+  assert!(
+    target.starts_with("/api/v3/repos/octo/app/issues?state=all&sort=created&direction=desc&per_page=100&assignee=grace&labels=good%20first%20issue"),
+    "{target}"
+  );
+  assert!(run(&remote, "list", &["--state", "soon"]).is_err());
+  assert!(run(&remote, "list", &["--wat"]).unwrap_err().contains("Unexpected"), "a mistyped flag is not ignored");
 }
 
-/// The printed list has one tab-separated line per issue, and an issue prints its text under its heading.
+/// `view` prints the issue and, with `--comments`, its conversation with the ids the comment commands take.
 #[test]
-fn the_output_has_one_line_per_issue_and_the_text_of_one() {
-  let issues = parse_issues(Provider::GitHub, &serde_json::from_str(&github_answer()).unwrap());
-  assert_eq!(
-    format_list(&issues),
-    "#50\topen\t[P3] Evaluate shared Rust game core\tenhancement\toctocat\n#20\tclosed\t[P1] Enable Android release lint\tbug,android\toctocat\n"
+fn view_prints_the_issue_and_its_comments() {
+  let (base, _requests) = serve(|_, target| match target {
+    "/api/v3/repos/octo/app/issues/50" => (200, issue(50, "open").to_string()),
+    "/api/v3/repos/octo/app/issues/50/comments?per_page=100" => {
+      (200, json!([{"id": 77, "user": {"login": "grace"}, "body": "Seen.", "created_at": "t"}]).to_string())
+    }
+    "/api/v3/repos/octo/app/issues/49" => (200, json!({"number": 49, "pull_request": {}}).to_string()),
+    _ => (404, "{}".into()),
+  });
+  let remote = remote(&base);
+  let text = run(&remote, "view", &["#50", "--comments"]).unwrap();
+  assert!(
+    text.starts_with("#50 Issue 50 (open)\nby octocat on 2026-12-12T18:42:29Z\nlabels: bug · assignees: none\nhttps://example.com/50\n"),
+    "{text}"
   );
-  let text = format_issue(&issues[0]);
-  assert!(text.starts_with("#50 [P3] Evaluate shared Rust game core (open)\nby octocat on 2026-12-12T18:42:29Z · labels: enhancement\n"));
-  assert!(text.ends_with("\nLook at it.\n"));
-  assert_eq!(issues[0].to_json()["state"], "open");
+  assert!(text.contains("\nLook at it.\n") && text.ends_with("--- grace commented on t (comment 77)\nSeen.\n"), "{text}");
+  assert!(run(&remote, "view", &["49"]).unwrap_err().contains("pull request"));
+  assert!(run(&remote, "view", &["abc"]).unwrap_err().contains("not an issue number"));
+}
+
+/// Create, edit, close with a reason and a comment, reopen and comment each make the request `gh issue` would, with the account's token.
+#[test]
+fn changes_make_the_requests_of_gh_issue() {
+  let (base, requests) = serve(|method, target| match (method, target) {
+    ("POST", "/api/v3/repos/octo/app/issues") => (201, issue(51, "open").to_string()),
+    ("GET", "/api/v3/repos/octo/app/issues/51") | ("PATCH", "/api/v3/repos/octo/app/issues/51") => (200, issue(51, "closed").to_string()),
+    ("POST", "/api/v3/repos/octo/app/issues/51/comments") => (201, json!({"id": 5, "user": {"login": "me"}, "body": "x"}).to_string()),
+    _ => (404, "{}".into()),
+  });
+  let remote = remote(&base);
+  let created = run(&remote, "create", &["--title", "New one", "--body", "Text", "--label", "bug,help wanted", "--assignee", "grace"]).unwrap();
+  assert_eq!(created, "Opened #51 Issue 51\nhttps://example.com/51\n");
+  let (method, _, body) = requests.recv().unwrap();
+  let body: Value = serde_json::from_str(&body).unwrap();
+  assert_eq!(method, "POST");
+  assert_eq!(body, json!({"title": "New one", "body": "Text", "labels": ["bug", "help wanted"], "assignees": ["grace"]}));
+
+  assert!(run(&remote, "close", &["51", "--reason", "not-planned", "--comment", "Out of scope"]).unwrap().starts_with("Closed #51"));
+  let (_, comment_target, comment_body) = requests.recv().unwrap();
+  assert_eq!(comment_target, "/api/v3/repos/octo/app/issues/51/comments");
+  assert!(comment_body.contains("Out of scope"));
+  let (_, _, close_body) = requests.recv().unwrap();
+  assert_eq!(serde_json::from_str::<Value>(&close_body).unwrap(), json!({"state": "closed", "state_reason": "not_planned"}));
+
+  assert!(run(&remote, "comment", &["51", "--body", "x"]).unwrap().contains("comment 5"));
+  // Nothing to change, no title, and a reason nobody knows are refused before any request is made.
+  assert!(run(&remote, "edit", &["51"]).is_err());
+  assert!(run(&remote, "create", &["--body", "no title"]).unwrap_err().contains("--title"));
+  assert!(run(&remote, "close", &["51", "--reason", "boring"]).is_err());
+}
+
+/// Deleting needs `--yes`, and GitHub, which cannot delete over REST, says to close instead.
+#[test]
+fn delete_needs_yes_and_github_cannot_delete() {
+  let (base, requests) = serve(|_, _| (404, "{}".into()));
+  let remote = remote(&base);
+  assert!(run(&remote, "delete", &["51"]).unwrap_err().contains("--yes"));
+  assert!(run(&remote, "delete", &["51", "--yes"]).unwrap_err().contains("Close the issue"));
+  assert!(run(&remote, "label", &["delete", "bug"]).unwrap_err().contains("--yes"));
+  assert!(requests.try_recv().is_err(), "nothing was sent");
+}
+
+/// A refusal of the service comes back as its message, and `help` lists every command.
+#[test]
+fn a_refusal_comes_back_and_help_lists_the_commands() {
+  let (base, _requests) = serve(|_, _| (403, json!({"message": "Resource not accessible by personal access token"}).to_string()));
+  let refused = run(&remote(&base), "list", &[]).unwrap_err();
+  assert!(refused.contains("permission") || refused.contains("not accessible"), "{refused}");
+  let help = run(&remote(&base), "help", &[]).unwrap();
+  for word in ["list", "view", "create", "edit", "close", "reopen", "comment", "lock", "delete", "label", "milestone", "--json"] {
+    assert!(help.contains(word), "help names {word}");
+  }
+}
+
+/// The text forms: one line per issue, and an issue with its labels, people, state reason and conversation.
+#[test]
+fn the_output_forms_are_stable() {
+  let open = Issue { number: 1, title: "A".into(), open: true, author: "ada".into(), labels: vec!["x".into(), "y".into()], ..Issue::default() };
+  let closed = Issue { number: 2, title: "B".into(), state_reason: "not_planned".into(), locked: true, ..Issue::default() };
+  assert_eq!(format_list(&[open.clone(), closed.clone()]), "#1\topen\tA\tx,y\tada\n#2\tclosed\tB\t\t\n");
+  assert!(format_issue(&closed, &[]).starts_with("#2 B (closed, not_planned, locked)\n"));
+  let comment = Comment { id: "3".into(), author: "grace".into(), body: "Hi\n".into(), created: "t".into() };
+  assert!(format_issue(&open, &[comment]).ends_with("\n--- grace commented on t (comment 3)\nHi\n"));
+  assert_eq!(Remote::service(&remote("http://x")), Service::GitHub);
 }

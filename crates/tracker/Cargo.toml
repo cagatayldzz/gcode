@@ -1,0 +1,19 @@
+# Everything the issue trackers of GitHub, GitLab and Azure Boards can do with issues, behind one interface, for the panel and the command line.
+
+[package]
+name = "ws-tracker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Issue tracker operations for GitHub, GitLab and Azure Boards"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde_json.workspace = true

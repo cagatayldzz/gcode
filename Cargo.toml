@@ -65,6 +65,7 @@ ws-issues = { path = "extensions/issues" }
 ws-simulator = { path = "extensions/simulator" }
 ws-language = { path = "crates/language" }
 ws-hosting = { path = "crates/hosting" }
+ws-tracker = { path = "crates/tracker" }
 ws-version = { path = "crates/version" }
 ws-updater = { path = "crates/updater" }
 ws-extensions = { path = "crates/extensions" }

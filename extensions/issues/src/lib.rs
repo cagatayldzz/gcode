@@ -1,23 +1,21 @@
-//! Issues: the issues of the open project's repository on GitHub, or the work items of its Azure DevOps project. The panel reaches the
-//! service only through [`Host::request`], which is limited to the open project's repository and signs in with the user's account.
+//! Issues: the issues of the open project's repository on GitHub or GitLab, or the work items of its Azure DevOps project. The panel
+//! reaches the service only through [`Host::request`], which is limited to the open project's repository and signs in with the user's
+//! account. What can be done with an issue lives in `ws_tracker`, which the command line tool uses too, so both behave alike.
 
-mod azure;
-mod issue;
 mod view;
 
-pub use azure::plain;
-pub use issue::{Comment, Issue};
-use serde_json::{json, Value};
 use std::sync::Arc;
 use ws_extensions::{Capability, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, NOT_TRUSTED};
+pub use ws_tracker::{plain, Comment, Issue};
+use ws_tracker::{Edit, NewIssue, Query, Reason, Requester, Service, State, Tracker};
 
 /// What the Extensions view says about the extension.
 const INFO: Info = Info::new(
   "issues",
   "Issues",
-  "The issues of the repository's host: browse, open and close them without leaving the app.",
+  "The issues of the repository's host: browse, open, edit, comment and close them without leaving the app.",
   "gcode",
-  "0.4.0",
+  "0.5.0",
   "icons/circle-dot.svg",
 )
 .contributes(&["Activity bar: Issues"]);
@@ -65,10 +63,22 @@ impl Filter {
 pub struct Draft {
   pub title: String,
   pub body: String,
+  /// The labels, assignees and milestone as the user typed them (names separated by commas).
+  pub labels: String,
+  pub assignees: String,
+  pub milestone: String,
   /// The address of the repository the draft was reviewed for; publishing refuses to go to another.
   pub target: String,
   /// The kind of work item (Azure DevOps only).
   pub kind: String,
+}
+
+/// What the forms offer to choose from: the names that exist in the repository. Read when a form opens; a failure leaves them empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Choices {
+  pub labels: Vec<String>,
+  pub milestones: Vec<String>,
+  pub people: Vec<String>,
 }
 
 /// The state of the panel: the list that was read, what is chosen and what is being written.
@@ -82,9 +92,25 @@ pub struct IssuesPanel {
   pub(crate) comments_error: String,
   pub(crate) composing: bool,
   pub(crate) reviewing: bool,
+  /// Whether the chosen issue is being edited in the main area.
+  pub(crate) editing: bool,
+  /// Whether the chosen issue waits for the user to confirm that it is deleted.
+  pub(crate) confirm_delete: bool,
   pub(crate) draft: Draft,
   /// The kind of work item chosen in the form (Azure DevOps only).
   pub(crate) kind: String,
+  /// Why the chosen issue is closed, when the service keeps a reason.
+  pub(crate) reason: Reason,
+  /// The comment being written under the chosen issue. The field gets a new id after each send, which empties it.
+  pub(crate) comment_serial: u32,
+  /// The comment whose text is being changed in the comment field, and the comment that asks to be deleted.
+  pub(crate) editing_comment: Option<String>,
+  pub(crate) deleting_comment: Option<String>,
+  /// The text the comment field starts with: that of the comment being changed.
+  pub(crate) comment_text: String,
+  /// Gives the fields of the edit form new ids each time it opens, so they start from the issue and not from an earlier try.
+  pub(crate) edit_serial: u32,
+  pub(crate) choices: Choices,
   pub(crate) error: String,
   pub(crate) form_error: String,
   pub(crate) loaded: bool,
@@ -106,8 +132,17 @@ impl Default for IssuesPanel {
       comments_error: String::new(),
       composing: false,
       reviewing: false,
+      editing: false,
+      confirm_delete: false,
       draft: Draft::default(),
       kind: "Task".into(),
+      reason: Reason::Completed,
+      comment_serial: 0,
+      editing_comment: None,
+      deleting_comment: None,
+      comment_text: String::new(),
+      edit_serial: 0,
+      choices: Choices::default(),
       error: String::new(),
       form_error: String::new(),
       loaded: false,
@@ -115,6 +150,47 @@ impl Default for IssuesPanel {
       provider: None,
     }
   }
+}
+
+/// Reaches the service through the host, which limits every request to the open repository.
+struct HostIo<'a>(&'a dyn Host);
+
+impl Requester for HostIo<'_> {
+  /// A request of the tracker, as the host answers it.
+  fn request(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    self.0.request(method, path, body)
+  }
+}
+
+/// The service a provider of the contract stands for.
+fn service(provider: Provider) -> Service {
+  match provider {
+    Provider::GitHub => Service::GitHub,
+    Provider::GitLab => Service::GitLab,
+    Provider::AzureDevOps => Service::AzureDevOps,
+  }
+}
+
+/// Runs `work` with the tracker of the open project's repository. A project that is not trusted and a repository without a connected
+/// account are refused with the message that says what to do.
+fn with_tracker<T>(host: &dyn Host, work: impl FnOnce(&Tracker, &Repository) -> Result<T, String>) -> Result<T, String> {
+  // The account's token is only used for a project the user trusts.
+  if !host.allows(Capability::Network) {
+    return Err(NOT_TRUSTED.into());
+  }
+  let repository = host.repository().ok_or("Connect the account of this repository's host in Settings → Accounts to see its issues.")?;
+  let io = HostIo(host);
+  work(&Tracker::new(service(repository.provider), repository.path.clone(), &io), &repository)
+}
+
+/// The names in a text typed in a form, separated by commas or line breaks.
+fn split_names(text: &str) -> Vec<String> {
+  text.split([',', '\n']).map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).collect()
+}
+
+/// The names in `wanted` that `have` does not hold, without regard to case.
+fn missing(wanted: &[String], have: &[String]) -> Vec<String> {
+  wanted.iter().filter(|name| !have.iter().any(|other| other.eq_ignore_ascii_case(name))).cloned().collect()
 }
 
 impl IssuesPanel {
@@ -133,9 +209,14 @@ impl IssuesPanel {
     self.selected.as_ref()
   }
 
-  /// The repository of the open project, when it is on a service the extension knows.
-  fn repository(host: &dyn Host) -> Option<Repository> {
-    host.repository()
+  /// The id of the field in which a comment is written.
+  pub fn comment_field(&self) -> String {
+    format!("comment-{}", self.comment_serial)
+  }
+
+  /// The id of a field of the edit form.
+  pub(crate) fn edit_field(&self, name: &str) -> String {
+    format!("edit-{name}-{}", self.edit_serial)
   }
 
   /// Reads the chosen list and updates the number on the activity button.
@@ -161,16 +242,12 @@ impl IssuesPanel {
 
   /// Reads one list for the open project's repository; `None` when there is no repository or the service did not answer.
   fn read(host: &dyn Host, filter: Filter) -> Option<Vec<Issue>> {
-    if !host.allows(Capability::Network) {
-      return None;
-    }
-    let repository = Self::repository(host)?;
-    match repository.provider {
-      Provider::AzureDevOps => azure::load(host, &repository, filter),
-      Provider::GitHub => github_load(host, &repository, filter),
-      Provider::GitLab => Err(String::new()),
-    }
-    .ok()
+    with_tracker(host, |tracker, _| tracker.list(&Self::query(filter))).ok()
+  }
+
+  /// What a list asks for: one state, up to 200 issues.
+  fn query(filter: Filter) -> Query {
+    Query { state: if filter == Filter::Open { State::Open } else { State::Closed }, limit: 200, ..Query::default() }
   }
 
   /// Reads the lists again without disturbing the user: the chosen issue and a draft stay, and when the service does not answer, the
@@ -183,6 +260,7 @@ impl IssuesPanel {
     let Some(issues) = Self::read(host, self.filter) else { return };
     self.issues = issues;
     self.error.clear();
+    // The page keeps what the user is doing to the chosen issue (an edit, a comment) and only takes the state the service now reports.
     if let Some(chosen) = self.selected.as_mut() {
       if let Some(fresh) = self.issues.iter().find(|issue| issue.number == chosen.number) {
         *chosen = fresh.clone();
@@ -195,21 +273,7 @@ impl IssuesPanel {
   fn fetch(&mut self, host: &dyn Host) {
     self.loaded = true;
     self.issues.clear();
-    // The account's token is only used for a project the user trusts.
-    if !host.allows(Capability::Network) {
-      self.error = NOT_TRUSTED.into();
-      return;
-    }
-    let Some(repository) = Self::repository(host) else {
-      self.error = "Connect the account of this repository's host in Settings → Accounts to see its issues.".into();
-      return;
-    };
-    let result = match repository.provider {
-      Provider::AzureDevOps => azure::load(host, &repository, self.filter),
-      Provider::GitHub => github_load(host, &repository, self.filter),
-      Provider::GitLab => Err("Issues are available for GitHub and Azure DevOps repositories.".into()),
-    };
-    match result {
+    match with_tracker(host, |tracker, _| tracker.list(&Self::query(self.filter))) {
       Ok(issues) => {
         self.issues = issues;
         self.error.clear();
@@ -218,16 +282,38 @@ impl IssuesPanel {
     }
   }
 
+  /// Reads the names the forms offer, so that the user sees which labels, milestones and people exist. A failure leaves a list empty.
+  fn load_choices(&mut self, host: &dyn Host) {
+    self.choices = with_tracker(host, |tracker, _| {
+      Ok(Choices {
+        labels: tracker.labels().map(|labels| labels.into_iter().map(|label| label.name).collect()).unwrap_or_default(),
+        milestones: tracker
+          .milestones()
+          .map(|all| all.into_iter().filter(|milestone| milestone.open).map(|milestone| milestone.title).collect())
+          .unwrap_or_default(),
+        people: tracker.assignable().unwrap_or_default(),
+      })
+    })
+    .unwrap_or_default();
+  }
+
   /// Freezes the reviewed text and the destination before the publish action is shown.
   fn review(&mut self, fields: &Fields, host: &dyn Host) {
     let title = fields.get("title").trim().to_string();
-    self.draft = Draft { title: title.clone(), body: fields.get("body").to_string(), ..Draft::default() };
+    self.draft = Draft {
+      title: title.clone(),
+      body: fields.get("body").to_string(),
+      labels: fields.get("labels").trim().to_string(),
+      assignees: fields.get("assignees").trim().to_string(),
+      milestone: fields.get("milestone").trim().to_string(),
+      ..Draft::default()
+    };
     if title.is_empty() {
       self.form_error = "Enter a title for the issue.".into();
       return;
     }
-    let Some(repository) = Self::repository(host).filter(|repository| matches!(repository.provider, Provider::GitHub | Provider::AzureDevOps)) else {
-      self.form_error = "Connect a GitHub or Azure DevOps account for this repository in Settings → Accounts.".into();
+    let Some(repository) = host.repository() else {
+      self.form_error = "Connect a GitHub, GitLab or Azure DevOps account for this repository in Settings → Accounts.".into();
       return;
     };
     self.draft.target = repository.url;
@@ -238,19 +324,21 @@ impl IssuesPanel {
 
   /// Publishes the reviewed draft and selects the result after reading the open list again.
   fn create(&mut self, host: &dyn Host) -> Vec<Effect> {
-    let Some(repository) = Self::repository(host).filter(|repository| repository.url == self.draft.target) else {
+    if host.repository().filter(|repository| repository.url == self.draft.target).is_none() {
       self.reviewing = false;
       self.form_error = "The repository connection changed. Review the draft again before publishing.".into();
       return Vec::new();
-    };
+    }
     let draft = self.draft.clone();
-    let created = match repository.provider {
-      Provider::AzureDevOps => azure::create(host, &repository, &draft),
-      _ => host
-        .request("POST", &format!("{}/issues", repository.path), Some(json!({"title": draft.title, "body": draft.body})))
-        .map(|item| issue::from_github(&item)),
+    let new = NewIssue {
+      title: draft.title,
+      body: draft.body,
+      labels: split_names(&draft.labels),
+      assignees: split_names(&draft.assignees),
+      milestone: draft.milestone,
+      kind: draft.kind,
     };
-    match created {
+    match with_tracker(host, |tracker, _| tracker.create(&new)) {
       Ok(created) => {
         let message = format!("Opened issue #{}: {}", created.number, created.title);
         self.composing = false;
@@ -258,8 +346,7 @@ impl IssuesPanel {
         self.form_error.clear();
         self.filter = Filter::Open;
         self.selected = Some(created);
-        self.comments.clear();
-        self.comments_error.clear();
+        self.reset_conversation();
         self.load(host);
         vec![Effect::Notify(message)]
       }
@@ -270,26 +357,184 @@ impl IssuesPanel {
     }
   }
 
-  /// Changes the open state of the chosen issue and reads the list again.
-  fn toggle(&mut self, host: &dyn Host) -> Vec<Effect> {
-    let (Some(current), Some(repository)) = (self.selected.clone(), Self::repository(host)) else { return Vec::new() };
-    let changed = match repository.provider {
-      Provider::AzureDevOps => azure::toggle(host, &repository, &current),
-      _ => host
-        .request(
-          "PATCH",
-          &format!("{}/issues/{}", repository.path, current.number),
-          Some(json!({"state": if current.open { "closed" } else { "open" }})),
-        )
-        .map(|item| issue::from_github(&item)),
-    };
-    match changed {
+  /// Forgets everything that belongs to the issue that was shown: its comments and what was being done to it.
+  fn reset_conversation(&mut self) {
+    self.comments.clear();
+    self.comments_error.clear();
+    self.editing = false;
+    self.confirm_delete = false;
+    self.editing_comment = None;
+    self.deleting_comment = None;
+    self.comment_text.clear();
+    self.comment_serial += 1;
+  }
+
+  /// Takes what the service answered for the chosen issue, reads the list again and reports a failure as an effect.
+  fn applied(&mut self, result: Result<Issue, String>, host: &dyn Host) -> Vec<Effect> {
+    match result {
       Ok(changed) => {
         self.selected = Some(changed);
         self.load(host);
         Vec::new()
       }
-      Err(message) => vec![Effect::Notify(message)],
+      Err(message) => vec![Effect::Error(message)],
+    }
+  }
+
+  /// Closes the chosen issue with the chosen reason, or opens it again, and reads the list again. A comment written in the comment
+  /// field goes first when `with_comment` is set, as `gh issue close --comment` does.
+  fn toggle(&mut self, fields: &Fields, host: &dyn Host, with_comment: bool) -> Vec<Effect> {
+    let Some(current) = self.selected.clone() else { return Vec::new() };
+    let text = fields.get(&self.comment_field()).trim().to_string();
+    if with_comment && text.is_empty() {
+      return vec![Effect::Error("Write the comment first.".into())];
+    }
+    let reason = self.reason;
+    let result = with_tracker(host, |tracker, _| {
+      if with_comment {
+        tracker.comment(current.number, &text)?;
+      }
+      if current.open {
+        tracker.close(current.number, Some(reason))
+      } else {
+        tracker.reopen(current.number)
+      }
+    });
+    if result.is_ok() && with_comment {
+      self.comment_serial += 1;
+      self.comment_text.clear();
+    }
+    let effects = self.applied(result, host);
+    if effects.is_empty() {
+      self.load_comments(host);
+    }
+    effects
+  }
+
+  /// Locks the conversation of the chosen issue, or opens it again.
+  fn toggle_lock(&mut self, host: &dyn Host) -> Vec<Effect> {
+    let Some(current) = self.selected.clone() else { return Vec::new() };
+    let result = with_tracker(host, |tracker, _| tracker.lock(current.number, !current.locked, None));
+    self.applied(result, host)
+  }
+
+  /// Deletes the chosen issue after the user confirmed, and shows the list without it.
+  fn delete(&mut self, host: &dyn Host) -> Vec<Effect> {
+    let Some(current) = self.selected.clone() else { return Vec::new() };
+    self.confirm_delete = false;
+    match with_tracker(host, |tracker, _| tracker.delete(current.number)) {
+      Ok(()) => {
+        self.selected = None;
+        self.reset_conversation();
+        self.load(host);
+        vec![Effect::Notify(format!("Deleted #{}: {}", current.number, current.title))]
+      }
+      Err(message) => vec![Effect::Error(message)],
+    }
+  }
+
+  /// Opens the edit form for the chosen issue.
+  fn start_edit(&mut self, host: &dyn Host) {
+    if self.selected.is_none() {
+      return;
+    }
+    self.edit_serial += 1;
+    self.editing = true;
+    self.confirm_delete = false;
+    self.form_error.clear();
+    self.load_choices(host);
+  }
+
+  /// Saves what changed in the edit form: only the fields that differ from the issue are sent.
+  fn save_edit(&mut self, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    let Some(current) = self.selected.clone() else { return Vec::new() };
+    let title = fields.get(&self.edit_field("title")).trim().to_string();
+    if title.is_empty() {
+      self.form_error = "An issue needs a title.".into();
+      return Vec::new();
+    }
+    let body = fields.get(&self.edit_field("body")).to_string();
+    let labels = split_names(fields.get(&self.edit_field("labels")));
+    let people = split_names(fields.get(&self.edit_field("assignees")));
+    let milestone = fields.get(&self.edit_field("milestone")).trim().to_string();
+    let edit = Edit {
+      title: (title != current.title).then_some(title),
+      body: (body.trim() != current.body.trim()).then_some(body),
+      add_labels: missing(&labels, &current.labels),
+      remove_labels: missing(&current.labels, &labels),
+      add_assignees: missing(&people, &current.assignees),
+      remove_assignees: missing(&current.assignees, &people),
+      milestone: (milestone != current.milestone).then_some(milestone),
+    };
+    match with_tracker(host, |tracker, _| tracker.edit(current.number, &edit)) {
+      Ok(changed) => {
+        self.editing = false;
+        self.form_error.clear();
+        self.selected = Some(changed);
+        self.load(host);
+        vec![Effect::Notify(format!("Saved #{}", current.number))]
+      }
+      Err(message) => {
+        self.form_error = message;
+        Vec::new()
+      }
+    }
+  }
+
+  /// Sends the comment field: a new comment, or the new text of the comment that is being changed. The field is emptied afterwards.
+  fn send_comment(&mut self, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    let Some(current) = self.selected.clone() else { return Vec::new() };
+    let text = fields.get(&self.comment_field()).trim().to_string();
+    let editing = self.editing_comment.clone();
+    let result = with_tracker(host, |tracker, _| match &editing {
+      Some(id) => tracker.edit_comment(current.number, id, &text),
+      None => tracker.comment(current.number, &text),
+    });
+    match result {
+      Ok(_) => {
+        self.editing_comment = None;
+        self.comment_text.clear();
+        self.comment_serial += 1;
+        self.load_comments(host);
+        // The count on the issue changes with a new comment.
+        if let Ok(fresh) = with_tracker(host, |tracker, _| tracker.get_issue(current.number)) {
+          self.selected = Some(fresh);
+        }
+        Vec::new()
+      }
+      Err(message) => vec![Effect::Error(message)],
+    }
+  }
+
+  /// Starts changing the comment `id`: its text goes into the comment field.
+  fn edit_comment(&mut self, id: &str) {
+    if let Some(found) = self.comments.iter().find(|comment| comment.id == id) {
+      self.comment_text = found.body.clone();
+      self.editing_comment = Some(id.to_string());
+      self.deleting_comment = None;
+      self.comment_serial += 1;
+    }
+  }
+
+  /// Gives up changing a comment.
+  fn cancel_comment_edit(&mut self) {
+    self.editing_comment = None;
+    self.comment_text.clear();
+    self.comment_serial += 1;
+  }
+
+  /// Deletes the comment the user confirmed.
+  fn delete_comment(&mut self, host: &dyn Host) -> Vec<Effect> {
+    let (Some(current), Some(id)) = (self.selected.clone(), self.deleting_comment.take()) else { return Vec::new() };
+    match with_tracker(host, |tracker, _| tracker.delete_comment(current.number, &id)) {
+      Ok(()) => {
+        self.load_comments(host);
+        if let Ok(fresh) = with_tracker(host, |tracker, _| tracker.get_issue(current.number)) {
+          self.selected = Some(fresh);
+        }
+        Vec::new()
+      }
+      Err(message) => vec![Effect::Error(message)],
     }
   }
 
@@ -298,44 +543,72 @@ impl IssuesPanel {
     let number = id.strip_prefix("issue-").and_then(|number| number.parse::<u64>().ok());
     if let Some(found) = self.issues.iter().find(|issue| Some(issue.number) == number) {
       self.selected = Some(found.clone());
+      self.reset_conversation();
       self.load_comments(host);
     }
     self.composing = false;
     self.reviewing = false;
   }
 
-  /// Reads the comments under the chosen issue. Only GitHub is asked, and only when the issue has any; a failure is shown on the page
-  /// instead of hiding the issue itself.
+  /// Reads the comments under the chosen issue, only when it has any; a failure is shown on the page instead of hiding the issue itself.
   fn load_comments(&mut self, host: &dyn Host) {
     self.comments.clear();
     self.comments_error.clear();
-    let (Some(issue), Some(repository)) = (&self.selected, Self::repository(host)) else { return };
-    if repository.provider != Provider::GitHub || issue.comments == 0 {
+    let Some(issue) = &self.selected else { return };
+    if issue.comments == 0 {
       return;
     }
-    let path = format!("{}/issues/{}/comments?per_page=100", repository.path, issue.number);
-    match host.request("GET", &path, None) {
-      Ok(items) => self.comments = items.as_array().into_iter().flatten().map(issue::comment_from_github).collect(),
+    let number = issue.number;
+    match with_tracker(host, |tracker, _| tracker.comments(number)) {
+      Ok(comments) => self.comments = comments,
       Err(message) => self.comments_error = message,
+    }
+  }
+
+  /// Handles an action of the context menu of a row: the row is chosen first, so the page shows what the action changed.
+  fn menu(&mut self, item: &str, action: &str, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    self.select(item, host);
+    match action {
+      "toggle" => self.toggle(fields, host, false),
+      "delete" => self.delete(host),
+      "browser" => self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
+      _ => Vec::new(),
     }
   }
 
   /// Handles a press of a button.
   fn click(&mut self, id: &str, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    // Buttons of one comment carry its id after their own name.
+    if let Some(comment) = id.strip_prefix("comment-edit-") {
+      self.edit_comment(comment);
+      return Vec::new();
+    }
+    // The answers to the question about deleting share the prefix, and are handled below.
+    if let Some(comment) = id.strip_prefix("comment-delete-").filter(|rest| !matches!(*rest, "yes" | "no")) {
+      self.deleting_comment = Some(comment.to_string());
+      self.editing_comment = None;
+      return Vec::new();
+    }
     match id {
       "refresh" => self.load(host),
       "new" if !self.composing => {
         self.composing = true;
         self.reviewing = false;
+        self.editing = false;
         self.selected = None;
         self.draft = Draft::default();
+        self.form_error.clear();
+        self.load_choices(host);
+      }
+      "cancel" if self.editing => {
+        self.editing = false;
         self.form_error.clear();
       }
       "cancel" | "close" => {
         self.composing = false;
         self.reviewing = false;
         self.selected = None;
-        self.comments.clear();
+        self.reset_conversation();
       }
       "review" if self.composing && !self.reviewing => self.review(fields, host),
       "edit" if self.reviewing => {
@@ -343,9 +616,20 @@ impl IssuesPanel {
         self.form_error.clear();
       }
       "publish" if self.composing && self.reviewing => return self.create(host),
+      "edit-issue" if self.selected.is_some() && !self.composing => self.start_edit(host),
+      "save-issue" if self.editing => return self.save_edit(fields, host),
+      "comment" if self.selected.is_some() => return self.send_comment(fields, host),
+      "comment-cancel" => self.cancel_comment_edit(),
+      "comment-delete-yes" => return self.delete_comment(host),
+      "comment-delete-no" => self.deleting_comment = None,
+      "lock" if self.selected.is_some() => return self.toggle_lock(host),
+      "delete" if self.selected.is_some() => self.confirm_delete = true,
+      "delete-no" => self.confirm_delete = false,
+      "delete-yes" if self.confirm_delete => return self.delete(host),
       "accounts" => return vec![Effect::OpenAccounts],
       "trust" => return vec![Effect::AskTrust],
-      "toggle" if self.selected.is_some() => return self.toggle(host),
+      "toggle" if self.selected.is_some() => return self.toggle(fields, host, false),
+      "toggle-comment" if self.selected.is_some() => return self.toggle(fields, host, true),
       "browser" => return self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
       _ => {}
     }
@@ -359,13 +643,16 @@ impl Panel for IssuesPanel {
     self.provider = host.repository().map(|repository| repository.provider);
     match event {
       Event::Init => self.load(host),
-      // A form being filled in is not interrupted by a read that has nothing to do with it.
-      Event::Refresh if !self.composing => self.refresh(host),
+      // A form being filled in, or an issue being edited, is not interrupted by a read that has nothing to do with it.
+      Event::Refresh if !self.composing && !self.editing => self.refresh(host),
       Event::Click(id) => return self.click(id, fields, host),
+      Event::Menu { item, action } => return self.menu(item, action, fields, host),
       Event::Tab { id, value } if id == "kind" => self.kind = value.clone(),
+      Event::Tab { id, value } if id == "reason" => self.reason = Reason::parse(value).unwrap_or(Reason::Completed),
       Event::Tab { id, value } if id == "filter" => {
         self.filter = if value == "closed" { Filter::Closed } else { Filter::Open };
         self.selected = None;
+        self.reset_conversation();
         self.load(host);
       }
       Event::Input { id, value } if id == "query" => self.query = value.clone(),
@@ -389,17 +676,4 @@ impl Panel for IssuesPanel {
   fn badge(&self) -> Option<usize> {
     Some(self.badge)
   }
-}
-
-/// The issues of a GitHub repository, without its pull requests.
-fn github_load(host: &dyn Host, repository: &Repository, filter: Filter) -> Result<Vec<Issue>, String> {
-  let path = format!("{}/issues?state={}&sort=created&direction=desc&per_page=100", repository.path, filter.state());
-  let items = host.request("GET", &path, None)?;
-  // GitHub lists pull requests among the issues.
-  Ok(items.as_array().into_iter().flatten().filter(|item| item.get("pull_request").is_none()).map(issue::from_github).collect())
-}
-
-/// Reads a text field of a service's answer.
-pub(crate) fn text(value: &Value, key: &str) -> String {
-  value[key].as_str().unwrap_or_default().to_string()
 }

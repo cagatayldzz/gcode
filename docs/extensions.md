@@ -53,7 +53,7 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | Crate | What it is | Restart |
 | --- | --- | --- |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
-| `ws-issues` | issues of the open project's repository on GitHub, work items on Azure DevOps: list, filter, create, close and reopen | no |
+| `ws-issues` | issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps: list, filter, create, edit (title, text, labels, assignees, milestone), comment, close with a reason, reopen, lock, delete; the work is done by `ws-tracker` | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, delete; the Android SDK setup is a `Task` written in Rust | no |
 | `ws-ai-agent` | Codex and Claude sessions, agent worktrees | yes |
 
@@ -79,6 +79,10 @@ is unchanged: AI commit messages are part of the app (`ws-commitgen`, see [Commi
 4. Add the package to the `cargo clippy` and `cargo test` lists in `.github/workflows/ci.yml` and `release.yml`.
 
 Everything else (the view, the page, the data, the notifications) comes from the contract.
+
+An extension may also use a **logic crate** that knows nothing of the interface when the same work is needed outside the window. `ws-issues` uses `ws-tracker`, which the
+command line tool uses too, so the panel and `ws-cli issues` behave the same; the crate reaches a service only through a `Requester`, which the extension implements with
+`Host::request`.
 
 ## Trust and capabilities
 

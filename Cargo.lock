@@ -9400,6 +9400,7 @@ dependencies = [
  "ws-git",
  "ws-hosting",
  "ws-storage",
+ "ws-tracker",
 ]
 
 [[package]]
@@ -9478,6 +9479,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "ws-extensions",
+ "ws-tracker",
 ]
 
 [[package]]
@@ -9546,6 +9548,13 @@ dependencies = [
  "tempfile",
  "unicode-width",
  "ws-product",
+]
+
+[[package]]
+name = "ws-tracker"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

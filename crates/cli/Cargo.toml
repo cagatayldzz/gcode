@@ -1,4 +1,4 @@
-# The command line tool: manages the shared secrets, runs programs with them and lists the issues of the open repository.
+# The command line tool: manages the shared secrets, runs programs with them and does everything `gh issue` does, on GitHub, GitLab and Azure Boards.
 
 [package]
 name = "ws-cli"
@@ -19,6 +19,7 @@ doctest = false
 
 [dependencies]
 ws-hosting.workspace = true
+ws-tracker.workspace = true
 ws-git.workspace = true
 ws-storage.workspace = true
 serde_json.workspace = true
