@@ -432,15 +432,21 @@ fn milestone_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Re
   }
 }
 
-/// The account and repository for a folder: the folder's remote, and the account of the last used profile that serves its host.
+/// The account and repository for a folder: the folder's remote, and the first profile that has an account with a token for its
+/// host, the last used profile first. The last used profile changes whenever the app opens another one, so asking it alone would
+/// find the account only while the right profile happens to be the last one.
 fn connect(folder: &Path) -> Result<Remote, String> {
   let url = ws_git::remote_url(folder).ok_or_else(|| format!("{} has no Git remote.", folder.display()))?;
-  let profile = ProfileList::load(&ProfileList::default_path()).last_used();
-  let accounts = Accounts::load_in(&profile.accounts_path(), profile.keychain_namespace());
-  let (connection, repository) = accounts
-    .for_remote(&url, &accounts.keychain())
-    .ok_or_else(|| format!("No connected account (with a token) serves {url}: connect it in Settings → Accounts."))?;
-  Ok(Remote::new(connection, repository))
+  let list = ProfileList::load(&ProfileList::default_path());
+  let last = list.last_used();
+  let others: Vec<_> = list.profiles.iter().filter(|profile| profile.id != last.id).cloned().collect();
+  for profile in std::iter::once(last).chain(others) {
+    let accounts = Accounts::load_in(&profile.accounts_path(), profile.keychain_namespace());
+    if let Some((connection, repository)) = accounts.for_remote(&url, &accounts.keychain()) {
+      return Ok(Remote::new(connection, repository));
+    }
+  }
+  Err(format!("No connected account (with a token) serves {url}: connect it in Settings → Accounts."))
 }
 
 /// Runs the issues commands for `args` (without the word `issues`) and returns the exit status.
