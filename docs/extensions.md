@@ -13,7 +13,7 @@ does not download or interpret anything: extensions are compiled in, and the use
  crates/extensions     the contract: Extension, Panel, Host, Event, Effect, View, Node, Task, Enablement, Registry
    ▲
    │ depends on the contract only
- extensions/<id>       one crate per extension: notes, issues, simulator, ai-agent
+ extensions/<id>       one crate per extension: notes, issues, simulator
 ```
 
 ## The contract (`crates/extensions`)
@@ -40,7 +40,7 @@ The Extensions view lists **Enabled** and **Available** extensions. Choosing a r
 when the change applies, and what the extension contributes.
 
 - An extension with a panel (Notes, Issues, Simulator) applies **at once**: its activity-bar button, sidebar and page appear or go.
-- An extension that registers things only at startup (commands, menu items, key bindings: **AI Agent**) is marked with `.restart()`.
+- An extension that registers things only at startup (commands, menu items, key bindings) is marked with `.restart()`.
   Changing it shows a notification and a **Restart** button; the extension keeps its old state until gcode restarts
   (`Enablement::is_active` follows what was running at startup, `restart_due` tells the view that the choice differs).
 - **Restart** quits and starts the app again (`profiles::restart`); unsaved text is kept like on quit.
@@ -55,20 +55,8 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
 | `ws-issues` | issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps: list, filter, create, edit (title, text, labels, assignees, milestone), comment, close with a reason, reopen, lock, delete; the work is done by `ws-tracker` | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, delete; the Android SDK setup is a `Task` written in Rust | no |
-| `ws-ai-agent` | Codex and Claude sessions, agent worktrees | yes |
 
 Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
-
-### AI Agent
-
-`extensions/ai-agent/src` has the logic without any interface: `agents` (the agent kinds and their tabs), `daemon`, `worktree` (the
-records of agent worktrees). The pieces that draw into the workspace window
-(the agent pane and the worktree commands) need the private state of the
-window, so they stay in `extensions/ai-agent/ui/*.rs` and are compiled into `ws-ui` through `#[path]` modules. Everything they use that is
-not window code comes from `ws-ai-agent`. Moving them out completely needs a contribution API in the window; that is the one coupling left.
-
-Until the extension is running, the AI agents button, the menu items, the palette entries and the shortcut do not exist; the commit box
-is unchanged: AI commit messages are part of the app (`ws-commitgen`, see [Commit messages](./commit-messages.md)), not of this extension.
 
 ## Adding an extension
 

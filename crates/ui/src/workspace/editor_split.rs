@@ -89,7 +89,6 @@ impl Workspace {
     self.sidebar_tab = SidebarTab::Explorer;
     self.leave_project_settings();
     self.app_settings = None;
-    self.agent_open = false;
     // Only terminals that fill the area are in the way of the editor groups.
     if self.terminal_place == TerminalPlace::Full {
       self.hide_terminal(window, cx);

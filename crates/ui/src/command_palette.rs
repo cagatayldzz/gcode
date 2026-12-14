@@ -68,7 +68,7 @@ pub(crate) fn entry(label: &'static str, keywords: &'static [&'static str], acti
 
 /// The commands that have a menu item or a key, with the words they are also found by. The worktree command is left out while the
 /// Worktrees setting is off.
-fn commands(worktrees: bool, agents: bool) -> Vec<Entry> {
+fn commands(worktrees: bool) -> Vec<Entry> {
   let mut commands = vec![
     entry("Go to File", &["open", "quick", "find file"], GoToFile),
     entry("Search in Project", &["find", "grep", "replace"], SearchProject),
@@ -106,10 +106,6 @@ fn commands(worktrees: bool, agents: bool) -> Vec<Entry> {
     entry("Split Terminal Right", &["pane", "side by side"], SplitRight),
     entry("Split Terminal Down", &["pane", "below"], SplitDown),
   ];
-  // The AI agent commands exist only while the extension that brings them is running.
-  if agents {
-    commands.extend(crate::agent_commands::palette_entries());
-  }
   commands.extend([
     entry("Toggle All Changes", &["git", "diff", "review"], ToggleAllChanges),
     entry("Show Branch Stashes", &["git", "restore", "stash"], crate::ShowBranchStashes),
@@ -142,11 +138,7 @@ impl CommandPalette {
         command: PaletteCommand::Project(path),
       })
       .collect();
-    Self {
-      commands: commands(worktrees, crate::extensions::is_active(ws_ai_agent::ID, cx)),
-      projects,
-      state: cx.new(|cx| CommandState::new(window, cx)),
-    }
+    Self { commands: commands(worktrees), projects, state: cx.new(|cx| CommandState::new(window, cx)) }
   }
 
   /// Give keyboard input to the command palette query.

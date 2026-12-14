@@ -12,8 +12,7 @@ Use the keyboard button in the status bar to see the active shortcuts. You can a
 | `⌘S` | Save the open file |
 | `⌘W` | Close the open editor tab; pressed again, the remaining tabs from the last to the first (never the window). In a terminal it does nothing, so a running terminal is never closed by accident |
 | `⌘J` | Show or hide the terminals |
-| `⇧⌘A` | Show or hide the AI agents |
-| `⇧⌘M` | Mention projects (in the AI view and terminals) |
+| `⇧⌘M` | Mention projects (in terminals) |
 | `⇧⌘G` | Open the repository on its hosting service |
 | `⌘T` | New terminal tab (shows the terminals) |
 | `⌘D` / `⇧⌘D` | Split the terminal pane side by side / one above the other |

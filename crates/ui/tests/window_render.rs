@@ -159,7 +159,7 @@ fn has_terminal_pane(window: &gpui_kit::Window) -> bool {
     .any(|element| element.path().iter().any(|id| matches!(id, gpui_kit::ElementId::Name(name) if name.starts_with("terminal-close-"))))
 }
 
-/// Clicking the title-band controls toggles each panel without hiding the other open panels.
+/// Clicking the title-band controls toggles the sidebar and the bottom terminal independently.
 #[gpui_kit::test]
 fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppContext) {
   use gpui_kit::test::TestQueryExt as _;
@@ -181,13 +181,13 @@ fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppCon
   draw_every_window(cx);
   let handle = cx.windows()[0];
   let entry = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", file.display())));
-  let verify = |cx: &mut TestAppContext, sidebar, terminal, right| {
+  let verify = |cx: &mut TestAppContext, sidebar, terminal| {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       assert_eq!(window.elements().iter().any(|element| element.path().contains(&entry)), sidebar);
       assert_eq!(has_terminal_pane(window), terminal);
       assert!(window.try_find("terminal-dock-toggle").is_none());
-      assert_eq!(window.try_find("agent-open-extensions").is_some(), right);
+      assert!(window.try_find("toggle-right-panel").is_none());
     })
     .unwrap();
   };
@@ -196,25 +196,22 @@ fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppCon
     draw_every_window(cx);
   };
 
-  // Collapse the sidebar, open both docks together, and restore the sidebar while they remain open.
-  verify(cx, true, false, false);
+  // Collapse the sidebar, open the bottom terminal, and restore the sidebar while it remains open.
+  verify(cx, true, false);
   click(cx, "toggle-sidebar");
-  verify(cx, false, false, false);
+  verify(cx, false, false);
   click(cx, "toggle-bottom-terminal");
-  click(cx, "toggle-right-panel");
-  verify(cx, false, true, true);
+  verify(cx, false, true);
   click(cx, "toggle-sidebar");
-  verify(cx, true, true, true);
+  verify(cx, true, true);
   click(cx, "toggle-bottom-terminal");
-  verify(cx, true, false, true);
-  click(cx, "toggle-right-panel");
-  verify(cx, true, false, false);
+  verify(cx, true, false);
 
   // The rail opens a full terminal area, then restores the existing sidebar on the second click.
   click(cx, "terminal-full-toggle");
-  verify(cx, false, true, false);
+  verify(cx, false, true);
   click(cx, "terminal-full-toggle");
-  verify(cx, true, false, false);
+  verify(cx, true, false);
 }
 
 /// Opening Git leaves remote refs alone until the user clicks Fetch in the toolbar.
@@ -821,102 +818,6 @@ fn the_worktree_manager_opens_a_linked_worktree_as_a_project(cx: &mut TestAppCon
   assert!(projects.projects.iter().any(|project| project.path == root));
 }
 
-#[gpui_kit::test]
-fn an_agent_starts_in_its_own_worktree_and_its_changes_open_in_git(cx: &mut TestAppContext) {
-  use std::os::unix::fs::PermissionsExt as _;
-
-  let data = scratch_data_dir();
-  let source = data.path().join("project");
-  fs::create_dir(&source).unwrap();
-  let git = |args: &[&str]| {
-    let output = std::process::Command::new("git").arg("-C").arg(&source).args(args).output().unwrap();
-    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
-  };
-  git(&["init", "--initial-branch=main"]);
-  git(&["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial"]);
-  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": source }], "active": source }).to_string()).unwrap();
-  enable_extensions(&data, &[ws_ai_agent::ID]);
-
-  let shell = data.path().join("mock-shell");
-  fs::write(
-    &shell,
-    "#!/bin/sh\nif [ \"$#\" -eq 6 ]; then\n  export PATH=\"${0%/*}:$PATH\"\n  export GIT_WORK_TREE=/\n  cd /\n  exec /bin/sh -c \"$4\" \"$5\" \"$6\"\nfi\nexec /bin/sh\n",
-  )
-  .unwrap();
-  let agent = data.path().join("codex");
-  fs::write(&agent, "#!/bin/sh\ngit rev-parse --show-toplevel > agent-output.txt\n").unwrap();
-  for executable in [&shell, &agent] {
-    fs::set_permissions(executable, fs::Permissions::from_mode(0o700)).unwrap();
-  }
-
-  struct RestoreShell(Option<std::ffi::OsString>);
-  impl Drop for RestoreShell {
-    fn drop(&mut self) {
-      match &self.0 {
-        Some(value) => std::env::set_var("SHELL", value),
-        None => std::env::remove_var("SHELL"),
-      }
-    }
-  }
-  let previous_shell = RestoreShell(std::env::var_os("SHELL"));
-  std::env::set_var("SHELL", &shell);
-  allow_shell_threads(cx);
-  cx.update(|cx| {
-    gpui_kit::init(cx);
-    use_test_extensions(cx);
-    ws_ui::init(cx);
-    ws_ui::open_window(Profile::default_profile(), cx);
-  });
-  draw_every_window(cx);
-  let handle = cx.windows()[0];
-
-  cx.dispatch_action(handle, ws_ui::NewCodexWorktree);
-  draw_every_window(cx);
-  let sessions = ws_ai_agent::worktree::AgentWorktree::list(&Profile::default_profile(), &source).unwrap();
-  let [(checkout, session)] = sessions.as_slice() else { panic!("expected one agent worktree, got {sessions:?}") };
-  let output = checkout.join("agent-output.txt");
-  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-  while fs::read_to_string(&output).unwrap_or_default().trim().is_empty() && std::time::Instant::now() < deadline {
-    std::thread::sleep(std::time::Duration::from_millis(10));
-    cx.run_until_parked();
-  }
-  assert_eq!(Path::new(fs::read_to_string(output).unwrap().trim()), checkout);
-  assert!(!source.join("agent-output.txt").exists());
-  loop {
-    draw_every_window(cx);
-    let exited = cx
-      .update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.try_find("agent-start-codex").is_some()
-      })
-      .unwrap();
-    if exited {
-      break;
-    }
-    assert!(std::time::Instant::now() < deadline, "the agent should exit");
-    std::thread::sleep(std::time::Duration::from_millis(10));
-  }
-
-  cx.dispatch_action(handle, ws_ui::ShowAgentChanges);
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click(format!("review-{}", session.branch), cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("all-changes-files").is_some());
-    window.click("open-agent-git", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  let projects = ws_storage::ProjectList::load(&data.path().join("projects.json"));
-  assert_eq!(projects.active.as_ref(), Some(checkout));
-  drop(previous_shell);
-}
-
 /// An extension with a panel, which the tests register in place of the extensions of the app.
 struct Demo;
 
@@ -951,7 +852,7 @@ fn enable_extensions(data: &Scratch, ids: &[&str]) {
 
 /// Makes the extensions of the tests the extensions of the app; call it before `ws_ui::init`.
 fn use_test_extensions(cx: &mut gpui_kit::App) {
-  let registry = ws_extensions::Registry::new([std::sync::Arc::new(Demo) as std::sync::Arc<dyn ws_extensions::Extension>, ws_ai_agent::extension()]);
+  let registry = ws_extensions::Registry::new([std::sync::Arc::new(Demo) as std::sync::Arc<dyn ws_extensions::Extension>]);
   ws_ui::use_extensions(registry, cx);
 }
 
@@ -997,10 +898,14 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
   draw_every_window(cx);
 
   cx.update_window(cx.windows()[0], |_, window, cx| {
-    // Enter Extensions through the installation prompt, then choose the installed entry.
-    window.click("toggle-right-panel", cx);
-    window.click("agent-open-extensions", cx);
-    window.click("toggle-right-panel", cx);
+    // Enter Extensions through the rail, then choose the installed entry.
+    // The rail is plain elements, so it is clicked by position: Explorer, Search, Git and the terminal, then Extensions below the divider.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let rail = point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75 + 4. * 2.5).to_pixels(window.rem_size()));
+    window.pointer_move(rail, None, cx);
+    window.pointer_down(rail, MouseButton::Left, cx);
+    window.pointer_up(rail, MouseButton::Left, cx);
     window.render_frame(cx);
     let row = window
       .elements()

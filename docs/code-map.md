@@ -32,7 +32,6 @@ repository/
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection tool
 ├── extensions/            one Rust crate per extension, with its own tests
-│   ├── ai-agent/           agent sessions and worktrees (`ui/` holds its window code)
 │   ├── issues/             repository issues and work items
 │   ├── notes/              notes about the open project
 │   └── simulator/          iOS and Android device tools
@@ -76,11 +75,11 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | `workspace/git.rs` | Git state: sync button, history, comparing, tags, pull requests, branch menu |
 | `workspace/branches.rs` | branch actions: switch with changes, stash prompts, rename, delete; commit actions: revert, cherry-pick, branch from commit, amend, co-authors, ignore rules |
 | `workspace/search.rs` | project search and replacement |
-| `workspace/terminals.rs` | terminal and agent panes |
+| `workspace/terminals.rs` | terminal panes |
 | `workspace/accounts.rs` | account menus and checks |
 | `workspace/profiles.rs` | adding, renaming, deleting profiles from a window |
 | `workspace/quick_open.rs`, `command_palette.rs` | the Go to File and command palette entry points |
-| `workspace/render_panels.rs` | Explorer, sidebar, activity row, terminal and agent panes |
+| `workspace/render_panels.rs` | Explorer, sidebar, activity row and terminal panes |
 | `workspace/render_git.rs` | the Git toolbar, the changes list, history and compare views |
 | `workspace/render_menus.rs` | status bar and pickers: the branch and project menus |
 | `workspace/helpers.rs` | free helpers shared by the workspace views |
@@ -125,7 +124,6 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 
 | File | Owns |
 | --- | --- |
-| `extensions/ai-agent/src/agents.rs` | `AgentKind` (Codex, Claude), the shell line that runs each, `AgentTabs` |
 | `terminal_layout.rs` | `Arrangement`, `Node`, `Direction`: tabs and split panes as data |
 | `selection.rs` | terminal selection math (words, extending, arrow keys) |
 | `close_order.rs` | the order `⌘W` closes tabs in |
@@ -145,7 +143,6 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
 | **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |
-| **`ws-ai-agent`** | `agents`, `daemon`, `worktree` |
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification. `redact` (`redact_text`, `scan_diff`, `redact_diff`, `is_sensitive_file`) finds likely credentials by shape and hides their values; every log line goes through it |

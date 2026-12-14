@@ -119,17 +119,8 @@ impl Workspace {
       div().left_0().right_0().bottom_0().h_1(),
     )
     .on_click(move |_, window, cx| focus.dispatch_action(&ToggleBottomTerminal, window, cx));
-    let focus = self.focus_handle.clone();
-    let right = button(
-      "toggle-right-panel",
-      "icons/panel-right.svg",
-      "Toggle AI Agents",
-      self.agent_open && !self.full_area_open(),
-      div().right_0().top_0().bottom_0().w_1(),
-    )
-    .on_click(move |_, window, cx| focus.dispatch_action(&ToggleAgents, window, cx));
     // Pack the controls together so their icons read as one group.
-    h_flex().flex_none().items_center().child(sidebar).child(bottom).child(right)
+    h_flex().flex_none().items_center().child(sidebar).child(bottom)
   }
 
   /// Give a menu list a scrollbar strip only when its content exceeds the viewport.

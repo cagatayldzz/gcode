@@ -31,9 +31,9 @@ The release is signed and notarized. To build from source, follow the [developme
 | Area | What you can do there |
 | --- | --- |
 | **Title bar** | Switch projects from the project menu or a favorite tab. Click **+** to add a project. |
-| **Activity bar** | Open Explorer, Search, Git, Terminals, AI agents, or project settings. Your profile avatar sits at the bottom. |
+| **Activity bar** | Open Explorer, Search, Git, Terminals, or project settings. Your profile avatar sits at the bottom. |
 | **Sidebar** | Browse the selected view, such as Explorer or Git. Drag the divider to resize it. |
-| **Main area** | Edit a file, review a diff, or work in a terminal or agent session. |
+| **Main area** | Edit a file, review a diff, or work in a terminal. |
 | **Status bar** | Check the branch, changed-file count, project folder, cursor position, and file settings. |
 
 ## Where to go next
@@ -42,7 +42,7 @@ The release is signed and notarized. To build from source, follow the [developme
 | --- | --- |
 | Organize several repositories or keep work and personal projects separate | [Projects and profiles](./projects.md) |
 | Edit side by side, format a file, or search across a repository | [Explorer & editor](./editor.md) and [Search & navigation](./search.md) |
-| Run a project script or give an agent its own worktree | [Terminals](./terminals.md) and [AI agents](./agents.md) |
+| Run a project script | [Terminals](./terminals.md) |
 | Review, commit, or sync my changes | [Changes & commits](./git-changes.md), [History](./git-history.md), and [Branches, sync & merging](./git-branches.md) |
 | Connect a hosting account or manage work items | [Accounts](./accounts.md) and [Issues](./issues.md) |
 | Share editor settings and tasks with my team | [The project folder](./project-folder.md) |

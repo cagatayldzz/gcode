@@ -200,7 +200,7 @@ pub(crate) fn init(cx: &mut App) {
   ensure_loaded(cx);
   // The menu bar until the first window sets its own.
   let list = profile_list(cx);
-  cx.set_menus(crate::menus(None, &list.profiles, &list.last, crate::extensions::is_active(ws_ai_agent::ID, cx)));
+  cx.set_menus(crate::menus(None, &list.profiles, &list.last));
   crate::recent::refresh_dock_menu(cx);
   cx.on_action(|action: &SwitchProfile, cx| {
     let id = action.id.clone();

@@ -7,8 +7,8 @@ use ws_ui::{
   AddLineComment, Assets, ClearBuffer, CloseTab, CopySelection, CutEditorText, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp,
   FindInFile, FindReferences, FormatDocument, FormatSelection, GoToFile, GoToLine, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal,
   NextProblem, OpenCommandPalette, OpenSearchResults, OpenSettings, PasteClipboard, PreviousProblem, Quit, RemoveLineComment, ReplaceInFile,
-  SaveFile, SearchProject, SelectNextOccurrence, SelectNextRow, SelectPreviousRow, ShowOutline, SplitDown, SplitRight, ToggleAgents,
-  ToggleBlockComment, ToggleLineComment, ToggleTerminal, ViewOnHost,
+  SaveFile, SearchProject, SelectNextOccurrence, SelectNextRow, SelectPreviousRow, ShowOutline, SplitDown, SplitRight, ToggleBlockComment,
+  ToggleLineComment, ToggleTerminal, ViewOnHost,
 };
 
 /// How long a window must stay up before the launch counts as finished.
@@ -18,7 +18,7 @@ const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// the sketches at the end are announced and do nothing yet.
 fn extensions() -> Registry {
   let sketch = |id, name, description, icon| ws_extensions::planned(Info::new(id, name, description, "gcode", "0.0.0", icon));
-  let built: [Arc<dyn Extension>; 4] = [ws_ai_agent::extension(), ws_issues::extension(), ws_notes::extension(), ws_simulator::extension()];
+  let built: [Arc<dyn Extension>; 3] = [ws_issues::extension(), ws_notes::extension(), ws_simulator::extension()];
   Registry::new(built.into_iter().chain([
     sketch("spotify", "Spotify", "Spotify, inside the app. In development.", "icons/music.svg"),
     sketch("youtube-music", "YouTube Music", "YouTube Music, inside the app. In development.", "icons/headphones.svg"),
@@ -116,10 +116,6 @@ pub fn run() {
     ]);
     // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
     ws_ui::use_extensions(extensions(), cx);
-    // The shortcut of the AI agents exists only while the extension that brings the command is running.
-    if ws_ui::extension_active(ws_ai_agent::ID, cx) {
-      cx.bind_keys([KeyBinding::new("cmd-shift-a", ToggleAgents, None)]);
-    }
     ws_ui::init(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // The Profiles menu is handled by `ws_ui::init`.

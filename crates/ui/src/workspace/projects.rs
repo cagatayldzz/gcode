@@ -364,7 +364,7 @@ impl Workspace {
     self.projects.set_favorite(path, !favorite);
     if favorite {
       self.close_project_sessions(path, cx);
-      if self.projects.active.as_deref() == Some(path) && (self.terminal_open || self.agent_open) {
+      if self.projects.active.as_deref() == Some(path) && self.terminal_open {
         self.hide_terminal(window, cx);
       }
       // The title bar lists favorites only; the project being unstarred must not stay behind as a lead tab.
@@ -381,14 +381,12 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Release the project's shells, agents and script jobs, and clear saved session visibility.
+  /// Release the project's shells and script jobs, and clear saved session visibility.
   fn close_project_sessions(&mut self, path: &Path, cx: &mut Context<Self>) {
     self.clear_project_scripts(path, cx);
     self.terminal_tabs.remove(path);
-    self.agent_tabs.remove(path);
     if let Some(view) = self.views.get_mut(path) {
       view.terminal_open = false;
-      view.agent_open = false;
     }
   }
 
@@ -567,7 +565,6 @@ impl Workspace {
       }
     }));
     self.terminal_open = false;
-    self.agent_open = false;
     // Only one settings view shows at a time: the app's Settings give way, and their button stops looking chosen.
     self.app_settings = None;
     self.project_settings = Some(settings);
@@ -726,7 +723,6 @@ impl Workspace {
     if chosen.rename_folder {
       self.clear_project_scripts(&chosen.path, cx);
       self.terminal_tabs.remove(&chosen.path);
-      self.agent_tabs.remove(&chosen.path);
       self.views.remove(&chosen.path);
     }
     if self.projects.active.as_ref() == Some(&path) {
@@ -805,7 +801,6 @@ impl Workspace {
         terminal_open: self.terminal_open,
         terminal_place: self.terminal_place,
         split_open: self.split_open,
-        agent_open: self.agent_open,
         expanded: std::mem::take(&mut self.expanded),
         selected_entry: self.selected_entry.take(),
         selected_change: self.selected_change.take(),
@@ -859,7 +854,6 @@ impl Workspace {
     self.terminal_place = view.terminal_place;
     self.split_open = view.split_open;
     self.split_focused = false;
-    self.agent_open = view.agent_open;
     self.expanded = view.expanded;
     let git_known = view.git;
     self.selected_entry = view.selected_entry;
@@ -911,8 +905,6 @@ impl Workspace {
     }
     if self.terminal_open {
       self.focus_terminal(window, cx);
-    } else if self.agent_open {
-      self.focus_agent(window, cx);
     } else if self.sidebar_tab == SidebarTab::Search {
       self.search_state.read(cx).focus_handle(cx).focus(window, cx);
     }

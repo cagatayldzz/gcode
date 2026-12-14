@@ -343,18 +343,6 @@ pub(super) fn activity_tab(
 
 pub(super) use crate::components::{change_kind_icon, kind_color};
 
-/// One entry of a shortcut bar: what a command does, with the keys that run it as the keymap has them now. An unbound command
-/// shows no keys.
-pub(super) fn shortcut_hint(label: &'static str, action: &dyn Action, window: &Window) -> AnyElement {
-  h_flex()
-    .gap_1p5()
-    .items_center()
-    .flex_none()
-    .child(label)
-    .children(Kbd::binding_for_action(action, Some("Terminal"), window).map(|key| key.appearance(true)))
-    .into_any_element()
-}
-
 /// A heading and the commands under it, each with the keys that run it as the keymap has them now; a command with no keys shows none.
 pub(super) fn shortcut_section(
   title: &'static str,
@@ -373,17 +361,6 @@ pub(super) fn shortcut_section(
         .children(Kbd::binding_for_action(*action, context, window).map(|key| key.appearance(true)))
     }),
   )
-}
-
-/// The info bar under the terminals and the AI view: the shortcuts that work there.
-pub(super) fn shortcut_bar(hints: Vec<AnyElement>, cx: &App) -> StatusBar {
-  let palette = colors(cx);
-  // Use the status bar surface for shortcut hints as well as editor status.
-  StatusBar::new()
-    .bg(palette.rail)
-    .border_color(palette.border)
-    .text_color(palette.text_secondary)
-    .left(h_flex().items_center().gap_3().px_1().children(hints))
 }
 
 /// How far one step of a push, pull or fetch has got, from the percentage in git's progress line: the steps weigh differently
