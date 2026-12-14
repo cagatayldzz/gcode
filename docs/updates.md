@@ -23,6 +23,8 @@ Only on request (`SettingsModel::download_update`) is the archive downloaded, ne
 | Check | Tool |
 | --- | --- |
 | SHA-256 matches the checksum list | `SHA256SUMS.txt` |
+| Only the app inside the archive | member names from `unzip -Z1` (`ws_updater::archive::check_members`): no absolute path, `..` or `\`, nothing outside `gCode.app/` (and the `__MACOSX/` that `ditto --sequesterRsrc` adds), checked before unpacking |
+| Only the app after unpacking | the extraction folder holds `gCode.app` alone, and no symbolic link in it leaves the bundle (`check_extracted`) |
 | Valid signature | `codesign --verify` |
 | Accepted by Gatekeeper | `spctl` |
 | Same developer | the same Team ID as the installed app |

@@ -1,6 +1,7 @@
 //! Stages a downloaded app bundle, checks its signature, and starts the installer.
 
 use crate::{
+  archive,
   process::{download, get, run},
   release::checksum_for,
   Release, UpdateError,
@@ -118,7 +119,11 @@ fn stage(release: &Release, current_app: &Path, directory: &Path, on_stage: &mut
     return Err(UpdateError::new("The download does not match its published checksum."));
   }
   let extracted = directory.join("extracted");
+  // The checksum only says the archive is the one that was published; what it holds is checked before anything is written, and the
+  // folder it was unpacked into after.
+  archive::check_members(&run("/usr/bin/unzip", &["-Z1", &archive.to_string_lossy()])?, &app_name())?;
   run("/usr/bin/ditto", &["-x", "-k", &archive.to_string_lossy(), &extracted.to_string_lossy()])?;
+  archive::check_extracted(&extracted, &app_name())?;
   let app = extracted.join(app_name());
   if !app.is_dir() {
     return Err(UpdateError::new(format!("The download does not contain {}.", app_name())));
