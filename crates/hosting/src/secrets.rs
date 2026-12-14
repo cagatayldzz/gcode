@@ -193,6 +193,14 @@ impl Secrets {
     Self { path: path.to_owned(), items, staged }
   }
 
+  /// Reads the list again before a change. Another window or the command line tool may have saved it since it was loaded, and
+  /// writing the old copy back would undo that. A file that cannot be read leaves the list in memory as it is.
+  fn refresh(&mut self) {
+    if matches!(ws_storage::read_json(&self.path), Some(Value::Array(_))) {
+      *self = Self::load(&self.path);
+    }
+  }
+
   /// The categories in use, in the order they first appear.
   pub fn categories(&self) -> Vec<String> {
     let mut categories: Vec<String> = Vec::new();
@@ -218,6 +226,7 @@ impl Secrets {
   ///
   /// The old value is replaced only after the new one is stored and read back; any failure puts the old value back.
   pub fn set_in(&mut self, store: &dyn TokenStore, name: &str, category: &str, value: &str) -> Result<(), String> {
+    self.refresh();
     check_name(name)?;
     if value.is_empty() {
       return Err("Enter a value.".into());
@@ -270,6 +279,7 @@ impl Secrets {
   /// The new content is stored as a new version beside the current one, read back, and only then does the list switch to it and
   /// the old items go. A failure at any stage deletes what was staged and leaves the current content readable.
   pub fn set_bytes_in(&mut self, store: &dyn TokenStore, name: &str, category: &str, file_name: &str, bytes: &[u8]) -> Result<(), String> {
+    self.refresh();
     check_name(name)?;
     if bytes.is_empty() {
       return Err("The file is empty.".into());
@@ -363,6 +373,7 @@ impl Secrets {
 
   /// Changes the category of a secret without touching its content.
   pub fn set_category(&mut self, name: &str, category: &str) -> Result<(), String> {
+    self.refresh();
     if let Some(item) = self.items.iter_mut().find(|item| item.name == name) {
       item.category = category.trim().to_owned();
     }
@@ -373,6 +384,7 @@ impl Secrets {
 
   /// Says what a secret is for, without touching its content; empty text removes the description.
   pub fn set_description(&mut self, name: &str, description: &str) -> Result<(), String> {
+    self.refresh();
     let Some(index) = self.items.iter().position(|item| item.name == name) else {
       return Err(format!("There is no secret named {name}."));
     };
@@ -393,6 +405,7 @@ impl Secrets {
 
   /// [`Secrets::rename`] with the store chosen by the caller, for tests.
   pub fn rename_in(&mut self, store: &dyn TokenStore, old: &str, new: &str) -> Result<(), String> {
+    self.refresh();
     check_name(new)?;
     let Some(item) = self.items.iter().find(|item| item.name == old).cloned() else {
       return Err(format!("There is no secret named {old}."));
@@ -476,6 +489,7 @@ impl Secrets {
   /// [`Secrets::remove`] with the store chosen by the caller, for tests. The list changes first: if it cannot be saved the secret
   /// stays listed with its content, and a failed deletion of the content only leaves unreachable items that cleanup finds.
   pub fn remove_in(&mut self, store: &dyn TokenStore, name: &str) -> Result<(), String> {
+    self.refresh();
     let Some(item) = self.items.iter().find(|item| item.name == name).cloned() else { return Ok(()) };
     let previous = self.items.clone();
     self.items.retain(|other| other.name != name);

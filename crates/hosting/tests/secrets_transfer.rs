@@ -59,7 +59,8 @@ fn import_reports_conflicts_and_bad_entries() {
   let kept = secrets.clone().import_in(&store, &items, false);
   assert_eq!((kept.added, kept.replaced, kept.skipped.len()), (1, 0, 3));
   let replaced = secrets.import_in(&store, &items, true);
-  assert_eq!((replaced.added, replaced.replaced, replaced.skipped.len()), (1, 1, 2));
+  // The first import went through a copy of the list; this one reads what it saved, so `C` exists by now.
+  assert_eq!((replaced.added, replaced.replaced, replaced.skipped.len()), (0, 2, 2));
   assert_eq!(secrets.values_in(&store, directory.path()).iter().find(|entry| entry.name == "C").unwrap().value, "3");
 }
 
