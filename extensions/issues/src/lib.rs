@@ -4,7 +4,10 @@
 
 mod view;
 
-use std::sync::Arc;
+use std::{
+  sync::Arc,
+  time::{Duration, Instant},
+};
 use ws_extensions::{Capability, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, NOT_TRUSTED};
 pub use ws_tracker::{plain, Comment, Issue};
 use ws_tracker::{Edit, NewIssue, Query, Reason, Requester, Service, State, Tracker};
@@ -19,6 +22,25 @@ const INFO: Info = Info::new(
   "icons/circle-dot.svg",
 )
 .contributes(&["Activity bar: Issues"]);
+
+/// How long a list that was read is shown again, when the user comes back to its tab, before the service is asked once more.
+const CACHE_TTL: Duration = Duration::from_secs(60);
+
+/// How soon after a read the Refresh button may ask the service again; pressing it more often only repeats the same request.
+const REFRESH_COOLDOWN: Duration = Duration::from_secs(10);
+
+/// A list as the service answered it, and when.
+struct Cached {
+  issues: Vec<Issue>,
+  at: Instant,
+}
+
+impl Cached {
+  /// Whether the list is young enough to be shown without asking the service again.
+  fn fresh(&self) -> bool {
+    self.at.elapsed() < CACHE_TTL
+  }
+}
 
 /// The Issues extension.
 pub struct Issues;
@@ -49,6 +71,14 @@ pub enum Filter {
 }
 
 impl Filter {
+  /// The position of the filter's list in the cache.
+  fn index(self) -> usize {
+    match self {
+      Filter::Open => 0,
+      Filter::Closed => 1,
+    }
+  }
+
   /// The word the services use for the state.
   fn state(self) -> &'static str {
     match self {
@@ -114,6 +144,12 @@ pub struct IssuesPanel {
   pub(crate) error: String,
   pub(crate) form_error: String,
   pub(crate) loaded: bool,
+  /// Whether a read that the interface does not wait for is queued or running; the Refresh button waits for it to end.
+  pub(crate) loading: bool,
+  /// Whether the queued read must ask the service even if the cached list is still fresh (the user pressed Refresh).
+  force: bool,
+  /// The last list read for each filter (open, closed), so that coming back to a tab needs no new request.
+  cache: [Option<Cached>; 2],
   /// How many open issues the activity button counts.
   pub(crate) badge: usize,
   /// The service of the open project's repository, as of the last event.
@@ -146,6 +182,9 @@ impl Default for IssuesPanel {
       error: String::new(),
       form_error: String::new(),
       loaded: false,
+      loading: false,
+      force: false,
+      cache: [None, None],
       badge: 0,
       provider: None,
     }
@@ -230,14 +269,23 @@ impl IssuesPanel {
     }
   }
 
-  /// Sets the number on the activity button to the open issues: the shown list when it is the open one, otherwise a separate read, so
-  /// that the closed list never leaves the number behind. A failed read keeps the number that was known.
+  /// Sets the number on the activity button to the open issues: the shown list when it is the open one, otherwise the cached open list
+  /// or a separate read, so that the closed list never leaves the number behind. A failed read keeps the number that was known.
   fn count_open(&mut self, host: &dyn Host) {
     if self.filter == Filter::Open {
       self.badge = self.issues.len();
+    } else if let Some(open) = self.cache[Filter::Open.index()].as_ref().filter(|cached| cached.fresh()) {
+      self.badge = open.issues.len();
     } else if let Some(open) = Self::read(host, Filter::Open) {
       self.badge = open.len();
+      self.cache[Filter::Open.index()] = Some(Cached { issues: open, at: Instant::now() });
     }
+  }
+
+  /// Forgets what was read, because the user changed an issue and every list may differ now, and reads the shown list again.
+  fn changed(&mut self, host: &dyn Host) {
+    self.cache = [None, None];
+    self.load(host);
   }
 
   /// Reads one list for the open project's repository; `None` when there is no repository or the service did not answer.
@@ -258,6 +306,7 @@ impl IssuesPanel {
       return;
     }
     let Some(issues) = Self::read(host, self.filter) else { return };
+    self.cache[self.filter.index()] = Some(Cached { issues: issues.clone(), at: Instant::now() });
     self.issues = issues;
     self.error.clear();
     // The page keeps what the user is doing to the chosen issue (an edit, a comment) and only takes the state the service now reports.
@@ -272,9 +321,12 @@ impl IssuesPanel {
   /// Reads the chosen list from the repository host into the panel.
   fn fetch(&mut self, host: &dyn Host) {
     self.loaded = true;
+    self.loading = false;
+    self.force = false;
     self.issues.clear();
     match with_tracker(host, |tracker, _| tracker.list(&Self::query(self.filter))) {
       Ok(issues) => {
+        self.cache[self.filter.index()] = Some(Cached { issues: issues.clone(), at: Instant::now() });
         self.issues = issues;
         self.error.clear();
       }
@@ -347,7 +399,7 @@ impl IssuesPanel {
         self.filter = Filter::Open;
         self.selected = Some(created);
         self.reset_conversation();
-        self.load(host);
+        self.changed(host);
         vec![Effect::Notify(message)]
       }
       Err(message) => {
@@ -374,7 +426,7 @@ impl IssuesPanel {
     match result {
       Ok(changed) => {
         self.selected = Some(changed);
-        self.load(host);
+        self.changed(host);
         Vec::new()
       }
       Err(message) => vec![Effect::Error(message)],
@@ -426,7 +478,7 @@ impl IssuesPanel {
       Ok(()) => {
         self.selected = None;
         self.reset_conversation();
-        self.load(host);
+        self.changed(host);
         vec![Effect::Notify(format!("Deleted #{}: {}", current.number, current.title))]
       }
       Err(message) => vec![Effect::Error(message)],
@@ -471,7 +523,7 @@ impl IssuesPanel {
         self.editing = false;
         self.form_error.clear();
         self.selected = Some(changed);
-        self.load(host);
+        self.changed(host);
         vec![Effect::Notify(format!("Saved #{}", current.number))]
       }
       Err(message) => {
@@ -538,6 +590,57 @@ impl IssuesPanel {
     }
   }
 
+  /// Shows the list of another tab at once: the cached one when there is one, otherwise a placeholder. The service is asked in a
+  /// separate step (see [`Effect::Queue`]) so that the tab never waits for it, and only when the cached list is missing or old.
+  fn switch(&mut self, filter: Filter) -> Vec<Effect> {
+    self.filter = filter;
+    self.selected = None;
+    self.reset_conversation();
+    self.error.clear();
+    self.force = false;
+    match &self.cache[filter.index()] {
+      Some(cached) => {
+        self.issues = cached.issues.clone();
+        self.loaded = true;
+        // A list that is old is shown as it is while a newer one is read.
+        if cached.fresh() {
+          self.loading = false;
+          return Vec::new();
+        }
+      }
+      None => {
+        self.issues.clear();
+        self.loaded = false;
+      }
+    }
+    self.loading = true;
+    vec![Effect::Queue(Event::Load)]
+  }
+
+  /// Handles the Refresh button: asks the service again in a separate step, unless the list was just read.
+  fn reload(&mut self) -> Vec<Effect> {
+    // Pressing it again and again would only repeat the request that was just answered.
+    if self.loading {
+      return Vec::new();
+    }
+    if let Some(wait) = self.cache[self.filter.index()].as_ref().and_then(|cached| REFRESH_COOLDOWN.checked_sub(cached.at.elapsed())) {
+      return vec![Effect::Notify(format!("Already up to date. Refresh again in {} s.", wait.as_secs() + 1))];
+    }
+    self.loading = true;
+    self.force = true;
+    vec![Effect::Queue(Event::Load)]
+  }
+
+  /// The queued read: asks the service for the shown list, unless a newer step already did it.
+  fn load_queued(&mut self, host: &dyn Host) {
+    // Tabs switched quickly queue several reads; the first one fills the cache and the rest find it fresh.
+    if !self.force && self.loaded && self.cache[self.filter.index()].as_ref().is_some_and(Cached::fresh) {
+      self.loading = false;
+      return;
+    }
+    self.load(host);
+  }
+
   /// Chooses the issue whose row has this id.
   fn select(&mut self, id: &str, host: &dyn Host) {
     let number = id.strip_prefix("issue-").and_then(|number| number.parse::<u64>().ok());
@@ -590,7 +693,7 @@ impl IssuesPanel {
       return Vec::new();
     }
     match id {
-      "refresh" => self.load(host),
+      "refresh" => return self.reload(),
       "new" if !self.composing => {
         self.composing = true;
         self.reviewing = false;
@@ -649,12 +752,8 @@ impl Panel for IssuesPanel {
       Event::Menu { item, action } => return self.menu(item, action, fields, host),
       Event::Tab { id, value } if id == "kind" => self.kind = value.clone(),
       Event::Tab { id, value } if id == "reason" => self.reason = Reason::parse(value).unwrap_or(Reason::Completed),
-      Event::Tab { id, value } if id == "filter" => {
-        self.filter = if value == "closed" { Filter::Closed } else { Filter::Open };
-        self.selected = None;
-        self.reset_conversation();
-        self.load(host);
-      }
+      Event::Tab { id, value } if id == "filter" => return self.switch(if value == "closed" { Filter::Closed } else { Filter::Open }),
+      Event::Load => self.load_queued(host),
       Event::Input { id, value } if id == "query" => self.query = value.clone(),
       Event::Select(id) => self.select(id, host),
       _ => {}
