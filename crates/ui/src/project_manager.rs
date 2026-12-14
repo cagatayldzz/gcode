@@ -266,9 +266,7 @@ impl Render for ProjectManager {
       .when(list.projects.is_empty(), |column| {
         column.child(Label::new("No projects yet. Add one with + in the title bar.").text_color(theme.muted_foreground).py_2())
       })
-      .when(!loose.is_empty() || !list.categories.is_empty(), |column| {
-        column.child(self.group_header(0, None, loose.len(), cx)).children(loose.iter().map(|project| self.project_row(project, &categories, cx)))
-      })
+      // Categories come first, so a new one is seen without scrolling past every project outside a category.
       .children(list.categories.iter().enumerate().map(|(index, category)| {
         let members: Vec<&Project> = list.projects_in(Some(&category.id)).collect();
         v_flex()
@@ -285,6 +283,9 @@ impl Render for ProjectManager {
           })
           .children(members.iter().map(|project| self.project_row(project, &categories, cx)))
       }))
+      .when(!loose.is_empty() || !list.categories.is_empty(), |column| {
+        column.child(self.group_header(0, None, loose.len(), cx)).children(loose.iter().map(|project| self.project_row(project, &categories, cx)))
+      })
       .into_any_element()
   }
 }

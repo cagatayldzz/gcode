@@ -33,6 +33,21 @@ impl Workspace {
     cx: &mut Context<Self>,
     submit: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) -> Result<(), String> + 'static,
   ) {
+    self.ask_name_with(title, placeholder, hint, initial, |_, _| None, window, cx, submit);
+  }
+
+  /// [`Self::ask_name`] with extra content under the hint, drawn again on every render of the dialog (a list the user ticks, for one).
+  pub(super) fn ask_name_with(
+    &mut self,
+    title: impl Into<SharedString>,
+    placeholder: &'static str,
+    hint: &'static str,
+    initial: &str,
+    extra: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+    submit: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) -> Result<(), String> + 'static,
+  ) {
     let initial = initial.to_owned();
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(initial));
     self._dialog_subscription = Some(cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
@@ -47,13 +62,15 @@ impl Workspace {
     let title = title.into();
     let field = input.clone();
     let muted = cx.theme().muted_foreground;
-    window.open_dialog(cx, move |dialog, _, cx| {
-      dialog
-        .centered_modal()
-        .title(title.clone())
-        .width(px(420.))
-        .p_5()
-        .child(v_flex().gap_2().child(crate::components::soft_input(&field, cx)).child(Label::new(hint).text_size(FONT_SIZE_SM).text_color(muted)))
+    let extra = std::rc::Rc::new(extra);
+    window.open_dialog(cx, move |dialog, window, cx| {
+      dialog.centered_modal().title(title.clone()).width(px(420.)).p_5().child(
+        v_flex()
+          .gap_2()
+          .child(crate::components::soft_input(&field, cx))
+          .child(Label::new(hint).text_size(FONT_SIZE_SM).text_color(muted))
+          .children(extra(window, cx)),
+      )
     });
     let focus = input.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));

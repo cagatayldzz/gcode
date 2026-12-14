@@ -314,11 +314,12 @@ impl ProjectList {
     self.projects.iter().filter(move |project| project.category.as_deref() == category)
   }
 
-  /// Adds an empty category, named or not, and returns its id.
+  /// Adds an empty category, named or not, at the top of the list, and returns its id.
   pub fn add_category(&mut self, name: &str) -> String {
     let next = self.categories.iter().filter_map(|category| category.id.strip_prefix("category-")?.parse::<u64>().ok()).max().unwrap_or(0) + 1;
     let id = format!("category-{next}");
-    self.categories.push(Category { id: id.clone(), name: name.trim().to_owned(), collapsed: false });
+    // A new category is the one being worked on: it goes first, where it is seen without scrolling past the rest.
+    self.categories.insert(0, Category { id: id.clone(), name: name.trim().to_owned(), collapsed: false });
     id
   }
 

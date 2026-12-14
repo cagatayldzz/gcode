@@ -1,7 +1,9 @@
 //! The project list, project switching and refreshing.
 
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::rc::Rc;
 
 impl Workspace {
   /// Asks to trust the project, which is what approves its language servers and formatters: they run code from the project. When the
@@ -234,13 +236,76 @@ impl Workspace {
     }
   }
 
-  /// Asks for a name and adds an empty category: a place to drop projects on in the project bar.
+  /// Asks for a name and adds a category at the top of the list. The projects below the name can be ticked: they are in the new
+  /// category as soon as it exists, so it does not start empty.
   pub(crate) fn create_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.ask_name("New category", "Category name", "Press Enter to add the category.", "", window, cx, move |this, name, _, cx| {
+    // The ticks live outside the dialog, which is drawn again after each click.
+    let ticked: Rc<RefCell<HashSet<PathBuf>>> = Rc::default();
+    let choices: Vec<(PathBuf, SharedString, SharedString)> = self
+      .projects
+      .projects
+      .iter()
+      .map(|project| (project.path.clone(), SharedString::from(project.name()), SharedString::from(crate::components::display_path(&project.path))))
+      .collect();
+    let list =
+      {
+        let ticked = ticked.clone();
+        move |_: &mut Window, cx: &mut App| -> Option<AnyElement> {
+          if choices.is_empty() {
+            return None;
+          }
+          let muted = cx.theme().muted_foreground;
+          let rows: Vec<AnyElement> =
+            choices
+              .iter()
+              .map(|(path, name, folder)| {
+                let toggled = path.clone();
+                let ticked = ticked.clone();
+                let on = ticked.borrow().contains(path);
+                h_flex()
+                  .id(SharedString::from(format!("category-pick-{}", path.display())))
+                  .gap_2()
+                  .px_2()
+                  .py_1()
+                  .rounded_md()
+                  .items_center()
+                  .cursor_pointer()
+                  .child(Checkbox::new(SharedString::from(format!("category-pick-check-{}", path.display()))).checked(on))
+                  .child(v_flex().flex_1().min_w_0().child(Label::new(name.clone()).overflow_hidden().whitespace_nowrap().text_ellipsis()).child(
+                    Label::new(folder.clone()).text_size(FONT_SIZE_SM).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis(),
+                  ))
+                  .on_click(move |_, window, _| {
+                    // Ticking again takes the project out of the choice.
+                    let mut ticked = ticked.borrow_mut();
+                    if !ticked.remove(&toggled) {
+                      ticked.insert(toggled.clone());
+                    }
+                    drop(ticked);
+                    window.refresh();
+                  })
+                  .into_any_element()
+              })
+              .collect();
+          Some(
+            v_flex()
+              .gap_1()
+              .child(Label::new("Add projects to it").text_size(FONT_SIZE_SM).text_color(muted))
+              .child(v_flex().max_h_64().children(rows).overflow_y_scrollbar())
+              .into_any_element(),
+          )
+        }
+      };
+    self.ask_name_with("New category", "Category name", "Press Enter to add the category.", "", list, window, cx, move |this, name, _, cx| {
       if name.trim().is_empty() {
         return Err("Enter a name for the category.".into());
       }
-      this.projects.add_category(name);
+      let id = this.projects.add_category(name);
+      // The list order is kept: the ticked projects join the category where they are.
+      let chosen: Vec<PathBuf> =
+        this.projects.projects.iter().filter(|project| ticked.borrow().contains(&project.path)).map(|p| p.path.clone()).collect();
+      for path in chosen {
+        this.projects.set_category(&path, Some(&id));
+      }
       this.persist_projects();
       cx.notify();
       Ok(())

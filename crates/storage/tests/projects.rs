@@ -329,3 +329,14 @@ fn editor_preferences_round_trip_and_older_projects_use_the_defaults() {
   assert_eq!(LineEndings::Lf.encode("a\r\nb\n"), "a\nb\n");
   assert_eq!(LineEndings::Crlf.encode("a\r\nb\n"), "a\r\nb\r\n");
 }
+
+/// A category that is added goes to the top of the list, so the newest one is seen first.
+#[test]
+fn a_new_category_is_added_at_the_top() {
+  let mut list = ProjectList::default();
+  list.add_category("Old");
+  let newest = list.add_category("New");
+
+  assert_eq!(list.categories[0].id, newest);
+  assert_eq!(list.categories[1].name, "Old");
+}
