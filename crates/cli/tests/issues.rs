@@ -23,9 +23,28 @@ fn serve(route: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> (Strin
   thread::spawn(move || {
     for stream in listener.incoming() {
       let Ok(mut stream) = stream else { break };
-      let mut buffer = [0u8; 16384];
-      let read = stream.read(&mut buffer).unwrap_or(0);
-      let text = String::from_utf8_lossy(&buffer[..read]).to_string();
+      // The headers and the body may arrive in separate packets: reads continue until the body is as long as `Content-Length` says.
+      let mut data = Vec::new();
+      let mut buffer = [0u8; 4096];
+      loop {
+        let read = stream.read(&mut buffer).unwrap_or(0);
+        data.extend_from_slice(&buffer[..read]);
+        let text = String::from_utf8_lossy(&data).to_string();
+        let Some((head, body)) = text.split_once("\r\n\r\n") else {
+          if read == 0 {
+            break;
+          }
+          continue;
+        };
+        let wanted = head
+          .lines()
+          .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:").and_then(|value| value.trim().parse::<usize>().ok()))
+          .unwrap_or(0);
+        if body.len() >= wanted || read == 0 {
+          break;
+        }
+      }
+      let text = String::from_utf8_lossy(&data).to_string();
       let mut parts = text.lines().next().unwrap_or("").split(' ');
       let (method, target) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
       let body = text.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
