@@ -10,7 +10,7 @@ Everything gCode owns lives in one data directory:
 ├── logs/crash-<date>-<time>-<pid>.log   one report per crash (a panic), the newest 20 stay; see Crash reports
 ├── launching                a launch in progress (the number of launches in a row that did not finish); see Safe start
 ├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
-├── secrets.json             names, categories and file names of the secrets (contents are in the Keychain); shared by all profiles
+├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
@@ -71,7 +71,7 @@ profiles do not.
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
 | `commit.json` | `ws_commitgen::Config` (API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
 | `trust.json` | `ws_storage::Trust`: `projects` (canonical folders the user trusts) and `grants` (`{secret, project?, process?}`); a missing or damaged file trusts nothing | when a project is trusted or revoked, or a grant is switched on or off in Settings → Secrets |
-| `secrets.json` | list of `{name, category, file?, chunks?, generation?}`, plus `{staged: true, name, generation, chunks}` markers; a text value is a Keychain item (account `secret:<NAME>`), a file is `chunks` items `secret:<NAME>#g<generation>#<n>` of base64 (`#<n>` for generation 0, written by earlier versions). A replacement stores and reads back a new generation, then switches the list and deletes the old items; a marker records items that are not yet in use so a crash or a failed delete can be cleaned up later | when a secret is saved, recategorized or deleted in Settings or with the command line tool |
+| `secrets.json` | list of `{name, category, description?, file?, chunks?, generation?}`, plus `{staged: true, name, generation, chunks}` markers; a text value is a Keychain item (account `secret:<NAME>`), a file is `chunks` items `secret:<NAME>#g<generation>#<n>` of base64 (`#<n>` for generation 0, written by earlier versions). A replacement stores and reads back a new generation, then switches the list and deletes the old items; a marker records items that are not yet in use so a crash or a failed delete can be cleaned up later | when a secret is saved, recategorized, described or deleted in Settings or with the command line tool |
 | `window.json` | `WindowPlacement` (position, size, maximized or full screen) | half a second after the window stops moving or resizing, and at once when the window closes or the app quits |
 | `index/<hash>.idx` | `ProjectIndex` of one project | in the background when a project is opened and its saved index is no longer right |
 

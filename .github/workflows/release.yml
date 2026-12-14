@@ -176,7 +176,7 @@ jobs:
           sha256sum --check SHA256SUMS.txt
       - name: Sign the checksum list
         env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          APPLE_UPDATE_SIGNING_KEY: ${{ secrets.APPLE_UPDATE_SIGNING_KEY }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         run: bash scripts/release/release.sh sign
       - name: List what the build is made of

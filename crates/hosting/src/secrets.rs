@@ -1,6 +1,6 @@
 //! Secrets shared by every project and profile: named values (signing passwords, API keys) and whole files (keystores, service
 //! account keys) that terminals and the command line tool hand to programs as environment variables. The contents live in the
-//! macOS Keychain; only the names, categories and file names are written to `secrets.json`.
+//! macOS Keychain; only the names, categories, descriptions and file names are written to `secrets.json`.
 
 use crate::accounts::{KeychainStore, TokenStore};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -99,6 +99,8 @@ pub struct Secret {
   pub name: String,
   /// The group it is listed under; empty for none.
   pub category: String,
+  /// What the secret is for, in the user's words; empty for none. It is not secret and lives in the list file.
+  pub description: String,
   pub kind: Kind,
   /// How many Keychain items hold a file's content (0 for text).
   chunks: usize,
@@ -157,7 +159,9 @@ impl Secrets {
     if let Some(Value::Array(values)) = ws_storage::read_json(path) {
       for value in values {
         let item = match &value {
-          Value::String(name) => Some(Secret { name: name.clone(), category: String::new(), kind: Kind::Text, chunks: 0, generation: 0 }),
+          Value::String(name) => {
+            Some(Secret { name: name.clone(), category: String::new(), description: String::new(), kind: Kind::Text, chunks: 0, generation: 0 })
+          }
           Value::Object(object) if object.get("staged").and_then(Value::as_bool) == Some(true) => {
             if let Some(name) = object.get("name").and_then(Value::as_str) {
               staged.push(Staged {
@@ -171,6 +175,7 @@ impl Secrets {
           Value::Object(object) => object.get("name").and_then(Value::as_str).map(|name| Secret {
             name: name.to_owned(),
             category: object.get("category").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            description: object.get("description").and_then(Value::as_str).unwrap_or_default().to_owned(),
             kind: match object.get("file").and_then(Value::as_str) {
               Some(file_name) => Kind::File { file_name: file_name.to_owned() },
               None => Kind::Text,
@@ -238,7 +243,8 @@ impl Secrets {
       restore(store);
       return Err("The Keychain did not keep the new value. The previous value is unchanged.".into());
     }
-    let secret = Secret { name: name.to_owned(), category: category.trim().to_owned(), kind: Kind::Text, chunks: 0, generation: 0 };
+    let secret =
+      Secret { name: name.to_owned(), category: category.trim().to_owned(), description: String::new(), kind: Kind::Text, chunks: 0, generation: 0 };
     if let Err(error) = self.commit(secret) {
       restore(store);
       return Err(error);
@@ -305,8 +311,14 @@ impl Secrets {
     }
     // 3. Switch the list to the new version; the marker goes in the same write.
     self.staged.retain(|other| *other != staged);
-    let secret =
-      Secret { name: name.to_owned(), category: category.trim().to_owned(), kind: Kind::File { file_name }, chunks: pieces.len(), generation };
+    let secret = Secret {
+      name: name.to_owned(),
+      category: category.trim().to_owned(),
+      description: String::new(),
+      kind: Kind::File { file_name },
+      chunks: pieces.len(),
+      generation,
+    };
     if let Err(error) = self.commit(secret) {
       self.staged.push(staged.clone());
       self.abandon(store, &staged);
@@ -359,7 +371,22 @@ impl Secrets {
     Ok(())
   }
 
-  /// Gives a secret a new name and keeps its content, category and kind.
+  /// Says what a secret is for, without touching its content; empty text removes the description.
+  pub fn set_description(&mut self, name: &str, description: &str) -> Result<(), String> {
+    let Some(index) = self.items.iter().position(|item| item.name == name) else {
+      return Err(format!("There is no secret named {name}."));
+    };
+    // One line: the list and the command line tool print it beside the name.
+    let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    let previous = std::mem::replace(&mut self.items[index].description, description);
+    if let Err(error) = self.save() {
+      self.items[index].description = previous;
+      return Err(format!("Could not save the list of secrets: {error}"));
+    }
+    Ok(())
+  }
+
+  /// Gives a secret a new name and keeps its content, category, description and kind.
   pub fn rename(&mut self, old: &str, new: &str) -> Result<(), String> {
     self.rename_in(&KeychainStore::new(Some(NAMESPACE.into())), old, new)
   }
@@ -423,7 +450,8 @@ impl Secrets {
   fn commit(&mut self, secret: Secret) -> Result<(), String> {
     let previous = self.items.clone();
     match self.items.iter_mut().find(|item| item.name == secret.name) {
-      Some(existing) => *existing = secret,
+      // A new value keeps what was written about the secret.
+      Some(existing) => *existing = Secret { description: std::mem::take(&mut existing.description), ..secret },
       None => self.items.push(secret),
     }
     if let Err(error) = self.save() {
@@ -466,6 +494,9 @@ impl Secrets {
   fn save(&self) -> io::Result<()> {
     let values = self.items.iter().map(|item| {
       let mut object = json!({ "name": item.name, "category": item.category });
+      if !item.description.is_empty() {
+        object["description"] = json!(item.description);
+      }
       if let Kind::File { file_name } = &item.kind {
         object["file"] = json!(file_name);
         object["chunks"] = json!(item.chunks);

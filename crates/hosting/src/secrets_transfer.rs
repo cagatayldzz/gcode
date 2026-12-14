@@ -23,6 +23,8 @@ pub struct Portable {
   pub name: String,
   /// The group it is listed under; empty for none.
   pub category: String,
+  /// What it is for; empty for none. Only a bundle carries it, a `.env` file has no place for it.
+  pub description: String,
   pub content: Content,
 }
 
@@ -79,7 +81,8 @@ fn parse_env(text: &str) -> Vec<Portable> {
     }
     let line = line.strip_prefix("export ").unwrap_or(line);
     let Some((name, value)) = line.split_once('=') else { continue };
-    items.push(Portable { name: name.trim().to_owned(), category: category.clone(), content: Content::Text(parse_value(value)) });
+    let content = Content::Text(parse_value(value));
+    items.push(Portable { name: name.trim().to_owned(), category: category.clone(), description: String::new(), content });
   }
   items
 }
@@ -97,7 +100,7 @@ fn parse_bundle(text: &str) -> Result<Vec<Portable>, String> {
       }
       None => Content::Text(text("value")),
     };
-    items.push(Portable { name: text("name"), category: text("category"), content });
+    items.push(Portable { name: text("name"), category: text("category"), description: text("description"), content });
   }
   Ok(items)
 }
@@ -152,11 +155,17 @@ pub fn to_env(items: &[Portable]) -> (String, usize) {
 pub fn to_bundle(items: &[Portable]) -> String {
   let list: Vec<Value> = items
     .iter()
-    .map(|item| match &item.content {
-      Content::Text(value) => json!({ "name": item.name, "category": item.category, "value": value }),
-      Content::File { file_name, bytes } => {
-        json!({ "name": item.name, "category": item.category, "file": file_name, "data": STANDARD.encode(bytes) })
+    .map(|item| {
+      let mut entry = match &item.content {
+        Content::Text(value) => json!({ "name": item.name, "category": item.category, "value": value }),
+        Content::File { file_name, bytes } => {
+          json!({ "name": item.name, "category": item.category, "file": file_name, "data": STANDARD.encode(bytes) })
+        }
+      };
+      if !item.description.is_empty() {
+        entry["description"] = json!(item.description);
       }
+      entry
     })
     .collect();
   serde_json::to_string_pretty(&json!({ "version": 1, "secrets": list })).unwrap_or_default()
@@ -179,7 +188,7 @@ impl Secrets {
           Kind::Text => Content::Text(store.get(&item.name)?),
           Kind::File { file_name } => Content::File { file_name: file_name.clone(), bytes: self.file_bytes_in(store, &item.name)? },
         };
-        Some(Portable { name: item.name.clone(), category: item.category.clone(), content })
+        Some(Portable { name: item.name.clone(), category: item.category.clone(), description: item.description.clone(), content })
       })
       .collect()
   }
@@ -207,6 +216,11 @@ impl Secrets {
         Content::Text(value) => self.set_in(store, &item.name, &item.category, value),
         Content::File { file_name, bytes } => self.set_bytes_in(store, &item.name, &item.category, file_name, bytes),
       };
+      // An import that says nothing about the secret leaves the stored description.
+      let result = result.and_then(|()| match item.description.as_str() {
+        "" => Ok(()),
+        description => self.set_description(&item.name, description),
+      });
       match (result, exists) {
         (Ok(()), true) => report.replaced += 1,
         (Ok(()), false) => report.added += 1,

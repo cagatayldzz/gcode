@@ -31,8 +31,8 @@ gate || { echo "FAIL: the gate accepts a commit whose workflows succeeded" >&2; 
 
 # Signing: nothing to do without a key, but never a build that expects a signature the release does not carry.
 reset
-(unset UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; in_work sign >/dev/null) || { echo "FAIL: a release without a key is allowed" >&2; failures=$((failures + 1)); }
-(export UPDATE_PUBLIC_KEY=abc; unset UPDATE_SIGNING_KEY; assert_fails "a public key without the signing key" in_work sign; finish) || failures=$((failures + 1))
+(unset APPLE_UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; in_work sign >/dev/null) || { echo "FAIL: a release without a key is allowed" >&2; failures=$((failures + 1)); }
+(export UPDATE_PUBLIC_KEY=abc; unset APPLE_UPDATE_SIGNING_KEY; assert_fails "a public key without the signing key" in_work sign; finish) || failures=$((failures + 1))
 
 reset
 in_work publish >/dev/null

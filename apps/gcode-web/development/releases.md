@@ -35,7 +35,7 @@ Required Actions secrets:
 | `APPLE_TEAM_ID` | signing and the updater's same-developer check |
 | `APPLE_APP_SPECIFIC_PASSWORD` | notarization |
 
-`UPDATE_SIGNING_KEY` (secret) and `UPDATE_PUBLIC_KEY` (variable) are optional. With them the checksum list is signed and the Linux and
+`APPLE_UPDATE_SIGNING_KEY` (secret) and `UPDATE_PUBLIC_KEY` (variable) are optional. With them the checksum list is signed and the Linux and
 Windows builds update themselves; `cargo run -p ws-release-sign -- --generate` prints a new pair.
 
 A release is only made from a commit whose **CI** and **Security** runs succeeded. Its assets are the four platform archives,

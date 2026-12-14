@@ -1,5 +1,5 @@
-//! The secrets list in Settings: values and files kept in the Keychain, grouped by category, and handed to every terminal as
-//! environment variables.
+//! The secrets list in Settings: values and files kept in the Keychain, grouped by category, and handed as environment
+//! variables to the programs that were given access to them.
 
 use crate::{
   components::{soft_input, CenteredModal as _},
@@ -64,6 +64,12 @@ pub(crate) struct SecretsList {
   name: Entity<InputState>,
   value: Entity<InputState>,
   category: Entity<InputState>,
+  /// What the secret in the form is for.
+  description: Entity<InputState>,
+  /// The description typed in a row that is being described.
+  describe_input: Entity<InputState>,
+  /// The secret whose description is being edited in its row.
+  describing: Option<String>,
   /// The category typed for a secret that is being moved to a new one.
   move_input: Entity<InputState>,
   /// The secret whose new category is being typed in its row.
@@ -107,6 +113,8 @@ impl SecretsList {
     let name = cx.new(|cx| InputState::new(window, cx).placeholder("NAME_OF_THE_VARIABLE"));
     let value = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Value"));
     let category = cx.new(|cx| InputState::new(window, cx).placeholder("Category (optional)"));
+    let description = cx.new(|cx| InputState::new(window, cx).placeholder("What is it for? (optional)"));
+    let describe_input = cx.new(|cx| InputState::new(window, cx).placeholder("What is it for?"));
     let move_input = cx.new(|cx| InputState::new(window, cx).placeholder("New category"));
     let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder("NEW_NAME"));
     let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Password"));
@@ -141,6 +149,15 @@ impl SecretsList {
         }
       }
     });
+    // Enter in a row's description field saves it.
+    let on_describe = cx.subscribe_in(&describe_input, window, |this, input, event: &InputEvent, _, cx| {
+      if let InputEvent::PressEnter { .. } = event {
+        if let Some(name) = this.describing.take() {
+          let typed = input.read(cx).value().to_string();
+          this.describe(&name, &typed, cx);
+        }
+      }
+    });
     // With nothing stored yet the form is the only useful thing, so it starts open.
     let adding = secrets.items.is_empty();
     Self {
@@ -149,6 +166,9 @@ impl SecretsList {
       name,
       value,
       category,
+      description,
+      describe_input,
+      describing: None,
       move_input,
       moving: None,
       adding,
@@ -166,7 +186,7 @@ impl SecretsList {
       working: false,
       job: None,
       model,
-      _subscriptions: vec![on_filter, on_value, on_move, on_rename],
+      _subscriptions: vec![on_filter, on_value, on_move, on_rename, on_describe],
     }
   }
 
@@ -175,16 +195,20 @@ impl SecretsList {
     let name = self.name.read(cx).value().trim().to_owned();
     let value = self.value.read(cx).value().to_string();
     let category = self.category.read(cx).value().trim().to_owned();
+    let description = self.description.read(cx).value().to_string();
     let result = match &self.file {
       Some(path) => self.secrets.set_file(&name, &category, path),
       None => self.secrets.set(&name, &category, &value),
     };
+    // A new value keeps the stored description, so only a typed one is written.
+    let result = result.and_then(|()| if description.trim().is_empty() { Ok(()) } else { self.secrets.set_description(&name, &description) });
     match result {
       Ok(()) => {
         self.error = None;
         self.file = None;
         self.name.update(cx, |input, cx| input.set_value("", window, cx));
         self.value.update(cx, |input, cx| input.set_value("", window, cx));
+        self.description.update(cx, |input, cx| input.set_value("", window, cx));
         // The category stays so that several secrets of one group can be added in a row; the new group is shown unfolded.
         self.collapsed.remove(&category);
       }
@@ -446,9 +470,28 @@ impl SecretsList {
     cx.notify();
   }
 
+  /// Saves what a secret is for and shows a failure.
+  fn describe(&mut self, name: &str, description: &str, cx: &mut Context<Self>) {
+    self.error = self.secrets.set_description(name, description).err().map(Into::into);
+    cx.notify();
+  }
+
+  /// Opens the description field in a row, holding the current text.
+  fn start_describing(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    // One field of a row is edited at a time.
+    (self.moving, self.renaming) = (None, None);
+    let current = self.secrets.items.iter().find(|item| item.name == name).map(|item| item.description.clone()).unwrap_or_default();
+    self.describe_input.update(cx, |input, cx| {
+      input.set_value(current, window, cx);
+      input.focus(window, cx);
+    });
+    self.describing = Some(name);
+    cx.notify();
+  }
+
   /// Opens the rename field in a row.
   fn start_rename(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-    self.moving = None;
+    (self.moving, self.describing) = (None, None);
     self.rename_input.update(cx, |input, cx| {
       input.set_value(name.clone(), window, cx);
       input.focus(window, cx);
@@ -462,6 +505,8 @@ impl SecretsList {
     let category = self.secrets.items.iter().find(|item| item.name == name).map(|item| item.category.clone()).unwrap_or_default();
     self.name.update(cx, |input, cx| input.set_value(name.to_owned(), window, cx));
     self.category.update(cx, |input, cx| input.set_value(category, window, cx));
+    let description = self.secrets.items.iter().find(|item| item.name == name).map(|item| item.description.clone()).unwrap_or_default();
+    self.description.update(cx, |input, cx| input.set_value(description, window, cx));
     self.value.update(cx, |input, cx| {
       input.set_value("", window, cx);
       input.focus(window, cx);
@@ -621,6 +666,7 @@ impl SecretsList {
           ),
         ),
       )
+      .child(soft_input(&self.description, cx))
       .child(
         h_flex()
           .gap_2()
@@ -662,6 +708,8 @@ impl SecretsList {
     let (categories, current, list) = (self.secrets.categories(), item.category.clone(), cx.entity());
     let moving = self.moving.as_deref() == Some(item.name.as_str());
     let renaming = self.renaming.as_deref() == Some(item.name.as_str());
+    let describing = self.describing.as_deref() == Some(item.name.as_str());
+    let description = item.description.clone();
     let current_label = if current.is_empty() { SharedString::from("No category") } else { SharedString::from(current.clone()) };
     let selected = self.selected.contains(&item.name);
     let menu_list = list.clone();
@@ -707,6 +755,23 @@ impl SecretsList {
           .min_w_0()
           .child(Label::new(item.name.clone()))
           .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .when(!describing && !description.is_empty(), |column| column.child(Label::new(description.clone()).text_size(FONT_SIZE_SM)))
+          .when(describing, |column| {
+            // The row's own field for the description, with a button that gives up.
+            column.child(
+              h_flex().gap_1().items_center().child(div().flex_1().child(soft_input(&self.describe_input, cx))).child(
+                Button::new(SharedString::from(format!("secret-describe-cancel-{}", item.name)))
+                  .ghost()
+                  .xsmall()
+                  .icon(Icon::empty().path("icons/x.svg"))
+                  .tooltip("Cancel")
+                  .on_click(cx.listener(|this, _, _, cx| {
+                    this.describing = None;
+                    cx.notify();
+                  })),
+              ),
+            )
+          })
           .into_any_element()
       })
       .child(if moving {
@@ -760,9 +825,14 @@ impl SecretsList {
           .dropdown_menu(move |menu, _, cx| {
             let (rename, replace, delete) = (menu_list.clone(), menu_list.clone(), menu_list.clone());
             let (n1, n2, n3, n4, n5) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
+            let (describe, n6) = (menu_list.clone(), name.clone());
             let menu = menu
               .item(
                 PopupMenuItem::new("Rename").on_click(move |_, window, cx| rename.update(cx, |this, cx| this.start_rename(n1.clone(), window, cx))),
+              )
+              .item(
+                PopupMenuItem::new("Edit description")
+                  .on_click(move |_, window, cx| describe.update(cx, |this, cx| this.start_describing(n6.clone(), window, cx))),
               )
               .item(
                 PopupMenuItem::new("Replace value…")
@@ -996,6 +1066,11 @@ impl SecretsList {
   }
 }
 
+/// Whether the name or the description of `item` holds `query`, which is in lower case.
+fn matches_filter(item: &ws_hosting::Secret, query: &str) -> bool {
+  item.name.to_lowercase().contains(query) || item.description.to_lowercase().contains(query)
+}
+
 /// Where the list is kept: the data directory, shared by every profile.
 pub(crate) fn secrets_path() -> PathBuf {
   ws_storage::data_dir().join("secrets.json")
@@ -1015,8 +1090,7 @@ impl Render for SecretsList {
     let sections: Vec<_> = groups
       .into_iter()
       .filter_map(|category| {
-        let rows: Vec<_> =
-          self.secrets.items.iter().filter(|item| item.category == category && item.name.to_lowercase().contains(&query)).cloned().collect();
+        let rows: Vec<_> = self.secrets.items.iter().filter(|item| item.category == category && matches_filter(item, &query)).cloned().collect();
         (!rows.is_empty()).then_some((category, rows))
       })
       .collect();
@@ -1074,7 +1148,7 @@ impl Render for SecretsList {
           })
       }))
       .when(total == 0, |list| list.child(Label::new("No secret is stored yet. Add one, or import an .env file.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
-      .when(total > 0 && searching && !self.secrets.items.iter().any(|item| item.name.to_lowercase().contains(&query)), |list| {
+      .when(total > 0 && searching && !self.secrets.items.iter().any(|item| matches_filter(item, &query)), |list| {
         list.child(Label::new("No secret matches the filter.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
       .child(
