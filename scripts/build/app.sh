@@ -109,6 +109,8 @@ bundle() {
   cp "$project_dir/target/$configuration/ws-desktop" "$app_dir/Contents/MacOS/$product_name"
   # TypeScript loads its standard declarations next to the executable.
   bash "$project_dir/scripts/build/typescript.sh" "$project_dir/target" "$app_dir/Contents/Resources/TypeScript"
+  # The licenses of everything the bundle carries travel with it.
+  bash "$project_dir/scripts/build/licenses.sh" "$app_dir/Contents/Resources/Licenses"
   sed -e "s#@NAME@#$product_name#g" -e "s#@BUNDLE_ID@#$product_bundle_id#g" "$resources/Info.plist" >"$app_dir/Contents/Info.plist"
   if [[ "$configuration" == debug ]]; then
     cp "$resources/DevIcon.icns" "$app_dir/Contents/Resources/DevIcon.icns"

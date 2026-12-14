@@ -25,6 +25,20 @@ pub fn verify_permissions(connection: &Connection, repository: &RepoRef, clone_u
 A `Connection` is an `Account` plus its token. `RepoRef` says which repository a remote URL names; `web_repository(url, accounts)` finds the
 page for **View on …**, using an account to recognize a self-hosted host.
 
+## Credential stores
+
+`KeychainStore` is the system's store: the Keychain through `security` on macOS, the Windows Credential Manager, or a Linux Secret Service
+(both through the `keyring` crate, as bytes, which keeps a piece of a stored file within Windows' entry size). There is no file
+fallback: when no store is available, saving returns the reason.
+
+## Exports, private copies and memory
+
+A secret export is a `.env` file (text values), a plain JSON bundle, or an encrypted bundle: the bundle sealed with XChaCha20-Poly1305
+under a key that Argon2id derives from a password (`ws_hosting::secrets_vault`; the cost parameters are authenticated and bounded when a
+file is read). Exports are written atomically and readable by the user only. A file secret reaches programs as a private copy
+(`secret-files/NAME/`, directory `0700`, file `0600`), removed when the secret is removed or renamed. Values read from the Keychain stay in
+memory for at most 15 minutes and are read again when the list file changes.
+
 ## Where secrets live
 
 | What | Where |

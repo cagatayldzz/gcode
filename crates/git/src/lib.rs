@@ -386,7 +386,7 @@ pub fn file_versions_with_original(path: &Path, file: &Path, original_file: &Pat
     })
     .transpose()?;
 
-  let current_path = workdir.join(file);
+  let current_path = commit::confined(workdir, file)?;
   let current = match fs::symlink_metadata(&current_path) {
     Ok(metadata) if metadata.is_file() => {
       let mut bytes = Vec::new();
@@ -420,6 +420,8 @@ pub fn discard_many(path: &Path, files: &[PathBuf]) -> Result<Vec<(PathBuf, Stri
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
   operation::require_idle(&repository)?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?.to_path_buf();
+  // Nothing is touched when one of the paths points out of the repository.
+  commit::validate_paths(files)?;
   let tree = repository.head().ok().and_then(|head| head.peel_to_tree().ok());
   let (committed, new): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|file| tree.as_ref().is_some_and(|tree| tree.get_path(file).is_ok()));
   let mut failed = Vec::new();
@@ -447,7 +449,15 @@ pub fn discard_many(path: &Path, files: &[PathBuf]) -> Result<Vec<(PathBuf, Stri
     }
     let mut folders = std::collections::BTreeSet::new();
     for file in &new {
-      match std::fs::remove_file(workdir.join(file)) {
+      // A folder that became a symbolic link since the list was read must not lead the removal elsewhere.
+      let target = match commit::confined(&workdir, file) {
+        Ok(target) => target,
+        Err(error) => {
+          failed.push(((*file).clone(), error));
+          continue;
+        }
+      };
+      match std::fs::remove_file(target) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
           failed.push(((*file).clone(), format!("Could not remove {}: {error}", file.display())))
         }

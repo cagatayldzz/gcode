@@ -9,7 +9,7 @@ release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 
 assert_contains "pull_request:" "$ci" "CI runs on pull requests"
-for job in Checks Lint Test Interface; do
+for job in Checks Lint Test Interface "Minimum Rust"; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
 assert_contains "bash scripts/ci/test-workspace.sh full" "$ci" "CI runs the full workspace on macOS"
@@ -45,11 +45,15 @@ support_matrix="$(cat apps/gcode-web/guide/platforms.md)"
 while IFS= read -r platform; do
   assert_contains "$platform." "$support_matrix" "the support matrix documents the archive suffix for $platform"
 done < <(sed -nE 's/.*platform: ([a-z0-9_-]+),.*/\1/p' <<<"$release")
-assert_contains 'gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt' "$release" "publishing uploads platform archives and their checksum manifest"
+publisher="$(cat scripts/release/release.sh)"
+assert_contains 'gh release create "$tag" ./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt' "$publisher" "publishing uploads the archives, the SBOM and the checksum manifest"
 assert_not_contains "install.sh" "$release" "publishing omits the standalone installer"
-assert_contains 'git push origin "refs/tags/$RELEASE_TAG"' "$release" "the tag is pushed with git before the release is created"
-assert_contains "--verify-tag" "$release" "the release uses the tag that was pushed"
-assert_contains "--draft" "$release" "the release is created as a draft first"
+assert_contains "--draft" "$publisher" "the release is created as a draft first"
+assert_contains "bash scripts/release/release.sh publish" "$release" "publishing goes through the retryable script"
+assert_contains "bash scripts/release/release.sh gate" "$prepare_job" "nothing is prepared for a commit whose CI did not succeed"
+assert_contains "bash scripts/release/release.sh sign" "$release" "the checksum list is signed"
+assert_contains "UPDATE_PUBLIC_KEY: \${{ vars.UPDATE_PUBLIC_KEY }}" "$release" "release builds carry the public key of the updates"
+assert_contains "actions/attest-build-provenance@" "$release" "release files carry signed provenance"
 assert_contains "sha256sum --check SHA256SUMS.txt" "$release" "checksums are verified before publishing"
 assert_contains "bash scripts/release/release.sh finalize" "$release" "assets are finalized by the release script"
 
@@ -60,6 +64,7 @@ inputs_line="$(grep -n 'release-inputs' <<<"$action" | head -n 1 | cut -d: -f1)"
 assert_contains "bash scripts/release/notarize-app.sh" "$action" "the macOS build notarizes the app"
 assert_contains "cargo build --locked --release -p ws-desktop" "$action" "the other platforms build the release executable"
 assert_contains "bash scripts/release/release.sh package" "$action" "the build packages with the release script"
+assert_contains "UPDATE_TEAM_ID" "$action" "the release build knows which team must sign its updates"
 
 for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
   assert_contains "secrets.$variable" "$release" "release reads $variable"
@@ -87,5 +92,10 @@ for file in .github/workflows/*.yml .github/actions/*/action.yml scripts/*/*.sh;
     failures=$((failures + 1))
   fi
 done
+
+platforms="$(cat .github/workflows/platforms.yml)"
+assert_contains "runs-on: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"
+assert_contains "platform_smoke" "$platforms" "the terminal is exercised on ConPTY"
+assert_contains "test-linux-desktop.sh" "$platforms" "Linux is started under X11 and Wayland"
 
 finish

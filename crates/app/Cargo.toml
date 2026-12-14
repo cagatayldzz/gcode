@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 ws-ui.workspace = true
+ws-updater.workspace = true
 ws-storage.workspace = true
 ws-extensions.workspace = true
 ws-issues.workspace = true

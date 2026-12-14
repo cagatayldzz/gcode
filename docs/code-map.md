@@ -7,6 +7,7 @@ repository/
 ├── product.toml           the ONE place the product's name is written
 ├── apps/gcode-mac/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
+├── apps/release-sign/     signs the checksum list of a release (CI only)
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate
@@ -107,7 +108,7 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | `mention_picker.rs` | the project list opened by `⇧⌘M` |
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
 | `project_settings.rs` | per-project settings: General (display name, folder rename, repository rename, Git remote), Appearance, Index, Remove; the workspace applies a save in `workspace/projects.rs` (`apply_project_settings`) |
-| `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle, both plain text, so an export asks first and is written with mode `0600`), rename, replace, bulk move and delete |
+| `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle in plain text, or a bundle sealed under a password by `ws_hosting::secrets_vault`; every export is written with mode `0600`), rename, replace, bulk move and delete |
 | `disk_usage.rs` | the Disk usage section of the Projects folder page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `project_manager.rs` | the project list and categories on the Projects page of Settings (the folder setting is the Projects folder page) |
 | `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |
@@ -146,7 +147,7 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification. `redact` (`redact_text`, `scan_diff`, `redact_diff`, `is_sensitive_file`) finds likely credentials by shape and hides their values; every log line goes through it |
-| **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in), `Release` |
+| **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in; macOS), `run_watcher` (Linux and Windows), `verify_signature`, `Release` |
 | **`ws-extensions`** | See [Extensions](./extensions.md): `fetch_index`, `install`, `uninstall`, `installed`, `Available`, `Manifest`, and the sandboxed script runtime (`Script`, `Host`, `View`) |
 | **`ws-version`** | `is_newer` |
 | **`ws-capture`** | `cargo run -p ws-capture -- window\|screen [--out FILE] [--delay SECONDS]`: saves a PNG (default `<data dir>/captures/`) with macOS `screencapture`; needs Accessibility and Screen Recording access for the terminal |

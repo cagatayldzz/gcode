@@ -39,6 +39,8 @@ pub struct Release {
   pub archive_name: String,
   pub archive_url: String,
   pub checksums_url: String,
+  /// The signature over the checksum list; releases made without a signing key have none.
+  pub signature_url: Option<String>,
 }
 
 impl Release {
@@ -82,6 +84,17 @@ fn strip_links(text: &str) -> String {
   output
 }
 
+/// The release platform of an operating system and processor, as asset names write it; `None` when no release is built for it.
+pub fn platform_of(os: &str, arch: &str) -> Option<&'static str> {
+  match (os, arch) {
+    ("macos", "aarch64") => Some("macos-arm64"),
+    ("linux", "x86_64") => Some("linux-x86_64"),
+    ("linux", "aarch64") => Some("linux-aarch64"),
+    ("windows", "x86_64") => Some("windows-x86_64"),
+    _ => None,
+  }
+}
+
 /// `owner/name` of the GitHub repository that publishes releases.
 pub fn repository_slug() -> Option<&'static str> {
   REPOSITORY.strip_prefix("https://github.com/").map(|slug| slug.trim_end_matches('/').trim_end_matches(".git")).filter(|s| s.contains('/'))
@@ -118,9 +131,8 @@ pub fn check(current: &str) -> Result<Option<Release>, UpdateError> {
 
 /// Fetch and validate the release metadata for the current installed version.
 fn ask(current: &str) -> Result<Option<Release>, UpdateError> {
-  if !cfg!(target_arch = "aarch64") {
-    return Err(UpdateError::new(format!("{} releases are published for Apple Silicon Macs only.", ws_product::NAME)));
-  }
+  let platform = platform_of(std::env::consts::OS, std::env::consts::ARCH)
+    .ok_or_else(|| UpdateError::new(format!("{} releases are not published for this system.", ws_product::NAME)))?;
   let slug = repository_slug().ok_or_else(|| UpdateError::new("The release repository is not configured."))?;
   let (status, body) = process::get(&format!("https://api.github.com/repos/{slug}/releases/latest"))?;
   match status {
@@ -129,19 +141,20 @@ fn ask(current: &str) -> Result<Option<Release>, UpdateError> {
     403 | 429 => return Err(UpdateError::new("GitHub is rate limiting requests. Try again later.")),
     other => return Err(UpdateError::new(format!("GitHub answered with status {other}."))),
   }
-  let release = parse_release(&body, slug)?;
+  let release = parse_release(&body, slug, platform)?;
   Ok(is_newer(&release.version, current).then_some(release))
 }
 
 /// Reads a `releases/latest` response. Asset URLs must be GitHub release
 /// downloads of this repository and tag, so a tampered response cannot point the
 /// updater elsewhere.
-pub fn parse_release(json: &str, slug: &str) -> Result<Release, UpdateError> {
+pub fn parse_release(json: &str, slug: &str, platform: &str) -> Result<Release, UpdateError> {
   let invalid = || UpdateError::new("The latest release is missing required information.");
   let value: serde_json::Value = serde_json::from_str(json).map_err(|_| UpdateError::new("Could not read the release information."))?;
   let tag = value["tag_name"].as_str().ok_or_else(invalid)?;
   let version = tag.strip_prefix('v').filter(|v| is_plain_version(v)).ok_or_else(invalid)?;
-  let archive_name = format!("{}-{tag}-macos-arm64.zip", ws_product::NAME);
+  let extension = if platform.starts_with("linux") { "tar.gz" } else { "zip" };
+  let archive_name = format!("{}-{tag}-{platform}.{extension}", ws_product::NAME);
   let prefix = format!("https://github.com/{slug}/releases/download/{tag}/");
   let asset = |name: &str| -> Result<String, UpdateError> {
     let url =
@@ -155,6 +168,7 @@ pub fn parse_release(json: &str, slug: &str) -> Result<Release, UpdateError> {
     page_url: value["html_url"].as_str().filter(|url| url.starts_with(&format!("https://github.com/{slug}/"))).unwrap_or_default().to_string(),
     archive_url: asset(&archive_name)?,
     checksums_url: asset(CHECKSUMS_NAME)?,
+    signature_url: asset(&format!("{CHECKSUMS_NAME}.sig")).ok(),
     archive_name,
   })
 }

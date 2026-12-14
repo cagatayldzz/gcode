@@ -1,0 +1,20 @@
+# Third-party notices
+
+The project's own code is licensed under Apache-2.0 (see [LICENSE](LICENSE)). The material below is distributed with it and keeps its own
+license.
+
+## Assets built into the application
+
+| Asset | License | Text |
+| --- | --- | --- |
+| Geist and Geist Mono fonts | SIL Open Font License 1.1 | [GEIST-OFL.txt](crates/ui/assets/fonts/GEIST-OFL.txt) |
+| Inter font | SIL Open Font License 1.1 | [INTER-OFL.txt](crates/ui/assets/fonts/INTER-OFL.txt) |
+| Seti file icons and theme mappings | MIT | [LICENSE.txt](crates/ui/assets/seti/LICENSE.txt) |
+
+## Rust dependencies
+
+Every packaged build carries `DEPENDENCIES.txt`, generated from `Cargo.lock` by `scripts/build/licenses.sh`: each crate with its version,
+declared license and the license files its authors ship. The licenses a dependency may have are listed in `deny.toml`, and CI fails on any
+other.
+
+The application also carries the TypeScript compiler and its declaration files (Apache-2.0), with the license that ships with them.

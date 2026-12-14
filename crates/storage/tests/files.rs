@@ -141,3 +141,69 @@ fn a_private_write_is_owner_only_and_narrows_an_older_copy() {
   assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
   std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Creating a new file never writes through a symbolic link, whether or not the link points at something.
+#[cfg(unix)]
+#[test]
+fn a_new_file_never_goes_through_a_symbolic_link() {
+  let directory = tempfile::tempdir().unwrap();
+  let existing = directory.path().join("existing");
+  std::fs::write(&existing, "keep").unwrap();
+  for (name, target) in [("to-file", existing.clone()), ("dangling", directory.path().join("missing"))] {
+    let link = directory.path().join(name);
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(ws_storage::write_new(&link, b"planted").is_err());
+  }
+  assert_eq!(std::fs::read_to_string(&existing).unwrap(), "keep");
+  assert!(!directory.path().join("missing").exists());
+  // A private write through a dangling link is refused instead of creating the place it points at.
+  assert!(ws_storage::write_private(&directory.path().join("dangling"), b"secret").is_err());
+  assert!(!directory.path().join("missing").exists());
+}
+
+/// While many threads save the same file, a reader only ever sees one whole version, and no temporary file is left.
+#[test]
+fn concurrent_saves_are_never_seen_half_written() {
+  use std::sync::atomic::{AtomicBool, Ordering};
+
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("state");
+  let version = |byte: u8| vec![byte; 256 * 1024];
+  ws_storage::write_atomic(&path, &version(b'a')).unwrap();
+  let done = AtomicBool::new(false);
+  std::thread::scope(|scope| {
+    let reader = scope.spawn(|| {
+      while !done.load(Ordering::Relaxed) {
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.len() == 256 * 1024 && bytes.iter().all(|byte| *byte == bytes[0]), "a torn file was read");
+      }
+    });
+    let writers: Vec<_> = (b'a'..=b'f')
+      .map(|byte| {
+        let (path, bytes) = (&path, version(byte));
+        scope.spawn(move || (0..10).for_each(|_| ws_storage::write_atomic(path, &bytes).unwrap()))
+      })
+      .collect();
+    let results: Vec<_> = writers.into_iter().map(|writer| writer.join()).collect();
+    done.store(true, Ordering::Relaxed);
+    reader.join().unwrap();
+    results.into_iter().for_each(|result| result.unwrap());
+  });
+  assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+/// A save against a version that another writer has since replaced is refused, also when the content has the same length.
+#[test]
+fn a_stale_save_loses_to_the_newer_one() {
+  let directory = tempfile::tempdir().unwrap();
+  let path = directory.path().join("document");
+  std::fs::write(&path, "first").unwrap();
+  let opened = ws_storage::FileVersion::read(&path).unwrap();
+  std::fs::write(&path, "other").unwrap();
+  assert!(!ws_storage::write_if_current(&path, b"stale", opened.as_ref()).unwrap());
+  assert_eq!(std::fs::read_to_string(&path).unwrap(), "other");
+  // A file that was deleted meanwhile is not silently recreated either.
+  std::fs::remove_file(&path).unwrap();
+  assert!(!ws_storage::write_if_current(&path, b"stale", opened.as_ref()).unwrap());
+  assert!(!path.exists());
+}

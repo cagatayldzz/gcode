@@ -119,6 +119,20 @@ pub(crate) fn validate_paths(files: &[PathBuf]) -> Result<(), String> {
   Ok(())
 }
 
+/// The place of `file` in the working folder, refused when it would leave the repository: a path with `..` or an absolute part, or
+/// one below a symbolic link, which could point anywhere. The file itself may be a link; callers look at it without following it.
+pub(crate) fn confined(workdir: &Path, file: &Path) -> Result<PathBuf, String> {
+  validate_paths(std::slice::from_ref(&file.to_path_buf()))?;
+  let mut parent = workdir.to_path_buf();
+  for part in file.parent().into_iter().flat_map(Path::components) {
+    parent.push(part);
+    if fs::symlink_metadata(&parent).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+      return Err(format!("{} is behind a symbolic link.", file.display()));
+    }
+  }
+  Ok(workdir.join(file))
+}
+
 /// Prepare the requested commit in a temporary index and reconcile the real index afterward.
 fn build_commit(path: &Path, files: &[PathBuf], summary: &str, description: &str, amend: bool, staged: bool) -> Result<CommitOutcome, String> {
   let summary = summary.trim();

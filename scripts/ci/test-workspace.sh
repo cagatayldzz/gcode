@@ -15,5 +15,14 @@ read -r -a flags <<<"${CI_CARGO_FLAGS:---locked}"
 case "${2:-test}" in
   lint) cargo clippy "${flags[@]}" "${selection[@]}" --all-targets -- -D warnings ;;
   test) cargo test "${flags[@]}" "${selection[@]}" ;;
-  *) echo "Expected lint or test." >&2; exit 2 ;;
+  # Only that it compiles: what the oldest supported compiler is asked.
+  check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
+  # The tests with generated input; PROPTEST_CASES says how many cases each tries.
+  fuzz) cargo test "${flags[@]}" "${selection[@]}" --test '*_fuzz' ;;
+  # A line coverage report of the tests, in lcov form and as a table.
+  coverage)
+    cargo llvm-cov "${flags[@]}" "${selection[@]}" --lcov --output-path coverage.lcov
+    cargo llvm-cov report --summary-only
+    ;;
+  *) echo "Expected lint, test, check, fuzz or coverage." >&2; exit 2 ;;
 esac

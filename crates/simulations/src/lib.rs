@@ -25,6 +25,7 @@ pub fn update_release() -> ws_updater::Release {
     archive_name: String::new(),
     archive_url: String::new(),
     checksums_url: String::new(),
+    signature_url: None,
   }
 }
 

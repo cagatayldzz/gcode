@@ -1,4 +1,4 @@
-# The rules of the dependency check in .github/workflows/security.yml (`cargo deny check advisories sources`).
+# The rules of the dependency check in .github/workflows/security.yml (`cargo deny check advisories licenses sources`).
 # How findings are triaged, and how long an exception may last, is in docs/security.md.
 
 [advisories]
@@ -15,3 +15,24 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
+
+[licenses]
+# What a dependency may be licensed under. All are permissive, except MPL-2.0, whose copyleft stays within its own files.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "NCSA",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]

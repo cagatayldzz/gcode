@@ -22,7 +22,7 @@ fn release_json(tag: &str, archive_url: &str) -> String {
 #[test]
 fn parses_a_release_with_its_assets() {
   let url = format!("https://github.com/{SLUG}/releases/download/v1.2.3/{}", archive("v1.2.3"));
-  let release = parse_release(&release_json("v1.2.3", &url), SLUG).unwrap();
+  let release = parse_release(&release_json("v1.2.3", &url), SLUG, "macos-arm64").unwrap();
   assert_eq!(release.version, "1.2.3");
   assert_eq!(release.tag, "v1.2.3");
   assert_eq!(release.archive_name, archive("v1.2.3"));
@@ -35,28 +35,28 @@ fn parses_a_release_with_its_assets() {
 #[test]
 fn rejects_assets_hosted_elsewhere_or_for_another_tag() {
   let other_host = format!("https://evil.example/{}", archive("v1.2.3"));
-  assert!(parse_release(&release_json("v1.2.3", &other_host), SLUG).is_err());
+  assert!(parse_release(&release_json("v1.2.3", &other_host), SLUG, "macos-arm64").is_err());
   let other_tag = format!("https://github.com/{SLUG}/releases/download/v9.9.9/{}", archive("v1.2.3"));
-  assert!(parse_release(&release_json("v1.2.3", &other_tag), SLUG).is_err());
+  assert!(parse_release(&release_json("v1.2.3", &other_tag), SLUG, "macos-arm64").is_err());
   let other_repository = format!("https://github.com/someone/else/releases/download/v1.2.3/{}", archive("v1.2.3"));
-  assert!(parse_release(&release_json("v1.2.3", &other_repository), SLUG).is_err());
+  assert!(parse_release(&release_json("v1.2.3", &other_repository), SLUG, "macos-arm64").is_err());
 }
 
 #[test]
 fn rejects_malformed_tags_and_missing_assets() {
   let url = format!("https://github.com/{SLUG}/releases/download/nightly/{}", archive("nightly"));
-  assert!(parse_release(&release_json("nightly", &url), SLUG).is_err());
-  assert!(parse_release(r#"{"tag_name":"v1.0.0","assets":[]}"#, SLUG).is_err());
-  assert!(parse_release("not json", SLUG).is_err());
+  assert!(parse_release(&release_json("nightly", &url), SLUG, "macos-arm64").is_err());
+  assert!(parse_release(r#"{"tag_name":"v1.0.0","assets":[]}"#, SLUG, "macos-arm64").is_err());
+  assert!(parse_release("not json", SLUG, "macos-arm64").is_err());
   let pre_release = format!("https://github.com/{SLUG}/releases/download/v1.0.0-beta/{}", archive("v1.0.0-beta"));
-  assert!(parse_release(&release_json("v1.0.0-beta", &pre_release), SLUG).is_err(), "only plain x.y.z tags are releases");
+  assert!(parse_release(&release_json("v1.0.0-beta", &pre_release), SLUG, "macos-arm64").is_err(), "only plain x.y.z tags are releases");
 }
 
 #[test]
 fn a_page_link_outside_the_repository_is_dropped() {
   let url = format!("https://github.com/{SLUG}/releases/download/v1.0.0/{}", archive("v1.0.0"));
   let json = release_json("v1.0.0", &url).replace(&format!("https://github.com/{SLUG}/releases/tag/v1.0.0"), "https://evil.example/");
-  assert_eq!(parse_release(&json, SLUG).unwrap().page_url, "");
+  assert_eq!(parse_release(&json, SLUG, "macos-arm64").unwrap().page_url, "");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn the_repository_slug_comes_from_the_workspace() {
 #[test]
 fn release_notes_lose_markdown_markers() {
   let url = format!("https://github.com/{SLUG}/releases/download/v1.0.0/{}", archive("v1.0.0"));
-  let mut release = parse_release(&release_json("v1.0.0", &url), SLUG).unwrap();
+  let mut release = parse_release(&release_json("v1.0.0", &url), SLUG, "macos-arm64").unwrap();
   release.notes = "## New Features\n\n- Added updates ([b096ff5](https://github.com/o/r/commit/b096ff5))\n- See [docs](https://x.y) now".into();
   assert_eq!(release.plain_notes(), "New Features\n\n• Added updates (b096ff5)\n• See docs now");
 }
