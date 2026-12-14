@@ -1,0 +1,4 @@
+#!/bin/bash
+# A stand-in for an app that hangs: it ignores the request to quit.
+trap '' TERM
+exec sleep 120

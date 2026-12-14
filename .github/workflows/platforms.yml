@@ -17,7 +17,9 @@ permissions:
 
 concurrency:
   group: platforms-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer run replaces the older one, pushes to main included: these jobs are slow, and one that hangs must not keep the next
+  # commit waiting. The release does not depend on this workflow, so a cancelled run blocks nothing.
+  cancel-in-progress: true
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -26,7 +28,7 @@ jobs:
   linux:
     name: Linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the desktop libraries and test services
@@ -41,17 +43,19 @@ jobs:
           shared-key: platforms-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the terminal
+        timeout-minutes: 15
         run: cargo test --locked -p ws-terminal
       - name: Build the app
+        timeout-minutes: 30
         run: cargo build --locked -p ws-desktop
       - name: Test the credential store, then start the app under X11 and Wayland
-        timeout-minutes: 30
+        timeout-minutes: 20
         run: dbus-run-session -- bash scripts/ci/test-linux-desktop.sh target/debug/ws-desktop
 
   windows:
     name: Windows
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -63,17 +67,21 @@ jobs:
           shared-key: platforms-windows
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the terminal on ConPTY
+        timeout-minutes: 15
         run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
       - name: Test the Credential Manager
+        timeout-minutes: 20
         env:
           REQUIRE_SYSTEM_VAULT: "1"
         run: cargo test --locked -p ws-hosting --test system_vault
       - name: Test the clipboard
-        timeout-minutes: 30
+        timeout-minutes: 20
         env:
           REQUIRE_SYSTEM_CLIPBOARD: "1"
         run: cargo test --locked -p ws-app --test clipboard --test shortcuts
       - name: Build the app
+        timeout-minutes: 30
         run: cargo build --locked -p ws-desktop
       - name: Start the app
+        timeout-minutes: 5
         run: bash scripts/ci/smoke-launch.sh target/debug/ws-desktop.exe
