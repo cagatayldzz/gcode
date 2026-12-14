@@ -160,11 +160,17 @@ jobs:
         run: |
           cd dist
           sha256sum --check SHA256SUMS.txt
+      # Create the tag with git instead of letting the release API create it: the API call was refused with a 403 although the job
+      # holds the contents write permission. The tag points at the commit that was tested and built.
+      - name: Create the release tag
+        run: |
+          git tag "$RELEASE_TAG" "$RELEASE_SHA"
+          git push origin "refs/tags/$RELEASE_TAG"
       - name: Publish GitHub release
         run: |
           cd dist
           product="$(bash ../scripts/lib/product.sh name)"
           gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --title "$product ${RELEASE_TAG#v}" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$product ${RELEASE_TAG#v}" \
             --notes-file RELEASE_NOTES.md --draft
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

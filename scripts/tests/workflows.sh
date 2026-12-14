@@ -47,6 +47,8 @@ while IFS= read -r platform; do
 done < <(sed -nE 's/.*platform: ([a-z0-9_-]+),.*/\1/p' <<<"$release")
 assert_contains 'gh release create "$RELEASE_TAG" ./*.zip ./*.tar.gz SHA256SUMS.txt' "$release" "publishing uploads platform archives and their checksum manifest"
 assert_not_contains "install.sh" "$release" "publishing omits the standalone installer"
+assert_contains 'git push origin "refs/tags/$RELEASE_TAG"' "$release" "the tag is pushed with git before the release is created"
+assert_contains "--verify-tag" "$release" "the release uses the tag that was pushed"
 assert_contains "--draft" "$release" "the release is created as a draft first"
 assert_contains "sha256sum --check SHA256SUMS.txt" "$release" "checksums are verified before publishing"
 assert_contains "bash scripts/release/release.sh finalize" "$release" "assets are finalized by the release script"
