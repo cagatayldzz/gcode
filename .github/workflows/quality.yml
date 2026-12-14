@@ -39,6 +39,8 @@ jobs:
           shared-key: coverage-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Measure the coverage of the core packages
+        # Naming the shell turns `pipefail` on: without it a failing test would be hidden behind `tee`.
+        shell: bash
         run: |
           bash scripts/ci/test-workspace.sh core coverage | tee summary.txt
           { echo '```'; cat summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"

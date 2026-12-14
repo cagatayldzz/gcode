@@ -17,6 +17,16 @@ fn shell(script: &str) -> (String, Vec<String>) {
   }
 }
 
+/// `script`, followed by a wait that keeps the program alive. What is printed immediately before a program exits can be lost on Linux
+/// and Windows (see the platform guide), so a test of what reaches the screen must not race the exit. Dropping the session ends the wait.
+fn lingering(script: &str) -> String {
+  if cfg!(windows) {
+    format!("{script} & ping -n 30 127.0.0.1 >nul")
+  } else {
+    format!("{script}; sleep 30")
+  }
+}
+
 /// A session running `script`, with the events it reports.
 fn start(script: &str, directory: Option<&Path>, environment: Vec<(String, String)>) -> (Session, mpsc::Receiver<SessionEvent>) {
   let (sender, receiver) = mpsc::channel();
@@ -56,16 +66,17 @@ fn exit_code(receiver: &mpsc::Receiver<SessionEvent>) -> Option<i32> {
 /// What a program prints reaches the screen, and its exit code reaches the owner.
 #[test]
 fn output_and_the_exit_code_arrive() {
-  let (session, receiver) = start(if cfg!(windows) { "echo ready & exit 3" } else { "echo ready; exit 3" }, None, Vec::new());
-  assert_eq!(exit_code(&receiver), Some(3));
+  let (session, receiver) =
+    start(if cfg!(windows) { "echo ready & ping -n 3 127.0.0.1 >nul & exit 3" } else { "echo ready; sleep 2; exit 3" }, None, Vec::new());
   wait_for(&session, "ready");
+  assert_eq!(exit_code(&receiver), Some(3));
 }
 
 /// What is typed, ending with the Enter key, reaches the program.
 #[test]
 fn typed_input_reaches_the_program() {
   let script = if cfg!(windows) { "set /p line= & echo got:!line!" } else { "read line; echo got:$line" };
-  let (session, _receiver) = start(script, None, Vec::new());
+  let (session, _receiver) = start(&lingering(script), None, Vec::new());
   session.write(b"hello\r".as_slice());
   wait_for(&session, "got:hello");
 }
@@ -77,7 +88,7 @@ fn folders_and_variables_are_passed_on() {
   let folder = temp.path().join("smoke dir ü");
   std::fs::create_dir(&folder).unwrap();
   let script = if cfg!(windows) { "cd & echo value:%SMOKE_VALUE%" } else { "pwd; echo value:$SMOKE_VALUE" };
-  let (session, _receiver) = start(script, Some(&folder), vec![("SMOKE_VALUE".into(), "kept".into())]);
+  let (session, _receiver) = start(&lingering(script), Some(&folder), vec![("SMOKE_VALUE".into(), "kept".into())]);
   wait_for(&session, "smoke dir ü");
   wait_for(&session, "value:kept");
 }

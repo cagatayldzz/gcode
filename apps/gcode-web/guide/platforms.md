@@ -11,6 +11,11 @@ Choose the archive for your system from the [latest release](https://github.com/
 The macOS workspace suite covers editor, Git, terminal, hosting, and AI commit generation behavior. Linux desktop builds use native graphics and window-system libraries. The **Platforms** workflow exercises the terminal (ConPTY and Unix pseudo-terminals) and the credential store on Windows and Linux, and
 starts the app on Windows, under X11 and under Wayland; it does not test the interface itself, clipboard, keyboard layouts or IME there.
 
+## Known limits on Linux and Windows
+
+The last lines a program prints immediately before it exits may not appear in the terminal. On Linux the terminal library drops what it
+read when the screen is being drawn at the moment the program ends; on Windows the pseudo-console can deliver it after the exit.
+
 ## Credentials
 
 Tokens and secrets are kept in the macOS Keychain, the Windows Credential Manager, or a Linux Secret Service (GNOME Keyring, KWallet).
