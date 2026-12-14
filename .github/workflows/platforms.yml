@@ -45,6 +45,7 @@ jobs:
       - name: Build the app
         run: cargo build --locked -p ws-desktop
       - name: Test the credential store, then start the app under X11 and Wayland
+        timeout-minutes: 30
         run: dbus-run-session -- bash scripts/ci/test-linux-desktop.sh target/debug/ws-desktop
 
   windows:
@@ -68,6 +69,7 @@ jobs:
           REQUIRE_SYSTEM_VAULT: "1"
         run: cargo test --locked -p ws-hosting --test system_vault
       - name: Test the clipboard
+        timeout-minutes: 30
         env:
           REQUIRE_SYSTEM_CLIPBOARD: "1"
         run: cargo test --locked -p ws-app --test clipboard --test shortcuts

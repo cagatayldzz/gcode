@@ -115,14 +115,8 @@ impl Workspace {
       cx,
       cx.listener(|this, _, window, cx| {
         let ready = matches!(this.settings.read(cx).updates.update, AppUpdate::Ready(_));
-        // Let the user continue working after verification and preserve editor recovery before restarting.
+        // Let the user continue working after verification; the restart itself preserves unsaved text first.
         let simulated = ws_simulations::is_active(cx);
-        if ready && !simulated {
-          if let Err(error) = this.flush_editor_recovery(cx) {
-            window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before restarting.")), cx);
-            return;
-          }
-        }
         this.settings.update(cx, |model, cx| {
           model.updates.report_rail_result = true;
           if ready {
