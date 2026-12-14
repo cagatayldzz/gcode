@@ -1,6 +1,9 @@
-//! The application: startup, windows and key bindings. `apps/gcode-mac` only calls [`run`].
+//! The application: startup, windows and key bindings. `apps/gcode-desktop` only calls [`run`].
+
+mod shortcuts;
 
 use gpui_kit::*;
+pub use shortcuts::platform_binding;
 use std::sync::Arc;
 use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
@@ -37,6 +40,13 @@ fn extensions() -> Registry {
   ]))
 }
 
+/// The binding of a command, written with the keys it has on macOS; see [`platform_binding`].
+fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
+  let (keys, context) = platform_binding(cfg!(target_os = "macos"), keys, context);
+  // A binding holds its keys for as long as the app runs, and each one is made once, at the start.
+  KeyBinding::new(Box::leak(keys.into_boxed_str()), action, context.as_deref())
+}
+
 /// Starts the application and runs it until it quits.
 pub fn run() {
   // After an update on Linux or Windows the replaced executable is started only to watch the new one.
@@ -58,66 +68,69 @@ pub fn run() {
     gpui_kit::init(cx);
     cx.activate(true);
     cx.bind_keys([
-      KeyBinding::new("cmd-q", Quit, None),
-      KeyBinding::new("cmd-,", OpenSettings, None),
-      KeyBinding::new("cmd-t", NewTerminal, None),
-      KeyBinding::new("cmd-p", GoToFile, None),
-      KeyBinding::new("cmd-shift-p", OpenCommandPalette, None),
-      KeyBinding::new("cmd-s", SaveFile, None),
-      KeyBinding::new("ctrl-.", gpui_kit::base::input::ToggleCodeActions, Some("Input && mode == editor")),
-      KeyBinding::new("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-k cmd-c", AddLineComment, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-k cmd-u", RemoveLineComment, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-f", FindInFile, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-alt-f", ReplaceInFile, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-shift-f", SearchProject, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-d", SelectNextOccurrence, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-/", ToggleLineComment, Some("Input && mode == editor")),
+      bind("cmd-q", Quit, None),
+      bind("cmd-,", OpenSettings, None),
+      bind("cmd-t", NewTerminal, None),
+      bind("cmd-p", GoToFile, None),
+      bind("cmd-shift-p", OpenCommandPalette, None),
+      bind("cmd-s", SaveFile, None),
+      bind("ctrl-.", gpui_kit::base::input::ToggleCodeActions, Some("Input && mode == editor")),
+      bind("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
+      bind("cmd-k cmd-c", AddLineComment, Some("Input && mode == editor")),
+      bind("cmd-k cmd-u", RemoveLineComment, Some("Input && mode == editor")),
+      bind("cmd-f", FindInFile, Some("Input && mode == editor")),
+      bind("cmd-alt-f", ReplaceInFile, Some("Input && mode == editor")),
+      bind("cmd-shift-f", SearchProject, Some("Input && mode == editor")),
+      bind("cmd-d", SelectNextOccurrence, Some("Input && mode == editor")),
+      bind("cmd-/", ToggleLineComment, Some("Input && mode == editor")),
       // Match the macOS block comment shortcut in code editors.
-      KeyBinding::new("shift-alt-a", ToggleBlockComment, Some("Input && mode == editor")),
+      bind("shift-alt-a", ToggleBlockComment, Some("Input && mode == editor")),
       // Match the standard macOS line commands, scoped to code editors.
-      KeyBinding::new("alt-up", MoveLineUp, Some("Input && mode == editor")),
-      KeyBinding::new("alt-down", MoveLineDown, Some("Input && mode == editor")),
-      KeyBinding::new("shift-alt-up", DuplicateLineUp, Some("Input && mode == editor")),
-      KeyBinding::new("shift-alt-down", DuplicateLineDown, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-shift-k", DeleteLine, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-x", CutEditorText, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),
-      KeyBinding::new("cmd-k cmd-u", ws_ui::CloseSavedEditorTabs, Some("EditorGroup")),
+      bind("alt-up", MoveLineUp, Some("Input && mode == editor")),
+      bind("alt-down", MoveLineDown, Some("Input && mode == editor")),
+      bind("shift-alt-up", DuplicateLineUp, Some("Input && mode == editor")),
+      bind("shift-alt-down", DuplicateLineDown, Some("Input && mode == editor")),
+      bind("cmd-shift-k", DeleteLine, Some("Input && mode == editor")),
+      bind("cmd-x", CutEditorText, Some("Input && mode == editor")),
+      bind("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),
+      bind("cmd-k cmd-u", ws_ui::CloseSavedEditorTabs, Some("EditorGroup")),
       // Editor navigation and debugging follow the standard desktop bindings.
-      KeyBinding::new("cmd-shift-o", ShowOutline, Some("Input && mode == editor")),
-      KeyBinding::new("shift-alt-f", FormatDocument, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-k cmd-f", FormatSelection, Some("Input && mode == editor")),
-      KeyBinding::new("alt-f8", NextProblem, Some("Input && mode == editor")),
-      KeyBinding::new("shift-alt-f8", PreviousProblem, Some("Input && mode == editor")),
-      KeyBinding::new("ctrl-g", GoToLine, Some("Input && mode == editor")),
-      KeyBinding::new("shift-f12", FindReferences, Some("Input && mode == editor")),
-      KeyBinding::new("f5", DebugNodeFile, Some("Input && mode == editor")),
-      KeyBinding::new("cmd-w", CloseTab, None),
+      bind("cmd-shift-o", ShowOutline, Some("Input && mode == editor")),
+      bind("shift-alt-f", FormatDocument, Some("Input && mode == editor")),
+      bind("cmd-k cmd-f", FormatSelection, Some("Input && mode == editor")),
+      bind("alt-f8", NextProblem, Some("Input && mode == editor")),
+      bind("shift-alt-f8", PreviousProblem, Some("Input && mode == editor")),
+      bind("ctrl-g", GoToLine, Some("Input && mode == editor")),
+      bind("shift-f12", FindReferences, Some("Input && mode == editor")),
+      bind("f5", DebugNodeFile, Some("Input && mode == editor")),
+      bind("cmd-w", CloseTab, None),
       // The Changes and History lists of the Git view, while one has the keyboard.
-      KeyBinding::new("up", SelectPreviousRow, Some("ChangesList")),
-      KeyBinding::new("down", SelectNextRow, Some("ChangesList")),
-      KeyBinding::new("up", SelectPreviousRow, Some("HistoryList")),
-      KeyBinding::new("down", SelectNextRow, Some("HistoryList")),
-      KeyBinding::new("cmd-j", ToggleTerminal, None),
-      KeyBinding::new("cmd-alt-j", ws_ui::ToggleTerminalDock, None),
-      KeyBinding::new("cmd-shift-g", ViewOnHost, None),
-      KeyBinding::new("cmd-shift-m", MentionProjects, None),
-      KeyBinding::new("cmd-shift-f", SearchProject, None),
-      KeyBinding::new("cmd-enter", OpenSearchResults, Some("ProjectSearch")),
+      bind("up", SelectPreviousRow, Some("ChangesList")),
+      bind("down", SelectNextRow, Some("ChangesList")),
+      bind("up", SelectPreviousRow, Some("HistoryList")),
+      bind("down", SelectNextRow, Some("HistoryList")),
+      bind("cmd-j", ToggleTerminal, None),
+      bind("cmd-alt-j", ws_ui::ToggleTerminalDock, None),
+      bind("cmd-shift-g", ViewOnHost, None),
+      bind("cmd-shift-m", MentionProjects, None),
+      bind("cmd-shift-f", SearchProject, None),
+      bind("cmd-enter", OpenSearchResults, Some("ProjectSearch")),
       // A binding without a context counts as the deepest match and would win over the editor's own ⌘D (add next occurrence), so
       // splitting is bound to the terminal only.
-      KeyBinding::new("cmd-d", SplitRight, Some("Terminal")),
-      KeyBinding::new("cmd-shift-d", SplitDown, None),
+      bind("cmd-d", SplitRight, Some("Terminal")),
+      bind("cmd-shift-d", SplitDown, None),
       // The terminal's own: they act on the selection and the screen of the shell that has the keyboard.
-      KeyBinding::new("cmd-c", CopySelection, Some("Terminal")),
+      bind("cmd-c", CopySelection, Some("Terminal")),
       // A diff table: copy the text or the lines chosen in it.
-      KeyBinding::new("cmd-c", CopySelection, Some("DiffTable")),
+      bind("cmd-c", CopySelection, Some("DiffTable")),
       // Read-only extension details share the clipboard action with other selectable views.
-      KeyBinding::new("cmd-c", CopySelection, Some("ExtensionPage")),
-      KeyBinding::new("cmd-v", PasteClipboard, Some("Terminal")),
-      KeyBinding::new("cmd-k", ClearBuffer, Some("Terminal")),
+      bind("cmd-c", CopySelection, Some("ExtensionPage")),
+      bind("cmd-v", PasteClipboard, Some("Terminal")),
+      bind("cmd-k", ClearBuffer, Some("Terminal")),
     ]);
+    // Control+J is a line feed in a shell, so showing and hiding the terminal has the usual second key that works inside it.
+    #[cfg(not(target_os = "macos"))]
+    cx.bind_keys([KeyBinding::new("ctrl-`", ToggleTerminal, None)]);
     // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
     ws_ui::use_extensions(extensions(), cx);
     ws_ui::init(cx);

@@ -53,6 +53,23 @@ impl Workspace {
 
   /// Reveal the selected working-tree path through the system file manager.
   pub(super) fn show_change_in_finder(root: PathBuf, file: PathBuf, window: &mut Window, cx: &mut App) {
+    // Windows and Linux have no `open` program: the toolkit shows the file, or the closest folder that still exists.
+    if !cfg!(target_os = "macos") {
+      let lookup = cx.background_executor().spawn(async move {
+        let path = ws_git::workdir_file(&root, &file)?;
+        path.ancestors().find(|found| found.exists()).map(|found| found.to_path_buf())
+      });
+      window
+        .spawn(cx, async move |cx| {
+          let found = lookup.await;
+          let _ = cx.update(|window, cx| match found {
+            Some(path) => cx.reveal_path(&path),
+            None => window.push_notification(crate::failure("No containing folder is available."), cx),
+          });
+        })
+        .detach();
+      return;
+    }
     let work = cx.background_executor().spawn(async move {
       let path = ws_git::workdir_file(&root, &file).ok_or("The repository's working folder is unavailable.")?;
       let mut command = std::process::Command::new("/usr/bin/open");

@@ -86,3 +86,25 @@ fn held_values_expire_and_follow_the_list_file() {
   brief.forget_expired();
   assert!(brief.is_empty());
 }
+
+/// A link planted where the folder of a copy belongs is not followed: nothing is written or removed where it points.
+#[cfg(unix)]
+#[test]
+fn a_linked_copy_folder_is_replaced_not_followed() {
+  let directory = tempfile::tempdir().unwrap();
+  let store = MemoryStore::default();
+  let mut secrets = Secrets::load(&directory.path().join("secrets.json"));
+  let source = directory.path().join("key.p12");
+  std::fs::write(&source, b"key bytes").unwrap();
+  secrets.set_file_in(&store, "KEY", "", &source).unwrap();
+  let outside = directory.path().join("outside");
+  std::fs::create_dir(&outside).unwrap();
+  std::fs::write(outside.join("keep.txt"), b"keep me").unwrap();
+  let files = directory.path().join("secret-files");
+  std::fs::create_dir(&files).unwrap();
+  std::os::unix::fs::symlink(&outside, files.join("KEY")).unwrap();
+  let values = secrets.values_in(&store, &files);
+  assert_eq!(std::fs::read(outside.join("keep.txt")).unwrap(), b"keep me");
+  assert!(!outside.join("key.p12").exists());
+  assert_eq!(std::fs::read(&values[0].value).unwrap(), b"key bytes");
+}

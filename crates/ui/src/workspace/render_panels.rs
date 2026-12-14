@@ -125,7 +125,7 @@ impl Workspace {
       })
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
         let modifiers = event.modifiers();
-        if modifiers.shift || modifiers.platform {
+        if modifiers.shift || modifiers.secondary(cx) {
           this.select_entries(path.clone(), modifiers.shift, cx);
           return;
         }

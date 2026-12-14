@@ -5,7 +5,7 @@ A directory-level tour of the repository, then each crate in detail.
 ```text
 repository/
 ├── product.toml           the ONE place the product's name is written
-├── apps/gcode-mac/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
+├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
 ├── apps/release-sign/     signs the checksum list of a release (CI only)
 ├── crates/
@@ -157,7 +157,7 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 
 | I want to change… | Start at |
 | --- | --- |
-| a key binding | `crates/app/src/lib.rs` |
+| a key binding | `crates/app/src/lib.rs`, written with the macOS keys; `shortcuts.rs` says what Windows and Linux use |
 | a menu item | `crates/ui/src/menus.rs` |
 | what the branch menu shows | `workspace/render_menus.rs` (rows) and `workspace/branches.rs` (actions) |
 | a Git operation | `crates/git/src/` — add it there with a test in `crates/git/tests/`, then wire it in `workspace/` |

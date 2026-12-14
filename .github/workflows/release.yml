@@ -108,7 +108,7 @@ jobs:
             Cargo.toml
             Cargo.lock
             package.json
-            apps/gcode-mac/resources/Info.plist
+            apps/gcode-desktop/resources/Info.plist
             dist/RELEASE_NOTES.md
 
   # Build and package every platform in parallel; nothing is published until all of them succeed.

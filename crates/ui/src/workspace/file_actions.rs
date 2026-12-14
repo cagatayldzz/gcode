@@ -1,6 +1,7 @@
 //! Explorer file commands and their context menus.
 
 use super::*;
+use crate::components::{OPEN_WITH_LABEL, REVEAL_LABEL, TRASH_NAME};
 use gpui_kit::component::menu::PopupMenu;
 use std::{fs, process::Command};
 
@@ -190,23 +191,28 @@ impl Workspace {
         let (title, description) = match targets.as_slice() {
           [only] => (
             format!("Delete {}?", display_path(only)),
-            if only.is_dir() { "The folder will be moved to the Trash." } else { "The file will be moved to the Trash." },
+            format!("The {} will be moved to the {TRASH_NAME}.", if only.is_dir() { "folder" } else { "file" }),
           ),
-          many => (format!("Delete {} items?", many.len()), "The items will be moved to the Trash."),
+          many => (format!("Delete {} items?", many.len()), format!("The items will be moved to the {TRASH_NAME}.")),
         };
         let title = SharedString::from(title);
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, root, targets) = (workspace.clone(), root.clone(), targets.clone());
-          alert.centered_modal().title(title.clone()).description(description).confirm().ok_text("Delete").ok_variant(ButtonVariant::Danger).on_ok(
-            move |_, window, cx| {
+          alert
+            .centered_modal()
+            .title(title.clone())
+            .description(description.clone())
+            .confirm()
+            .ok_text("Delete")
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| {
                 if this.projects.active.as_ref() == Some(&root) {
                   this.delete_entries(targets.clone(), window, cx);
                 }
               });
               true
-            },
-          )
+            })
         });
       }
     }
@@ -367,6 +373,15 @@ impl Workspace {
     if self.file_actions.system_open.is_some() {
       return;
     }
+    // Windows and Linux have no `open` program; the toolkit asks the file manager or the default application itself.
+    if !cfg!(target_os = "macos") {
+      if reveal {
+        cx.reveal_path(&path);
+      } else {
+        cx.open_with_system(&path);
+      }
+      return;
+    }
     let picker = (!reveal).then(|| {
       cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose Application".into()) })
     });
@@ -446,7 +461,7 @@ fn file_menu(menu: PopupMenu, root: &Path, path: &Path, directory: bool, can_pas
   let item = |label, kind| PopupMenuItem::new(label).action(Box::new(FileCommand { kind, root: root.into(), path: path.into(), directory }));
   if directory {
     return menu
-      .item(item("Reveal in Finder", Reveal))
+      .item(item(REVEAL_LABEL, Reveal))
       .separator()
       .item(item("Cut", Cut))
       .item(item("Copy", Copy))
@@ -462,8 +477,8 @@ fn file_menu(menu: PopupMenu, root: &Path, path: &Path, directory: bool, can_pas
     .item(item("Open Preview", Preview))
     .item(item("Open to the Side", Side))
     .item(item("Edit in Split", EditInSplit))
-    .item(item("Open With…", OpenWith))
-    .item(item("Reveal in Finder", Reveal))
+    .item(item(OPEN_WITH_LABEL, OpenWith))
+    .item(item(REVEAL_LABEL, Reveal))
     .separator()
     .item(item("Open Timeline", Timeline))
     .separator()
@@ -514,6 +529,7 @@ impl FileEdit {
   }
 }
 
+/// Moves a file or folder to the Trash of macOS.
 #[cfg(target_os = "macos")]
 fn trash_file(source: &Path) -> std::io::Result<()> {
   use objc2_foundation::{NSFileManager, NSURL};
@@ -523,7 +539,8 @@ fn trash_file(source: &Path) -> std::io::Result<()> {
     .map_err(|error| std::io::Error::other(error.localizedDescription().to_string()))
 }
 
+/// Moves a file or folder to the Recycle Bin of Windows or the trash of the Linux desktop; a link goes there, not what it names.
 #[cfg(not(target_os = "macos"))]
-fn trash_file(_: &Path) -> std::io::Result<()> {
-  Err(std::io::Error::other("Trash is unavailable on this platform."))
+fn trash_file(source: &Path) -> std::io::Result<()> {
+  trash::delete(source).map_err(|error| std::io::Error::other(error.to_string()))
 }

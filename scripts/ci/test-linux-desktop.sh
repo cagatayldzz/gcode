@@ -10,6 +10,14 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 printf 'ci' | gnome-keyring-daemon --unlock --components=secrets >/dev/null
 REQUIRE_SYSTEM_VAULT=1 cargo test --locked -p ws-hosting --test system_vault
 
+echo "== No credential store"
+# A session bus that is not there is how a desktop without a Secret Service looks to the app.
+DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent EXPECT_NO_VAULT=1 cargo test --locked -p ws-hosting --test system_vault
+
+echo "== Clipboard (X11)"
+# Only under X11: a Wayland client may set the clipboard after real input, which a runner does not have.
+REQUIRE_SYSTEM_CLIPBOARD=1 xvfb-run -a env -u WAYLAND_DISPLAY cargo test --locked -p ws-app --test clipboard --test shortcuts
+
 echo "== X11"
 xvfb-run -a env -u WAYLAND_DISPLAY bash "$root/scripts/ci/smoke-launch.sh" "$1"
 

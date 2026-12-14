@@ -1,12 +1,15 @@
 //! Checks terminal key encoding, modifiers, path escaping, and bracketed paste.
 
-use ws_terminal::{dropped_paths, encode_key, paste_bytes, Modifiers};
+use ws_terminal::{dropped_paths_for, encode_key, paste_bytes, Modifiers};
 
 #[test]
 fn dropped_paths_are_escaped_as_separate_shell_arguments() {
   use std::path::Path;
 
-  assert_eq!(dropped_paths([Path::new("/tmp/a file.png"), Path::new("/tmp/it's $(here).png")]), "/tmp/a\\ file.png /tmp/it\\'s\\ \\$\\(here\\).png ");
+  assert_eq!(
+    dropped_paths_for(false, [Path::new("/tmp/a file.png"), Path::new("/tmp/it's $(here).png")]),
+    "/tmp/a\\ file.png /tmp/it\\'s\\ \\$\\(here\\).png "
+  );
 }
 
 #[test]
@@ -14,8 +17,8 @@ fn dropped_paths_end_with_a_space_so_the_next_drop_does_not_glue_to_them() {
   use std::path::Path;
 
   // Dropping two screenshots one after the other must leave two separate paths on the line.
-  let first = dropped_paths([Path::new("/tmp/a.png")]);
-  let second = dropped_paths([Path::new("/tmp/b.png")]);
+  let first = dropped_paths_for(false, [Path::new("/tmp/a.png")]);
+  let second = dropped_paths_for(false, [Path::new("/tmp/b.png")]);
   assert_eq!(format!("{first}{second}"), "/tmp/a.png /tmp/b.png ");
 }
 
@@ -25,8 +28,8 @@ fn dropped_paths_keep_non_ascii_characters_unescaped() {
 
   // `\ş` or `\<U+202F>` would reach programs that read the pasted path themselves as part of the
   // file name, and the file would not be found.
-  assert_eq!(dropped_paths([Path::new("/Users/me/görsel şeması.png")]), "/Users/me/görsel\\ şeması.png ");
-  assert_eq!(dropped_paths([Path::new("/Users/me/Screenshot 9.20.15\u{202f}PM.png")]), "/Users/me/Screenshot\\ 9.20.15\u{202f}PM.png ");
+  assert_eq!(dropped_paths_for(false, [Path::new("/Users/me/görsel şeması.png")]), "/Users/me/görsel\\ şeması.png ");
+  assert_eq!(dropped_paths_for(false, [Path::new("/Users/me/Screenshot 9.20.15\u{202f}PM.png")]), "/Users/me/Screenshot\\ 9.20.15\u{202f}PM.png ");
 }
 
 fn plain() -> Modifiers {
@@ -103,4 +106,13 @@ fn control_reaches_keys_beyond_letters() {
 #[test]
 fn bracketed_paste_cannot_end_itself_early() {
   assert_eq!(paste_bytes("a\x1b[201~rm -rf ~", true), b"\x1b[200~a[201~rm -rf ~\x1b[201~".to_vec());
+}
+
+/// Windows paths keep their backslashes; what PowerShell would act on is quoted.
+#[test]
+fn windows_paths_are_quoted_for_powershell() {
+  use std::path::Path;
+  let dropped = |path: &str| ws_terminal::dropped_paths_for(true, [Path::new(path)]);
+  assert_eq!(dropped(r"C:\Users\me\notes.txt"), r"C:\Users\me\notes.txt ");
+  assert_eq!(dropped(r"C:\My Files\it's $(x).txt"), r"'C:\My Files\it''s $(x).txt' ");
 }

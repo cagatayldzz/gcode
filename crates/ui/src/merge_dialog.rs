@@ -293,7 +293,7 @@ impl MergeDialog {
                     window.push_notification(crate::failure("This file is missing from the working tree."), cx);
                   }
                 }))
-                .item(PopupMenuItem::new("Reveal in Finder").on_click(move |_, _, cx| {
+                .item(PopupMenuItem::new(crate::components::REVEAL_LABEL).on_click(move |_, _, cx| {
                   if let Some(path) = ws_git::workdir_file(&reveal_root, Path::new(reveal_file.as_str())) {
                     cx.reveal_path(&path);
                   }

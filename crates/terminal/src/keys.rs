@@ -67,27 +67,56 @@ pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
   }
 }
 
-/// Formats dropped paths as shell arguments without executing them. Each path is followed by a
-/// space, as terminals do, so a second drop does not run into the first path.
+/// Formats dropped paths as arguments of the system's default shell (PowerShell on Windows, a POSIX shell elsewhere) without
+/// executing them. Each path is followed by a space, as terminals do, so a second drop does not run into the first path.
 pub fn dropped_paths<'a>(paths: impl IntoIterator<Item = &'a std::path::Path>) -> String {
+  dropped_paths_for(cfg!(windows), paths)
+}
+
+/// [`dropped_paths`] for the chosen system, so that both quoting styles can be checked anywhere.
+pub fn dropped_paths_for<'a>(windows: bool, paths: impl IntoIterator<Item = &'a std::path::Path>) -> String {
   paths
     .into_iter()
     .map(|path| {
       let text = path.to_string_lossy();
-      let mut escaped = String::new();
-      for character in text.chars() {
-        // Shells only split words at ASCII whitespace, so letters like `ş` or the narrow no-break
-        // space in macOS screenshot names stay as they are; a backslash before them would end up
-        // in the path of programs that read the pasted text themselves.
-        if character.is_ascii() && !character.is_ascii_alphanumeric() && !matches!(character, '/' | '.' | '_' | '-') {
-          escaped.push('\\');
-        }
-        escaped.push(character);
-      }
-      escaped
+      let argument = if windows { quote_powershell(&text) } else { escape_posix(&text) };
+      argument + " "
     })
-    .map(|path| path + " ")
     .collect()
+}
+
+/// A POSIX shell argument: the ASCII characters a shell could act on get a backslash.
+fn escape_posix(text: &str) -> String {
+  let mut escaped = String::new();
+  for character in text.chars() {
+    // Shells only split words at ASCII whitespace, so letters like `ş` or the narrow no-break space in macOS screenshot names
+    // stay as they are; a backslash before them would end up in the path of programs that read the pasted text themselves.
+    if character.is_ascii() && !character.is_ascii_alphanumeric() && !matches!(character, '/' | '.' | '_' | '-') {
+      escaped.push('\\');
+    }
+    escaped.push(character);
+  }
+  escaped
+}
+
+/// A PowerShell argument. The backslash is a path separator there, not an escape, so a path that needs protection goes between
+/// single quotes, inside which nothing is expanded and a quote is written twice.
+fn quote_powershell(text: &str) -> String {
+  let plain = text.chars().all(|character| !character.is_ascii() || character.is_ascii_alphanumeric() || "\\/.:_-".contains(character));
+  // PowerShell reads the typographic single quotes as quotes too.
+  let quoted = text.contains(['\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}']);
+  if plain && !quoted {
+    return text.to_string();
+  }
+  let mut argument = String::from("'");
+  for character in text.chars() {
+    if matches!(character, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+      argument.push(character);
+    }
+    argument.push(character);
+  }
+  argument.push('\'');
+  argument
 }
 
 /// Translate a key character into the terminal control byte it represents.

@@ -62,11 +62,15 @@ jobs:
           shared-key: platforms-windows
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the terminal on ConPTY
-        run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse
+        run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
       - name: Test the Credential Manager
         env:
           REQUIRE_SYSTEM_VAULT: "1"
         run: cargo test --locked -p ws-hosting --test system_vault
+      - name: Test the clipboard
+        env:
+          REQUIRE_SYSTEM_CLIPBOARD: "1"
+        run: cargo test --locked -p ws-app --test clipboard --test shortcuts
       - name: Build the app
         run: cargo build --locked -p ws-desktop
       - name: Start the app

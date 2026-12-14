@@ -99,7 +99,8 @@ pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
   folders
     .into_iter()
     .filter(|folder| folder.is_absolute())
-    .map(|folder| folder.join("typescript-language-server"))
+    // Package managers install it as a `.cmd` launcher on Windows.
+    .map(|folder| folder.join(if cfg!(windows) { "typescript-language-server.cmd" } else { "typescript-language-server" }))
     .find(|candidate| candidate.is_file())
     .map(|program| Server { program, args: vec!["--stdio".into()], root: fallback_root.to_path_buf() })
 }

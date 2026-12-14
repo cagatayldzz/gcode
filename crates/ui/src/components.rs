@@ -22,6 +22,21 @@ use gpui_kit::{
 };
 use ws_storage::Project;
 
+/// What the menus call showing a file in the system's file manager.
+pub(crate) const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
+  "Reveal in Finder"
+} else if cfg!(windows) {
+  "Reveal in File Explorer"
+} else {
+  "Reveal in File Manager"
+};
+
+/// What the menus call opening a file outside the app. Only macOS lets the app ask which application.
+pub(crate) const OPEN_WITH_LABEL: &str = if cfg!(target_os = "macos") { "Open With…" } else { "Open With Default Application" };
+
+/// Where deleted files go.
+pub(crate) const TRASH_NAME: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
+
 /// The bordered square that holds an icon in a list row: the Extensions list and the lists of extensions' own panels share it.
 /// `tint` colors the icon; without one it takes the text color.
 pub(crate) fn icon_tile(path: impl Into<SharedString>, tint: Option<Hsla>, palette: &Colors) -> Div {
@@ -166,14 +181,19 @@ pub(crate) fn tab_close(
   // The icon is hidden while the dot stands in for it, and while an inactive tab is not hovered.
   let icon_hidden = dirty || !shown;
   // A Kit button keeps the control observable and accessible; the wrapper fades it with the tab's hover group.
-  let button =
-    Button::new(id).ghost().compact().size_4().p_0().rounded_sm().icon(Icon::empty().path("icons/x.svg").size_3p5()).tooltip("Close (⌘W)").on_click(
-      move |event, window, cx| {
-        // The click must not also reach the tab and select it.
-        cx.stop_propagation();
-        on_click(event, window, cx);
-      },
-    );
+  let button = Button::new(id)
+    .ghost()
+    .compact()
+    .size_4()
+    .p_0()
+    .rounded_sm()
+    .icon(Icon::empty().path("icons/x.svg").size_3p5())
+    .tooltip(if cfg!(target_os = "macos") { "Close (⌘W)" } else { "Close (Ctrl+W)" })
+    .on_click(move |event, window, cx| {
+      // The click must not also reach the tab and select it.
+      cx.stop_propagation();
+      on_click(event, window, cx);
+    });
   div()
     .relative()
     .flex_none()

@@ -1358,9 +1358,9 @@ impl Render for Workspace {
       .key_context("Workspace")
       .track_focus(&self.focus_handle)
       .when(self.full_area_open() || self.terminal_open, |this| {
-        let command_held = window.modifiers().platform;
-        this.on_modifiers_changed(move |event, window, _| {
-          if event.modifiers.platform != command_held {
+        let command_held = window.modifiers().secondary(cx);
+        this.on_modifiers_changed(move |event, window, cx| {
+          if event.modifiers.secondary(cx) != command_held {
             window.refresh();
           }
         })
