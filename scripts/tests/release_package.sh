@@ -8,15 +8,15 @@ source scripts/release/release.sh
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/apps/gcode-mac/resources"
+mkdir -p "$work/apps/gcode-desktop/resources"
 cp Cargo.toml Cargo.lock package.json "$work/"
-cp apps/gcode-mac/resources/Info.plist "$work/apps/gcode-mac/resources/"
+cp apps/gcode-desktop/resources/Info.plist "$work/apps/gcode-desktop/resources/"
 stamp_version "$work" 7.8.9 42
 
 assert_contains 'version = "7.8.9"' "$(awk '/^\[workspace\.package\]/{f=1} f' "$work/Cargo.toml" | head -n 3)" "workspace version"
 assert_contains '"version": "7.8.9"' "$(cat "$work/package.json")" "package.json version"
-assert_contains '<key>CFBundleShortVersionString</key><string>7.8.9</string>' "$(cat "$work/apps/gcode-mac/resources/Info.plist")" "plist version"
-assert_contains '<key>CFBundleVersion</key><string>42</string>' "$(cat "$work/apps/gcode-mac/resources/Info.plist")" "plist build number"
+assert_contains '<key>CFBundleShortVersionString</key><string>7.8.9</string>' "$(cat "$work/apps/gcode-desktop/resources/Info.plist")" "plist version"
+assert_contains '<key>CFBundleVersion</key><string>42</string>' "$(cat "$work/apps/gcode-desktop/resources/Info.plist")" "plist build number"
 names="$(grep -c '^name = "ws-' "$work/Cargo.lock")"
 stamped="$(grep -A1 '^name = "ws-' "$work/Cargo.lock" | grep -c '^version = "7.8.9"')"
 assert_eq "$names" "$stamped" "every workspace package in the lockfile is restamped"
@@ -56,5 +56,13 @@ assert_fails "unexpected assets" finalize_assets "$dist" v1.2.3
 rm "$dist/$product_name-v1.2.3-freebsd.tar.gz"
 : >"$dist/$product_name-v1.2.3-macos-arm64.zip"
 assert_fails "empty assets" finalize_assets "$dist" v1.2.3
+
+# The SBOM names the release and lists the crates the lockfile resolves, with their versions and licenses.
+sbom="$work/sbom.cdx.json"
+write_sbom v1.2.3 "$sbom"
+assert_eq "CycloneDX" "$(jq -r .bomFormat "$sbom")" "the SBOM is a CycloneDX document"
+assert_eq "1.2.3" "$(jq -r .metadata.component.version "$sbom")" "the SBOM names the release"
+assert_eq "true" "$(jq 'any(.components[]; .name == "git2" and (.purl | startswith("pkg:cargo/git2@")) and (.licenses | length) > 0)' "$sbom")" "the SBOM lists a dependency with its license"
+assert_eq "0" "$(jq '[.components[] | select(.name | startswith("ws-"))] | length' "$sbom")" "the project's own packages are not listed as dependencies"
 
 finish

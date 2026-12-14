@@ -208,8 +208,8 @@ impl Render for RepositoryPicker {
               )
               .when(chosen, |row| row.child(Icon::empty().path("icons/check.svg").size_4().flex_none().text_color(palette.accent)))
               .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                // A regular click replaces the selection, while Cmd toggles just this URL.
-                if !event.modifiers().platform {
+                // A regular click replaces the selection, while ⌘-click (Ctrl-click on Windows and Linux) toggles just this URL.
+                if !event.modifiers().secondary(cx) {
                   this.current.clear();
                   this.current.push(url.clone());
                 } else if let Some(index) = this.current.iter().position(|selected| selected == &url) {
@@ -242,7 +242,15 @@ impl Render for RepositoryPicker {
       .when(self.accounts.len() > 1, |column| column.child(h_flex().gap_2().flex_wrap().children(accounts)))
       .child(Input::new(&self.filter).border_color(palette.border))
       .when(matches!(self.listing, Listing::Loaded(ref found) if !found.items.is_empty()), |column| {
-        column.child(Label::new("⌘-click to select multiple repositories").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+        column.child(
+          Label::new(if cfg!(target_os = "macos") {
+            "⌘-click to select multiple repositories"
+          } else {
+            "Ctrl-click to select multiple repositories"
+          })
+          .text_size(FONT_SIZE_SM)
+          .text_color(theme.muted_foreground),
+        )
       })
       .child(v_flex().rounded_md().border_1().border_color(palette.border).min_h_16().child(body))
       .children(match &self.listing {

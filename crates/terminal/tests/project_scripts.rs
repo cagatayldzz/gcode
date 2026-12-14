@@ -46,8 +46,22 @@ fn a_command_of_the_project_runs_as_one_shell_line_and_is_shown_as_that_line() {
   use ws_terminal::project_scripts::Script;
   let script = Script::shell_command("project tasks", "deploy".into(), "bun run build && bun run deploy; echo \"done\"".into());
   assert_eq!(script.command(), "bun run build && bun run deploy; echo \"done\"");
-  let (shell, arguments) = script.invocation("/bin/zsh".into());
+  let (shell, arguments) = script.invocation_for(false, "/bin/zsh".into());
   assert_eq!(shell, "/bin/zsh");
   // The line is one argument of `sh -c`, so the login shell never reads it.
   assert_eq!(arguments, ["-lc", "exec \"$@\"", "project-script", "sh", "-c", "bun run build && bun run deploy; echo \"done\""]);
+}
+
+/// On Windows a script runs through `cmd.exe`, and a name from the manifest cannot add a command to the line.
+#[test]
+fn windows_runs_scripts_through_cmd_with_quoted_names() {
+  use ws_terminal::project_scripts::Script;
+  let script = Script::shell_command("project tasks", "deploy".into(), "bun run build && bun run deploy".into());
+  let (program, arguments) = script.invocation_for(true, "/bin/sh".into());
+  assert_eq!(program, "cmd.exe");
+  assert_eq!(arguments, ["/d", "/c", "bun run build && bun run deploy"]);
+  let hostile =
+    Script { source: "package.json", name: "x".into(), program: "npm", arguments: vec!["run".into(), "x\" & del %TEMP% & \"".into()], body: None };
+  let (_, arguments) = hostile.invocation_for(true, String::new());
+  assert_eq!(arguments[2], "npm run \"x & del TEMP & \"");
 }

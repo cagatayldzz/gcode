@@ -3,7 +3,7 @@ import Link from '@docusaurus/Link'
 import useBaseUrl from '@docusaurus/useBaseUrl'
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext'
 import Layout from '@theme/Layout'
-import appIcon from '../../../gcode-mac/resources/icon.png'
+import appIcon from '../../../gcode-desktop/resources/icon.png'
 import styles from './index.module.css'
 
 const previews = [

@@ -291,7 +291,9 @@ impl Terminal {
   fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
     let keystroke = &event.keystroke;
     let held = keystroke.modifiers;
-    if held.platform && !held.control && !held.alt {
+    // Copy, paste and clear are ⌘ on macOS. Elsewhere Control alone is input for the shell, so they take Shift as well.
+    let command = if cfg!(target_os = "macos") { held.platform && !held.control } else { held.control && held.shift };
+    if command && !held.alt {
       match keystroke.key.as_str() {
         "c" => {
           self.copy(cx);
@@ -499,7 +501,7 @@ impl Render for Terminal {
       scrolled: snapshot.scrolled,
     };
     let has_scrollbar = snapshot.history_size > 0;
-    let link_cell = (self.hovered && window.is_window_active() && window.modifiers().platform)
+    let link_cell = (self.hovered && window.is_window_active() && window.modifiers().secondary(cx))
       .then(|| content_bounds.get().and_then(|bounds| cell_at(bounds, window.mouse_position(), cell_width)))
       .flatten();
     let hovered_link = link_cell.and_then(|(line, column)| {
@@ -543,7 +545,7 @@ impl Render for Terminal {
           this.selection_scroll = None;
           let modes = this.session.modes();
           let Some(bounds) = this.content_bounds.get() else { return };
-          if modes.mouse_reporting() && !event.modifiers.shift && !event.modifiers.platform {
+          if modes.mouse_reporting() && !event.modifiers.shift && !event.modifiers.secondary(cx) {
             // The program follows the mouse itself; holding Shift selects text instead.
             let cell = clamped_cell(bounds, event.position, cell_width, columns, line_count);
             this.selection = None;
@@ -553,7 +555,7 @@ impl Render for Terminal {
             return;
           }
           let Some((line, column)) = cell_at(bounds, event.position, cell_width) else { return };
-          if event.modifiers.platform {
+          if event.modifiers.secondary(cx) {
             if let Some(target) = clicked_snapshot.link_at(line, column).filter(|target| is_web_link(target)) {
               cx.open_url(&target);
               return;
@@ -580,11 +582,11 @@ impl Render for Terminal {
       )
       .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
         let Some(bounds) = this.content_bounds.get() else { return };
-        let cell = if event.modifiers.platform { cell_at(bounds, event.position, cell_width) } else { None };
+        let cell = if event.modifiers.secondary(cx) { cell_at(bounds, event.position, cell_width) } else { None };
         if cell != link_cell {
           cx.notify();
         }
-        if reporting && !this.selection_dragging && !event.modifiers.shift && (!event.modifiers.platform || this.mouse_button.is_some()) {
+        if reporting && !this.selection_dragging && !event.modifiers.shift && (!event.modifiers.secondary(cx) || this.mouse_button.is_some()) {
           let modes = this.session.modes();
           let wanted = if this.mouse_button.is_some() { modes.mouse_drag || modes.mouse_motion } else { modes.mouse_motion };
           let cell = clamped_cell(bounds, event.position, cell_width, columns, line_count);

@@ -35,8 +35,41 @@ Required Actions secrets:
 | `APPLE_TEAM_ID` | signing and the updater's same-developer check |
 | `APPLE_APP_SPECIFIC_PASSWORD` | notarization |
 
-The updater's required assets are `gCode-<tag>-macos-arm64.zip` and `SHA256SUMS.txt`: the in-app updater only trusts those names under the
-repository's own download URLs (see [Updates](../../../docs/updates.md)).
+`UPDATE_SIGNING_KEY` (secret) and `UPDATE_PUBLIC_KEY` (variable) are optional. With them the checksum list is signed and the Linux and
+Windows builds update themselves; `cargo run -p ws-release-sign -- --generate` prints a new pair.
+
+A release is only made from a commit whose **CI** and **Security** runs succeeded. Its assets are the four platform archives,
+`SHA256SUMS.txt`, its signature (with a key) and a CycloneDX SBOM, all with signed build provenance (see
+[Updates](../../../docs/updates.md)). The GitHub release is a draft until every file is uploaded, so running a failed publish job again is
+safe, and a published release is never replaced.
+
+## Release channels
+
+Only **stable** releases are made today. This is the design that beta and nightly builds follow when they are added.
+
+| Channel | Tag | GitHub release | Made from | Offered to |
+| --- | --- | --- | --- | --- |
+| stable | `v1.4.0` | latest | a chosen commit, by hand | everyone (the default) |
+| beta | `v1.5.0-beta.2` | pre-release | the next stable version's commits, by hand | users who chose beta |
+| nightly | `v1.5.0-nightly.20270105` | pre-release | the default branch, daily, when it changed | users who chose nightly |
+
+Version policy:
+
+- Versions follow [Semantic Versioning](https://semver.org). The version of a pre-release is the stable version it leads to, computed from
+  Conventional Commits as above, plus `-beta.N` (counted from 1 for that version) or `-nightly.YYYYMMDD` (UTC).
+- Precedence is SemVer's: `1.5.0-beta.2` < `1.5.0-nightly.…` < `1.5.0`, and every `1.5.0` pre-release is newer than `1.4.0`.
+- The next stable version is computed from the last **stable** tag; pre-release tags never move it.
+- A channel also offers everything more stable than itself: beta users get a stable release when it is the newest.
+- The app never downgrades. Someone who goes back to stable keeps their build until a newer stable release exists.
+
+Every channel passes the same gate, signing, notarization and checksum steps; a channel never weakens verification. Implementing it needs:
+
+1. `release.sh` to accept a channel and write the suffix, keeping `stable_tags` as it is, and to publish pre-releases with `--prerelease`
+   instead of `--latest`.
+2. `ws_version::is_newer` to compare the suffix (today it ignores it).
+3. The updater to keep asking `releases/latest` for stable, which leaves pre-releases out by itself, and to read the release list for the
+   other channels.
+4. A channel setting under Settings → About.
 
 ## Continuous integration
 

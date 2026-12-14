@@ -247,7 +247,7 @@ impl Render for FindBar {
               .xsmall()
               .label("All")
               .disabled(!can_replace)
-              .tooltip("Replace All (⌥⌘↵ in the field)")
+              .tooltip(if cfg!(target_os = "macos") { "Replace All (⌥⌘↵ in the field)" } else { "Replace All (Ctrl+Alt+Enter in the field)" })
               .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
           ),
       );
@@ -270,7 +270,7 @@ impl Render for FindBar {
         if keys.key == "escape" {
           this.close(cx);
           cx.stop_propagation();
-        } else if keys.key == "enter" && keys.modifiers.platform && keys.modifiers.alt && this.replace_open {
+        } else if keys.key == "enter" && keys.modifiers.secondary(cx) && keys.modifiers.alt && this.replace_open {
           this.replace_all(window, cx);
           cx.stop_propagation();
         }

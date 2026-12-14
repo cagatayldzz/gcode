@@ -230,6 +230,11 @@ pub fn branch_from_commit(path: &Path, id: &str, name: &str) -> Result<(), Strin
 pub fn add_to_gitignore(path: &Path, patterns: &[String]) -> Result<(), String> {
   let repository = Repository::discover(path).map_err(message)?;
   let file = repository.workdir().ok_or("The repository has no working folder.")?.join(".gitignore");
+  // A link could point anywhere, and writing through it would change a file outside the repository. Git does not read a linked
+  // `.gitignore` either, so a rule written there would have no effect.
+  if std::fs::symlink_metadata(&file).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+    return Err(".gitignore is a symbolic link; edit the file it points to by hand.".into());
+  }
   let current = std::fs::read_to_string(&file).unwrap_or_default();
   let have: std::collections::HashSet<&str> = current.lines().map(str::trim).collect();
   let mut added = String::new();

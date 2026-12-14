@@ -15,7 +15,7 @@ How the project finds, handles and reports security problems. To report one, see
 The pinned SHAs are what the version tags pointed to when they were written. Dependabot proposes a new SHA together with its version when an action
 is released; read the changes of the action before you merge it.
 
-Not done yet: a software bill of materials (SBOM) for each release, and checks of the release's provenance (tracked in the roadmap).
+Each release carries a software bill of materials (CycloneDX) and signed build provenance; see [Updates](updates.md) for how to check them.
 
 ## Handling a finding
 

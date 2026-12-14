@@ -24,3 +24,8 @@ ws-issues.workspace = true
 ws-notes.workspace = true
 ws-simulator.workspace = true
 gpui-kit.workspace = true
+
+# Runs the real application for a moment, so it cannot run under the test harness's threads.
+[[test]]
+name = "clipboard"
+harness = false

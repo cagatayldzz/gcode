@@ -192,6 +192,9 @@ impl PreviewFormat {
       }
       Self::Glb => Err("A model is shown by the model viewer.".into()),
       Self::Icns => {
+        if !cfg!(target_os = "macos") {
+          return Err("Icon files (.icns) can only be previewed on macOS.".into());
+        }
         let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
         let png = scratch.path().join("preview.png");
         let output = std::process::Command::new("/usr/bin/sips")
@@ -1630,7 +1633,7 @@ impl EditorPanel {
             .item(location("Copy Path", FileLocationCommand::CopyPath))
             .item(location("Copy Relative Path", FileLocationCommand::CopyRelativePath))
             .separator()
-            .item(location("Reveal in Finder", FileLocationCommand::RevealInFinder))
+            .item(location(crate::components::REVEAL_LABEL, FileLocationCommand::RevealInFinder))
             .item(location("Reveal in Explorer View", FileLocationCommand::RevealInExplorer))
             .separator()
             .item(keep_open)

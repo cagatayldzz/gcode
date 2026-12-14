@@ -662,7 +662,7 @@ impl Workspace {
             // A double click opens the file itself, in the editor with the Explorer; one click shows its diff.
             move |this, event: &ClickEvent, window, cx| {
               let modifiers = event.modifiers();
-              if modifiers.platform {
+              if modifiers.secondary(cx) {
                 this.toggle_change_choice(file.clone(), cx);
               } else if modifiers.shift {
                 this.extend_change_choice(file.clone(), cx);
@@ -701,7 +701,7 @@ impl Workspace {
                 .on_click(move |_, window, cx| open_workspace.update(cx, |this, cx| this.open_change_in_editor(&open_file, window, cx))),
             )
             .item(
-              PopupMenuItem::new(if deleted { "Open Containing Folder" } else { "Show in Finder" })
+              PopupMenuItem::new(if deleted { "Open Containing Folder" } else { crate::components::REVEAL_LABEL })
                 .icon(Icon::empty().path("icons/folder-open.svg"))
                 .on_click(move |_, window, cx| Self::show_change_in_finder(finder_root.clone(), finder_file.clone(), window, cx)),
             )

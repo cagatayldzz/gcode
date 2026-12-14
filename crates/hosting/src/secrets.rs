@@ -536,6 +536,10 @@ fn check_name(name: &str) -> Result<(), String> {
 /// temporary file, a link planted at the destination is removed instead of followed, and copies under an earlier name go.
 fn write_copy(directory: &Path, file_name: &str, bytes: &[u8]) -> io::Result<String> {
   let path = directory.join(file_name);
+  // A link planted where the folder of the copy belongs is removed: following it would write, and delete other files, elsewhere.
+  if fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+    fs::remove_file(directory)?;
+  }
   let mut builder = fs::DirBuilder::new();
   builder.recursive(true);
   // Unix restricts the directory to the user; other platforms keep the user profile's own access rules.

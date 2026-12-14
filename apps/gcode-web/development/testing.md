@@ -87,6 +87,7 @@ table is in the run's summary and the `coverage.lcov` artifact has the detail. C
 | CI `lint` (Linux) | shell tests, format and clippy of the plain-Rust crates |
 | CI `test` (Linux) | tests of the plain-Rust crates |
 | CI `interface` (macOS) | tests of the full workspace, including the headless window render test |
+| Platforms (Linux, Windows) | terminal, credential store, clipboard, key bindings, and whether the app starts; see the [platform guide](../guide/platforms.md) |
 | Quality, weekly | line coverage and 50,000 generated cases per fuzz test |
 | Release workflow | the whole workspace's clippy and tests on the release runner |
 

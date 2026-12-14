@@ -105,3 +105,33 @@ fn terminate_stops_the_program() {
   std::thread::sleep(Duration::from_secs(5));
   assert!(!temp.path().join("late.txt").exists());
 }
+
+/// A dropped file's path, quoted for the system's default shell, reaches that shell as one literal argument.
+#[test]
+fn a_dropped_path_is_read_by_the_default_shell() {
+  let temp = tempfile::tempdir().unwrap();
+  let folder = temp.path().join("drop dir ü");
+  std::fs::create_dir(&folder).unwrap();
+  let file = folder.join("it's $(a) file.txt");
+  std::fs::write(&file, "dropped-ok").unwrap();
+  let argument = ws_terminal::dropped_paths([file.as_path()]);
+  let program = if cfg!(windows) {
+    ("powershell.exe".to_string(), vec!["-NoProfile".into(), "-Command".into(), format!("Get-Content {argument}; Start-Sleep 30")])
+  } else {
+    ("/bin/sh".to_string(), vec!["-c".into(), format!("cat {argument}; sleep 30")])
+  };
+  let session = Session::spawn(SessionOptions { program: Some(program), ..SessionOptions::default() }, 200, 20, |_| {}).unwrap();
+  wait_for(&session, "dropped-ok");
+}
+
+/// Control+C from the keyboard interrupts the running program.
+#[test]
+fn control_c_interrupts_the_running_program() {
+  let script = if cfg!(windows) { "echo waiting & ping -n 60 127.0.0.1 >nul" } else { "echo waiting; sleep 60" };
+  let (session, receiver) = start(script, None, Vec::new());
+  wait_for(&session, "waiting");
+  let control = ws_terminal::Modifiers { control: true, ..Default::default() };
+  session.write(ws_terminal::encode_key("c", None, control, false).unwrap());
+  // The program ends well before its own minute is over.
+  exit_code(&receiver);
+}

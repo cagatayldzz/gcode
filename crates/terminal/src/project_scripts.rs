@@ -34,11 +34,38 @@ impl Script {
     }
   }
 
-  /// Use the login shell's PATH while keeping every script name a single literal argument.
+  /// The program and arguments that run this command: through the login shell for its `PATH`, or through `cmd.exe` on Windows.
   pub fn invocation(&self, shell: String) -> (String, Vec<String>) {
+    self.invocation_for(cfg!(windows), shell)
+  }
+
+  /// [`Script::invocation`] for the chosen system, so that both forms can be checked anywhere.
+  pub fn invocation_for(&self, windows: bool, shell: String) -> (String, Vec<String>) {
+    if windows {
+      // `cmd.exe` finds the `.cmd` launchers of package managers, which cannot be started directly. It gets the line as written:
+      // a command of the project is already a line of its shell, and the words of a discovered script are quoted here.
+      let line = match (self.program, self.arguments.as_slice()) {
+        ("sh", [flag, line]) if flag == "-c" => line.clone(),
+        _ => std::iter::once(self.program).chain(self.arguments.iter().map(String::as_str)).map(quote_cmd).collect::<Vec<_>>().join(" "),
+      };
+      return ("cmd.exe".into(), vec!["/d".into(), "/c".into(), line]);
+    }
+    // Every script name stays a single literal argument: the login shell only runs `exec` with the words it is given.
     let mut arguments = vec!["-lc".into(), "exec \"$@\"".into(), "project-script".into(), self.program.into()];
     arguments.extend(self.arguments.clone());
     (shell, arguments)
+  }
+}
+
+/// One word of a `cmd.exe` line. A script name comes from the project's manifest, so a character the shell would act on is put
+/// between quotes; the two that quoting does not disarm (`"` and `%`) are left out, and such a script fails instead of running
+/// something else.
+fn quote_cmd(word: &str) -> String {
+  let word: String = word.chars().filter(|character| !matches!(character, '"' | '%') && !character.is_control()).collect();
+  if !word.is_empty() && word.chars().all(|character| character.is_alphanumeric() || "-_.:/\\@=+".contains(character)) {
+    word
+  } else {
+    format!("\"{word}\"")
   }
 }
 
