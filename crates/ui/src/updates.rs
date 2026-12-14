@@ -200,7 +200,7 @@ impl SettingsModel {
     }));
   }
 
-  /// Quits and lets the installer swap in the verified update.
+  /// Preserves unsaved text from every profile, then installs the verified update. Every restart button comes through here.
   pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
     // Complete the test in place instead of quitting or calling the installer.
     if ws_simulations::is_active(cx) && matches!(self.updates.update, AppUpdate::Ready(_)) {
@@ -213,9 +213,25 @@ impl SettingsModel {
     if !UPDATES_ENABLED {
       return;
     }
+    // The click is still updating its own window, which cannot be read until it returns; the check covers every window.
+    let model = cx.entity();
+    cx.defer(move |cx| {
+      // Nothing is replaced while an edit could be lost; the staged update stays ready for another try.
+      if crate::profiles::preserve_unsaved_text("restarting", cx) {
+        model.update(cx, |model, cx| model.install_staged(cx));
+      }
+    });
+  }
+
+  /// Hands the staged update to the installer and quits.
+  fn install_staged(&mut self, cx: &mut Context<Self>) {
     let Some(staged) = self.updates.staged.take() else { return };
     match ws_updater::current_app_bundle().and_then(|current| ws_updater::install(&staged, &current, &ws_storage::launch_marker())) {
-      Ok(()) => cx.quit(),
+      Ok(()) => {
+        // A deliberate restart is not a failed launch, even when it comes right after startup.
+        ws_storage::finish_launch();
+        cx.quit();
+      }
       Err(error) => {
         ws_updater::discard(&staged);
         self.updates.update = AppUpdate::Failed(error.to_string());

@@ -46,9 +46,15 @@ minute is replaced by a copy of the previous one and remembered in `update-faile
 Actions secret `UPDATE_SIGNING_KEY` and the second as the Actions variable `UPDATE_PUBLIC_KEY`. Releases made before the key exists
 cannot update themselves. Losing the private key means users have to install the next version by hand.
 
+## Restart
+
+Every **Restart to Update** button calls `restart_to_update`, which first preserves unsaved editor text in every profile window. When
+one cannot be preserved (a save is still running, the recovery journal cannot be written) that window says so and nothing is replaced;
+the verified update stays ready.
+
 ## Install (macOS)
 
-**Restart to Update** (`restart_to_update`) quits and runs `SWAP_SCRIPT`, which waits for the app to exit, swaps `gCode.app` and reopens it,
+The app quits and runs `SWAP_SCRIPT`, which waits for the app to exit, swaps `gCode.app` and reopens it,
 **restoring the old app if the swap fails**.
 
 ## A version that does not start

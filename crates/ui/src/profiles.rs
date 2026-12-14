@@ -140,7 +140,7 @@ pub fn open_last_window(cx: &mut App) {
 }
 
 /// Preserves unsaved text from every profile; `false` when one of them could not be preserved and the user was told to save first.
-fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
+pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
   let mut preserved = true;
   for handle in cx.windows() {
     let Some(root) = handle.downcast::<gpui_kit::base::Root>() else { continue };
