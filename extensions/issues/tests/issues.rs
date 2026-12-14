@@ -132,9 +132,55 @@ fn github_lists_open_issues_without_pull_requests() {
   assert_eq!(shown(&panel).1, ["Issue 2", "Issue 1"]);
   assert_eq!(panel.badge(), Some(2));
   // The closed list does not change the count on the button.
-  panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), &host);
+  switch_to_closed(&mut panel, &host);
   assert_eq!(shown(&panel).1, ["Issue 3"]);
   assert_eq!(panel.badge(), Some(2));
+}
+
+/// Switches to the Closed tab and runs the read the tab queued, as the app does after drawing the tab.
+fn switch_to_closed(panel: &mut IssuesPanel, host: &Service) {
+  let effects = panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), host);
+  for effect in effects {
+    if let Effect::Queue(event) = effect {
+      panel.update(&event, &Fields::default(), host);
+    }
+  }
+}
+
+/// A tab switch answers at once without asking the service: it shows a placeholder, and the read is queued as a separate event.
+#[test]
+fn a_tab_switch_does_not_wait_for_the_service() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  let before = host.log().len();
+  let effects = panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), &host);
+  assert_eq!(host.log().len(), before, "the tab event itself must not reach the service");
+  assert!(matches!(effects.as_slice(), [Effect::Queue(Event::Load)]));
+  assert!(format!("{:?}", panel.view()).contains("Skeleton"), "the list shows a skeleton until the queued read ends");
+}
+
+/// Coming back to a tab within a minute shows the list that was read, without a new request.
+#[test]
+fn coming_back_to_a_tab_uses_the_cached_list() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  switch_to_closed(&mut panel, &host);
+  let before = host.log().len();
+  let effects = panel.update(&Event::Tab { id: "filter".into(), value: "open".into() }, &Fields::default(), &host);
+  assert!(effects.is_empty(), "a fresh list needs no read");
+  assert_eq!(shown(&panel).1, ["Issue 2", "Issue 1"]);
+  assert_eq!(host.log().len(), before);
+}
+
+/// The Refresh button right after a read does not repeat the request, and says why.
+#[test]
+fn refreshing_again_and_again_is_held_back() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  let before = host.log().len();
+  let effects = panel.update(&click("refresh"), &Fields::default(), &host);
+  assert!(matches!(effects.as_slice(), [Effect::Notify(_)]));
+  assert_eq!(host.log().len(), before);
 }
 
 /// Reopening an issue while the closed list is shown, and a quiet refresh, both keep the count of open issues right.
@@ -145,10 +191,10 @@ fn the_count_follows_the_service_on_both_lists_and_on_refresh() {
   panel.update(&Event::Refresh, &Fields::default(), &host);
   assert!(host.log().is_empty());
   panel.update(&Event::Init, &Fields::default(), &host);
-  panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), &host);
-  // The open issues are read again for the number while the closed list is shown.
+  switch_to_closed(&mut panel, &host);
+  // The open list that was just read is reused for the number while the closed list is shown.
   let reads = host.log().iter().filter(|line| line.contains("issues?state=open")).count();
-  assert_eq!(reads, 2);
+  assert_eq!(reads, 1);
   assert_eq!(panel.badge(), Some(2));
   // A refresh keeps the chosen issue and re-reads the shown list.
   panel.update(&Event::Select("issue-3".into()), &Fields::default(), &host);

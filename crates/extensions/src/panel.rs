@@ -100,6 +100,8 @@ pub enum Event {
   Menu { item: String, action: String },
   /// An image was pasted into a field that takes attachments, or chosen after [`Effect::PickImage`].
   Attach(Vec<u8>),
+  /// Slow work a panel split off from an earlier event with [`Effect::Queue`], so that the view could draw first.
+  Load,
 }
 
 /// The text in each field of the view, by the id of the field, at the time of an event.
@@ -130,6 +132,9 @@ pub enum Effect {
   OpenAccounts,
   /// Opens a dialog that runs a long job the user has to agree to and may follow.
   Task(Arc<dyn Task>),
+  /// Sends the panel this event once the view it just returned is drawn: slow work (a request) is split off the event that caused it,
+  /// so that the interface answers at once and shows a placeholder meanwhile.
+  Queue(Event),
 }
 
 /// A long job with its own dialog, such as installing a toolchain. The app asks the user to continue, runs it off the interface thread

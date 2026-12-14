@@ -424,6 +424,12 @@ impl PanelView {
         // The view does not own the Settings window, so it tells the workspace that holds it.
         Effect::OpenAccounts => cx.emit(PanelViewEvent::OpenAccounts),
         Effect::AskTrust => cx.emit(PanelViewEvent::AskTrust),
+        // Follow-up work only makes sense for the project that is shown; the view it asked for is already applied above.
+        Effect::Queue(event) => {
+          if current {
+            self.send_event(event, cx);
+          }
+        }
         Effect::Task(task) => {
           let view = cx.entity().downgrade();
           let dialog = cx.new(|_| {
@@ -593,7 +599,8 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
     Node::Heading { text, count } => section_heading(text.clone(), (!count.is_empty()).then(|| count.clone().into()), &palette).into_any_element(),
     Node::Button { id, label, icon, style, disabled, tooltip } => {
       let button = Button::new(SharedString::from(format!("{}-{id}", data.key))).disabled(*disabled);
-      let button = if label.is_empty() { button.ghost().xsmall() } else { button.small().label(label.clone()) };
+      // An icon-only button is as large as the toolbar buttons of the explorer, so it is easy to hit.
+      let button = if label.is_empty() { button.ghost().small() } else { button.small().label(label.clone()) };
       let button = match style {
         ButtonStyle::Primary => button.primary(),
         ButtonStyle::Outline if label.is_empty() => button,
@@ -601,8 +608,12 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         ButtonStyle::Ghost => button.ghost(),
       };
       button
-        .when_some(icon.clone(), |button, icon| button.icon(Icon::empty().path(SharedString::from(icon)).size_4()))
-        .when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()))
+        .when_some(icon.clone(), |button, icon| {
+          // Icon-only buttons use the muted color of the explorer toolbar, so they stay quieter than the heading beside them.
+          let glyph = Icon::empty().path(SharedString::from(icon));
+          button.icon(if label.is_empty() { glyph.text_color(cx.theme().muted_foreground) } else { glyph.size_4() })
+        })
+        .when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()).accessibility_label(tooltip.clone()))
         .on_click(send(Event::Click(id.clone())))
         .into_any_element()
     }

@@ -168,7 +168,11 @@ pub fn sidebar(panel: &IssuesPanel) -> Node {
   Node::column([
     Node::column([Node::row([
       label(if azure { "Work items" } else { "Issues" }, TextStyle::Bold, Tone::Normal),
-      Node::row([icon_button("new", "icons/plus.svg", new_label(panel)), icon_button("refresh", "icons/refresh-cw.svg", "Refresh")]).gap(Gap::Small),
+      Node::row([
+        icon_button("new", "icons/plus.svg", new_label(panel)),
+        icon_button("refresh", "icons/rotate-cw.svg", "Refresh").disabled(panel.loading),
+      ])
+      .gap(Gap::None),
     ])
     .between()])
     .gap(Gap::Small)
