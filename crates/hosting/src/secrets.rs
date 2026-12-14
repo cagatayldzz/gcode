@@ -18,6 +18,10 @@ pub(crate) const NAMESPACE: &str = "secret";
 /// How many base64 characters one Keychain item holds. `security -i` reads one line of limited length, so a file goes in pieces.
 const CHUNK: usize = 2000;
 
+/// The longest text value kept in one Keychain item, with room for the escaping of quotes. A longer one (a certificate in base64)
+/// goes in pieces like a file.
+const TEXT_LIMIT: usize = 1500;
+
 /// The most a stored file can weigh, so a wrong pick (a disk image) does not fill the Keychain.
 pub const MAX_FILE_BYTES: usize = 256 * 1024;
 
@@ -102,7 +106,7 @@ pub struct Secret {
   /// What the secret is for, in the user's words; empty for none. It is not secret and lives in the list file.
   pub description: String,
   pub kind: Kind,
-  /// How many Keychain items hold a file's content (0 for text).
+  /// How many Keychain items hold the content of a file or of a long text; 0 for a text kept in one item under its name.
   chunks: usize,
   /// Which version of the content the items belong to. A replacement writes the next version beside the current one and switches
   /// to it only when every item is stored and read back, so a failed replacement leaves the current content untouched.
@@ -234,10 +238,16 @@ impl Secrets {
     if value.chars().any(char::is_control) {
       return Err("A value with several lines is stored as a file.".into());
     }
+    if value.len() > TEXT_LIMIT {
+      if value.len() > MAX_FILE_BYTES {
+        return Err(format!("The value is larger than {} KB.", MAX_FILE_BYTES / 1024));
+      }
+      return self.store_pieces(store, name, category, Kind::Text, value.as_bytes());
+    }
     self.clean_abandoned_in(store);
     let old = self.items.iter().find(|item| item.name == name).cloned();
     // What the single Keychain item holds now, to put it back if the replacement fails at any stage.
-    let previous = old.as_ref().filter(|old| old.kind == Kind::Text).and_then(|_| store.get(name));
+    let previous = old.as_ref().filter(|old| old.chunks == 0).and_then(|_| store.get(name));
     let restore = |store: &dyn TokenStore| match &previous {
       Some(previous) => {
         let _ = store.set(name, previous);
@@ -258,8 +268,8 @@ impl Secrets {
       restore(store);
       return Err(error);
     }
-    // Only now is the content of a file this value replaces no longer needed.
-    if let Some(old) = old.filter(|old| matches!(old.kind, Kind::File { .. })) {
+    // Only now are the pieces of the content this value replaces no longer needed.
+    if let Some(old) = old.filter(|old| old.chunks > 0) {
       delete_pieces(store, &old);
     }
     Ok(())
@@ -293,6 +303,11 @@ impl Secrets {
       .filter(|name| !name.is_empty() && !name.starts_with('.'))
       .unwrap_or("secret")
       .to_owned();
+    self.store_pieces(store, name, category, Kind::File { file_name }, bytes)
+  }
+
+  /// Stores content that does not fit one Keychain item, for a file or a long text, as described at [`Secrets::set_bytes_in`].
+  fn store_pieces(&mut self, store: &dyn TokenStore, name: &str, category: &str, kind: Kind, bytes: &[u8]) -> Result<(), String> {
     let encoded = STANDARD.encode(bytes);
     let pieces: Vec<&str> = encoded.as_bytes().chunks(CHUNK).map(|piece| std::str::from_utf8(piece).unwrap_or_default()).collect();
     self.clean_abandoned_in(store);
@@ -312,7 +327,7 @@ impl Secrets {
       if store.get(&key).as_deref() == Some(*piece) {
         Ok(())
       } else {
-        Err("The Keychain did not keep every part of the file. The previous content is unchanged.".to_owned())
+        Err("The Keychain did not keep every part of the content. The previous content is unchanged.".to_owned())
       }
     });
     if let Err(error) = stored {
@@ -321,14 +336,8 @@ impl Secrets {
     }
     // 3. Switch the list to the new version; the marker goes in the same write.
     self.staged.retain(|other| *other != staged);
-    let secret = Secret {
-      name: name.to_owned(),
-      category: category.trim().to_owned(),
-      description: String::new(),
-      kind: Kind::File { file_name },
-      chunks: pieces.len(),
-      generation,
-    };
+    let secret =
+      Secret { name: name.to_owned(), category: category.trim().to_owned(), description: String::new(), kind, chunks: pieces.len(), generation };
     if let Err(error) = self.commit(secret) {
       self.staged.push(staged.clone());
       self.abandon(store, &staged);
@@ -336,9 +345,10 @@ impl Secrets {
     }
     // 4. The old content is not needed any more.
     if let Some(old) = old {
-      match old.kind {
-        Kind::File { .. } => delete_pieces(store, &old),
-        Kind::Text => store.delete(name),
+      if old.chunks > 0 {
+        delete_pieces(store, &old);
+      } else {
+        store.delete(name);
       }
     }
     Ok(())
@@ -419,9 +429,9 @@ impl Secrets {
     self.clean_abandoned_in(store);
     // Every Keychain item is copied under the new name and read back before the list changes, and the old ones go only after
     // the list is saved, so a failure at any stage loses nothing.
-    let keys: Vec<(String, String)> = match item.kind {
-      Kind::Text => vec![(old.to_owned(), new.to_owned())],
-      Kind::File { .. } => (0..item.chunks).map(|index| (chunk_key(old, item.generation, index), chunk_key(new, item.generation, index))).collect(),
+    let keys: Vec<(String, String)> = match item.chunks {
+      0 => vec![(old.to_owned(), new.to_owned())],
+      chunks => (0..chunks).map(|index| (chunk_key(old, item.generation, index), chunk_key(new, item.generation, index))).collect(),
     };
     let discard_copies = |store: &dyn TokenStore| keys.iter().for_each(|(_, to)| store.delete(to));
     for (from, to) in &keys {
@@ -513,6 +523,8 @@ impl Secrets {
       }
       if let Kind::File { file_name } = &item.kind {
         object["file"] = json!(file_name);
+      }
+      if item.chunks > 0 {
         object["chunks"] = json!(item.chunks);
         if item.generation > 0 {
           object["generation"] = json!(item.generation);
@@ -525,7 +537,15 @@ impl Secrets {
     ws_storage::write_json(&self.path, &Value::Array(values.chain(markers).collect()))
   }
 
-  /// The bytes of a stored file, put together from its Keychain items.
+  /// The value of a text secret, from its one item or put together from its pieces.
+  pub(crate) fn text_in(&self, store: &dyn TokenStore, item: &Secret) -> Option<String> {
+    match item.chunks {
+      0 => store.get(&item.name),
+      _ => String::from_utf8(self.file_bytes_in(store, &item.name)?).ok(),
+    }
+  }
+
+  /// The bytes of content stored in pieces, put together from its Keychain items.
   pub fn file_bytes_in(&self, store: &dyn TokenStore, name: &str) -> Option<Vec<u8>> {
     let item = self.items.iter().find(|item| item.name == name)?;
     let mut encoded = String::new();
@@ -543,7 +563,7 @@ impl Secrets {
       .iter()
       .filter_map(|item| {
         let value = match &item.kind {
-          Kind::Text => store.get(&item.name)?,
+          Kind::Text => self.text_in(store, item)?,
           Kind::File { file_name } => write_copy(&files.join(&item.name), file_name, &self.file_bytes_in(store, &item.name)?).ok()?,
         };
         Some(Entry { name: item.name.clone(), category: item.category.clone(), value })

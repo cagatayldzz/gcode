@@ -185,7 +185,7 @@ impl Secrets {
       .filter(|item| names.contains(&item.name))
       .filter_map(|item| {
         let content = match &item.kind {
-          Kind::Text => Content::Text(store.get(&item.name)?),
+          Kind::Text => Content::Text(self.text_in(store, item)?),
           Kind::File { file_name } => Content::File { file_name: file_name.clone(), bytes: self.file_bytes_in(store, &item.name)? },
         };
         Some(Portable { name: item.name.clone(), category: item.category.clone(), description: item.description.clone(), content })
