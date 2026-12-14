@@ -97,6 +97,9 @@ The simulated update uses an in-memory timer and never fetches or installs an ar
 
 ## Release workflow
 
+A release goes first: its **Free runners** job (`release.sh priority`) cancels the queued and running **CI**, **Platforms** and
+**Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
+
 `release.yml` is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
 for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. **Tests** and the **Build** matrix
 run beside and after it. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
