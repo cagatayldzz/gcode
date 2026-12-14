@@ -6,6 +6,7 @@ set -euo pipefail
 [[ $# -eq 1 ]] || { echo "Usage: scripts/ci/smoke-launch.sh <executable>" >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 prefix="$("$root/scripts/lib/product.sh" env_prefix)"
+source "$root/scripts/ci/stop-process.sh"
 data="$(mktemp -d)"
 export "${prefix}_DATA_DIR=$data"
 
@@ -23,7 +24,6 @@ if compgen -G "$data/logs/crash-*" >/dev/null; then
   status=1
 fi
 cat "$data/output.log"
-kill "$app" 2>/dev/null || true
-wait "$app" 2>/dev/null || true
+stop_process "$app"
 rm -rf "$data"
 exit "$status"

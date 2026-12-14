@@ -103,5 +103,6 @@ platforms="$(cat .github/workflows/platforms.yml)"
 assert_contains "runs-on: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"
 assert_contains "platform_smoke" "$platforms" "the terminal is exercised on ConPTY"
 assert_contains "test-linux-desktop.sh" "$platforms" "Linux is started under X11 and Wayland"
+assert_contains "cancel-in-progress: true" "$platforms" "a hung platform run does not keep the next commit waiting"
 
 finish
