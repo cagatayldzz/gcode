@@ -1,0 +1,17 @@
+# The rules of the dependency check in .github/workflows/security.yml (`cargo deny check advisories sources`).
+# How findings are triaged, and how long an exception may last, is in docs/security.md.
+
+[advisories]
+# A yanked version was withdrawn by its author, usually because it is broken or unsafe.
+yanked = "deny"
+# Exceptions are listed here and only here, one entry for each advisory, with the reason and the date it ends, for example:
+#   { id = "RUSTSEC-2026-0001", reason = "Not reachable: we never parse untrusted XML. Expires 2027-03-01." },
+# scripts/tests/security.sh fails the build once the date in an entry has passed, so an exception is looked at again.
+ignore = []
+
+[sources]
+# Dependencies come from crates.io and nowhere else: no unknown registries, no Git repositories.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

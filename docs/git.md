@@ -161,7 +161,10 @@ pub struct MergeFile { path: String, conflicts: usize, ours: bool, theirs: bool,
 "Authentication failed", "denied", …) run again with the user's own login; if both are refused, return one message naming both. The token
 reaches Git through environment variables read by a one-command credential helper — see [Hosting](./hosting.md). Remote commands stream
 standard output and standard error to the interface. Git runs the repository's configured pre-push hook with the user's login-shell PATH.
-A failing hook stops the push, and its diagnostics can appear in the failure notification alongside Git or remote errors.
+A failing hook stops the push, and its diagnostics can appear in the failure notification alongside Git or remote errors. When the hook's own
+output is all there is (no `remote:` or `error:` lines), the message keeps its lines (the last ten) under a heading: a Husky hook, which ends with
+`husky - pre-push script failed (code 1)`, is named with its exit code ("The pre-push hook stopped this (exit code 1). It printed: …"); any other
+hook gets "A Git hook stopped this." The message ends by saying that nothing was pushed. A type checker's or linter's findings stay one to a line.
 
 ## Diffs in the interface
 

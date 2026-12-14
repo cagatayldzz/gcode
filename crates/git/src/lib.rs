@@ -686,6 +686,30 @@ fn is_progress(line: &str) -> bool {
   STEPS.iter().any(|step| line.starts_with(step)) || line.contains("% (")
 }
 
+/// How many of a hook's last lines the message of a failed push repeats: enough for a type checker's errors, not a whole build log.
+const HOOK_LINES: usize = 10;
+
+/// The message for a push (or another command) that a hook turned down, when the hook's own words are all there is to go on. They keep
+/// their line breaks: a type checker or a linter prints one finding on each line, and run together they cannot be read. A Husky hook
+/// ends with `husky - pre-push script failed (code 1)`, which names the hook and its exit code; other hooks print nothing of the kind.
+fn hook_failure_message(lines: &[&str]) -> String {
+  let marker = lines.iter().rev().find_map(|line| {
+    let rest = line.strip_prefix("husky - ")?;
+    let (name, after) = rest.split_once(" script failed")?;
+    let code = after.trim().trim_start_matches('(').trim_end_matches(')').strip_prefix("code ").map(str::to_string);
+    Some((name.to_string(), code))
+  });
+  // What the hook printed, without Husky's own closing line, which the heading already says.
+  let printed: Vec<&str> = lines.iter().copied().filter(|line| !line.starts_with("husky - ")).collect();
+  let shown = &printed[printed.len().saturating_sub(HOOK_LINES)..];
+  let heading = match marker {
+    Some((name, Some(code))) => format!("The {name} hook stopped this (exit code {code}). It printed:"),
+    Some((name, None)) => format!("The {name} hook stopped this. It printed:"),
+    None => "A Git hook stopped this. It printed:".to_string(),
+  };
+  format!("{heading}\n{}\nFix what it reports and try again; nothing was pushed.", shown.join("\n"))
+}
+
 /// A hook (Husky, for one) that stopped because a program it runs is not found: `.husky/pre-push: line 1: bun: command not found`.
 fn missing_hook_command(stderr: &str) -> Option<String> {
   stderr.lines().find_map(|line| {
@@ -756,13 +780,15 @@ fn failure_reason(stderr: &str, failure: &str) -> String {
         .filter(|line| !line.is_empty())
         .collect();
       // Nothing from git or the remote: a hook (pre-push) turned the push down, and what it printed is the reason.
-      if details.is_empty() {
+      let from_hook = details.is_empty();
+      if from_hook {
         details = quiet.iter().rev().take(6).rev().copied().collect();
       }
       details.dedup();
       match last_line(stderr) {
         line if line.is_empty() => failure.to_string(),
         line if details.is_empty() => line,
+        _ if from_hook => hook_failure_message(&quiet),
         _ => details.join(" "),
       }
     }

@@ -436,3 +436,46 @@ fn a_pull_rebase_conflict_blocks_unrelated_writes_and_can_be_aborted() {
   assert_eq!(git(&remote.mine, &["rev-parse", "HEAD^"]), git(&remote.other, &["rev-parse", "HEAD"]));
   assert_eq!(fs::read_to_string(remote.mine.join("a.txt")).unwrap(), "resolved\n");
 }
+
+/// Installs a `pre-push` hook in `mine` that prints `output` to the error stream and refuses the push.
+fn refusing_pre_push_hook(dir: &Path, output: &str) {
+  use std::os::unix::fs::PermissionsExt as _;
+  let hook = dir.join(".git/hooks/pre-push");
+  fs::create_dir_all(hook.parent().unwrap()).unwrap();
+  fs::write(&hook, format!("#!/bin/sh\ncat >&2 <<'TEXT'\n{output}\nTEXT\nexit 1\n")).unwrap();
+  fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A Husky hook that fails with the findings of a type checker is reported with its name and exit code, and each finding on its own line.
+#[test]
+fn a_failing_husky_hook_is_reported_line_by_line_with_its_name() {
+  let remote = Remote::new("husky-hook");
+  commit_file(&remote.mine, "b.txt", "b", "more");
+  refusing_pre_push_hook(
+    &remote.mine,
+    ".next/types/validator.ts(2190,39): error TS2307: Cannot find module '../app/page.js'\nFound 1 error in 1 file\nhusky - pre-push script failed (code 1)",
+  );
+
+  let message = ws_git::push(&remote.mine, None, |_| {}).unwrap_err();
+
+  assert!(message.starts_with("The pre-push hook stopped this (exit code 1). It printed:\n"), "{message}");
+  assert!(
+    message.contains("\n.next/types/validator.ts(2190,39): error TS2307: Cannot find module '../app/page.js'\nFound 1 error in 1 file\n"),
+    "{message}"
+  );
+  assert!(!message.contains("husky - "), "Husky's closing line is in the heading, not repeated: {message}");
+  assert!(message.ends_with("Fix what it reports and try again; nothing was pushed."), "{message}");
+}
+
+/// A hook that does not say who it is keeps its words in separate lines too, under a plain heading.
+#[test]
+fn a_failing_plain_hook_keeps_its_lines() {
+  let remote = Remote::new("plain-hook");
+  commit_file(&remote.mine, "b.txt", "b", "more");
+  refusing_pre_push_hook(&remote.mine, "lint: 2 problems\nsrc/a.rs:1 unused import");
+
+  let message = ws_git::push(&remote.mine, None, |_| {}).unwrap_err();
+
+  assert!(message.starts_with("A Git hook stopped this. It printed:\n"), "{message}");
+  assert!(message.contains("lint: 2 problems\nsrc/a.rs:1 unused import\n"), "{message}");
+}

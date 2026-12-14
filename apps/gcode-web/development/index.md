@@ -15,11 +15,11 @@ Requirements:
 | Tool | Why |
 | --- | --- |
 | Command Line Tools (not Xcode) | compiler and linker |
-| Rust 1.100.1 | the toolchain used by CI |
+| Rust 1.100.1 | the toolchain used by CI; chosen in `rust-toolchain.toml`, which rustup reads for you |
 | Bun | scripts and the documentation site |
 | `git` on the `PATH` | cloning and network Git operations run it |
 
-Select Rust 1.100.1 with rustup to match CI. The build scripts use Cargo directly.
+`rust-toolchain.toml` in the repository root is the one place the version is written: with rustup installed, `cargo` in this folder installs and uses it by itself, and CI and releases read the same file. The build scripts use Cargo directly.
 
 ```sh
 git clone https://github.com/cagatayldzz/vekro.git
