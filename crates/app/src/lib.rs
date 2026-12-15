@@ -1,5 +1,6 @@
 //! The application: startup, windows and key bindings. `apps/gcode-desktop` only calls [`run`].
 
+pub mod keymap;
 mod shortcuts;
 
 use gpui_kit::*;
@@ -41,10 +42,18 @@ fn extensions() -> Registry {
 }
 
 /// The binding of a command, written with the keys it has on macOS; see [`platform_binding`].
-fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
+fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> keymap::Bound {
   let (keys, context) = platform_binding(cfg!(target_os = "macos"), keys, context);
-  // A binding holds its keys for as long as the app runs, and each one is made once, at the start.
-  KeyBinding::new(Box::leak(keys.into_boxed_str()), action, context.as_deref())
+  keymap::Bound { keys, context, action: Box::new(action) }
+}
+
+/// Hands one key to the window system.
+fn install(bound: keymap::Bound, cx: &mut App) {
+  let predicate = bound.context.as_deref().and_then(|context| KeyBindingContextPredicate::parse(context).ok()).map(std::rc::Rc::new);
+  // A key text that does not parse (a hand-edited file) is dropped; the rest of the keymap still works.
+  if let Ok(binding) = KeyBinding::load(&bound.keys, bound.action, predicate, false, None, cx) {
+    cx.bind_keys([binding]);
+  }
 }
 
 /// Starts the application and runs it until it quits.
@@ -67,7 +76,7 @@ pub fn run() {
   app.run(move |cx| {
     gpui_kit::init(cx);
     cx.activate(true);
-    cx.bind_keys([
+    let shipped = vec![
       bind("cmd-q", Quit, None),
       bind("cmd-,", OpenSettings, None),
       bind("cmd-t", NewTerminal, None),
@@ -127,7 +136,14 @@ pub fn run() {
       bind("cmd-c", CopySelection, Some("ExtensionPage")),
       bind("cmd-v", PasteClipboard, Some("Terminal")),
       bind("cmd-k", ClearBuffer, Some("Terminal")),
-    ]);
+    ];
+    // The user's changes (`keybindings.json`) replace the keys of the commands they name.
+    let changes = ws_storage::KeyOverrides::load(&ws_storage::KeyOverrides::default_path());
+    let keymap = keymap::apply(shipped, &changes, |name| cx.build_action(name, None).ok());
+    ws_ui::publish_keymap(keymap.iter().map(keymap::Bound::entry).collect(), cx);
+    for bound in keymap {
+      install(bound, cx);
+    }
     // Control+J is a line feed in a shell, so showing and hiding the terminal has the usual second key that works inside it.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([KeyBinding::new("ctrl-`", ToggleTerminal, None)]);
