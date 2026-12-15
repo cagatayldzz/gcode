@@ -173,3 +173,13 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | the product's name, bundle id or environment prefix | `product.toml` (nowhere else) |
 | a language's highlighting | `crates/ui/src/syntax.rs`, and `crates/ui/src/editor.rs` (`language_for`) |
 | a file gCode saves | `crates/storage/src/` and [Persistence](./persistence.md) |
+
+## Benchmarks and budgets
+
+`bun run benchmark` prints `case,samples,median_us,p95_us` for the editor and Explorer paths (`crates/ui/benches/performance.rs`;
+`<prefix>_BENCH_SAMPLES` sets the sample count). `scripts/ci/benchmark-budgets.csv` holds the largest p95 each case may have: four
+times what a developer laptop measured, because shared CI runners are slower and noisier. The weekly **Quality → Benchmarks** job runs
+the benchmark and `scripts/ci/check-benchmark-budgets.sh` fails on a case over budget, one without a budget, or a budgeted one that
+did not run; `scripts/tests/benchmark_budgets.sh` keeps the budget list equal to the measured cases. Startup time, RSS, CPU and battery
+baselines on reference hardware are not recorded yet, so the budgets only catch large regressions.
+

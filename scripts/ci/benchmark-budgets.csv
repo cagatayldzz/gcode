@@ -1,0 +1,17 @@
+# case,max_p95_us  (4 times the p95 measured on a developer laptop, rounded up: shared CI runners are slower and noisier)
+explorer/collapsed,2150
+explorer/expanded,22250
+search/literal,42550
+search/regex_filtered,11450
+search/replacement_plan,19550
+search/replacement_write,2950
+minimap/short_buffer,66050
+highlight/dotenv_classify_16k_lines,12500
+highlight/dotenv_draw_one_screenful,50
+minimap/24k_lines,316350
+git/working_tree_summary,15450
+git/file_history,42500
+git/file_diff,3250
+files/copy_large_file,3200
+files/rename,350
+settings/save_and_load,24500
