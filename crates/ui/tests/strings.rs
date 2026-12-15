@@ -26,3 +26,15 @@ fn every_language_has_every_text_and_a_missing_one_falls_back() {
   // A key nobody translated shows the key, never an empty label.
   assert_eq!(text(Locale::Turkish, "no.such.key"), "no.such.key");
 }
+
+#[test]
+fn every_translated_command_title_names_a_palette_command() {
+  let known = ws_ui::palette_command_titles();
+  for title in ws_ui::strings::translated_command_titles() {
+    assert!(known.contains(&title), "{title:?} is translated but no palette command has that title");
+  }
+  assert_eq!(ws_ui::strings::command_title(ws_ui::strings::Locale::Turkish, "Settings"), "Ayarlar");
+  assert_eq!(ws_ui::strings::command_title(ws_ui::strings::Locale::English, "Settings"), "Settings");
+  // A command without a translation keeps its English title.
+  assert_eq!(ws_ui::strings::command_title(ws_ui::strings::Locale::Turkish, "Add Profile"), "Add Profile");
+}

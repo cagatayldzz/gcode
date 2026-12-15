@@ -6,6 +6,11 @@ mod assets;
 mod change_view;
 mod close_order;
 mod command_palette;
+
+/// The titles of the command palette's commands, in English, so a test can check that every translated title names one.
+pub fn palette_command_titles() -> Vec<&'static str> {
+  command_palette::command_english_titles()
+}
 /// The commit message settings dialog.
 mod commit_settings;
 mod commit_view;

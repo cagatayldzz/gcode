@@ -46,6 +46,8 @@ impl EventEmitter<CommandChosen> for CommandPalette {}
 /// Associates a searchable label and keywords with the command to dispatch.
 pub(crate) struct Entry {
   label: SharedString,
+  /// The English title: it stays searchable when the label is translated.
+  english: &'static str,
   /// Shown dimmed after the label.
   detail: SharedString,
   keywords: &'static [&'static str],
@@ -63,7 +65,19 @@ pub(crate) struct CommandPalette {
 
 /// Build an entry for an action registered by the host or a bundled extension.
 pub(crate) fn entry(label: &'static str, keywords: &'static [&'static str], action: impl Action) -> Entry {
-  Entry { label: label.into(), detail: SharedString::default(), keywords, command: PaletteCommand::Action(Box::new(action)), current: false }
+  Entry {
+    label: label.into(),
+    english: label,
+    detail: SharedString::default(),
+    keywords,
+    command: PaletteCommand::Action(Box::new(action)),
+    current: false,
+  }
+}
+
+/// The English titles of every palette command, with the worktree command included.
+pub(crate) fn command_english_titles() -> Vec<&'static str> {
+  commands(true).into_iter().map(|entry| entry.english).collect()
 }
 
 /// The commands that have a menu item or a key, with the words they are also found by. The worktree command is left out while the
@@ -139,25 +153,38 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Check for Updates", &["version", "upgrade"], CheckForUpdates),
   ]);
   if !worktrees {
-    commands.retain(|entry| entry.label != "Git: Manage Worktrees");
+    commands.retain(|entry| entry.english != "Git: Manage Worktrees");
   }
   commands
 }
 
 impl CommandPalette {
   /// `projects` are the folders the app knows with their names; `open` is the one shown now.
-  pub fn new(projects: Vec<(PathBuf, String)>, open: Option<&Path>, worktrees: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(
+    projects: Vec<(PathBuf, String)>,
+    open: Option<&Path>,
+    worktrees: bool,
+    locale: crate::strings::Locale,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Self {
     let projects = projects
       .into_iter()
       .map(|(path, name)| Entry {
         label: format!("Open Project: {name}").into(),
+        english: "",
         detail: display_path(&path).into(),
         keywords: &["switch", "project"],
         current: open == Some(path.as_path()),
         command: PaletteCommand::Project(path),
       })
       .collect();
-    Self { commands: commands(worktrees), projects, state: cx.new(|cx| CommandState::new(window, cx)) }
+    // The titles are shown in the interface language; the English ones are still found by typing them.
+    let mut commands = commands(worktrees);
+    for entry in &mut commands {
+      entry.label = crate::strings::command_title(locale, entry.english).into();
+    }
+    Self { commands, projects, state: cx.new(|cx| CommandState::new(window, cx)) }
   }
 
   /// Give keyboard input to the command palette query.
@@ -182,22 +209,26 @@ fn item(entry: &Entry, muted: Hsla) -> CommandItem {
     PaletteCommand::Action(action) => Some(action.boxed_clone()),
     PaletteCommand::Project(_) => None,
   };
-  CommandItem::new().label(entry.label.clone()).keywords(entry.keywords.iter().copied()).checked(entry.current).child(move |window, _| {
-    h_flex()
-      .w_full()
-      .gap_2()
-      .items_center()
-      .justify_between()
-      .child(
-        h_flex()
-          .gap_2()
-          .items_baseline()
-          .min_w_0()
-          .child(Label::new(label.clone()).whitespace_nowrap())
-          .child(Label::new(detail.clone()).text_size(FONT_SIZE_SM).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis()),
-      )
-      .children(action.as_ref().and_then(|action| Kbd::binding_for_action(action.as_ref(), None, window)).map(|keys| keys.appearance(true)))
-  })
+  CommandItem::new()
+    .label(entry.label.clone())
+    .keywords(entry.keywords.iter().copied().chain((!entry.english.is_empty()).then_some(entry.english)))
+    .checked(entry.current)
+    .child(move |window, _| {
+      h_flex()
+        .w_full()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .child(
+          h_flex()
+            .gap_2()
+            .items_baseline()
+            .min_w_0()
+            .child(Label::new(label.clone()).whitespace_nowrap())
+            .child(Label::new(detail.clone()).text_size(FONT_SIZE_SM).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis()),
+        )
+        .children(action.as_ref().and_then(|action| Kbd::binding_for_action(action.as_ref(), None, window)).map(|keys| keys.appearance(true)))
+    })
 }
 
 impl Render for CommandPalette {

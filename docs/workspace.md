@@ -130,3 +130,9 @@ Accounts.
 `components::feedback(kind, text, cx)` draws the one-line status of a view: `Loading` (an ellipsis is added), `Error` (danger color),
 `Empty`, `Success` and `Info`, all from the theme, so the workflow runs, pull request review and shortcut editor look alike. Older views
 still draw their own; they move over as they are touched. Palette text contrast is tested for both appearances (`palette_contrast`).
+
+## Translated command titles
+
+The command palette shows its commands in the interface language (`strings::command_title`, Turkish table `TURKISH_COMMANDS`); the English
+title stays a search keyword, so typing either finds the command. A command without a translation keeps its English title, and a test checks
+that every translated title still names a palette command. Menus, settings pages and dialogs other than the welcome dialog are still English.
