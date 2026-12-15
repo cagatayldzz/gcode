@@ -170,3 +170,16 @@ fn the_access_list_merges_grants_and_needs_trust() {
   assert_eq!(access[1].kinds, [ProcessKind::Shell]);
   assert!(!access[1].project_grant);
 }
+
+#[test]
+fn a_grant_written_by_hand_counts_when_the_file_is_read_again() {
+  let dir = temp_dir("by-hand");
+  let path = dir.join("trust.json");
+  std::fs::write(&path, r#"{"projects": ["/work/app"], "grants": []}"#).unwrap();
+  assert!(!Trust::load(&path).allows("TOKEN", Path::new("/work/app"), ProcessKind::Shell));
+  // Another program adds the grant while the app runs; reading the file again sees it, so no restart is needed.
+  std::fs::write(&path, r#"{"projects": ["/work/app"], "grants": [{"secret": "TOKEN", "project": "/work/app", "process": "shell"}]}"#).unwrap();
+  let trust = Trust::load(&path);
+  assert!(trust.allows("TOKEN", Path::new("/work/app"), ProcessKind::Shell));
+  assert!(!trust.allows("TOKEN", Path::new("/work/app"), ProcessKind::Script));
+}

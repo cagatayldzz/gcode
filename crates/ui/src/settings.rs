@@ -250,9 +250,17 @@ pub(crate) fn choose_projects_folder(store: Store, cx: &mut App) {
 }
 
 impl SettingsModel {
+  /// The trust and grants as `trust.json` holds them now, so an edit made outside the app counts without restarting it.
+  pub(crate) fn trust_from_disk(&self) -> ws_storage::Trust {
+    ws_storage::Trust::load(&self.profile.trust_path())
+  }
+
   /// Applies `change` to the profile's trust and grants and saves them at once, so a revocation takes effect for the next process
   /// that starts. The error says why the file could not be written; the change still holds for this run.
   pub(crate) fn change_trust(&mut self, change: impl FnOnce(&mut ws_storage::Trust), cx: &mut Context<Self>) -> std::io::Result<()> {
+    // The file is read again first: a grant added by another program (a script or an editor) while the app runs would otherwise be
+    // overwritten by this save.
+    self.trust = self.trust_from_disk();
     change(&mut self.trust);
     cx.notify();
     self.trust.save(&self.profile.trust_path())
