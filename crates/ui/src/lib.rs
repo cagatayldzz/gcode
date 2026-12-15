@@ -132,6 +132,8 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Opens a terminal tab connected over SSH.
+    NewSshTerminal,
     // Asks for a pull request number and opens its review.
     ReviewPullRequest,
     // Sends Control+C to the command running in the focused terminal.
