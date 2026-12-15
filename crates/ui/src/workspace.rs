@@ -270,16 +270,6 @@ struct ProjectStatus {
   push: bool,
 }
 
-/// Owns the flag used to stop a superseded background search.
-struct SearchCancellation(Arc<AtomicBool>);
-
-impl Drop for SearchCancellation {
-  /// Signal cancellation when the window drops or replaces this search.
-  fn drop(&mut self) {
-    self.0.store(true, Ordering::Relaxed);
-  }
-}
-
 /// Where the terminals show while they are open.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum TerminalPlace {
@@ -470,7 +460,10 @@ pub struct Workspace {
   search_results: Vec<project_search::Match>,
   search_scroll: UniformListScrollHandle,
   search_task: Option<Task<()>>,
-  search_cancellation: Option<SearchCancellation>,
+  /// The running project search on the job board, if any.
+  search_cancellation: Option<crate::job_board::JobId>,
+  /// Background jobs that can be stopped and must not outlive the window.
+  jobs: crate::job_board::JobBoard,
   search_epoch: u64,
   /// The changed files left out of the next commit.
   excluded: HashSet<PathBuf>,
@@ -761,6 +754,7 @@ impl Workspace {
       search_scroll: UniformListScrollHandle::default(),
       search_task: None,
       search_cancellation: None,
+      jobs: Default::default(),
       search_epoch: 0,
       excluded: HashSet::new(),
       chosen_changes: HashSet::new(),
@@ -856,6 +850,8 @@ impl Workspace {
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),
       _placement_on_quit: cx.on_app_quit(|this, cx| {
         this.save_placement_now();
+        // Searches and other board jobs stop with the app.
+        this.jobs.shutdown();
         // The terminal arrangement is kept so the next launch can restore tabs, splits and folders.
         this.save_terminal_layouts(cx);
         for editor in this.editor_panels() {

@@ -110,8 +110,9 @@ the Explorer. Packages with the same name stay apart because they are told apart
 progress that only moves forward, and ends as succeeded, failed with a reason, cancelled or superseded. Starting a job supersedes a
 running one of the same owner and kind and raises its `StopFlag`, so a slow answer to an old request is not shown (`finish` says
 whether to show it); `cancel_owner` stops a closed project's jobs and `shutdown` stops everything. The board holds facts only: the
-owner keeps the task. Existing jobs (refresh, clone, formatting, workflow runs) are not moved onto it yet; the refresh gate and the
-per-request epochs they use today stay until they are.
+owner keeps the task. The workspace owns one board (`Workspace::jobs`) and the project search runs on it (a new search
+supersedes the old one and stops its file reading; quitting shuts the board down). Refresh, clone, formatting and workflow runs still use
+the refresh gate and per-request epochs.
 
 ## Welcome and language
 
