@@ -35,7 +35,7 @@ explicit user action.**
 | **Stash** | `stash_changes`, `stash_ids`, `restore_stash_by_id`, `discard_stash_by_id` |
 | **Operation state** | `operation`, `resume_operation` |
 | **Remote** | `fetch`, `pull`, `push`, `clone`, `remote_url`, `set_remote_url` |
-| **Compare & merge** | `compare_choices`, `compare`, `start_merge`, `read_merge`, `MergeState::{resolve, undo, finish}` |
+| **Compare & merge** | `compare_choices`, `compare`, `start_merge`, `read_merge`, `MergeState::{resolve, undo, finish}`, `conflict_versions` (base, ours and theirs of a conflicted file, its kind, and whether it is binary), `unresolved_conflicts` (blocks left in a file, counting a half-edited marker) |
 | **History actions** | `revert_commit`, `cherry_pick` |
 | **Projects** | `create_project`, `repository_name`, `find_repositories` |
 

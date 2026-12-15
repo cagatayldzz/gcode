@@ -252,3 +252,76 @@ impl MergeState {
     checked(git(path, &["merge", if abort { "--abort" } else { "--continue" }])?)
   }
 }
+
+/// What happened to a conflicted file on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConflictKind {
+  /// Both sides changed it.
+  BothModified,
+  /// Both sides added a file at this path.
+  AddedByBoth,
+  /// This branch deleted it, the other changed it.
+  DeletedByUs,
+  /// The other branch deleted it, this one changed it.
+  DeletedByThem,
+  /// Both sides deleted it.
+  DeletedByBoth,
+}
+
+/// The three versions of a conflicted file, from the index: the common ancestor, this branch's and the other branch's. A side that
+/// does not have the file is `None`. A file that is not text has no text: `binary` says so, and the versions stay `None`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictVersions {
+  pub kind: ConflictKind,
+  pub base: Option<String>,
+  pub ours: Option<String>,
+  pub theirs: Option<String>,
+  pub binary: bool,
+}
+
+/// Reads the base, ours and theirs versions of a conflicted file of the merge in progress.
+pub fn conflict_versions(path: &Path, file: &str) -> Result<ConflictVersions, String> {
+  let repository = Repository::discover(path).map_err(error)?;
+  let index = repository.index().map_err(error)?;
+  let conflicts = index.conflicts().map_err(error)?;
+  for conflict in conflicts {
+    let conflict = conflict.map_err(error)?;
+    let named = [&conflict.ancestor, &conflict.our, &conflict.their]
+      .into_iter()
+      .flatten()
+      .any(|entry| std::str::from_utf8(&entry.path).is_ok_and(|entry| entry == file));
+    if !named {
+      continue;
+    }
+    let kind = match (&conflict.ancestor, &conflict.our, &conflict.their) {
+      (None, Some(_), Some(_)) => ConflictKind::AddedByBoth,
+      (Some(_), None, Some(_)) => ConflictKind::DeletedByUs,
+      (Some(_), Some(_), None) => ConflictKind::DeletedByThem,
+      (_, None, None) => ConflictKind::DeletedByBoth,
+      _ => ConflictKind::BothModified,
+    };
+    let mut binary = false;
+    let mut read = |entry: &Option<IndexEntry>| -> Result<Option<String>, String> {
+      let Some(entry) = entry else { return Ok(None) };
+      let blob = repository.find_blob(entry.id).map_err(error)?;
+      match std::str::from_utf8(blob.content()) {
+        Ok(text) if !blob.is_binary() => Ok(Some(text.to_owned())),
+        _ => {
+          binary = true;
+          Ok(None)
+        }
+      }
+    };
+    let (base, ours, theirs) = (read(&conflict.ancestor)?, read(&conflict.our)?, read(&conflict.their)?);
+    return Ok(ConflictVersions { kind, base, ours, theirs, binary });
+  }
+  Err(format!("{file} has no conflict in this merge."))
+}
+
+/// How many conflict blocks a file still has. A file with a marker that does not belong to a complete block counts it too, so a
+/// half-edited file is not mistaken for a resolved one.
+pub fn unresolved_conflicts(text: &str) -> usize {
+  let complete = crate::conflict_markers::conflict_regions(text).len();
+  let openings = text.lines().filter(|line| line.starts_with("<<<<<<<")).count();
+  complete.max(openings)
+}
