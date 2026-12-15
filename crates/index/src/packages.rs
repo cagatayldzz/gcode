@@ -26,6 +26,8 @@ pub struct Package {
   pub path: PathBuf,
   pub name: String,
   pub kind: PackageKind,
+  /// The names of other packages of this repository it depends on, sorted: the edges of the dependency graph.
+  pub dependencies: Vec<String>,
 }
 
 /// The packages under `root`, shallowest first and then by path. Folders the project's Git ignore rules skip (`target`,
@@ -44,13 +46,73 @@ pub fn discover(root: &Path) -> Vec<Package> {
     let Some(folder) = entry.path().parent() else { continue };
     // A manifest that is a virtual workspace (no name of its own) is not a package.
     let Some(name) = read_name(entry.path(), kind) else { continue };
-    found.push(Package { path: folder.strip_prefix(root).unwrap_or(folder).to_path_buf(), name, kind });
+    found.push(Package { path: folder.strip_prefix(root).unwrap_or(folder).to_path_buf(), name, kind, dependencies: Vec::new() });
     if found.len() >= MAX_PACKAGES {
       break;
     }
   }
   found.sort_by(|a, b| a.path.components().count().cmp(&b.path.components().count()).then_with(|| a.path.cmp(&b.path)));
+  // The edges are known once every package name is: a dependency counts only when it names another package of this repository.
+  // A package depends only on packages of its own kind: a Cargo crate and an npm package that share a name are different things.
+  let names: Vec<(String, PackageKind)> = found.iter().map(|package| (package.name.clone(), package.kind)).collect();
+  for package in &mut found {
+    let manifest = root.join(&package.path).join(match package.kind {
+      PackageKind::Cargo => "Cargo.toml",
+      PackageKind::Node => "package.json",
+      PackageKind::Python => "pyproject.toml",
+      PackageKind::Go => "go.mod",
+    });
+    let Some(text) = read_manifest(&manifest) else { continue };
+    let mut used: Vec<String> = names
+      .iter()
+      .filter(|(name, kind)| *kind == package.kind && *name != package.name && depends_on(&text, package.kind, name))
+      .map(|(name, _)| name.clone())
+      .collect();
+    used.sort();
+    used.dedup();
+    package.dependencies = used;
+  }
   found
+}
+
+/// The text of a manifest, unless it is too large to be one.
+fn read_manifest(manifest: &Path) -> Option<String> {
+  if manifest.metadata().ok()?.len() > 1 << 20 {
+    return None;
+  }
+  std::fs::read_to_string(manifest).ok()
+}
+
+/// Whether the manifest text lists `name` as a dependency. Read as text, so a malformed manifest only loses its edges.
+fn depends_on(text: &str, kind: PackageKind, name: &str) -> bool {
+  match kind {
+    PackageKind::Node => serde_json::from_str::<serde_json::Value>(text).ok().is_some_and(|manifest| {
+      ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+        .iter()
+        .any(|section| manifest.get(section).and_then(|value| value.as_object()).is_some_and(|map| map.contains_key(name)))
+    }),
+    PackageKind::Cargo => {
+      let mut inside = false;
+      text.lines().any(|line| {
+        let line = line.trim();
+        if let Some(header) = line.strip_prefix('[') {
+          let header = header.trim_end_matches(']').trim();
+          // `[dependencies]`, `[dev-dependencies]`, `[workspace.dependencies]`, `[target.x.dependencies]`, or one table per dependency.
+          inside = header.ends_with("dependencies");
+          return header.rsplit('.').next() == Some(name) && header.contains("dependencies.");
+        }
+        inside && line.split(['=', '.', ' ']).next() == Some(name)
+      })
+    }
+    PackageKind::Python => text.lines().any(|line| {
+      let line = line.trim().trim_matches(|c| c == '"' || c == '\'' || c == ',');
+      line.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '=', '<', '>', '~', '!', '[', ';', '^']))
+    }),
+    PackageKind::Go => text.lines().any(|line| {
+      line.split_whitespace().next() == Some(name)
+        || line.trim().strip_prefix("require ").is_some_and(|rest| rest.split_whitespace().next() == Some(name))
+    }),
+  }
 }
 
 /// The name a manifest gives its package, read as plain text.

@@ -136,3 +136,9 @@ still draw their own; they move over as they are touched. Palette text contrast 
 The command palette shows its commands in the interface language (`strings::command_title`, Turkish table `TURKISH_COMMANDS`); the English
 title stays a search keyword, so typing either finds the command. A command without a translation keeps its English title, and a test checks
 that every translated title still names a palette command. Menus, settings pages and dialogs other than the welcome dialog are still English.
+
+## Package dependencies
+
+`ws_index::packages::discover` also reads, as text, which other packages of the same kind in the repository each package lists as a
+dependency (`Package::dependencies`); external packages and ones of another kind with the same name are not edges. **Go to Package** shows
+them next to each package. Nothing is run, and a malformed manifest only loses its edges. Several roots in one window are not done.
