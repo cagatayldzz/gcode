@@ -84,7 +84,7 @@ impl Workspace {
       }
       (_, program) => program,
     };
-    let started = match Terminal::start(root, program, environment, self.settings.read(cx).preferences.terminal_scrollback as usize, cx) {
+    let started = match Terminal::start(root.clone(), program, environment, self.settings.read(cx).preferences.terminal_scrollback as usize, cx) {
       Ok(started) => started,
       Err(error) => {
         window.push_notification(crate::failure(format!("Could not start {what}: {error}")), cx);
@@ -98,7 +98,25 @@ impl Workspace {
       }
     }));
     self._terminal_subscriptions.push(cx.subscribe(&terminal, |_, _, _: &TerminalActivityChanged, cx| cx.notify()));
+    // A long command that ends while the user is looking at something else is announced; one in the focused terminal is not.
+    let project = root.clone();
+    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, move |this, terminal, finished: &TerminalJobFinished, window, cx| {
+      let watching = this.window_active && terminal.read(cx).focus_handle(cx).contains_focused(window, cx);
+      let place = project.file_name().map_or_else(|| project.display().to_string(), |name| name.to_string_lossy().into_owned());
+      if let Some(message) = crate::job_report::finished_message(&place, finished.0).filter(|_| !watching) {
+        window.push_notification(Notification::info(message), cx);
+      }
+    }));
     Some(terminal)
+  }
+
+  /// Sends Control+C to the command running in the focused terminal. It is the polite way to stop: the program can clean up, and
+  /// nothing is killed behind its back. A terminal with no command running is left alone.
+  pub(super) fn stop_terminal_command(&mut self, _: &crate::StopTerminalCommand, window: &mut Window, cx: &mut Context<Self>) {
+    match self.focused_terminal(window, cx).filter(|terminal| terminal.read(cx).has_foreground_job()) {
+      Some(terminal) => terminal.read(cx).interrupt(),
+      None => window.push_notification(Notification::info("No command is running in this terminal."), cx),
+    }
   }
 
   /// The shell that has the keyboard, else the first of the shown tab.

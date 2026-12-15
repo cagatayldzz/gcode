@@ -91,3 +91,9 @@ refused token, a failed save, a failed update.
   finished for another project is not shown.
 - Inactive editors are kept up to 24 files and 64 MiB of text (`editor_budget`); the least recently used go first. The open file, files in
   tabs and files with unsaved changes are never dropped.
+
+## Terminal commands
+
+A command that holds a shell's foreground for ten seconds or more is announced when it ends, unless that terminal has the keyboard in an
+active window. **Terminal: Stop Running Command** (command palette) sends Control+C to the focused terminal; it does nothing when no
+command is running.

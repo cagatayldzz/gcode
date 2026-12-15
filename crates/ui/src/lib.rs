@@ -28,6 +28,7 @@ mod line_comments;
 mod line_edits;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
+pub mod job_report;
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.
 mod notification_log;
@@ -122,6 +123,8 @@ actions!(
     ShowNotifications,
     // Lists the repository's GitHub Actions runs.
     ShowWorkflowRuns,
+    // Sends Control+C to the command running in the focused terminal.
+    StopTerminalCommand,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
     AddLineComment,
     RemoveLineComment,

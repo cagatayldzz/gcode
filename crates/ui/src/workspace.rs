@@ -23,7 +23,7 @@ use crate::{
   pull_request::{PullRequestEvent, PullRequestForm, PullRequestTarget},
   settings::{extension_activity_ids, settings_for, SettingsModel, PRIMARY_ACTIVITY_ITEMS},
   settings_window::SettingsWindow,
-  terminal::{Terminal, TerminalActivityChanged, TerminalExited},
+  terminal::{Terminal, TerminalActivityChanged, TerminalExited, TerminalJobFinished},
   terminal_layout::{Arrangement, Direction, Node},
   theme::{apply_theme, colors, FONT_SIZE, FONT_SIZE_SM, FONT_SIZE_XS},
   updates::{AppUpdate, UpdatePanel},
@@ -1413,6 +1413,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_reflog))
       .on_action(cx.listener(Self::show_notifications))
       .on_action(cx.listener(Self::show_workflow_runs))
+      .on_action(cx.listener(Self::stop_terminal_command))
       .on_action(cx.listener(Self::show_git_policy))
       .on_action(cx.listener(Self::manage_worktree))
       .on_action(cx.listener(Self::control_script))
