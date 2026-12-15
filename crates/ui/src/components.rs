@@ -399,3 +399,32 @@ pub(crate) fn scrolling_row<V: 'static, H: ScrollbarHandle + Clone>(
 pub(crate) const STRIP_WIDTH: Pixels = px(13.);
 const STRIP_THUMB_WIDTH: Pixels = px(6.);
 const STRIP_THUMB_INSET: Pixels = px(3.);
+
+/// The kinds of status text a view shows in place of content, so loading, failing, being empty and succeeding look the same everywhere.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Feedback {
+  /// Work is under way.
+  Loading,
+  /// Something failed; the text says what and what to do.
+  Error,
+  /// There is nothing to show yet.
+  Empty,
+  /// An action went through.
+  Success,
+  /// Neutral information.
+  Info,
+}
+
+/// One line of status text in the color of its kind.
+pub(crate) fn feedback(kind: Feedback, text: impl Into<SharedString>, cx: &App) -> Label {
+  let theme = cx.theme();
+  let color = match kind {
+    Feedback::Error => theme.danger,
+    Feedback::Success => theme.success,
+    Feedback::Loading | Feedback::Empty | Feedback::Info => theme.muted_foreground,
+  };
+  let text: SharedString = text.into();
+  // A loading line ends in an ellipsis so it reads as unfinished.
+  let text = if kind == Feedback::Loading && !text.ends_with('…') { SharedString::from(format!("{text}…")) } else { text };
+  Label::new(text).text_size(crate::theme::FONT_SIZE_SM).text_color(color)
+}

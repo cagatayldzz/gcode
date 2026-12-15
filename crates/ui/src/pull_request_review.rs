@@ -155,7 +155,11 @@ impl Render for PullRequestReview {
     };
     v_flex()
       .gap_3()
-      .children(self.notice.clone().map(|notice| Label::new(notice).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)))
+      .children(self.notice.clone().map(|notice| {
+        // A sent review is a success; anything else the notice says is a failure or a status.
+        let kind = if notice.starts_with("The review was sent") { crate::components::Feedback::Success } else { crate::components::Feedback::Info };
+        crate::components::feedback(kind, notice, cx)
+      }))
       .child(section("Reviews", reviews, if self.busy { "Loading…" } else { "No reviews yet." }))
       .child(section("Checks", checks, if self.busy { "Loading…" } else { "No checks." }))
       .child(soft_input(&self.message, cx))

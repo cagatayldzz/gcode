@@ -123,3 +123,9 @@ misses a key. The language is chosen in Settings → General (`locale`). Only th
 remaining texts, and locale-aware dates and numbers, are not done. Provider connections stay optional and are made in Settings →
 Accounts.
 
+
+## Status text
+
+`components::feedback(kind, text, cx)` draws the one-line status of a view: `Loading` (an ellipsis is added), `Error` (danger color),
+`Empty`, `Success` and `Info`, all from the theme, so the workflow runs, pull request review and shortcut editor look alike. Older views
+still draw their own; they move over as they are touched. Palette text contrast is tested for both appearances (`palette_contrast`).

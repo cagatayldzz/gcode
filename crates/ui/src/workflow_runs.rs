@@ -1,7 +1,7 @@
 //! The workflow runs of the open repository (GitHub Actions): runs with their status, jobs, job logs, and rerun or cancel after a
 //! confirmation. All requests run off the interface thread.
 
-use crate::theme::{FONT_SIZE, FONT_SIZE_SM};
+use crate::theme::FONT_SIZE_SM;
 use gpui_kit::{
   component::{
     button::Button, h_flex, label::Label, notification::Notification, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _,
@@ -193,7 +193,7 @@ impl Render for WorkflowRuns {
   /// The list of runs, or one run's jobs and log.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let error = self.error.clone().map(|error| Label::new(error).text_size(FONT_SIZE_SM).text_color(cx.theme().danger));
+    let error = self.error.clone().map(|error| crate::components::feedback(crate::components::Feedback::Error, error, cx));
     let body = if let Some(detail) = &self.detail {
       let run = detail.run.clone();
       let jobs = detail.jobs.iter().map(|job| {
@@ -296,14 +296,9 @@ impl Render for WorkflowRuns {
       });
       v_flex()
         .gap_2()
-        .child(
-          v_flex()
-            .id("workflow-runs")
-            .max_h_96()
-            .overflow_y_scroll()
-            .children(rows)
-            .when(self.runs.is_empty() && !self.busy, |list| list.child(Label::new("No workflow runs.").text_color(muted))),
-        )
+        .child(v_flex().id("workflow-runs").max_h_96().overflow_y_scroll().children(rows).when(self.runs.is_empty() && !self.busy, |list| {
+          list.child(crate::components::feedback(crate::components::Feedback::Empty, "No workflow runs.", cx))
+        }))
         .child(
           h_flex()
             .gap_2()
@@ -317,7 +312,7 @@ impl Render for WorkflowRuns {
                 .disabled(self.busy || self.next.is_none())
                 .on_click(cx.listener(|this, _, _, cx| this.load(true, cx))),
             )
-            .when(self.busy, |row| row.child(Label::new("Loading…").text_size(FONT_SIZE).text_color(muted))),
+            .when(self.busy, |row| row.child(crate::components::feedback(crate::components::Feedback::Loading, "Loading", cx))),
         )
         .into_any_element()
     };
