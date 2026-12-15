@@ -1434,6 +1434,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::new_ssh_terminal))
       .on_action(cx.listener(Self::review_pull_request))
       .on_action(cx.listener(Self::stop_terminal_command))
+      .on_action(cx.listener(Self::show_running_commands))
       .on_action(cx.listener(Self::show_git_policy))
       .on_action(cx.listener(Self::manage_worktree))
       .on_action(cx.listener(Self::control_script))

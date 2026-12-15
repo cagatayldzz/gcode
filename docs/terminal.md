@@ -70,3 +70,9 @@ Output is read by the PTY thread and drawn by the interface, so the events betwe
 wakeup covers any number that follow), only the newest title waits, a bell is dropped (it does nothing here), and at most 256 other
 events (clipboard stores, directory changes) wait at once; further ones are dropped. The exit is never dropped, so the tab always closes.
 Output itself is never dropped: it goes straight into the terminal grid, which a redraw reads.
+
+## Running commands
+
+**Terminal: Show Running Commands** lists the terminals of every project that have foreground work. **Stop** sends Ctrl+C, like the key does.
+**Force quit** ends the whole shell and what it started (`Session::terminate`, a kill of the process group), for a program that ignores
+Ctrl+C; the tab then closes. Nothing is stopped without a click.

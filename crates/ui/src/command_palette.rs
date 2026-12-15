@@ -97,6 +97,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Git: Commit Signing and Hooks", &["gpg", "ssh", "sign", "hook", "policy"], crate::ShowGitPolicy),
     entry("Show Notifications", &["history", "errors", "failures", "dismiss"], crate::ShowNotifications),
     entry("GitHub: Show Workflow Runs", &["actions", "ci", "pipeline", "build", "rerun"], crate::ShowWorkflowRuns),
+    entry("Terminal: Show Running Commands", &["process", "kill", "stop", "jobs"], crate::ShowRunningCommands),
     entry("Terminal: Stop Running Command", &["interrupt", "ctrl+c", "kill", "cancel"], crate::StopTerminalCommand),
     entry("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
     entry("Toggle Terminal Dock", &["terminal", "bottom", "maximize"], crate::ToggleTerminalDock),
