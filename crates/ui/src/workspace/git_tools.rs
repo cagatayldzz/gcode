@@ -212,4 +212,15 @@ impl Workspace {
       )
     });
   }
+
+  /// Open the workflow runs of the repository, when a connected account serves it.
+  pub(super) fn show_workflow_runs(&mut self, _: &crate::ShowWorkflowRuns, window: &mut Window, cx: &mut Context<Self>) {
+    let Some((url, _)) = self.hosted_remote(cx) else {
+      window.push_notification(crate::failure("This project has no repository on a connected account."), cx);
+      return;
+    };
+    let accounts = self.settings.read(cx).accounts.clone();
+    let view = cx.new(|cx| crate::workflow_runs::WorkflowRuns::new(accounts, url, cx));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Workflow runs").width(px(720.)).p_5().child(view.clone()));
+  }
 }

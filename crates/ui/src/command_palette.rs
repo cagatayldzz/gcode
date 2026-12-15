@@ -79,6 +79,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Git: Show Reflog", &["recover", "lost", "reset", "history"], crate::ShowReflog),
     entry("Git: Commit Signing and Hooks", &["gpg", "ssh", "sign", "hook", "policy"], crate::ShowGitPolicy),
     entry("Show Notifications", &["history", "errors", "failures", "dismiss"], crate::ShowNotifications),
+    entry("GitHub: Show Workflow Runs", &["actions", "ci", "pipeline", "build", "rerun"], crate::ShowWorkflowRuns),
     entry("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
     entry("Toggle Terminal Dock", &["terminal", "bottom", "maximize"], crate::ToggleTerminalDock),
     entry("Next Problem", &["diagnostic"], crate::NextProblem),

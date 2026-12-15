@@ -1412,6 +1412,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_worktrees))
       .on_action(cx.listener(Self::show_reflog))
       .on_action(cx.listener(Self::show_notifications))
+      .on_action(cx.listener(Self::show_workflow_runs))
       .on_action(cx.listener(Self::show_git_policy))
       .on_action(cx.listener(Self::manage_worktree))
       .on_action(cx.listener(Self::control_script))
