@@ -230,6 +230,53 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Opens a tab connected over SSH. The text is `user@host[:port]` or the name of a saved connection; a new one is saved for next time.
+  /// Authentication and the host key check are the user's own `ssh`, so no password or key is handled here.
+  pub fn new_ssh_terminal(&mut self, _: &crate::NewSshTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let saved = ws_storage::SshProfiles::load(&ws_storage::SshProfiles::default_path());
+    let names: Vec<String> = saved.profiles.iter().map(|profile| profile.name.clone()).collect();
+    let muted = cx.theme().muted_foreground;
+    let known = names.clone();
+    self.ask_name_with(
+      "New SSH session",
+      "user@host or user@host:port",
+      "Uses your own ssh: its keys, agent and known hosts.",
+      "",
+      move |_, _| {
+        (!known.is_empty())
+          .then(|| Label::new(format!("Saved: {}", known.join(", "))).text_size(crate::theme::FONT_SIZE_SM).text_color(muted).into_any_element())
+      },
+      window,
+      cx,
+      move |this, text, window, cx| {
+        let mut profiles = ws_storage::SshProfiles::load(&ws_storage::SshProfiles::default_path());
+        // A saved name opens that connection; anything else is read as a new one.
+        let profile = match profiles.profiles.iter().find(|profile| profile.name == text.trim()) {
+          Some(profile) => profile.clone(),
+          None => {
+            let profile = ws_storage::SshProfile::parse(text)?;
+            profiles.upsert(profile.clone());
+            // Not being able to remember the connection must not stop it from opening.
+            if let Err(error) = profiles.save(&ws_storage::SshProfiles::default_path()) {
+              ws_activity::error("ssh", || format!("Could not save the connection: {error}"));
+            }
+            profile
+          }
+        };
+        let command = profile.command()?;
+        let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
+        let Some(terminal) = this.start_program(root.clone(), Some(command), launch, "ssh", window, cx) else { return Ok(()) };
+        this.terminal_tabs.entry(root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
+        this.leave_project_settings();
+        this.terminal_open = true;
+        this.focus_pane(&terminal, window, cx);
+        cx.notify();
+        Ok(())
+      },
+    );
+  }
+
   /// Splits a pane in two: a new shell beside it or below it, and it gets the keyboard.
   pub(crate) fn split_pane(&mut self, target: Entity<Terminal>, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
