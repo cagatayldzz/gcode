@@ -16,6 +16,7 @@ mod projects;
 mod recent;
 mod recovery;
 mod ssh_profiles;
+mod terminal_layouts;
 mod workspace_export;
 // Versions and migrations of the persisted documents.
 mod schema;
@@ -43,9 +44,10 @@ pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
 pub use schema::{
   migrate, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, ENVIRONMENTS, EXTENSIONS, KEYBINDINGS, NOTIFICATIONS,
-  PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TRUST, VERSION_KEY, WINDOW,
+  PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TERMINAL_LAYOUTS, TRUST, VERSION_KEY, WINDOW,
 };
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
+pub use terminal_layouts::{SavedLayout, SavedNode, TerminalLayouts, MAX_DEPTH as MAX_LAYOUT_DEPTH, MAX_PANES, MAX_TABS};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
 pub use workspace_export::{export_workspace, import_workspace, Imported};
