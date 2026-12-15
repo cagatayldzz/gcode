@@ -435,4 +435,59 @@ impl Workspace {
         }))
     });
   }
+
+  /// Asks for `NAME=value` and stores it in the active environment profile of the open project. Names that carry credentials are
+  /// refused: secrets go through the Secrets page, where they are granted per project and kind of process.
+  pub(super) fn set_environment_variable(&mut self, _: &crate::SetEnvironmentVariable, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone().map(|root| Self::trust_key(&root)) else { return };
+    let (_, active) = ws_storage::Environments::load(&ws_storage::Environments::default_path()).profile_names(&root);
+    self.ask_name(
+      format!("Set a variable in \"{active}\""),
+      "NAME=value",
+      "New shells and scripts of this project get it. Secrets belong on the Secrets page.",
+      "",
+      window,
+      cx,
+      move |_, text, window, cx| {
+        let (name, value) = text.split_once('=').ok_or("Write NAME=value.")?;
+        let name = name.trim();
+        if ws_terminal::is_credential_name(name) {
+          return Err(format!("{name} looks like a credential. Add it on the Secrets page and grant it to this project instead."));
+        }
+        let path = ws_storage::Environments::default_path();
+        let mut environments = ws_storage::Environments::load(&path);
+        let (_, active) = environments.profile_names(&root);
+        environments.set(&root, &active, name, value)?;
+        environments.save(&path).map_err(|error| format!("Could not save the environment: {error}"))?;
+        window.push_notification(Notification::success(format!("{name} is set in \"{active}\". Open shells keep what they started with.")), cx);
+        Ok(())
+      },
+    );
+  }
+
+  /// Asks for a profile name and makes it the open project's active environment; a new name starts an empty profile.
+  pub(super) fn switch_environment(&mut self, _: &crate::SwitchEnvironment, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone().map(|root| Self::trust_key(&root)) else { return };
+    let (names, active) = ws_storage::Environments::load(&ws_storage::Environments::default_path()).profile_names(&root);
+    let known = if names.is_empty() { "No profiles yet.".to_string() } else { format!("Profiles: {}. Active: {active}.", names.join(", ")) };
+    let muted = cx.theme().muted_foreground;
+    self.ask_name_with(
+      "Switch environment profile",
+      "development, staging…",
+      "A name that does not exist yet creates an empty profile.",
+      &active,
+      move |_, _| Some(Label::new(known.clone()).text_size(crate::theme::FONT_SIZE_SM).text_color(muted).into_any_element()),
+      window,
+      cx,
+      move |_, text, window, cx| {
+        let profile = text.trim();
+        let path = ws_storage::Environments::default_path();
+        let mut environments = ws_storage::Environments::load(&path);
+        environments.activate(&root, profile)?;
+        environments.save(&path).map_err(|error| format!("Could not save the environment: {error}"))?;
+        window.push_notification(Notification::success(format!("The environment \"{profile}\" is active for new shells and scripts.")), cx);
+        Ok(())
+      },
+    );
+  }
 }

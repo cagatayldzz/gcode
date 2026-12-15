@@ -1422,6 +1422,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_workflow_runs))
       .on_action(cx.listener(Self::edit_shortcuts))
       .on_action(cx.listener(Self::show_packages))
+      .on_action(cx.listener(Self::set_environment_variable))
+      .on_action(cx.listener(Self::switch_environment))
       .on_action(cx.listener(Self::show_welcome))
       .on_action(cx.listener(Self::rename_symbol))
       .on_action(cx.listener(Self::export_workspace))

@@ -113,6 +113,8 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Workspace: Import Projects", &["snapshot", "restore", "load", "portable"], crate::ImportWorkspace),
     entry("Rename Symbol", &["refactor", "rename", "identifier", "variable"], crate::RenameSymbol),
     entry("Show Welcome", &["onboarding", "getting started", "first run", "help"], crate::ShowWelcome),
+    entry("Environment: Set Variable", &["env", "variable", "profile", "dotenv"], crate::SetEnvironmentVariable),
+    entry("Environment: Switch Profile", &["env", "staging", "development", "profile"], crate::SwitchEnvironment),
     entry("Go to Package", &["monorepo", "workspace", "crate", "module", "folder"], crate::ShowPackages),
     entry("Keyboard Shortcuts: Edit", &["keybindings", "rebind", "remap", "customize"], crate::EditShortcuts),
     entry("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),
