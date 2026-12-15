@@ -229,4 +229,54 @@ impl Workspace {
     let view = cx.new(|cx| crate::shortcut_editor::ShortcutEditor::new(window, cx));
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Edit keyboard shortcuts").width(px(560.)).p_5().child(view.clone()));
   }
+
+  /// Lists the packages of the open project, found by reading manifests off the interface thread, and shows the chosen one in the
+  /// Explorer.
+  pub(super) fn show_packages(&mut self, _: &crate::ShowPackages, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let scan_root = root.clone();
+    let task = cx.background_executor().spawn(async move { ws_index::packages::discover(&scan_root) });
+    cx.spawn_in(window, async move |this, cx| {
+      let packages = task.await;
+      let _ = this.update_in(cx, |_, window, cx| {
+        if packages.is_empty() {
+          window.push_notification(Notification::info("No package manifests (Cargo.toml, package.json, pyproject.toml, go.mod) were found."), cx);
+          return;
+        }
+        let workspace = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, cx| {
+          let muted = cx.theme().muted_foreground;
+          let rows = packages.iter().map(|package| {
+            let (workspace, root, folder) = (workspace.clone(), root.clone(), root.join(&package.path));
+            let place = if package.path.as_os_str().is_empty() { ".".to_string() } else { package.path.display().to_string() };
+            Button::new(SharedString::from(format!("package-{place}")))
+              .ghost()
+              .w_full()
+              .justify_start()
+              .child(
+                h_flex()
+                  .gap_2()
+                  .child(Label::new(package.name.clone()))
+                  .child(Label::new(place).text_size(crate::theme::FONT_SIZE_SM).text_color(muted)),
+              )
+              .on_click(move |_, window, cx| {
+                let (root, folder) = (root.clone(), folder.clone());
+                let _ = workspace.update(cx, |this, cx| {
+                  this.sidebar_tab = SidebarTab::Explorer;
+                  this.show_explorer_entry(&root, folder, ScrollStrategy::Center, cx);
+                });
+                window.close_dialog(cx);
+              })
+          });
+          dialog
+            .centered_modal()
+            .title("Go to package")
+            .width(px(480.))
+            .p_5()
+            .child(v_flex().id("packages").max_h_96().overflow_y_scroll().children(rows))
+        });
+      });
+    })
+    .detach();
+  }
 }

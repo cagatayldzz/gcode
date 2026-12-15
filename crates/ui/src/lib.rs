@@ -129,6 +129,8 @@ actions!(
     ShowWorkflowRuns,
     // Opens the editor of the keyboard shortcuts.
     EditShortcuts,
+    // Lists the packages of the open project's monorepo.
+    ShowPackages,
     // Sends Control+C to the command running in the focused terminal.
     StopTerminalCommand,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
