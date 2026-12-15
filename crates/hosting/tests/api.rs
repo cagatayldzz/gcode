@@ -652,6 +652,15 @@ fn a_review_is_sent_against_a_commit_and_asking_for_changes_needs_words() {
 }
 
 #[test]
+fn line_comments_are_read_from_text_and_unsafe_places_are_refused() {
+  let comment = ws_hosting::LineComment::parse(" src/a.rs:12  Why is this needed? ").unwrap();
+  assert_eq!((comment.path.as_str(), comment.line, comment.body.as_str()), ("src/a.rs", 12, "Why is this needed?"));
+  for bad in ["", "src/a.rs:12", "src/a.rs Why", "src/a.rs:0 x", "src/a.rs:x y", "../etc/passwd:1 x", "/abs:1 x", ":3 x"] {
+    assert!(ws_hosting::LineComment::parse(bad).is_err(), "{bad:?} should be refused");
+  }
+}
+
+#[test]
 fn a_review_of_an_outdated_diff_says_to_refresh() {
   let (base, _) = serve(|_, _| (422, r#"{"message":"Line could not be resolved"}"#.into()));
   let line = ws_hosting::LineComment { path: "a".into(), line: 1, body: "x".into() };

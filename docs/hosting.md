@@ -151,7 +151,7 @@ a confirmation).
 and the check runs of the head commit. `submit_review` sends Approve, Request changes or Comment with optional line comments, always
 against the commit that was read: a pull request that moved is refused by the service and the error tells the user to refresh. Asking
 for changes without a message is refused before anything is sent. **GitHub: Review Pull Request** (command palette) asks for the number,
-shows both, and sends only after a confirmation. Inline comments from the interface and other services are not done.
+shows both, and sends only after a confirmation. Line comments are typed as `path:line comment` (`LineComment::parse` refuses paths that leave the repository) and sent with the verdict on the right side of the diff; picking the line in a diff view and other services are not done.
 
 ## Device authorization
 
