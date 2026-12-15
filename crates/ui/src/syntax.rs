@@ -56,6 +56,7 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
     "regex" => "regex",
     "rb" | "rake" | "gemspec" => "ruby",
     "scala" | "sc" => "scala",
+    "sql" => "sql",
     "v" | "vh" | "sv" | "svh" => "verilog",
     "wgsl" => "wgsl",
     _ => "text",
@@ -85,6 +86,20 @@ pub(crate) fn register_highlights() {
   ] {
     registry.register(name, &LanguageConfig::new(name, grammar.into(), Vec::new(), highlights, "", locals));
   }
+
+  // Keep the upstream SQL query in sync with the parser and map its captures to the existing theme roles.
+  // Classify literals separately so the generic string capture cannot mask numbers or keyword children.
+  let sql = tree_sitter_sequel::HIGHLIGHTS_QUERY
+    .replace("(literal) @string", include_str!("syntax/sql.scm"))
+    .replace("@type.builtin", "@keyword")
+    .replace("@type.qualifier", "@keyword")
+    .replace("@keyword.operator", "@keyword")
+    .replace("@operator", "@keyword")
+    .replace("@attribute", "@keyword")
+    .replace("@storageclass", "@keyword")
+    .replace("@conditional", "@keyword")
+    .replace("@float", "@number");
+  registry.register("sql", &LanguageConfig::new("sql", tree_sitter_sequel::LANGUAGE.into(), Vec::new(), &sql, "", ""));
 
   // Haskell's upstream injections recognize markup and code inside quasiquotes.
   registry.register(

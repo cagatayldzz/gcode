@@ -45,6 +45,7 @@ fn upstream_parsers_load_and_parse_representative_source() {
     ("ruby", "def answer\n  42\nend\n"),
     ("rust", "fn answer() -> u8 { 42 }"),
     ("scala", "object Demo { val answer = 42 }"),
+    ("sql", include_str!("syntax-samples/sample.sql")),
     ("typescript", "const answer: number = 42;"),
     ("verilog", "module demo; endmodule\n"),
     ("kotlin", "val answer: Int = 42"),
@@ -117,6 +118,9 @@ fn github_themes_match_the_reference_colors() {
     ("sample.tpl", include_str!("syntax-samples/sample.tpl"), 0),
     ("sample.txt", include_str!("syntax-samples/sample.txt"), 0),
     ("sample.log", include_str!("syntax-samples/sample.log"), 0),
+    // SQL uses the app's comment shade in the reference. Parsed identifiers, booleans, decimal points,
+    // and some keywords differ from TextMate, as does the app's light-theme function shade.
+    ("sample.sql", include_str!("syntax-samples/sample.sql"), 57),
   ];
 
   // Both render paths use the production language selection and syntax palette.
