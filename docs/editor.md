@@ -202,3 +202,9 @@ not done.
 
 A language server whose last open file was closed is shut down; opening a file of the project starts it again (`release_problems`). Exited servers are
 restarted with the backoff above or left stopped with a notification. Terminal event queues and redraw coalescing were not changed.
+
+## Go to symbol in project
+
+**Go to Symbol in Project** asks for part of a name and sends `workspace/symbol` to the active file's language server. The answer is read by
+`ws_language::parse_workspace_symbols`: only files inside the trusted project folder with a position are kept, at most 200, and choosing
+one opens it at its line. Breadcrumbs are not done.

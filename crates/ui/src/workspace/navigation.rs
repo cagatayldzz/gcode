@@ -100,7 +100,13 @@ impl Workspace {
   }
 
   /// Display navigable reference locations using the shared editor reveal path.
-  fn open_location_picker(&self, title: &'static str, targets: Vec<(SharedString, OpenLocation)>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn open_location_picker(
+    &self,
+    title: &'static str,
+    targets: Vec<(SharedString, OpenLocation)>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     let workspace = cx.entity();
     window.open_dialog(cx, move |dialog, _, _| {
       let rows = targets.iter().map(|(label, location)| {

@@ -6,6 +6,21 @@ use serde_json::json;
 use std::collections::HashMap;
 use ws_language::Preview;
 
+impl EditorPanel {
+  /// Asks the active file's language server for the declarations named like `query` anywhere in the project. Only files inside the
+  /// trusted project folder are kept.
+  pub(crate) fn request_workspace_symbols(&self, query: &str, cx: &App) -> Result<Task<Result<Vec<ws_language::WorkspaceSymbol>, String>>, String> {
+    let path = self.active_file().ok_or("Open a source file to search the project's symbols.")?.to_path_buf();
+    let session = self.session_for(&path).ok_or("Enable a language server for this project to search symbols.")?;
+    let root = self.trusted_language_root.clone().ok_or("Trust this project's language servers to search symbols.")?;
+    let answer = session.request("workspace/symbol", json!({ "query": query }));
+    Ok(cx.background_executor().spawn(async move {
+      let reply = answer.await.map_err(|_| "The language server stopped or did not answer in time.")??;
+      Ok(ws_language::parse_workspace_symbols(&reply, &root))
+    }))
+  }
+}
+
 /// A rename ready to preview: what each file would look like.
 pub(crate) struct RenamePlan {
   pub previews: Vec<Preview>,

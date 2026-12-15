@@ -149,6 +149,8 @@ actions!(
     ShowWelcome,
     // Renames the symbol under the cursor through its language server, after a preview.
     RenameSymbol,
+    // Finds a declaration by name anywhere in the project through the language server.
+    GoToSymbolInProject,
     // Writes the project list to a file that can move to another machine.
     ExportWorkspace,
     // Adds the projects of an exported workspace file.

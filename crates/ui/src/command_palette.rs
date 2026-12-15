@@ -114,6 +114,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Terminal: New SSH Session", &["ssh", "remote", "server", "connect"], crate::NewSshTerminal),
     entry("Workspace: Export Projects", &["snapshot", "backup", "share", "portable"], crate::ExportWorkspace),
     entry("Workspace: Import Projects", &["snapshot", "restore", "load", "portable"], crate::ImportWorkspace),
+    entry("Go to Symbol in Project", &["workspace symbol", "find", "declaration", "class", "function"], crate::GoToSymbolInProject),
     entry("Rename Symbol", &["refactor", "rename", "identifier", "variable"], crate::RenameSymbol),
     entry("Show Welcome", &["onboarding", "getting started", "first run", "help"], crate::ShowWelcome),
     entry("Environment: Set Variable", &["env", "variable", "profile", "dotenv"], crate::SetEnvironmentVariable),

@@ -8,6 +8,7 @@ mod formatter;
 mod rename;
 mod semantic;
 mod server;
+mod symbols;
 
 pub use edits::apply_text_edits;
 pub use formatter::{find_formatter, Formatter};
@@ -18,6 +19,7 @@ pub use semantic::{SemanticToken, SymbolRole};
 pub use server::{
   find_server, language_id, parse_locations, read_frame, Backoff, Server, ServerKey, Session, Update, UpdateKind, BACKOFF_WINDOW, MAX_RESTARTS,
 };
+pub use symbols::{parse_workspace_symbols, WorkspaceSymbol, MAX_SYMBOLS};
 pub use uri::{file_path, file_uri};
 
 /// How serious a problem is.
