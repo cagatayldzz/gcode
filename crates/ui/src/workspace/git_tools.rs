@@ -590,4 +590,61 @@ impl Workspace {
       )
     });
   }
+
+  /// Lists the submodules and where each stands, with a button that brings them to the recorded commits.
+  pub(super) fn show_submodules(&mut self, _: &crate::ShowSubmodules, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else {
+      window.push_notification(crate::failure("Open a Git project to see its submodules."), cx);
+      return;
+    };
+    let listed = match ws_git::submodules(&root) {
+      Ok(listed) => listed,
+      Err(error) => return window.push_notification(crate::failure(error), cx),
+    };
+    let workspace = cx.entity().downgrade();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = listed.iter().map(|module| {
+        let state = match module.state {
+          ws_git::SubmoduleState::Missing => "not cloned yet",
+          ws_git::SubmoduleState::Clean => "at the recorded commit",
+          ws_git::SubmoduleState::Moved => "at another commit than recorded",
+          ws_git::SubmoduleState::Dirty => "has uncommitted changes",
+        };
+        v_flex()
+          .py_1()
+          .child(Label::new(module.path.clone()))
+          .child(Label::new(format!("{state} · {}", module.url)).text_size(FONT_SIZE_SM).text_color(muted))
+      });
+      let (workspace, root) = (workspace.clone(), root.clone());
+      dialog.centered_modal().title("Submodules").width(px(560.)).p_5().child(
+        v_flex()
+          .gap_2()
+          .children(rows)
+          .when(listed.is_empty(), |list| list.child(Label::new("This repository has no submodules.").text_color(muted)))
+          .when(!listed.is_empty(), |list| {
+            list.child(h_flex().justify_end().child(Button::new("update-submodules").primary().label("Update").on_click(move |_, window, cx| {
+              window.close_dialog(cx);
+              let (workspace, root) = (workspace.clone(), root.clone());
+              let work = cx.background_executor().spawn({
+                let root = root.clone();
+                async move { ws_git::update_submodules(&root) }
+              });
+              window
+                .spawn(cx, async move |cx| {
+                  let result = work.await;
+                  let _ = workspace.update_in(cx, |this, window, cx| {
+                    match result {
+                      Ok(()) => window.push_notification(Notification::success("Submodules are at their recorded commits."), cx),
+                      Err(error) => window.push_notification(crate::failure(error), cx),
+                    }
+                    this.refresh_after_change(cx);
+                  });
+                })
+                .detach();
+            })))
+          }),
+      )
+    });
+  }
 }
