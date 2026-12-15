@@ -29,6 +29,8 @@ fn scratch_data_dir() -> Scratch {
   let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
   let dir = tempfile::tempdir().expect("create a data directory");
   std::env::set_var(ws_product::env_name("DATA_DIR"), dir.path());
+  // The welcome dialog is for a first launch; the tests that are about something else start as someone who has seen it.
+  ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&dir.path().join("preferences.json")).unwrap();
   Scratch { dir, _turn: turn }
 }
 
@@ -500,6 +502,27 @@ fn go_to_file_opens_and_draws_its_list(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_first_launch_without_projects_offers_the_welcome_once(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  // Someone who has never seen it.
+  ws_storage::Preferences::default().save(&data.path().join("preferences.json")).unwrap();
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, _| {
+    assert!(window.try_find("welcome-add-project").is_some() && window.try_find("welcome-skip").is_some());
+  })
+  .expect("read the window");
+  // It is remembered as shown, so the next launch does not repeat it.
+  assert!(ws_storage::Preferences::load(&data.path().join("preferences.json")).welcome_shown);
+}
+
+#[gpui_kit::test]
 fn the_command_palette_opens_and_draws_its_list(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project(cx);
   cx.update_window(handle, |_, window, cx| window.dispatch_action(Box::new(ws_ui::OpenCommandPalette), cx)).expect("dispatch");
@@ -595,7 +618,7 @@ fn the_split_editor_saves_its_focused_file_with_the_terminal_docked(cx: &mut Tes
 
   let data = scratch_data_dir();
   // Exercise the opt-in background save path in the split editor.
-  ws_storage::Preferences { auto_save: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  ws_storage::Preferences { auto_save: true, welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
   let project = data.path().join("project");
   fs::create_dir(&project).unwrap();
   let first = project.join("first.txt");

@@ -33,6 +33,7 @@ pub mod job_report;
 mod keymap_view;
 mod pull_request_review;
 mod shortcut_editor;
+pub mod strings;
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.
@@ -133,6 +134,8 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Opens the welcome dialog: add a project, connect an account, see the shortcuts.
+    ShowWelcome,
     // Renames the symbol under the cursor through its language server, after a preview.
     RenameSymbol,
     // Writes the project list to a file that can move to another machine.
