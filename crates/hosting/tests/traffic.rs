@@ -149,13 +149,13 @@ fn a_service_that_used_up_its_limit_is_left_alone_until_it_resets() {
   });
   let connection = github(&base);
   let error = current_name(&connection, &repository()).unwrap_err();
-  assert!(error.contains("limiting requests") && error.contains("UTC"), "{error}");
-  assert!(!error.contains("lacks a permission"), "{error}");
-  assert!(!ws_hosting::is_permission_problem(&error));
+  assert!(error.message.contains("limiting requests") && error.message.contains("UTC"), "{error}");
+  assert!(matches!(error.kind, ws_hosting::ErrorKind::RateLimited(_)), "{:?}", error.kind);
+  assert!(!error.is_credential_problem(), "{error}");
 
   // Nothing more is sent while it asked for time.
   let again = pull_requests(&connection, &repository()).unwrap_err();
-  assert!(again.contains("limiting requests"), "{again}");
+  assert!(again.message.contains("limiting requests"), "{again}");
   assert_eq!(count.load(Ordering::SeqCst), 1);
 }
 
@@ -163,8 +163,8 @@ fn a_service_that_used_up_its_limit_is_left_alone_until_it_resets() {
 fn a_refused_token_is_not_taken_for_a_rate_limit() {
   let (base, count) = serve(|_, _, _| (403, vec![("X-RateLimit-Remaining", "4999".into())], r#"{"message":"Resource not accessible"}"#.into()));
   let connection = github(&base);
-  assert!(current_name(&connection, &repository()).unwrap_err().contains("lacks a permission"));
-  assert!(default_branch(&connection, &repository()).unwrap_err().contains("lacks a permission"));
+  assert!(current_name(&connection, &repository()).unwrap_err().message.contains("lacks a permission"));
+  assert!(default_branch(&connection, &repository()).unwrap_err().message.contains("lacks a permission"));
   assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 

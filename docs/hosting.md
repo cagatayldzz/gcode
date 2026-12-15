@@ -130,6 +130,13 @@ organization. `Credentials` redacts the token from `Debug` output.
 | GitLab, classic GitHub | the token's **scopes**, so a missing one is named |
 | Fine-grained GitHub, Azure DevOps | only **reading** can be tried; the interface says pushing and pull requests were not checked |
 
+## Errors
+
+Requests fail with `HostingError`: a `kind` (`Auth`, `Permission`, `NotFound`, `RateLimited`, `Network`, `Invalid`, `Other`) and a message
+that is complete on its own. Code decides by the kind, never by the text; `advice()` names what the user can do, and
+`is_credential_problem()` marks an account. It converts into a `String` for the boundaries that only show errors (the extension host and
+the command line). The Issues panel receives that string from the host, so it still recognizes a refused token by its wording.
+
 ## Renaming a repository
 
 `rename_repository` uses `PATCH /repos/{owner}/{repo}` (GitHub), `PUT /projects/{id}` with a name and a path (GitLab) and `PATCH …/_apis/git/repositories/{repo}`

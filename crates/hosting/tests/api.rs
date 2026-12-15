@@ -206,13 +206,13 @@ fn azure_devops_signs_in_with_a_basic_header_and_builds_pull_request_links() {
 #[test]
 fn a_rejected_token_and_a_missing_organization_say_what_is_wrong() {
   let (base, _) = serve(|_, _| (401, r#"{"message":"Bad credentials"}"#.into()));
-  assert!(verify(&connection(Provider::GitHub, &base, None)).unwrap_err().contains("rejected the token"));
+  assert_eq!(verify(&connection(Provider::GitHub, &base, None)).unwrap_err().kind, ws_hosting::ErrorKind::Auth);
   // Azure DevOps answers a bad token with a sign-in page and status 200.
   let (page, _) = serve(|_, _| (200, "<html>Sign in</html>".into()));
-  assert!(verify(&connection(Provider::AzureDevOps, &page, Some("contoso"))).unwrap_err().contains("rejected the token"));
-  assert!(verify(&connection(Provider::AzureDevOps, &page, None)).unwrap_err().contains("organization"));
+  assert_eq!(verify(&connection(Provider::AzureDevOps, &page, Some("contoso"))).unwrap_err().kind, ws_hosting::ErrorKind::Auth);
+  assert!(verify(&connection(Provider::AzureDevOps, &page, None)).unwrap_err().message.contains("organization"));
   let (forbidden, _) = serve(|_, _| (403, r#"{"message":"Resource not accessible"}"#.into()));
-  assert!(verify(&connection(Provider::GitHub, &forbidden, None)).unwrap_err().contains("lacks a permission"));
+  assert!(verify(&connection(Provider::GitHub, &forbidden, None)).unwrap_err().message.contains("lacks a permission"));
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn a_refused_request_names_the_permission_the_service_needs() {
     &NewPullRequest { title: "t".into(), description: String::new(), source: "a".into(), target: "b".into(), draft: false },
   )
   .unwrap_err();
-  assert!(error.contains("Code: Read & write"), "{error}");
+  assert!(error.message.contains("Code: Read & write"), "{error}");
 }
 
 #[test]
@@ -318,12 +318,17 @@ fn report_of(push: Option<bool>, pull_requests: Option<bool>) -> ws_hosting::Per
 }
 
 #[test]
-fn permission_problems_are_told_from_other_failures() {
-  use ws_hosting::is_permission_problem;
-  assert!(is_permission_problem("GitHub refused the request: the token lacks a permission. It needs X."));
-  assert!(is_permission_problem("GitHub rejected the token. Check that it is correct."));
-  assert!(!is_permission_problem("Could not reach GitHub: connection refused"));
-  assert!(!is_permission_problem("GitHub could not find it."));
+fn errors_say_whether_the_account_is_the_problem() {
+  use std::time::Duration;
+  use ws_hosting::{ErrorKind, HostingError};
+  let credential = [ErrorKind::Auth, ErrorKind::Permission];
+  let others = [ErrorKind::NotFound, ErrorKind::RateLimited(Duration::ZERO), ErrorKind::Network, ErrorKind::Invalid, ErrorKind::Other];
+  for kind in credential {
+    let error = HostingError::new(kind, "refused");
+    assert!(error.is_credential_problem() && error.advice().is_some(), "{kind:?}");
+  }
+  assert!(others.iter().all(|kind| !HostingError::new(*kind, "failed").is_credential_problem()));
+  assert_eq!(String::from(HostingError::new(ErrorKind::Other, "as it was")), "as it was");
 }
 
 #[test]
@@ -372,7 +377,7 @@ fn renaming_a_repository_refuses_unusable_names_and_reports_the_services_refusal
   assert!(requests.try_recv().is_err(), "nothing was sent for an unusable name");
 
   let error = rename_repository(&github, &github_repo(), "fine").unwrap_err();
-  assert!(error.contains("renaming a repository needs") && error.contains("Administration"), "{error}");
+  assert!(error.message.contains("renaming a repository needs") && error.message.contains("Administration"), "{error}");
 }
 
 #[test]
@@ -540,5 +545,5 @@ fn a_cross_origin_pagination_link_is_refused() {
   let (base, _) = serve_with_headers(|_, _| (200, vec![("Link", "<https://example.com/other>; rel=\"next\"")], "[]".into()));
   let connection = connection(Provider::GitHub, &base, None);
   let error = repositories(&connection).unwrap_err();
-  assert!(error.contains("different address"), "{error}");
+  assert!(error.message.contains("different address"), "{error}");
 }
