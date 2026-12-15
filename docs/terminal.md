@@ -25,6 +25,11 @@ screen; **`Terminal`** in `crates/ui/src/terminal.rs` draws it and turns input i
 5. On Unix, each login shell's activity task checks the PTY's **foreground process group** off the interface thread. The workspace updates
    the project tab and the Terminal button when a foreground job takes or returns control of the PTY.
 
+Queued events are bounded where a program controls their rate: one redraw and one title wait at a time, the title being the newest one.
+
+Each session keeps `Preferences::terminal_scrollback` lines of history (10 000 unless chosen, never more than 100 000). The choice applies
+to terminals started afterwards.
+
 ## Why it is split this way
 
 | Choice | Reason |
