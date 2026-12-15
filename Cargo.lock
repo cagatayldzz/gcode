@@ -8080,6 +8080,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-sequel"
+version = "0.3.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "711e236e1ae0708f911d8413c3b5656f522416cba683ea91589aebc49eda1b5a"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-swift"
 version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9742,6 +9752,7 @@ dependencies = [
  "tree-sitter-julia",
  "tree-sitter-ocaml",
  "tree-sitter-regex",
+ "tree-sitter-sequel",
  "tree-sitter-swift",
  "tree-sitter-verilog",
  "tree-sitter-xml",
