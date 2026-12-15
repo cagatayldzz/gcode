@@ -395,8 +395,9 @@ pub(crate) struct EditorPanel {
   /// Whether the user was told, in this window, that a language server is needed for what they tried.
   language_hint_given: bool,
   /// The language server of each project (by its root) that has one, or `None` when it would not start.
-  languages: HashMap<PathBuf, Option<ProjectLanguage>>,
-  retried_languages: HashSet<PathBuf>,
+  languages: HashMap<ws_language::ServerKey, Option<ProjectLanguage>>,
+  /// How often each server stopped lately, to space out and finally stop restarting it.
+  language_restarts: HashMap<ws_language::ServerKey, ws_language::Backoff>,
   /// The server each open file belongs to, or `None` when no server handles the file.
   servers: HashMap<PathBuf, Option<Server>>,
   /// The errors and warnings of each file, as the server last reported them.
@@ -561,7 +562,7 @@ impl EditorPanel {
       trusted_language_root: None,
       language_hint_given: false,
       languages: HashMap::new(),
-      retried_languages: HashSet::new(),
+      language_restarts: HashMap::new(),
       servers: HashMap::new(),
       problems: HashMap::new(),
       sync_tasks: HashMap::new(),

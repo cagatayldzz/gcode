@@ -58,7 +58,7 @@ impl EditorPanel {
       language.session.shutdown();
     }
     self.languages.clear();
-    self.retried_languages.clear();
+    self.language_restarts.clear();
     for (path, _) in std::mem::take(&mut self.problems) {
       self.take_problems(path, Vec::new(), cx);
     }
@@ -109,11 +109,11 @@ impl EditorPanel {
       self.servers.entry(path.to_path_buf()).or_insert_with(|| ws_language::find_server(path, self.trusted_language_root.as_deref())).clone();
     let Some(server) = server else { return };
     let text = file.state.read(cx).value();
-    if !self.languages.contains_key(&server.root) {
-      let language = Self::start_language(&server, window, cx);
-      self.languages.insert(server.root.clone(), language);
+    // The first file of a server starts it; the rest reuse the session.
+    if let std::collections::hash_map::Entry::Vacant(slot) = self.languages.entry(server.key()) {
+      slot.insert(Self::start_language(&server, window, cx));
     }
-    if let Some(Some(language)) = self.languages.get(&server.root) {
+    if let Some(Some(language)) = self.languages.get(&server.key()) {
       language.session.sync(path, &text);
     }
   }
@@ -155,20 +155,18 @@ impl EditorPanel {
           return;
         }
       }
-      let retry = this.update_in(cx, |this, window, cx| this.language_disconnected(&server.root, window, cx)).unwrap_or(false);
-      if !retry {
-        return;
-      }
-      cx.background_executor().timer(Duration::from_millis(750)).await;
+      let wait = this.update_in(cx, |this, window, cx| this.language_disconnected(&server, window, cx)).unwrap_or(None);
+      let Some(wait) = wait else { return };
+      cx.background_executor().timer(wait).await;
       let _ = this.update_in(cx, |this, window, cx| {
-        let files = this.language_files(&server.root);
+        let files = this.language_files(&server);
         if files.is_empty() {
-          this.languages.remove(&server.root);
+          this.languages.remove(&server.key());
           return;
         }
         let replacement = Self::start_language(&server, window, cx);
-        this.languages.insert(server.root.clone(), replacement);
-        if let Some(Some(language)) = this.languages.get(&server.root) {
+        this.languages.insert(server.key(), replacement);
+        if let Some(Some(language)) = this.languages.get(&server.key()) {
           for path in files {
             if let Some(file) = this.files.get(&path) {
               language.session.sync(&path, &file.state.read(cx).value());
@@ -182,15 +180,16 @@ impl EditorPanel {
   }
 
   /// Collect the project buffers that can be reported to the server.
-  fn language_files(&self, root: &Path) -> Vec<PathBuf> {
-    self.servers.iter().filter_map(|(path, server)| server.as_ref().filter(|server| server.root == root).map(|_| path.clone())).collect()
+  fn language_files(&self, wanted: &Server) -> Vec<PathBuf> {
+    self.servers.iter().filter_map(|(path, server)| server.as_ref().filter(|server| server.key() == wanted.key()).map(|_| path.clone())).collect()
   }
 
-  /// Clear stale server state and decide whether to retry the connection.
-  fn language_disconnected(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
-    let files = self.language_files(root);
+  /// Clear stale server state and decide whether to restart the connection, and after how long. The waits double with every stop
+  /// that happens within five minutes; after five the server is left stopped and the notification says how to start it again.
+  fn language_disconnected(&mut self, server: &Server, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
+    let files = self.language_files(server);
     if files.is_empty() {
-      return false;
+      return None;
     }
     for path in files {
       if let Some(file) = self.files.get_mut(&path) {
@@ -198,18 +197,25 @@ impl EditorPanel {
       }
       self.take_problems(path, Vec::new(), cx);
     }
-    if self.retried_languages.insert(root.to_path_buf()) {
-      window.push_notification(crate::failure("The language server disconnected. Retrying once."), cx);
-      true
-    } else {
-      window.push_notification(
-        crate::failure(
-          "The language server stopped again. Check the project’s TypeScript server, then disable and enable language servers to retry.",
-        ),
-        cx,
-      );
-      false
+    let wait = self.language_restarts.entry(server.key()).or_default().next(std::time::Instant::now());
+    match wait {
+      Some(wait) => {
+        window.push_notification(
+          crate::failure(format!("The {} language server disconnected. Restarting it in {:.1}s.", server.family, wait.as_secs_f32())),
+          cx,
+        );
+      }
+      None => {
+        window.push_notification(
+          crate::failure(format!(
+            "The {} language server stopped again and again. Check it, then disable and enable language servers to retry.",
+            server.family
+          )),
+          cx,
+        );
+      }
     }
+    wait
   }
 
   /// Tells the language server again after typing pauses.
@@ -261,7 +267,7 @@ impl EditorPanel {
   /// The language server that serves a file, if one runs.
   pub(super) fn session_for(&self, path: &Path) -> Option<Arc<Session>> {
     let server = self.servers.get(path)?.as_ref()?;
-    let session = &self.languages.get(&server.root)?.as_ref()?.session;
+    let session = &self.languages.get(&server.key())?.as_ref()?.session;
     session.is_running().then(|| session.clone())
   }
 
@@ -270,7 +276,7 @@ impl EditorPanel {
     self.problems.remove(path);
     self.sync_tasks.remove(path);
     if let Some(Some(server)) = self.servers.remove(path) {
-      if let Some(Some(language)) = self.languages.get(&server.root) {
+      if let Some(Some(language)) = self.languages.get(&server.key()) {
         language.session.close(path);
       }
     }
