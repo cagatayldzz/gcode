@@ -26,8 +26,11 @@ explicit user action.**
 | --- | --- |
 | **State** | `summary`, `quick_status`, `head_summary`, `head_message`, `IgnoreRules` |
 | **Diffs** | `file_diff`, `all_changes_diff`, `diff_files`, `file_versions` (for image previews), `commit_file_diff` |
-| **History** | `history`, `file_history`, `commit_detail`, `recent_authors` |
-| **Commit** | `commit`, `amend_commit`, `undo_commit`, `head_id`, `discard_changes`, `create_tag`, `add_to_gitignore` |
+| **History** | `history`, `file_history`, `commit_detail`, `recent_authors`, `reflog` |
+| **Commit** | `commit`, `amend_commit`, `undo_commit`, `head_id`, `discard_changes`, `add_to_gitignore`, `check_conventional` |
+| **Tags** | `tags`, `create_tag`, `create_annotated_tag`, `delete_tag` |
+| **Signing and hooks** | `signing`, `set_signing` (the repository's own configuration), `hooks` (listed, never run) |
+| **Cancellation** | `with_cancel`, `CancelToken` |
 | **Branches** | `branch_entries`, `create_branch`, `switch_branch`, `switch_branch_with`, `delete_branch`, `delete_remote_branch`, `rename_branch`, `branch_from_commit`, `upstream_remote` |
 | **Stash** | `stash_changes`, `stash_ids`, `restore_stash_by_id`, `discard_stash_by_id` |
 | **Operation state** | `operation`, `resume_operation` |
@@ -35,6 +38,12 @@ explicit user action.**
 | **Compare & merge** | `compare_choices`, `compare`, `start_merge`, `read_merge`, `MergeState::{resolve, undo, finish}` |
 | **History actions** | `revert_commit`, `cherry_pick` |
 | **Projects** | `create_project`, `repository_name`, `find_repositories` |
+
+### Cancellation
+
+`with_cancel(&token, || …)` makes every `git` program the closure starts on its thread stoppable: it gets its own process group, which is
+killed when `token.cancel()` is called, and the operation returns `CANCELLED`. libgit2 calls are short and are not interrupted. The sync
+button's cancel control uses it. A stopped `git` leaves what an interrupted one leaves; stashes and unfinished merges stay for the user.
 
 ### The shape of the state
 
