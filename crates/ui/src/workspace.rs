@@ -109,6 +109,7 @@ mod render_problems;
 mod render_projects;
 mod safe_start;
 mod search;
+mod terminal_restore;
 mod terminals;
 mod trust;
 mod worktrees;
@@ -855,6 +856,8 @@ impl Workspace {
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),
       _placement_on_quit: cx.on_app_quit(|this, cx| {
         this.save_placement_now();
+        // The terminal arrangement is kept so the next launch can restore tabs, splits and folders.
+        this.save_terminal_layouts(cx);
         for editor in this.editor_panels() {
           if let Err(error) = editor.update(cx, |editor, cx| editor.flush_recovery(cx)) {
             eprintln!("Could not checkpoint unsaved edits: {error}");

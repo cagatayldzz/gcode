@@ -88,6 +88,19 @@ impl<T: PartialEq + Clone> Arrangement<T> {
     Self { tabs: Vec::new(), active: 0, next_id: 0 }
   }
 
+  /// An arrangement made of tabs that already exist, as when a saved layout is restored. Split ids continue after the largest.
+  pub fn from_parts(tabs: Vec<Node<T>>, active: usize) -> Self {
+    fn largest<T>(node: &Node<T>) -> u64 {
+      match node {
+        Node::Pane(_) => 0,
+        Node::Split { id, first, second, .. } => (*id).max(largest(first)).max(largest(second)),
+      }
+    }
+    let next_id = tabs.iter().map(largest).max().unwrap_or(0);
+    let active = active.min(tabs.len().saturating_sub(1));
+    Self { tabs, active, next_id }
+  }
+
   /// Tell the workspace when the terminal tab collection has no remaining tabs.
   pub fn is_empty(&self) -> bool {
     self.tabs.is_empty()
