@@ -43,7 +43,7 @@ pub struct NewPullRequest {
 }
 
 const AZURE_VERSION: &str = "7.1";
-const PAGE_SIZE: usize = 100;
+pub(crate) const PAGE_SIZE: usize = 100;
 
 /// Identifies a response reused within the cache freshness interval.
 const CACHED_RESPONSE: &str = "ok (kept, not asked again)";
@@ -93,7 +93,7 @@ impl Connection {
   }
 
   /// Choose the provider's authorization and content headers.
-  fn headers(&self) -> Vec<(&'static str, String)> {
+  pub(crate) fn headers(&self) -> Vec<(&'static str, String)> {
     let mut headers = vec![("User-Agent", ws_product::NAME.to_string()), ("Accept", "application/json".to_string())];
     match self.account.provider {
       Provider::GitHub => {
@@ -417,11 +417,12 @@ fn next_link(header: &str) -> Option<&str> {
 }
 
 /// Read one provider page, validating its continuation before it can be used with credentials.
-fn listing_page<T>(
+pub(crate) fn listing_page<T>(
   connection: &Connection,
   first: String,
   cursor: Option<&PageCursor>,
   azure_offset: bool,
+  key: Option<&str>,
   parse: impl Fn(&Value) -> Option<T>,
 ) -> Result<ListingPage<T>, HostingError> {
   let mut offset = 0;
@@ -435,7 +436,12 @@ fn listing_page<T>(
   }
   let provider = connection.account.provider;
   let (answer, headers, how) = connection.exchange("GET", url, None, &["link", "x-next-page"])?;
-  let values = if provider == Provider::AzureDevOps { &answer["value"] } else { &answer };
+  // Azure DevOps wraps its list in `value`; some GitHub listings wrap theirs in a named field.
+  let values = match (provider, key) {
+    (Provider::AzureDevOps, _) => &answer["value"],
+    (_, Some(key)) => &answer[key],
+    _ => &answer,
+  };
   let values = values.as_array().ok_or("The hosting service did not return a valid list.")?;
 
   // GitLab can omit the Link header on self-hosted instances. Azure PRs use numeric offsets.
@@ -496,7 +502,7 @@ pub fn repository_page(connection: &Connection, cursor: Option<&PageCursor>) -> 
     Provider::GitLab => format!("{api}/projects?membership=true&per_page={PAGE_SIZE}&order_by=last_activity_at"),
     Provider::AzureDevOps => format!("{api}/_apis/git/repositories?api-version={AZURE_VERSION}"),
   };
-  let mut page = listing_page(connection, first, cursor, false, |item| parse_repository(provider, item))?;
+  let mut page = listing_page(connection, first, cursor, false, None, |item| parse_repository(provider, item))?;
   if provider == Provider::AzureDevOps {
     page.items.sort_by_key(|repository| repository.name.to_lowercase());
   }
@@ -606,7 +612,7 @@ pub fn pull_request_page(
     }
   };
   let base = format!("{}/{}", connection.account.base_url(), connection.account.organization.as_deref().unwrap_or_default());
-  listing_page(connection, first, cursor, true, |item| Some(parse_request(provider, item, repository, &base)))
+  listing_page(connection, first, cursor, true, None, |item| Some(parse_request(provider, item, repository, &base)))
 }
 
 /// The complete set of open pull requests, newest first.

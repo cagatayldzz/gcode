@@ -137,6 +137,14 @@ that is complete on its own. Code decides by the kind, never by the text; `advic
 `is_credential_problem()` marks an account. It converts into a `String` for the boundaries that only show errors (the extension host and
 the command line). The Issues panel receives that string from the host, so it still recognizes a refused token by its wording.
 
+## GitHub Actions
+
+`workflow_run_page` (paged like the other listings), `workflow_jobs`, `job_log`, `rerun_workflow_run` and `cancel_workflow_run`; other
+services answer that runs are not available. A log is read up to `LOG_LIMIT` (512 KiB, the end is kept) and passes through
+`ws_activity::redact_text`. GitHub answers a log request with a redirect to a signed address on another host: it is followed once and
+without the token. **GitHub: Show Workflow Runs** in the command palette opens the dashboard (runs, jobs, log, and rerun or cancel after
+a confirmation).
+
 ## Renaming a repository
 
 `rename_repository` uses `PATCH /repos/{owner}/{repo}` (GitHub), `PUT /projects/{id}` with a name and a path (GitLab) and `PATCH …/_apis/git/repositories/{repo}`
