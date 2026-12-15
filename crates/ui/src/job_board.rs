@@ -23,6 +23,11 @@ impl StopFlag {
     self.0.load(Ordering::Relaxed)
   }
 
+  /// The flag as the plain atomic that older cancellable code (a search, a command) takes.
+  pub fn as_atomic(&self) -> &AtomicBool {
+    &self.0
+  }
+
   /// Asks the job to stop.
   fn stop(&self) {
     self.0.store(true, Ordering::Relaxed);

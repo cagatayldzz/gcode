@@ -1,6 +1,6 @@
 //! Project search actions, replacement workflow, and sidebar rendering.
 
-use super::{SearchCancellation, SidebarTab, Workspace};
+use super::{SidebarTab, Workspace};
 use crate::{
   components::CenteredModal as _,
   project_search,
@@ -26,7 +26,7 @@ use std::{
   ops::Range,
   path::{Path, PathBuf},
   rc::Rc,
-  sync::{atomic::AtomicBool, Arc},
+  sync::Arc,
   time::Duration,
 };
 
@@ -122,7 +122,7 @@ impl Workspace {
     self.search_epoch += 1;
     let epoch = self.search_epoch;
     self.search_task = None;
-    self.search_cancellation = None;
+    self.stop_search();
     self.search_results.clear();
     self.search_scroll.scroll_to_item(0, ScrollStrategy::Top);
     self.search_collapsed.clear();
@@ -138,17 +138,20 @@ impl Workspace {
     };
     let options = self.search_options.clone();
     let index_dir = ws_storage::index_dir();
-    let cancelled = Arc::new(AtomicBool::new(false));
-    self.search_cancellation = Some(SearchCancellation(cancelled.clone()));
+    // The board raises the flag of a search this one replaces, so a slow old search stops reading files.
+    let (job, cancelled) = self.jobs.start("search", "search");
+    self.search_cancellation = Some(job);
     self.search_task = Some(cx.spawn_in(window, async move |this, cx| {
       cx.background_executor().timer(Duration::from_millis(200)).await;
-      let work = cx.background_executor().spawn(async move { project_search::search(&root, &options, &cancelled, Some(&index_dir)) });
+      let work = cx.background_executor().spawn(async move { project_search::search(&root, &options, cancelled.as_atomic(), Some(&index_dir)) });
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         if this.search_epoch != epoch {
           return;
         }
-        this.search_cancellation = None;
+        if let Some(job) = this.search_cancellation.take() {
+          this.jobs.finish(job, result.as_ref().map(|_| ()).map_err(Clone::clone));
+        }
         match result {
           Ok(results) => {
             this.search_occurrences = results.occurrences;
@@ -298,7 +301,7 @@ impl Workspace {
       self.sidebar_tab = SidebarTab::Explorer;
     }
     self.search_task = None;
-    self.search_cancellation = None;
+    self.stop_search();
     self.search_results.clear();
     self.search_collapsed.clear();
     self.search_epoch += 1;
@@ -562,5 +565,12 @@ impl Workspace {
       .test_support()
       .on_click(cx.listener(move |this, _, window, cx| this.open_search_result(&found, window, cx)))
       .into_any_element()
+  }
+
+  /// Stops the running search, if any, so it stops reading files and its answer is not shown.
+  fn stop_search(&mut self) {
+    if let Some(job) = self.search_cancellation.take() {
+      self.jobs.cancel(job);
+    }
   }
 }
