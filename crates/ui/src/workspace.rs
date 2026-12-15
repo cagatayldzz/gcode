@@ -1024,9 +1024,11 @@ impl Workspace {
       missing_projects: HashSet::new(),
       recovering: false,
     };
+    let safe_start_happened = safe_start.is_some();
     if let Some(outcome) = safe_start {
       this.announce_safe_start(outcome, window, cx);
     }
+    this.offer_welcome(safe_start_happened, window, cx);
     this.reconcile_extension_views(window, cx);
     this.apply_language_approval(window, cx);
     this.reload_project_config(window, cx);
@@ -1415,6 +1417,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_workflow_runs))
       .on_action(cx.listener(Self::edit_shortcuts))
       .on_action(cx.listener(Self::show_packages))
+      .on_action(cx.listener(Self::show_welcome))
       .on_action(cx.listener(Self::rename_symbol))
       .on_action(cx.listener(Self::export_workspace))
       .on_action(cx.listener(Self::import_workspace))

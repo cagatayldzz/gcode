@@ -53,4 +53,46 @@ impl Workspace {
       window.push_notification(Notification::warning(message), cx);
     });
   }
+
+  /// Offers the welcome dialog once, to someone who has no project yet. A safe start already has a message to show, and someone who
+  /// has projects does not need an introduction.
+  pub(super) fn offer_welcome(&mut self, safe_start: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let preferences = self.settings.read(cx).preferences.clone();
+    if safe_start || preferences.welcome_shown || !self.projects.projects.is_empty() {
+      return;
+    }
+    self.when_window_ready(window, cx, |this, window, cx| {
+      // It is remembered as shown as soon as it opens, so closing the window with Escape does not bring it back every launch.
+      this.settings.update(cx, |model, cx| {
+        model.preferences.welcome_shown = true;
+        cx.notify();
+      });
+      this.show_welcome(&crate::ShowWelcome, window, cx);
+    });
+  }
+
+  /// The welcome dialog: three optional steps, each a button that runs the same action as its menu and key do. Every button can be
+  /// reached and pressed with the keyboard.
+  pub(super) fn show_welcome(&mut self, _: &crate::ShowWelcome, window: &mut Window, cx: &mut Context<Self>) {
+    use crate::strings::{text, Locale};
+    let locale = Locale::from_tag(&self.settings.read(cx).preferences.locale);
+    let muted = cx.theme().muted_foreground;
+    window.open_dialog(cx, move |dialog, _, _| {
+      let step = |id: &'static str, label: &'static str, action: fn() -> Box<dyn Action>| {
+        Button::new(id).w_full().justify_start().label(text(locale, label)).on_click(move |_, window, cx| {
+          window.close_dialog(cx);
+          window.dispatch_action(action(), cx);
+        })
+      };
+      dialog.centered_modal().title(text(locale, "welcome.title")).width(px(460.)).p_5().child(
+        v_flex()
+          .gap_3()
+          .child(Label::new(text(locale, "welcome.intro")).text_color(muted))
+          .child(step("welcome-add-project", "welcome.add_project", || Box::new(crate::AddProject)))
+          .child(step("welcome-connect", "welcome.connect", || Box::new(crate::OpenSettings)))
+          .child(step("welcome-shortcuts", "welcome.shortcuts", || Box::new(crate::ShowShortcuts)))
+          .child(Button::new("welcome-skip").ghost().label(text(locale, "welcome.skip")).on_click(|_, window, cx| window.close_dialog(cx))),
+      )
+    });
+  }
 }

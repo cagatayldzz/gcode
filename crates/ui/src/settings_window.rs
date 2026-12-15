@@ -313,6 +313,31 @@ impl SettingsWindow {
     }))
   }
 
+  /// The choice of interface language.
+  fn language_control(&self, cx: &App) -> impl IntoElement {
+    let current = crate::strings::Locale::from_tag(&self.store.0.read(cx).preferences.locale);
+    let palette = colors(cx);
+    h_flex().gap_1().children(crate::strings::Locale::ALL.map(|locale| {
+      let store = self.store.clone();
+      Button::new(SharedString::from(format!("language-{}", locale.tag())))
+        .label(locale.name())
+        .small()
+        .when(current == locale, |button| {
+          button
+            .custom(
+              ButtonCustomVariant::new(cx)
+                .color(palette.accent)
+                .foreground(palette.on_accent)
+                .hover(palette.accent_hover)
+                .active(palette.accent_hover),
+            )
+            .bg(palette.accent)
+        })
+        .when(current != locale, |button| button.outline())
+        .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.locale = locale.tag().to_owned()))
+    }))
+  }
+
   /// The choice of fonts for the interface and the code.
   fn font_control(&self, cx: &App) -> impl IntoElement {
     let current = self.store.0.read(cx).preferences.font;
@@ -398,6 +423,12 @@ impl SettingsWindow {
       &palette,
       vec![
         row("Theme", "System follows the macOS appearance.", self.theme_control(cx), &palette),
+        row(
+          "Language",
+          "The language of the welcome dialog; more of the interface follows as it is translated. Texts without a translation stay English.",
+          self.language_control(cx),
+          &palette,
+        ),
         row(
           "Worktrees",
           "Shows the Worktrees button in the branch menu and the Git: Manage Worktrees command, to work on several branches side by side.",

@@ -112,3 +112,14 @@ running one of the same owner and kind and raises its `StopFlag`, so a slow answ
 whether to show it); `cancel_owner` stops a closed project's jobs and `shutdown` stops everything. The board holds facts only: the
 owner keeps the task. Existing jobs (refresh, clone, formatting, workflow runs) are not moved onto it yet; the refresh gate and the
 per-request epochs they use today stay until they are.
+
+## Welcome and language
+
+A window with no project that has never shown it opens a **welcome** dialog once: add a project, connect an account (optional) and see
+the shortcuts, each running the same action as its menu and key, all reachable with the keyboard. `welcome_shown` in
+`preferences.json` remembers it; **Show Welcome** in the command palette opens it again. Interface texts are looked up by key in
+`ws_ui::strings` (English, Turkish) with a fallback to English for a missing language or key, and a test checks that no language
+misses a key. The language is chosen in Settings → General (`locale`). Only the welcome dialog uses the table so far: extracting the
+remaining texts, and locale-aware dates and numbers, are not done. Provider connections stay optional and are made in Settings →
+Accounts.
+
