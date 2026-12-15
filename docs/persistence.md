@@ -231,3 +231,12 @@ before the target, so a host or key text can never be read as an option (`SshPro
 Authentication, the agent and the host key check against `known_hosts` are `ssh`'s. Secrets granted to shells follow the usual
 project grants. If `ssh` is not installed the tab does not open and a notification says so.
 
+
+## Workspace export
+
+**Workspace: Export Projects** writes the project list and its categories (names, icons, colors, favorites) to a file the user picks;
+**Workspace: Import Projects** adds what that file has and the list does not. `ws_storage::export_workspace` writes paths under the home
+folder as `~/…`, removes any user name or token from clone addresses and leaves out which project is open, so the file has nothing of
+this machine. A file of a newer format is refused. Folders that do not exist on the reading machine are still added, and the
+notification says how many, so the project page can clone or relocate them. Layout restore, per-project environment profiles, templates
+and favorite commands are not part of it yet.

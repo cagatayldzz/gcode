@@ -15,6 +15,7 @@ mod projects;
 mod recent;
 mod recovery;
 mod ssh_profiles;
+mod workspace_export;
 // Versions and migrations of the persisted documents.
 mod schema;
 mod trust;
@@ -45,3 +46,4 @@ pub use schema::{
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
+pub use workspace_export::{export_workspace, import_workspace, Imported};
