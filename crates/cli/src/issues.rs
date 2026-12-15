@@ -72,7 +72,7 @@ impl Remote {
 impl Requester for Remote {
   /// A request limited to the repository, signed in with the account's token.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
-    repository_request(&self.connection, &self.repository, method, path, body)
+    repository_request(&self.connection, &self.repository, method, path, body).map_err(String::from)
   }
 }
 

@@ -2,7 +2,7 @@
 
 use crate::traffic::{self, Answer};
 use crate::transport;
-use crate::{Connection, Provider, RepoRef};
+use crate::{Connection, ErrorKind, HostingError, Provider, RepoRef};
 use serde_json::{json, Value};
 use std::{collections::HashSet, time::Instant};
 
@@ -107,7 +107,7 @@ impl Connection {
   }
 
   /// One request; the JSON answer. Failures say what to do about them.
-  pub(crate) fn request(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value, String> {
+  pub(crate) fn request(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value, HostingError> {
     self.request_with(method, url, body, &[]).map(|(value, _)| value)
   }
 
@@ -131,7 +131,7 @@ impl Connection {
   ///
   /// A read is answered from memory while it is recent, asked again with its `ETag` after that, and shared with an identical read that
   /// is in flight; a change (anything but `GET`) makes what was read stale. See [`traffic`].
-  fn request_with(&self, method: &str, url: &str, body: Option<Value>, capture: &[&str]) -> Result<(Value, Vec<Option<String>>), String> {
+  fn request_with(&self, method: &str, url: &str, body: Option<Value>, capture: &[&str]) -> Result<(Value, Vec<Option<String>>), HostingError> {
     ws_activity::timed(
       "http",
       || format!("{method} {url}"),
@@ -146,7 +146,13 @@ impl Connection {
 
   /// The answer, the captured headers and how it was got (for the log).
   #[allow(clippy::type_complexity)]
-  fn exchange(&self, method: &str, url: &str, body: Option<Value>, capture: &[&str]) -> Result<(Value, Vec<Option<String>>, &'static str), String> {
+  fn exchange(
+    &self,
+    method: &str,
+    url: &str,
+    body: Option<Value>,
+    capture: &[&str],
+  ) -> Result<(Value, Vec<Option<String>>, &'static str), HostingError> {
     let captured = |answer: &Answer| capture.iter().map(|name| answer.header(&name.to_ascii_lowercase())).collect::<Vec<_>>();
     if method != "GET" || body.is_some() {
       let answer = self.fetch(method, url, body.as_ref(), &[])?.1;
@@ -174,7 +180,7 @@ impl Connection {
         Ok((answer.value.clone(), captured(&answer), "ok"))
       }
       // While the service must be left alone, the last answer is better than none.
-      Err(error) if error.contains(traffic::RATE_LIMITED) && slot.answer.is_some() => {
+      Err(error) if matches!(error.kind, ErrorKind::RateLimited(_)) && slot.answer.is_some() => {
         let answer = slot.answer.clone().unwrap_or_else(|| Answer { value: Value::Null, headers: Vec::new() });
         Ok((answer.value.clone(), captured(&answer), STALE_RESPONSE))
       }
@@ -184,11 +190,11 @@ impl Connection {
 
   /// One request to the service: the status and, for a success, the answer. Fails before sending while the service has asked to be
   /// left alone, and after it, with a message that says what to do, when the service refused.
-  fn fetch(&self, method: &str, url: &str, body: Option<&Value>, extra: &[(&str, String)]) -> Result<(u16, Answer), String> {
+  fn fetch(&self, method: &str, url: &str, body: Option<&Value>, extra: &[(&str, String)]) -> Result<(u16, Answer), HostingError> {
     let service = self.account.provider.label();
     let host = traffic::host_of(url);
     if let Some(wait) = traffic::blocked(host) {
-      return Err(traffic::rate_limited(service, wait));
+      return Err(HostingError::new(ErrorKind::RateLimited(wait), traffic::rate_limited(service, wait)));
     }
     let agent = traffic::agent();
     let mut headers = self.headers();
@@ -199,7 +205,7 @@ impl Connection {
     }
     // The transport policy checks the address (https, or loopback http) and every redirect before a credential is sent.
     let sent = transport::send(&agent, method, url, &headers, body);
-    let mut response = sent.map_err(|error| format!("Could not reach {service}: {error}"))?;
+    let mut response = sent.map_err(|error| HostingError::new(ErrorKind::Network, format!("Could not reach {service}: {error}")))?;
     let status = response.status().as_u16();
     let received: Vec<(String, String)> =
       response.headers().iter().filter_map(|(name, value)| Some((name.as_str().to_ascii_lowercase(), value.to_str().ok()?.to_string()))).collect();
@@ -211,13 +217,16 @@ impl Connection {
     if status == 304 {
       return Ok((status, Answer { value: Value::Null, headers: received }));
     }
-    let text = response.body_mut().read_to_string().map_err(|error| format!("Could not read the answer of {service}: {error}"))?;
+    let text = response
+      .body_mut()
+      .read_to_string()
+      .map_err(|error| HostingError::new(ErrorKind::Network, format!("Could not read the answer of {service}: {error}")))?;
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if (200..300).contains(&status) {
       return Ok((status, Answer { value, headers: received }));
     }
     if let Some(wait) = wait.filter(|_| status == 429 || status == 403) {
-      return Err(traffic::rate_limited(service, wait));
+      return Err(HostingError::new(ErrorKind::RateLimited(wait), traffic::rate_limited(service, wait)));
     }
     let detail = ["message", "error_description", "error"]
       .iter()
@@ -228,7 +237,14 @@ impl Connection {
       })
       .unwrap_or_default();
     let hint = self.account.provider.permission_hint();
-    Err(match status {
+    let kind = match status {
+      401 | 203 => ErrorKind::Auth,
+      403 => ErrorKind::Permission,
+      404 => ErrorKind::NotFound,
+      422 => ErrorKind::Invalid,
+      _ => ErrorKind::Other,
+    };
+    let message = match status {
       401 | 203 => format!(
         "{service} rejected the token. Check that it is correct, has not expired and has the permissions {} needs ({hint}).",
         ws_product::NAME
@@ -237,11 +253,12 @@ impl Connection {
       404 => format!("{service} could not find it. Check the address, the organization and the token's access. {detail}").trim().to_string(),
       422 => format!("{service} did not accept it: {detail}").trim().to_string(),
       _ => format!("{service} answered with HTTP {status}. {detail}").trim().to_string(),
-    })
+    };
+    Err(HostingError::new(kind, message))
   }
 
   /// Read JSON through the shared traffic coordinator.
-  pub(crate) fn get(&self, url: &str) -> Result<Value, String> {
+  pub(crate) fn get(&self, url: &str) -> Result<Value, HostingError> {
     self.request("GET", url, None)
   }
 }
@@ -346,7 +363,7 @@ pub fn check_access(connection: &Connection) -> TokenAccess {
 }
 
 /// Checks the token and returns the user name it belongs to.
-pub fn verify(connection: &Connection) -> Result<String, String> {
+pub fn verify(connection: &Connection) -> Result<String, HostingError> {
   let api = connection.api();
   match connection.account.provider {
     Provider::GitHub => {
@@ -364,7 +381,10 @@ pub fn verify(connection: &Connection) -> Result<String, String> {
       // A token that is wrong gets a sign-in page, which is not JSON.
       let projects = connection.get(&format!("{api}/_apis/projects?api-version={AZURE_VERSION}&$top=1"))?;
       if projects.get("value").is_none() {
-        return Err("Azure DevOps rejected the token. Check that it is correct, has not expired and belongs to this organization.".into());
+        return Err(HostingError::new(
+          ErrorKind::Auth,
+          "Azure DevOps rejected the token. Check that it is correct, has not expired and belongs to this organization.",
+        ));
       }
       Ok(connection.account.organization.clone().unwrap_or_default())
     }
@@ -403,7 +423,7 @@ fn listing_page<T>(
   cursor: Option<&PageCursor>,
   azure_offset: bool,
   parse: impl Fn(&Value) -> Option<T>,
-) -> Result<ListingPage<T>, String> {
+) -> Result<ListingPage<T>, HostingError> {
   let mut offset = 0;
   let mut url = first.as_str();
   if let Some(cursor) = cursor {
@@ -456,7 +476,7 @@ fn listing_page<T>(
 }
 
 /// Follow every page for callers that need the complete listing, rejecting cyclic provider links.
-fn collect_pages<T>(mut fetch: impl FnMut(Option<&PageCursor>) -> Result<ListingPage<T>, String>) -> Result<Vec<T>, String> {
+fn collect_pages<T>(mut fetch: impl FnMut(Option<&PageCursor>) -> Result<ListingPage<T>, HostingError>) -> Result<Vec<T>, HostingError> {
   let mut cursor = None;
   let mut items = Vec::new();
   loop {
@@ -468,7 +488,7 @@ fn collect_pages<T>(mut fetch: impl FnMut(Option<&PageCursor>) -> Result<Listing
 }
 
 /// Read a page of repositories visible to the connected account.
-pub fn repository_page(connection: &Connection, cursor: Option<&PageCursor>) -> Result<ListingPage<Repository>, String> {
+pub fn repository_page(connection: &Connection, cursor: Option<&PageCursor>) -> Result<ListingPage<Repository>, HostingError> {
   let api = connection.api();
   let provider = connection.account.provider;
   let first = match provider {
@@ -484,7 +504,7 @@ pub fn repository_page(connection: &Connection, cursor: Option<&PageCursor>) -> 
 }
 
 /// The complete set of visible repositories.
-pub fn repositories(connection: &Connection) -> Result<Vec<Repository>, String> {
+pub fn repositories(connection: &Connection) -> Result<Vec<Repository>, HostingError> {
   collect_pages(|cursor| repository_page(connection, cursor))
 }
 
@@ -569,7 +589,11 @@ fn azure_repository_path(api: &str, repository: &RepoRef) -> String {
 }
 
 /// Read a page of open pull requests.
-pub fn pull_request_page(connection: &Connection, repository: &RepoRef, cursor: Option<&PageCursor>) -> Result<ListingPage<PullRequest>, String> {
+pub fn pull_request_page(
+  connection: &Connection,
+  repository: &RepoRef,
+  cursor: Option<&PageCursor>,
+) -> Result<ListingPage<PullRequest>, HostingError> {
   let api = connection.api();
   let provider = connection.account.provider;
   let first = match provider {
@@ -586,12 +610,12 @@ pub fn pull_request_page(connection: &Connection, repository: &RepoRef, cursor: 
 }
 
 /// The complete set of open pull requests, newest first.
-pub fn pull_requests(connection: &Connection, repository: &RepoRef) -> Result<Vec<PullRequest>, String> {
+pub fn pull_requests(connection: &Connection, repository: &RepoRef) -> Result<Vec<PullRequest>, HostingError> {
   collect_pages(|cursor| pull_request_page(connection, repository, cursor))
 }
 
 /// Opens a pull request.
-pub fn create_pull_request(connection: &Connection, repository: &RepoRef, new: &NewPullRequest) -> Result<PullRequest, String> {
+pub fn create_pull_request(connection: &Connection, repository: &RepoRef, new: &NewPullRequest) -> Result<PullRequest, HostingError> {
   let api = connection.api();
   let provider = connection.account.provider;
   let (url, body) = match provider {
@@ -624,7 +648,7 @@ pub fn create_pull_request(connection: &Connection, repository: &RepoRef, new: &
 
 /// Renames a repository on its service and returns the name it has there afterwards: a service may adjust the name (GitHub turns
 /// spaces into hyphens). The token needs the permission to administer the repository.
-pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name: &str) -> Result<String, String> {
+pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name: &str) -> Result<String, HostingError> {
   let new_name = new_name.trim();
   if new_name.is_empty() || new_name.contains(['/', '\\']) {
     return Err("Enter a repository name without slashes.".into());
@@ -645,16 +669,17 @@ pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name
   let method = if connection.account.provider == Provider::GitLab { "PUT" } else { "PATCH" };
   let answer = connection.request(method, &url, Some(body)).map_err(|error| {
     // The generic message names the permissions for reading and pushing; renaming needs more than those.
-    if error.contains("the token lacks a permission") {
+    if error.kind == ErrorKind::Permission {
       let needs = match connection.account.provider {
         Provider::GitHub => "the Administration permission: Read and write (a fine-grained token), or the `repo` scope (a classic token)",
         Provider::GitLab => "the `api` scope and the Owner or Maintainer role on the project",
         Provider::AzureDevOps => "the permission Code: Read, write & manage, and the right to manage the repository",
       };
-      format!(
+      let message = format!(
         "{} refused the request: renaming a repository needs {needs}. Change the token's permissions, or connect the account again with a new token in Settings → Accounts.",
         connection.account.provider.label()
-      )
+      );
+      HostingError::new(ErrorKind::Permission, message)
     } else {
       error
     }
@@ -664,7 +689,7 @@ pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name
 
 /// The name a repository has on its service now, for a repository that was renamed there: GitHub answers a request for the old name
 /// with a redirect to the renamed one, which is followed. `Err` when the service does not know the old name any more.
-pub fn current_name(connection: &Connection, repository: &RepoRef) -> Result<String, String> {
+pub fn current_name(connection: &Connection, repository: &RepoRef) -> Result<String, HostingError> {
   let api = connection.api();
   let (url, key) = match connection.account.provider {
     Provider::GitHub => (format!("{api}/repos/{}/{}", repository.namespace, repository.name), "name"),
@@ -676,7 +701,7 @@ pub fn current_name(connection: &Connection, repository: &RepoRef) -> Result<Str
 }
 
 /// The branch pull requests go into by default.
-pub fn default_branch(connection: &Connection, repository: &RepoRef) -> Result<String, String> {
+pub fn default_branch(connection: &Connection, repository: &RepoRef) -> Result<String, HostingError> {
   let api = connection.api();
   let (url, key) = match connection.account.provider {
     Provider::GitHub => (format!("{api}/repos/{}/{}", repository.namespace, repository.name), "default_branch"),
@@ -689,12 +714,6 @@ pub fn default_branch(connection: &Connection, repository: &RepoRef) -> Result<S
     .map(|branch| branch.trim_start_matches("refs/heads/").to_string())
     .filter(|branch| !branch.is_empty())
     .ok_or_else(|| "The repository has no default branch yet.".into())
-}
-
-/// Whether an error message from this crate says the token was refused or lacks a permission (as opposed to a network failure or
-/// a missing repository).
-pub fn is_permission_problem(message: &str) -> bool {
-  message.contains("rejected the token") || message.contains("the token lacks a permission")
 }
 
 /// What a token can do in one repository, found by asking the service in ways that change nothing.
@@ -796,10 +815,16 @@ fn safe_escapes(rest: &str) -> bool {
 
 /// A request that an extension makes to the repository's service: `path` continues `repository_api_path` (`/issues?state=open`), so it
 /// can reach that repository and nothing else, and the account's token is added here, where the extension cannot see it.
-pub fn repository_request(connection: &Connection, repository: &RepoRef, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+pub fn repository_request(
+  connection: &Connection,
+  repository: &RepoRef,
+  method: &str,
+  path: &str,
+  body: Option<Value>,
+) -> Result<Value, HostingError> {
   let prefix = repository_api_path(connection.account.provider, repository).ok_or("This service does not offer that to extensions yet.")?;
   if !matches!(method, "GET" | "POST" | "PATCH" | "PUT" | "DELETE") {
-    return Err(format!("{method} is not a request an extension can make."));
+    return Err(format!("{method} is not a request an extension can make.").into());
   }
   let rest = path.strip_prefix(&prefix).unwrap_or(path);
   // The prefix is the app's own and may hold encoded characters (a GitLab path, a project name with spaces); the rest may not.

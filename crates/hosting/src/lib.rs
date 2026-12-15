@@ -4,6 +4,8 @@
 
 mod accounts;
 mod api;
+// Typed failures of hosting requests.
+mod error;
 mod remote;
 mod secrets;
 pub mod secrets_cli;
@@ -14,10 +16,11 @@ pub mod transport;
 
 pub use accounts::{Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
 pub use api::{
-  check_access, create_pull_request, current_name, default_branch, is_permission_problem, pull_request_page, pull_requests, rename_repository,
-  repositories, repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest, PageCursor,
-  PermissionReport, PullRequest, Repository, TokenAccess,
+  check_access, create_pull_request, current_name, default_branch, pull_request_page, pull_requests, rename_repository, repositories,
+  repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest, PageCursor, PermissionReport,
+  PullRequest, Repository, TokenAccess,
 };
+pub use error::{ErrorKind, HostingError};
 pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use secrets::{
   environment as secret_environment, files_directory as secret_files_directory, filter_granted as filter_granted_secrets,
