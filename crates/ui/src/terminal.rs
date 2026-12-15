@@ -21,7 +21,7 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
   },
   time::Duration,
 };
@@ -50,6 +50,8 @@ pub(crate) struct Started {
   session: Session,
   receiver: futures::channel::mpsc::UnboundedReceiver<SessionEvent>,
   pending: Arc<AtomicBool>,
+  /// The newest title waiting to be read.
+  title: Arc<Mutex<Option<String>>>,
   directory: PathBuf,
   is_shell: bool,
 }
@@ -133,10 +135,19 @@ impl Terminal {
 
   /// Starts `program` (with its arguments) in `directory`, or the login shell for `None`, with `environment` added to its variables. Kept apart from [`Terminal::new`] so a
   /// failure can be reported before an entity exists.
-  pub fn start(directory: PathBuf, program: Option<(String, Vec<String>)>, environment: Vec<(String, String)>, cx: &App) -> std::io::Result<Started> {
+  pub fn start(
+    directory: PathBuf,
+    program: Option<(String, Vec<String>)>,
+    environment: Vec<(String, String)>,
+    scrollback: usize,
+    cx: &App,
+  ) -> std::io::Result<Started> {
     let (sender, receiver) = futures::channel::mpsc::unbounded::<SessionEvent>();
     let pending = Arc::new(AtomicBool::new(false));
     let notify_pending = pending.clone();
+    // A program can change its title as fast as it can write: only the newest one waits to be read.
+    let title = Arc::new(Mutex::new(None::<String>));
+    let notify_title = title.clone();
     let is_shell = program.is_none();
     let options = SessionOptions {
       program,
@@ -144,24 +155,41 @@ impl Terminal {
       palette: Some(palette(cx)),
       // The caller decides which credentials the process may receive (see `Workspace::credential_environment`).
       environment,
+      scrollback: Some(scrollback),
     };
     let session = Session::spawn(options, 80, 24, move |event| {
       // Redraws are coalesced: one queued wakeup covers any number that follow.
       if event == SessionEvent::Wakeup && notify_pending.swap(true, Ordering::AcqRel) {
         return;
       }
+      if let SessionEvent::Title(text) = &event {
+        let mut waiting = notify_title.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if waiting.replace(text.clone()).is_some() {
+          return;
+        }
+      }
       let _ = sender.unbounded_send(event);
     })?;
-    Ok(Started { session, receiver, pending, directory, is_shell })
+    Ok(Started { session, receiver, pending, title, directory, is_shell })
   }
 
   /// Attach a terminal view to an already-started session and subscribe to its events.
   pub fn new(started: Started, cx: &mut Context<Self>) -> Self {
-    let Started { session, mut receiver, pending, directory, is_shell } = started;
+    let Started { session, mut receiver, pending, title: newest_title, directory, is_shell } = started;
     let title = std::env::var("SHELL").ok().and_then(|path| path.rsplit('/').next().map(|name| name.to_string())).unwrap_or_else(|| "shell".into());
     let events_task = cx.spawn(async move |this, cx| {
       while let Some(event) = receiver.next().await {
-        pending.store(false, Ordering::Release);
+        // Only a redraw that is being handled lets the next one in.
+        if event == SessionEvent::Wakeup {
+          pending.store(false, Ordering::Release);
+        }
+        // The queued title event may be older than what arrived since: take the newest.
+        let event = match event {
+          SessionEvent::Title(queued) => {
+            SessionEvent::Title(newest_title.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take().unwrap_or(queued))
+          }
+          event => event,
+        };
         if this.update(cx, |this, cx| this.handle_event(event, cx)).is_err() {
           break;
         }

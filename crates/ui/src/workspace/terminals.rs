@@ -84,7 +84,7 @@ impl Workspace {
       }
       (_, program) => program,
     };
-    let started = match Terminal::start(root, program, environment, cx) {
+    let started = match Terminal::start(root, program, environment, self.settings.read(cx).preferences.terminal_scrollback as usize, cx) {
       Ok(started) => started,
       Err(error) => {
         window.push_notification(crate::failure(format!("Could not start {what}: {error}")), cx);

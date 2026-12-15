@@ -29,7 +29,10 @@ use gpui_kit::{
   *,
 };
 use std::path::PathBuf;
-use ws_storage::{FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, FONT_SIZES};
+use ws_storage::{
+  FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES,
+  TERMINAL_SCROLLBACK,
+};
 
 /// The pages of Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -336,6 +339,20 @@ impl SettingsWindow {
     }))
   }
 
+  /// The history new terminals keep.
+  fn scrollback_control(&self, cx: &App) -> impl IntoElement {
+    let current = self.store.0.read(cx).preferences.terminal_scrollback;
+    h_flex().gap_1().children([1_000, DEFAULT_TERMINAL_SCROLLBACK, 50_000, *TERMINAL_SCROLLBACK.end()].map(|lines| {
+      let store = self.store.clone();
+      Button::new(("scrollback", lines))
+        .label(format!("{}k", lines / 1_000))
+        .small()
+        .when(current == lines, |button| button.primary())
+        .when(current != lines, |button| button.outline())
+        .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.terminal_scrollback = lines))
+    }))
+  }
+
   /// A size in pixels with buttons to make it smaller and larger, and one to bring back the default.
   fn size_control(&self, id: &'static str, default: u32, size: fn(&mut Preferences) -> &mut u32, cx: &App) -> impl IntoElement {
     let value = *size(&mut self.store.preferences(cx));
@@ -387,6 +404,7 @@ impl SettingsWindow {
           Switch::new("worktrees").checked(worktrees).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.worktrees = *value)),
           &palette,
         ),
+        row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
       ],
     )
   }
@@ -396,7 +414,8 @@ impl SettingsWindow {
     let palette = colors(cx);
     let code = self.store.0.read(cx).preferences.code_font_size;
     let auto_save = self.store.0.read(cx).preferences.auto_save;
-    let store = self.store.clone();
+    let conventional = self.store.0.read(cx).preferences.conventional_commits;
+    let (store, commit_store) = (self.store.clone(), self.store.clone());
     let theme = cx.theme().clone();
     let preview = div()
       .px_4()
@@ -436,6 +455,14 @@ impl SettingsWindow {
             "Auto Save",
             "Save edited files after a short pause in typing.",
             Switch::new("auto-save").checked(auto_save).on_change(move |value, _, cx| store.update(cx, |preferences| preferences.auto_save = *value)),
+            &palette,
+          ),
+          row(
+            "Conventional Commits",
+            "Refuse a commit whose subject is not type(scope): description.",
+            Switch::new("conventional-commits")
+              .checked(conventional)
+              .on_change(move |value, _, cx| commit_store.update(cx, |preferences| preferences.conventional_commits = *value)),
             &palette,
           ),
         ],

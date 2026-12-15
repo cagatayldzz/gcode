@@ -149,7 +149,7 @@ impl Host for WorkspaceHost {
     let (connection, repository) = accounts
       .for_remote(&url, &accounts.keychain())
       .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Accounts.")?;
-    ws_hosting::repository_request(&connection, &repository, method, path, body)
+    ws_hosting::repository_request(&connection, &repository, method, path, body).map_err(String::from)
   }
 
   /// Read the document saved for the open project.

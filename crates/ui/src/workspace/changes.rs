@@ -307,6 +307,13 @@ impl Workspace {
     let files = if staged { Vec::new() } else { self.selected_commit_files(git) };
     let summary = self.commit_summary.read(cx).value().to_string();
     let description = self.commit_description.read(cx).value().to_string();
+    // The rule is the user's own, so it is checked before anything is staged or any hook runs.
+    if self.settings.read(cx).preferences.conventional_commits {
+      if let Err(message) = ws_git::check_conventional(&summary) {
+        window.push_notification(crate::failure(message), cx);
+        return;
+      }
+    }
     self.committing = true;
     cx.notify();
     let (push, accounts) = {

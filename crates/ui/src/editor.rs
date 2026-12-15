@@ -4,6 +4,7 @@ use crate::close_order::CloseOrder;
 use crate::components::strip;
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
+use crate::markdown_safety;
 use crate::minimap::{line_styles, Minimap};
 use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
 use crate::occurrences::{next_occurrence, word_at};
@@ -11,6 +12,7 @@ pub(crate) use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   base::input::{FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, Rope, TabSize},
+  component::text::TextView,
   component::{
     button::{Button, ButtonVariants as _},
     dock::{BasePanel, Panel, PanelControl, PanelEvent},
@@ -360,6 +362,10 @@ pub(crate) struct EditorPanel {
   files: HashMap<PathBuf, ReadyFile>,
   images: HashMap<PathBuf, ImagePreview>,
   svg_source: std::collections::HashSet<PathBuf>,
+  /// The Markdown tabs that show their formatted text beside the source.
+  markdown_preview: std::collections::HashSet<PathBuf>,
+  /// The versions saving replaced, for the profile of this editor.
+  history: Option<ws_storage::LocalHistory>,
   /// What each project that is not open was showing.
   saved: HashMap<PathBuf, Tabs>,
   /// Paths in `files`, least recently used first.
@@ -531,6 +537,8 @@ impl EditorPanel {
       files: HashMap::new(),
       images: HashMap::new(),
       svg_source: std::collections::HashSet::new(),
+      markdown_preview: std::collections::HashSet::new(),
+      history: None,
       saved: HashMap::new(),
       recent: Vec::new(),
       warmup: None,
@@ -642,6 +650,7 @@ impl EditorPanel {
     self.files.retain(|path, _| !path.starts_with(root));
     self.images.retain(|path, _| !path.starts_with(root));
     self.svg_source.retain(|path| !path.starts_with(root));
+    self.markdown_preview.retain(|path| !path.starts_with(root));
     self.replacement_files.retain(|path| !path.starts_with(root));
     self.recent.retain(|path| !path.starts_with(root));
     self.announce(cx);
@@ -775,6 +784,7 @@ impl EditorPanel {
     if let Some(path) = self.tabs.items.get(index) {
       self.images.remove(path);
       self.svg_source.remove(path);
+      self.markdown_preview.remove(path);
     }
     self.tabs.remove(index);
   }
@@ -1679,6 +1689,64 @@ impl Panel for EditorPanel {
   }
 }
 
+/// Whether a file is formatted by the Markdown preview.
+fn is_markdown(path: &Path) -> bool {
+  path
+    .extension()
+    .and_then(|extension| extension.to_str())
+    .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "md" | "markdown"))
+}
+
+// The Markdown preview beside the source.
+impl EditorPanel {
+  /// Put the Preview switch above a Markdown editor and, while it is on, the formatted text beside the source.
+  fn with_markdown_preview(&self, path: PathBuf, source: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    let shown = self.markdown_preview.contains(&path);
+    let preview = self.files.get(&path).filter(|_| shown).map(|file| {
+      let text = file.state.read(cx).text();
+      if text.len() > markdown_safety::PREVIEW_LIMIT {
+        let note = "This document is too large to preview (512 KB limit).";
+        return Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child(note))).into_any_element();
+      }
+      let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+      TextView::markdown(SharedString::from(format!("markdown-preview-{}", path.display())), text.to_string())
+        .selectable(true)
+        .scrollable(true)
+        // Images come only from the document's own folder; anything else is left unresolved rather than fetched.
+        .image_source(move |uri| {
+          let file = markdown_safety::local_image(&folder, uri.as_ref()).unwrap_or_default();
+          ImageSource::Resource(Resource::Path(file.into()))
+        })
+        .on_link_click(|url, _, _, cx| {
+          if markdown_safety::is_safe_link(url) {
+            cx.open_url(url);
+          }
+        })
+        .into_any_element()
+    });
+    let toggle = Button::new("toggle-markdown-preview").ghost().small().label(if shown { "Hide Preview" } else { "Preview" }).on_click(cx.listener(
+      move |this, _, _, cx| {
+        if !this.markdown_preview.remove(&path) {
+          this.markdown_preview.insert(path.clone());
+        }
+        cx.notify();
+      },
+    ));
+    v_flex()
+      .size_full()
+      .child(div().flex().justify_end().px_2().py_1().border_b_1().border_color(cx.theme().border).child(toggle))
+      .child(
+        div()
+          .flex()
+          .flex_1()
+          .min_h_0()
+          .child(div().flex_1().min_w_0().h_full().child(source))
+          .children(preview.map(|preview| div().flex_1().min_w_0().h_full().border_l_1().border_color(cx.theme().border).p_3().child(preview))),
+      )
+      .into_any_element()
+  }
+}
+
 impl Render for EditorPanel {
   /// Arrange the tab strip and choose the current file, report, or preview body.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1793,6 +1861,8 @@ impl Render for EditorPanel {
               ))
               .child(div().relative().flex_1().min_h_0().child(body))
               .into_any_element()
+          } else if is_markdown(path) && self.files.contains_key(path) {
+            self.with_markdown_preview(path.clone(), body, cx)
           } else {
             body
           }

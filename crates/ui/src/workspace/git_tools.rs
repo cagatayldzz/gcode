@@ -1,0 +1,177 @@
+//! The reflog viewer and the commit signing and hooks dialog.
+
+use super::*;
+use gpui_kit::component::radio::Radio;
+use ws_git::{Hook, ReflogEntry, Signing, SigningFormat};
+
+/// The form that edits how the open repository signs commits, with the hooks it runs.
+struct PolicyForm {
+  root: PathBuf,
+  signing: Signing,
+  key: Entity<InputState>,
+  hooks: Vec<Hook>,
+}
+
+// Saving the form.
+impl PolicyForm {
+  /// Write the choices into the repository's configuration and close the dialog.
+  fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let mut signing = self.signing.clone();
+    let key = self.key.read(cx).value().trim().to_string();
+    signing.key = (!key.is_empty()).then_some(key);
+    match ws_git::set_signing(&self.root, &signing) {
+      Ok(()) => window.close_dialog(cx),
+      Err(error) => window.push_notification(crate::failure(error), cx),
+    }
+  }
+}
+
+// The dialog body.
+impl Render for PolicyForm {
+  /// Show the signing switch, the key and its kind, and the hooks Git would run.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let formats = [("gpg", "GPG", SigningFormat::Gpg), ("ssh", "SSH", SigningFormat::Ssh), ("x509", "X.509", SigningFormat::X509)];
+    let hooks = self.hooks.iter().map(|hook| {
+      let note = if hook.executable { "" } else { "not executable, so Git skips it" };
+      h_flex().gap_2().child(Label::new(hook.name.clone())).child(Label::new(note).text_size(FONT_SIZE_SM).text_color(muted))
+    });
+    v_flex()
+      .gap_3()
+      .child(h_flex().justify_between().child(Label::new("Sign commits")).child(Switch::new("sign-commits").checked(self.signing.enabled).on_change(
+        cx.listener(|this, value, _, cx| {
+          this.signing.enabled = *value;
+          cx.notify();
+        }),
+      )))
+      .child(h_flex().gap_4().children(formats.map(|(id, label, format)| {
+        Radio::new(id).label(label).checked(self.signing.format == format).on_change(cx.listener(move |this, _, _, cx| {
+          this.signing.format = format;
+          cx.notify();
+        }))
+      })))
+      .child(crate::components::soft_input(&self.key, cx))
+      .child(
+        Label::new("A key id for GPG, or the path of a public key for SSH. Empty uses the key of your own Git settings.")
+          .text_size(FONT_SIZE_SM)
+          .text_color(muted),
+      )
+      .child(Label::new("Hooks").font_weight(FontWeight::SEMIBOLD))
+      .children(hooks)
+      .when(self.hooks.is_empty(), |column| column.child(Label::new("This repository has no hooks.").text_color(muted)))
+      .child(
+        h_flex()
+          .justify_end()
+          .child(Button::new("save-signing").primary().label("Save").on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))),
+      )
+  }
+}
+
+// The commands that open these dialogs.
+impl Workspace {
+  /// Read the reflog away from the interface thread and show it.
+  pub(super) fn show_reflog(&mut self, _: &crate::ShowReflog, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else {
+      window.push_notification(crate::failure("Open a Git project to see its reflog."), cx);
+      return;
+    };
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::reflog(&root) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        // The project may have changed while the log was read.
+        if this.projects.active.as_ref() != Some(&root) {
+          return;
+        }
+        match result {
+          Ok(entries) => this.open_reflog_dialog(root, entries, window, cx),
+          Err(error) => window.push_notification(crate::failure(error), cx),
+        }
+      });
+    })
+    .detach();
+  }
+
+  /// List where HEAD has been; an entry can get a branch, which is how a lost commit comes back.
+  fn open_reflog_dialog(&mut self, root: PathBuf, entries: Vec<ReflogEntry>, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = cx.entity().downgrade();
+    let entries = Rc::new(entries);
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = entries.iter().enumerate().map(|(position, entry)| {
+        let short: String = entry.id.chars().take(7).collect();
+        let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(entry.time.max(0) as u64));
+        let lost = match entry.lost {
+          0 => String::new(),
+          1 => " · 1 commit not on this branch".to_string(),
+          count => format!(" · {count} commits not on this branch"),
+        };
+        let (workspace, root, id) = (workspace.clone(), root.clone(), entry.id.clone());
+        h_flex()
+          .gap_3()
+          .py_1()
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w_0()
+              .child(Label::new(entry.message.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
+              .child(Label::new(format!("{short} · {when}{lost}")).text_size(FONT_SIZE_SM).text_color(muted)),
+          )
+          // A reflog has no stable key of its own: the same commit appears many times.
+          .child(Button::new(("reflog-branch", position)).small().label("Branch…").on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            let (root, id) = (root.clone(), id.clone());
+            let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
+          }))
+      });
+      dialog.centered_modal().title("Reflog").width(px(640.)).p_5().child(
+        v_flex()
+          .id("reflog")
+          .max_h_96()
+          .overflow_y_scroll()
+          .children(rows)
+          .when(entries.is_empty(), |list| list.child(Label::new("HEAD has not moved yet.").text_color(muted))),
+      )
+    });
+  }
+
+  /// Ask for a name, then make a branch at the chosen commit and switch to it.
+  fn branch_from_reflog(&mut self, root: PathBuf, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    let short: String = id.chars().take(7).collect();
+    self.ask_name(
+      format!("Create a branch at {short}"),
+      "Branch name",
+      "Press Enter to create the branch and switch to it. Uncommitted changes come along when they do not collide.",
+      "",
+      window,
+      cx,
+      move |this, name, window, cx| {
+        ws_git::branch_from_commit(&root, &id, name)?;
+        this.load_history(cx);
+        this.refresh_after_change(cx);
+        window.push_notification(Notification::info(format!("Switched to {} at {short}.", name.trim())), cx);
+        Ok(())
+      },
+    );
+  }
+
+  /// Show how the open repository signs commits and which hooks it has.
+  pub(super) fn show_git_policy(&mut self, _: &crate::ShowGitPolicy, window: &mut Window, cx: &mut Context<Self>) {
+    let loaded = self
+      .projects
+      .active
+      .clone()
+      .ok_or_else(|| "Open a Git project first.".to_string())
+      .and_then(|root| Ok((ws_git::signing(&root)?, ws_git::hooks(&root)?, root)));
+    let (signing, hooks, root) = match loaded {
+      Ok(loaded) => loaded,
+      Err(error) => return window.push_notification(crate::failure(error), cx),
+    };
+    let key = cx.new(|cx| InputState::new(window, cx).placeholder("Signing key (optional)").default_value(signing.key.clone().unwrap_or_default()));
+    let form = cx.new(|_| PolicyForm { root, signing, key, hooks });
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Commit signing and hooks").width(px(480.)).p_5().child(form.clone()));
+  }
+}

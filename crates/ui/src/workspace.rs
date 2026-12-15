@@ -87,6 +87,8 @@ mod entries;
 mod extension_views;
 mod file_actions;
 mod git;
+// The reflog and the signing dialog.
+mod git_tools;
 mod helpers;
 mod history_edit;
 mod missing_project;
@@ -311,6 +313,8 @@ struct RemoteWork {
   fraction: Arc<AtomicU32>,
   started: std::time::Instant,
   fetching_after_push: Arc<AtomicBool>,
+  /// Stops the `git` program the work is running.
+  cancel: ws_git::CancelToken,
 }
 
 /// Progress for the clone owned by this window, even when another project is selected.
@@ -1403,6 +1407,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::toggle_terminal_dock))
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_worktrees))
+      .on_action(cx.listener(Self::show_reflog))
+      .on_action(cx.listener(Self::show_git_policy))
       .on_action(cx.listener(Self::manage_worktree))
       .on_action(cx.listener(Self::control_script))
       .on_action(cx.listener(Self::format_document))

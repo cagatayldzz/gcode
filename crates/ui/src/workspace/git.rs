@@ -164,7 +164,9 @@ impl Workspace {
     let progress = Arc::new(Mutex::new(String::from(if pushing { "Preparing push…" } else { "Connecting…" })));
     let fetching_after_push = Arc::new(AtomicBool::new(false));
     let fraction = Arc::new(AtomicU32::new(0));
+    let cancel = ws_git::CancelToken::default();
     self.remote_work = Some(RemoteWork {
+      cancel: cancel.clone(),
       root: root.clone(),
       title: title.into(),
       progress: progress.clone(),
@@ -184,23 +186,26 @@ impl Workspace {
       };
       async move {
         let credentials = credentials_for_repository(&accounts, &root);
-        // Use the cached branch status to choose the operation shown in the toolbar.
-        if sync.behind > 0 {
-          if stash {
-            ws_git::pull_over_local_changes(&root, credentials.as_ref(), |line| report(0., 1., line))
+        // Use the cached branch status to choose the operation shown in the toolbar. Every `git` program of it can be cancelled.
+        let run = || -> Result<String, String> {
+          if sync.behind > 0 {
+            if stash {
+              ws_git::pull_over_local_changes(&root, credentials.as_ref(), |line| report(0., 1., line))
+            } else {
+              ws_git::pull(&root, credentials.as_ref(), |line| report(0., 1., line))
+            }
+          } else if sync.ahead > 0 || !sync.upstream {
+            let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
+            report(0.85, 0.15, "Connecting…");
+            fetching_after_push.store(true, Ordering::Relaxed);
+            ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line))
+              .map_err(|error| format!("Push succeeded, but fetching failed: {error}"))?;
+            Ok(pushed)
           } else {
-            ws_git::pull(&root, credentials.as_ref(), |line| report(0., 1., line))
+            ws_git::fetch(&root, credentials.as_ref(), |line| report(0., 1., line))
           }
-        } else if sync.ahead > 0 || !sync.upstream {
-          let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
-          report(0.85, 0.15, "Connecting…");
-          fetching_after_push.store(true, Ordering::Relaxed);
-          ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line))
-            .map_err(|error| format!("Push succeeded, but fetching failed: {error}"))?;
-          Ok(pushed)
-        } else {
-          ws_git::fetch(&root, credentials.as_ref(), |line| report(0., 1., line))
-        }
+        };
+        ws_git::with_cancel(&cancel, run)
       }
     });
     // Redraw a few times a second while git reports, so the progress text moves.
@@ -243,6 +248,10 @@ impl Workspace {
         this.settle_job(&root, cx);
         match result {
           Ok(_) => {}
+          // The user asked for this, so it is not a failure. A stopped pull may still report what it left behind.
+          Err(message) if message.starts_with(ws_git::CANCELLED) => {
+            window.push_notification(Notification::info(this.say_where(&root, message)), cx);
+          }
           Err(message) => {
             if let Some(kind) = refusal_kind(&message) {
               this.flag_account_issue(&remote_url, kind, cx);
@@ -430,6 +439,31 @@ impl Workspace {
         Ok(())
       },
     );
+  }
+
+  /// Deletes a local tag after the user confirms it; the commit stays.
+  pub(super) fn delete_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let answer = window.prompt(
+      PromptLevel::Warning,
+      &format!("Delete the tag {name}?"),
+      Some("Only the local tag is deleted. A tag that was pushed stays on the remote."),
+      &[PromptButton::ok("Delete"), PromptButton::cancel("Cancel")],
+      cx,
+    );
+    cx.spawn_in(window, async move |this, cx| {
+      if answer.await != Ok(0) {
+        return;
+      }
+      let _ = this.update_in(cx, |this, window, cx| {
+        match ws_git::delete_tag(&root, &name) {
+          Ok(()) => this.load_history(cx),
+          Err(message) => window.push_notification(crate::failure(message), cx),
+        }
+        cx.notify();
+      });
+    })
+    .detach();
   }
 
   /// Loads the next page of commits when the History list has been scrolled to its end. Called after the list was scrolled, once its
@@ -782,9 +816,9 @@ impl Workspace {
           // Keep loaded rows and the continuation available for retry if a later page fails.
           match (&mut this.pull_requests, result) {
             (PullRequests::Loaded(listing), Ok(page)) if more => listing.append(page, |item| &item.number),
-            (PullRequests::Loaded(listing), Err(message)) if more => listing.error = Some(message.into()),
+            (PullRequests::Loaded(listing), Err(message)) if more => listing.error = Some(message.to_string().into()),
             (_, Ok(page)) => this.pull_requests = PullRequests::Loaded(page.into()),
-            (_, Err(message)) => this.pull_requests = PullRequests::Failed(message.into()),
+            (_, Err(message)) => this.pull_requests = PullRequests::Failed(message.to_string().into()),
           }
           cx.notify();
         }
