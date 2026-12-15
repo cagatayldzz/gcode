@@ -200,3 +200,10 @@ Every function above has a test in `crates/git/tests/` that works on real reposi
 | `compare.rs` | branch comparison, merge, conflicts |
 | `remote_workflow.rs` | a bare `origin` and two clones: fast-forward, diverged and conflicting pulls, publish, remote-only branches, rename, delete, stash Leave/Bring, merge with local changes |
 | `commit_actions.rs` | revert, cherry-pick, branch from commit, amend, ignore rules, co-author suggestions |
+
+## Searching history
+
+**Git: Search Commit Messages** and **Git: Search Commit Changes** (command palette) look through every branch for a text. The first matches
+messages, ignoring case; the second uses Git's pickaxe (`-S`) and finds the commits that added or removed the text. The text is passed as a
+literal after `--`, so a pattern character or an option-like query is plain text; at most 100 commits come back (`ws_git::search_commits`).
+A found commit can get a branch from the dialog. Bookmarks are not done.
