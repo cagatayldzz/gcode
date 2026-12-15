@@ -98,6 +98,9 @@ type ColorSpan = (usize, usize, u32);
 fn github_themes_match_the_reference_colors() {
   syntax::register_highlights();
 
+  // StoreKit configurations share the JSON grammar and palette exercised below.
+  assert_eq!(syntax::language_for(Path::new("Products.storekit")), "json");
+
   // The limit is zero when the fixture matches fully. Other limits document the remaining
   // parser differences and prevent a future change from increasing the number of mismatches.
   let cases = [
