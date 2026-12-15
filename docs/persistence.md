@@ -12,6 +12,7 @@ Everything gCode owns lives in one data directory:
 ├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
 ├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
+├── environments.json        named sets of plain variables per project (see Environment profiles), shared by all profiles
 ├── ssh_profiles.json        saved SSH connections (host, user, port, key file path; never a secret), shared by all profiles
 ├── keybindings.json         the keys the user changed, shared by all profiles (see Keyboard shortcuts)
 ├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
@@ -240,3 +241,13 @@ folder as `~/…`, removes any user name or token from clone addresses and leave
 this machine. A file of a newer format is refused. Folders that do not exist on the reading machine are still added, and the
 notification says how many, so the project page can clone or relocate them. Layout restore, per-project environment profiles, templates
 and favorite commands are not part of it yet.
+
+## Environment profiles
+
+`environments.json` keeps, per project (by its canonical folder), named profiles of plain `NAME=value` variables and which one is
+active. **Environment: Set Variable** and **Environment: Switch Profile** (command palette) edit them; shells, scripts and agent
+sessions started afterwards receive the active profile's variables, and open shells keep what they started with. A name that carries
+a credential (`is_credential_name`) is refused: secrets stay in the Keychain and reach a program only through the grants of the Secrets
+page, and a granted secret wins over a variable of the same name. Names, values and counts are bounded (`MAX_VARIABLES`, `MAX_VALUE`),
+a damaged file is cleaned on read, and removing a project forgets its profiles. Project templates and favorite commands are not done.
+

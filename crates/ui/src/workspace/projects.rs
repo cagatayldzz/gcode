@@ -272,6 +272,13 @@ impl Workspace {
     }
     self.close_project_sessions(path, cx);
     self.views.remove(path);
+    // A removed project's environment profiles go with it, so a project added again later starts clean.
+    let environments_path = ws_storage::Environments::default_path();
+    let mut environments = ws_storage::Environments::load(&environments_path);
+    environments.forget(&Self::trust_key(path));
+    if let Err(error) = environments.save(&environments_path) {
+      ws_activity::error("environment", || format!("Could not save the environments: {error}"));
+    }
     crate::recent::forget_project(&self.profile.id, path, cx);
     cx.notify();
   }

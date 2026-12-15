@@ -73,7 +73,12 @@ impl Workspace {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Option<Entity<Terminal>> {
-    let environment = self.credential_environment(&launch, cx);
+    let mut environment = self.credential_environment(&launch, cx);
+    // The project's active environment profile adds plain variables; a secret never comes from here (see `set_environment_variable`).
+    let profile = ws_storage::Environments::load(&ws_storage::Environments::default_path()).active_variables(&Self::trust_key(&launch.project));
+    // A granted secret of the same name wins over a plain variable.
+    let granted: Vec<String> = environment.iter().map(|(name, _)| name.clone()).collect();
+    environment.extend(profile.into_iter().filter(|(name, _)| !granted.contains(name)));
     // An agent session starts without the credentials that sit in the app's own environment (cloud tokens, keys, the SSH agent), except
     // the ones the user listed (`agent_environment`) and the secrets granted to agents. Shells and scripts keep what the user's own tools need.
     let program = match (launch.kind, program) {

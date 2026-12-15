@@ -134,6 +134,10 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Sets a plain variable in the open project's active environment profile.
+    SetEnvironmentVariable,
+    // Switches or creates the open project's environment profile.
+    SwitchEnvironment,
     // Opens the welcome dialog: add a project, connect an account, see the shortcuts.
     ShowWelcome,
     // Renames the symbol under the cursor through its language server, after a preview.
