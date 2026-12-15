@@ -94,12 +94,6 @@ codegen-units = 16
 debug = false
 opt-level = 3
 
-[profile.dev.package.gpui-pre]
-opt-level = 3
-
-[profile.dev.package.gpui-pre-platform]
-opt-level = 3
-
 [profile.dev.package.gpui-fast]
 opt-level = 3
 
