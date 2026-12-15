@@ -223,4 +223,10 @@ impl Workspace {
     let view = cx.new(|cx| crate::workflow_runs::WorkflowRuns::new(accounts, url, cx));
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Workflow runs").width(px(720.)).p_5().child(view.clone()));
   }
+
+  /// Open the editor in which a command's keys are searched, changed and checked for conflicts.
+  pub(super) fn edit_shortcuts(&mut self, _: &crate::EditShortcuts, window: &mut Window, cx: &mut Context<Self>) {
+    let view = cx.new(|cx| crate::shortcut_editor::ShortcutEditor::new(window, cx));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Edit keyboard shortcuts").width(px(560.)).p_5().child(view.clone()));
+  }
 }

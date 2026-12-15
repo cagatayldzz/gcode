@@ -107,6 +107,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Close Tab", &["close file"], CloseTab),
     entry("New Terminal", &["shell", "console"], NewTerminal),
     entry("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal),
+    entry("Keyboard Shortcuts: Edit", &["keybindings", "rebind", "remap", "customize"], crate::EditShortcuts),
     entry("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),
     entry("Split Terminal Right", &["pane", "side by side"], SplitRight),
     entry("Split Terminal Down", &["pane", "below"], SplitDown),

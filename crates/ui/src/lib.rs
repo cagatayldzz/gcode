@@ -29,6 +29,9 @@ mod line_edits;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
 pub mod job_report;
+mod keymap_view;
+mod shortcut_editor;
+pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.
 mod notification_log;
@@ -123,6 +126,8 @@ actions!(
     ShowNotifications,
     // Lists the repository's GitHub Actions runs.
     ShowWorkflowRuns,
+    // Opens the editor of the keyboard shortcuts.
+    EditShortcuts,
     // Sends Control+C to the command running in the focused terminal.
     StopTerminalCommand,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
