@@ -4,6 +4,7 @@ mod crash_log;
 mod files;
 mod launch_guard;
 // The versions that saving replaced.
+mod environments;
 mod keybindings;
 mod local_history;
 mod notifications;
@@ -22,6 +23,7 @@ mod trust;
 mod window;
 
 pub use crash_log::{format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
+pub use environments::{Environments, ProjectEnvironments, DEFAULT_ENVIRONMENT, MAX_VALUE, MAX_VARIABLES};
 pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, write_private, FileVersion};
 pub use keybindings::{conflicts, normalize_keys, KeyEntry, KeyOverrides, Override};
 pub use launch_guard::{
@@ -40,8 +42,8 @@ pub use projects::{Category, LineEndings, Project, ProjectEditorSettings, Projec
 pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
 pub use schema::{
-  migrate, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, EXTENSIONS, KEYBINDINGS, NOTIFICATIONS, PREFERENCES,
-  PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TRUST, VERSION_KEY, WINDOW,
+  migrate, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, ENVIRONMENTS, EXTENSIONS, KEYBINDINGS, NOTIFICATIONS,
+  PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TRUST, VERSION_KEY, WINDOW,
 };
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};

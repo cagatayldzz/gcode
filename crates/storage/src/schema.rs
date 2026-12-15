@@ -67,12 +67,27 @@ pub const NOTIFICATIONS: Schema = Schema { name: "notifications.json", migration
 pub const KEYBINDINGS: Schema = Schema { name: "keybindings.json", migrations: &[stamp_only], retired: &[] };
 /// `ssh_profiles.json`.
 pub const SSH_PROFILES: Schema = Schema { name: "ssh_profiles.json", migrations: &[stamp_only], retired: &[] };
+/// `environments.json`.
+pub const ENVIRONMENTS: Schema = Schema { name: "environments.json", migrations: &[stamp_only], retired: &[] };
 /// `commit.json`. The plain-text key of earlier versions is retired: it lives in the credential store.
 pub const COMMIT: Schema = Schema { name: "commit.json", migrations: &[stamp_only], retired: &["api_key"] };
 
 /// Every versioned document. `secrets.json` is a list at its root and stays unversioned, so older builds can still read it.
-pub const SCHEMAS: [&Schema; 12] =
-  [&PREFERENCES, &PROJECTS, &PROFILES, &WINDOW, &RECENT, &TRUST, &ACCOUNTS, &EXTENSIONS, &COMMIT, &NOTIFICATIONS, &KEYBINDINGS, &SSH_PROFILES];
+pub const SCHEMAS: [&Schema; 13] = [
+  &PREFERENCES,
+  &PROJECTS,
+  &PROFILES,
+  &WINDOW,
+  &RECENT,
+  &TRUST,
+  &ACCOUNTS,
+  &EXTENSIONS,
+  &COMMIT,
+  &NOTIFICATIONS,
+  &KEYBINDINGS,
+  &SSH_PROFILES,
+  &ENVIRONMENTS,
+];
 
 /// The version a document claims; a missing or unusable value means it predates versions.
 fn version_of(document: &Map<String, Value>) -> u64 {
