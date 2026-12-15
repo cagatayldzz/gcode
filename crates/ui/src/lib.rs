@@ -125,6 +125,10 @@ actions!(
     ShowWorktrees,
     // Lists where HEAD has been, to recover commits.
     ShowReflog,
+    // Searches commit messages for a text.
+    SearchCommitMessages,
+    // Searches for commits that added or removed a text.
+    SearchCommitChanges,
     // Edits commit signing and lists the repository's hooks.
     ShowGitPolicy,
     // Lists the failures that were shown, with dismiss controls.

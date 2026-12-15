@@ -490,4 +490,104 @@ impl Workspace {
       },
     );
   }
+
+  /// Asks for a text and lists the commits whose message mentions it.
+  pub(super) fn search_commit_messages(&mut self, _: &crate::SearchCommitMessages, window: &mut Window, cx: &mut Context<Self>) {
+    self.ask_commit_search(ws_git::SearchKind::Message, window, cx);
+  }
+
+  /// Asks for a text and lists the commits that added or removed it.
+  pub(super) fn search_commit_changes(&mut self, _: &crate::SearchCommitChanges, window: &mut Window, cx: &mut Context<Self>) {
+    self.ask_commit_search(ws_git::SearchKind::Content, window, cx);
+  }
+
+  /// Asks what to look for, searches away from the interface thread and shows the commits found.
+  fn ask_commit_search(&mut self, kind: ws_git::SearchKind, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else {
+      window.push_notification(crate::failure("Open a Git project to search its history."), cx);
+      return;
+    };
+    let (title, hint) = match kind {
+      ws_git::SearchKind::Message => ("Search commit messages", "Text in a message"),
+      ws_git::SearchKind::Content => ("Search commit changes", "Text that was added or removed"),
+    };
+    self.ask_name(
+      title,
+      hint,
+      "The text is matched as written, in every branch. At most 100 commits are shown.",
+      "",
+      window,
+      cx,
+      move |_, text, window, cx| {
+        let (root, query) = (root.clone(), text.trim().to_owned());
+        if query.is_empty() {
+          return Err("Write what to look for.".into());
+        }
+        let work = cx.background_executor().spawn({
+          let (root, query) = (root.clone(), query.clone());
+          async move { ws_git::search_commits(&root, &query, kind) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+          let result = work.await;
+          let _ = this.update_in(cx, |this, window, cx| {
+            // The project may have changed while the history was searched.
+            if this.projects.active.as_ref() != Some(&root) {
+              return;
+            }
+            match result {
+              Ok(found) => this.open_commit_search_dialog(root, query, found, window, cx),
+              Err(error) => window.push_notification(crate::failure(error), cx),
+            }
+          });
+        })
+        .detach();
+        Ok(())
+      },
+    );
+  }
+
+  /// Lists the commits a search found; each can get a branch, which is how an old state is looked at.
+  fn open_commit_search_dialog(
+    &mut self,
+    root: PathBuf,
+    query: String,
+    found: Vec<ws_git::FoundCommit>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let workspace = cx.entity().downgrade();
+    let found = Rc::new(found);
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = found.iter().map(|commit| {
+        let short: String = commit.id.chars().take(7).collect();
+        let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(commit.time.max(0) as u64));
+        let (workspace, root, id) = (workspace.clone(), root.clone(), commit.id.clone());
+        h_flex()
+          .gap_3()
+          .py_1()
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w_0()
+              .child(Label::new(commit.summary.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
+              .child(Label::new(format!("{short} · {} · {when}", commit.author)).text_size(FONT_SIZE_SM).text_color(muted)),
+          )
+          // A commit id is unique, so it names the row.
+          .child(Button::new(SharedString::from(format!("found-branch-{}", commit.id))).small().label("Branch…").on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            let (root, id) = (root.clone(), id.clone());
+            let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
+          }))
+      });
+      dialog.centered_modal().title(format!("Commits for \"{query}\"")).width(px(640.)).p_5().child(
+        v_flex()
+          .id("commit-search")
+          .max_h_96()
+          .overflow_y_scroll()
+          .children(rows)
+          .when(found.is_empty(), |list| list.child(Label::new("No commit matches.").text_color(muted))),
+      )
+    });
+  }
 }
