@@ -12,6 +12,7 @@ Everything gCode owns lives in one data directory:
 ├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
 ├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
+├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
@@ -114,6 +115,11 @@ text), and the editor settings are an overlay (`EditorOverrides`) above the sett
 Recovery snapshots contain the draft text. They are written atomically with file mode 0600 in a directory created with mode 0700.
 Saving or explicitly discarding a draft queues its removal. Restarting a profile restores its drafts in the editor, without writing to
 their original files. Force quit or a crash restores only changes that reached a checkpoint.
+
+## Notification history
+
+Every failure notification (`crate::failure`) is also written to `notifications.json`: the newest 100, each cut at 2000 characters. **Show
+Notifications** in the command palette lists them with a time, dismisses one or clears all. Information notices are not kept.
 
 ## Local history
 

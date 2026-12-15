@@ -174,4 +174,42 @@ impl Workspace {
     let form = cx.new(|_| PolicyForm { root, signing, key, hooks });
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Commit signing and hooks").width(px(480.)).p_5().child(form.clone()));
   }
+
+  /// List the failures that were shown. Each can be dismissed, and all of them cleared; the list outlives restarts.
+  pub(super) fn show_notifications(&mut self, _: &crate::ShowNotifications, window: &mut Window, cx: &mut Context<Self>) {
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let notices = crate::notification_log::notices();
+      let empty = notices.is_empty();
+      let rows = notices.into_iter().enumerate().map(|(position, notice)| {
+        let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(notice.time));
+        h_flex()
+          .gap_3()
+          .py_1()
+          .items_start()
+          .child(v_flex().flex_1().min_w_0().child(Label::new(notice.message)).child(Label::new(when).text_size(FONT_SIZE_SM).text_color(muted)))
+          // The list is redrawn from the log on every change, so the place is the identity.
+          .child(Button::new(("dismiss-notice", position)).ghost().small().label("Dismiss").on_click(move |_, window, _| {
+            crate::notification_log::dismiss(Some(position));
+            window.refresh();
+          }))
+      });
+      dialog.centered_modal().title("Notifications").width(px(640.)).p_5().child(
+        v_flex()
+          .gap_3()
+          .child(
+            v_flex()
+              .id("notices")
+              .max_h_96()
+              .overflow_y_scroll()
+              .children(rows)
+              .when(empty, |list| list.child(Label::new("No notifications.").text_color(muted))),
+          )
+          .child(h_flex().justify_end().child(Button::new("clear-notices").small().label("Clear all").disabled(empty).on_click(|_, window, _| {
+            crate::notification_log::dismiss(None);
+            window.refresh();
+          }))),
+      )
+    });
+  }
 }

@@ -27,7 +27,11 @@ mod labels;
 mod line_comments;
 mod line_edits;
 // The limits of the Markdown preview, public for their tests.
+pub mod editor_budget;
 pub mod markdown_safety;
+// Failures that were shown, kept for the notification dialog.
+mod notification_log;
+// Folds bursts of repository reads into one follow-up.
 mod mention_picker;
 mod menus;
 mod merge_dialog;
@@ -44,6 +48,7 @@ mod project_setup;
 mod pull_request;
 mod quick_open;
 mod recent;
+pub mod refresh_gate;
 mod repository_picker;
 mod secrets_list;
 mod selection;
@@ -111,6 +116,8 @@ actions!(
     ShowReflog,
     // Edits commit signing and lists the repository's hooks.
     ShowGitPolicy,
+    // Lists the failures that were shown, with dismiss controls.
+    ShowNotifications,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
     AddLineComment,
     RemoveLineComment,
@@ -242,6 +249,7 @@ pub fn init(cx: &mut App) {
     eprintln!("Could not move the data folder of the previous name: {error}");
   }
   syntax::register_highlights();
+  notification_log::start();
   profiles::init(cx);
   recent::init(cx);
   extensions::init(cx);
@@ -267,5 +275,6 @@ pub fn init(cx: &mut App) {
 pub(crate) fn failure(message: impl Into<gpui::SharedString>) -> gpui_kit::component::notification::Notification {
   let message = message.into();
   ws_activity::error("ui", || message.to_string());
+  notification_log::record(&message);
   gpui_kit::component::notification::Notification::error(message)
 }
