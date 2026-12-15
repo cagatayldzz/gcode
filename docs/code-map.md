@@ -61,6 +61,13 @@ repository/
 
 The package files use strict JSON. Keep their explanations in the docs so parsers receive valid JSON.
 
+### Dependency direction
+
+`apps/*` → `app` → `ui` → `extensions/*` and libraries. A crate depends only on a lower layer; libraries may also use each other, so none
+of them can reach `ui`, `app` or an extension. `crates/app/tests/dependency_direction.rs` reads the manifests and enforces this, that the
+desktop entry point depends on `app` alone, and that no crate is named after the product. The one intentional exception to that naming rule
+is the folder of the executable, `apps/gcode-desktop` (its package is `ws-desktop`).
+
 ## `crates/ui` — the interface
 
 ### The workspace

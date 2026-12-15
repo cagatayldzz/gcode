@@ -20,8 +20,6 @@ ws-activity.workspace = true
 ws-hosting.workspace = true
 ws-storage.workspace = true
 serde_json.workspace = true
-ureq.workspace = true
 
 [dev-dependencies]
 proptest = "1.12"
-tempfile = "3.27.0"

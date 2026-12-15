@@ -9517,6 +9517,7 @@ dependencies = [
  "ws-extensions",
  "ws-issues",
  "ws-notes",
+ "ws-product",
  "ws-simulator",
  "ws-storage",
  "ws-ui",
@@ -9536,7 +9537,6 @@ name = "ws-cli"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "tempfile",
  "ws-git",
  "ws-hosting",
  "ws-storage",
@@ -9549,8 +9549,6 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "serde_json",
- "tempfile",
- "ureq",
  "ws-activity",
  "ws-hosting",
  "ws-storage",
@@ -9733,7 +9731,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sha2",
  "similar 3.3.0",
  "tempfile",
  "trash",
