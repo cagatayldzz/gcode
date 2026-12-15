@@ -299,4 +299,66 @@ impl Workspace {
       Ok(())
     });
   }
+
+  /// Writes the project list to a file chosen by the user. Home paths become `~/…` and clone addresses lose any credentials, so the
+  /// file can be shared; nothing is written until a destination is chosen.
+  pub(super) fn export_workspace(&mut self, _: &crate::ExportWorkspace, window: &mut Window, cx: &mut Context<Self>) {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let text = ws_storage::export_workspace(&self.projects, &home);
+    let folder = home.clone();
+    let selected = cx.prompt_for_new_path(&folder, Some("workspace.json"));
+    cx.spawn_in(window, async move |_, cx| {
+      let Ok(Ok(Some(destination))) = selected.await else { return };
+      let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
+      let _ = cx.update(|window, cx| match written {
+        Ok(()) => window.push_notification(Notification::success("The workspace was exported."), cx),
+        Err(error) => window.push_notification(crate::failure(format!("Could not write the workspace file: {error}")), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// Adds the projects of an exported workspace file that are not in the list yet. A project whose folder is not on this machine is
+  /// added too, so the project page can offer to clone or relocate it; the notification says how many.
+  pub(super) fn import_workspace(&mut self, _: &crate::ImportWorkspace, window: &mut Window, cx: &mut Context<Self>) {
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn_in(window, async move |this, cx| {
+      let Ok(Ok(Some(paths))) = picked.await else { return };
+      let Some(file) = paths.into_iter().next() else { return };
+      let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+      let read = cx
+        .background_spawn(async move {
+          // A workspace file is small; anything large is not one.
+          if std::fs::metadata(&file).map_err(|error| error.to_string())?.len() > 4 << 20 {
+            return Err("This file is too large to be a workspace file.".to_string());
+          }
+          let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+          ws_storage::import_workspace(&text, &home)
+        })
+        .await;
+      let _ = this.update_in(cx, |this, window, cx| match read {
+        Ok(imported) => {
+          let before = this.projects.projects.len();
+          for category in imported.list.categories {
+            if !this.projects.categories.iter().any(|known| known.id == category.id) {
+              this.projects.categories.push(category);
+            }
+          }
+          for project in imported.list.projects {
+            if !this.projects.projects.iter().any(|known| known.path == project.path) {
+              this.projects.projects.push(project);
+            }
+          }
+          this.persist_projects();
+          let added = this.projects.projects.len() - before;
+          let note =
+            if imported.missing.is_empty() { String::new() } else { format!(" {} of the folders are not on this machine.", imported.missing.len()) };
+          window.push_notification(Notification::success(format!("Added {added} project(s).{note}")), cx);
+          cx.notify();
+        }
+        Err(message) => window.push_notification(crate::failure(message), cx),
+      });
+    })
+    .detach();
+  }
 }

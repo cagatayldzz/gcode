@@ -1415,6 +1415,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_workflow_runs))
       .on_action(cx.listener(Self::edit_shortcuts))
       .on_action(cx.listener(Self::show_packages))
+      .on_action(cx.listener(Self::export_workspace))
+      .on_action(cx.listener(Self::import_workspace))
       .on_action(cx.listener(Self::new_ssh_terminal))
       .on_action(cx.listener(Self::review_pull_request))
       .on_action(cx.listener(Self::stop_terminal_command))

@@ -132,6 +132,10 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Writes the project list to a file that can move to another machine.
+    ExportWorkspace,
+    // Adds the projects of an exported workspace file.
+    ImportWorkspace,
     // Opens a terminal tab connected over SSH.
     NewSshTerminal,
     // Asks for a pull request number and opens its review.
