@@ -65,6 +65,7 @@ mod task_dialog;
 mod terminal;
 mod terminal_layout;
 mod theme;
+pub use theme::{contrast_ratio, palette_contrast};
 mod trust_list;
 mod updates;
 mod word_select;
