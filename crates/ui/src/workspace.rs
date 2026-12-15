@@ -1428,6 +1428,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::switch_environment))
       .on_action(cx.listener(Self::show_welcome))
       .on_action(cx.listener(Self::rename_symbol))
+      .on_action(cx.listener(Self::go_to_symbol_in_project))
       .on_action(cx.listener(Self::export_workspace))
       .on_action(cx.listener(Self::import_workspace))
       .on_action(cx.listener(Self::new_ssh_terminal))

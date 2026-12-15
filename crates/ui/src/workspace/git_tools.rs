@@ -647,4 +647,49 @@ impl Workspace {
       )
     });
   }
+
+  /// Asks for a name, has the language server search the whole project for it, and lists what it found; choosing one opens it.
+  pub(super) fn go_to_symbol_in_project(&mut self, _: &crate::GoToSymbolInProject, window: &mut Window, cx: &mut Context<Self>) {
+    let editor = self.focused_editor(window, cx);
+    self.ask_name(
+      "Go to symbol in project",
+      "Part of a name",
+      "The language server looks through the whole project.",
+      "",
+      window,
+      cx,
+      move |this, query, window, cx| {
+        let request = editor.read(cx).request_workspace_symbols(query.trim(), cx)?;
+        let project = this.projects.active.clone();
+        this.references_task = Some(cx.spawn_in(window, async move |this, cx| {
+          let result = request.await;
+          let _ = this.update_in(cx, |this, window, cx| {
+            if this.projects.active != project {
+              return;
+            }
+            match result {
+              Ok(found) if found.is_empty() => window.push_notification(Notification::info("No symbol matches."), cx),
+              Ok(found) => {
+                let targets = found
+                  .into_iter()
+                  .map(|symbol| {
+                    let place = display_path(&symbol.path);
+                    let label = match &symbol.container {
+                      Some(container) => format!("{}  ({container}) · {place}:{}", symbol.name, symbol.line + 1),
+                      None => format!("{} · {place}:{}", symbol.name, symbol.line + 1),
+                    };
+                    let start = gpui_kit::component::input::Position::new(symbol.line, symbol.column);
+                    (SharedString::from(label), OpenLocation { path: symbol.path, start, end: start })
+                  })
+                  .collect();
+                this.open_location_picker("Symbols", targets, window, cx);
+              }
+              Err(message) => window.push_notification(crate::failure(message), cx),
+            }
+          });
+        }));
+        Ok(())
+      },
+    );
+  }
 }
