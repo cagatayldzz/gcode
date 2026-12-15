@@ -145,6 +145,14 @@ services answer that runs are not available. A log is read up to `LOG_LIMIT` (51
 without the token. **GitHub: Show Workflow Runs** in the command palette opens the dashboard (runs, jobs, log, and rerun or cancel after
 a confirmation).
 
+## Reviewing a pull request
+
+`review_status` reads a GitHub pull request's head commit, each reviewer's latest verdict (a plain comment does not undo an approval)
+and the check runs of the head commit. `submit_review` sends Approve, Request changes or Comment with optional line comments, always
+against the commit that was read: a pull request that moved is refused by the service and the error tells the user to refresh. Asking
+for changes without a message is refused before anything is sent. **GitHub: Review Pull Request** (command palette) asks for the number,
+shows both, and sends only after a confirmation. Inline comments from the interface and other services are not done.
+
 ## Renaming a repository
 
 `rename_repository` uses `PATCH /repos/{owner}/{repo}` (GitHub), `PUT /projects/{id}` with a name and a path (GitLab) and `PATCH …/_apis/git/repositories/{repo}`

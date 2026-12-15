@@ -607,3 +607,58 @@ fn a_missing_log_permission_is_reported_as_one() {
   let error = ws_hosting::job_log(&connection(Provider::GitHub, &base, None), &github_repo(), 5).unwrap_err();
   assert_eq!(error.kind, ws_hosting::ErrorKind::Permission);
 }
+
+#[test]
+fn review_status_keeps_the_latest_verdict_and_reads_the_checks() {
+  let (base, _) = serve(|method, target| {
+    match (method, target) {
+    ("GET", "/api/v3/repos/octo/app/pulls/7") => (200, r#"{"head":{"sha":"abc123"}}"#.into()),
+    ("GET", t) if t.starts_with("/api/v3/repos/octo/app/pulls/7/reviews") => (
+      200,
+      r#"[{"user":{"login":"ann"},"state":"CHANGES_REQUESTED"},{"user":{"login":"bob"},"state":"APPROVED"},{"user":{"login":"ann"},"state":"APPROVED"},{"user":{"login":"bob"},"state":"COMMENTED"}]"#.into(),
+    ),
+    ("GET", t) if t.starts_with("/api/v3/repos/octo/app/commits/abc123/check-runs") => (
+      200,
+      r#"{"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"lint","status":"in_progress","conclusion":null}]}"#.into(),
+    ),
+    _ => (404, "{}".into()),
+  }
+  });
+  let status = ws_hosting::review_status(&connection(Provider::GitHub, &base, None), &github_repo(), 7).unwrap();
+  assert_eq!(status.head, "abc123");
+  let verdicts: Vec<_> = status.reviews.iter().map(|review| (review.author.as_str(), review.state.as_str())).collect();
+  assert!(verdicts.len() == 2 && verdicts.contains(&("ann", "APPROVED")) && verdicts.contains(&("bob", "APPROVED")));
+  assert_eq!((status.checks[0].conclusion.as_deref(), status.checks[1].conclusion.as_deref()), (Some("success"), None));
+}
+
+#[test]
+fn a_review_is_sent_against_a_commit_and_asking_for_changes_needs_words() {
+  let (base, requests) = serve(|method, target| match (method, target) {
+    ("POST", "/api/v3/repos/octo/app/pulls/7/reviews") => (200, "{}".into()),
+    _ => (404, "{}".into()),
+  });
+  let github = connection(Provider::GitHub, &base, None);
+  let line = ws_hosting::LineComment { path: "src/a.rs".into(), line: 12, body: "Why?".into() };
+  ws_hosting::submit_review(&github, &github_repo(), 7, "abc123", ws_hosting::Verdict::RequestChanges, "Please fix", &[line]).unwrap();
+  let sent = requests.recv().unwrap();
+  let body: serde_json::Value = serde_json::from_str(&sent.body).unwrap();
+  assert_eq!(
+    (body["commit_id"].as_str(), body["event"].as_str(), body["comments"][0]["line"].as_u64()),
+    (Some("abc123"), Some("REQUEST_CHANGES"), Some(12))
+  );
+  let silent = ws_hosting::submit_review(&github, &github_repo(), 7, "abc123", ws_hosting::Verdict::RequestChanges, "  ", &[]).unwrap_err();
+  assert_eq!(silent.kind, ws_hosting::ErrorKind::Invalid);
+  assert!(requests.try_recv().is_err(), "nothing is sent for a review that is refused locally");
+}
+
+#[test]
+fn a_review_of_an_outdated_diff_says_to_refresh() {
+  let (base, _) = serve(|_, _| (422, r#"{"message":"Line could not be resolved"}"#.into()));
+  let line = ws_hosting::LineComment { path: "a".into(), line: 1, body: "x".into() };
+  let error =
+    ws_hosting::submit_review(&connection(Provider::GitHub, &base, None), &github_repo(), 7, "old", ws_hosting::Verdict::Comment, "", &[line])
+      .unwrap_err();
+  assert!(error.message.contains("refresh"), "{}", error.message);
+  let gitlab = connection(Provider::GitLab, "http://127.0.0.1:9", None);
+  assert!(ws_hosting::review_status(&gitlab, &github_repo(), 7).unwrap_err().message.contains("not available"));
+}
