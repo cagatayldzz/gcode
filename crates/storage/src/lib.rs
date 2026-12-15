@@ -14,6 +14,7 @@ mod project_config;
 mod projects;
 mod recent;
 mod recovery;
+mod ssh_profiles;
 // Versions and migrations of the persisted documents.
 mod schema;
 mod trust;
@@ -39,7 +40,8 @@ pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
 pub use schema::{
   migrate, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, EXTENSIONS, KEYBINDINGS, NOTIFICATIONS, PREFERENCES,
-  PROFILES, PROJECTS, RECENT, SCHEMAS, TRUST, VERSION_KEY, WINDOW,
+  PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TRUST, VERSION_KEY, WINDOW,
 };
+pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
