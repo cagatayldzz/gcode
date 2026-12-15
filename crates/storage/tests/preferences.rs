@@ -18,6 +18,8 @@ fn preferences_survive_a_save_and_load() {
     commit_instructions: Some("Be brief.".into()),
     check_updates: false,
     worktrees: false,
+    welcome_shown: true,
+    locale: "tr".into(),
     conventional_commits: true,
     terminal_scrollback: 5_000,
     activity_bar: ActivityBarLayout { order: vec!["git".into(), "explorer".into()], hidden: vec!["agents".into()] },
