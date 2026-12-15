@@ -21,6 +21,7 @@ Everything gCode owns lives in one data directory:
 ├── preferences.json         │
 ├── trust.json               ┘  trusted projects and credential grants (mode 0600)
 ├── editor-recovery/         private unsaved editor snapshots for the default profile
+├── local-history/           versions that saving replaced, default profile (see Local history)
 └── profiles/<id>/           another profile: its own projects.json, accounts.json, preferences.json, editor-recovery/
 ```
 
@@ -52,6 +53,18 @@ Files gCode owns are written with `ws_storage::write_json`:
 
 A file that is not valid JSON is set aside as **`<name>.corrupt`** and the backup is read instead. A user's file in the editor is saved with
 `write_if_current`, which rechecks the approved disk version after preparing the temporary file.
+
+## Schema versions
+
+Each JSON document holds its version in `schema_version`; a file without it is version 0. `ws_storage::SCHEMAS` is the registry: a name,
+the ordered migrations (`migrations[n]` turns version `n` into `n + 1`) and the retired keys of each document.
+
+- A document is migrated in memory when it is read and reaches the disk with the next save, so an interrupted upgrade simply runs again.
+- When a migration changes the content, the original is copied to `<name>.v<old>.bak` first, once.
+- A save keeps the top-level keys this build does not know, and never lowers the version, so a newer build loses nothing. Keys inside
+  nested objects are not preserved.
+- `secrets.json` (a list at its root) is not versioned, so builds from before versions can still read it. Editor recovery snapshots,
+  the index cache and the config folder of a project are not versioned either.
 
 ## Profiles
 
@@ -102,6 +115,13 @@ Recovery snapshots contain the draft text. They are written atomically with file
 Saving or explicitly discarding a draft queues its removal. Restarting a profile restores its drafts in the editor, without writing to
 their original files. Force quit or a crash restores only changes that reached a checkpoint.
 
+## Local history
+
+Before a save replaces a file, the old contents are copied to `local-history/<sha256 of the path>/<time in ms>` (mode 0600, folder 0700).
+The newest 20 versions of a file and 500 files are kept. Files over 1 MiB and files that usually hold credentials (`.env`, key files; see
+`ws_activity::is_sensitive_file`) are never copied. **Local History** in a file's menu lists the versions; restoring puts one into the
+editor as an unsaved edit.
+
 ### `preferences.json`
 
 ```json
@@ -115,6 +135,8 @@ their original files. Force quit or a crash restores only changes that reached a
   "commit_instructions": null,
   "check_updates": true,
   "worktrees": true,
+  "conventional_commits": false,
+  "terminal_scrollback": 10000,
   "activity_order": [],
   "activity_hidden": []
 }

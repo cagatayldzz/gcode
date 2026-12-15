@@ -89,7 +89,7 @@ impl ProfileList {
 
   /// Reads the list; a missing or damaged file gives the default profile alone. The default profile is always in the list.
   pub fn load(path: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(path) else {
+    let Some(root) = crate::read_document(path, &crate::PROFILES) else {
       return Self::default();
     };
     let mut profiles: Vec<Profile> = Vec::new();
@@ -115,7 +115,7 @@ impl ProfileList {
       "profiles": self.profiles.iter().map(|profile| json!({ "id": profile.id, "name": profile.name })).collect::<Vec<_>>(),
       "last": self.last,
     });
-    crate::write_json(path, &value)
+    crate::write_document(path, &crate::PROFILES, value)
   }
 
   /// Find a profile by stable ID rather than by its editable display name.

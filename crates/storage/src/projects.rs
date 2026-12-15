@@ -127,10 +127,9 @@ pub struct ProjectList {
 impl ProjectList {
   /// Reads the list; a missing or damaged file gives an empty list.
   pub fn load(path: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(path) else {
+    let Some(root) = crate::read_document(path, &crate::PROJECTS) else {
       return Self::default();
     };
-    // A project is a path (older files) or an object.
     let text = |object: &serde_json::Map<String, Value>, key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
     let projects: Vec<Project> = root
       .get("projects")
@@ -138,9 +137,10 @@ impl ProjectList {
       .map(|items| {
         items
           .iter()
-          .filter_map(|item| match item {
-            Value::String(path) => Some(Project::new(PathBuf::from(path))),
-            Value::Object(object) => Some(Project {
+          // Plain paths of older files were turned into objects by the schema migration.
+          .filter_map(Value::as_object)
+          .filter_map(|object| {
+            Some(Project {
               path: PathBuf::from(object.get("path")?.as_str()?),
               category: text(object, "category"),
               name: text(object, "name").filter(|name| !name.is_empty()),
@@ -162,8 +162,7 @@ impl ProjectList {
                   settings
                 })
                 .unwrap_or_default(),
-            }),
-            _ => None,
+            })
           })
           .collect()
       })
@@ -205,7 +204,7 @@ impl ProjectList {
       "categories": self.categories.iter().map(|category| json!({ "id": category.id, "name": category.name, "collapsed": category.collapsed })).collect::<Vec<_>>(),
       "active": self.active.as_ref().map(|path| path.to_string_lossy()),
     });
-    crate::write_json(path, &value)
+    crate::write_document(path, &crate::PROJECTS, value)
   }
 
   /// Adds a folder (once) and makes it the active project.

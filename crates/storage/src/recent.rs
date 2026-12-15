@@ -40,7 +40,7 @@ impl RecentList {
 
   /// Reads the list; a missing or damaged file gives an empty list.
   pub fn load(path: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(path) else {
+    let Some(root) = crate::read_document(path, &crate::RECENT) else {
       return Self::default();
     };
     let read = |key: &str| -> Vec<RecentEntry> {
@@ -63,7 +63,7 @@ impl RecentList {
     let entries = |entries: &[RecentEntry]| {
       entries.iter().map(|entry| json!({ "profile": entry.profile, "path": entry.path.to_string_lossy() })).collect::<Vec<_>>()
     };
-    crate::write_json(path, &json!({ "files": entries(&self.files), "projects": entries(&self.projects) }))
+    crate::write_document(path, &crate::RECENT, json!({ "files": entries(&self.files), "projects": entries(&self.projects) }))
   }
 
   /// Puts a file first: it was just edited.
