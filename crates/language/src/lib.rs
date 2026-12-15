@@ -5,11 +5,13 @@
 
 mod edits;
 mod formatter;
+mod rename;
 mod semantic;
 mod server;
 
 pub use edits::apply_text_edits;
 pub use formatter::{find_formatter, Formatter};
+pub use rename::{parse_workspace_edit, preview, FileEdits, Preview};
 mod uri;
 
 pub use semantic::{SemanticToken, SymbolRole};

@@ -184,3 +184,13 @@ Servers start only for a folder the user trusted (project settings → language 
 scripts and procedural macros for rust-analyzer, the project's environment for Python. A server that stops is restarted after 0.75 s,
 then 1.5 s, 3 s… (at most 30 s), and after five stops within five minutes it is left stopped with a notification (`ws_language::Backoff`).
 Go, Swift and C/C++ adapters, an install helper and a status panel are not done.
+
+## Rename Symbol
+
+**Rename Symbol** (command palette) asks for the new name, sends `textDocument/rename` to the file's server and reads the returned
+workspace edit (`ws_language::parse_workspace_edit`). Only text edits inside the trusted folder are accepted; a server that asks to
+create, rename or delete a file, or to write elsewhere, is refused whole. The edits are applied to the current text of each file
+(`preview`, UTF-16 columns) and listed with their counts. **Apply** writes only if every file still has the text the preview was made
+from; open files change through the editor so undo works, the others are written to disk. Find All References already exists; workspace
+symbols and clickable breadcrumbs are not done.
+
