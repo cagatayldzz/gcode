@@ -283,6 +283,15 @@ impl EditorPanel {
       if let Some(Some(language)) = self.languages.get(&server.key()) {
         language.session.close(path);
       }
+      // The last file of a server was closed: its process has nothing left to do, so it is stopped instead of idling for the whole
+      // session. Opening a file of that project starts it again.
+      let still_used = self.servers.values().flatten().any(|other| other.key() == server.key());
+      if !still_used {
+        if let Some(Some(language)) = self.languages.remove(&server.key()) {
+          language.session.shutdown();
+        }
+        self.language_restarts.remove(&server.key());
+      }
     }
   }
 }
