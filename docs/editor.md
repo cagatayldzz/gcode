@@ -194,3 +194,9 @@ create, rename or delete a file, or to write elsewhere, is refused whole. The ed
 from; open files change through the editor so undo works, the others are written to disk. Find All References already exists; workspace
 symbols and clickable breadcrumbs are not done.
 
+## Large files
+
+A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built and the file is
+not sent to a language server; everything else keeps working. The limits are constants with a test, and the status bar does not yet say that a file is in this mode. Sticky scroll and snippets are
+not done.
+

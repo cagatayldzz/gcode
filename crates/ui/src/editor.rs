@@ -1729,7 +1729,8 @@ impl Render for EditorPanel {
                       })
                       .children(file.find.as_ref().map(|(bar, _)| bar.clone())),
                   )
-                  .child(file.minimap.clone())
+                  // Large-file mode: a big file gets no minimap (see `large_file`).
+                  .children(crate::large_file::features_for(file.bytes as u64).minimap.then(|| file.minimap.clone()))
                   .into_any_element()
               },
             ),

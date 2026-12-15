@@ -105,6 +105,10 @@ impl EditorPanel {
       return;
     }
     let Some(file) = self.files.get(path) else { return };
+    // Large-file mode: a big file is not sent to a language server, which would re-parse it on every keystroke.
+    if !crate::large_file::features_for(file.bytes as u64).language_server {
+      return;
+    }
     let server =
       self.servers.entry(path.to_path_buf()).or_insert_with(|| ws_language::find_server(path, self.trusted_language_root.as_deref())).clone();
     let Some(server) = server else { return };
