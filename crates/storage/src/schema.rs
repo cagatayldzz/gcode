@@ -63,11 +63,14 @@ pub const ACCOUNTS: Schema = Schema { name: "accounts.json", migrations: &[stamp
 pub const EXTENSIONS: Schema = Schema { name: "extensions.json", migrations: &[stamp_only], retired: &[] };
 /// `notifications.json`.
 pub const NOTIFICATIONS: Schema = Schema { name: "notifications.json", migrations: &[stamp_only], retired: &[] };
+/// `keybindings.json`.
+pub const KEYBINDINGS: Schema = Schema { name: "keybindings.json", migrations: &[stamp_only], retired: &[] };
 /// `commit.json`. The plain-text key of earlier versions is retired: it lives in the credential store.
 pub const COMMIT: Schema = Schema { name: "commit.json", migrations: &[stamp_only], retired: &["api_key"] };
 
 /// Every versioned document. `secrets.json` is a list at its root and stays unversioned, so older builds can still read it.
-pub const SCHEMAS: [&Schema; 10] = [&PREFERENCES, &PROJECTS, &PROFILES, &WINDOW, &RECENT, &TRUST, &ACCOUNTS, &EXTENSIONS, &COMMIT, &NOTIFICATIONS];
+pub const SCHEMAS: [&Schema; 11] =
+  [&PREFERENCES, &PROJECTS, &PROFILES, &WINDOW, &RECENT, &TRUST, &ACCOUNTS, &EXTENSIONS, &COMMIT, &NOTIFICATIONS, &KEYBINDINGS];
 
 /// The version a document claims; a missing or unusable value means it predates versions.
 fn version_of(document: &Map<String, Value>) -> u64 {

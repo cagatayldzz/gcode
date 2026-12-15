@@ -12,6 +12,7 @@ Everything gCode owns lives in one data directory:
 ├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
 ├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
+├── keybindings.json         the keys the user changed, shared by all profiles (see Keyboard shortcuts)
 ├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
@@ -211,3 +212,13 @@ Delete `legacy_name` and the two fallbacks once nobody has the old version any m
 | `GCODE_BENCH_SAMPLES` | Sample count of the benchmark suite |
 
 The prefix of the `GCODE_*` variables is `env_prefix` in `product.toml`.
+
+## Keyboard shortcuts
+
+`keybindings.json` holds `{ "action": "<action name>", "keys": "cmd-shift-k" }` entries; empty `keys` removes every key of the command. At
+startup `ws_app::keymap::apply` drops the shipped keys of each command named there and binds the new keys in the places the command
+worked in before. A text that is not a usable key (`normalize_keys`) is skipped when the file is read. **Keyboard Shortcuts: Edit** in the
+command palette lists every command with its keys, searches them, and refuses keys that another command already uses where both apply
+(`ws_storage::conflicts`, including a key that starts another command's two-key shortcut). Changes apply after a restart. Windows and
+Linux keys are written as they are (`ctrl-…`); only the shipped keys are translated from the macOS spelling.
+
