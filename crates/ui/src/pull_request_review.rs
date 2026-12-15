@@ -9,7 +9,7 @@ use gpui_kit::{
   component::{button::Button, h_flex, input::InputState, label::Label, v_flex, Disableable as _, Sizable as _},
   *,
 };
-use ws_hosting::{ReviewStatus, Verdict};
+use ws_hosting::{LineComment, ReviewStatus, Verdict};
 
 /// The dialog's content.
 pub(crate) struct PullRequestReview {
@@ -18,6 +18,10 @@ pub(crate) struct PullRequestReview {
   number: u64,
   status: Option<ReviewStatus>,
   message: Entity<InputState>,
+  /// Where a line comment is typed: `path:line comment`.
+  line_field: Entity<InputState>,
+  /// The line comments added so far; they are sent with the verdict.
+  lines: Vec<LineComment>,
   /// A request is in flight, so the buttons that would start another wait.
   busy: bool,
   /// The last failure or result, in words.
@@ -29,7 +33,9 @@ impl PullRequestReview {
   /// Open the review of a pull request and read where it stands.
   pub(crate) fn new(accounts: ws_hosting::Accounts, remote_url: String, number: u64, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let message = cx.new(|cx| InputState::new(window, cx).placeholder("Say what you think (needed to ask for changes)"));
-    let mut this = Self { accounts, remote_url, number, status: None, message, busy: false, notice: None, _task: None };
+    let line_field = cx.new(|cx| InputState::new(window, cx).placeholder("Line comment: src/a.rs:12 your comment"));
+    let mut this =
+      Self { accounts, remote_url, number, status: None, message, line_field, lines: Vec::new(), busy: false, notice: None, _task: None };
     this.load(cx);
     this
   }
@@ -66,11 +72,25 @@ impl PullRequestReview {
     }));
   }
 
+  /// Adds the line comment typed in the field to the review, once it reads as `path:line comment`.
+  fn add_line(&mut self, cx: &mut Context<Self>) {
+    let text = self.line_field.read(cx).value().to_string();
+    match LineComment::parse(&text) {
+      Ok(comment) => {
+        self.lines.push(comment);
+        self.notice = None;
+      }
+      Err(message) => self.notice = Some(message.into()),
+    }
+    cx.notify();
+  }
+
   /// Ask for confirmation, then send the verdict with the typed message against the commit that was read.
   fn send(&mut self, verdict: Verdict, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(status), Ok((connection, repository))) = (self.status.as_ref(), self.target()) else { return };
     let head = status.head.clone();
     let body = self.message.read(cx).value().to_string();
+    let lines = self.lines.clone();
     let number = self.number;
     let what = match verdict {
       Verdict::Approve => "Approve",
@@ -91,7 +111,7 @@ impl PullRequestReview {
       let _ = this.update(cx, |this, cx| {
         this.busy = true;
         let task =
-          cx.background_executor().spawn(async move { ws_hosting::submit_review(&connection, &repository, number, &head, verdict, &body, &[]) });
+          cx.background_executor().spawn(async move { ws_hosting::submit_review(&connection, &repository, number, &head, verdict, &body, &lines) });
         this._task = Some(cx.spawn(async move |this, cx| {
           let result = task.await;
           let _ = this.update(cx, |this, cx| {
@@ -99,6 +119,7 @@ impl PullRequestReview {
             match result {
               Ok(()) => {
                 this.notice = Some("The review was sent.".into());
+                this.lines.clear();
                 this.load(cx);
               }
               Err(error) => this.notice = Some(error.message.into()),
@@ -163,6 +184,13 @@ impl Render for PullRequestReview {
       .child(section("Reviews", reviews, if self.busy { "Loading…" } else { "No reviews yet." }))
       .child(section("Checks", checks, if self.busy { "Loading…" } else { "No checks." }))
       .child(soft_input(&self.message, cx))
+      .child(section("Line comments", self.lines.iter().map(|line| format!("{}:{}  {}", line.path, line.line, line.body)).collect(), "None added."))
+      .child(
+        h_flex()
+          .gap_2()
+          .child(div().flex_1().child(soft_input(&self.line_field, cx)))
+          .child(Button::new("add-line-comment").small().label("Add").on_click(cx.listener(|this, _, _, cx| this.add_line(cx)))),
+      )
       .child(
         h_flex()
           .gap_2()

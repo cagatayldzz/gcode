@@ -53,6 +53,24 @@ pub struct LineComment {
   pub body: String,
 }
 
+impl LineComment {
+  /// Reads `path:line text` (for example `src/a.rs:12 Why is this needed?`). The path is relative to the repository root and may not
+  /// climb out of it; the line counts from 1 in the new version of the file.
+  pub fn parse(text: &str) -> Result<Self, String> {
+    let (place, body) = text.trim().split_once(char::is_whitespace).ok_or("Write the place and the comment: src/a.rs:12 your comment")?;
+    let (path, line) = place.rsplit_once(':').ok_or("The place is a file and a line: src/a.rs:12")?;
+    let line: u32 = line.parse().ok().filter(|line| *line > 0).ok_or("The line is a number from 1.")?;
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..") {
+      return Err("The file is a path inside the repository.".into());
+    }
+    let body = body.trim();
+    if body.is_empty() {
+      return Err("The comment is empty.".into());
+    }
+    Ok(Self { path: path.to_owned(), line, body: body.to_owned() })
+  }
+}
+
 // Only GitHub is supported here; the other services say so.
 fn require_github(connection: &Connection) -> Result<(), HostingError> {
   match connection.account.provider {
