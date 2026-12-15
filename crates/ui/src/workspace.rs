@@ -480,6 +480,8 @@ pub struct Workspace {
   /// The number of the last read of the Git status and folder tree that was started, and of the last one whose result is shown: an older
   /// read that ends after a newer one is dropped, so a stale status never replaces a fresh one.
   refresh_started: u64,
+  /// Keeps one repository read in flight; later requests wait as one follow-up.
+  refresh_gate: crate::refresh_gate::RefreshGate<(PathBuf, ScrollStrategy)>,
   refresh_shown: u64,
   /// The refresh epoch that ends the changes-list loader after operations such as switching branches.
   settling: Option<u64>,
@@ -762,6 +764,7 @@ impl Workspace {
       committing: false,
       project_config: ws_storage::ProjectConfig::default(),
       refresh_started: 0,
+      refresh_gate: crate::refresh_gate::RefreshGate::new(),
       refresh_shown: 0,
       settling: None,
       discarding: false,
@@ -1408,6 +1411,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_worktrees))
       .on_action(cx.listener(Self::show_reflog))
+      .on_action(cx.listener(Self::show_notifications))
       .on_action(cx.listener(Self::show_git_policy))
       .on_action(cx.listener(Self::manage_worktree))
       .on_action(cx.listener(Self::control_script))

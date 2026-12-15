@@ -5,6 +5,7 @@ mod files;
 mod launch_guard;
 // The versions that saving replaced.
 mod local_history;
+mod notifications;
 mod paths;
 mod preferences;
 mod profiles;
@@ -23,6 +24,7 @@ pub use launch_guard::{
   begin_launch, begin_launch_in, finish_launch, finish_launch_in, launch_marker, safe_start_pending, take_safe_start, LaunchOutcome,
 };
 pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED};
+pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};
 pub use paths::{data_dir, index_dir, migrate_legacy_data_dir};
 pub use preferences::{
   ActivityBarLayout, FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK,
@@ -34,8 +36,8 @@ pub use projects::{Category, LineEndings, Project, ProjectEditorSettings, Projec
 pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
 pub use schema::{
-  migrate, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, EXTENSIONS, PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS,
-  TRUST, VERSION_KEY, WINDOW,
+  migrate, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, EXTENSIONS, NOTIFICATIONS, PREFERENCES, PROFILES, PROJECTS,
+  RECENT, SCHEMAS, TRUST, VERSION_KEY, WINDOW,
 };
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
