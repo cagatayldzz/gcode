@@ -266,6 +266,32 @@ impl Colors {
   }
 }
 
+/// The luminance of a color as WCAG defines it, from its sRGB channels.
+fn luminance(color: Hsla) -> f32 {
+  let rgb = color.to_rgb();
+  let linear = |channel: f32| if channel <= 0.03928 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) };
+  0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+}
+
+/// The contrast ratio of two opaque colors, from 1 (the same) to 21 (black on white).
+pub fn contrast_ratio(a: Hsla, b: Hsla) -> f32 {
+  let (a, b) = (luminance(a), luminance(b));
+  (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The text pairs of one appearance that are read often, each with its contrast ratio and the least it should have.
+pub fn palette_contrast(dark: bool) -> Vec<(&'static str, f32, f32)> {
+  let c = if dark { Colors::dark() } else { Colors::light() };
+  vec![
+    ("text on the window", contrast_ratio(c.text, c.background), 7.0),
+    ("text on a panel", contrast_ratio(c.text, c.surface), 7.0),
+    ("text on a raised surface", contrast_ratio(c.text, c.surface_alt), 7.0),
+    ("secondary text on the window", contrast_ratio(c.text_secondary, c.background), 4.5),
+    ("secondary text on a panel", contrast_ratio(c.text_secondary, c.surface), 4.5),
+    ("secondary button text", contrast_ratio(c.secondary_button_text, c.secondary_button), 4.5),
+  ]
+}
+
 /// The colors for the appearance that is showing.
 pub(crate) fn colors(cx: &App) -> Colors {
   if cx.theme().is_dark() {
