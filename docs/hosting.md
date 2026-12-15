@@ -153,6 +153,13 @@ against the commit that was read: a pull request that moved is refused by the se
 for changes without a message is refused before anything is sent. **GitHub: Review Pull Request** (command palette) asks for the number,
 shows both, and sends only after a confirmation. Inline comments from the interface and other services are not done.
 
+## Device authorization
+
+`start_device_flow` and `poll_device_flow` implement GitHub's device flow: the service gives a short code and an address, the user
+approves there, and polling returns the token (`Poll::{Pending, SlowDown, Token, Denied, Expired}`). It needs the client id of an OAuth
+app, which the caller supplies; no app is registered by this project, so the Connect Account dialog does not offer it yet and still
+takes a personal access token. A token that comes out of the flow is stored in the Keychain like any other.
+
 ## Renaming a repository
 
 `rename_repository` uses `PATCH /repos/{owner}/{repo}` (GitHub), `PUT /projects/{id}` with a name and a path (GitLab) and `PATCH …/_apis/git/repositories/{repo}`

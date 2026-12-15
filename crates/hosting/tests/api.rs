@@ -662,3 +662,34 @@ fn a_review_of_an_outdated_diff_says_to_refresh() {
   let gitlab = connection(Provider::GitLab, "http://127.0.0.1:9", None);
   assert!(ws_hosting::review_status(&gitlab, &github_repo(), 7).unwrap_err().message.contains("not available"));
 }
+
+#[test]
+fn the_device_flow_hands_out_a_code_then_waits_slows_down_and_returns_the_token() {
+  let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+  let counter = polls.clone();
+  let (base, requests) = serve(move |method, target| match (method, target) {
+    ("POST", "/login/device/code") => (
+      200,
+      r#"{"device_code":"dc","user_code":"ABCD-1234","verification_uri":"https://github.com/login/device","interval":5,"expires_in":900}"#.into(),
+    ),
+    ("POST", "/login/oauth/access_token") => match counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+      0 => (200, r#"{"error":"authorization_pending"}"#.into()),
+      1 => (200, r#"{"error":"slow_down","interval":10}"#.into()),
+      2 => (200, r#"{"access_token":"gho_secret","token_type":"bearer"}"#.into()),
+      3 => (200, r#"{"error":"access_denied"}"#.into()),
+      _ => (200, r#"{"error":"expired_token"}"#.into()),
+    },
+    _ => (404, "{}".into()),
+  });
+  let code = ws_hosting::start_device_flow(&base, "client-1", "repo").unwrap();
+  assert_eq!((code.user_code.as_str(), code.interval.as_secs()), ("ABCD-1234", 5));
+  let sent: serde_json::Value = serde_json::from_str(&requests.recv().unwrap().body).unwrap();
+  assert_eq!((sent["client_id"].as_str(), sent["scope"].as_str()), (Some("client-1"), Some("repo")));
+  let poll = || ws_hosting::poll_device_flow(&base, "client-1", &code).unwrap();
+  assert_eq!(poll(), ws_hosting::Poll::Pending);
+  assert_eq!(poll(), ws_hosting::Poll::SlowDown(std::time::Duration::from_secs(10)));
+  assert_eq!(poll(), ws_hosting::Poll::Token("gho_secret".into()));
+  assert_eq!(poll(), ws_hosting::Poll::Denied);
+  assert_eq!(poll(), ws_hosting::Poll::Expired);
+  assert!(ws_hosting::start_device_flow(&base, " ", "repo").is_err());
+}
