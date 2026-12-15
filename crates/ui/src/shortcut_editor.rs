@@ -193,7 +193,7 @@ impl Render for ShortcutEditor {
     v_flex()
       .gap_2()
       .child(soft_input(&self.search, cx))
-      .children(self.message.clone().map(|message| Label::new(message).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)))
+      .children(self.message.clone().map(|message| crate::components::feedback(crate::components::Feedback::Info, message, cx)))
       .child(div().id("shortcut-list").max_h_96().overflow_y_scroll().child(v_flex().children(rows)))
   }
 }
