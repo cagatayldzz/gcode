@@ -257,7 +257,11 @@ impl Workspace {
                 h_flex()
                   .gap_2()
                   .child(Label::new(package.name.clone()))
-                  .child(Label::new(place).text_size(crate::theme::FONT_SIZE_SM).text_color(muted)),
+                  .child(Label::new(place).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
+                  // The packages of this repository it uses.
+                  .when(!package.dependencies.is_empty(), |row| {
+                    row.child(Label::new(format!("uses {}", package.dependencies.join(", "))).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
+                  }),
               )
               .on_click(move |_, window, cx| {
                 let (root, folder) = (root.clone(), folder.clone());

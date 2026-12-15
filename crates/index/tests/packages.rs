@@ -43,3 +43,26 @@ fn ignored_folders_and_broken_manifests_are_skipped_and_same_names_stay_apart() 
   assert_eq!(paths, vec![PathBuf::from("a"), PathBuf::from("b")]);
   assert!(packages.iter().all(|package| package.name == "utils"));
 }
+
+#[test]
+fn dependencies_between_packages_of_the_repository_are_the_edges() {
+  let directory = tempfile::tempdir().unwrap();
+  let root = directory.path();
+  write(root, "crates/core/Cargo.toml", "[package]\nname = \"core\"\n\n[dependencies]\nserde = \"1\"\n");
+  write(
+    root,
+    "crates/app/Cargo.toml",
+    "[package]\nname = \"app\"\n\n[dependencies]\ncore = { path = \"../core\" }\nserde = \"1\"\n\n[dev-dependencies.util]\npath = \"../util\"\n",
+  );
+  write(root, "crates/util/Cargo.toml", "[package]\nname = \"util\"\n\n[dependencies]\ncore.workspace = true\n");
+  write(root, "web/package.json", r#"{"name":"web","dependencies":{"@acme/ui":"1","react":"18"},"devDependencies":{"core":"1"}}"#);
+  write(root, "ui/package.json", r#"{"name":"@acme/ui","dependencies":{"react":"18"}}"#);
+  let packages = discover(root);
+  let edges = |name: &str| packages.iter().find(|package| package.name == name).unwrap().dependencies.clone();
+  assert_eq!(edges("app"), ["core", "util"]);
+  assert_eq!(edges("util"), ["core"]);
+  assert!(edges("core").is_empty());
+  // An external package, or one of another kind that shares a name, is not an edge.
+  assert_eq!(edges("web"), ["@acme/ui"]);
+  assert!(edges("@acme/ui").is_empty());
+}
