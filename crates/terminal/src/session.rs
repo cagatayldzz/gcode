@@ -48,7 +48,15 @@ pub struct SessionOptions {
   pub palette: Option<Palette>,
   /// Variables added to the shell's environment, such as the user's secrets.
   pub environment: Vec<(String, String)>,
+  /// How many lines of history to keep; `None` keeps [`DEFAULT_SCROLLBACK`]. Never more than [`MAX_SCROLLBACK`].
+  pub scrollback: Option<usize>,
 }
+
+/// The history a session keeps when nothing else is asked for.
+pub const DEFAULT_SCROLLBACK: usize = 10_000;
+
+/// The most history a session keeps: every line costs memory for as long as the session lives.
+pub const MAX_SCROLLBACK: usize = 100_000;
 
 /// Terminal modes that change how input is encoded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -275,7 +283,11 @@ impl Session {
       #[cfg(unix)]
       foreground: foreground.clone(),
     };
-    let term = Arc::new(FairMutex::new(Term::new(Config::default(), &Size { columns, lines }, proxy.clone())));
+    let term = Arc::new(FairMutex::new(Term::new(
+      Config { scrolling_history: options.scrollback.unwrap_or(DEFAULT_SCROLLBACK).min(MAX_SCROLLBACK), ..Config::default() },
+      &Size { columns, lines },
+      proxy.clone(),
+    )));
     // Drain on exit reads what the program wrote just before it exited. On macOS that reaches the screen; on Linux and Windows the
     // last lines can still be lost (a known limit, see the platform guide).
     let event_loop = EventLoop::new(term.clone(), proxy.clone(), pty, true, false)?;

@@ -536,3 +536,22 @@ fn terminating_a_program_reports_a_signal_exit() {
     }
   }
 }
+
+#[cfg(unix)]
+#[test]
+fn history_is_bounded_by_the_requested_scrollback() {
+  let program = ("/bin/sh".to_string(), vec!["-c".to_string(), "i=0; while [ $i -lt 2000 ]; do echo line$i; i=$((i+1)); done".to_string()]);
+  let options = SessionOptions { program: Some(program), scrollback: Some(100), ..SessionOptions::default() };
+  let (sender, receiver) = std::sync::mpsc::channel();
+  let sender = std::sync::Mutex::new(sender);
+  let session = Session::spawn(options, 80, 10, move |event| {
+    if let SessionEvent::Exit(_) = event {
+      let _ = sender.lock().unwrap().send(());
+    }
+  })
+  .unwrap();
+  receiver.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+  // The last line is found; the first has been dropped from a history of a hundred lines.
+  assert!(!session.find("line1999", true).is_empty());
+  assert!(session.find("line500", true).is_empty());
+}
