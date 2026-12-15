@@ -103,3 +103,12 @@ command is running.
 `ws_index::packages::discover` reads `Cargo.toml`, `package.json`, `pyproject.toml` and `go.mod` up to five folders deep, skipping
 what the Git ignore rules skip, and never runs anything. **Go to Package** (command palette) lists them and shows the chosen folder in
 the Explorer. Packages with the same name stay apart because they are told apart by folder.
+
+## Background jobs
+
+`ws_ui::job_board::JobBoard` is the contract for background work: a job has an owner (a project path, a panel id) and a kind, a
+progress that only moves forward, and ends as succeeded, failed with a reason, cancelled or superseded. Starting a job supersedes a
+running one of the same owner and kind and raises its `StopFlag`, so a slow answer to an old request is not shown (`finish` says
+whether to show it); `cancel_owner` stops a closed project's jobs and `shutdown` stops everything. The board holds facts only: the
+owner keeps the task. Existing jobs (refresh, clone, formatting, workflow runs) are not moved onto it yet; the refresh gate and the
+per-request epochs they use today stay until they are.
