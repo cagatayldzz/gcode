@@ -45,6 +45,11 @@ pub(crate) struct TerminalExited(pub Option<i32>);
 /// Sent when a foreground job starts or gives the terminal back to the shell.
 pub(crate) struct TerminalActivityChanged;
 
+/// A command that had the terminal's foreground ended, after this long.
+pub(crate) struct TerminalJobFinished(pub Duration);
+
+impl EventEmitter<TerminalJobFinished> for Terminal {}
+
 /// A running shell that is not yet in a view.
 pub(crate) struct Started {
   session: Session,
@@ -62,6 +67,8 @@ pub(crate) struct Terminal {
   title: SharedString,
   /// Report whether the shell has handed control to a foreground job.
   has_foreground_job: bool,
+  /// When the command in the foreground started, while there is one.
+  job_started: Option<std::time::Instant>,
   directory: Option<PathBuf>,
   focus_handle: FocusHandle,
   content_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -208,6 +215,12 @@ impl Terminal {
             if this
               .update(cx, |terminal, cx| {
                 terminal.has_foreground_job = active;
+                // The start is kept while the command runs, so its end can say how long it took.
+                match (active, terminal.job_started.take()) {
+                  (true, _) => terminal.job_started = Some(std::time::Instant::now()),
+                  (false, Some(started)) => cx.emit(TerminalJobFinished(started.elapsed())),
+                  (false, None) => {}
+                }
                 cx.emit(TerminalActivityChanged);
               })
               .is_err()
@@ -222,6 +235,7 @@ impl Terminal {
       session: Rc::new(session),
       title: title.into(),
       has_foreground_job: false,
+      job_started: None,
       directory: Some(directory),
       focus_handle: cx.focus_handle(),
       content_bounds: Rc::new(Cell::new(None)),
