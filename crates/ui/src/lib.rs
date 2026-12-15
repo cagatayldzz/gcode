@@ -31,6 +31,8 @@ pub mod editor_budget;
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.
 mod notification_log;
+// The workflow runs dialog.
+mod workflow_runs;
 // Folds bursts of repository reads into one follow-up.
 mod mention_picker;
 mod menus;
@@ -118,6 +120,8 @@ actions!(
     ShowGitPolicy,
     // Lists the failures that were shown, with dismiss controls.
     ShowNotifications,
+    // Lists the repository's GitHub Actions runs.
+    ShowWorkflowRuns,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
     AddLineComment,
     RemoveLineComment,
