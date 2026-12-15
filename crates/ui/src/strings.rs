@@ -97,6 +97,7 @@ const TURKISH_COMMANDS: &[(&str, &str)] = &[
   ("Toggle Terminal Dock", "Terminal Panelini Aç/Kapat"),
   ("Split Terminal Right", "Terminali Sağa Böl"),
   ("Split Terminal Down", "Terminali Aşağı Böl"),
+  ("Terminal: Show Running Commands", "Terminal: Çalışan Komutları Göster"),
   ("Terminal: Stop Running Command", "Terminal: Çalışan Komutu Durdur"),
   ("Terminal: New SSH Session", "Terminal: Yeni SSH Oturumu"),
   ("Show Project Scripts", "Proje Betiklerini Göster"),

@@ -166,6 +166,8 @@ actions!(
     ReviewPullRequest,
     // Sends Control+C to the command running in the focused terminal.
     StopTerminalCommand,
+    // Lists the terminals that are running a command, in every project, with ways to stop each.
+    ShowRunningCommands,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
     AddLineComment,
     RemoveLineComment,

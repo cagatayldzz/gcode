@@ -133,6 +133,46 @@ impl Workspace {
     }
   }
 
+  /// Lists every terminal with foreground work, in every project. **Stop** sends Ctrl+C like the keys do; **Force quit** ends the whole
+  /// shell and what it started, for a program that ignores Ctrl+C. Nothing is stopped without a click.
+  pub(super) fn show_running_commands(&mut self, _: &crate::ShowRunningCommands, window: &mut Window, cx: &mut Context<Self>) {
+    let running: Vec<(PathBuf, Entity<Terminal>)> = self
+      .terminal_tabs
+      .iter()
+      .flat_map(|(root, tabs)| tabs.panes().into_iter().map(move |terminal| (root.clone(), terminal.clone())))
+      .filter(|(_, terminal)| terminal.read(cx).has_foreground_job())
+      .collect();
+    if running.is_empty() {
+      window.push_notification(Notification::info("No terminal is running a command."), cx);
+      return;
+    }
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = running.iter().enumerate().map(|(position, (root, terminal))| {
+        let (stop, quit) = (terminal.clone(), terminal.clone());
+        let project = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        h_flex()
+          .gap_3()
+          .py_1()
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w_0()
+              .child(Label::new(terminal.read(cx).title()).whitespace_nowrap().overflow_hidden().text_ellipsis())
+              .child(Label::new(project).text_size(crate::theme::FONT_SIZE_SM).text_color(muted)),
+          )
+          // Terminals have no stable name, and the list is rebuilt each time it opens.
+          .child(Button::new(("stop-command", position)).small().label("Stop").on_click(move |_, _, cx| stop.read(cx).interrupt()))
+          .child(Button::new(("force-quit-command", position)).small().label("Force quit").on_click(move |_, window, cx| {
+            if let Err(error) = quit.read(cx).terminate() {
+              window.push_notification(crate::failure(format!("Could not end the terminal: {error}")), cx);
+            }
+          }))
+      });
+      dialog.centered_modal().title("Running commands").width(px(560.)).p_5().child(v_flex().max_h_96().overflow_y_scrollbar().children(rows))
+    });
+  }
+
   /// The shell that has the keyboard, else the first of the shown tab.
   pub(super) fn focused_terminal(&self, window: &Window, cx: &App) -> Option<Entity<Terminal>> {
     let panes = self.arrangement()?.current()?.panes();
