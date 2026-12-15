@@ -83,3 +83,11 @@ Changing a setting in one window updates the others at once.
 
 Anything that can fail for the user shows an **actionable message in the interface** (a notification), not only in a log: Git errors, a
 refused token, a failed save, a failed update.
+
+## Refresh and memory
+
+- One repository read (Git status, folder tree, history stamp) runs at a time. Requests that arrive during it, from the two-second timer or
+  from an action, are folded into a single follow-up (`RefreshGate`), which reads the project that is open by then. A read that
+  finished for another project is not shown.
+- Inactive editors are kept up to 24 files and 64 MiB of text (`editor_budget`); the least recently used go first. The open file, files in
+  tabs and files with unsaved changes are never dropped.

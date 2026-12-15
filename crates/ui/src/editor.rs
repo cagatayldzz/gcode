@@ -2,6 +2,7 @@
 
 use crate::close_order::CloseOrder;
 use crate::components::strip;
+use crate::editor_budget::over_budget;
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
 use crate::markdown_safety;
@@ -69,10 +70,6 @@ const MAX_MODEL_BYTES: u64 = 64 * 1024 * 1024;
 /// The limit for a file a definition leads to: declaration files of large libraries are several megabytes.
 const MAX_DEFINITION_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// How many files keep their editor ready (the open one, files opened before, files prepared by hovering).
-/// Files with unsaved changes are never dropped.
-const MAX_READY_FILES: usize = 24;
-
 /// The highlighter loads the syntax definitions on its first use and compiles each language the first time it is
 /// drawn, which takes up to a tenth of a second. So a few lines of each common language are drawn out of sight
 /// shortly after the window opens, one every `WARMUP_STEP`, and not when the user opens a file.
@@ -121,6 +118,8 @@ struct ReadyFile {
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
   dirty: bool,
+  /// The size of the text when it was read; a file with unsaved changes is never dropped, so this is what a droppable one holds.
+  bytes: usize,
   /// The editor has been drawn at least once, so its text is already highlighted.
   painted: bool,
   /// The text uses `\r\n` line endings.
@@ -1048,6 +1047,7 @@ impl EditorPanel {
     let language = language_for(path);
     let preferences = self.editor_preferences(path);
     let crlf = text.contains("\r\n");
+    let bytes = text.len();
     // The colors of a line-based language are worked out here, before the editor exists, and the editor only reads them.
     let highlights = Language::from_name(language).map(|language| (language, Arc::new(Highlights::compute(language, &text))));
     let state = cx.new(|cx| {
@@ -1139,6 +1139,7 @@ impl EditorPanel {
         git,
         git_preview: None,
         dirty: false,
+        bytes,
         painted: false,
         crlf,
         disk,
@@ -1202,13 +1203,17 @@ impl EditorPanel {
     let tabs = std::iter::once(&self.tabs).chain(self.saved.values());
     let open: Vec<PathBuf> = tabs.flat_map(|tabs| tabs.items.iter()).cloned().collect();
     let mut index = 0;
-    while self.files.len() > MAX_READY_FILES && index < self.recent.len() {
+    // The budget is a count of files and their total text; both are measured again after every drop.
+    let mut bytes: usize = self.files.values().map(|file| file.bytes).sum();
+    while over_budget(self.files.len(), bytes) && index < self.recent.len() {
       let path = self.recent[index].clone();
       let keep = path == installing || open.contains(&path) || self.files.get(&path).is_some_and(|file| file.dirty);
       if keep {
         index += 1;
       } else {
-        self.files.remove(&path);
+        if let Some(dropped) = self.files.remove(&path) {
+          bytes -= dropped.bytes;
+        }
         self.release_problems(&path);
         self.recent.remove(index);
       }
