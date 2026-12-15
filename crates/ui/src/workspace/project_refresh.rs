@@ -1,0 +1,241 @@
+//! Reading a project's files and Git state in the background and folding bursts of requests into one.
+
+use super::*;
+use std::collections::HashSet;
+
+impl Workspace {
+  /// Makes the index of the open project ready in the background: the saved one is checked and used, or the tree is walked once and
+  /// saved. Searching the project then starts from a ready list of files.
+  pub(crate) fn warm_index(&mut self, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else {
+      self.index_task = Task::ready(());
+      return;
+    };
+    let work = cx.background_executor().spawn(async move {
+      ws_index::ProjectIndex::open(&ws_storage::index_dir(), &root);
+    });
+    self.index_task = cx.spawn(async move |_, _| work.await);
+  }
+
+  /// Shows what a change made (a file moved or deleted, a branch renamed, a merge) without waiting for the Git status: the folder tree is
+  /// read at once and the status follows from the background.
+  pub(super) fn refresh_after_change(&mut self, cx: &mut Context<Self>) {
+    self.reload_rows(cx);
+    self.refresh_with_explorer_reveal(None, cx);
+  }
+
+  /// Reads only the folder tree again, off the interface thread, for a folder that was opened or closed: it needs neither the Git status
+  /// (which takes long in a repository with many changes) nor to wait for it. The chevron turns at once; the rows follow.
+  pub(super) fn reload_rows(&mut self, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let expanded = self.expanded.clone();
+    let work = cx.background_executor().spawn({
+      let (root, expanded) = (root.clone(), expanded.clone());
+      async move { explorer::rows(&root, &expanded) }
+    });
+    cx.spawn(async move |this, cx| {
+      let rows = work.await;
+      let _ = this.update(cx, |this, cx| {
+        // Another folder may have been opened or closed, or the project changed, while this was reading: that read is the one that counts.
+        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.rows != rows {
+          this.rows = rows;
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+  }
+
+  /// Finds the projects whose folder was deleted or moved, off the interface thread. They stay in the list: opening one shows what can be
+  /// done (locate the folder, clone it again, remove the project). A project whose folder came back is shown again.
+  pub(super) fn sync_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.syncing || self.projects.projects.is_empty() {
+      return;
+    }
+    self.syncing = true;
+    let list = self.projects.clone();
+    let work = cx.background_executor().spawn(async move { list.missing_paths() });
+    cx.spawn_in(window, async move |this, cx| {
+      let missing: HashSet<PathBuf> = work.await.into_iter().collect();
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.syncing = false;
+        if this.missing_projects == missing {
+          return;
+        }
+        let returned = this.projects.active.as_ref().is_some_and(|root| this.missing_projects.contains(root) && !missing.contains(root));
+        this.missing_projects = missing;
+        if returned {
+          this.refresh_after_change(cx);
+          this.ensure_terminal(window, cx);
+        }
+        cx.notify();
+      });
+    })
+    .detach();
+  }
+
+  /// Reads the repository and the folder tree off the interface thread and shows them only if they changed.
+  pub(super) fn refresh_in_background(&mut self, cx: &mut Context<Self>) {
+    self.refresh_with_explorer_reveal(None, cx);
+  }
+
+  /// Colors the diffs of the files that just got changes (or whose change differs), in the background, so opening one finds its colors
+  /// ready. Files whose change is the same as before are not touched: their hunks are still in the cache.
+  pub(super) fn warm_new_changes(&self, root: &Path, git: Option<&ws_git::Summary>, cx: &mut Context<Self>) {
+    const MOST_FILES: usize = 12;
+    let Some(git) = git else { return };
+    // Looked up by path: asking a list of thousands of changes about each of thousands would stop the interface.
+    let known: HashMap<&Path, &ws_git::Change> =
+      self.git.iter().flat_map(|git| git.changes.iter()).map(|change| (change.path.as_path(), change)).collect();
+    let files: Vec<PathBuf> = git
+      .changes
+      .iter()
+      .filter(|change| known.get(change.path.as_path()) != Some(change))
+      .map(|change| change.path.clone())
+      .take(MOST_FILES)
+      .collect();
+    if files.is_empty() {
+      return;
+    }
+    let (root, theme) = (root.to_path_buf(), crate::diff_view::highlight_theme(cx));
+    cx.background_executor()
+      .spawn(async move {
+        for file in files {
+          if let Ok(patch) = ws_git::file_diff(&root, &file) {
+            crate::diff_view::warm(&theme, &patch);
+          }
+        }
+      })
+      .detach();
+  }
+
+  /// Refresh project data while preserving the path that should be shown in the Explorer.
+  pub(super) fn refresh_with_explorer_reveal(&mut self, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    // Git's checkout is not a stable snapshot for the normal repository and Explorer refresh.
+    if self.clone_work.as_ref().is_some_and(|work| work.root == root) {
+      return;
+    }
+    // One read at a time: a request that comes while one runs waits and is served by a single follow-up.
+    if self.refresh_gate.request(reveal.clone()) {
+      self.start_refresh(root, reveal, cx);
+    }
+  }
+
+  /// Starts the read the gate allowed. Its end serves whatever waited for it.
+  pub(super) fn start_refresh(&mut self, root: PathBuf, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
+    let expanded = self.expanded.clone();
+    self.refresh_started += 1;
+    let epoch = self.refresh_started;
+    let work = cx.background_executor().spawn({
+      let (root, expanded) = (root.clone(), expanded.clone());
+      async move {
+        // Every two seconds: only a slow or failed round is worth a line in the log.
+        ws_activity::timed_quiet(
+          "ui",
+          REFRESH_NOTABLE_MS,
+          || format!("refresh {} (git status + folder tree)", root.display()),
+          || (ws_git::summary(&root), explorer::rows(&root, &expanded), ws_git::history_stamp(&root), ws_storage::ProjectConfig::load(&root)),
+          |(git, rows, _, _)| match git {
+            Some(_) => format!("ok, {} rows", rows.len()),
+            None => format!("failed: not a Git repository, {} rows", rows.len()),
+          },
+        )
+      }
+    });
+    cx.spawn(async move |this, cx| {
+      let (git, rows, stamp, config) = work.await;
+      let _ = this.update(cx, |this, cx| {
+        // Requests that waited for this read are served now, for whichever project is open by then. This runs before the checks
+        // below, which may leave early.
+        if let Some(waited) = this.refresh_gate.finish() {
+          match this.projects.active.clone() {
+            Some(active) => this.start_refresh(active, waited, cx),
+            // Nothing is open any more, so nothing is left to read; the gate must not stay busy.
+            None => {
+              this.refresh_gate.finish();
+            }
+          }
+        }
+        // A newer read has already been shown: this one is out of date.
+        if epoch < this.refresh_shown {
+          return;
+        }
+        this.refresh_shown = epoch;
+        // A change of the config folder (a pull brings a new one, someone edits a file) is followed without opening the project again.
+        if this.projects.active.as_ref() == Some(&root) && this.project_config != config {
+          this.apply_project_config(config, cx);
+        }
+        if this.settling.is_some_and(|waited| epoch >= waited) {
+          this.settling = None;
+          cx.notify();
+        }
+        // Explorer expansion affects only the tree. Apply fresh Git status even if a folder changed while the read was running.
+        if this.projects.active.as_ref() == Some(&root) && this.git != git {
+          this.warm_new_changes(&root, git.as_ref(), cx);
+          // Preserve unchecked files that remain changed and forget selections for rows that disappeared.
+          if let Some(status) = git.as_ref().filter(|_| !this.excluded.is_empty()) {
+            let changed: HashSet<_> = status.changes.iter().map(|change| &change.path).collect();
+            this.excluded.retain(|path| changed.contains(path));
+          }
+          // The picker excludes the checked-out branch and measures every row against it.
+          let branch_changed = this.git.as_ref().map(|git| &git.branch) != git.as_ref().map(|git| &git.branch);
+          this.set_git_summary(git, cx);
+          if branch_changed {
+            this.reload_compare_choices(cx);
+          }
+          this.remember_remote();
+          // The views of the extensions follow the repository that is open, shown or not.
+          this.sync_contributed(cx);
+          cx.notify();
+        }
+        // A tree read only matches the project and the folder expansion it started with.
+        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.rows != rows {
+          this.rows = rows;
+          cx.notify();
+        }
+        if let Some((path, strategy)) = &reveal {
+          if this.projects.active.as_ref() == Some(&root)
+            && this.sidebar_tab == SidebarTab::Explorer
+            && this.selected_entry.as_deref() == Some(path.as_path())
+          {
+            this.scroll_to_explorer_entry(path, *strategy);
+            cx.notify();
+          }
+        }
+        // Refresh the list when branch tips or tag refs change, including a fetch that only brings in tags.
+        if this.projects.active.as_ref() == Some(&root) {
+          let history_changed = this.history_stamp != stamp;
+          this.history_stamp = stamp;
+          // Retry a failed read even when the refs stay the same.
+          if (history_changed || this.history_error.is_some()) && this.sidebar_tab == SidebarTab::Git && this.git_view == GitView::History {
+            this.refresh_history(cx);
+          }
+        }
+        this.sync_menus(false, cx);
+        // While the project menu is open, what each project holds is kept up to date; otherwise the favorites' tabs are, less often.
+        if this.projects_menu_open {
+          this.load_project_status(true, cx);
+        } else if this.project_status_read.is_none_or(|read| read.elapsed() >= FAVORITE_STATUS_INTERVAL) {
+          this.load_project_status(false, cx);
+        }
+        if this.all_changes_open
+          && this.sidebar_tab == SidebarTab::Git
+          && this.git_view == GitView::Changes
+          && this.projects.active.as_ref() == Some(&root)
+        {
+          this.all_changes.update(cx, |view, cx| view.reload(root.clone(), cx));
+        }
+        // The file shown in the Changes view was edited, saved or committed elsewhere: show what it is now.
+        if let Some(file) = this.selected_change.clone() {
+          if this.git.as_ref().is_some_and(|git| git.changes.iter().any(|change| change.path == file)) {
+            this.change_view.update(cx, |view, cx| view.reload(cx));
+          } else {
+            this.selected_change = None;
+          }
+        }
+      });
+    })
+    .detach();
+  }
+}
