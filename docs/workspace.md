@@ -97,3 +97,9 @@ refused token, a failed save, a failed update.
 A command that holds a shell's foreground for ten seconds or more is announced when it ends, unless that terminal has the keyboard in an
 active window. **Terminal: Stop Running Command** (command palette) sends Control+C to the focused terminal; it does nothing when no
 command is running.
+
+## Packages of a monorepo
+
+`ws_index::packages::discover` reads `Cargo.toml`, `package.json`, `pyproject.toml` and `go.mod` up to five folders deep, skipping
+what the Git ignore rules skip, and never runs anything. **Go to Package** (command palette) lists them and shows the chosen folder in
+the Explorer. Packages with the same name stay apart because they are told apart by folder.

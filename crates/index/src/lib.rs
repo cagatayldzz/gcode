@@ -2,6 +2,7 @@
 //!
 //! - [`ProjectIndex`]: every file the project's Git ignore rules let through, kept on disk and checked with a few `stat` calls
 //!   when the project is opened again;
+//! - [`packages`]: the packages of a monorepo, found by reading manifests without running anything;
 //! - [`fuzzy`]: the matching of a few typed letters against file paths, for opening a file quickly;
 //! - [`highlight`]: the colors of `.env` and `.gitignore` files, worked out once for the whole text as runs that cover it.
 //!
@@ -10,5 +11,6 @@
 pub mod fuzzy;
 pub mod highlight;
 mod index;
+pub mod packages;
 
 pub use index::{FileEntry, IndexInfo, Opened, ProjectIndex};
