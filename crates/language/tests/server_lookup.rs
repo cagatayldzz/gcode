@@ -4,12 +4,14 @@ use std::fs;
 use ws_language::{file_path, file_uri, find_server, language_id};
 
 #[test]
-fn language_ids_cover_javascript_and_typescript_only() {
+fn language_ids_cover_the_supported_languages_only() {
   assert_eq!(language_id("a/b.ts".as_ref()), Some("typescript"));
   assert_eq!(language_id("a/b.tsx".as_ref()), Some("typescriptreact"));
   assert_eq!(language_id("a/b.mjs".as_ref()), Some("javascript"));
   assert_eq!(language_id("a/b.jsx".as_ref()), Some("javascriptreact"));
-  assert_eq!(language_id("a/b.rs".as_ref()), None);
+  assert_eq!(language_id("a/b.rs".as_ref()), Some("rust"));
+  assert_eq!(language_id("a/b.py".as_ref()), Some("python"));
+  assert_eq!(language_id("a/b.go".as_ref()), None);
   assert_eq!(language_id("a/Makefile".as_ref()), None);
 }
 
@@ -92,4 +94,44 @@ fn definition_answers_of_every_shape_become_locations() {
 
   assert!(parse_locations(&json!(null)).is_empty());
   assert!(parse_locations(&json!([])).is_empty());
+}
+
+#[test]
+fn a_python_server_in_the_project_environment_is_found_and_outside_trust_it_is_not() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path().canonicalize().unwrap();
+  fs::write(root.join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+  fs::create_dir_all(root.join(".venv/bin")).unwrap();
+  fs::write(root.join(".venv/bin/pylsp"), "").unwrap();
+  fs::create_dir_all(root.join("pkg")).unwrap();
+  let file = root.join("pkg/app.py");
+  fs::write(&file, "").unwrap();
+  assert_eq!(find_server(&file, None), None);
+  let server = find_server(&file, Some(&root)).expect("the project's pylsp");
+  assert_eq!((server.family, server.root.as_path()), ("python", root.as_path()));
+  assert!(server.program.ends_with(".venv/bin/pylsp") || server.program.ends_with("pylsp"));
+  assert_eq!(server.key(), (root.clone(), "python"));
+}
+
+#[test]
+fn a_rust_file_outside_a_cargo_project_has_no_server() {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path().canonicalize().unwrap();
+  let file = root.join("main.rs");
+  fs::write(&file, "").unwrap();
+  assert_eq!(find_server(&file, Some(&root)), None);
+}
+
+#[test]
+fn restarts_back_off_then_stop_and_a_stable_server_starts_over() {
+  use std::time::{Duration, Instant};
+  use ws_language::{Backoff, BACKOFF_WINDOW, MAX_RESTARTS};
+  let start = Instant::now();
+  let mut backoff = Backoff::default();
+  let waits: Vec<_> = (0..MAX_RESTARTS).map(|n| backoff.next(start + Duration::from_secs(n as u64)).unwrap()).collect();
+  assert_eq!(waits[0], Duration::from_millis(750));
+  assert!(waits.windows(2).all(|pair| pair[1] == pair[0] * 2));
+  assert_eq!(backoff.next(start + Duration::from_secs(10)), None);
+  // After a long quiet time the allowance is whole again.
+  assert_eq!(backoff.next(start + BACKOFF_WINDOW + Duration::from_secs(60)), Some(Duration::from_millis(750)));
 }
