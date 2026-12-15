@@ -24,7 +24,7 @@ pub(crate) fn language_for(path: &Path) -> &'static str {
     "rs" => "rust",
     "rhai" => "rhai",
     "toml" => "toml",
-    "json" | "jsonc" | "json5" | "webmanifest" | "code-workspace" => "json",
+    "json" | "jsonc" | "json5" | "webmanifest" | "code-workspace" | "storekit" => "json",
     "md" | "markdown" | "mdx" => "markdown",
     "ts" | "mts" | "cts" => "typescript",
     "tsx" => "tsx",
