@@ -107,6 +107,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Close Tab", &["close file"], CloseTab),
     entry("New Terminal", &["shell", "console"], NewTerminal),
     entry("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal),
+    entry("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest),
     entry("Go to Package", &["monorepo", "workspace", "crate", "module", "folder"], crate::ShowPackages),
     entry("Keyboard Shortcuts: Edit", &["keybindings", "rebind", "remap", "customize"], crate::EditShortcuts),
     entry("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),
