@@ -31,6 +31,7 @@ pub mod editor_budget;
 pub mod job_board;
 pub mod job_report;
 mod keymap_view;
+pub mod large_file;
 mod pull_request_review;
 mod shortcut_editor;
 pub mod strings;
