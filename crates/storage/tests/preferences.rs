@@ -156,3 +156,22 @@ fn no_project_has_approved_language_servers_until_the_user_does() {
   assert!(Preferences::load(&file).language_projects.is_empty());
   std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn malformed_appearance_settings_fall_back_to_defaults_instead_of_failing() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("preferences.json");
+  // Wrong types, unknown names and out-of-range sizes, as a hand-edited file could have them.
+  std::fs::write(
+    &file,
+    r#"{"schema_version":1,"theme":42,"font":"comic","code_font_size":9999,"explorer_font_size":-3,"terminal_scrollback":"many","locale":7}"#,
+  )
+  .unwrap();
+  let loaded = Preferences::load(&file);
+  let defaults = Preferences::default();
+  assert_eq!((loaded.theme, loaded.font), (defaults.theme, defaults.font));
+  assert!(ws_storage::FONT_SIZES.contains(&loaded.code_font_size));
+  assert_eq!(loaded.explorer_font_size, defaults.explorer_font_size);
+  assert_eq!(loaded.terminal_scrollback, defaults.terminal_scrollback);
+  assert_eq!(loaded.locale, "");
+}
