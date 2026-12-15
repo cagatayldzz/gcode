@@ -324,7 +324,7 @@ impl Workspace {
   /// Swaps two project tabs, and has every tab that moved slide from where it was to its new place.
   pub(crate) fn swap_projects(&mut self, first: &Path, second: &Path, gap: Pixels, cx: &mut Context<Self>) {
     let favorites = |this: &Self| this.projects.favorites().map(|project| project.path.clone()).collect::<Vec<_>>();
-    if self.tab_swapped_at.is_some_and(|at| at.elapsed() < render_git::TAB_SLIDE) {
+    if self.tab_swapped_at.is_some_and(|at| at.elapsed() < render_projects::TAB_SLIDE) {
       return;
     }
     let before = favorites(self);
