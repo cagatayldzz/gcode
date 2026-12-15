@@ -14,6 +14,7 @@ enum CommandKind {
   OpenWith,
   Reveal,
   Timeline,
+  LocalHistory,
   Cut,
   Copy,
   Paste,
@@ -133,6 +134,7 @@ impl Workspace {
       OpenWith => self.open_in_system(path.clone(), false, window, cx),
       Reveal => self.run_file_location(&FileLocation(FileLocationCommand::RevealInFinder, path.clone()), window, cx),
       Timeline => self.open_file_timeline(path.clone(), window, cx),
+      LocalHistory => self.open_local_history(path.clone(), window, cx),
       Cut | Copy => {
         let marker = format!("file-{}-{:?}", std::process::id(), Instant::now());
         cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(path.to_string_lossy().into_owned(), marker.clone()));
@@ -419,6 +421,79 @@ impl Workspace {
     }));
   }
 
+  /// List the versions of a file that saving replaced; one can be read and put back into the editor.
+  fn open_local_history(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(history) = self.editor_panel.read(cx).local_history() else { return };
+    let versions = match history.versions(&path) {
+      Ok(versions) => Rc::new(versions),
+      Err(error) => return window.push_notification(crate::failure(format!("Could not read the local history: {error}")), cx),
+    };
+    let title = SharedString::from(format!("Local History · {}", display_path(&path)));
+    let workspace = cx.entity().downgrade();
+    window.open_dialog(cx, move |dialog, window, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = versions.iter().map(|version| {
+        let when = time_ago(std::time::UNIX_EPOCH + Duration::from_millis(version.saved_at as u64));
+        let (workspace, history, path, saved_at) = (workspace.clone(), history.clone(), path.clone(), version.saved_at);
+        h_flex().justify_between().gap_3().child(Label::new(format!("Replaced {when} · {} bytes", version.size))).child(
+          Button::new(SharedString::from(format!("version-{saved_at}"))).small().label("Preview").on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            let (history, path) = (history.clone(), path.clone());
+            let _ = workspace.update(cx, |this, cx| this.preview_version(history, path, saved_at, window, cx));
+          }),
+        )
+      });
+      dialog.centered_modal().title(title.clone()).width(window.rem_size() * 36.).p_5().child(
+        v_flex().id("local-history").max_h(rems(24.)).overflow_y_scrollbar().gap_2().children(rows).when(versions.is_empty(), |list| {
+          list.child(Label::new("No earlier versions yet. Each save keeps the one it replaces.").text_color(muted))
+        }),
+      )
+    });
+  }
+
+  /// Show the start of one version and offer to restore it.
+  fn preview_version(&mut self, history: ws_storage::LocalHistory, path: PathBuf, saved_at: u128, window: &mut Window, cx: &mut Context<Self>) {
+    /// How many lines the preview shows; restoring always uses the whole version.
+    const PREVIEW_LINES: usize = 200;
+    let text = match history.read(&path, saved_at).map(String::from_utf8) {
+      Ok(Ok(text)) => text,
+      Ok(Err(_)) => return window.push_notification(crate::failure("That version is not text."), cx),
+      Err(error) => return window.push_notification(crate::failure(format!("Could not read that version: {error}")), cx),
+    };
+    let shown: Rc<Vec<SharedString>> = Rc::new(text.lines().take(PREVIEW_LINES).map(|line| line.to_owned().into()).collect());
+    let more = text.lines().count().saturating_sub(PREVIEW_LINES);
+    let workspace = cx.entity().downgrade();
+    window.open_dialog(cx, move |dialog, window, cx| {
+      let (muted, font) = (cx.theme().muted_foreground, cx.theme().mono_font_family.clone());
+      let (workspace, path, text) = (workspace.clone(), path.clone(), text.clone());
+      let restore = Button::new("restore-version").primary().label("Restore into Editor").on_click(move |_, window, cx| {
+        window.close_dialog(cx);
+        let _ = workspace.update(cx, |this, cx| {
+          this.open_file(path.clone(), window, cx);
+          let restored = this.editor_for_path(&path, cx).update(cx, |editor, cx| editor.restore_text(&path, text.clone(), window, cx));
+          if !restored {
+            window.push_notification(crate::failure("This file cannot be edited right now."), cx);
+          }
+        });
+      });
+      dialog.centered_modal().title("Version preview").width(window.rem_size() * 48.).p_5().child(
+        v_flex()
+          .gap_3()
+          .child(
+            v_flex()
+              .id("version-preview")
+              .max_h(rems(24.))
+              .overflow_y_scrollbar()
+              .font_family(font)
+              .text_size(FONT_SIZE_SM)
+              .children(shown.iter().map(|line| div().child(line.clone()))),
+          )
+          .when(more > 0, |column| column.child(Label::new(format!("{more} more lines")).text_color(muted)))
+          .child(h_flex().justify_end().child(restore)),
+      )
+    });
+  }
+
   /// Load the Git history of the selected path.
   fn open_file_timeline(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let title = SharedString::from(format!("Timeline · {}", display_path(&path)));
@@ -481,6 +556,7 @@ fn file_menu(menu: PopupMenu, root: &Path, path: &Path, directory: bool, can_pas
     .item(item(REVEAL_LABEL, Reveal))
     .separator()
     .item(item("Open Timeline", Timeline))
+    .item(item("Local History", LocalHistory))
     .separator()
     .item(item("Cut", Cut))
     .item(item("Copy", Copy))

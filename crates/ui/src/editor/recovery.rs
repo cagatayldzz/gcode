@@ -50,6 +50,7 @@ impl EditorPanel {
     let journal = RecoveryJournal::new(&profile.dir());
     let writer = Arc::new(RecoveryWriter::new(journal));
     self.recovery = Some(writer.clone());
+    self.history = Some(ws_storage::LocalHistory::new(&profile.dir()));
     self.recovery_loading = true;
     let roots: Vec<_> = projects.projects.iter().map(|project| project.path.clone()).collect();
     self.set_root(projects.active.clone(), cx);
@@ -96,6 +97,7 @@ impl EditorPanel {
   pub(crate) fn share_recovery(&mut self, primary: &Entity<EditorPanel>, window: &mut Window, cx: &mut Context<Self>) {
     let primary = primary.read(cx);
     self.recovery = primary.recovery.clone();
+    self.history = primary.history.clone();
     self.replacement_files.clone_from(&primary.replacement_files);
     self.start_checkpointing(window, cx);
   }

@@ -113,9 +113,9 @@ impl RepositoryPicker {
           // A failed continuation can be retried without discarding loaded repositories.
           match (&mut this.listing, result) {
             (Listing::Loaded(listing), Ok(page)) if more => listing.append(page, |item| &item.clone_url),
-            (Listing::Loaded(listing), Err(message)) if more => listing.error = Some(message.into()),
+            (Listing::Loaded(listing), Err(message)) if more => listing.error = Some(message.to_string().into()),
             (_, Ok(page)) => this.listing = Listing::Loaded(page.into()),
-            (_, Err(message)) => this.listing = Listing::Failed(message.into()),
+            (_, Err(message)) => this.listing = Listing::Failed(message.to_string().into()),
           }
           cx.notify();
         }

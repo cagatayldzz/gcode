@@ -163,3 +163,9 @@ and an explicit width** taken from the list's last measured bounds. Row sizes ar
 
 Do not guess; measure the step, then the frames after it. See [Development → Performance](../apps/gcode-web/development/performance.md) for the benchmark
 suite and the profiling recipes.
+
+## Markdown preview
+
+The **Preview** button above a `.md` or `.markdown` file shows the formatted text beside the source; it follows the unsaved buffer.
+Documents over 512 KB are not formatted. Only `http`, `https` and `mailto` links open, and images load only from the document's own
+folder (`ws_ui::markdown_safety`), so showing a document contacts no server.

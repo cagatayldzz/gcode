@@ -118,9 +118,12 @@ impl PullRequestForm {
     self.error = None;
     cx.notify();
     let work = cx.background_executor().spawn(async move {
-      let (connection, repository) = accounts
-        .for_remote(&url, &accounts.keychain())
-        .ok_or("The account for this repository is not connected any more. Connect it again in Settings → Accounts.")?;
+      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or_else(|| {
+        ws_hosting::HostingError::new(
+          ws_hosting::ErrorKind::Auth,
+          "The account for this repository is not connected any more. Connect it again in Settings → Accounts.",
+        )
+      })?;
       ws_hosting::create_pull_request(&connection, &repository, &new)
     });
     cx.spawn(async move |this, cx| {
@@ -129,11 +132,14 @@ impl PullRequestForm {
         this.busy = false;
         match result {
           Ok(request) => cx.emit(PullRequestEvent::Opened(request)),
-          Err(message) => {
-            if ws_hosting::is_permission_problem(&message) {
+          Err(error) => {
+            if error.is_credential_problem() {
               cx.emit(PullRequestEvent::Refused);
             }
-            this.error = Some(message.into());
+            this.error = Some(match error.advice() {
+              Some(advice) if !error.message.contains("Settings") => format!("{} {advice}", error.message).into(),
+              _ => error.message.into(),
+            });
           }
         }
         cx.notify();

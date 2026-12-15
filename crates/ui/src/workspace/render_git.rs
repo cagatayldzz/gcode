@@ -395,6 +395,18 @@ impl Workspace {
           };
           div().relative().h_12().overflow_hidden().border_r_1().border_color(palette.border).child(button).children(fill)
         }))
+        // A way out of a transfer that hangs or was started by mistake.
+        .children(self.remote_work_here().map(|work| {
+          let cancel = work.cancel.clone();
+          Button::new("cancel-sync")
+            .ghost()
+            .h_12()
+            .rounded_none()
+            .icon(IconName::Close)
+            .tooltip("Cancel")
+            .accessibility_label("Cancel the transfer")
+            .on_click(move |_, _, _| cancel.cancel())
+        }))
         // The arrow beside the button opens the other remote actions, which the button's choice, based on the last fetch, hides.
         // Align the menu's right edge with the arrow so it opens beneath the button and extends left.
         .children(self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.upstream && sync.has_commits).map(|sync| {
@@ -1060,6 +1072,7 @@ impl Workspace {
       // Only the last commit, and only while the remote does not have it, can be undone.
       let undoable = tip.as_deref() == Some(commit.id.as_str()) && commit.unpushed;
       let (menu_workspace, menu_id) = (workspace.clone(), commit.id.clone());
+      let menu_tags = commit.tags.clone();
       let (menu_root, menu_current) = (self.projects.active.clone().unwrap_or_default(), git_branch.clone());
       // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
       let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
@@ -1135,6 +1148,7 @@ impl Workspace {
           let (undo_workspace, undo_id) = (menu_workspace.clone(), menu_id.clone());
           let (tag_workspace, tag_id) = (menu_workspace.clone(), menu_id.clone());
           let copy_id = menu_id.clone();
+          let (tags_workspace, tags) = (menu_workspace.clone(), menu_tags.clone());
           let (revert_workspace, revert_id) = (menu_workspace.clone(), menu_id.clone());
           let (branch_workspace, branch_id) = (menu_workspace.clone(), menu_id.clone());
           let (pick_workspace, pick_id, pick_root, pick_current) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone(), menu_current.clone());
@@ -1182,6 +1196,15 @@ impl Workspace {
               PopupMenuItem::new("Create Tag…")
                 .on_click(move |_, window, cx| tag_workspace.update(cx, |this, cx| this.create_tag(tag_id.clone(), window, cx))),
             )
+            .map(|menu| {
+              tags.iter().fold(menu, |menu, tag| {
+                let (workspace, tag) = (tags_workspace.clone(), tag.clone());
+                menu.item(
+                  PopupMenuItem::new(format!("Delete Tag {tag}…"))
+                    .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.delete_tag(tag.clone(), window, cx))),
+                )
+              })
+            })
             .separator()
             .item(PopupMenuItem::new("Copy SHA").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))))
         })

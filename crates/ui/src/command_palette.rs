@@ -76,6 +76,8 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Save File", &["write"], SaveFile),
     entry("Toggle Split Editor", &["editor", "side"], crate::ToggleEditorSplit),
     entry("Git: Manage Worktrees", &["worktree", "branch", "project"], crate::ShowWorktrees),
+    entry("Git: Show Reflog", &["recover", "lost", "reset", "history"], crate::ShowReflog),
+    entry("Git: Commit Signing and Hooks", &["gpg", "ssh", "sign", "hook", "policy"], crate::ShowGitPolicy),
     entry("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
     entry("Toggle Terminal Dock", &["terminal", "bottom", "maximize"], crate::ToggleTerminalDock),
     entry("Next Problem", &["diagnostic"], crate::NextProblem),

@@ -14,6 +14,8 @@ pub(crate) struct SaveRequest {
   pub text: SharedString,
   expected: Option<FileVersion>,
   endings: ws_storage::LineEndings,
+  /// Where the version this save replaces is kept.
+  history: Option<ws_storage::LocalHistory>,
 }
 
 impl SaveRequest {
@@ -24,6 +26,10 @@ impl SaveRequest {
       return Ok(SaveOutcome::Conflict(current));
     }
     let text = self.endings.encode(&self.text);
+    // History is a convenience: a save never fails because a copy could not be kept.
+    if let Some(Err(error)) = self.history.as_ref().map(|history| history.record(path)) {
+      ws_activity::error("history", || error.to_string());
+    }
     if !ws_storage::write_if_current(path, text.as_bytes(), current.as_ref())? {
       return Ok(SaveOutcome::Conflict(FileVersion::read(path)?));
     }
@@ -54,6 +60,7 @@ impl EditorPanel {
       text: file.state.read(cx).value(),
       expected: approval.unwrap_or(&file.disk).clone(),
       endings: self.editor_preferences(path).line_endings,
+      history: self.history.clone(),
     }))
   }
 
@@ -65,6 +72,21 @@ impl EditorPanel {
     file.dirty = file.state.read(cx).value() != request.text;
     self.remove_recovery_for(path, cx);
     cx.notify();
+  }
+
+  /// The history that saving adds to, for the Local History dialog.
+  pub(crate) fn local_history(&self) -> Option<ws_storage::LocalHistory> {
+    self.history.clone()
+  }
+
+  /// Put an earlier version into the open buffer. It is an edit like any other: nothing reaches the disk until a save.
+  pub(crate) fn restore_text(&mut self, path: &Path, text: String, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    if self.read_only || self.replacement_files.contains(path) {
+      return false;
+    }
+    let Some(file) = self.files.get(path) else { return false };
+    file.state.update(cx, |state, cx| state.replace_all(text, window, cx));
+    true
   }
 
   /// Return the text currently owned by the editor for the requested path.

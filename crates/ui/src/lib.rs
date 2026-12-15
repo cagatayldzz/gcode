@@ -26,6 +26,8 @@ mod job_scope;
 mod labels;
 mod line_comments;
 mod line_edits;
+// The limits of the Markdown preview, public for their tests.
+pub mod markdown_safety;
 mod mention_picker;
 mod menus;
 mod merge_dialog;
@@ -105,6 +107,10 @@ actions!(
     ShowProjectScripts,
     // Opens the repository's linked checkout manager.
     ShowWorktrees,
+    // Lists where HEAD has been, to recover commits.
+    ShowReflog,
+    // Edits commit signing and lists the repository's hooks.
+    ShowGitPolicy,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
     AddLineComment,
     RemoveLineComment,
