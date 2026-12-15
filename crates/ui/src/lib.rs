@@ -132,6 +132,8 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Renames the symbol under the cursor through its language server, after a preview.
+    RenameSymbol,
     // Writes the project list to a file that can move to another machine.
     ExportWorkspace,
     // Adds the projects of an exported workspace file.

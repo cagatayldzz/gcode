@@ -111,6 +111,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Terminal: New SSH Session", &["ssh", "remote", "server", "connect"], crate::NewSshTerminal),
     entry("Workspace: Export Projects", &["snapshot", "backup", "share", "portable"], crate::ExportWorkspace),
     entry("Workspace: Import Projects", &["snapshot", "restore", "load", "portable"], crate::ImportWorkspace),
+    entry("Rename Symbol", &["refactor", "rename", "identifier", "variable"], crate::RenameSymbol),
     entry("Go to Package", &["monorepo", "workspace", "crate", "module", "folder"], crate::ShowPackages),
     entry("Keyboard Shortcuts: Edit", &["keybindings", "rebind", "remap", "customize"], crate::EditShortcuts),
     entry("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),

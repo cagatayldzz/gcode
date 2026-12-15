@@ -361,4 +361,78 @@ impl Workspace {
     })
     .detach();
   }
+
+  /// Asks for the new name, has the language server work out the edits, and shows what would change in each file. The files are
+  /// written only after the user presses Apply, and only if none of them changed meanwhile.
+  pub(super) fn rename_symbol(&mut self, _: &crate::RenameSymbol, window: &mut Window, cx: &mut Context<Self>) {
+    let editor = self.focused_editor(window, cx);
+    if editor.read(cx).active_file().is_none() {
+      window.push_notification(Notification::info("Open a source file and put the cursor on a symbol to rename it."), cx);
+      return;
+    }
+    self.ask_name(
+      "Rename symbol",
+      "New name",
+      "The language server renames every use in the project.",
+      "",
+      window,
+      cx,
+      move |this, name, window, cx| {
+        let name = name.trim().to_owned();
+        if name.is_empty() || name.chars().any(char::is_whitespace) {
+          return Err("A name has no spaces and is not empty.".into());
+        }
+        let request = editor.read(cx).request_rename(&name, cx)?;
+        let editor = editor.clone();
+        let project = this.projects.active.clone();
+        this.references_task = Some(cx.spawn_in(window, async move |this, cx| {
+          let result = request.await;
+          let _ = this.update_in(cx, |this, window, cx| {
+            if this.projects.active != project {
+              return;
+            }
+            match result {
+              Ok(plan) if plan.previews.is_empty() => window.push_notification(Notification::info("Nothing needs to change."), cx),
+              Ok(plan) => this.preview_rename(editor, plan, window, cx),
+              Err(message) => window.push_notification(crate::failure(message), cx),
+            }
+          });
+        }));
+        Ok(())
+      },
+    );
+  }
+
+  /// Lists the files a rename changes with how many edits each gets, and applies them on confirmation.
+  fn preview_rename(&mut self, editor: Entity<EditorPanel>, plan: crate::editor::RenamePlan, window: &mut Window, cx: &mut Context<Self>) {
+    let plan = std::rc::Rc::new(plan);
+    let root = self.projects.active.clone().unwrap_or_default();
+    let total: usize = plan.previews.iter().map(|preview| preview.count).sum();
+    let shown = plan.clone();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = shown.previews.iter().map(|preview| {
+        let name = preview.path.strip_prefix(&root).unwrap_or(&preview.path).display().to_string();
+        h_flex()
+          .justify_between()
+          .child(Label::new(name))
+          .child(Label::new(format!("{} edit(s)", preview.count)).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
+      });
+      let (editor, plan) = (editor.clone(), shown.clone());
+      dialog
+        .centered_modal()
+        .title(format!("Rename: {total} edit(s) in {} file(s)", shown.previews.len()))
+        .width(px(520.))
+        .p_5()
+        .child(v_flex().gap_2().id("rename-files").max_h_96().overflow_y_scroll().children(rows))
+        .child(Button::new("apply-rename").label("Apply").on_click(move |_, window, cx| {
+          let applied = editor.update(cx, |editor, cx| editor.apply_rename(&plan, window, cx));
+          window.close_dialog(cx);
+          match applied {
+            Ok(()) => window.push_notification(Notification::success("The symbol was renamed. Review the changes before committing."), cx),
+            Err(message) => window.push_notification(crate::failure(message), cx),
+          }
+        }))
+    });
+  }
 }
