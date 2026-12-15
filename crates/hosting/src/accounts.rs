@@ -393,7 +393,7 @@ impl Accounts {
 
   /// Reads the list of the profile with this Keychain namespace.
   pub fn load_in(path: &Path, namespace: Option<String>) -> Self {
-    let Some(Value::Object(root)) = ws_storage::read_json(path) else {
+    let Some(root) = ws_storage::read_document(path, &ws_storage::ACCOUNTS) else {
       return Self { items: Vec::new(), namespace };
     };
     let items = root
@@ -426,7 +426,7 @@ impl Accounts {
         "issue": account.issue,
       })).collect::<Vec<_>>(),
     });
-    ws_storage::write_json(path, &value)
+    ws_storage::write_document(path, &ws_storage::ACCOUNTS, value)
   }
 
   /// Adds an account, or replaces the one with the same key (a new token for the same account).

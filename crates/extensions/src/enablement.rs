@@ -37,8 +37,8 @@ impl Enablement {
   /// folders are removed: nothing is installed any more.
   pub fn load_from(dir: &Path) -> Self {
     let file = dir.join(FILE);
-    let chosen = match ws_storage::read_json(&file) {
-      Some(value) => value["enabled"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+    let chosen = match ws_storage::read_document(&file, &ws_storage::EXTENSIONS) {
+      Some(value) => value.get("enabled").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
       None => Self::migrate(dir, &file),
     };
     Self { file, started: chosen.clone(), chosen }
@@ -54,7 +54,7 @@ impl Enablement {
       .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
       .collect();
     // The new file is written first, so that a failure while removing the old folders is not repeated as a migration.
-    if ws_storage::write_json(file, &json!({ "enabled": found })).is_ok() {
+    if ws_storage::write_document(file, &ws_storage::EXTENSIONS, json!({ "enabled": found })).is_ok() {
       let _ = fs::remove_dir_all(&legacy);
     }
     found
@@ -86,7 +86,7 @@ impl Enablement {
     } else {
       chosen.remove(info.id);
     }
-    ws_storage::write_json(&self.file, &json!({ "enabled": chosen }))
+    ws_storage::write_document(&self.file, &ws_storage::EXTENSIONS, json!({ "enabled": chosen }))
       .map_err(|error| ExtensionError::new(format!("Could not change {}: {error}", info.name)))?;
     self.chosen = chosen;
     Ok(())

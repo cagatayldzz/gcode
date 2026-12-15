@@ -122,6 +122,7 @@ impl Config {
   pub fn load(path: &Path) -> Self {
     let mut config = Self::default();
     let Some(Value::Object(map)) = fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()) else { return config };
+    let map = ws_storage::migrate(path, &ws_storage::COMMIT, map);
     config.api_key = text(&map, "api_key").unwrap_or_default();
     config.api_key_saved = text(&map, "api_key_ref").is_some();
     config.api_url = text(&map, "api_url").unwrap_or_default();
@@ -225,6 +226,7 @@ impl Config {
     if let Some(parent) = path.parent() {
       fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    let value = ws_storage::stamped(path, &ws_storage::COMMIT, value);
     let bytes = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())? + "\n";
     ws_storage::write_private(path, bytes.as_bytes()).map_err(|error| error.to_string())
   }

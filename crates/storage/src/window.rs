@@ -55,7 +55,7 @@ impl WindowPlacement {
 
   /// Reads the placement; a missing, damaged or unusable file (a size that is not a real size) gives `None`.
   pub fn load(path: &Path) -> Option<Self> {
-    let Value::Object(root) = crate::read_json(path)? else { return None };
+    let root = crate::read_document(path, &crate::WINDOW)?;
     let number = |key: &str| root.get(key).and_then(Value::as_f64).map(|value| value as f32).filter(|value| value.is_finite());
     let placement = Self {
       x: number("x")?,
@@ -70,6 +70,6 @@ impl WindowPlacement {
   /// Persist the window bounds and presentation mode for the next launch.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({ "x": self.x, "y": self.y, "width": self.width, "height": self.height, "mode": self.mode.name() });
-    crate::write_json(path, &value)
+    crate::write_document(path, &crate::WINDOW, value)
   }
 }

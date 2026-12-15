@@ -88,6 +88,12 @@ impl FontChoice {
 /// The smallest and largest configurable font sizes, in pixels.
 pub const FONT_SIZES: std::ops::RangeInclusive<u32> = 9..=24;
 
+/// The shortest and longest history a terminal can be set to keep, in lines.
+pub const TERMINAL_SCROLLBACK: std::ops::RangeInclusive<u32> = 100..=100_000;
+
+/// The history a terminal keeps when the user has not chosen.
+pub const DEFAULT_TERMINAL_SCROLLBACK: u32 = 10_000;
+
 /// The size of code when the user has not chosen one.
 pub const DEFAULT_CODE_FONT_SIZE: u32 = 13;
 
@@ -168,6 +174,10 @@ pub struct Preferences {
   pub check_updates: bool,
   /// Offer the worktree manager (the Worktrees button of the branch menu and its palette command).
   pub worktrees: bool,
+  /// How many lines of history each new terminal keeps, within [`TERMINAL_SCROLLBACK`].
+  pub terminal_scrollback: u32,
+  /// Refuse a commit whose subject does not follow Conventional Commits.
+  pub conventional_commits: bool,
   /// The order of the activity bar's buttons and which of them are hidden.
   pub activity_bar: ActivityBarLayout,
   /// The width the user gave the sidebar, in pixels; `None` is the built-in width.
@@ -194,6 +204,8 @@ impl Default for Preferences {
       commit_instructions: None,
       check_updates: true,
       worktrees: true,
+      terminal_scrollback: DEFAULT_TERMINAL_SCROLLBACK,
+      conventional_commits: false,
       activity_bar: ActivityBarLayout::default(),
       sidebar_width: None,
       language_projects: Vec::new(),
@@ -205,7 +217,7 @@ impl Default for Preferences {
 impl Preferences {
   /// Reads the settings; a missing or damaged file gives the defaults.
   pub fn load(path: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(path) else {
+    let Some(root) = crate::read_document(path, &crate::PREFERENCES) else {
       return Self::default();
     };
     Self {
@@ -219,6 +231,11 @@ impl Preferences {
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
+      terminal_scrollback: root
+        .get("terminal_scrollback")
+        .and_then(Value::as_u64)
+        .map_or(DEFAULT_TERMINAL_SCROLLBACK, |lines| lines.clamp(*TERMINAL_SCROLLBACK.start() as u64, *TERMINAL_SCROLLBACK.end() as u64) as u32),
+      conventional_commits: root.get("conventional_commits").and_then(Value::as_bool).unwrap_or(false),
       activity_bar: ActivityBarLayout { order: strings(root.get("activity_order")), hidden: strings(root.get("activity_hidden")) },
       sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
@@ -239,13 +256,15 @@ impl Preferences {
       "commit_instructions": self.commit_instructions,
       "check_updates": self.check_updates,
       "worktrees": self.worktrees,
+      "conventional_commits": self.conventional_commits,
+      "terminal_scrollback": self.terminal_scrollback,
       "activity_order": self.activity_bar.order,
       "activity_hidden": self.activity_bar.hidden,
       "sidebar_width": self.sidebar_width,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
     });
-    crate::write_json(path, &value)
+    crate::write_document(path, &crate::PREFERENCES, value)
   }
 }
 

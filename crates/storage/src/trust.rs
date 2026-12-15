@@ -80,7 +80,7 @@ pub struct Access {
 impl Trust {
   /// Reads `trust.json`; a missing or damaged file trusts nothing and grants nothing, which is the safe reading.
   pub fn load(path: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(path) else { return Self::default() };
+    let Some(root) = crate::read_document(path, &crate::TRUST) else { return Self::default() };
     let projects = root.get("projects").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
     let grants = root
       .get("grants")
@@ -111,6 +111,7 @@ impl Trust {
         "process": grant.process.map(ProcessKind::id),
       })).collect::<Vec<_>>(),
     });
+    let value = crate::stamped(path, &crate::TRUST, value);
     let bytes = serde_json::to_string_pretty(&value).map_err(io::Error::other)? + "\n";
     if let Some(parent) = path.parent() {
       std::fs::create_dir_all(parent)?;
