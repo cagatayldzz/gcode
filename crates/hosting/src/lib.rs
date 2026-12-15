@@ -3,6 +3,7 @@
 //! lists and opens pull requests, and gives `git` the credentials for the same host. Never depends on the interface.
 
 mod accounts;
+mod actions;
 mod api;
 // Typed failures of hosting requests.
 mod error;
@@ -15,6 +16,9 @@ mod traffic;
 pub mod transport;
 
 pub use accounts::{Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
+pub use actions::{
+  cancel_workflow_run, job_log, rerun_workflow_run, workflow_jobs, workflow_run_page, JobLog, WorkflowJob, WorkflowRun, WorkflowStep, LOG_LIMIT,
+};
 pub use api::{
   check_access, create_pull_request, current_name, default_branch, pull_request_page, pull_requests, rename_repository, repositories,
   repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest, PageCursor, PermissionReport,

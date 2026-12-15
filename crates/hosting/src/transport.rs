@@ -178,6 +178,12 @@ pub fn send_with_budget(
   Err("The service redirected the request too many times.".into())
 }
 
+/// One `GET` that follows nothing: the address is checked, and a redirect is returned as it is for the caller to judge.
+pub fn send_once(agent: &ureq::Agent, url: &str, headers: &[(&str, String)]) -> Result<ureq::http::Response<ureq::Body>, String> {
+  check_endpoint(url)?;
+  with_headers(agent.get(url), headers).call().map_err(|error| error.to_string())
+}
+
 /// Adds the headers to a request without a body.
 fn with_headers<B>(mut request: ureq::RequestBuilder<B>, headers: &[(&str, String)]) -> ureq::RequestBuilder<B> {
   for (name, value) in headers {

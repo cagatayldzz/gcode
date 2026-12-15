@@ -547,3 +547,63 @@ fn a_cross_origin_pagination_link_is_refused() {
   let error = repositories(&connection).unwrap_err();
   assert!(error.message.contains("different address"), "{error}");
 }
+
+#[test]
+fn github_lists_runs_jobs_and_changes_a_run() {
+  let (base, requests) = serve(|method, target| {
+    match (method, target) {
+    ("GET", t) if t.starts_with("/api/v3/repos/octo/app/actions/runs/9/jobs") => (
+      200,
+      r#"{"jobs":[{"id":5,"name":"test","status":"completed","conclusion":"failure","steps":[{"name":"build","status":"completed","conclusion":"failure"}]}]}"#.into(),
+    ),
+    ("GET", t) if t.starts_with("/api/v3/repos/octo/app/actions/runs") => (
+      200,
+      r#"{"workflow_runs":[{"id":9,"name":"CI","display_title":"Fix it","status":"completed","conclusion":"failure","head_branch":"main","event":"push","html_url":"https://h/r/9"},{"id":10,"status":"queued","conclusion":null}]}"#.into(),
+    ),
+    ("POST", "/api/v3/repos/octo/app/actions/runs/9/rerun") => (201, "{}".into()),
+    ("POST", "/api/v3/repos/octo/app/actions/runs/10/cancel") => (403, r#"{"message":"Resource not accessible"}"#.into()),
+    _ => (404, "{}".into()),
+  }
+  });
+  let github = connection(Provider::GitHub, &base, None);
+  let page = ws_hosting::workflow_run_page(&github, &github_repo(), None).unwrap();
+  assert_eq!(page.items.len(), 2);
+  assert_eq!((page.items[0].name.as_str(), page.items[0].conclusion.as_deref(), page.items[0].branch.as_str()), ("CI", Some("failure"), "main"));
+  assert_eq!((page.items[1].status.as_str(), page.items[1].conclusion.clone()), ("queued", None));
+  let jobs = ws_hosting::workflow_jobs(&github, &github_repo(), 9).unwrap();
+  assert_eq!((jobs[0].id, jobs[0].steps[0].name.as_str()), (5, "build"));
+  ws_hosting::rerun_workflow_run(&github, &github_repo(), 9).unwrap();
+  let refused = ws_hosting::cancel_workflow_run(&github, &github_repo(), 10).unwrap_err();
+  assert_eq!(refused.kind, ws_hosting::ErrorKind::Permission);
+  let seen: Vec<_> = std::iter::from_fn(|| requests.try_recv().ok()).map(|request| (request.method, request.target)).collect();
+  assert!(seen.contains(&("POST".into(), "/api/v3/repos/octo/app/actions/runs/9/rerun".into())));
+}
+
+#[test]
+fn other_services_have_no_workflow_runs() {
+  let gitlab = connection(Provider::GitLab, "http://127.0.0.1:9", None);
+  let error = ws_hosting::workflow_run_page(&gitlab, &github_repo(), None).err().unwrap();
+  assert!(error.message.contains("not available"), "{error}");
+}
+
+#[test]
+fn a_job_log_is_read_from_the_signed_address_without_the_token_and_bounded() {
+  // The log host sees no credential; the API host answers with a redirect to it.
+  let (logs, log_requests) =
+    serve(|_, _| (200, format!("{}\nAPI_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789ab\nend", "x".repeat(ws_hosting::LOG_LIMIT + 100))));
+  let target = format!("{logs}/signed");
+  let (base, _) =
+    serve_with_headers(move |_, _| (302, vec![("Location", Box::leak(target.clone().into_boxed_str()) as &'static str)], String::new()));
+  let log = ws_hosting::job_log(&connection(Provider::GitHub, &base, None), &github_repo(), 5).unwrap();
+  assert!(log.truncated);
+  assert!(log.text.len() <= ws_hosting::LOG_LIMIT);
+  let request = log_requests.recv().unwrap();
+  assert!(!request.headers.contains("authorization"), "{}", request.headers);
+}
+
+#[test]
+fn a_missing_log_permission_is_reported_as_one() {
+  let (base, _) = serve(|_, _| (403, "{}".into()));
+  let error = ws_hosting::job_log(&connection(Provider::GitHub, &base, None), &github_repo(), 5).unwrap_err();
+  assert_eq!(error.kind, ws_hosting::ErrorKind::Permission);
+}
