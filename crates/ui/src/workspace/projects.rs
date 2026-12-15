@@ -1023,6 +1023,14 @@ impl Workspace {
     if self.clone_work.as_ref().is_some_and(|work| work.root == root) {
       return;
     }
+    // One read at a time: a request that comes while one runs waits and is served by a single follow-up.
+    if self.refresh_gate.request(reveal.clone()) {
+      self.start_refresh(root, reveal, cx);
+    }
+  }
+
+  /// Starts the read the gate allowed. Its end serves whatever waited for it.
+  fn start_refresh(&mut self, root: PathBuf, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
     let expanded = self.expanded.clone();
     self.refresh_started += 1;
     let epoch = self.refresh_started;
@@ -1045,6 +1053,17 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       let (git, rows, stamp, config) = work.await;
       let _ = this.update(cx, |this, cx| {
+        // Requests that waited for this read are served now, for whichever project is open by then. This runs before the checks
+        // below, which may leave early.
+        if let Some(waited) = this.refresh_gate.finish() {
+          match this.projects.active.clone() {
+            Some(active) => this.start_refresh(active, waited, cx),
+            // Nothing is open any more, so nothing is left to read; the gate must not stay busy.
+            None => {
+              this.refresh_gate.finish();
+            }
+          }
+        }
         // A newer read has already been shown: this one is out of date.
         if epoch < this.refresh_shown {
           return;
