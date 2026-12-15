@@ -56,15 +56,23 @@ fn retired_fields_are_not_carried_over() {
   assert!(saved.get("api_key").is_none());
 }
 
+/// Reopening after quarantine still migrates the saved backup and preserves its original bytes.
 #[test]
 fn damaged_data_falls_back_to_the_backup_and_an_interrupted_migration_restarts() {
   let dir = tempfile::tempdir().unwrap();
   let file = dir.path().join("projects.json");
   // A backup from before the damage is read and migrated like the file itself.
-  fs::write(dir.path().join("projects.json.bak"), r#"{ "projects": ["/work/a"] }"#).unwrap();
+  let original = r#"{ "projects": ["/work/a"], "extra": true }"#;
+  fs::write(dir.path().join("projects.json.bak"), original).unwrap();
   fs::write(&file, "{ torn").unwrap();
   assert_eq!(read_document(&file, &PROJECTS).unwrap()["projects"][0]["path"], "/work/a");
   assert!(dir.path().join("projects.json.corrupt").exists());
+  assert!(!file.exists());
+  assert_eq!(read_document(&file, &PROJECTS).unwrap()["projects"][0]["path"], "/work/a");
+  assert_eq!(fs::read_to_string(dir.path().join("projects.json.v0.bak")).unwrap(), original);
+  let projects = ProjectList::load(&file);
+  projects.save(&file).unwrap();
+  assert_eq!(read_document(&file, &PROJECTS).unwrap()["extra"], true);
 }
 
 #[test]

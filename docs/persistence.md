@@ -65,6 +65,8 @@ the ordered migrations (`migrations[n]` turns version `n` into `n + 1`) and the 
 
 - A document is migrated in memory when it is read and reaches the disk with the next save, so an interrupted upgrade simply runs again.
 - When a migration changes the content, the original is copied to `<name>.v<old>.bak` first, once.
+- If a corrupt primary was moved aside, reopening before the next save reads the last backup again. The repair keeps unknown
+  top-level keys from that backup.
 - A save keeps the top-level keys this build does not know, and never lowers the version, so a newer build loses nothing. Keys inside
   nested objects are not preserved.
 - `secrets.json` (a list at its root) is not versioned, so builds from before versions can still read it. Editor recovery snapshots,

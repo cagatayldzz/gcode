@@ -128,7 +128,12 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Creates a new file atomically and refuses to replace a destination that already exists.
 pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-  let mut temporary = temporary_for(path, true)?;
+  write_new_with_visibility(path, bytes, true)
+}
+
+/// Publish a complete new file with the requested permissions without replacing an earlier copy.
+pub(crate) fn write_new_with_visibility(path: &Path, bytes: &[u8], public: bool) -> io::Result<()> {
+  let mut temporary = temporary_for(path, public)?;
   temporary.write_all(bytes)?;
   temporary.as_file().sync_all()?;
   temporary.persist_noclobber(path).map_err(|error| error.error)?;
@@ -165,21 +170,31 @@ pub fn write_json(path: &Path, value: &Value) -> io::Result<()> {
 }
 
 /// Reads a JSON file. A file that is not valid JSON is kept as `<name>.corrupt` and the last backup is read instead; a
-/// missing file gives `None`.
+/// missing file gives `None` unless a previous read quarantined a damaged copy.
 pub fn read_json(path: &Path) -> Option<Value> {
-  let text = fs::read_to_string(path).ok()?;
+  let corrupt = sibling(path, ".corrupt");
+  let text = match fs::read_to_string(path) {
+    Ok(text) => text,
+    // A read can quarantine the original before the next save repairs the primary document.
+    Err(error) if error.kind() == io::ErrorKind::NotFound && corrupt.is_file() => return read_json_backup(path),
+    Err(_) => return None,
+  };
   match serde_json::from_str(&text) {
     Ok(value) => Some(value),
     Err(_) => {
-      let _ = fs::rename(path, sibling(path, ".corrupt"));
-      let value = serde_json::from_str(&fs::read_to_string(sibling(path, ".bak")).ok()?).ok()?;
-      Some(value)
+      let _ = fs::rename(path, corrupt);
+      read_json_backup(path)
     }
   }
 }
 
+/// Read the last saved backup without moving it, so another interrupted recovery can retry.
+pub(crate) fn read_json_backup(path: &Path) -> Option<Value> {
+  serde_json::from_str(&fs::read_to_string(sibling(path, ".bak")).ok()?).ok()
+}
+
 /// Build a path beside the destination by appending a suffix to its filename.
-fn sibling(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sibling(path: &Path, suffix: &str) -> PathBuf {
   let mut name: OsString = path.file_name().map(OsString::from).unwrap_or_default();
   name.push(suffix);
   path.with_file_name(name)
