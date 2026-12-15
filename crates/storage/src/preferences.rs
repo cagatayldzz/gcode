@@ -174,6 +174,10 @@ pub struct Preferences {
   pub check_updates: bool,
   /// Offer the worktree manager (the Worktrees button of the branch menu and its palette command).
   pub worktrees: bool,
+  /// The welcome dialog was shown once; it is not offered again unprompted.
+  pub welcome_shown: bool,
+  /// The language of the interface as a tag (`en`, `tr`); empty is English. A tag with no translation falls back to English.
+  pub locale: String,
   /// How many lines of history each new terminal keeps, within [`TERMINAL_SCROLLBACK`].
   pub terminal_scrollback: u32,
   /// Refuse a commit whose subject does not follow Conventional Commits.
@@ -204,6 +208,8 @@ impl Default for Preferences {
       commit_instructions: None,
       check_updates: true,
       worktrees: true,
+      welcome_shown: false,
+      locale: String::new(),
       terminal_scrollback: DEFAULT_TERMINAL_SCROLLBACK,
       conventional_commits: false,
       activity_bar: ActivityBarLayout::default(),
@@ -231,6 +237,8 @@ impl Preferences {
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
+      welcome_shown: root.get("welcome_shown").and_then(Value::as_bool).unwrap_or(false),
+      locale: root.get("locale").and_then(Value::as_str).unwrap_or_default().to_owned(),
       terminal_scrollback: root
         .get("terminal_scrollback")
         .and_then(Value::as_u64)
@@ -256,6 +264,8 @@ impl Preferences {
       "commit_instructions": self.commit_instructions,
       "check_updates": self.check_updates,
       "worktrees": self.worktrees,
+      "welcome_shown": self.welcome_shown,
+      "locale": self.locale,
       "conventional_commits": self.conventional_commits,
       "terminal_scrollback": self.terminal_scrollback,
       "activity_order": self.activity_bar.order,
