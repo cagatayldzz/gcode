@@ -12,6 +12,7 @@ Everything gCode owns lives in one data directory:
 ├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
 ├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
+├── ssh_profiles.json        saved SSH connections (host, user, port, key file path; never a secret), shared by all profiles
 ├── keybindings.json         the keys the user changed, shared by all profiles (see Keyboard shortcuts)
 ├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
 ├── window.json              window placement, shared by all profiles
@@ -221,4 +222,12 @@ worked in before. A text that is not a usable key (`normalize_keys`) is skipped 
 command palette lists every command with its keys, searches them, and refuses keys that another command already uses where both apply
 (`ws_storage::conflicts`, including a key that starts another command's two-key shortcut). Changes apply after a restart. Windows and
 Linux keys are written as they are (`ctrl-…`); only the shipped keys are translated from the macOS spelling.
+
+## SSH connections
+
+`ssh_profiles.json` keeps the connections used by **Terminal: New SSH Session**. A profile is a host, an optional user, a port and an
+optional path of a key file; no password or key is stored. The session is the user's own `ssh` started in a terminal tab with `--`
+before the target, so a host or key text can never be read as an option (`SshProfile::parse` also refuses names that start with `-`).
+Authentication, the agent and the host key check against `known_hosts` are `ssh`'s. Secrets granted to shells follow the usual
+project grants. If `ssh` is not installed the tab does not open and a notification says so.
 
