@@ -18,6 +18,7 @@ doctest = false
 [dependencies]
 ignore = "0.4.35"
 regex = "1.13.2"
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3.27.0"
