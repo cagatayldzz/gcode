@@ -88,7 +88,10 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | `workspace/profiles.rs` | adding, renaming, deleting profiles from a window |
 | `workspace/quick_open.rs`, `command_palette.rs` | the Go to File and command palette entry points |
 | `workspace/render_panels.rs` | Explorer, sidebar, activity row and terminal panes |
-| `workspace/render_git.rs` | the Git toolbar, the changes list, history and compare views |
+| `workspace/render_git.rs` | the Git toolbar and the changes list |
+| `workspace/render_history.rs` | the commit history list and the compare views |
+| `workspace/render_projects.rs` | the favorite projects in the title band and the project rail |
+| `editor/preview_types.rs`, `editor/line_highlighter.rs` | the kinds of preview file and the line-based highlighter, split out of `editor.rs` |
 | `workspace/render_menus.rs` | status bar and pickers: the branch and project menus |
 | `workspace/helpers.rs` | free helpers shared by the workspace views |
 
