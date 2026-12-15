@@ -1417,6 +1417,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_worktrees))
       .on_action(cx.listener(Self::show_reflog))
+      .on_action(cx.listener(Self::show_submodules))
       .on_action(cx.listener(Self::search_commit_messages))
       .on_action(cx.listener(Self::search_commit_changes))
       .on_action(cx.listener(Self::show_notifications))

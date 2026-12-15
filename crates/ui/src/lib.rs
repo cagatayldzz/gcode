@@ -125,6 +125,8 @@ actions!(
     ShowWorktrees,
     // Lists where HEAD has been, to recover commits.
     ShowReflog,
+    // Lists the submodules of the open repository and updates them.
+    ShowSubmodules,
     // Searches commit messages for a text.
     SearchCommitMessages,
     // Searches for commits that added or removed a text.

@@ -14,6 +14,9 @@ pub use message::check_conventional;
 mod policy;
 pub use policy::{hooks, set_signing, signing, Hook, Signing, SigningFormat};
 
+// Listing and updating submodules.
+mod submodules;
+pub use submodules::{submodules, update_submodules, SubmoduleInfo, SubmoduleState};
 // Searching commits by message or by the text they changed.
 mod search;
 pub use search::{search_commits, FoundCommit, SearchKind, SEARCH_LIMIT};
