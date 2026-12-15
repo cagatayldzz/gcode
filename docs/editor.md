@@ -200,3 +200,5 @@ A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws
 not sent to a language server; everything else keeps working. The limits are constants with a test, and the status bar does not yet say that a file is in this mode. Sticky scroll and snippets are
 not done.
 
+A language server whose last open file was closed is shut down; opening a file of the project starts it again (`release_problems`). Exited servers are
+restarted with the backoff above or left stopped with a notification. Terminal event queues and redraw coalescing were not changed.

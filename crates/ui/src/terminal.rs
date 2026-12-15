@@ -55,11 +55,16 @@ pub(crate) struct Started {
   session: Session,
   receiver: futures::channel::mpsc::UnboundedReceiver<SessionEvent>,
   pending: Arc<AtomicBool>,
+  /// How many events other than redraws, titles and the exit wait to be read.
+  queued: Arc<std::sync::atomic::AtomicUsize>,
   /// The newest title waiting to be read.
   title: Arc<Mutex<Option<String>>>,
   directory: PathBuf,
   is_shell: bool,
 }
+
+/// The most events other than redraws, titles and the exit that wait for the interface at once.
+const MAX_QUEUED_EVENTS: usize = 256;
 
 /// Owns the onscreen terminal, input and scroll state, and tasks that observe the PTY.
 pub(crate) struct Terminal {
@@ -152,6 +157,8 @@ impl Terminal {
     let (sender, receiver) = futures::channel::mpsc::unbounded::<SessionEvent>();
     let pending = Arc::new(AtomicBool::new(false));
     let notify_pending = pending.clone();
+    let queued = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let notify_queued = queued.clone();
     // A program can change its title as fast as it can write: only the newest one waits to be read.
     let title = Arc::new(Mutex::new(None::<String>));
     let notify_title = title.clone();
@@ -175,17 +182,30 @@ impl Terminal {
           return;
         }
       }
+      // A bell does nothing here, and a program that rings it in a loop must not fill the queue. Other events beyond the bound are
+      // dropped too; the exit is never dropped, because the tab has to close.
+      let counted = !matches!(event, SessionEvent::Wakeup | SessionEvent::Title(_) | SessionEvent::Exit(_));
+      if event == SessionEvent::Bell {
+        return;
+      }
+      if counted && notify_queued.fetch_add(1, Ordering::AcqRel) >= MAX_QUEUED_EVENTS {
+        notify_queued.fetch_sub(1, Ordering::AcqRel);
+        return;
+      }
       let _ = sender.unbounded_send(event);
     })?;
-    Ok(Started { session, receiver, pending, title, directory, is_shell })
+    Ok(Started { session, receiver, pending, queued, title, directory, is_shell })
   }
 
   /// Attach a terminal view to an already-started session and subscribe to its events.
   pub fn new(started: Started, cx: &mut Context<Self>) -> Self {
-    let Started { session, mut receiver, pending, title: newest_title, directory, is_shell } = started;
+    let Started { session, mut receiver, pending, queued, title: newest_title, directory, is_shell } = started;
     let title = std::env::var("SHELL").ok().and_then(|path| path.rsplit('/').next().map(|name| name.to_string())).unwrap_or_else(|| "shell".into());
     let events_task = cx.spawn(async move |this, cx| {
       while let Some(event) = receiver.next().await {
+        if !matches!(event, SessionEvent::Wakeup | SessionEvent::Title(_) | SessionEvent::Exit(_)) {
+          queued.fetch_sub(1, Ordering::AcqRel);
+        }
         // Only a redraw that is being handled lets the next one in.
         if event == SessionEvent::Wakeup {
           pending.store(false, Ordering::Release);

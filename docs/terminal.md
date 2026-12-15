@@ -63,3 +63,10 @@ session** does not: it starts through `/usr/bin/env -u NAME …`, which removes 
 with TOKEN, SECRET, PASSWORD, API_KEY and similar, the `AWS_`/`AZURE_`/`GCP_` families, the SSH agent socket, `KUBECONFIG`). The app's own environment is not changed, so Git operations of the app keep working.
 Two things stay: secrets the user granted to agents (see hosting), and the names the user listed in `agent_environment` of `preferences.json` (an array of variable names, for example
 the API key an agent tool reads from the environment). Without the list, an agent tool that reads a key from the environment starts without it.
+
+## Event queue
+
+Output is read by the PTY thread and drawn by the interface, so the events between them are bounded: redraws are coalesced (one queued
+wakeup covers any number that follow), only the newest title waits, a bell is dropped (it does nothing here), and at most 256 other
+events (clipboard stores, directory changes) wait at once; further ones are dropped. The exit is never dropped, so the tab always closes.
+Output itself is never dropped: it goes straight into the terminal grid, which a redraw reads.
