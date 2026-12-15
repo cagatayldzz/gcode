@@ -69,11 +69,13 @@ pub const KEYBINDINGS: Schema = Schema { name: "keybindings.json", migrations: &
 pub const SSH_PROFILES: Schema = Schema { name: "ssh_profiles.json", migrations: &[stamp_only], retired: &[] };
 /// `environments.json`.
 pub const ENVIRONMENTS: Schema = Schema { name: "environments.json", migrations: &[stamp_only], retired: &[] };
+/// `terminal_layouts.json`.
+pub const TERMINAL_LAYOUTS: Schema = Schema { name: "terminal_layouts.json", migrations: &[stamp_only], retired: &[] };
 /// `commit.json`. The plain-text key of earlier versions is retired: it lives in the credential store.
 pub const COMMIT: Schema = Schema { name: "commit.json", migrations: &[stamp_only], retired: &["api_key"] };
 
 /// Every versioned document. `secrets.json` is a list at its root and stays unversioned, so older builds can still read it.
-pub const SCHEMAS: [&Schema; 13] = [
+pub const SCHEMAS: [&Schema; 14] = [
   &PREFERENCES,
   &PROJECTS,
   &PROFILES,
@@ -87,6 +89,7 @@ pub const SCHEMAS: [&Schema; 13] = [
   &KEYBINDINGS,
   &SSH_PROFILES,
   &ENVIRONMENTS,
+  &TERMINAL_LAYOUTS,
 ];
 
 /// The version a document claims; a missing or unusable value means it predates versions.
