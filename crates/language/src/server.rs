@@ -41,15 +41,29 @@ pub struct Server {
   pub program: PathBuf,
   pub args: Vec<String>,
   pub root: PathBuf,
+  /// Which language family the server speaks (`typescript`, `rust`, `python`). Two servers of different families can share a root.
+  pub family: &'static str,
 }
 
-/// The language the protocol calls a file, or `None` for files no server here handles (JavaScript and TypeScript).
+/// What tells the servers of one project apart: where they work and which language they speak.
+pub type ServerKey = (PathBuf, &'static str);
+
+impl Server {
+  /// The key under which the server's session is kept.
+  pub fn key(&self) -> ServerKey {
+    (self.root.clone(), self.family)
+  }
+}
+
+/// The language the protocol calls a file, or `None` for files no server here handles (JavaScript, TypeScript, Rust and Python).
 pub fn language_id(path: &Path) -> Option<&'static str> {
   match path.extension()?.to_str()? {
     "ts" | "mts" | "cts" => Some("typescript"),
     "tsx" => Some("typescriptreact"),
     "js" | "mjs" | "cjs" => Some("javascript"),
     "jsx" => Some("javascriptreact"),
+    "rs" => Some("rust"),
+    "py" | "pyi" => Some("python"),
     _ => None,
   }
 }
@@ -57,10 +71,15 @@ pub fn language_id(path: &Path) -> Option<&'static str> {
 /// Selects a project server, the bundled server, or an installed server on PATH. Discovery requires
 /// the canonical workspace root approved by the user and a file inside it.
 pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
-  language_id(file)?;
+  let language = language_id(file)?;
   let root = trusted_root?;
   let file = file.canonicalize().ok()?;
   let parent = file.parent().filter(|parent| parent.starts_with(root))?;
+  match language {
+    "rust" => return find_rust_server(parent, root),
+    "python" => return find_python_server(parent, root),
+    _ => {}
+  }
   let mut ancestors = parent.ancestors().take_while(|folder| folder.starts_with(root));
   let platform = format!(
     "typescript-{}-{}",
@@ -79,11 +98,11 @@ pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
   for folder in ancestors.clone() {
     let native = folder.join("node_modules/@typescript").join(&platform).join("lib").join(executable("tsc"));
     if native.is_file() {
-      return Some(Server { program: native, args: vec!["--lsp".into(), "--stdio".into()], root: folder.to_path_buf() });
+      return Some(Server { program: native, args: vec!["--lsp".into(), "--stdio".into()], root: folder.to_path_buf(), family: "typescript" });
     }
     let local = folder.join("node_modules/.bin").join(if cfg!(windows) { "typescript-language-server.cmd" } else { "typescript-language-server" });
     if local.is_file() {
-      return Some(Server { program: local, args: vec!["--stdio".into()], root: folder.to_path_buf() });
+      return Some(Server { program: local, args: vec!["--stdio".into()], root: folder.to_path_buf(), family: "typescript" });
     }
   }
   let fallback_root = ancestors
@@ -92,7 +111,7 @@ pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
   // A packaged editor can start TypeScript without requiring Node or a separate server installation.
   #[cfg(target_os = "macos")]
   if let Some(program) = bundled_typescript() {
-    return Some(Server { program, args: vec!["--lsp".into(), "--stdio".into()], root: fallback_root.to_path_buf() });
+    return Some(Server { program, args: vec!["--lsp".into(), "--stdio".into()], root: fallback_root.to_path_buf(), family: "typescript" });
   }
   let mut folders: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
   folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
@@ -102,7 +121,79 @@ pub fn find_server(file: &Path, trusted_root: Option<&Path>) -> Option<Server> {
     // Package managers install it as a `.cmd` launcher on Windows.
     .map(|folder| folder.join(if cfg!(windows) { "typescript-language-server.cmd" } else { "typescript-language-server" }))
     .find(|candidate| candidate.is_file())
-    .map(|program| Server { program, args: vec!["--stdio".into()], root: fallback_root.to_path_buf() })
+    .map(|program| Server { program, args: vec!["--stdio".into()], root: fallback_root.to_path_buf(), family: "typescript" })
+}
+
+/// The folders programs are looked for in: `PATH`, then the places toolchains install to that a desktop launch may not have on it.
+fn tool_folders() -> Vec<PathBuf> {
+  let mut folders: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+  if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    folders.push(std::env::var_os("CARGO_HOME").map_or_else(|| home.join(".cargo"), PathBuf::from).join("bin"));
+    folders.push(home.join(".local/bin"));
+  }
+  folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+  folders.into_iter().filter(|folder| folder.is_absolute()).collect()
+}
+
+/// The first of `names` found in the folders, as an executable file.
+fn find_tool(folders: &[PathBuf], names: &[&str]) -> Option<PathBuf> {
+  let suffix = if cfg!(windows) { ".exe" } else { "" };
+  folders.iter().flat_map(|folder| names.iter().map(move |name| folder.join(format!("{name}{suffix}")))).find(|candidate| candidate.is_file())
+}
+
+/// rust-analyzer for a Rust file: the outermost Cargo project inside the trusted root is the workspace.
+fn find_rust_server(parent: &Path, trusted_root: &Path) -> Option<Server> {
+  let workspace =
+    parent.ancestors().take_while(|folder| folder.starts_with(trusted_root)).filter(|folder| folder.join("Cargo.toml").is_file()).last()?;
+  let program = find_tool(&tool_folders(), &["rust-analyzer"])?;
+  Some(Server { program, args: Vec::new(), root: workspace.to_path_buf(), family: "rust" })
+}
+
+/// A Python server: the project's own environment first, then one installed for the user.
+fn find_python_server(parent: &Path, trusted_root: &Path) -> Option<Server> {
+  let ancestors: Vec<&Path> = parent.ancestors().take_while(|folder| folder.starts_with(trusted_root)).collect();
+  let root = ancestors
+    .iter()
+    .find(|folder| ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"].iter().any(|marker| folder.join(marker).exists()))
+    .copied()
+    .unwrap_or(parent);
+  let environment = if cfg!(windows) { "Scripts" } else { "bin" };
+  let mut folders: Vec<PathBuf> =
+    ancestors.iter().flat_map(|folder| [folder.join(".venv").join(environment), folder.join("venv").join(environment)]).collect();
+  folders.extend(tool_folders());
+  // The servers are tried in this order; each is started the way its own documentation says.
+  for (name, args) in [("pyright-langserver", vec!["--stdio"]), ("basedpyright-langserver", vec!["--stdio"]), ("pylsp", Vec::new())] {
+    if let Some(program) = find_tool(&folders, &[name]) {
+      return Some(Server { program, args: args.into_iter().map(String::from).collect(), root: root.to_path_buf(), family: "python" });
+    }
+  }
+  None
+}
+
+/// How restarts of a server that keeps stopping are spaced out and when they end.
+#[derive(Clone, Debug, Default)]
+pub struct Backoff {
+  failures: Vec<Instant>,
+}
+
+/// A server that stayed up this long starts over with a fresh allowance.
+pub const BACKOFF_WINDOW: Duration = Duration::from_secs(300);
+
+/// Restarts allowed within [`BACKOFF_WINDOW`].
+pub const MAX_RESTARTS: usize = 5;
+
+impl Backoff {
+  /// Records a stop at `now` and says how long to wait before starting the server again, or `None` when it has stopped too often.
+  /// The waits double from three quarters of a second up to thirty seconds.
+  pub fn next(&mut self, now: Instant) -> Option<Duration> {
+    self.failures.retain(|failure| now.saturating_duration_since(*failure) < BACKOFF_WINDOW);
+    self.failures.push(now);
+    if self.failures.len() > MAX_RESTARTS {
+      return None;
+    }
+    let doublings = (self.failures.len() - 1) as u32;
+    Some((Duration::from_millis(750) * 2u32.pow(doublings)).min(Duration::from_secs(30)))
+  }
 }
 
 /// Locate the signed compiler and language server in the running macOS application's resources.

@@ -169,3 +169,18 @@ suite and the profiling recipes.
 The **Preview** button above a `.md` or `.markdown` file shows the formatted text beside the source; it follows the unsaved buffer.
 Documents over 512 KB are not formatted. Only `http`, `https` and `mailto` links open, and images load only from the document's own
 folder (`ws_ui::markdown_safety`), so showing a document contacts no server.
+
+## Language servers
+
+A server is chosen per file and kept per `(root, family)`, so a TypeScript and a Rust server can share a folder.
+
+- **TypeScript and JavaScript:** the project's own server, the bundled one, or `typescript-language-server` on `PATH`.
+- **Rust:** `rust-analyzer` from `PATH`, `~/.cargo/bin` or the usual install folders; its root is the outermost `Cargo.toml` inside
+  the trusted folder. Without a Cargo project there is no server.
+- **Python:** `pyright-langserver`, `basedpyright-langserver` or `pylsp`, looked for first in the project's `.venv`/`venv`, then in the
+  same folders as above. The root is the nearest folder with `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt` or `.git`.
+
+Servers start only for a folder the user trusted (project settings → language servers), because a server runs project code: Cargo build
+scripts and procedural macros for rust-analyzer, the project's environment for Python. A server that stops is restarted after 0.75 s,
+then 1.5 s, 3 s… (at most 30 s), and after five stops within five minutes it is left stopped with a notification (`ws_language::Backoff`).
+Go, Swift and C/C++ adapters, an install helper and a status panel are not done.

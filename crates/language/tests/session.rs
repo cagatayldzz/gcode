@@ -6,7 +6,12 @@ use std::{path::Path, time::Instant};
 use ws_language::{Server, Session};
 
 fn server(root: &Path, scenario: &str) -> Server {
-  Server { program: env!("CARGO_BIN_EXE_language-server-fixture").into(), args: vec![scenario.into()], root: root.to_path_buf() }
+  Server {
+    program: env!("CARGO_BIN_EXE_language-server-fixture").into(),
+    args: vec![scenario.into()],
+    root: root.to_path_buf(),
+    family: "typescript",
+  }
 }
 
 #[test]

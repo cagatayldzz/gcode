@@ -13,7 +13,9 @@ pub use formatter::{find_formatter, Formatter};
 mod uri;
 
 pub use semantic::{SemanticToken, SymbolRole};
-pub use server::{find_server, language_id, parse_locations, read_frame, Server, Session, Update, UpdateKind};
+pub use server::{
+  find_server, language_id, parse_locations, read_frame, Backoff, Server, ServerKey, Session, Update, UpdateKind, BACKOFF_WINDOW, MAX_RESTARTS,
+};
 pub use uri::{file_path, file_uri};
 
 /// How serious a problem is.
