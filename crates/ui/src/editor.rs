@@ -43,6 +43,8 @@ mod formatting;
 pub(crate) mod git_changes;
 mod indentation;
 mod problems;
+mod rename;
+pub(crate) use rename::RenamePlan;
 mod selection_matches;
 mod semantic_colors;
 mod tab_actions;
