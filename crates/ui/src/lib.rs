@@ -28,6 +28,7 @@ mod line_comments;
 mod line_edits;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
+pub mod job_board;
 pub mod job_report;
 mod keymap_view;
 mod pull_request_review;
