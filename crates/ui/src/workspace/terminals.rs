@@ -50,6 +50,15 @@ impl Workspace {
       return;
     }
     if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
+      // The arrangement the project had when it was last open comes back first, as new shells in the same folders.
+      let restored = self.restore_terminals(&root, window, cx);
+      if restored > 0 {
+        window.push_notification(
+          Notification::info(format!("Restored {restored} terminal pane(s) in their folders. Programs that were running were not reattached.")),
+          cx,
+        );
+        return;
+      }
       if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
         self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
       }
