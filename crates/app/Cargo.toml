@@ -29,3 +29,6 @@ gpui-kit.workspace = true
 [[test]]
 name = "clipboard"
 harness = false
+
+[dev-dependencies]
+ws-product.workspace = true
