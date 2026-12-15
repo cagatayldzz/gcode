@@ -279,4 +279,24 @@ impl Workspace {
     })
     .detach();
   }
+
+  /// Asks for a pull request number, then opens its review: reviewers, checks and the three verdicts.
+  pub(super) fn review_pull_request(&mut self, _: &crate::ReviewPullRequest, window: &mut Window, cx: &mut Context<Self>) {
+    let Some((url, _)) = self.hosted_remote(cx) else {
+      window.push_notification(crate::failure("This project has no repository on a connected account."), cx);
+      return;
+    };
+    let accounts = self.settings.read(cx).accounts.clone();
+    self.ask_name("Review pull request", "Pull request number", "Enter the number, for example 42.", "", window, cx, move |_, text, window, cx| {
+      let number: u64 = text.trim().trim_start_matches('#').parse().map_err(|_| "Enter the pull request number, for example 42.".to_string())?;
+      let view = cx.new(|cx| crate::pull_request_review::PullRequestReview::new(accounts.clone(), url.clone(), number, window, cx));
+      // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
+      window.defer(cx, move |window, cx| {
+        window.open_dialog(cx, move |dialog, _, _| {
+          dialog.centered_modal().title(format!("Pull request #{number}")).width(px(520.)).p_5().child(view.clone())
+        });
+      });
+      Ok(())
+    });
+  }
 }

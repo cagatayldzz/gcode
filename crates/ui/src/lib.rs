@@ -30,6 +30,7 @@ mod line_edits;
 pub mod editor_budget;
 pub mod job_report;
 mod keymap_view;
+mod pull_request_review;
 mod shortcut_editor;
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
@@ -131,6 +132,8 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Asks for a pull request number and opens its review.
+    ReviewPullRequest,
     // Sends Control+C to the command running in the focused terminal.
     StopTerminalCommand,
     // In the editor: comment out, comment in, or switch the comments of the selected lines.
