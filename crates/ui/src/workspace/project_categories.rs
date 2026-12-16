@@ -155,7 +155,7 @@ impl Workspace {
   pub(super) fn close_project_sessions(&mut self, path: &Path, cx: &mut Context<Self>) {
     self.clear_project_scripts(path, cx);
     self.terminal_tabs.remove(path);
-    if let Some(view) = self.views.get_mut(path) {
+    if let Some(view) = self.retained.view_mut(path) {
       view.terminal_open = false;
     }
   }

@@ -273,7 +273,7 @@ impl Workspace {
       panel.update(cx, |editor, cx| editor.clear_editor_preferences(path, cx));
     }
     self.close_project_sessions(path, cx);
-    self.views.remove(path);
+    self.retained.forget(path);
     // A removed project's environment profiles go with it, so a project added again later starts clean.
     let environments_path = ws_storage::Environments::default_path();
     let mut environments = ws_storage::Environments::load(&environments_path);
@@ -407,136 +407,6 @@ impl Workspace {
     if self.projects.active.as_ref() != Some(&path) {
       self.switch_project(window, cx, move |projects| projects.active = Some(path));
     }
-  }
-
-  /// Changes the open project. Everything the window shows belongs to one project: the folder tree, the Git
-  /// summary, the file or diff in the editor and the terminals. What the project being left shows is put away
-  /// and comes back when it is opened again; its shells keep running.
-  pub(super) fn switch_project(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut ProjectList)) {
-    self.hovered_folder = None;
-    self.settling = None;
-    self.leave_project_settings();
-    let before = self.projects.active.clone();
-    if let Some(root) = &before {
-      let view = ProjectView {
-        sidebar_tab: self.sidebar_tab,
-        git_view: self.git_view,
-        terminal_open: self.terminal_open,
-        terminal_place: self.terminal_place,
-        split_open: self.split_open,
-        expanded: std::mem::take(&mut self.expanded),
-        selected_entry: self.selected_entry.take(),
-        selected_change: self.selected_change.take(),
-        changes_filter: self.changes_filter.read(cx).value().to_string(),
-        git: self.git.clone(),
-      };
-      self.explorer_selection.clear();
-      self.selection_anchor = None;
-      self.views.insert(root.clone(), view);
-      // What the tab of the project being left shows comes from here on from what is remembered, which can be ten seconds old: remember
-      // what the window knows now, so a push that just ended is not shown as waiting.
-      let status = self.git.as_ref().map(|git| {
-        let (changed, push) = git.status();
-        ProjectStatus { changed, push }
-      });
-      job_scope::remember_status(&mut self.project_status, root, status);
-      // The commit message typed for it stays with it.
-      let draft =
-        Draft { summary: self.commit_summary.read(cx).value().to_string(), description: self.commit_description.read(cx).value().to_string() };
-      self.drafts.put_away(root, draft);
-    }
-    self.close_project_search(cx);
-    change(&mut self.projects);
-    // Commit messages and pull request listings belong to the project that requested them.
-    if self.projects.active != before {
-      self.commit_generation = None;
-      self.pr_task = None;
-      self.pull_requests = PullRequests::Idle;
-    }
-    if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-      eprintln!("Could not save the project list: {error}");
-    }
-    if let Some(active) = self.projects.active.clone() {
-      crate::recent::record_project(&self.profile.id, &active, cx);
-    }
-    self.all_changes_open = false;
-    self.all_changes.update(cx, |view, cx| view.reset(cx));
-    self.excluded.clear();
-    self.history.clear();
-    self.compare = None;
-    self.compare_open = false;
-    self.compare_choices = None;
-    self.compare_choices_task = None;
-    self.history_limit = HISTORY_PAGE;
-    self.selected_commit = None;
-    let after = self.projects.active.clone();
-    // A project opened for the first time docks its terminals where they were last shown.
-    let terminal_dock = self.settings.read(cx).preferences.terminal_dock;
-    let view = after
-      .as_ref()
-      .and_then(|root| self.views.remove(root))
-      .unwrap_or_else(|| ProjectView { terminal_place: terminal_dock, ..ProjectView::default() });
-    self.sidebar_tab = view.sidebar_tab;
-    self.git_view = view.git_view;
-    self.terminal_open = view.terminal_open;
-    self.terminal_place = view.terminal_place;
-    self.split_open = view.split_open;
-    self.split_focused = false;
-    self.expanded = view.expanded;
-    let git_known = view.git;
-    self.selected_entry = view.selected_entry;
-    self.selected_change = view.selected_change;
-    // The filter text belongs to the project it was typed for; a project opened for the first time starts with none.
-    self.changes_filter.update(cx, |input, cx| input.set_value(view.changes_filter, window, cx));
-    self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
-    let draft = after.as_ref().map(|root| self.drafts.take(root)).unwrap_or_default();
-    self.commit_summary.update(cx, |input, cx| input.set_value(draft.summary, window, cx));
-    self.commit_description.update(cx, |input, cx| input.set_value(draft.description, window, cx));
-    if let (Some(root), Some(file)) = (after.clone(), self.selected_change.clone()) {
-      self.change_view.update(cx, |view, cx| view.show(root, file, None, cx));
-    }
-    self.file_actions.clear_side();
-    let preferences =
-      after.as_ref().and_then(|root| self.projects.projects.iter().find(|project| &project.path == root)).map(|project| project.editor);
-    for panel in self.editor_panels() {
-      panel.update(cx, |editor, cx| {
-        if let (Some(root), Some(preferences)) = (&after, preferences) {
-          editor.set_editor_preferences(root.clone(), preferences, cx);
-        }
-        editor.switch_project(before.clone(), after.clone(), cx);
-      });
-    }
-    self.apply_language_approval(window, cx);
-    self.reload_project_config(window, cx);
-    // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
-    // follows from the background, so that switching projects does not wait for it.
-    self.set_git_summary(git_known, cx);
-    // The views of the extensions (issues, notes) switch to the project at once, with what they showed for it before, instead of
-    // showing the old project's list until the Git status has been read.
-    self.sync_contributed(cx);
-    // A clone has not produced a stable repository yet; defer indexing and file watchers until it finishes.
-    if after.as_ref().is_some_and(|root| self.clone_work.as_ref().is_some_and(|work| &work.root == root)) {
-      self.rows.clear();
-      cx.notify();
-      return;
-    }
-    self.rows = after.as_ref().map(|root| explorer::rows(root, &self.expanded)).unwrap_or_default();
-    self.refresh_with_explorer_reveal(None, cx);
-    if self.git_view == GitView::History {
-      self.load_history(cx);
-    }
-    self.ensure_terminal(window, cx);
-    self.warm_index(cx);
-    self.check_remote_rename(cx);
-    if self.sidebar_tab == SidebarTab::Search {
-      self.ensure_project_search(window, cx);
-    }
-    if self.terminal_open {
-      self.focus_terminal(window, cx);
-    } else if self.sidebar_tab == SidebarTab::Search {
-      self.search_state.read(cx).focus_handle(cx).focus(window, cx);
-    }
-    cx.notify();
   }
 }
 

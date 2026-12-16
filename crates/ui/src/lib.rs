@@ -67,6 +67,7 @@ mod project_manager;
 mod project_search;
 mod project_settings;
 mod project_setup;
+mod project_state;
 mod pull_request;
 mod quick_open;
 mod recent;

@@ -408,7 +408,7 @@ impl Workspace {
               this.git_view = GitView::Changes;
             } else {
               // The message waits in that project's box until it is opened again.
-              this.drafts.set(&root, Draft { summary, description });
+              this.retained.drafts().set(&root, Draft { summary, description });
             }
             let message = this.say_where(&root, "Undid the commit: its changes are back in Changes, with its message in the commit box.".to_string());
             window.push_notification(Notification::info(message), cx);
@@ -1001,8 +1001,8 @@ impl Workspace {
       self.commit_description.update(cx, |input, cx| input.set_value("", window, cx));
       self.selected_change = None;
     } else {
-      self.drafts.clear(root);
-      if let Some(view) = self.views.get_mut(root) {
+      self.retained.drafts().clear(root);
+      if let Some(view) = self.retained.view_mut(root) {
         view.selected_change = None;
       }
     }

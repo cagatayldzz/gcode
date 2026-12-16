@@ -1,6 +1,5 @@
 //! Owns a profile window's project, editor, terminal, Git, and settings state and routes its actions.
 
-use crate::job_scope::{self, Draft, Drafts};
 use crate::line_comments::CommentMode;
 use crate::line_edits::{Direction as LineDirection, Operation as LineOperation};
 use crate::{
@@ -32,6 +31,10 @@ use crate::{
   OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAllChanges,
   ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
 };
+use crate::{
+  job_scope::{self, Draft},
+  project_state::Retained,
+};
 use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
@@ -58,6 +61,7 @@ use gpui_kit::{
   },
   *,
 };
+use lifecycle::ProjectView;
 use std::{
   cell::{Cell, RefCell},
   collections::{HashMap, HashSet},
@@ -97,6 +101,7 @@ mod git_tools;
 mod helpers;
 mod history_edit;
 mod layout;
+mod lifecycle;
 mod missing_project;
 mod navigation;
 mod profiles;
@@ -277,23 +282,6 @@ struct ProjectStatus {
   push: bool,
 }
 
-/// What the window shows for a project that is not open at the moment.
-#[derive(Default)]
-struct ProjectView {
-  sidebar_tab: SidebarTab,
-  git_view: GitView,
-  terminal_open: bool,
-  terminal_place: TerminalPlace,
-  split_open: bool,
-  expanded: HashSet<PathBuf>,
-  selected_entry: Option<PathBuf>,
-  selected_change: Option<PathBuf>,
-  /// The text typed in the Changes filter: it filters this project's files only.
-  changes_filter: String,
-  /// What the Git status said when the project was left: shown at once when it is opened again, until the status is read anew.
-  git: Option<Summary>,
-}
-
 /// A push, pull or fetch that is running: what the toolbar button says, and the last progress line git reported.
 struct RemoteWork {
   /// The project the work belongs to: the window may show another one by the time it ends.
@@ -404,10 +392,8 @@ pub struct Workspace {
   selection_anchor: Option<PathBuf>,
   /// The changed file whose diff is open, relative to the repository.
   selected_change: Option<PathBuf>,
-  /// The activity and file selections of the projects that are not open.
-  views: HashMap<PathBuf, ProjectView>,
-  /// The commit messages typed in the projects that are not open.
-  drafts: Drafts,
+  /// What the projects that are not on screen showed, and the commit messages typed for them.
+  retained: Retained<ProjectView>,
   /// The view the sidebar shows.
   /// Whether the selected view is visible beside the editor in this window.
   sidebar_visible: bool,
@@ -725,8 +711,7 @@ impl Workspace {
       sidebar_tab: SidebarTab::default(),
       hovered_file: None,
       hovered_folder: None,
-      views: HashMap::new(),
-      drafts: Drafts::default(),
+      retained: Retained::default(),
       focus_handle: cx.focus_handle(),
       _setup_subscription: None,
       _clone_subscription: None,

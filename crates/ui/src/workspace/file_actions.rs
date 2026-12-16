@@ -328,7 +328,7 @@ impl Workspace {
               if let Some(side) = &this.file_actions.side {
                 side.update(cx, |editor, cx| editor.forget_under(&path, cx));
               }
-              for view in this.views.values_mut() {
+              for view in this.retained.views_mut() {
                 if view.selected_entry.as_ref().is_some_and(|selected| selected.starts_with(&path)) {
                   view.selected_entry = None;
                 }
