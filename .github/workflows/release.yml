@@ -31,18 +31,13 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/release/release.sh priority
 
-  # Validate both core and interface tests. They run beside preparation and the platform builds instead of before them, because
-  # nothing is published until they pass; this takes the test time off the length of the release.
+  # Test the core packages beside preparation and the platform builds; nothing is published until they pass. The full workspace,
+  # interface included, is not tested again here: `prepare` refuses a commit whose CI has not passed it on macOS, and macOS runners
+  # are too scarce to ask for one twice.
   test:
-    name: Tests / ${{ matrix.coverage }}
+    name: Tests / core
     if: github.ref_name == github.event.repository.default_branch
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, coverage: core, cache: core-linux }
-          - { runner: macos-15, coverage: full, cache: core-macos }
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -51,21 +46,20 @@ jobs:
       - uses: actions/checkout@v7
       # With no name, rustup installs what rust-toolchain.toml says (version and components).
       - run: rustup toolchain install
-      # Restore the cache that CI saves from main, so the release compiles only what changed instead of building every dependency
-      # (the GUI stack included) from scratch. The release never saves it: the CI run of the same commit keeps it fresh.
+      # Restore the cache that CI saves from main, so the release compiles only what changed. The release never saves it: the CI
+      # run of the same commit keeps it fresh.
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.cache }}
+          shared-key: core-linux
           save-if: false
       - name: Test release automation
         run: bash scripts/tests/run.sh
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Lint the core packages
-        if: matrix.coverage == 'core'
         run: bash scripts/ci/test-workspace.sh core lint
-      - name: Test the workspace
-        run: bash scripts/ci/test-workspace.sh "${{ matrix.coverage }}"
+      - name: Test the core packages
+        run: bash scripts/ci/test-workspace.sh core
 
   # Check the release requirements and derive one version whose stamped source files are shared with every later job.
   prepare:
@@ -136,7 +130,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - { label: macOS arm64, platform: macos-arm64, runner: macos-15, sign: true }

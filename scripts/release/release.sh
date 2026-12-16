@@ -5,6 +5,7 @@
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
 #   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
 #   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
+#   scripts/release/release.sh retry      (CI) run a workflow's failed jobs again when GitHub never gave them a runner
 #   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
 #                                              and record its checksum beside it
 #   scripts/release/release.sh finalize   (CI) check the assets against those checksums and write dist/SHA256SUMS.txt
@@ -17,7 +18,7 @@
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [priority|gate|prepare|notes|package|finalize|sbom|sign|publish]"
+usage="Usage: scripts/release/release.sh [priority|gate|retry|prepare|notes|package|finalize|sbom|sign|publish]"
 # The workflows that must have succeeded on a commit before it can be released.
 required_workflows=("ci.yml" "security.yml")
 # The workflows that give up their runners to a release. The website and the security checks are short and stay.
@@ -233,6 +234,30 @@ gate() {
   done
 }
 
+# Run the failed jobs of one attempt again, but only when every one of them is a job that GitHub never gave a runner (hosted macOS
+# runners are short at times). Such a job has no steps and says so in an annotation; a real failure or a cancel by hand does not.
+retry() {
+  require_ci
+  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" run="${RUN_ID:?RUN_ID is required}"
+  local attempt="${RUN_ATTEMPT:?RUN_ATTEMPT is required}" jobs id steps annotations
+  jobs="$(gh api "repos/$repository/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
+    --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.steps | length)"')" ||
+    fail "Could not read the jobs of run $run."
+  if [[ -z "$jobs" ]]; then
+    echo "No job to run again."
+    return
+  fi
+  while read -r id steps; do
+    annotations="$(gh api "repos/$repository/check-runs/$id/annotations" --jq '.[].message')" || fail "Could not read job $id."
+    if [[ "$steps" != 0 || "$annotations" != *"was not acquired by Runner"* ]]; then
+      echo "Job $id did not fail for lack of a runner; the run is left as it is."
+      return
+    fi
+  done <<<"$jobs"
+  gh run rerun "$run" --failed --repo "$repository" || fail "Could not run the jobs of run $run again."
+  echo "Run $run is running again."
+}
+
 # write_sbom <tag> <output>: a CycloneDX list of every crate the lockfile resolves, with its version and license.
 write_sbom() {
   local tag="$1" output="$2"
@@ -426,6 +451,7 @@ main() {
   [[ $# -le 1 ]] || fail "$usage"
   case "${1:-}" in
     "") request_release ;;
+    retry) retry ;;
     priority) priority ;;
     gate) gate ;;
     prepare) prepare ;;
