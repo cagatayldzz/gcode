@@ -53,6 +53,7 @@ mod workflow_runs;
 // Folds bursts of repository reads into one follow-up.
 mod mention_picker;
 mod menus;
+mod merge_compare;
 mod merge_dialog;
 mod minimap;
 mod model_preview;
@@ -140,6 +141,10 @@ actions!(
     ShowStashes,
     ShowBisect,
     ShowLfs,
+    // Writes changes out as a patch, applies a patch file, and copies a link to the selected lines on the hosting service.
+    ExportPatch,
+    ApplyPatch,
+    CopyPermalink,
     // Lists the submodules of the open repository and updates them.
     ShowSubmodules,
     // Searches commit messages for a text.

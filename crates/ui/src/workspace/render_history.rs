@@ -149,6 +149,7 @@ impl Workspace {
           let (undo_workspace, undo_id) = (menu_workspace.clone(), menu_id.clone());
           let (tag_workspace, tag_id) = (menu_workspace.clone(), menu_id.clone());
           let copy_id = menu_id.clone();
+          let (patch_workspace, patch_id) = (menu_workspace.clone(), menu_id.clone());
           let (bookmark_workspace, bookmark_id, bookmark_root) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone());
           let (tags_workspace, tags) = (menu_workspace.clone(), menu_tags.clone());
           let (revert_workspace, revert_id) = (menu_workspace.clone(), menu_id.clone());
@@ -212,6 +213,10 @@ impl Workspace {
               PopupMenuItem::new(if bookmarked { "Remove Bookmark" } else { "Bookmark Commit" })
                 .on_click(move |_, _, cx| bookmark_workspace.update(cx, |this, cx| this.set_bookmark(&bookmark_root, &bookmark_id, !bookmarked, cx))),
             )
+            .item(PopupMenuItem::new("Export Patch…").on_click(move |_, window, cx| {
+              let id = patch_id.clone();
+              patch_workspace.update(cx, |this, cx| this.export_patch("commit.patch", move |root| ws_git::commit_patch(root, &id), window, cx))
+            }))
             .item(PopupMenuItem::new("Copy SHA").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))))
         })
     });

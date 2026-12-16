@@ -1,6 +1,7 @@
 //! The file-by-file controls for a pending Git merge.
 
 use crate::components::CenteredModal as _;
+use crate::merge_compare::MergeCompare;
 use crate::{theme::colors, ToggleTerminal};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -253,6 +254,7 @@ impl MergeDialog {
           )
         })
       });
+      let compare_branches = (branches.0.to_string(), branches.1.to_string());
       h_flex()
         .gap_2()
         .flex_wrap()
@@ -281,11 +283,24 @@ impl MergeDialog {
             .icon(IconName::Ellipsis)
             .accessibility_label("More options")
             .dropdown_menu(move |menu, _, _| {
+              let (compare_root, compare_file) = (workspace.clone(), menu_path.clone());
+              let (current, incoming) = compare_branches.clone();
               let open_root = workspace.clone();
               let reveal_root = workspace.clone();
               let open_file = menu_path.clone();
               let reveal_file = menu_path.clone();
               menu
+                .item(PopupMenuItem::new("Compare Versions").on_click(move |_, window, cx| {
+                  match MergeCompare::load(&compare_root, &compare_file, &current, &incoming) {
+                    Ok(compare) => {
+                      let view = cx.new(|_| compare);
+                      let title = compare_file.clone();
+                      window
+                        .open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title.clone()).width(px(1000.)).p_5().child(view.clone()));
+                    }
+                    Err(error) => window.push_notification(crate::failure(error), cx),
+                  }
+                }))
                 .item(PopupMenuItem::new("Open with default app").on_click(move |_, window, cx| {
                   if let Some(path) = ws_git::workdir_file(&open_root, Path::new(open_file.as_str())).filter(|path| path.exists()) {
                     cx.open_with_system(&path);

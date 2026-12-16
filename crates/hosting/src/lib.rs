@@ -30,7 +30,7 @@ pub use api::{
 pub use device_flow::{poll_device_flow, start_device_flow, DeviceCode, Poll};
 pub use error::{ErrorKind, HostingError};
 pub use protection::{branch_protection, BranchProtection};
-pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};
+pub use remote::{permalink, remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use reviews::{review_status, submit_review, Check, LineComment, Review, ReviewStatus, Verdict};
 pub use secrets::{
   environment as secret_environment, files_directory as secret_files_directory, filter_granted as filter_granted_secrets,
