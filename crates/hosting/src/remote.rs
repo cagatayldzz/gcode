@@ -146,3 +146,18 @@ pub fn web_repository(url: &str, accounts: &[Account]) -> Option<WebRepository> 
     }
   }
 }
+
+/// The address of lines of a file at one commit on the repository's page. Lines start at 1. A host the app does not know is
+/// addressed like GitHub, whose shape most services share.
+pub fn permalink(repository: &WebRepository, commit: &str, file: &str, first: u32, last: u32) -> String {
+  let path: Vec<String> = file.split('/').map(crate::api::encode).collect();
+  let (path, base) = (path.join("/"), &repository.url);
+  let range = |join: &str| if last > first { format!("#L{first}{join}{last}") } else { format!("#L{first}") };
+  match repository.service.as_str() {
+    "GitLab" => format!("{base}/-/blob/{commit}/{path}{}", range("-")),
+    "Azure DevOps" => {
+      format!("{base}?path=/{path}&version=GC{commit}&line={first}&lineEnd={}&lineStartColumn=1&lineEndColumn=1", last.max(first) + 1)
+    }
+    _ => format!("{base}/blob/{commit}/{path}{}", range("-L")),
+  }
+}

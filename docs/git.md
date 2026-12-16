@@ -241,3 +241,13 @@ The signing and hooks dialog also turns a hook on or off (its executable bit; no
 protected when the service says (`ws_hosting::branch_protection`: GitHub rules, GitLab; nothing for Azure DevOps), and runs
 read-only health checks on request (`ws_git::repository_health`: `fsck` connectivity, unfinished operation, detached HEAD, missing
 identity, unpacked objects).
+
+## Conflicts, patches and permalinks
+
+In the merge dialog, a file's **More options → Compare Versions** shows base, ours, theirs and the working result side by side, with
+the number of conflicts still marked in the result.
+
+**Git: Export Patch…** (tracked changes against HEAD) and a commit's **Export Patch…** preview the patch before saving it. **Git: Apply
+Patch…** lists what a patch file changes and whether it fits, and applies it to the working tree only on the button; nothing is staged
+or committed. **Git: Copy Permalink to Selection** copies the address of the selected lines at HEAD on the hosting service and warns
+when HEAD is not pushed or the file has local changes.

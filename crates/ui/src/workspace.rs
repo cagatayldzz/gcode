@@ -89,6 +89,7 @@ mod extension_views;
 mod file_actions;
 mod git;
 mod git_maintenance;
+mod patches;
 // The reflog and the signing dialog.
 mod git_tools;
 mod helpers;
@@ -1431,6 +1432,9 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_stashes))
       .on_action(cx.listener(Self::show_bisect))
       .on_action(cx.listener(Self::show_lfs))
+      .on_action(cx.listener(Self::export_changes_patch))
+      .on_action(cx.listener(Self::import_patch))
+      .on_action(cx.listener(Self::copy_permalink))
       .on_action(cx.listener(Self::show_submodules))
       .on_action(cx.listener(Self::search_commit_messages))
       .on_action(cx.listener(Self::search_commit_changes))

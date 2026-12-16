@@ -124,3 +124,13 @@ fn a_remote_url_is_renamed_in_every_form_it_can_take() {
   assert_eq!(renamed_url("https://dev.azure.com/org/Proj/_git/app", "app", "tool").as_deref(), Some("https://dev.azure.com/org/Proj/_git/tool"));
   assert_eq!(renamed_url("https://github.com/octo/other.git", "app", "tool"), None, "another repository is left alone");
 }
+
+#[test]
+fn a_permalink_names_the_commit_and_the_lines_the_way_each_service_does() {
+  let at = |service: &str| ws_hosting::WebRepository { service: service.into(), url: "https://example.test/o/r".into() };
+  let link = |service: &str, last| ws_hosting::permalink(&at(service), "abc", "src/a b.rs", 3, last);
+  assert_eq!(link("GitHub", 5), "https://example.test/o/r/blob/abc/src/a%20b.rs#L3-L5");
+  assert_eq!(link("GitLab", 5), "https://example.test/o/r/-/blob/abc/src/a%20b.rs#L3-5");
+  assert_eq!(link("GitHub", 3), "https://example.test/o/r/blob/abc/src/a%20b.rs#L3");
+  assert!(link("Azure DevOps", 5).ends_with("?path=/src/a%20b.rs&version=GCabc&line=3&lineEnd=6&lineStartColumn=1&lineEndColumn=1"));
+}
