@@ -1488,3 +1488,29 @@ fn the_commit_graph_lists_the_commits_and_keeps_a_bookmark(cx: &mut TestAppConte
   let projects = ws_storage::ProjectList::load(&data.path().join("projects.json"));
   assert_eq!(projects.projects[0].bookmarked_commits, [id]);
 }
+
+#[gpui_kit::test]
+fn the_stash_bisect_and_lfs_dialogs_open_and_draw(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+  for action in [Box::new(ws_ui::ShowStashes) as Box<dyn gpui_kit::Action>, Box::new(ws_ui::ShowBisect), Box::new(ws_ui::ShowLfs)] {
+    cx.update_window(handle, |_, window, cx| window.dispatch_action(action, cx)).unwrap();
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, "escape");
+    draw_every_window(cx);
+  }
+}

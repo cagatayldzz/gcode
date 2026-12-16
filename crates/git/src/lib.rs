@@ -21,6 +21,12 @@ pub use submodules::{submodules, update_submodules, SubmoduleInfo, SubmoduleStat
 mod search;
 pub use search::{search_commits, FoundCommit, SearchKind, SEARCH_LIMIT};
 // Listing, creating and deleting tags; the reflog.
+mod bisect;
+pub use bisect::{bisect_mark, bisect_reset, bisect_start, bisect_state, Bisect, Mark};
+mod lfs;
+pub use lfs::{lfs, lfs_pull, lfs_track, parse_lfs_files, parse_lfs_patterns, Lfs, LfsFile};
+mod stash;
+pub use stash::{apply_stash, drop_stash, stash_patch, stashes, StashEntry, LARGEST_STASH_PATCH};
 mod graph;
 pub use graph::{graph, lay_out, Edge, GraphRow, GRAPH_LIMIT};
 mod reflog;

@@ -212,7 +212,7 @@ A found commit can get a branch from the dialog.
 
 **Git: Submodules** lists the submodules of the open repository with their state (not cloned, at the recorded commit, at another commit,
 or with uncommitted changes) and an **Update** button that runs `git submodule update --init --recursive` with the user's own credentials
-and never prompts. Git does not overwrite a submodule that has local changes. Guided bisect and LFS management are not done.
+and never prompts. Git does not overwrite a submodule that has local changes.
 
 ## Commit graph, blame and recovery
 
@@ -223,3 +223,14 @@ History menu, and **Bookmarked only** lists just those; bookmarks are `bookmarke
 The line with the cursor is followed by who last changed it (**Settings → Editor → Inline blame** turns it off), and the status bar
 names the commit. In the reflog, **Preview** lists the commits a branch at that entry would bring back (`ws_git::lost_commits`) before
 anything is made.
+
+## Stashes, bisect and LFS
+
+**Git: Manage Stashes** lists every stash, shows what one holds (`stash_patch`, cut at 256 KB), applies it while **keeping** the entry,
+and drops it only after a confirmation. A stash is named by its commit id (`ws_git::stash`), so a stale list cannot hit another one.
+
+**Git: Bisect** starts a search between a commit with a problem (HEAD by default) and an older one without it, from a clean working
+tree, and takes **Has the problem**, **Works** or **Cannot test** until the first bad commit is named; **Stop and Go Back** resets.
+
+**Git: Large Files (LFS)** shows the tracked patterns and files, downloads them and tracks new patterns through `git lfs`; without the
+extension it says how to install it. Every change in these dialogs is one explicit button.
