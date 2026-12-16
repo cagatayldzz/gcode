@@ -136,6 +136,10 @@ actions!(
     ShowReflog,
     // Shows every branch's commits with their lanes.
     ShowCommitGraph,
+    // Lists every stash, finds a faulty commit by bisecting, and shows what Git LFS keeps.
+    ShowStashes,
+    ShowBisect,
+    ShowLfs,
     // Lists the submodules of the open repository and updates them.
     ShowSubmodules,
     // Searches commit messages for a text.
