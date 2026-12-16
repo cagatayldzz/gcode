@@ -80,7 +80,8 @@ mod task_dialog;
 mod terminal;
 mod terminal_layout;
 mod theme;
-pub use theme::{contrast_ratio, palette_contrast};
+mod theme_editor;
+pub use theme::{contrast_of, contrast_ratio, palette_contrast};
 mod trust_list;
 mod updates;
 mod word_select;
@@ -274,6 +275,8 @@ actions!(
     // Keeps a project as a template and starts new projects from one.
     SaveProjectTemplate,
     NewProjectFromTemplate,
+    // Changes colors of the appearances, and imports or exports them.
+    EditThemeColors,
     SplitDown,
     // In a terminal: copy the selection, paste, clear the history.
     CopySelection,

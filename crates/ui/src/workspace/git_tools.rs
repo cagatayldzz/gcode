@@ -345,6 +345,13 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Workflow runs").width(px(720.)).p_5().child(view.clone()));
   }
 
+  /// Open the custom color editor.
+  pub(super) fn edit_theme_colors(&mut self, _: &crate::EditThemeColors, window: &mut Window, cx: &mut Context<Self>) {
+    let settings = self.settings.clone();
+    let view = cx.new(|cx| crate::theme_editor::ThemeEditor::new(settings, window, cx));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Custom colors").width(px(520.)).p_5().child(view.clone()));
+  }
+
   /// Open the editor in which a command's keys are searched, changed and checked for conflicts.
   pub(super) fn edit_shortcuts(&mut self, _: &crate::EditShortcuts, window: &mut Window, cx: &mut Context<Self>) {
     let view = cx.new(|cx| crate::shortcut_editor::ShortcutEditor::new(window, cx));

@@ -98,3 +98,10 @@ the shell that has the keyboard, and a terminal's right-click menu uses the same
   `LEFT_DOCK_WIDTH`, `CHANGE_ROW_HEIGHT`…). Everything else uses Kit size tokens (`gap_2`, `size_5`, `rounded_md`).
 - The Kit sizes icons and dock parts in `rem`, so the theme's `font_size` is **never changed**; gCode's own content sets its text size with `FONT_SIZE`.
 - Colors come from `cx.theme()` or the palette in `theme.rs` (`colors(cx)`), never from raw `rgb`/`hsla`.
+
+## Theme and custom colors
+
+`theme.rs` holds the colors of the light and dark appearance; views read them through `colors(cx)` or `cx.theme()`, and status lines
+use `components::feedback`. **Theme: Edit Custom Colors…** changes twelve of them per appearance (`theme_colors` in the preferences,
+`#rrggbb`), warns where text loses contrast, and imports or exports the changes as `theme.json`. A malformed file is refused with the
+reason; malformed saved entries are ignored.

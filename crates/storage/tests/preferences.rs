@@ -31,6 +31,7 @@ fn preferences_survive_a_save_and_load() {
     inline_blame: false,
     shell_integration: false,
     favorite_commands: vec!["Settings".into()],
+    theme_colors: [("dark.text".to_string(), "#abcdef".to_string())].into(),
     language_server_programs: [("rust".to_owned(), PathBuf::from("/opt/tools/rust-analyzer"))].into(),
   };
   saved.save(&file).unwrap();

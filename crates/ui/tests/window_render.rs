@@ -1514,3 +1514,10 @@ fn the_stash_bisect_and_lfs_dialogs_open_and_draw(cx: &mut TestAppContext) {
     draw_every_window(cx);
   }
 }
+
+#[gpui_kit::test]
+fn the_theme_editor_opens_and_draws(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::EditThemeColors);
+  draw_every_window(cx);
+}
