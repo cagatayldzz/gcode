@@ -203,6 +203,8 @@ pub struct Preferences {
   pub inline_blame: bool,
   /// Have zsh and bash report where commands start and how they end.
   pub shell_integration: bool,
+  /// The palette commands the user starred, by their English title.
+  pub favorite_commands: Vec<String>,
 }
 
 impl Default for Preferences {
@@ -232,6 +234,7 @@ impl Default for Preferences {
       sticky_scroll: true,
       inline_blame: true,
       shell_integration: true,
+      favorite_commands: Vec::new(),
     }
   }
 }
@@ -266,6 +269,7 @@ impl Preferences {
       agent_environment: strings(root.get("agent_environment")),
       sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
+      favorite_commands: strings(root.get("favorite_commands")),
       inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
       language_server_programs: root
@@ -303,6 +307,7 @@ impl Preferences {
       "sticky_scroll": self.sticky_scroll,
       "inline_blame": self.inline_blame,
       "shell_integration": self.shell_integration,
+      "favorite_commands": self.favorite_commands,
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs

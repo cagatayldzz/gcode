@@ -271,6 +271,9 @@ actions!(
     // The focused terminal's commands, and its output with secrets removed.
     ShowCommandHistory,
     ExportTerminalOutput,
+    // Keeps a project as a template and starts new projects from one.
+    SaveProjectTemplate,
+    NewProjectFromTemplate,
     SplitDown,
     // In a terminal: copy the selection, paste, clear the history.
     CopySelection,

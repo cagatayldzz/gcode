@@ -142,3 +142,11 @@ that every translated title still names a palette command. Menus, settings pages
 `ws_index::packages::discover` also reads, as text, which other packages of the same kind in the repository each package lists as a
 dependency (`Package::dependencies`); external packages and ones of another kind with the same name are not edges. **Go to Package** shows
 them next to each package. Nothing is run, and a malformed manifest only loses its edges. Several roots in one window are not done.
+
+## Templates and favorite commands
+
+**Save Project as Template** remembers the open project's folder (`templates.json`); **New Project from Template…** copies it into a
+new or empty folder and opens it. The copy leaves out Git history, dependencies, build output, links, `.env` files (example files are
+kept) and private keys, and nothing in the template is run. A template is limited to 5,000 files and 200 MB.
+
+A star in the command palette puts a command under **Favorites** (`favorite_commands` in the preferences).
