@@ -9,11 +9,11 @@ How the project finds, handles and reports security problems. To report one, see
 | Known vulnerabilities and yanked versions in `Cargo.lock` (RustSec), and that crates come from crates.io only | `security.yml` → *Dependencies*, rules in `deny.toml` | every push to `main`, every pull request, every Monday |
 | Secrets in the whole Git history | `security.yml` → *Secrets* (gitleaks) | the same |
 | Updates of crates and of GitHub Actions | Dependabot (`.github/dependabot.yml`), grouped, weekly; security updates at once | weekly |
-| Third-party actions pinned to a commit | every `uses:` in `.github` names a full commit SHA, with the version it was in a comment; `scripts/tests/security.sh` fails otherwise | every CI run |
+| Actions named by version tag | every `uses:` in `.github` names a major version tag such as `@v8`; `scripts/tests/security.sh` fails otherwise | every CI run |
 | Lint, tests and the rule that `unsafe` code is denied | `ci.yml` and the workspace lints | every change |
 
-The pinned SHAs are what the version tags pointed to when they were written. Dependabot proposes a new SHA together with its version when an action
-is released; read the changes of the action before you merge it.
+Actions are named by their major version tag on purpose, for readability. Dependabot proposes the next major version when an action is
+released; read the changes of the action before you merge it.
 
 Each release carries a software bill of materials (CycloneDX) and signed build provenance; see [Updates](updates.md) for how to check them.
 

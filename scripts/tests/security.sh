@@ -1,17 +1,17 @@
 #!/bin/bash
-# The security checks stay in place: actions are pinned to commits, the scan workflow exists, and an exception in deny.toml cannot be forgotten.
+# The security checks stay in place: actions are named by version tags, the scan workflow exists, and an exception in deny.toml cannot be forgotten.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
 
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
 
-# Every action is pinned to a full commit SHA. A version tag can be moved by the action's owner; a commit cannot. The only exception
-# is an action of this repository, which is reviewed with it.
+# Every action is named by its major version tag (`owner/action@v8`), not by a commit hash: a decision of the project, see AGENTS.md.
+# An action of this repository has no version.
 while IFS= read -r line; do
   [[ "$line" =~ uses:[[:space:]]+(\./[^[:space:]]+) ]] && continue
-  if ! [[ "$line" =~ uses:[[:space:]]+[A-Za-z0-9_./-]+@[0-9a-f]{40}([[:space:]]+#[[:space:]]*v[0-9][^[:space:]]*)?$ ]]; then
-    echo "FAIL: an action is not pinned to a commit, with its version in a comment: $line" >&2
+  if ! [[ "$line" =~ uses:[[:space:]]+[A-Za-z0-9_./-]+@v[0-9]+$ ]]; then
+    echo "FAIL: an action is not named by its major version tag: $line" >&2
     failures=$((failures + 1))
   fi
 done < <(grep -rh "uses:" .github | sed -E 's/^[[:space:]-]*//')
