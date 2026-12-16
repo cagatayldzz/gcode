@@ -183,3 +183,20 @@ fn a_disabled_family_has_no_server_and_a_missing_chosen_program_is_not_started()
   let relative = ServerSettings { programs: [("python".to_owned(), "tools/basedpyright-langserver".into())].into(), ..Default::default() };
   assert_ne!(installed_program("python", &relative), Some("tools/basedpyright-langserver".into()));
 }
+
+#[test]
+fn nested_roots_get_their_own_server_depending_on_the_root_that_is_trusted() {
+  let directory = tempfile::tempdir().unwrap();
+  let outer = directory.path().canonicalize().unwrap();
+  let inner = outer.join("vendor/app");
+  std::fs::create_dir_all(inner.join("src")).unwrap();
+  std::fs::write(outer.join("Cargo.toml"), "[workspace]\n").unwrap();
+  std::fs::write(inner.join("Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
+  let file = inner.join("src/main.rs");
+  std::fs::write(&file, "fn main() {}\n").unwrap();
+  let mut settings = ws_language::ServerSettings::default();
+  settings.programs.insert("rust".into(), "/bin/true".into());
+  let root = |trusted: &std::path::Path| ws_language::find_server_with(&file, Some(trusted), &settings).unwrap().key();
+  assert_ne!(root(&outer), root(&inner));
+  assert_eq!(root(&inner).0, inner);
+}

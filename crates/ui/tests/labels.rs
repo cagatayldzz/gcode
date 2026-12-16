@@ -28,3 +28,11 @@ fn ages_are_written_in_the_largest_whole_unit() {
   assert_eq!(ago(2 * 86400 + 5), "2d ago");
   assert_eq!(time_ago(SystemTime::now() + Duration::from_secs(600)), "just now", "a time in the future is not negative");
 }
+
+#[test]
+fn tabs_with_the_same_file_name_show_the_folders_that_tell_them_apart() {
+  use std::path::Path;
+  let open = [Path::new("/a/ui/src/mod.rs"), Path::new("/a/git/src/mod.rs"), Path::new("/a/lib.rs")];
+  let name = |index: usize| labels::tab_name(open[index], open.iter().copied());
+  assert_eq!((name(0), name(1), name(2)), ("mod.rs · ui/src".into(), "mod.rs · git/src".into(), "lib.rs".into()));
+}

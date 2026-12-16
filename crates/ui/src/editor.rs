@@ -1547,7 +1547,8 @@ impl EditorPanel {
       let active = !self.report_active && index == self.tabs.active;
       // Unsaved edits are marked by the dot in the close control, not by the name.
       let dirty = self.is_dirty(path);
-      let name = display_name(path);
+      // Files with the same name are told apart by their folders.
+      let name = crate::labels::tab_name(path, self.tabs.items.iter().map(PathBuf::as_path));
       // Unsaved buffer edits keep their own dot. The name and letter reflect the file's Git status.
       let status = self.file_status.get(path).copied();
       let label = gpui_kit::component::h_flex()

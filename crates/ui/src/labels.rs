@@ -25,3 +25,24 @@ pub(crate) fn size_label(bytes: u64) -> String {
   }
   format!("{value:.1} {}", UNITS[unit])
 }
+
+/// The name a tab shows: the file name, and when another open file has the same name, as many folders above it as it takes to
+/// tell them apart ("mod.rs · ui").
+pub(crate) fn tab_name<'a>(path: &std::path::Path, open: impl Iterator<Item = &'a std::path::Path>) -> String {
+  let Some(name) = path.file_name() else { return path.display().to_string() };
+  let name = name.to_string_lossy().into_owned();
+  let twins: Vec<&std::path::Path> = open.filter(|other| *other != path && other.file_name() == path.file_name()).collect();
+  if twins.is_empty() {
+    return name;
+  }
+  // The folders of a path, nearest first.
+  let folders = |path: &std::path::Path| -> Vec<String> {
+    path.parent().into_iter().flat_map(|parent| parent.components().rev()).map(|part| part.as_os_str().to_string_lossy().into_owned()).collect()
+  };
+  let own = folders(path);
+  let others: Vec<Vec<String>> = twins.into_iter().map(folders).collect();
+  let depth = (1..=own.len()).find(|&depth| others.iter().all(|other| other.get(..depth) != Some(&own[..depth]))).unwrap_or(own.len());
+  let mut shown: Vec<&str> = own[..depth].iter().map(String::as_str).collect();
+  shown.reverse();
+  format!("{name} · {}", shown.join("/"))
+}
