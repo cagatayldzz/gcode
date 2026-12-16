@@ -18,6 +18,7 @@ mod recovery;
 mod ssh_profiles;
 mod templates;
 mod terminal_layouts;
+mod theme_colors;
 mod workspace_export;
 // Versions and migrations of the persisted documents.
 mod schema;
@@ -50,6 +51,7 @@ pub use schema::{
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
 pub use terminal_layouts::{SavedLayout, SavedNode, TerminalLayouts, MAX_DEPTH as MAX_LAYOUT_DEPTH, MAX_PANES, MAX_TABS};
+pub use theme_colors::{export_theme, import_theme, is_color, ThemeColors, THEME_TOKENS};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
 pub use workspace_export::{export_workspace, import_workspace, Imported};

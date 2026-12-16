@@ -5,7 +5,7 @@ use gpui_kit::{
   component::{ActiveTheme as _, Theme, ThemeMode},
   *,
 };
-use ws_storage::{FontChoice, ThemeChoice};
+use ws_storage::{FontChoice, ThemeChoice, ThemeColors};
 
 /// The size of the text the interface draws itself. The kit's own parts (icons, dock tabs) are sized in `rem`,
 /// which stays at the theme's 16 px.
@@ -281,7 +281,12 @@ pub fn contrast_ratio(a: Hsla, b: Hsla) -> f32 {
 
 /// The text pairs of one appearance that are read often, each with its contrast ratio and the least it should have.
 pub fn palette_contrast(dark: bool) -> Vec<(&'static str, f32, f32)> {
-  let c = if dark { Colors::dark() } else { Colors::light() };
+  contrast_of(dark, &ThemeColors::new())
+}
+
+/// [`palette_contrast`] with a user's changes, to warn where they make text hard to read.
+pub fn contrast_of(dark: bool, changes: &ThemeColors) -> Vec<(&'static str, f32, f32)> {
+  let c = palette(dark, Some(changes));
   vec![
     ("text on the window", contrast_ratio(c.text, c.background), 7.0),
     ("text on a panel", contrast_ratio(c.text, c.surface), 7.0),
@@ -292,17 +297,59 @@ pub fn palette_contrast(dark: bool) -> Vec<(&'static str, f32, f32)> {
   ]
 }
 
-/// The colors for the appearance that is showing.
-pub(crate) fn colors(cx: &App) -> Colors {
-  if cx.theme().is_dark() {
-    Colors::dark()
-  } else {
-    Colors::light()
+/// The user's color changes, kept where drawing code can reach them.
+struct CustomColors(ThemeColors);
+
+impl Global for CustomColors {}
+
+/// The built-in colors of one appearance with the user's changes.
+fn palette(dark: bool, changes: Option<&ThemeColors>) -> Colors {
+  let mut colors = if dark { Colors::dark() } else { Colors::light() };
+  let mode = if dark { "dark." } else { "light." };
+  for (key, value) in changes.into_iter().flatten() {
+    let (Some(token), Some(color)) = (key.strip_prefix(mode), project_color(value)) else { continue };
+    if let Some(slot) = colors.slot(token) {
+      *slot = color;
+    }
+  }
+  colors
+}
+
+impl Colors {
+  /// The color a theme file names.
+  fn slot(&mut self, token: &str) -> Option<&mut Hsla> {
+    Some(match token {
+      "background" => &mut self.background,
+      "text" => &mut self.text,
+      "text_secondary" => &mut self.text_secondary,
+      "surface" => &mut self.surface,
+      "surface_alt" => &mut self.surface_alt,
+      "widget" => &mut self.widget,
+      "border" => &mut self.border,
+      "accent" => &mut self.accent,
+      "link" => &mut self.link,
+      "new" => &mut self.new,
+      "deleted" => &mut self.deleted,
+      "modified" => &mut self.modified,
+      _ => return None,
+    })
   }
 }
 
+/// The color a token has in one appearance with the changes applied, for the editor's swatch.
+pub(crate) fn default_color(dark: bool, token: &str, changes: &ThemeColors) -> Hsla {
+  let mut colors = palette(dark, Some(changes));
+  colors.slot(token).map(|color| *color).unwrap_or_default()
+}
+
+/// The colors for the appearance that is showing.
+pub(crate) fn colors(cx: &App) -> Colors {
+  palette(cx.theme().is_dark(), cx.try_global::<CustomColors>().map(|custom| &custom.0))
+}
+
 /// Applies the chosen appearance (the system's, unless the user picked one) with the app's colors and fonts.
-pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size: u32, window: &mut Window, cx: &mut App) {
+pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size: u32, changes: &ThemeColors, window: &mut Window, cx: &mut App) {
+  cx.set_global(CustomColors(changes.clone()));
   match choice {
     ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
     ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),

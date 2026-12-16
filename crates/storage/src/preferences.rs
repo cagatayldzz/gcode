@@ -205,6 +205,8 @@ pub struct Preferences {
   pub shell_integration: bool,
   /// The palette commands the user starred, by their English title.
   pub favorite_commands: Vec<String>,
+  /// Colors changed on top of the built-in appearances.
+  pub theme_colors: crate::ThemeColors,
 }
 
 impl Default for Preferences {
@@ -235,6 +237,7 @@ impl Default for Preferences {
       inline_blame: true,
       shell_integration: true,
       favorite_commands: Vec::new(),
+      theme_colors: Default::default(),
     }
   }
 }
@@ -269,6 +272,7 @@ impl Preferences {
       agent_environment: strings(root.get("agent_environment")),
       sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
+      theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
       favorite_commands: strings(root.get("favorite_commands")),
       inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
@@ -308,6 +312,7 @@ impl Preferences {
       "inline_blame": self.inline_blame,
       "shell_integration": self.shell_integration,
       "favorite_commands": self.favorite_commands,
+      "theme_colors": self.theme_colors,
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs

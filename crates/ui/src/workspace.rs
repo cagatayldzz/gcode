@@ -674,8 +674,8 @@ impl Workspace {
     let title_suffix = if ws_simulations::is_active(cx) { " — Simulation" } else { "" };
     window.set_window_title(&format!("{} — {}{title_suffix}", ws_product::NAME, profile.name));
     {
-      let preferences = &settings.read(cx).preferences;
-      apply_theme(preferences.theme, preferences.font, preferences.code_font_size, window, cx);
+      let preferences = settings.read(cx).preferences.clone();
+      apply_theme(preferences.theme, preferences.font, preferences.code_font_size, &preferences.theme_colors, window, cx);
     }
     let placement = Rc::new(Cell::new(None));
     let (dock, _skin) = DockSkin::dock_area("workspace-dock", Some(1), window, cx);
@@ -925,7 +925,7 @@ impl Workspace {
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
             eprintln!("Could not save the settings: {error}");
           }
-          apply_theme(preferences.theme, preferences.font, preferences.code_font_size, window, cx);
+          apply_theme(preferences.theme, preferences.font, preferences.code_font_size, &preferences.theme_colors, window, cx);
           // A changed choice of language servers applies to the open files at once.
           for editor in this.editor_panels() {
             editor.update(cx, |editor, cx| editor.refresh_language_servers(window, cx));
@@ -952,8 +952,8 @@ impl Workspace {
       scripts_discovery: None,
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
-        let preferences = &this.settings.read(cx).preferences;
-        apply_theme(preferences.theme, preferences.font, preferences.code_font_size, window, cx)
+        let preferences = this.settings.read(cx).preferences.clone();
+        apply_theme(preferences.theme, preferences.font, preferences.code_font_size, &preferences.theme_colors, window, cx)
       }),
       // Changes made in another app (an editor, another Git client, a terminal) show up as soon as the window is back.
       _editor: cx.observe(&editor_panel, |_, _, cx| cx.notify()),
@@ -1444,6 +1444,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::export_terminal_output))
       .on_action(cx.listener(Self::save_template))
       .on_action(cx.listener(Self::new_from_template))
+      .on_action(cx.listener(Self::edit_theme_colors))
       .on_action(cx.listener(Self::export_changes_patch))
       .on_action(cx.listener(Self::import_patch))
       .on_action(cx.listener(Self::copy_permalink))

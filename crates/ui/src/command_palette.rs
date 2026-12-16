@@ -175,6 +175,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("New Project from Template…", &["boilerplate", "starter", "create"], crate::NewProjectFromTemplate),
     entry("Add Profile", &["account", "workspace"], AddProfile),
     entry("Edit Profiles", &["account", "workspace"], EditProfiles),
+    entry("Theme: Edit Custom Colors…", &["appearance", "import", "export", "contrast"], crate::EditThemeColors),
     entry("Settings", &["preferences", "theme", "font"], OpenSettings),
     entry("Check for Updates", &["version", "upgrade"], CheckForUpdates),
   ]);

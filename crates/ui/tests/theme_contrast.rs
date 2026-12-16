@@ -18,3 +18,10 @@ fn both_appearances_keep_their_text_readable() {
     }
   }
 }
+
+#[test]
+fn a_custom_color_that_makes_text_faint_is_reported() {
+  let changes = [("light.text".to_string(), "#f0f0f0".to_string())].into();
+  assert!(ws_ui::contrast_of(false, &changes).iter().any(|(_, ratio, least)| ratio < least));
+  assert!(ws_ui::contrast_of(true, &changes).iter().all(|(_, ratio, least)| ratio >= least), "only the light appearance changed");
+}
