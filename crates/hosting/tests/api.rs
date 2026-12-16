@@ -638,7 +638,7 @@ fn a_review_is_sent_against_a_commit_and_asking_for_changes_needs_words() {
     _ => (404, "{}".into()),
   });
   let github = connection(Provider::GitHub, &base, None);
-  let line = ws_hosting::LineComment { path: "src/a.rs".into(), line: 12, body: "Why?".into() };
+  let line = ws_hosting::LineComment { path: "src/a.rs".into(), line: 12, old_side: false, body: "Why?".into() };
   ws_hosting::submit_review(&github, &github_repo(), 7, "abc123", ws_hosting::Verdict::RequestChanges, "Please fix", &[line]).unwrap();
   let sent = requests.recv().unwrap();
   let body: serde_json::Value = serde_json::from_str(&sent.body).unwrap();
@@ -663,7 +663,7 @@ fn line_comments_are_read_from_text_and_unsafe_places_are_refused() {
 #[test]
 fn a_review_of_an_outdated_diff_says_to_refresh() {
   let (base, _) = serve(|_, _| (422, r#"{"message":"Line could not be resolved"}"#.into()));
-  let line = ws_hosting::LineComment { path: "a".into(), line: 1, body: "x".into() };
+  let line = ws_hosting::LineComment { path: "a".into(), line: 1, old_side: false, body: "x".into() };
   let error =
     ws_hosting::submit_review(&connection(Provider::GitHub, &base, None), &github_repo(), 7, "old", ws_hosting::Verdict::Comment, "", &[line])
       .unwrap_err();
@@ -730,4 +730,41 @@ fn branch_protection_is_read_with_its_rules_and_left_unknown_where_there_is_none
   let azure = connection(Provider::AzureDevOps, &base, Some("octo"));
   assert_eq!(branch_protection(&azure, &repository(Provider::AzureDevOps), "main").unwrap(), None);
   drop(requests);
+}
+
+#[test]
+fn a_pull_request_diff_keeps_renames_omits_binaries_and_marks_outdated_comments() {
+  let (base, _) = serve(|_, target| match target {
+    t if t.starts_with("/api/v3/repos/octo/app/pulls/7/files") => (
+      200,
+      r#"[{"filename":"new.rs","previous_filename":"old.rs","status":"renamed","patch":"@@ -1 +1 @@\n-a\n+b"},
+          {"filename":"logo.png","status":"added"},
+          {"filename":"gone.rs","status":"removed","patch":"@@ -1 +0,0 @@\n-x"}]"#
+        .into(),
+    ),
+    t if t.starts_with("/api/v3/repos/octo/app/pulls/7/comments") => (
+      200,
+      r#"[{"user":{"login":"ann"},"path":"new.rs","line":1,"body":"ok"},{"user":{"login":"bob"},"path":"new.rs","line":null,"body":"old"}]"#.into(),
+    ),
+    _ => (404, "{}".into()),
+  });
+  let diff = ws_hosting::pull_request_diff(&connection(Provider::GitHub, &base, None), &github_repo(), 7).unwrap();
+  assert!(diff.patch.contains("rename from old.rs\nrename to new.rs\n--- a/old.rs\n+++ b/new.rs\n@@ -1 +1 @@\n-a\n+b\n"), "{}", diff.patch);
+  assert!(diff.patch.contains("--- a/gone.rs\n+++ /dev/null\n"));
+  assert_eq!(diff.omitted, ["logo.png"]);
+  assert_eq!((diff.comments[0].line, diff.comments[1].line), (Some(1), None));
+}
+
+#[test]
+fn a_review_the_token_may_not_send_says_so_and_a_removed_line_is_on_the_left() {
+  let (base, requests) = serve(|_, _| (403, r#"{"message":"Resource not accessible by personal access token"}"#.into()));
+  let line = ws_hosting::LineComment { path: "a".into(), line: 2, old_side: true, body: "why removed?".into() };
+  let error =
+    ws_hosting::submit_review(&connection(Provider::GitHub, &base, None), &github_repo(), 7, "abc", ws_hosting::Verdict::Comment, "", &[line])
+      .unwrap_err();
+  assert_eq!(error.kind, ws_hosting::ErrorKind::Permission);
+  let body: serde_json::Value = serde_json::from_str(&requests.recv().unwrap().body).unwrap();
+  assert_eq!(body["comments"][0]["side"], "LEFT");
+  let azure = connection(Provider::AzureDevOps, "http://127.0.0.1:9", Some("octo"));
+  assert!(ws_hosting::pull_request_diff(&azure, &github_repo(), 7).unwrap_err().message.contains("not available"));
 }

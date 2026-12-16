@@ -3,13 +3,14 @@
 
 use crate::{
   components::soft_input,
+  diff_view::{parse_patch, ShownDiff},
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::{
-  component::{button::Button, h_flex, input::InputState, label::Label, v_flex, Disableable as _, Sizable as _},
+  component::{button::Button, diff::DiffSide, h_flex, input::InputState, label::Label, v_flex, Disableable as _, Sizable as _},
   *,
 };
-use ws_hosting::{LineComment, ReviewStatus, Verdict};
+use ws_hosting::{LineComment, PullRequestDiff, ReviewStatus, Verdict};
 
 /// The dialog's content.
 pub(crate) struct PullRequestReview {
@@ -17,6 +18,9 @@ pub(crate) struct PullRequestReview {
   remote_url: String,
   number: u64,
   status: Option<ReviewStatus>,
+  /// The changes, once read, with their shown form and the service's comments.
+  diff: Option<(PullRequestDiff, Option<ShownDiff>)>,
+  _diff_task: Option<Task<()>>,
   message: Entity<InputState>,
   /// Where a line comment is typed: `path:line comment`.
   line_field: Entity<InputState>,
@@ -33,9 +37,21 @@ impl PullRequestReview {
   /// Open the review of a pull request and read where it stands.
   pub(crate) fn new(accounts: ws_hosting::Accounts, remote_url: String, number: u64, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let message = cx.new(|cx| InputState::new(window, cx).placeholder("Say what you think (needed to ask for changes)"));
-    let line_field = cx.new(|cx| InputState::new(window, cx).placeholder("Line comment: src/a.rs:12 your comment"));
-    let mut this =
-      Self { accounts, remote_url, number, status: None, message, line_field, lines: Vec::new(), busy: false, notice: None, _task: None };
+    let line_field = cx.new(|cx| InputState::new(window, cx).placeholder("Line comment (for a selected line, just the text)"));
+    let mut this = Self {
+      accounts,
+      remote_url,
+      number,
+      status: None,
+      diff: None,
+      _diff_task: None,
+      message,
+      line_field,
+      lines: Vec::new(),
+      busy: false,
+      notice: None,
+      _task: None,
+    };
     this.load(cx);
     this
   }
@@ -45,6 +61,44 @@ impl PullRequestReview {
     self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| {
       "No connected account serves this repository, or its token is missing from the Keychain. Connect it in Settings → Accounts.".into()
     })
+  }
+
+  /// Read the diff and its comments away from the interface thread.
+  fn load_diff(&mut self, cx: &mut Context<Self>) {
+    let Ok((connection, repository)) = self.target() else { return };
+    let number = self.number;
+    let task = cx.background_executor().spawn(async move { ws_hosting::pull_request_diff(&connection, &repository, number) });
+    self._diff_task = Some(cx.spawn(async move |this, cx| {
+      let result = task.await;
+      let _ = this.update(cx, |this, cx| {
+        match result {
+          Ok(diff) => {
+            let shown = parse_patch(&diff.patch).ok().filter(|files| !files.is_empty()).map(|files| ShownDiff::new(files, &diff.patch, cx));
+            this.diff = Some((diff, shown));
+          }
+          Err(error) => this.notice = Some(error.message.into()),
+        }
+        cx.notify();
+      });
+    }));
+  }
+
+  /// Adds a comment on the line selected in the diff, with the text of the comment field.
+  fn comment_on_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let selected = self.diff.as_ref().and_then(|(_, shown)| shown.as_ref()).and_then(|shown| shown.state().read(cx).selected_lines());
+    let body = self.line_field.read(cx).value().trim().to_string();
+    match (selected, body.is_empty()) {
+      (None, _) => self.notice = Some("Select a line in the diff first.".into()),
+      (_, true) => self.notice = Some("Write the comment in the line comment field.".into()),
+      (Some(range), false) => {
+        let line = u32::try_from(range.end()).unwrap_or(u32::MAX);
+        let old_side = range.end_side() == DiffSide::Original;
+        self.lines.push(LineComment { path: range.path().to_string(), line, old_side, body });
+        self.line_field.update(cx, |field, cx| field.set_value("", window, cx));
+        self.notice = None;
+      }
+    }
+    cx.notify();
   }
 
   /// Read the reviews, the checks and the commit the pull request ends at.
@@ -64,7 +118,15 @@ impl PullRequestReview {
       let _ = this.update(cx, |this, cx| {
         this.busy = false;
         match result {
-          Ok(status) => this.status = Some(status),
+          Ok(status) => {
+            // Comments typed against another commit's lines would land on the wrong ones.
+            if this.status.as_ref().is_some_and(|old| old.head != status.head) && !this.lines.is_empty() {
+              this.lines.clear();
+              this.notice = Some("The pull request changed. Your line comments were removed; add them again on the new diff.".into());
+            }
+            this.status = Some(status);
+            this.load_diff(cx);
+          }
           Err(error) => this.notice = Some(error.message.into()),
         }
         cx.notify();
@@ -159,6 +221,18 @@ impl Render for PullRequestReview {
   /// The reviewers, the checks, the message field and the three verdicts.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
+    let diff = self.diff.as_ref().map(|(diff, shown)| {
+      let omitted = (!diff.omitted.is_empty()).then(|| format!("Not shown (binary or too large): {}", diff.omitted.join(", ")));
+      let comments = diff.comments.iter().map(|comment| {
+        let place = comment.line.map_or_else(|| "outdated".to_owned(), |line| line.to_string());
+        Label::new(format!("{} on {}:{place}  {}", comment.author, comment.path, comment.body)).text_size(FONT_SIZE_SM)
+      });
+      v_flex()
+        .gap_1()
+        .children(shown.as_ref().map(|shown| div().h_80().child(shown.with_controls(shown.view(cx), cx))))
+        .children(omitted.map(|text| Label::new(text).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)))
+        .child(v_flex().id("posted-comments").max_h_32().overflow_y_scroll().children(comments))
+    });
     let (reviews, checks) = match &self.status {
       Some(status) => (
         status.reviews.iter().map(|review| format!("{} {}", review.author, review_words(&review.state))).collect::<Vec<_>>(),
@@ -183,13 +257,26 @@ impl Render for PullRequestReview {
       }))
       .child(section("Reviews", reviews, if self.busy { "Loading…" } else { "No reviews yet." }))
       .child(section("Checks", checks, if self.busy { "Loading…" } else { "No checks." }))
+      .children(diff)
       .child(soft_input(&self.message, cx))
       .child(section("Line comments", self.lines.iter().map(|line| format!("{}:{}  {}", line.path, line.line, line.body)).collect(), "None added."))
       .child(
         h_flex()
           .gap_2()
           .child(div().flex_1().child(soft_input(&self.line_field, cx)))
-          .child(Button::new("add-line-comment").small().label("Add").on_click(cx.listener(|this, _, _, cx| this.add_line(cx)))),
+          .child(
+            Button::new("add-line-comment")
+              .small()
+              .label("Add")
+              .tooltip("Written as path:line comment")
+              .on_click(cx.listener(|this, _, _, cx| this.add_line(cx))),
+          )
+          .child(
+            Button::new("comment-on-selection")
+              .small()
+              .label("Add on Selected Line")
+              .on_click(cx.listener(|this, _, window, cx| this.comment_on_selection(window, cx))),
+          ),
       )
       .child(
         h_flex()
