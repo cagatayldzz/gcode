@@ -26,6 +26,8 @@ fn preferences_survive_a_save_and_load() {
     sidebar_width: Some(412),
     language_projects: vec![PathBuf::from("/work/app")],
     agent_environment: vec!["EXAMPLE_API_KEY".into()],
+    disabled_language_servers: vec!["python".into()],
+    language_server_programs: [("rust".to_owned(), PathBuf::from("/opt/tools/rust-analyzer"))].into(),
   };
   saved.save(&file).unwrap();
   assert_eq!(Preferences::load(&file), saved);

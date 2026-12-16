@@ -11,7 +11,11 @@ fn language_ids_cover_the_supported_languages_only() {
   assert_eq!(language_id("a/b.jsx".as_ref()), Some("javascriptreact"));
   assert_eq!(language_id("a/b.rs".as_ref()), Some("rust"));
   assert_eq!(language_id("a/b.py".as_ref()), Some("python"));
-  assert_eq!(language_id("a/b.go".as_ref()), None);
+  assert_eq!(language_id("a/b.go".as_ref()), Some("go"));
+  assert_eq!(language_id("a/b.swift".as_ref()), Some("swift"));
+  assert_eq!(language_id("a/b.h".as_ref()), Some("c"));
+  assert_eq!(language_id("a/b.hpp".as_ref()), Some("cpp"));
+  assert_eq!(language_id("a/b.rb".as_ref()), None);
   assert_eq!(language_id("a/Makefile".as_ref()), None);
 }
 
@@ -134,4 +138,48 @@ fn restarts_back_off_then_stop_and_a_stable_server_starts_over() {
   assert_eq!(backoff.next(start + Duration::from_secs(10)), None);
   // After a long quiet time the allowance is whole again.
   assert_eq!(backoff.next(start + BACKOFF_WINDOW + Duration::from_secs(60)), Some(Duration::from_millis(750)));
+}
+
+/// A trusted project with one empty program that a test can choose as a family's server.
+fn project_with_program(name: &str) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path().canonicalize().unwrap();
+  let program = root.join("tools").join(name);
+  fs::create_dir_all(program.parent().unwrap()).unwrap();
+  fs::write(&program, "").unwrap();
+  (dir, root, program)
+}
+
+#[test]
+fn each_added_family_uses_the_root_its_server_expects_and_only_inside_trust() {
+  use ws_language::{find_server_with, ServerSettings};
+  for (family, program_name, marker, file_name) in
+    [("go", "gopls", "go.mod", "main.go"), ("swift", "sourcekit-lsp", "Package.swift", "App.swift"), ("cpp", "clangd", "CMakeLists.txt", "main.cpp")]
+  {
+    let (_dir, root, program) = project_with_program(program_name);
+    let package = root.join("package");
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::write(package.join(marker), "").unwrap();
+    let file = package.join("src").join(file_name);
+    fs::write(&file, "").unwrap();
+    let settings = ServerSettings { programs: [(family.to_owned(), program.clone())].into(), ..Default::default() };
+    assert_eq!(find_server_with(&file, None, &settings), None, "{family} starts only in a trusted folder");
+    let server = find_server_with(&file, Some(&root), &settings).expect(family);
+    assert_eq!((server.family, &server.program, &server.root), (family, &program, &package));
+  }
+}
+
+#[test]
+fn a_disabled_family_has_no_server_and_a_missing_chosen_program_is_not_started() {
+  use ws_language::{find_server_with, installed_program, ServerSettings};
+  let (_dir, root, program) = project_with_program("basedpyright-langserver");
+  let file = root.join("app.py");
+  fs::write(&file, "").unwrap();
+  let mut settings = ServerSettings { programs: [("python".to_owned(), program.clone())].into(), ..Default::default() };
+  // The arguments are those of the program with the chosen name.
+  assert_eq!(find_server_with(&file, Some(&root), &settings).unwrap().args, ["--stdio"]);
+  settings.disabled.insert("python".to_owned());
+  assert_eq!(find_server_with(&file, Some(&root), &settings), None);
+  let relative = ServerSettings { programs: [("python".to_owned(), "tools/basedpyright-langserver".into())].into(), ..Default::default() };
+  assert_ne!(installed_program("python", &relative), Some("tools/basedpyright-langserver".into()));
 }

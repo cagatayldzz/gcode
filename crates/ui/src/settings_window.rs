@@ -6,6 +6,7 @@ use crate::{
   components::{display_path, soft_input},
   connections::AccountsList,
   disk_usage::DiskUsage,
+  language_servers::LanguageServers,
   profiles::ProfileManager,
   project_manager::ProjectManager,
   secrets_list::SecretsList,
@@ -39,6 +40,7 @@ use ws_storage::{
 pub(crate) enum Page {
   General,
   Editor,
+  LanguageServers,
   ActivityBar,
   ProjectsFolder,
   Projects,
@@ -51,7 +53,7 @@ pub(crate) enum Page {
 
 /// The headings of the list on the left and the pages under each.
 const SECTIONS: [(&str, &[Page]); 4] = [
-  ("Application", &[Page::General, Page::Editor, Page::ActivityBar]),
+  ("Application", &[Page::General, Page::Editor, Page::LanguageServers, Page::ActivityBar]),
   ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
   ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust]),
   ("Product", &[Page::About]),
@@ -68,6 +70,7 @@ impl Page {
     match self {
       Self::General => "General",
       Self::Editor => "Editor",
+      Self::LanguageServers => "Language servers",
       Self::ActivityBar => "Activity bar",
       Self::ProjectsFolder => "Projects folder",
       Self::Projects => "Projects",
@@ -84,6 +87,7 @@ impl Page {
     match self {
       Self::General => "icons/sliders-horizontal.svg",
       Self::Editor => "icons/code.svg",
+      Self::LanguageServers => "icons/server.svg",
       Self::ActivityBar => "icons/panel-left.svg",
       Self::ProjectsFolder => "icons/folder-cog.svg",
       Self::Projects => "icons/folder-git-2.svg",
@@ -100,6 +104,7 @@ impl Page {
     match self {
       Self::General => "How the app looks.".into(),
       Self::Editor => "The size of text in the editor, in a file's changes and in Explorer.".into(),
+      Self::LanguageServers => "The programs that find errors, complete and navigate code. A server runs code of its project, so it starts only in a trusted project. Nothing is installed for you.".into(),
       Self::ActivityBar => "Order the buttons of the bar at the left edge and choose which ones show. A hidden button's shortcut still works.".into(),
       Self::ProjectsFolder => "Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu. See what the projects take on disk and clean the build output.".into(),
       Self::Projects => {
@@ -121,6 +126,7 @@ impl Page {
     match self {
       Self::General => "appearance theme light dark system color mode",
       Self::Editor => "font size text code explorer files preview",
+      Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
       Self::ActivityBar => "buttons order show hide sidebar rail shortcut",
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
       Self::Projects => "list rename color icon category group reorder remove menu title bar",
@@ -154,6 +160,7 @@ pub(crate) struct SettingsWindow {
   trust: Entity<TrustList>,
   disk: Entity<DiskUsage>,
   updates: Entity<UpdatePanel>,
+  language_servers: Entity<LanguageServers>,
   search: Entity<InputState>,
   scroll: ScrollHandle,
   _subscriptions: Vec<Subscription>,
@@ -177,6 +184,7 @@ impl SettingsWindow {
     let secrets = cx.new(|cx| SecretsList::new(model.clone(), window, cx));
     let trust = cx.new(|cx| TrustList::new(model.clone(), workspace.clone(), cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
+    let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
     let subscriptions = vec![
       // A change made here or in another window of the profile redraws the controls.
@@ -206,6 +214,7 @@ impl SettingsWindow {
       trust,
       disk,
       updates,
+      language_servers,
       search,
       scroll: ScrollHandle::new(),
       _subscriptions: subscriptions,
@@ -661,6 +670,7 @@ impl SettingsWindow {
     let content = match self.page {
       Page::General => self.general(cx).into_any_element(),
       Page::Editor => self.editor(cx).into_any_element(),
+      Page::LanguageServers => self.language_servers.clone().into_any_element(),
       Page::ActivityBar => self.activity_bar(cx).into_any_element(),
       Page::ProjectsFolder => v_flex().gap_6().child(self.projects_folder_page(cx)).child(self.disk.clone()).into_any_element(),
       Page::Projects => self.projects.clone().into_any_element(),

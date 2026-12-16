@@ -2,6 +2,7 @@
 
 use serde_json::{json, Value};
 use std::{
+  collections::BTreeMap,
   io,
   path::{Path, PathBuf},
 };
@@ -192,6 +193,10 @@ pub struct Preferences {
   /// Names of inherited environment variables that agent sessions may keep although they look like credentials. Agent sessions start
   /// without the cloud tokens and keys of the app's environment; a name listed here is the user's opt-in for one of them.
   pub agent_environment: Vec<String>,
+  /// Language families whose server the user turned off (`typescript`, `rust`…).
+  pub disabled_language_servers: Vec<String>,
+  /// The program the user chose for a family's language server.
+  pub language_server_programs: BTreeMap<String, PathBuf>,
 }
 
 impl Default for Preferences {
@@ -216,6 +221,8 @@ impl Default for Preferences {
       sidebar_width: None,
       language_projects: Vec::new(),
       agent_environment: Vec::new(),
+      disabled_language_servers: Vec::new(),
+      language_server_programs: BTreeMap::new(),
     }
   }
 }
@@ -248,6 +255,14 @@ impl Preferences {
       sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
+      disabled_language_servers: strings(root.get("disabled_language_servers")),
+      language_server_programs: root
+        .get("language_server_programs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(family, program)| Some((family.clone(), PathBuf::from(program.as_str()?))))
+        .collect(),
     }
   }
 
@@ -273,6 +288,12 @@ impl Preferences {
       "sidebar_width": self.sidebar_width,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
+      "disabled_language_servers": self.disabled_language_servers,
+      "language_server_programs": self
+        .language_server_programs
+        .iter()
+        .map(|(family, program)| (family.clone(), Value::from(program.to_string_lossy().into_owned())))
+        .collect::<serde_json::Map<_, _>>(),
     });
     crate::write_document(path, &crate::PREFERENCES, value)
   }

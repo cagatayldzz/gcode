@@ -3,6 +3,7 @@
 //!
 //! It knows nothing about the interface: problems come out of a channel.
 
+mod discovery;
 mod edits;
 mod formatter;
 mod rename;
@@ -10,15 +11,14 @@ mod semantic;
 mod server;
 mod symbols;
 
+pub use discovery::{family_of, find_server, find_server_with, installed_program, language_id, Adapter, Server, ServerKey, ServerSettings, ADAPTERS};
 pub use edits::apply_text_edits;
 pub use formatter::{find_formatter, Formatter};
 pub use rename::{parse_workspace_edit, preview, FileEdits, Preview};
 mod uri;
 
 pub use semantic::{SemanticToken, SymbolRole};
-pub use server::{
-  find_server, language_id, parse_locations, read_frame, Backoff, Server, ServerKey, Session, Update, UpdateKind, BACKOFF_WINDOW, MAX_RESTARTS,
-};
+pub use server::{parse_locations, read_frame, Backoff, Session, Update, UpdateKind, BACKOFF_WINDOW, MAX_RESTARTS};
 pub use symbols::{parse_workspace_symbols, WorkspaceSymbol, MAX_SYMBOLS};
 pub use uri::{file_path, file_uri};
 

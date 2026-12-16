@@ -172,18 +172,26 @@ folder (`ws_ui::markdown_safety`), so showing a document contacts no server.
 
 ## Language servers
 
-A server is chosen per file and kept per `(root, family)`, so a TypeScript and a Rust server can share a folder.
+A server is chosen per file and kept per `(root, family)`, so a TypeScript and a Rust server can share a folder. The adapters are the
+table `ws_language::ADAPTERS`; `ws_language::find_server_with` picks the program and the project folder:
 
-- **TypeScript and JavaScript:** the project's own server, the bundled one, or `typescript-language-server` on `PATH`.
-- **Rust:** `rust-analyzer` from `PATH`, `~/.cargo/bin` or the usual install folders; its root is the outermost `Cargo.toml` inside
-  the trusted folder. Without a Cargo project there is no server.
-- **Python:** `pyright-langserver`, `basedpyright-langserver` or `pylsp`, looked for first in the project's `.venv`/`venv`, then in the
-  same folders as above. The root is the nearest folder with `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt` or `.git`.
+| Family | Programs tried | Project folder |
+| --- | --- | --- |
+| TypeScript and JavaScript | the project's own, the bundled one, `typescript-language-server` | `tsconfig.json`, `jsconfig.json`, `package.json`, `.git` |
+| Rust | `rust-analyzer` | the outermost `Cargo.toml` (without one there is no server) |
+| Python | `pyright-langserver`, `basedpyright-langserver`, `pylsp` (the project's `.venv`/`venv` first) | `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt`, `.git` |
+| Go | `gopls` | the outermost `go.work`, else the nearest `go.mod` or `.git` |
+| Swift | `sourcekit-lsp` | `Package.swift`, `.git` |
+| C, C++, Objective-C | `clangd` | `compile_commands.json`, `compile_flags.txt`, `CMakeLists.txt`, `.clangd`, `Makefile`, `.git` |
+
+Project folders are searched only inside the trusted root. **Settings → Language servers** shows for each family whether its program was
+found or is running, copies the install command (nothing is installed for the user), turns a family off, chooses another program and
+restarts the running servers. The choices are `disabled_language_servers` and `language_server_programs` in `preferences.json`; a
+change restarts the servers of the open files.
 
 Servers start only for a folder the user trusted (project settings → language servers), because a server runs project code: Cargo build
 scripts and procedural macros for rust-analyzer, the project's environment for Python. A server that stops is restarted after 0.75 s,
 then 1.5 s, 3 s… (at most 30 s), and after five stops within five minutes it is left stopped with a notification (`ws_language::Backoff`).
-Go, Swift and C/C++ adapters, an install helper and a status panel are not done.
 
 ## Rename Symbol
 
