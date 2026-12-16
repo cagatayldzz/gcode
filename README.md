@@ -12,7 +12,7 @@
     <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&sort=semver&color=2ea043"></a>
     <img alt="Signed and notarized" src="https://img.shields.io/badge/release-signed%20%26%20notarized-2ea043?logo=apple&logoColor=white">
     <img alt="Hosting: GitHub, GitLab, Azure DevOps" src="https://img.shields.io/badge/hosting-GitHub%20%C2%B7%20GitLab%20%C2%B7%20Azure%20DevOps-0969da">
-    <img alt="TypeScript language server" src="https://img.shields.io/badge/language%20server-TypeScript-3178c6?logo=typescript&logoColor=white">
+    <img alt="Language servers for TypeScript, Rust, Python, Go, Swift and C" src="https://img.shields.io/badge/language%20servers-TS%20%C2%B7%20Rust%20%C2%B7%20Python%20%C2%B7%20Go%20%C2%B7%20Swift%20%C2%B7%20C-3178c6">
     <img alt="Light and dark" src="https://img.shields.io/badge/theme-light%20%26%20dark-555555">
   </p>
   <p>
@@ -37,8 +37,8 @@
   </tr>
 </table>
 
-Everything a project needs lives in one window: an editor, terminals that keep running while you switch projects, a Git client with
-hunk-level staging, and AI-written commit messages. It follows the system appearance.
+Everything a project needs lives in one window: an editor with language servers, terminals that keep running while you switch
+projects, a Git client with hunk-level staging, and AI-written commit messages. It follows the system appearance, or wears your own colors.
 
 ## Your workspace
 
@@ -46,37 +46,54 @@ hunk-level staging, and AI-written commit messages. It follows the system appear
   <tr>
     <td width="33%" valign="top">
       <h3>Editor</h3>
-      Open files instantly, edit side by side, and search and replace across a project. JavaScript and TypeScript get completion, hover,
-      go to definition and Quick Fix from the project's own language server.<br><br>
+      Open files instantly, edit side by side, and search and replace across a project. Sticky scroll, snippets, breadcrumbs, inline
+      blame and large-file mode are built in.<br><br>
       <a href="apps/gcode-web/guide/editor.md">Editor guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Terminals</h3>
-      Dock a terminal under the editor or switch to a full terminal workspace. Split panes, and run project scripts from the Command
-      Palette.<br><br>
+      Dock a terminal under or beside the editor, or give it the whole window. Split panes, apply layout presets, search your command
+      history and run project scripts.<br><br>
       <a href="apps/gcode-web/guide/terminals.md">Terminal guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Git</h3>
-      Review diffs, stage single hunks and commit what you picked. Compare branches, rebase, and manage linked worktrees. Commit
-      messages can be written for you.<br><br>
+      Review diffs, stage single hunks and commit what you picked. Compare branches, rebase, bisect, and manage stashes, submodules and
+      linked worktrees.<br><br>
       <a href="apps/gcode-web/guide/git-changes.md">Git guide →</a>
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
       <h3>Projects</h3>
-      Create, clone or import projects. Group and star them, and switch between them while their terminals keep running.<br><br>
+      Create, clone or import projects, or start from your own template. Group and star them, and switch between them while their
+      terminals keep running.<br><br>
       <a href="apps/gcode-web/guide/projects.md">Project guide →</a>
     </td>
     <td width="33%" valign="top">
-      <h3>Accounts and issues</h3>
-      Connect GitHub, GitLab or Azure DevOps to browse repositories and open pull requests. The Issues extension shows the issues or work
-      items of the open repository.<br><br>
+      <h3>Accounts and hosting</h3>
+      Connect GitHub, GitLab or Azure DevOps to browse repositories and open pull requests. On GitHub, review pull requests and follow
+      workflow runs.<br><br>
       <a href="apps/gcode-web/guide/accounts.md">Accounts guide →</a>
+    </td>
+    <td width="33%" valign="top">
+      <h3>Secrets and trust</h3>
+      Keep secrets in the system's credential store and hand them only to the trusted projects you choose. Profiles keep work and
+      personal setups apart.<br><br>
+      <a href="docs/hosting.md">How trust works →</a>
     </td>
   </tr>
 </table>
+
+## Code with context
+
+- **Language servers.** TypeScript and JavaScript, Rust, Python, Go, Swift and C/C++/Objective-C: diagnostics, completion, hover, go to
+  definition, find references, rename and Quick Fix. They run only for projects you approve, and **Settings → Language servers** shows
+  which are found. TypeScript is bundled on macOS; install the others yourself.
+- **Find your way.** Go to File, go to any symbol in the project, outline, clickable breadcrumbs, and Go to Package for monorepos.
+- **More than text.** Preview Markdown, SVG and images, view JSON as a tree and CSV or TSV as a table, and inspect binary files as
+  hexadecimal.
+- **Nothing lost.** Unsaved drafts survive restarts and crashes, and a local file history keeps earlier versions.
 
 ## Git, the way you read a diff
 
@@ -84,10 +101,27 @@ Tick the files, pick single lines or hunks, write the message and commit. Histor
 away in the same panel.
 
 - **Stage exactly what you mean.** Partial staging by file, hunk or line, with an inline diff and a *Commit Staged* button.
-- **Merge without leaving the window.** Compare two branches, see how many files would conflict before you merge, and resolve each
-  conflict by taking a side or editing the file. Uncommitted changes in the way can be stashed for the merge.
-- **History and branches.** Browse commits, compare branches by what each side is missing, rebase, and manage linked worktrees.
-- **Hosting.** Connect GitHub, GitLab or Azure DevOps to open pull requests and see a repository's issues.
+- **Merge without leaving the window.** See how many files would conflict before you merge, compare base, ours, theirs and the result,
+  and resolve each conflict by taking a side or editing the file.
+- **Read history.** Browse the commit graph, bookmark commits, search messages and changed text, and recover from the reflog with a
+  preview of what comes back.
+- **Do the rest too.** Stashes, bisect, submodules, tags, Git LFS, patch export and import, permalinks, hooks, signing and repository
+  health checks.
+- **Hosting.** Open pull requests on GitHub, GitLab or Azure DevOps. On GitHub, read the diff, comment on lines and submit a review.
+
+## Terminals that remember
+
+- Each project keeps its own tabs and panes; their layout comes back after a restart, with new shells.
+- With shell integration in zsh and bash, **Command History** lists past commands with their exit status, and long commands announce
+  when they finish.
+- **Export Output** shows the text with common secrets masked before saving it.
+- Named environment profiles, saved SSH connections and `.gcode/tasks.json` keep a project's setup one command away.
+
+## Make it yours
+
+- Edit the theme's colors for light and dark, with contrast warnings, and import or export them.
+- Rebind shortcuts, star favorite commands, and reorder or hide activity bar buttons.
+- Switch layouts, drag the terminal where you want it, or focus with **Zen Mode**.
 
 ## Extensions
 
@@ -96,7 +130,8 @@ switch them off: their button leaves the activity bar and their settings disappe
 
 | Extension | What it adds |
 | --- | --- |
-| **Issues** | The issues of the repository's host: browse, open and close them without leaving the app. |
+| **Issues** | Issues on GitHub and GitLab, work items on Azure Boards: browse, create, edit, comment and close them without leaving the app. |
+| **Notes** | Notes about the open project, kept on your computer, with pinning and search. |
 | **Simulator** | Browse and launch iOS simulators and Android virtual devices, with Android Emulator set up without Android Studio. |
 
 A project can recommend extensions in `.gcode/extensions.json`; they are marked **Recommended** in the Extensions view.
@@ -109,9 +144,12 @@ A project can recommend extensions in `.gcode/extensions.json`; they are marked 
 | `⌘P` | Go to a project file |
 | `⇧⌘F` | Search in the project |
 | `⌘J` | Toggle the terminal |
+| `⌥⌘J` | Dock the terminal below the editor |
+| `⌥⌘Z` | Toggle Zen Mode |
 | `⌘D` | Add the next occurrence of the selection (multiple cursors) |
 | `⌘W` | Close the tab; unsaved files ask to save first |
 | `⇧⌘G` | Open the repository on its hosting service |
+| `⌘,` | Open Settings |
 
 See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
 
