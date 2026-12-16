@@ -9,6 +9,7 @@ use crate::markdown_safety;
 use crate::minimap::{line_styles, Minimap};
 use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
 use crate::occurrences::{next_occurrence, word_at};
+use crate::sticky_scroll::StickyScroll;
 pub(crate) use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -121,6 +122,8 @@ struct ReadyFile {
   /// The approved language server’s symbol overlay, allocated on the first result.
   semantic: Option<semantic_colors::SemanticColors>,
   minimap: Entity<Minimap>,
+  /// The headers of the blocks around the first visible line, kept in sight above the text.
+  sticky: Entity<StickyScroll>,
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
   dirty: bool,
@@ -344,6 +347,11 @@ impl EditorPanel {
   /// Build a read-only editor group used for the Explorer side preview.
   pub fn side_preview(window: &mut Window, cx: &mut Context<Self>) -> Self {
     Self::with_read_only(true, window, cx)
+  }
+
+  /// The editor of an open text file.
+  pub(crate) fn buffer_state(&self, path: &Path) -> Option<Entity<EditorState>> {
+    self.files.get(path).map(|file| file.state.clone())
   }
 
   /// Tell the window which editor group already owns the path.
@@ -1044,6 +1052,7 @@ impl EditorPanel {
     let cursor = selection_matches::observe(&state, cx);
     let jsx_folds = matches!(language, "tsx" | "javascript").then(|| folding::observe_jsx(&state, path.to_path_buf(), cx));
     let minimap = cx.new(|cx| Minimap::new(state.clone(), language, cx));
+    let sticky = cx.new(|cx| StickyScroll::new(state.clone(), cx));
     let config_path = path.to_path_buf();
     let state_id = state.entity_id();
     let indentation_task = cx.spawn(async move |this, cx| {
@@ -1070,6 +1079,7 @@ impl EditorPanel {
         _theme: theme,
         semantic: None,
         minimap,
+        sticky,
         git,
         git_preview: None,
         dirty: false,
@@ -1383,13 +1393,19 @@ impl EditorPanel {
         let Some(file) = self.files.get(path) else { return Vec::new() };
         let cursor = file.state.read(cx).cursor_position();
         let preferences = file.indentation.apply(self.editor_preferences(path));
-        vec![
+        let limited = crate::large_file::features_for(file.bytes as u64).limited();
+        let mut items = vec![
           format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1),
           format!("{}: {}", if preferences.hard_tabs { "Tabs" } else { "Spaces" }, preferences.tab_size),
           "UTF-8".into(),
           if preferences.line_endings.crlf(file.crlf) { "CRLF" } else { "LF" }.into(),
           language_label(path).into(),
-        ]
+        ];
+        if limited {
+          // Says why the minimap, language server and sticky scroll are missing.
+          items.insert(0, "Large file mode".into());
+        }
+        items
       }
     }
   }
@@ -1745,6 +1761,11 @@ impl Render for EditorPanel {
                           });
                         })
                       })
+                      .children(
+                        // Large-file mode and the setting both switch the headers off.
+                        (self.sticky_scroll_enabled(cx) && crate::large_file::features_for(file.bytes as u64).sticky_scroll)
+                          .then(|| file.sticky.clone()),
+                      )
                       .children(file.find.as_ref().map(|(bar, _)| bar.clone())),
                   )
                   // Large-file mode: a big file gets no minimap (see `large_file`).

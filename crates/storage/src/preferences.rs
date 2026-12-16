@@ -197,6 +197,8 @@ pub struct Preferences {
   pub disabled_language_servers: Vec<String>,
   /// The program the user chose for a family's language server.
   pub language_server_programs: BTreeMap<String, PathBuf>,
+  /// Keep the headers of the blocks around the first visible line above the text.
+  pub sticky_scroll: bool,
 }
 
 impl Default for Preferences {
@@ -223,6 +225,7 @@ impl Default for Preferences {
       agent_environment: Vec::new(),
       disabled_language_servers: Vec::new(),
       language_server_programs: BTreeMap::new(),
+      sticky_scroll: true,
     }
   }
 }
@@ -255,6 +258,7 @@ impl Preferences {
       sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
+      sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
       language_server_programs: root
         .get("language_server_programs")
@@ -288,6 +292,7 @@ impl Preferences {
       "sidebar_width": self.sidebar_width,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
+      "sticky_scroll": self.sticky_scroll,
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs

@@ -9,6 +9,6 @@ fn features_switch_off_at_their_stated_sizes() {
   let edge = features_for(MINIMAP_OFF_BYTES - 1);
   assert!(edge.minimap && !edge.limited());
   let large = features_for(MINIMAP_OFF_BYTES.max(LANGUAGE_SERVER_OFF_BYTES));
-  assert!(!large.minimap && !large.language_server && large.limited());
+  assert!(!large.minimap && !large.language_server && !large.sticky_scroll && large.limited());
   assert!(features_for(0).minimap);
 }

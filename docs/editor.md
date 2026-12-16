@@ -204,9 +204,25 @@ References** lists every use of the symbol under the cursor.
 
 ## Large files
 
-A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built and the file is
-not sent to a language server; everything else keeps working. The limits are constants with a test, and the status bar does not yet say that a file is in this mode. Sticky scroll and snippets are
-not done.
+A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built, sticky
+scroll is off and the file is not sent to a language server; the status bar says **Large file mode**. Everything else keeps working.
+
+## Sticky scroll
+
+The lines that open the blocks around the first visible line stay above the text (at most four, outermost first); a click scrolls to
+one. `ws_index::scopes` finds them from indentation alone, so it works for every language; `ws_ui::sticky_scroll` draws them after the
+editor's layout. **Settings → Editor → Sticky scroll** turns it off (`sticky_scroll` in `preferences.json`).
+
+## Snippets
+
+**Insert Snippet** (command palette) lists the snippets of the file's language: the built-in ones of `crates/index/src/snippets.json`
+and those in `snippets.json` next to the profile's `preferences.json`, which come first and replace built-in ones of the same name:
+
+```json
+{ "snippets": [{ "language": "rust", "name": "Main", "body": "fn main() {\n\t$0\n}" }] }
+```
+
+`${1:text}` is a placeholder (the first is selected), `$0` is where the cursor ends up, and a tab becomes the file's indentation.
 
 A language server whose last open file was closed is shut down; opening a file of the project starts it again (`release_problems`). Exited servers are
 restarted with the backoff above or left stopped with a notification. Terminal event queues and redraw coalescing were not changed.

@@ -454,6 +454,8 @@ impl SettingsWindow {
     let palette = colors(cx);
     let code = self.store.0.read(cx).preferences.code_font_size;
     let auto_save = self.store.0.read(cx).preferences.auto_save;
+    let sticky = self.store.0.read(cx).preferences.sticky_scroll;
+    let sticky_store = self.store.clone();
     let conventional = self.store.0.read(cx).preferences.conventional_commits;
     let (store, commit_store) = (self.store.clone(), self.store.clone());
     let theme = cx.theme().clone();
@@ -473,6 +475,14 @@ impl SettingsWindow {
       .child(card(
         &palette,
         vec![
+          row(
+            "Sticky scroll",
+            "Keep the lines that open the current function or block in sight above the text. Off for large files.",
+            Switch::new("sticky-scroll")
+              .checked(sticky)
+              .on_click(move |value, _, cx| sticky_store.update(cx, |preferences| preferences.sticky_scroll = *value)),
+            &palette,
+          ),
           row(
             "Font",
             "GitHub: the system font and Menlo. Geist: Geist and Geist Mono. Inter: Inter, with Geist Mono for code.",
