@@ -36,8 +36,8 @@ pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED}
 pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};
 pub use paths::{data_dir, index_dir, migrate_legacy_data_dir};
 pub use preferences::{
-  ActivityBarLayout, FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK,
-  FONT_SIZES, TERMINAL_SCROLLBACK,
+  ActivityBarLayout, FontChoice, Preferences, TerminalDock, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE,
+  DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, TERMINAL_SCROLLBACK,
 };
 pub use profiles::{delete_profile_files, Profile, ProfileList, DEFAULT_PROFILE};
 pub use project_config::{config_folder, ConfigTask, EditorOverrides, ProjectConfig};

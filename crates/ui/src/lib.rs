@@ -278,6 +278,12 @@ actions!(
     NewProjectFromTemplate,
     // Changes colors of the appearances, and imports or exports them.
     EditThemeColors,
+    // Hides everything but the editor and the terminals, or brings it back.
+    ToggleZenMode,
+    // Arranges the window: editor only, or the terminals below or beside it.
+    LayoutEditor,
+    LayoutTerminalBelow,
+    LayoutTerminalBeside,
     SplitDown,
     // In a terminal: copy the selection, paste, clear the history.
     CopySelection,

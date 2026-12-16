@@ -259,6 +259,7 @@ impl Workspace {
     } else {
       self.terminal_place = place;
       self.show_terminal(window, cx);
+      self.remember_layout(cx);
     }
   }
 
@@ -280,6 +281,7 @@ impl Workspace {
     };
     self.app_settings = None;
     self.show_terminal(window, cx);
+    self.remember_layout(cx);
   }
 
   /// ⌘T: opens a shell in a tab of its own in the open project and shows the terminals.

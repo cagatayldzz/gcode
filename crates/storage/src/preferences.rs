@@ -7,6 +7,38 @@ use std::{
   path::{Path, PathBuf},
 };
 
+/// Where the terminal panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalDock {
+  /// A panel at the right of the editor.
+  #[default]
+  Right,
+  /// A panel under the editor.
+  Bottom,
+  /// The whole area under the title band.
+  Full,
+}
+
+impl TerminalDock {
+  /// Encode the side as its persisted setting name.
+  fn name(self) -> &'static str {
+    match self {
+      Self::Right => "right",
+      Self::Bottom => "bottom",
+      Self::Full => "full",
+    }
+  }
+
+  /// Decode a side and use the default for unknown values.
+  fn from_name(name: &str) -> Self {
+    match name {
+      "bottom" => Self::Bottom,
+      "full" => Self::Full,
+      _ => Self::Right,
+    }
+  }
+}
+
 /// Which colors the interface uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeChoice {
@@ -207,6 +239,10 @@ pub struct Preferences {
   pub favorite_commands: Vec<String>,
   /// Colors changed on top of the built-in appearances.
   pub theme_colors: crate::ThemeColors,
+  /// The sidebar was hidden.
+  pub sidebar_hidden: bool,
+  /// Where the terminal panel was last shown.
+  pub terminal_dock: TerminalDock,
 }
 
 impl Default for Preferences {
@@ -238,6 +274,8 @@ impl Default for Preferences {
       shell_integration: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
+      sidebar_hidden: false,
+      terminal_dock: TerminalDock::default(),
     }
   }
 }
@@ -273,6 +311,8 @@ impl Preferences {
       sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
+      sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
+      terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
       favorite_commands: strings(root.get("favorite_commands")),
       inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
@@ -313,6 +353,8 @@ impl Preferences {
       "shell_integration": self.shell_integration,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,
+      "sidebar_hidden": self.sidebar_hidden,
+      "terminal_dock": self.terminal_dock.name(),
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs
