@@ -90,6 +90,7 @@ mod file_actions;
 mod git;
 mod git_maintenance;
 mod patches;
+mod templates;
 // The reflog and the signing dialog.
 mod git_tools;
 mod helpers;
@@ -433,6 +434,8 @@ pub struct Workspace {
   /// The project and progress of the clone currently owned by this window.
   clone_work: Option<CloneWork>,
   _dialog_subscription: Option<Subscription>,
+  /// Keeps the palette's starred commands saved while it is open.
+  _favorite_subscription: Option<Subscription>,
   /// Retains the active reference query until it returns or is replaced.
   references_task: Option<Task<()>>,
   /// The project settings view, which takes the main area like the terminals do while it is open.
@@ -734,6 +737,7 @@ impl Workspace {
       clone_task: None,
       clone_work: None,
       _dialog_subscription: None,
+      _favorite_subscription: None,
       references_task: None,
       project_settings: None,
       _project_settings_subscription: None,
@@ -1438,6 +1442,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::terminal_grid))
       .on_action(cx.listener(Self::show_command_history))
       .on_action(cx.listener(Self::export_terminal_output))
+      .on_action(cx.listener(Self::save_template))
+      .on_action(cx.listener(Self::new_from_template))
       .on_action(cx.listener(Self::export_changes_patch))
       .on_action(cx.listener(Self::import_patch))
       .on_action(cx.listener(Self::copy_permalink))

@@ -11,12 +11,14 @@ use crate::{
 };
 use gpui_kit::{
   component::{
+    button::{Button, ButtonVariants as _},
     command::{Command, CommandGroup, CommandItem, CommandState},
     h_flex,
     kbd::Kbd,
     label::Label,
-    v_flex, ActiveTheme as _,
+    v_flex, ActiveTheme as _, Sizable as _,
   },
+  prelude::FluentBuilder as _,
   *,
 };
 use std::path::{Path, PathBuf};
@@ -43,6 +45,11 @@ pub(crate) struct CommandChosen(pub PaletteCommand);
 
 impl EventEmitter<CommandChosen> for CommandPalette {}
 
+/// Sent when the user stars a command or takes the star away, with its English title and the new state.
+pub(crate) struct FavoriteToggled(pub &'static str, pub bool);
+
+impl EventEmitter<FavoriteToggled> for CommandPalette {}
+
 /// Associates a searchable label and keywords with the command to dispatch.
 pub(crate) struct Entry {
   label: SharedString,
@@ -60,6 +67,8 @@ pub(crate) struct Entry {
 pub(crate) struct CommandPalette {
   commands: Vec<Entry>,
   projects: Vec<Entry>,
+  /// The English titles of the starred commands, listed first.
+  favorites: Vec<String>,
   state: Entity<CommandState>,
 }
 
@@ -162,6 +171,8 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Trust This Project", &["trust", "workspace", "tasks", "scripts", "credentials"], TrustProject),
     entry("Revoke Trust for This Project", &["revoke", "trust", "workspace", "credentials"], RevokeProjectTrust),
     entry("View Repository on Host", &["github", "gitlab", "browser", "remote"], ViewOnHost),
+    entry("Save Project as Template", &["boilerplate", "starter"], crate::SaveProjectTemplate),
+    entry("New Project from Template…", &["boilerplate", "starter", "create"], crate::NewProjectFromTemplate),
     entry("Add Profile", &["account", "workspace"], AddProfile),
     entry("Edit Profiles", &["account", "workspace"], EditProfiles),
     entry("Settings", &["preferences", "theme", "font"], OpenSettings),
@@ -179,6 +190,7 @@ impl CommandPalette {
     projects: Vec<(PathBuf, String)>,
     open: Option<&Path>,
     worktrees: bool,
+    favorites: Vec<String>,
     locale: crate::strings::Locale,
     window: &mut Window,
     cx: &mut Context<Self>,
@@ -199,7 +211,7 @@ impl CommandPalette {
     for entry in &mut commands {
       entry.label = crate::strings::command_title(locale, entry.english).into();
     }
-    Self { commands, projects, state: cx.new(|cx| CommandState::new(window, cx)) }
+    Self { commands, projects, favorites, state: cx.new(|cx| CommandState::new(window, cx)) }
   }
 
   /// Give keyboard input to the command palette query.
@@ -207,19 +219,30 @@ impl CommandPalette {
     self.state.update(cx, |state, cx| state.focus(window, cx));
   }
 
+  /// The groups that have entries, in the order they are shown.
+  fn sections(&self) -> Vec<(&'static str, Vec<&Entry>)> {
+    let starred = |entry: &&Entry| self.favorites.iter().any(|title| title == entry.english);
+    let sections = vec![
+      ("Favorites", self.commands.iter().filter(starred).collect::<Vec<_>>()),
+      ("Commands", self.commands.iter().filter(|entry| !starred(entry)).collect()),
+      ("Projects", self.projects.iter().collect()),
+    ];
+    sections.into_iter().filter(|(_, entries)| !entries.is_empty()).collect()
+  }
+
   /// Run the selected command through the callback supplied by the workspace.
   fn choose(&mut self, section: usize, row: usize, cx: &mut Context<Self>) {
-    let list = if section == 0 { &self.commands } else { &self.projects };
-    if let Some(entry) = list.get(row) {
+    if let Some(entry) = self.sections().get(section).and_then(|(_, entries)| entries.get(row)) {
       cx.emit(CommandChosen(entry.command.clone()));
     }
   }
 }
 
 /// A row: the label, what the entry adds, and the keys that run its action as the keymap has them now.
-fn item(entry: &Entry, muted: Hsla) -> CommandItem {
+fn item(entry: &Entry, muted: Hsla, starred: bool, palette: WeakEntity<CommandPalette>) -> CommandItem {
   let label = entry.label.clone();
   let detail = entry.detail.clone();
+  let title = entry.english;
   let action = match &entry.command {
     PaletteCommand::Action(action) => Some(action.boxed_clone()),
     PaletteCommand::Project(_) => None,
@@ -242,7 +265,34 @@ fn item(entry: &Entry, muted: Hsla) -> CommandItem {
             .child(Label::new(label.clone()).whitespace_nowrap())
             .child(Label::new(detail.clone()).text_size(FONT_SIZE_SM).text_color(muted).overflow_hidden().whitespace_nowrap().text_ellipsis()),
         )
-        .children(action.as_ref().and_then(|action| Kbd::binding_for_action(action.as_ref(), None, window)).map(|keys| keys.appearance(true)))
+        .child(
+          h_flex()
+            .gap_2()
+            .items_center()
+            .children(action.as_ref().and_then(|action| Kbd::binding_for_action(action.as_ref(), None, window)).map(|keys| keys.appearance(true)))
+            // Projects have no star: they have their own favorites in the project list.
+            .when(!title.is_empty(), |end| {
+              let palette = palette.clone();
+              end.child(
+                Button::new(SharedString::from(format!("favorite-{title}")))
+                  .ghost()
+                  .xsmall()
+                  .label(if starred { "★" } else { "☆" })
+                  .tooltip(if starred { "Remove from favorites" } else { "Add to favorites" })
+                  .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let _ = palette.update(cx, |this, cx| {
+                      this.favorites.retain(|favorite| favorite != title);
+                      if !starred {
+                        this.favorites.push(title.to_owned());
+                      }
+                      cx.emit(FavoriteToggled(title, !starred));
+                      cx.notify();
+                    });
+                  }),
+              )
+            }),
+        )
     })
 }
 
@@ -255,11 +305,10 @@ impl Render for CommandPalette {
       .bordered(false)
       .highlight_matches(false)
       .placeholder("Type a command or a project")
-      .empty(move |_, _, _| Label::new("No command matches.").text_color(muted).p_2())
-      .group(CommandGroup::new().label("Commands").items(self.commands.iter().map(|entry| item(entry, muted))));
-    // The sections are the groups present, so a missing project group never shifts the commands.
-    if !self.projects.is_empty() {
-      palette = palette.group(CommandGroup::new().label("Projects").items(self.projects.iter().map(|entry| item(entry, muted))));
+      .empty(move |_, _, _| Label::new("No command matches.").text_color(muted).p_2());
+    for (title, entries) in self.sections() {
+      let starred = title == "Favorites";
+      palette = palette.group(CommandGroup::new().label(title).items(entries.into_iter().map(|entry| item(entry, muted, starred, this.clone()))));
     }
     v_flex().child(palette.on_confirm(move |index, _, cx| {
       let _ = this.update(cx, |this, cx| this.choose(index.section, index.row, cx));
