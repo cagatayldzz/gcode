@@ -19,6 +19,8 @@ assert_contains "runs-on: macos-15" "$ci" "CI builds the interface on macOS 15, 
 assert_contains "runs-on: ubuntu-24.04" "$ci" "CI lints and tests the core crates on Linux, where runners start at once"
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"
 assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
+assert_not_contains "rust-cache" "$(cat .github/workflows/platforms.yml .github/workflows/quality.yml)" \
+  "workflows nothing waits for leave the 10 GB of cache to the release and CI builds"
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
 assert_contains "bash scripts/ci/test-workspace.sh core" "$ci" "CI tests the core crates"
 assert_contains "core lint" "$ci" "CI invokes the shared lint rules"

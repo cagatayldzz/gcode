@@ -1,6 +1,9 @@
 # The parts that differ between systems, on Windows and Linux: the pseudo-terminal, the credential store, paths and processes, and
 # whether the app starts at all. macOS is covered in full by ci.yml. The release does not wait for this workflow; what is not
 # validated is listed in apps/gcode-web/guide/platforms.md.
+#
+# No Rust cache here on purpose: the repository has 10 GB of cache and drops the oldest entries beyond that. These builds are
+# large and nothing waits for them, so the room goes to the release and CI builds.
 
 name: Platforms
 
@@ -38,10 +41,6 @@ jobs:
             libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev \
             xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: platforms-linux
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the terminal
         timeout-minutes: 15
         run: cargo test --locked -p ws-terminal
@@ -62,10 +61,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: platforms-windows
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the terminal on ConPTY
         timeout-minutes: 15
         run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
