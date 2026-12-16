@@ -109,6 +109,7 @@ mod render_problems;
 mod render_projects;
 mod safe_start;
 mod search;
+mod snippets;
 mod terminal_restore;
 mod terminals;
 mod trust;
@@ -1454,6 +1455,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::toggle_line_comment))
       .on_action(cx.listener(Self::toggle_block_comment))
       .on_action(cx.listener(Self::go_to_line))
+      .on_action(cx.listener(Self::insert_snippet))
       .on_action(cx.listener(Self::show_outline))
       .on_action(cx.listener(Self::format_selection))
       .on_action(cx.listener(Self::next_problem))

@@ -1,0 +1,19 @@
+{
+  "snippets": [
+    { "language": "rust", "name": "Function", "body": "fn ${1:name}() {\n\t$0\n}" },
+    { "language": "rust", "name": "Test", "body": "#[test]\nfn ${1:name}() {\n\t$0\n}" },
+    { "language": "rust", "name": "Implementation", "body": "impl ${1:Type} {\n\t$0\n}" },
+    { "language": "javascript", "name": "Function", "body": "function ${1:name}() {\n\t$0\n}" },
+    { "language": "javascript", "name": "Arrow function", "body": "const ${1:name} = () => {\n\t$0\n};" },
+    { "language": "typescript", "name": "Function", "body": "function ${1:name}(): void {\n\t$0\n}" },
+    { "language": "typescript", "name": "Interface", "body": "interface ${1:Name} {\n\t$0\n}" },
+    { "language": "tsx", "name": "Component", "body": "export function ${1:Component}() {\n\treturn <div>$0</div>;\n}" },
+    { "language": "python", "name": "Function", "body": "def ${1:name}():\n\t$0" },
+    { "language": "python", "name": "Class", "body": "class ${1:Name}:\n\tdef __init__(self):\n\t\t$0" },
+    { "language": "go", "name": "Function", "body": "func ${1:name}() {\n\t$0\n}" },
+    { "language": "go", "name": "Error check", "body": "if err != nil {\n\t${1:return err}\n}" },
+    { "language": "swift", "name": "Function", "body": "func ${1:name}() {\n\t$0\n}" },
+    { "language": "bash", "name": "If", "body": "if ${1:condition}; then\n\t$0\nfi" },
+    { "language": "html", "name": "Document", "body": "<!doctype html>\n<html lang=\"${1:en}\">\n<head>\n\t<meta charset=\"utf-8\">\n</head>\n<body>\n\t$0\n</body>\n</html>" }
+  ]
+}

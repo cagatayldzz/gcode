@@ -1373,3 +1373,48 @@ fn a_click_on_a_folder_of_the_path_above_the_text_selects_it_in_the_explorer(cx:
   })
   .unwrap();
 }
+
+#[gpui_kit::test]
+fn an_outside_change_is_reloaded_and_a_snippet_goes_in_at_the_cursor(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  let file = data.path().join("project").join("lib.rs");
+  fs::write(&file, "old\n").unwrap();
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+  let click = |cx: &mut TestAppContext, id: String| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let id = gpui_kit::ElementId::from(gpui_kit::SharedString::from(id.clone()));
+      let found = window.elements().into_iter().find(|element| element.path().contains(&id)).unwrap_or_else(|| panic!("{id:?}"));
+      let point = found.bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  click(cx, format!("entry-{}", file.display()));
+  // Another program rewrites the file while it has no unsaved changes: the editor takes the new text.
+  fs::write(&file, "// new\n").unwrap();
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+
+  cx.update_window(handle, |_, window, cx| {
+    let viewport = window.viewport_size();
+    let point = gpui_kit::point(viewport.width * 0.65, viewport.height * 0.35);
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  cx.simulate_keystrokes(handle, "cmd-up");
+  cx.dispatch_action(handle, ws_ui::InsertSnippet);
+  draw_every_window(cx);
+  click(cx, "snippet-Function".to_string());
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "fn name() {\n  \n}// new\n", "the body is indented with the file's own indentation");
+}

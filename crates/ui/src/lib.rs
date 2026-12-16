@@ -40,6 +40,7 @@ mod keymap_view;
 pub mod large_file;
 mod pull_request_review;
 mod shortcut_editor;
+mod sticky_scroll;
 pub mod strings;
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
@@ -147,6 +148,8 @@ actions!(
     EditShortcuts,
     // Lists the packages of the open project's monorepo.
     ShowPackages,
+    // Inserts a snippet of the file's language at the cursor.
+    InsertSnippet,
     // Sets a plain variable in the open project's active environment profile.
     SetEnvironmentVariable,
     // Switches or creates the open project's environment profile.

@@ -73,6 +73,7 @@ const TURKISH_COMMANDS: &[(&str, &str)] = &[
   ("Go to Line", "Satıra Git"),
   ("Go to Symbol in Project", "Projede Sembole Git"),
   ("Go to Package", "Pakete Git"),
+  ("Insert Snippet", "Kod Parçacığı Ekle"),
   ("Find in File", "Dosyada Bul"),
   ("Replace in File", "Dosyada Değiştir"),
   ("Find All References", "Tüm Referansları Bul"),
