@@ -29,6 +29,7 @@ fn preferences_survive_a_save_and_load() {
     disabled_language_servers: vec!["python".into()],
     sticky_scroll: false,
     inline_blame: false,
+    shell_integration: false,
     language_server_programs: [("rust".to_owned(), PathBuf::from("/opt/tools/rust-analyzer"))].into(),
   };
   saved.save(&file).unwrap();

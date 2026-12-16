@@ -444,6 +444,15 @@ impl SettingsWindow {
           Switch::new("worktrees").checked(worktrees).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.worktrees = *value)),
           &palette,
         ),
+        row(
+          "Shell integration",
+          "Record where commands start and how they end in new zsh and bash terminals.",
+          Switch::new("shell-integration").checked(self.store.0.read(cx).preferences.shell_integration).on_click({
+            let store = self.store.clone();
+            move |value, _, cx| store.update(cx, |preferences| preferences.shell_integration = *value)
+          }),
+          &palette,
+        ),
         row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
       ],
     )

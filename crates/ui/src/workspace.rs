@@ -1436,6 +1436,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::terminal_two_columns))
       .on_action(cx.listener(Self::terminal_two_rows))
       .on_action(cx.listener(Self::terminal_grid))
+      .on_action(cx.listener(Self::show_command_history))
+      .on_action(cx.listener(Self::export_terminal_output))
       .on_action(cx.listener(Self::export_changes_patch))
       .on_action(cx.listener(Self::import_patch))
       .on_action(cx.listener(Self::copy_permalink))

@@ -152,6 +152,7 @@ impl Terminal {
     program: Option<(String, Vec<String>)>,
     environment: Vec<(String, String)>,
     scrollback: usize,
+    integration: Option<PathBuf>,
     cx: &App,
   ) -> std::io::Result<Started> {
     let (sender, receiver) = futures::channel::mpsc::unbounded::<SessionEvent>();
@@ -170,6 +171,7 @@ impl Terminal {
       // The caller decides which credentials the process may receive (see `Workspace::credential_environment`).
       environment,
       scrollback: Some(scrollback),
+      integration,
     };
     let session = Session::spawn(options, 80, 24, move |event| {
       // Redraws are coalesced: one queued wakeup covers any number that follow.
@@ -285,6 +287,31 @@ impl Terminal {
   pub(crate) fn set_title(&mut self, title: SharedString, cx: &mut Context<Self>) {
     self.title = title;
     cx.notify();
+  }
+
+  /// The commands the shell ran, oldest first.
+  pub(crate) fn commands(&self) -> Vec<ws_terminal::CommandRecord> {
+    self.session.commands()
+  }
+
+  /// The history and screen with secrets removed.
+  pub(crate) fn redacted_text(&self) -> String {
+    self.session.redacted_text()
+  }
+
+  /// Type an earlier command at the prompt again. It holds no line breaks, so nothing runs until the user presses Return.
+  pub(crate) fn insert_command(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+    self.insert_text(command, cx);
+    self.focus_handle.focus(window, cx);
+  }
+
+  /// Scroll to the newest line that holds `text`.
+  pub(crate) fn reveal_text(&mut self, text: &str, cx: &mut Context<Self>) {
+    let start: String = text.chars().take(40).collect();
+    if let Some(found) = self.session.find(&start, true).pop() {
+      self.session.reveal(found);
+      cx.notify();
+    }
   }
 
   /// Types `text` into the program as if it was pasted.

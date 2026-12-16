@@ -101,7 +101,13 @@ impl Workspace {
       }
       (_, program) => program,
     };
-    let started = match Terminal::start(root.clone(), program, environment, self.settings.read(cx).preferences.terminal_scrollback as usize, cx) {
+    let preferences = &self.settings.read(cx).preferences;
+    let scrollback = preferences.terminal_scrollback as usize;
+    // Command marks are for shells the user types in; scripts and agents run as they are.
+    let integration = (preferences.shell_integration && launch.kind == ProcessKind::Shell && program.is_none())
+      .then(|| ws_storage::data_dir().join("shell-integration"))
+      .filter(|folder| ws_terminal::install_shell_integration(folder).is_ok());
+    let started = match Terminal::start(root.clone(), program, environment, scrollback, integration, cx) {
       Ok(started) => started,
       Err(error) => {
         window.push_notification(crate::failure(format!("Could not start {what}: {error}")), cx);
@@ -407,6 +413,55 @@ impl Workspace {
   /// Four terminals in a grid.
   pub(super) fn terminal_grid(&mut self, _: &crate::TerminalGrid, window: &mut Window, cx: &mut Context<Self>) {
     self.apply_terminal_preset(Preset::Grid, window, cx);
+  }
+
+  /// Search the commands of the focused terminal.
+  pub(super) fn show_command_history(&mut self, _: &crate::ShowCommandHistory, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(terminal) = self.focused_terminal(window, cx) else {
+      window.push_notification(Notification::info("Open a terminal first."), cx);
+      return;
+    };
+    let view = cx.new(|cx| crate::command_history::CommandHistory::new(&terminal, window, cx));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Command history").width(px(720.)).p_5().child(view.clone()));
+  }
+
+  /// Show the focused terminal's output with secrets removed, and save it where the user says.
+  pub(super) fn export_terminal_output(&mut self, _: &crate::ExportTerminalOutput, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(terminal) = self.focused_terminal(window, cx) else {
+      window.push_notification(Notification::info("Open a terminal first."), cx);
+      return;
+    };
+    let text = Rc::new(terminal.read(cx).redacted_text());
+    let lines: Rc<Vec<SharedString>> = Rc::new(text.lines().map(|line| line.to_owned().into()).collect());
+    let folder = self.projects.active.clone().unwrap_or_default();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let (muted, mono) = (cx.theme().muted_foreground, cx.theme().mono_font_family.clone());
+      let (text, folder, lines) = (text.clone(), folder.clone(), lines.clone());
+      let list = uniform_list("export-lines", lines.len(), move |range, _, _| {
+        range.map(|line| div().whitespace_nowrap().child(lines[line].clone())).collect()
+      });
+      dialog.centered_modal().title("Export terminal output").width(px(720.)).p_5().child(
+        v_flex()
+          .gap_3()
+          .child(Label::new("Known secrets and token-like text are replaced with [redacted]. Read it through before you share it.").text_color(muted))
+          .child(div().h_80().font_family(mono).text_size(crate::theme::FONT_SIZE_SM).child(list.size_full()))
+          .child(h_flex().justify_end().child(Button::new("save-output").primary().label("Save…").on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            let selected = cx.prompt_for_new_path(&folder, Some("terminal-output.txt"));
+            let text = text.to_string();
+            window
+              .spawn(cx, async move |cx| {
+                let Ok(Ok(Some(destination))) = selected.await else { return };
+                let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
+                let _ = cx.update(|window, cx| match written {
+                  Ok(()) => window.push_notification(Notification::success("The output was saved."), cx),
+                  Err(error) => window.push_notification(crate::failure(format!("Could not write the file: {error}")), cx),
+                });
+              })
+              .detach();
+          }))),
+      )
+    });
   }
 
   /// Shows another tab of the terminals.

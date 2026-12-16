@@ -134,6 +134,8 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Terminal Layout: Two Columns", &["preset", "split"], crate::TerminalTwoColumns),
     entry("Terminal Layout: Two Rows", &["preset", "split"], crate::TerminalTwoRows),
     entry("Terminal Layout: Grid", &["preset", "split", "four"], crate::TerminalGrid),
+    entry("Terminal: Command History…", &["shell", "search", "exit status", "rerun"], crate::ShowCommandHistory),
+    entry("Terminal: Export Output…", &["save", "log", "redact"], crate::ExportTerminalOutput),
     entry("New Terminal", &["shell", "console"], NewTerminal),
     entry("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal),
     entry("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest),

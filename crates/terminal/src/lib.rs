@@ -7,14 +7,18 @@ mod keys;
 mod mouse;
 mod palette;
 pub mod project_scripts;
+mod redact;
 mod search;
 mod session;
+mod shell_integration;
 mod snapshot;
 
 pub use environment::{is_credential_name, without_credentials};
 pub use keys::{dropped_paths, dropped_paths_for, encode_key, paste_bytes, Modifiers};
 pub use mouse::{encode_mouse, MouseAction, MouseButton, MouseEvent};
 pub use palette::{Palette, Rgb};
+pub use redact::redact;
 pub use search::{Highlight, Match};
 pub use session::{Modes, Session, SessionEvent, SessionOptions, DEFAULT_SCROLLBACK, MAX_SCROLLBACK};
+pub use shell_integration::{install_shell_integration, CommandRecord, MAX_COMMANDS};
 pub use snapshot::{Cursor, CursorShape, Snapshot, Span};

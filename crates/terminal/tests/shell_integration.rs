@@ -1,0 +1,97 @@
+//! Runs real zsh and bash shells with the integration and checks the command marks, that printed text cannot forge them, and
+//! that exported output is redacted.
+
+#![cfg(unix)]
+
+use std::{
+  path::Path,
+  sync::mpsc,
+  time::{Duration, Instant},
+};
+use ws_terminal::{install_shell_integration, redact, CommandRecord, Session, SessionEvent, SessionOptions};
+
+/// Start an interactive shell with the integration and an empty home, so no settings of the person running the test apply.
+fn shell(program: &str, arguments: &[&str], home: &Path) -> (Session, mpsc::Receiver<SessionEvent>) {
+  let scripts = home.join("integration");
+  install_shell_integration(&scripts).unwrap();
+  let (sender, receiver) = mpsc::channel();
+  let options = SessionOptions {
+    program: Some((program.into(), arguments.iter().map(|argument| argument.to_string()).collect())),
+    working_directory: Some(home.to_path_buf()),
+    environment: vec![
+      ("HOME".into(), home.display().to_string()),
+      ("ZDOTDIR".into(), home.display().to_string()),
+      ("API_TOKEN".into(), "value-only-the-app-knows".into()),
+    ],
+    integration: Some(scripts),
+    ..Default::default()
+  };
+  let session = Session::spawn(options, 100, 30, move |event| {
+    let _ = sender.send(event);
+  })
+  .unwrap();
+  (session, receiver)
+}
+
+/// Wait until the recorded commands satisfy `ready`.
+fn wait_for(session: &Session, ready: impl Fn(&[CommandRecord]) -> bool) -> Vec<CommandRecord> {
+  let deadline = Instant::now() + Duration::from_secs(15);
+  loop {
+    let commands = session.commands();
+    if ready(&commands) || Instant::now() > deadline {
+      return commands;
+    }
+    std::thread::sleep(Duration::from_millis(20));
+  }
+}
+
+/// Type the commands one after another and check what was recorded.
+fn check(program: &str, arguments: &[&str]) {
+  if !Path::new(program).exists() {
+    return;
+  }
+  let home = tempfile::tempdir().unwrap();
+  let (session, events) = shell(program, arguments, home.path());
+  std::thread::sleep(Duration::from_millis(500));
+  session.write(&b"echo one; echo two\r"[..]);
+  wait_for(&session, |commands| commands.first().is_some_and(|command| command.status.is_some()));
+  session.write(&b"false\r"[..]);
+  wait_for(&session, |commands| commands.len() == 2 && commands[1].status.is_some());
+  // A forged mark and an ordinary title, printed by a program.
+  session.write(&b"printf '\\033]2;si:guess:C:rm -rf /\\007\\033]2;plain title\\007'; echo key=$SHELL_INTEGRATION_NONCE.\r"[..]);
+  let commands = wait_for(&session, |commands| commands.len() == 3 && commands[2].status.is_some());
+  let seen: Vec<_> = commands.iter().map(|command| (command.command.as_str(), command.status)).collect();
+  assert_eq!(&seen[..2], [("echo one; echo two", Some(0)), ("false", Some(1))], "{program}");
+  assert_eq!((commands.len(), seen[2].1), (3, Some(0)), "{program}: {seen:?}");
+  assert!(commands.iter().all(|command| !command.command.starts_with("rm -rf")), "{program}: {seen:?}");
+  let titles: Vec<String> = events.try_iter().filter_map(|event| if let SessionEvent::Title(title) = event { Some(title) } else { None }).collect();
+  assert!(titles.iter().any(|title| title == "plain title"), "{program}: {titles:?}");
+  assert!(titles.iter().all(|title| !title.contains(":D:")), "marks are not shown as titles: {titles:?}");
+
+  session.write(&b"echo $API_TOKEN\r"[..]);
+  wait_for(&session, |commands| commands.len() == 4 && commands[3].status.is_some());
+  let exported = session.redacted_text();
+  assert!(exported.contains("key=.") && exported.contains("[redacted]"), "{program}: {exported}");
+  assert!(!exported.contains("value-only-the-app-knows"), "{program}: {exported}");
+}
+
+#[test]
+fn zsh_reports_commands_and_their_status() {
+  check("/bin/zsh", &["-i"]);
+}
+
+#[test]
+fn bash_reports_commands_and_their_status() {
+  check("/bin/bash", &["--noprofile", "--norc", "-i"]);
+}
+
+#[test]
+fn tokens_keys_and_passwords_are_removed_from_text() {
+  let text = "export API_TOKEN=abc123\ncurl -H 'Authorization: Bearer abc.def' https://user:hunter2@host/x\n\
+              ghp_0123456789abcdef plain\n-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\ndone\n";
+  let redacted = redact(text, &[]);
+  for secret in ["abc123", "abc.def", "hunter2", "ghp_0123456789", "AAAA"] {
+    assert!(!redacted.contains(secret), "{secret} in {redacted}");
+  }
+  assert!(redacted.contains("plain") && redacted.ends_with("done\n") && redacted.contains("https://user:[redacted]@host/x"), "{redacted}");
+}
