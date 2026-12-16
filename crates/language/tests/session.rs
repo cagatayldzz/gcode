@@ -137,3 +137,23 @@ fn shutdown_ends_the_server_and_refuses_later_requests() {
   // The update channel closes once the process is reaped.
   while block_on(updates.next()).is_some() {}
 }
+
+#[test]
+fn repeated_restarts_stay_quick_and_stop_each_server() {
+  const ROUNDS: u32 = 20;
+  let root = tempfile::tempdir().unwrap();
+  let path = root.path().join("index.ts");
+  let started = Instant::now();
+  for _ in 0..ROUNDS {
+    let (session, mut updates) = Session::start(&server(root.path(), "protocol")).unwrap();
+    session.sync(&path, "🦀 workspace");
+    assert!(block_on(updates.next()).is_some(), "the server answered");
+    session.shutdown();
+    // The update channel closes once the watchdog has stopped the session.
+    block_on(async { while updates.next().await.is_some() {} });
+    assert!(!session.is_running());
+  }
+  let average = started.elapsed() / ROUNDS;
+  println!("language server restart: {average:?} on average over {ROUNDS} rounds");
+  assert!(average < std::time::Duration::from_secs(2), "a restart took {average:?}");
+}
