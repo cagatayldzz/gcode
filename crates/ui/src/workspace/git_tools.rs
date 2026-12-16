@@ -418,7 +418,7 @@ impl Workspace {
       // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
       window.defer(cx, move |window, cx| {
         window.open_dialog(cx, move |dialog, _, _| {
-          dialog.centered_modal().title(format!("Pull request #{number}")).width(px(520.)).p_5().child(view.clone())
+          dialog.centered_modal().title(format!("Pull request #{number}")).width(px(760.)).p_5().child(view.clone())
         });
       });
       Ok(())

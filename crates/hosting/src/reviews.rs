@@ -48,9 +48,31 @@ pub enum Verdict {
 pub struct LineComment {
   /// The file, relative to the repository root.
   pub path: String,
-  /// The line in the new version of the file.
+  /// The line in the new version of the file, or in the old one for a removed line.
   pub line: u32,
+  /// The comment is about a line the pull request removes.
+  pub old_side: bool,
   pub body: String,
+}
+
+/// An inline comment already on the pull request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PostedComment {
+  pub author: String,
+  pub path: String,
+  /// The line it sits on now; `None` once the diff moved past it (the comment is outdated).
+  pub line: Option<u32>,
+  pub body: String,
+}
+
+/// The changes of a pull request and the comments on its lines.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PullRequestDiff {
+  /// A unified patch of the files the service gave text for.
+  pub patch: String,
+  /// Files without text here: binary ones and those too large for the service to show.
+  pub omitted: Vec<String>,
+  pub comments: Vec<PostedComment>,
 }
 
 impl LineComment {
@@ -67,7 +89,7 @@ impl LineComment {
     if body.is_empty() {
       return Err("The comment is empty.".into());
     }
-    Ok(Self { path: path.to_owned(), line, body: body.to_owned() })
+    Ok(Self { path: path.to_owned(), line, old_side: false, body: body.to_owned() })
   }
 }
 
@@ -120,6 +142,58 @@ pub fn review_status(connection: &Connection, repository: &RepoRef, number: u64)
   Ok(ReviewStatus { head, reviews: latest, checks })
 }
 
+/// Reads the diff of a pull request and its inline comments.
+pub fn pull_request_diff(connection: &Connection, repository: &RepoRef, number: u64) -> Result<PullRequestDiff, HostingError> {
+  require_github(connection)?;
+  let base = format!("{}/repos/{}/{}/pulls/{number}", connection.api(), repository.namespace, repository.name);
+  let mut diff = PullRequestDiff::default();
+  let files = every_item(connection, format!("{base}/files?per_page={PAGE_SIZE}"), |item| {
+    let name = item["filename"].as_str()?.to_owned();
+    let old = item["previous_filename"].as_str().unwrap_or(&name).to_owned();
+    let status = item["status"].as_str().unwrap_or_default().to_owned();
+    Some((old, name, status, item["patch"].as_str().map(str::to_owned)))
+  })?;
+  for (old, name, status, patch) in files {
+    let Some(patch) = patch else {
+      diff.omitted.push(name);
+      continue;
+    };
+    // The service gives only the hunks; the headers are what a diff viewer needs to tell the files apart.
+    diff.patch.push_str(&format!("diff --git a/{old} b/{name}\n"));
+    match status.as_str() {
+      "added" => diff.patch.push_str(&format!("new file mode 100644\n--- /dev/null\n+++ b/{name}\n")),
+      "removed" => diff.patch.push_str(&format!("deleted file mode 100644\n--- a/{old}\n+++ /dev/null\n")),
+      "renamed" => diff.patch.push_str(&format!("rename from {old}\nrename to {name}\n--- a/{old}\n+++ b/{name}\n")),
+      _ => diff.patch.push_str(&format!("--- a/{old}\n+++ b/{name}\n")),
+    }
+    diff.patch.push_str(&patch);
+    if !patch.ends_with('\n') {
+      diff.patch.push('\n');
+    }
+  }
+  diff.comments = every_item(connection, format!("{base}/comments?per_page={PAGE_SIZE}"), |item| {
+    Some(PostedComment {
+      author: item["user"]["login"].as_str()?.to_owned(),
+      path: item["path"].as_str()?.to_owned(),
+      line: item["line"].as_u64().and_then(|line| u32::try_from(line).ok()),
+      body: item["body"].as_str().unwrap_or_default().to_owned(),
+    })
+  })?;
+  Ok(diff)
+}
+
+/// Every item of a paged list.
+fn every_item<T>(connection: &Connection, url: String, read: impl Fn(&Value) -> Option<T> + Copy) -> Result<Vec<T>, HostingError> {
+  let mut items = Vec::new();
+  let mut cursor = None;
+  loop {
+    let page = listing_page(connection, url.clone(), cursor.as_ref(), false, None, read)?;
+    items.extend(page.items);
+    let Some(next) = page.next else { return Ok(items) };
+    cursor = Some(next);
+  }
+}
+
 /// Sends a review written against the commit `head`. The caller asks the user first: this is visible to everyone on the pull request.
 /// Asking for changes needs a message, because a bare "changes requested" tells the author nothing.
 pub fn submit_review(
@@ -143,8 +217,12 @@ pub fn submit_review(
     Verdict::RequestChanges => "REQUEST_CHANGES",
     Verdict::Comment => "COMMENT",
   };
-  let lines: Vec<Value> =
-    comments.iter().map(|comment| json!({ "path": comment.path, "line": comment.line, "side": "RIGHT", "body": comment.body })).collect();
+  let lines: Vec<Value> = comments
+    .iter()
+    .map(
+      |comment| json!({ "path": comment.path, "line": comment.line, "side": if comment.old_side { "LEFT" } else { "RIGHT" }, "body": comment.body }),
+    )
+    .collect();
   let url = format!("{}/repos/{}/{}/pulls/{number}/reviews", connection.api(), repository.namespace, repository.name);
   connection.request("POST", &url, Some(json!({ "commit_id": head, "event": event, "body": body, "comments": lines }))).map(|_| ()).map_err(|error| {
     match error.kind {
