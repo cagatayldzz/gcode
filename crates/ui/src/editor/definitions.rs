@@ -30,7 +30,7 @@ impl EventEmitter<OpenLocation> for EditorPanel {}
 pub(crate) enum LanguageHint {
   /// The user has not approved language servers for this project.
   NotApproved,
-  /// The project is approved, but no TypeScript server was found in it or on the path.
+  /// The project is approved, but no server was found for the file's language.
   NoServer,
 }
 

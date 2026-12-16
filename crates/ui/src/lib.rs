@@ -29,6 +29,7 @@ mod find_bar;
 mod hosting_listing;
 mod job_scope;
 mod labels;
+mod language_servers;
 mod line_comments;
 mod line_edits;
 // The limits of the Markdown preview, public for their tests.

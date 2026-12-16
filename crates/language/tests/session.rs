@@ -121,3 +121,19 @@ fn semantic_colors_follow_server_roles_and_the_latest_document_version() {
   assert!(session.matches_document(&path, update.version, "new handleClick"));
   assert_eq!(update.kind, UpdateKind::Semantic(vec![SemanticToken { range: 4..15, role: SymbolRole::Function }]));
 }
+
+#[test]
+fn shutdown_ends_the_server_and_refuses_later_requests() {
+  let root = tempfile::tempdir().unwrap();
+  let path = root.path().join("index.ts");
+  let (session, mut updates) = Session::start(&server(root.path(), "protocol")).unwrap();
+  session.sync(&path, "🦀 workspace");
+  assert!(block_on(updates.next()).is_some());
+
+  session.shutdown();
+
+  assert!(!session.is_running());
+  assert!(block_on(session.request("textDocument/hover", json!({}))).is_err());
+  // The update channel closes once the process is reaped.
+  while block_on(updates.next()).is_some() {}
+}

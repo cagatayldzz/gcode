@@ -916,6 +916,10 @@ impl Workspace {
             eprintln!("Could not save the settings: {error}");
           }
           apply_theme(preferences.theme, preferences.font, preferences.code_font_size, window, cx);
+          // A changed choice of language servers applies to the open files at once.
+          for editor in this.editor_panels() {
+            editor.update(cx, |editor, cx| editor.refresh_language_servers(window, cx));
+          }
           cx.notify();
         }),
       ],

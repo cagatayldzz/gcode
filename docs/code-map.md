@@ -26,7 +26,7 @@ repository/
 │   ├── hosting/           hosting-service accounts and APIs
 │   ├── tracker/           issues of GitHub, GitLab and Azure Boards behind one interface (list, create, edit, close, comment, lock, labels, milestones); used by the Issues panel and `ws-cli`
 │   ├── activity/         activity log (debug button opens its bottom panel)
-│   ├── language/          language server client (errors, warnings) and formatter programs
+│   ├── language/          language server adapters and client (errors, warnings) and formatter programs
 │   ├── simulations/      debug workflow fixtures and shared update control
 │   ├── updater/           self-update
 │   ├── version/           version comparison

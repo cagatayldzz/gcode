@@ -46,7 +46,7 @@ mod line_highlighter;
 use line_highlighter::LineHighlighter;
 mod preview_types;
 use preview_types::{DecodedImage, ImagePreview, PreviewFormat};
-mod problems;
+pub(crate) mod problems;
 mod rename;
 pub(crate) use rename::RenamePlan;
 mod selection_matches;
@@ -313,6 +313,8 @@ pub(crate) struct EditorPanel {
   languages: HashMap<ws_language::ServerKey, Option<ProjectLanguage>>,
   /// How often each server stopped lately, to space out and finally stop restarting it.
   language_restarts: HashMap<ws_language::ServerKey, ws_language::Backoff>,
+  /// The server choices the running servers were started with.
+  applied_server_settings: ws_language::ServerSettings,
   /// The server each open file belongs to, or `None` when no server handles the file.
   servers: HashMap<PathBuf, Option<Server>>,
   /// The errors and warnings of each file, as the server last reported them.
@@ -478,6 +480,7 @@ impl EditorPanel {
       language_hint_given: false,
       languages: HashMap::new(),
       language_restarts: HashMap::new(),
+      applied_server_settings: Default::default(),
       servers: HashMap::new(),
       problems: HashMap::new(),
       sync_tasks: HashMap::new(),

@@ -106,7 +106,7 @@ file; `ProjectIndex::open` uses the saved one while nothing changed, else walks 
 | `preferences.json` | `Preferences` | on each settings change |
 | `editor-recovery/<path-hash>.json` | Unsaved text, file path and original disk version | background checkpoints about every 500 ms while changes are pending, and before normal quit |
 
-`preferences.json` also keeps `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
+`preferences.json` also keeps `disabled_language_servers` and `language_server_programs` (see editor) and `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
 
 ## The config folder of a project
 

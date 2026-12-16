@@ -1304,3 +1304,34 @@ fn jsx_fold_keeps_its_closing_line_and_stays_visible_at_the_scroll_limit(cx: &mu
   })
   .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+    window.render_frame(cx);
+    let page = gpui_kit::ElementId::from("settings-page-Language servers");
+    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page's navigation label").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    for family in ["typescript", "rust", "python", "go", "swift", "cpp"] {
+      assert!(window.try_find(gpui_kit::SharedString::from(format!("server-enabled-{family}"))).is_some(), "{family} is listed");
+    }
+    window.click("server-enabled-go", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  let saved = ws_storage::Preferences::load(&data.path().join("preferences.json"));
+  assert_eq!(saved.disabled_language_servers, ["go"]);
+}

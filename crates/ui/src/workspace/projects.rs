@@ -45,16 +45,18 @@ impl Workspace {
   /// Says why ⌘-click found no definition: the project's language servers are not approved yet (with a button for it), or none was found.
   pub(super) fn explain_language_servers(&mut self, hint: &LanguageHint, window: &mut Window, cx: &mut Context<Self>) {
     let notification = match hint {
-      LanguageHint::NotApproved => Notification::info("Go to definition needs the project's language server, which runs code from the project. Approve it once for this project.")
-        .id::<EnableProjectLanguageServers>()
-        .action(|_, _, _| {
-          Button::new("enable-language-servers").primary().small().label("Enable").on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
-          })
-        }),
-      LanguageHint::NoServer => Notification::info(
-        "No TypeScript language server was found. Install typescript or typescript-language-server in the project, or typescript-language-server globally.",
-      ),
+      LanguageHint::NotApproved => Notification::info(
+        "Go to definition needs the project's language server, which runs code from the project. Approve it once for this project.",
+      )
+      .id::<EnableProjectLanguageServers>()
+      .action(|_, _, _| {
+        Button::new("enable-language-servers").primary().small().label("Enable").on_click(|_, window, cx| {
+          window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
+        })
+      }),
+      LanguageHint::NoServer => {
+        Notification::info("No language server was found for this file. Settings → Language servers shows what each language needs.")
+      }
     };
     window.push_notification(notification, cx);
   }
@@ -538,6 +540,24 @@ pub(super) fn save_placement(latest: &Cell<Option<WindowPlacement>>) {
   if let Some(placement) = latest.take() {
     if let Err(error) = placement.save(&WindowPlacement::default_path()) {
       eprintln!("Could not save the window size: {error}");
+    }
+  }
+}
+
+// What the settings page shows and does about the servers of this window's editors.
+impl Workspace {
+  /// The running language servers of every editor group, each project folder and family once.
+  pub(crate) fn running_language_servers(&self, cx: &App) -> Vec<ws_language::ServerKey> {
+    let mut running: Vec<_> = self.editor_panels().flat_map(|panel| panel.read(cx).running_language_servers()).collect();
+    running.sort();
+    running.dedup();
+    running
+  }
+
+  /// Restart the servers of every editor group, with a fresh restart allowance.
+  pub(crate) fn restart_language_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    for panel in self.editor_panels() {
+      panel.update(cx, |editor, cx| editor.restart_language_servers(window, cx));
     }
   }
 }

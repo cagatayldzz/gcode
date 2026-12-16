@@ -22,6 +22,41 @@ pub(crate) struct FileProblems {
 }
 
 impl EditorPanel {
+  /// What the profile says about the servers.
+  fn server_settings(&self, cx: &App) -> ws_language::ServerSettings {
+    self.tab_preferences.as_ref().map(|store| server_settings(&store.0.read(cx).preferences)).unwrap_or_default()
+  }
+
+  /// Applies a changed choice of servers: stops the running ones so the next sync starts the ones now chosen.
+  pub(crate) fn refresh_language_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.server_settings(cx) != self.applied_server_settings {
+      self.restart_language_servers(window, cx);
+    }
+  }
+
+  /// Stops every server of this group and starts the one of the shown file again, with a fresh restart allowance.
+  pub(crate) fn restart_language_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.applied_server_settings = self.server_settings(cx);
+    let Some(root) = self.trusted_language_root.clone() else { return };
+    self.disable_language_servers(cx);
+    self.language_hint_given = false;
+    self.trusted_language_root = Some(root);
+    if let Some(path) = self.active_file().map(Path::to_path_buf) {
+      self.sync_problems(&path, window, cx);
+    }
+    cx.notify();
+  }
+
+  /// The servers of this group that are running, for the settings page.
+  pub(crate) fn running_language_servers(&self) -> Vec<ws_language::ServerKey> {
+    self
+      .languages
+      .iter()
+      .filter(|(_, language)| language.as_ref().is_some_and(|language| language.session.is_running()))
+      .map(|(key, _)| key.clone())
+      .collect()
+  }
+
   /// Keep the language server in sync with the file currently shown in the editor.
   pub(crate) fn sync_shown_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
     if !self.servers.contains_key(path) {
@@ -109,8 +144,13 @@ impl EditorPanel {
     if !crate::large_file::features_for(file.bytes as u64).language_server {
       return;
     }
-    let server =
-      self.servers.entry(path.to_path_buf()).or_insert_with(|| ws_language::find_server(path, self.trusted_language_root.as_deref())).clone();
+    let settings = self.server_settings(cx);
+    let server = self
+      .servers
+      .entry(path.to_path_buf())
+      .or_insert_with(|| ws_language::find_server_with(path, self.trusted_language_root.as_deref(), &settings))
+      .clone();
+    self.applied_server_settings = settings;
     let Some(server) = server else { return };
     let text = file.state.read(cx).value();
     // The first file of a server starts it; the rest reuse the session.
@@ -365,5 +405,13 @@ impl EditorPanel {
     self.reveal_position(&path, line as usize, column as usize, window, cx);
     self.focus_document(window, cx);
     true
+  }
+}
+
+/// The server choices stored in the profile's preferences.
+pub(crate) fn server_settings(preferences: &ws_storage::Preferences) -> ws_language::ServerSettings {
+  ws_language::ServerSettings {
+    disabled: preferences.disabled_language_servers.iter().cloned().collect(),
+    programs: preferences.language_server_programs.clone(),
   }
 }
