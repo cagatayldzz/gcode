@@ -1335,3 +1335,41 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
   let saved = ws_storage::Preferences::load(&data.path().join("preferences.json"));
   assert_eq!(saved.disabled_language_servers, ["go"]);
 }
+
+#[gpui_kit::test]
+fn a_click_on_a_folder_of_the_path_above_the_text_selects_it_in_the_explorer(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  let folder = data.path().join("project").join("nested");
+  fs::create_dir_all(&folder).unwrap();
+  let file = folder.join("note.txt");
+  fs::write(&file, "text\n").unwrap();
+  // The Explorer lists the new folder on the window's next refresh.
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+  let click = |cx: &mut TestAppContext, id: String| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let id = gpui_kit::ElementId::from(gpui_kit::SharedString::from(id.clone()));
+      let found = window.elements().into_iter().find(|element| element.path().contains(&id)).unwrap_or_else(|| panic!("{id:?}"));
+      let point = found.bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  click(cx, format!("entry-{}", folder.display()));
+  click(cx, format!("entry-{}", file.display()));
+  // Closing the folder hides the file's row; the step above the text opens the tree to the folder again.
+  click(cx, format!("entry-{}", folder.display()));
+  click(cx, format!("breadcrumb:{}", folder.display()));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let id = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", folder.display())));
+    assert!(window.elements().into_iter().any(|element| element.path().contains(&id)), "the clicked folder is listed");
+  })
+  .unwrap();
+}

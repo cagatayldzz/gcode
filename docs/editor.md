@@ -128,7 +128,7 @@ direct edits to the current file and verifies that the document has not changed 
 ## Path above the text
 
 Under the tabs a line shows the open file's path from the project's folder, one step per folder, with the file's icon at the end
-(`EditorPanel::render_breadcrumb`). The breadcrumb, Explorer, and editor tabs share embedded SVGs for 50 extension types and common project files.
+(`EditorPanel::render_breadcrumb`). A click on a step shows that folder or file in the Explorer. The breadcrumb, Explorer, and editor tabs share embedded SVGs for 50 extension types and common project files.
 
 Each editor group has a scrollable tab strip with fixed split and menu buttons. **Show Opened Editors** searches that group's open
 tabs in recently used order. The menu also closes all or saved tabs and controls the profile's preview-tab preference.
@@ -199,8 +199,8 @@ then 1.5 s, 3 s… (at most 30 s), and after five stops within five minutes it i
 workspace edit (`ws_language::parse_workspace_edit`). Only text edits inside the trusted folder are accepted; a server that asks to
 create, rename or delete a file, or to write elsewhere, is refused whole. The edits are applied to the current text of each file
 (`preview`, UTF-16 columns) and listed with their counts. **Apply** writes only if every file still has the text the preview was made
-from; open files change through the editor so undo works, the others are written to disk. Find All References already exists; workspace
-symbols and clickable breadcrumbs are not done.
+from (`ws_language::stale_file`); open files change through the editor so undo works, the others are written to disk. **Find All
+References** lists every use of the symbol under the cursor.
 
 ## Large files
 
@@ -215,4 +215,4 @@ restarted with the backoff above or left stopped with a notification. Terminal e
 
 **Go to Symbol in Project** asks for part of a name and sends `workspace/symbol` to the active file's language server. The answer is read by
 `ws_language::parse_workspace_symbols`: only files inside the trusted project folder with a position are kept, at most 200, and choosing
-one opens it at its line. Breadcrumbs are not done.
+one opens it at its line.

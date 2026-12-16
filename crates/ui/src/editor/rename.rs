@@ -60,14 +60,12 @@ impl EditorPanel {
   /// Writes a previewed rename. Every file must still have the text the preview was made from, or nothing is written: a rename
   /// that half-applies leaves a project that does not build.
   pub(crate) fn apply_rename(&mut self, plan: &RenamePlan, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-    for preview in &plan.previews {
-      let current = match self.files.get(&preview.path) {
-        Some(file) => file.state.read(cx).value().to_string(),
-        None => std::fs::read_to_string(&preview.path).map_err(|error| format!("Could not read {}: {error}", preview.path.display()))?,
-      };
-      if current != preview.before {
-        return Err(format!("{} changed after the preview. Rename again.", preview.path.display()));
-      }
+    let current = |path: &Path| match self.files.get(path) {
+      Some(file) => Some(file.state.read(cx).value().to_string()),
+      None => std::fs::read_to_string(path).ok(),
+    };
+    if let Some(path) = ws_language::stale_file(&plan.previews, current) {
+      return Err(format!("{} changed after the preview. Rename again.", path.display()));
     }
     for preview in &plan.previews {
       match self.files.get(&preview.path) {

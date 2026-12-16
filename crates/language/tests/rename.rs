@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use std::{collections::HashMap, path::Path};
-use ws_language::{file_uri, parse_workspace_edit, preview};
+use ws_language::{file_uri, parse_workspace_edit, preview, stale_file};
 
 fn edit(line: u32, from: u32, to: u32, text: &str) -> serde_json::Value {
   json!({ "range": { "start": { "line": line, "character": from }, "end": { "line": line, "character": to } }, "newText": text })
@@ -50,4 +50,18 @@ fn an_edit_that_does_not_fit_the_text_fails_the_preview_and_nothing_is_invented(
   assert!(preview(&files, |_| Some("one line\n".into())).is_err());
   assert!(preview(&files, |_| None).unwrap_err().contains("Could not read"));
   assert!(parse_workspace_edit(&json!({}), root).unwrap().is_empty());
+}
+
+#[test]
+fn a_preview_made_from_old_text_is_stale_when_any_of_its_files_changed_or_vanished() {
+  let root = Path::new("/project");
+  let (a, b) = (root.join("a.ts"), root.join("b.ts"));
+  let value = json!({ "changes": { file_uri(&a): [edit(0, 0, 3, "new")], file_uri(&b): [edit(0, 0, 3, "new")] } });
+  let files = parse_workspace_edit(&value, root).unwrap();
+  let texts = HashMap::from([(a.clone(), "old a\n".to_string()), (b.clone(), "old b\n".to_string())]);
+  let previews = preview(&files, |path| texts.get(path).cloned()).unwrap();
+
+  assert_eq!(stale_file(&previews, |path| texts.get(path).cloned()), None);
+  assert_eq!(stale_file(&previews, |path| if path == b { Some("edited b\n".into()) } else { texts.get(path).cloned() }), Some(b.as_path()));
+  assert_eq!(stale_file(&previews, |path| (path != a).then(|| "old b\n".into())), Some(a.as_path()));
 }

@@ -68,3 +68,9 @@ pub fn preview(files: &[FileEdits], read: impl Fn(&Path) -> Option<String>) -> R
     })
     .collect()
 }
+
+/// The first file of a preview whose text is no longer the one the preview was made from, or cannot be read any more. A rename is
+/// applied only when there is none, so that an answer to old text never overwrites newer work.
+pub fn stale_file(previews: &[Preview], current: impl Fn(&Path) -> Option<String>) -> Option<&Path> {
+  previews.iter().find(|preview| current(&preview.path).as_deref() != Some(preview.before.as_str())).map(|preview| preview.path.as_path())
+}

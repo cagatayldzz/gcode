@@ -122,3 +122,15 @@ impl Workspace {
     });
   }
 }
+
+// Where a click on the path above the text leads.
+impl Workspace {
+  /// Show the clicked file or folder of the open project in the Explorer, opening the folders above it.
+  pub(super) fn show_breadcrumb_step(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone().filter(|root| path.starts_with(root)) else { return };
+    self.sidebar_tab = SidebarTab::Explorer;
+    self.close_project_search(cx);
+    self.show_explorer_entry(&root, path, ScrollStrategy::Center, cx);
+    cx.notify();
+  }
+}
