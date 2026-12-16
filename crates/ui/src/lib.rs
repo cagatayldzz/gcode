@@ -42,6 +42,7 @@ mod pull_request_review;
 mod shortcut_editor;
 mod sticky_scroll;
 pub mod strings;
+mod structured_view;
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.

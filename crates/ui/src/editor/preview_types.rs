@@ -86,9 +86,13 @@ impl PreviewFormat {
 
 /// Tracks asynchronous loading, decoded render data, or a recoverable preview failure.
 pub(super) enum ImagePreview {
-  Loading { _task: Task<()> },
+  Loading {
+    _task: Task<()>,
+  },
   Ready(Arc<RenderImage>),
   Svg(Entity<SvgPreview>),
   Model(Entity<ModelViewer>),
+  /// A binary file as hexadecimal rows.
+  Hex(Entity<HexView>),
   Failed(SharedString),
 }

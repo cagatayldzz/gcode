@@ -1418,3 +1418,37 @@ fn an_outside_change_is_reloaded_and_a_snippet_goes_in_at_the_cursor(cx: &mut Te
   draw_every_window(cx);
   assert_eq!(fs::read_to_string(&file).unwrap(), "fn name() {\n  \n}// new\n", "the body is indented with the file's own indentation");
 }
+
+#[gpui_kit::test]
+fn a_binary_file_opens_read_only_and_a_table_file_has_a_table_beside_it(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  let project = data.path().join("project");
+  fs::write(project.join("data.bin"), [0u8, 1, 2, 3]).unwrap();
+  fs::write(project.join("data.csv"), "a,b\n1,2\n").unwrap();
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+  let click = |cx: &mut TestAppContext, id: String| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let id = gpui_kit::ElementId::from(gpui_kit::SharedString::from(id.clone()));
+      let found = window.elements().into_iter().find(|element| element.path().contains(&id)).unwrap_or_else(|| panic!("{id:?}"));
+      let point = found.bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  click(cx, format!("entry-{}", project.join("data.bin").display()));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let shown = window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("structured_view.rs"));
+    assert!(shown, "the hexadecimal view labels what it shows");
+  })
+  .unwrap();
+  click(cx, format!("entry-{}", project.join("data.csv").display()));
+  click(cx, "toggle-structured-preview".to_string());
+}

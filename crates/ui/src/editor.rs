@@ -46,6 +46,7 @@ mod indentation;
 mod line_highlighter;
 use line_highlighter::LineHighlighter;
 mod preview_types;
+use crate::structured_view::{HexView, StructuredView};
 use preview_types::{DecodedImage, ImagePreview, PreviewFormat};
 pub(crate) mod problems;
 mod rename;
@@ -286,6 +287,8 @@ pub(crate) struct EditorPanel {
   svg_source: std::collections::HashSet<PathBuf>,
   /// The Markdown tabs that show their formatted text beside the source.
   markdown_preview: std::collections::HashSet<PathBuf>,
+  /// The tree or table views shown beside the source of JSON, CSV and TSV tabs.
+  structured_preview: HashMap<PathBuf, Entity<StructuredView>>,
   /// The versions saving replaced, for the profile of this editor.
   history: Option<ws_storage::LocalHistory>,
   /// What each project that is not open was showing.
@@ -468,6 +471,7 @@ impl EditorPanel {
       images: HashMap::new(),
       svg_source: std::collections::HashSet::new(),
       markdown_preview: std::collections::HashSet::new(),
+      structured_preview: HashMap::new(),
       history: None,
       saved: HashMap::new(),
       recent: Vec::new(),
@@ -582,6 +586,7 @@ impl EditorPanel {
     self.images.retain(|path, _| !path.starts_with(root));
     self.svg_source.retain(|path| !path.starts_with(root));
     self.markdown_preview.retain(|path| !path.starts_with(root));
+    self.structured_preview.retain(|path, _| !path.starts_with(root));
     self.replacement_files.retain(|path| !path.starts_with(root));
     self.recent.retain(|path| !path.starts_with(root));
     self.announce(cx);
@@ -809,6 +814,10 @@ impl EditorPanel {
       if !self.images.contains_key(&path) {
         self.load_image(path.clone(), format, cx);
       }
+    } else if self.images.contains_key(&path) || (!self.files.contains_key(&path) && ws_index::structured::is_binary_file(&path)) {
+      if !self.images.contains_key(&path) {
+        self.load_hex(path.clone(), cx);
+      }
     } else {
       self.prepare(&path, window, cx)?;
       if let Some(file) = self.files.get_mut(&path) {
@@ -846,6 +855,25 @@ impl EditorPanel {
           Ok(DecodedImage::Raster(image)) => ImagePreview::Ready(image),
           Ok(DecodedImage::Svg(document)) => ImagePreview::Svg(cx.new(|_| SvgPreview::new(document))),
           Err(error) => ImagePreview::Failed(error.into()),
+        };
+        this.images.insert(key, preview);
+        cx.notify();
+      });
+    });
+    self.images.insert(path, ImagePreview::Loading { _task: task });
+  }
+
+  /// Read the start of a binary file off the interface thread and show it in hexadecimal.
+  fn load_hex(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    let input_path = path.clone();
+    let work = cx.background_executor().spawn(async move { ws_index::structured::read_start(&input_path) });
+    let key = path.clone();
+    let task = cx.spawn(async move |this, cx| {
+      let result = work.await;
+      let _ = this.update(cx, |this, cx| {
+        let preview = match result {
+          Ok((bytes, size)) => ImagePreview::Hex(cx.new(|_| HexView::new(bytes, size))),
+          Err(error) => ImagePreview::Failed(format!("Could not read the file: {error}").into()),
         };
         this.images.insert(key, preview);
         cx.notify();
@@ -1390,6 +1418,9 @@ impl EditorPanel {
           }
           .into()];
         }
+        if matches!(self.images.get(path), Some(ImagePreview::Hex(_))) {
+          return vec!["Binary (read-only)".into()];
+        }
         let Some(file) = self.files.get(path) else { return Vec::new() };
         let cursor = file.state.read(cx).cursor_position();
         let preferences = file.indentation.apply(self.editor_preferences(path));
@@ -1696,15 +1727,14 @@ impl Render for EditorPanel {
             }
             Some(ImagePreview::Svg(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Model(viewer)) => viewer.clone().into_any_element(),
+            Some(ImagePreview::Hex(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Loading { .. }) => {
               Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child("Loading preview…"))).into_any_element()
             }
             Some(ImagePreview::Failed(error)) => Empty::new()
               .size_full()
               .header(
-                EmptyHeader::new()
-                  .title(EmptyTitle::new().child("Image preview unavailable"))
-                  .description(EmptyDescription::new().child(error.clone())),
+                EmptyHeader::new().title(EmptyTitle::new().child("Preview unavailable")).description(EmptyDescription::new().child(error.clone())),
               )
               .into_any_element(),
             None => self.files.get(path).map_or_else(
@@ -1794,6 +1824,8 @@ impl Render for EditorPanel {
               .into_any_element()
           } else if is_markdown(path) && self.files.contains_key(path) {
             self.with_markdown_preview(path.clone(), body, cx)
+          } else if let Some(format) = ws_index::structured::Format::for_path(path).filter(|_| self.files.contains_key(path)) {
+            self.with_structured_preview(path.clone(), format, body, cx)
           } else {
             body
           }
@@ -1836,5 +1868,35 @@ impl Render for EditorPanel {
             .child(Editor::new(&state)),
         )
       })
+  }
+}
+
+// The tree and table views beside the source.
+impl EditorPanel {
+  /// Put the view's switch above a JSON, CSV or TSV editor and, while it is on, the tree or table beside the source.
+  fn with_structured_preview(&self, path: PathBuf, format: ws_index::structured::Format, source: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    let view = self.structured_preview.get(&path).cloned();
+    let name = if format == ws_index::structured::Format::Json { "Tree" } else { "Table" };
+    let label = if view.is_some() { format!("Hide {name}") } else { name.to_string() };
+    let toggle = Button::new("toggle-structured-preview").ghost().small().label(label).on_click(cx.listener(move |this, _, _, cx| {
+      if this.structured_preview.remove(&path).is_none() {
+        if let Some(state) = this.buffer_state(&path) {
+          this.structured_preview.insert(path.clone(), cx.new(|cx| StructuredView::new(state, format, cx)));
+        }
+      }
+      cx.notify();
+    }));
+    v_flex()
+      .size_full()
+      .child(div().flex().justify_end().px_2().py_1().border_b_1().border_color(cx.theme().border).child(toggle))
+      .child(
+        gpui_kit::component::h_flex()
+          .flex_1()
+          .min_h_0()
+          .items_stretch()
+          .child(div().flex_1().min_w_0().relative().child(source))
+          .children(view.map(|view| div().flex_1().min_w_0().border_l_1().border_color(cx.theme().border).child(view))),
+      )
+      .into_any_element()
   }
 }
