@@ -170,6 +170,13 @@ The **Preview** button above a `.md` or `.markdown` file shows the formatted tex
 Documents over 512 KB are not formatted. Only `http`, `https` and `mailto` links open, and images load only from the document's own
 folder (`ws_ui::markdown_safety`), so showing a document contacts no server.
 
+## Structured viewers
+
+A `.json` file has a **Tree** button and a `.csv` or `.tsv` file a **Table** button, which show the view beside the source; it follows
+the unsaved text. A file that is not text (a zero byte or invalid UTF-8 at its start) opens as read-only hexadecimal. The readers are
+`ws_index::structured`, all bounded: documents up to 1 MB, 10 000 tree entries, 5 000 rows by 100 columns, the first 256 KB of a binary
+file. `ws_ui::structured_view` draws them with virtual lists.
+
 ## Language servers
 
 A server is chosen per file and kept per `(root, family)`, so a TypeScript and a Rust server can share a folder. The adapters are the
