@@ -3,7 +3,7 @@
 #[path = "../src/terminal_layout.rs"]
 mod terminal_layout;
 
-use terminal_layout::{Arrangement, Direction, Node};
+use terminal_layout::{Arrangement, Direction, Node, Preset};
 
 fn panes(arrangement: &Arrangement<u32>) -> Vec<Vec<u32>> {
   arrangement.tabs.iter().map(|tab| tab.panes().into_iter().copied().collect()).collect()
@@ -116,4 +116,20 @@ fn a_restored_arrangement_continues_split_ids_and_keeps_the_active_tab_in_range(
   let Node::Split { id, .. } = &arrangement.tabs[1] else { panic!("the tab was split") };
   assert_eq!(*id, 8);
   assert!(Arrangement::<u32>::from_parts(Vec::new(), 3).is_empty());
+}
+
+#[test]
+fn a_preset_rearranges_the_shown_tab_without_dropping_a_pane() {
+  let mut tabs = Arrangement::new();
+  tabs.add_tab(1);
+  tabs.add_tab(9);
+  tabs.select(0);
+  tabs.arrange(Preset::Grid, vec![2, 3, 4]);
+  assert_eq!((panes(&tabs), tabs.active), (vec![vec![1, 3, 2, 4], vec![9]], 0), "1 2 over 3 4, listed column by column");
+  tabs.arrange(Preset::Columns, Vec::new());
+  assert_eq!(panes(&tabs), vec![vec![1, 3], vec![2], vec![4], vec![9]]);
+  tabs.arrange(Preset::Single, Vec::new());
+  assert_eq!(panes(&tabs), vec![vec![1], vec![3], vec![2], vec![4], vec![9]]);
+  tabs.arrange(Preset::Rows, vec![5]);
+  assert!(matches!(tabs.current(), Some(Node::Split { direction: Direction::Rows, .. })));
 }

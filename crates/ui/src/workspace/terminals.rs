@@ -1,6 +1,7 @@
 //! Terminal tabs and pane layout.
 
 use super::*;
+use crate::terminal_layout::Preset;
 use crate::{CopySelection, GoToFile, OpenCommandPalette, PasteClipboard, SaveFile, SearchProject, ShowShortcuts};
 
 /// Which project a process starts for and what kind of process it is: together they decide which credentials it may receive.
@@ -371,6 +372,41 @@ impl Workspace {
     if let (true, Some(terminal)) = (self.terminal_open, self.focused_terminal(window, cx)) {
       self.split_pane(terminal, Direction::Rows, window, cx);
     }
+  }
+
+  /// Lay the shown tab out as a preset, starting the shells it lacks; running shells stay.
+  fn apply_terminal_preset(&mut self, preset: Preset, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone().filter(|root| root.is_dir()) else { return };
+    let shown = self.arrangement().and_then(Arrangement::current).map_or(0, |tab| tab.panes().len());
+    let mut fresh = Vec::new();
+    for _ in shown..preset.panes() {
+      let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { break };
+      fresh.push(terminal);
+    }
+    self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).arrange(preset, fresh);
+    self.terminal_open = true;
+    self.focus_terminal(window, cx);
+    cx.notify();
+  }
+
+  /// Show the panes of this tab one per tab.
+  pub(super) fn terminal_single_pane(&mut self, _: &crate::TerminalSinglePane, window: &mut Window, cx: &mut Context<Self>) {
+    self.apply_terminal_preset(Preset::Single, window, cx);
+  }
+
+  /// Two terminals side by side.
+  pub(super) fn terminal_two_columns(&mut self, _: &crate::TerminalTwoColumns, window: &mut Window, cx: &mut Context<Self>) {
+    self.apply_terminal_preset(Preset::Columns, window, cx);
+  }
+
+  /// Two terminals, one above the other.
+  pub(super) fn terminal_two_rows(&mut self, _: &crate::TerminalTwoRows, window: &mut Window, cx: &mut Context<Self>) {
+    self.apply_terminal_preset(Preset::Rows, window, cx);
+  }
+
+  /// Four terminals in a grid.
+  pub(super) fn terminal_grid(&mut self, _: &crate::TerminalGrid, window: &mut Window, cx: &mut Context<Self>) {
+    self.apply_terminal_preset(Preset::Grid, window, cx);
   }
 
   /// Shows another tab of the terminals.

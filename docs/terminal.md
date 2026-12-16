@@ -76,3 +76,8 @@ Output itself is never dropped: it goes straight into the terminal grid, which a
 **Terminal: Show Running Commands** lists the terminals of every project that have foreground work. **Stop** sends Ctrl+C, like the key does.
 **Force quit** ends the whole shell and what it started (`Session::terminate`, a kill of the process group), for a program that ignores
 Ctrl+C; the tab then closes. Nothing is stopped without a click.
+
+## Layout presets
+
+**Terminal Layout: One per Tab / Two Columns / Two Rows / Grid** (command palette) rearranges the panes of the shown tab and starts
+the shells it lacks. No running shell is closed: panes beyond the preset move to tabs of their own (`Arrangement::arrange`).
