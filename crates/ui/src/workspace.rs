@@ -1050,6 +1050,7 @@ impl Workspace {
     this.sync_projects(window, cx);
     this.check_remote_rename(cx);
     this.refresh_after_change(cx);
+    this.warm_index(cx);
     // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.
     cx.defer_in(window, |this, window, cx| {
       this.ensure_terminal(window, cx);

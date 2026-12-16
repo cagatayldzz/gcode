@@ -1,7 +1,7 @@
 //! What the app works out about a project ahead of time, so that opening a project or a file only has to read the result:
 //!
 //! - [`ProjectIndex`]: every file the project's Git ignore rules let through, kept on disk and checked with a few `stat` calls
-//!   when the project is opened again;
+//!   when the project is opened again, and kept current from filesystem events ([`ProjectWatcher`]);
 //! - [`scopes`]: the headers of the blocks around a line, for sticky scroll, and [`snippets`]: the texts to insert;
 //! - [`structured`]: the bounded readers of the JSON, table and hexadecimal viewers;
 //! - [`packages`]: the packages of a monorepo, found by reading manifests without running anything;
@@ -17,5 +17,7 @@ pub mod packages;
 pub mod scopes;
 pub mod snippets;
 pub mod structured;
+mod watch;
 
 pub use index::{FileEntry, IndexInfo, Opened, ProjectIndex};
+pub use watch::{Batch, ProjectWatcher};

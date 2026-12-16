@@ -3,18 +3,48 @@
 use super::*;
 use std::collections::HashSet;
 
+/// How long filesystem events are collected before they are handled together.
+const WATCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
+
 impl Workspace {
-  /// Makes the index of the open project ready in the background: the saved one is checked and used, or the tree is walked once and
-  /// saved. Searching the project then starts from a ready list of files.
+  /// Makes the index of the open project ready in the background and keeps it current from the filesystem's events, showing what
+  /// changed as it happens. Replacing the task stops watching the project being left. Where watching is not possible, the periodic
+  /// refresh still finds the changes.
   pub(crate) fn warm_index(&mut self, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
       self.index_task = Task::ready(());
       return;
     };
     let work = cx.background_executor().spawn(async move {
-      ws_index::ProjectIndex::open(&ws_storage::index_dir(), &root);
+      let cache = ws_storage::index_dir();
+      ws_index::ProjectWatcher::start(&cache, &root).inspect_err(|error| {
+        eprintln!("Could not watch {}: {error}", root.display());
+        ws_index::ProjectIndex::open(&cache, &root);
+      })
     });
-    self.index_task = cx.spawn(async move |_, _| work.await);
+    self.index_task = cx.spawn(async move |this, cx| {
+      let Ok(mut watcher) = work.await else { return };
+      loop {
+        // Events that arrive within one interval are handled as one change.
+        cx.background_executor().timer(WATCH_INTERVAL).await;
+        let (returned, changed) = cx
+          .background_executor()
+          .spawn(async move {
+            let changed = watcher.drain();
+            (watcher, changed)
+          })
+          .await;
+        watcher = returned;
+        let alive = this.update(cx, |this, cx| {
+          if changed {
+            this.refresh_in_background(cx);
+          }
+        });
+        if alive.is_err() {
+          break;
+        }
+      }
+    });
   }
 
   /// Shows what a change made (a file moved or deleted, a branch renamed, a merge) without waiting for the Git status: the folder tree is
