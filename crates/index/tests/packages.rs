@@ -66,3 +66,15 @@ fn dependencies_between_packages_of_the_repository_are_the_edges() {
   assert_eq!(edges("web"), ["@acme/ui"]);
   assert!(edges("@acme/ui").is_empty());
 }
+
+#[test]
+fn packages_with_the_same_name_in_nested_folders_are_listed_apart() {
+  let directory = tempfile::tempdir().unwrap();
+  let root = directory.path();
+  write(root, "a/package.json", r#"{"name":"tool"}"#);
+  write(root, "a/nested/package.json", r#"{"name":"tool"}"#);
+  let packages = discover(root);
+  let paths: Vec<_> = packages.iter().map(|package| package.path.to_str().unwrap()).collect();
+  assert_eq!(paths, ["a", "a/nested"]);
+  assert!(packages.iter().all(|package| package.name == "tool" && package.dependencies.is_empty()));
+}

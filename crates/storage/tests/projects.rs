@@ -357,3 +357,16 @@ fn bookmarked_commits_are_kept_with_their_project() {
   loaded.set_bookmark(&project, "def", false);
   assert_eq!(loaded.bookmarks(&project), ["abc"]);
 }
+
+#[test]
+fn nested_and_same_named_roots_are_separate_and_removing_one_leaves_the_others() {
+  let mut list = ws_storage::ProjectList::default();
+  let (outer, inner, twin) = (PathBuf::from("/work/app"), PathBuf::from("/work/app/vendor/app"), PathBuf::from("/other/app"));
+  assert_eq!(list.add_all([outer.clone(), inner.clone(), twin.clone(), inner.clone()]), 3);
+  list.set_bookmark(&inner, "abc", true);
+  assert!(list.bookmarks(&outer).is_empty(), "a nested root keeps its own settings");
+  list.remove(&outer);
+  let left: Vec<_> = list.projects.iter().map(|project| project.path.clone()).collect();
+  assert_eq!(left, [inner.clone(), twin]);
+  assert_eq!(list.active, Some(inner));
+}
