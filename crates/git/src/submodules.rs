@@ -56,14 +56,9 @@ pub fn submodules(path: &Path) -> Result<Vec<SubmoduleInfo>, String> {
 /// Clones the missing submodules and checks each at its recorded commit (`git submodule update --init --recursive`). A submodule with
 /// local changes is not overwritten by Git. Runs with the user's own Git credentials, never prompting.
 pub fn update_submodules(path: &Path) -> Result<(), String> {
-  let output = Command::new("git")
-    .arg("-C")
-    .arg(path)
-    .args(["submodule", "update", "--init", "--recursive"])
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .stdin(Stdio::null())
-    .output()
-    .map_err(|error| format!("Could not run git: {error}"))?;
+  let mut command = Command::new("git");
+  command.arg("-C").arg(path).args(["submodule", "update", "--init", "--recursive"]).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
+  let output = crate::cancel::output(&mut command)?;
   if output.status.success() {
     Ok(())
   } else {

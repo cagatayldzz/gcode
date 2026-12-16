@@ -1,0 +1,191 @@
+//! The working tree's state: what changed, what waits to be synchronized and what is ignored.
+
+use crate::*;
+use git2::{Repository, Status, StatusOptions};
+use std::path::{Path, PathBuf};
+
+/// How a file differs from the last commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+  New,
+  Modified,
+  Deleted,
+  Renamed,
+  Conflicted,
+}
+
+impl ChangeKind {
+  /// The one-letter mark shown beside the file.
+  pub fn mark(self) -> &'static str {
+    match self {
+      Self::New => "A",
+      Self::Modified => "M",
+      Self::Deleted => "D",
+      Self::Renamed => "R",
+      Self::Conflicted => "!",
+    }
+  }
+}
+
+/// A changed file, with its path relative to the repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+  pub path: PathBuf,
+  pub kind: ChangeKind,
+  pub staged: bool,
+  pub unstaged: bool,
+  /// Where a renamed file was before, relative to the repository.
+  pub from: Option<PathBuf>,
+}
+
+/// What the sidebar shows about a project's repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+  /// The checked-out branch, or a short commit id when HEAD is detached.
+  pub branch: String,
+  /// Files with changes in the working tree or the index, including untracked ones, sorted by path.
+  pub changes: Vec<Change>,
+  /// Where the branch stands against its remote; `None` when the repository has no remote.
+  pub sync: Option<Sync>,
+  pub operation: Operation,
+}
+
+/// How the checked-out branch relates to its remote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sync {
+  /// The remote the branch follows, or the first remote while the branch has no upstream yet (`origin` when there is one).
+  pub remote: String,
+  /// The remote's address.
+  pub url: String,
+  /// The branch has an upstream branch on the remote.
+  pub upstream: bool,
+  /// Commits only here, to push.
+  pub ahead: usize,
+  /// Commits only on the remote, to pull (as of the last fetch).
+  pub behind: usize,
+  /// When the remote was last fetched, from the time of `FETCH_HEAD`; `None` if never.
+  pub last_fetched: Option<std::time::SystemTime>,
+  /// The branch has at least one commit; a fresh repository has nothing to publish or push yet.
+  pub has_commits: bool,
+}
+
+/// Compare the current branch with its upstream to count commits ahead and behind.
+pub(crate) fn sync_status(repository: &Repository) -> Option<Sync> {
+  let remotes = repository.remotes().ok()?;
+  let head = repository.head().ok().filter(|head| head.is_branch());
+  let name = head.as_ref().and_then(|head| head.shorthand().ok()).map(str::to_string);
+  let upstream =
+    name.as_deref().and_then(|name| repository.find_branch(name, git2::BranchType::Local).ok()).and_then(|branch| branch.upstream().ok());
+  let followed = head
+    .as_ref()
+    .and_then(|head| head.name().ok())
+    .and_then(|name| repository.branch_upstream_remote(name).ok())
+    .and_then(|remote| remote.as_str().ok().map(str::to_string));
+  let remote = match followed {
+    Some(remote) => remote,
+    None => remotes.iter().flatten().flatten().find(|remote| *remote == "origin").or_else(|| remotes.iter().flatten().flatten().next())?.to_string(),
+  };
+  let (ahead, behind) = match (head.as_ref().and_then(|head| head.target()), upstream.as_ref().and_then(|upstream| upstream.get().target())) {
+    (Some(local), Some(remote)) => repository.graph_ahead_behind(local, remote).unwrap_or((0, 0)),
+    _ => (0, 0),
+  };
+  let last_fetched = std::fs::metadata(repository.path().join("FETCH_HEAD")).and_then(|meta| meta.modified()).ok();
+  let url = repository.find_remote(&remote).ok().and_then(|found| found.url().ok().map(str::to_string)).unwrap_or_default();
+  let has_commits = repository.head().ok().and_then(|head| head.target()).is_some();
+  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched, has_commits })
+}
+
+impl Summary {
+  /// Count tracked and untracked changes for the project badge.
+  pub fn changed(&self) -> usize {
+    self.changes.len()
+  }
+
+  /// How many files have changes, and whether commits are waiting to be pushed (the branch is ahead of its remote, or was
+  /// never published while the repository has a remote).
+  pub fn status(&self) -> (usize, bool) {
+    let push = self.sync.as_ref().is_some_and(|sync| sync.has_commits && (sync.ahead > 0 || !sync.upstream));
+    (self.changed(), push)
+  }
+}
+
+/// Reads the repository containing `path`; `None` when it is not inside one.
+/// The ignore rules (`.gitignore`, `.git/info/exclude`, global excludes) of the repository around a folder.
+pub struct IgnoreRules {
+  repository: Repository,
+  root: PathBuf,
+  /// Where `root` lies inside the working tree.
+  base: PathBuf,
+}
+
+impl IgnoreRules {
+  /// `None` outside a repository.
+  pub fn open(root: &Path) -> Option<Self> {
+    let repository = Repository::discover(root).ok()?;
+    let base = root.canonicalize().ok()?.strip_prefix(repository.workdir()?.canonicalize().ok()?).ok()?.to_path_buf();
+    Some(Self { repository, root: root.to_path_buf(), base })
+  }
+
+  /// Whether Git ignores `path`, which lies inside the folder given to `open`.
+  pub fn is_ignored(&self, path: &Path) -> bool {
+    path.strip_prefix(&self.root).is_ok_and(|relative| self.repository.is_path_ignored(self.base.join(relative)).unwrap_or(false))
+  }
+}
+
+/// Collect the current branch, status counts, and sync state for a working project.
+pub fn summary(path: &Path) -> Option<Summary> {
+  let repository = Repository::discover(path).ok()?;
+  let branch = match repository.head() {
+    Ok(head) if head.is_branch() => head.shorthand().unwrap_or("HEAD").to_string(),
+    Ok(head) => head.target().map(|id| id.to_string().chars().take(7).collect()).unwrap_or_else(|| "HEAD".into()),
+    // A repository without commits still names its branch.
+    Err(_) => repository
+      .find_reference("HEAD")
+      .ok()
+      .and_then(|head| head.symbolic_target().ok().flatten().map(|name| name.trim_start_matches("refs/heads/").to_string()))?,
+  };
+  let mut options = StatusOptions::new();
+  options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).renames_head_to_index(true).renames_index_to_workdir(true);
+  let mut changes: Vec<Change> = repository
+    .statuses(Some(&mut options))
+    .map(|statuses| {
+      statuses
+        .iter()
+        .filter_map(|entry| {
+          let status = entry.status();
+          let kind = if status.contains(Status::CONFLICTED) {
+            ChangeKind::Conflicted
+          } else if status.intersects(Status::INDEX_NEW | Status::WT_NEW) {
+            ChangeKind::New
+          } else if status.intersects(Status::INDEX_DELETED | Status::WT_DELETED) {
+            ChangeKind::Deleted
+          } else if status.intersects(Status::INDEX_RENAMED | Status::WT_RENAMED) {
+            ChangeKind::Renamed
+          } else if status.is_empty() || status == Status::IGNORED {
+            return None;
+          } else {
+            ChangeKind::Modified
+          };
+          // A renamed file's `entry.path()` is its old path: the new one is in the delta.
+          let rename = (kind == ChangeKind::Renamed).then(|| entry.head_to_index().or_else(|| entry.index_to_workdir())).flatten();
+          let path =
+            rename.as_ref().and_then(|delta| delta.new_file().path()).map(Path::to_path_buf).or_else(|| entry.path().ok().map(PathBuf::from))?;
+          let from = rename.as_ref().and_then(|delta| delta.old_file().path()).map(Path::to_path_buf);
+          let staged =
+            status.intersects(Status::INDEX_NEW | Status::INDEX_MODIFIED | Status::INDEX_DELETED | Status::INDEX_RENAMED | Status::INDEX_TYPECHANGE);
+          let unstaged = status.intersects(Status::WT_NEW | Status::WT_MODIFIED | Status::WT_DELETED | Status::WT_RENAMED | Status::WT_TYPECHANGE);
+          Some(Change { path, kind, from, staged, unstaged })
+        })
+        .collect()
+    })
+    .unwrap_or_default();
+  changes.sort_by(|a, b| a.path.cmp(&b.path));
+  let sync = sync_status(&repository);
+  Some(Summary { branch, changes, sync, operation: Operation::read(&repository) })
+}
+
+/// What the project menu shows beside a project: how many files have changes, and whether commits are waiting to be pushed
+/// (the branch is ahead of its remote, or was never published while the repository has a remote). `None` outside a repository.
+pub fn quick_status(path: &Path) -> Option<(usize, bool)> {
+  Some(summary(path)?.status())
+}

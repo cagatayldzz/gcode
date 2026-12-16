@@ -36,3 +36,14 @@ fn messages_and_changed_text_are_found_literally() {
   assert!(search_commits(directory.path(), "--all", SearchKind::Message).unwrap().is_empty());
   assert!(search_commits(directory.path(), "  ", SearchKind::Message).is_err());
 }
+
+#[test]
+fn a_cancelled_search_reports_it_instead_of_results() {
+  let dir = tempfile::tempdir().unwrap();
+  git2::Repository::init(dir.path()).unwrap();
+  let token = ws_git::CancelToken::default();
+  token.cancel();
+  let found = ws_git::with_cancel(&token, || ws_git::search_commits(dir.path(), "anything", ws_git::SearchKind::Message));
+  assert_eq!(found.unwrap_err(), ws_git::CANCELLED);
+  assert_eq!(ws_git::with_cancel(&token, || ws_git::update_submodules(dir.path())).unwrap_err(), ws_git::CANCELLED);
+}

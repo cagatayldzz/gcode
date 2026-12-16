@@ -172,7 +172,7 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | a key binding | `crates/app/src/lib.rs`, written with the macOS keys; `shortcuts.rs` says what Windows and Linux use |
 | a menu item | `crates/ui/src/menus.rs` |
 | what the branch menu shows | `workspace/render_menus.rs` (rows) and `workspace/branches.rs` (actions) |
-| a Git operation | `crates/git/src/` — add it there with a test in `crates/git/tests/`, then wire it in `workspace/` |
+| a Git operation | `crates/git/src/` — a module per concern (`status`, `diff`, `worktree_edit`, `command`, `remote`, `inspect`, `history`, …) re-exported by `lib.rs`; add a test in `crates/git/tests/`, then wire it in `workspace/` |
 | a Settings page | `crates/ui/src/settings_window.rs`, and `crates/storage/src/preferences.rs` for the stored value |
 | colors | `crates/ui/src/theme.rs` |
 | the product's name, bundle id or environment prefix | `product.toml` (nowhere else) |
