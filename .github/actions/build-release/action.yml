@@ -34,10 +34,10 @@ runs:
       run: rustup toolchain install
     # The cache is restored before the stamped version files arrive: its key hashes Cargo.toml and Cargo.lock, and the stamp
     # changes both in every release, so a restore after it would never find the compiled dependencies.
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+    - uses: Swatinem/rust-cache@v2
       with:
         shared-key: release-${{ inputs.platform }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+    - uses: actions/download-artifact@v8
       with:
         name: release-inputs
         path: .
@@ -61,7 +61,7 @@ runs:
         RELEASE_TAG: ${{ inputs.release-tag }}
       shell: bash
       run: bash scripts/release/release.sh package
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+    - uses: actions/upload-artifact@v7
       with:
         name: package-${{ inputs.platform }}
         if-no-files-found: error

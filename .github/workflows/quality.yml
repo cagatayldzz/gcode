@@ -26,10 +26,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       - run: rustup component add llvm-tools-preview
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
       - name: Measure the coverage of the core packages
@@ -38,7 +38,7 @@ jobs:
         run: |
           bash scripts/ci/test-workspace.sh core coverage | tee summary.txt
           { echo '```'; cat summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage.lcov
@@ -50,11 +50,11 @@ jobs:
     env:
       PROPTEST_CASES: "50000"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       - name: Try many generated inputs on the parsers
         run: bash scripts/ci/test-workspace.sh core fuzz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: failing-cases
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       - name: Measure the editor and Explorer paths
         # Naming the shell turns `pipefail` on, so a failing benchmark is not hidden behind `tee`.
@@ -76,7 +76,7 @@ jobs:
         run: |
           bash scripts/ci/check-benchmark-budgets.sh benchmark-results.csv | tee budget-report.txt
           { echo '```'; cat budget-report.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: benchmark-results

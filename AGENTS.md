@@ -18,6 +18,11 @@ One language per file: never write shell, AppleScript, SQL or any other language
 
 Workspace: `apps/*` (executables), `crates/*` (libraries). Dependencies: `apps/gcode-desktop` → `app` → `ui` → `terminal`, `git`, `storage`, `index`. Keep `apps/gcode-desktop` a thin entry point; put application logic in `crates/*`. `terminal`, `git`, `storage` and `index` never depend on the interface. No `unsafe` (`unsafe_code = "deny"`). Update `docs/` when architecture changes (crate boundaries, window layout, files in the data directory).
 
+# Workflows
+
+Name every GitHub Action by its major version tag (`actions/checkout@v7`), never by a commit hash. This is settled: do not propose
+hash pinning.
+
 # Interface
 
 Use GPUI Kit (`gpui-kit`) and its default icons. Reference: <https://gpui-kit.com/llms-full.txt> ("Coding Guides"); read the relevant part before interface work. It wins over this file for GPUI Kit usage. Prefer the Kit's components, in particular `Dock`, `Editor`, `Diff`, `Empty`, `StatusBar` and `ScrollableElement`, over hand-built ones.
