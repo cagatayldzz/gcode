@@ -470,7 +470,12 @@ impl Workspace {
     self.history_limit = HISTORY_PAGE;
     self.selected_commit = None;
     let after = self.projects.active.clone();
-    let view = after.as_ref().and_then(|root| self.views.remove(root)).unwrap_or_default();
+    // A project opened for the first time docks its terminals where they were last shown.
+    let terminal_dock = self.settings.read(cx).preferences.terminal_dock;
+    let view = after
+      .as_ref()
+      .and_then(|root| self.views.remove(root))
+      .unwrap_or_else(|| ProjectView { terminal_place: terminal_dock, ..ProjectView::default() });
     self.sidebar_tab = view.sidebar_tab;
     self.git_view = view.git_view;
     self.terminal_open = view.terminal_open;

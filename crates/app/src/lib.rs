@@ -120,6 +120,7 @@ pub fn run() {
       bind("down", SelectNextRow, Some("HistoryList")),
       bind("cmd-j", ToggleTerminal, None),
       bind("cmd-alt-j", ws_ui::ToggleTerminalDock, None),
+      bind("cmd-alt-z", ws_ui::ToggleZenMode, None),
       bind("cmd-shift-g", ViewOnHost, None),
       bind("cmd-shift-m", MentionProjects, None),
       bind("cmd-shift-f", SearchProject, None),

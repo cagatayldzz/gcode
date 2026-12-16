@@ -72,6 +72,7 @@ use std::{
 };
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
 use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
+use ws_storage::TerminalDock as TerminalPlace;
 use ws_storage::{Category, ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod accounts;
@@ -95,6 +96,7 @@ mod templates;
 mod git_tools;
 mod helpers;
 mod history_edit;
+mod layout;
 mod missing_project;
 mod navigation;
 mod profiles;
@@ -275,18 +277,6 @@ struct ProjectStatus {
   push: bool,
 }
 
-/// Where the terminals show while they are open.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum TerminalPlace {
-  /// A panel at the right of the editor: the sidebar, the editor and the status bar stay in view.
-  #[default]
-  Right,
-  /// A panel under the editor.
-  Bottom,
-  /// The whole area under the title band, like a terminal window.
-  Full,
-}
-
 /// What the window shows for a project that is not open at the moment.
 #[derive(Default)]
 struct ProjectView {
@@ -421,6 +411,10 @@ pub struct Workspace {
   /// The view the sidebar shows.
   /// Whether the selected view is visible beside the editor in this window.
   sidebar_visible: bool,
+  /// Zen Mode: only the editor and the terminals are drawn.
+  zen: bool,
+  /// The terminal panel is being dragged to another side.
+  dragging_terminal: bool,
   sidebar_tab: SidebarTab,
   /// The file in the Explorer the pointer is on.
   hovered_file: Option<PathBuf>,
@@ -725,7 +719,9 @@ impl Workspace {
       explorer_selection: HashSet::new(),
       selection_anchor: None,
       selected_change: None,
-      sidebar_visible: true,
+      sidebar_visible: !settings.read(cx).preferences.sidebar_hidden,
+      zen: false,
+      dragging_terminal: false,
       sidebar_tab: SidebarTab::default(),
       hovered_file: None,
       hovered_folder: None,
@@ -826,7 +822,7 @@ impl Workspace {
       activity_log: None,
       activity_log_height: ACTIVITY_LOG_HEIGHT,
       terminal_open: false,
-      terminal_place: TerminalPlace::default(),
+      terminal_place: settings.read(cx).preferences.terminal_dock,
       right_panel_width: RIGHT_PANEL_WIDTH,
       split_open: false,
       dragged_tab: None,
@@ -1297,6 +1293,11 @@ impl Render for Workspace {
     } else {
       editor_area
     };
+    // While the terminal panel is dragged, the places it can go are drawn over the main area.
+    let main_area = match self.terminal_drop_zones(cx) {
+      Some(zones) => div().relative().size_full().child(main_area).child(zones).into_any_element(),
+      None => main_area,
+    };
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
     // The menu and the page of the settings view that is open, taken from its entity.
@@ -1311,7 +1312,7 @@ impl Render for Workspace {
       .flex_1()
       .min_h_0()
       // The project rail runs down the left edge, under the title band.
-      .child(self.render_project_rail(cx))
+      .when(!self.zen, |row| row.child(self.render_project_rail(cx)))
       .child(if self.full_area_open() {
         // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
         // stays above them, so every view can still be chosen. The status bar stays under the
@@ -1327,7 +1328,7 @@ impl Render for Workspace {
             .min_w_0()
             .h_full()
             .child(div().flex_1().min_h_0().w_full().child(main_area))
-            .when(terminal_shown, |column| column.child(self.render_status_bar(window, cx)))
+            .when(!self.zen && terminal_shown, |column| column.child(self.render_status_bar(window, cx)))
             .into_any_element()
         }
       } else {
@@ -1338,10 +1339,10 @@ impl Render for Workspace {
           .overflow_hidden()
           .when(self.sidebar_tab == SidebarTab::Git, |column| column.children(self.render_git_toolbar(cx)))
           .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(main_area))
-          .when(self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| column.children(self.render_problems_panel(cx)))
+          .when(!self.zen && self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| column.children(self.render_problems_panel(cx)))
           // The Git view has the branch in its own bar: no status bar there.
-          .when(self.sidebar_tab != SidebarTab::Git, |column| column.child(self.render_status_bar(window, cx)));
-        if !self.sidebar_visible {
+          .when(!self.zen && self.sidebar_tab != SidebarTab::Git, |column| column.child(self.render_status_bar(window, cx)));
+        if !self.sidebar_visible || self.zen {
           div().flex_1().min_w_0().h_full().child(main_column).into_any_element()
         } else {
           // The group's content (the all-changes toolbar, for one) has a minimum width; `min_w_0` keeps it from pushing the group past
@@ -1445,6 +1446,10 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::save_template))
       .on_action(cx.listener(Self::new_from_template))
       .on_action(cx.listener(Self::edit_theme_colors))
+      .on_action(cx.listener(Self::toggle_zen_mode))
+      .on_action(cx.listener(Self::layout_editor))
+      .on_action(cx.listener(Self::layout_terminal_below))
+      .on_action(cx.listener(Self::layout_terminal_beside))
       .on_action(cx.listener(Self::export_changes_patch))
       .on_action(cx.listener(Self::import_patch))
       .on_action(cx.listener(Self::copy_permalink))
@@ -1502,33 +1507,41 @@ impl Render for Workspace {
       .text_color(theme.foreground)
       .text_size(FONT_SIZE)
       .children(self.render_branch_menu(window, cx))
-      .child(
-        TitleBar::new().h(TOOLBAR_HEIGHT).pl(px(96.)).bg(palette.rail).border_b_1().border_color(palette.border).child(
-          h_flex()
-            .size_full()
-            .items_center()
-            .gap_2()
-            .pr_3()
-            // The project menu, the favorite projects and the Add button sit right of the window buttons.
-            .child(self.render_repository_switcher(cx))
-            .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
-            // The project tabs touch each other: no gap between them.
-            .child(h_flex().h_full().items_center().children(self.render_favorite_projects(cx)))
-            .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
-              window.dispatch_action(Box::new(AddProject), cx)
-            }))
-            .child(div().flex_1())
-            .when(ws_simulations::is_active(cx), |row| {
-              row.child(Button::new("simulation-panel-toggle").ghost().xsmall().label("Simulation").selected(self.simulation_panel_open).on_click(
-                cx.listener(|this, _, _, cx| {
-                  this.simulation_panel_open = !this.simulation_panel_open;
-                  cx.notify();
-                }),
-              ))
-            })
-            .child(self.render_panel_controls(cx)),
-        ),
-      )
+      .child(TitleBar::new().h(TOOLBAR_HEIGHT).pl(px(96.)).bg(palette.rail).border_b_1().border_color(palette.border).child(if self.zen {
+        // Nothing but the way out: the band stays for the window buttons and to move the window.
+        let focus = self.focus_handle.clone();
+        h_flex().size_full().items_center().justify_end().pr_3().child(
+          Button::new("leave-zen")
+            .ghost()
+            .xsmall()
+            .label("Leave Zen Mode")
+            .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
+        )
+      } else {
+        h_flex()
+          .size_full()
+          .items_center()
+          .gap_2()
+          .pr_3()
+          // The project menu, the favorite projects and the Add button sit right of the window buttons.
+          .child(self.render_repository_switcher(cx))
+          .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
+          // The project tabs touch each other: no gap between them.
+          .child(h_flex().h_full().items_center().children(self.render_favorite_projects(cx)))
+          .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
+            window.dispatch_action(Box::new(AddProject), cx)
+          }))
+          .child(div().flex_1())
+          .when(ws_simulations::is_active(cx), |row| {
+            row.child(Button::new("simulation-panel-toggle").ghost().xsmall().label("Simulation").selected(self.simulation_panel_open).on_click(
+              cx.listener(|this, _, _, cx| {
+                this.simulation_panel_open = !this.simulation_panel_open;
+                cx.notify();
+              }),
+            ))
+          })
+          .child(self.render_panel_controls(cx))
+      }))
       .child(
         div()
           .relative()

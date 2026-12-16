@@ -252,6 +252,7 @@ impl Workspace {
     if !self.sidebar_visible {
       self.focus_handle.focus(window, cx);
     }
+    self.remember_layout(cx);
     cx.notify();
   }
 
@@ -261,6 +262,7 @@ impl Workspace {
     let entering_explorer = tab == SidebarTab::Explorer && self.sidebar_tab != tab;
     // Selecting a view from the rail also reveals a collapsed sidebar.
     self.sidebar_visible = true;
+    self.remember_layout(cx);
     self.sidebar_tab = tab;
     self.hovered_folder = None;
     if entering_explorer {
@@ -502,6 +504,7 @@ impl Workspace {
     let headers = true;
     v_flex()
       .size_full()
+      .child(self.terminal_grip(cx))
       .children(strip)
       .child(div().flex_1().min_h_0().child(self.render_pane_node(&node, headers, &root.to_string_lossy(), cx)))
       .into_any_element()

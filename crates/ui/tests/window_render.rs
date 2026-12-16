@@ -1540,3 +1540,72 @@ fn settings_pages_are_chosen_with_the_keyboard(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+#[gpui_kit::test]
+fn layouts_and_zen_mode_arrange_the_window(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::LayoutTerminalBelow);
+  draw_every_window(cx);
+  cx.dispatch_action(handle, ws_ui::ToggleZenMode);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("leave-zen").is_some() && window.try_find("toggle-sidebar").is_none());
+  })
+  .unwrap();
+  cx.dispatch_action(handle, ws_ui::ToggleZenMode);
+  cx.dispatch_action(handle, ws_ui::LayoutEditor);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("toggle-sidebar").is_some() && !shows_a_terminal(window));
+  })
+  .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_layout_survives_a_resize_and_a_project_switch(cx: &mut TestAppContext) {
+  use gpui_kit::SharedString;
+
+  let data = scratch_data_dir();
+  let [first, second] = ["first", "second"].map(|name| data.path().join(name));
+  for project in [&first, &second] {
+    fs::create_dir_all(project).unwrap();
+  }
+  let list = serde_json::json!({ "projects": [{ "path": first, "favorite": true }, { "path": second, "favorite": true }], "active": first });
+  fs::write(data.path().join("projects.json"), list.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::LayoutTerminalBelow);
+  draw_every_window(cx);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(480.)));
+  draw_every_window(cx);
+  // To the second project and back: each project keeps what it showed.
+  for project in [&second, &first] {
+    let tab = SharedString::from(format!("favorite-project-{}", project.display()));
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(tab, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(shows_a_terminal(window), "the terminals are still shown");
+  })
+  .unwrap();
+}
+
+/// Whether a terminal pane is drawn, told by the menu button of its header.
+fn shows_a_terminal(window: &mut gpui_kit::Window) -> bool {
+  use gpui_kit::test::TestQueryExt as _;
+
+  window.elements().iter().any(|element| format!("{:?}", element.path().last()).contains("terminal-menu-"))
+}
