@@ -3,11 +3,13 @@
 //! A command is an `Action`, the same one a button, a menu item or a key runs, so the palette adds no command of its own.
 
 use crate::{
-  components::display_path, theme::FONT_SIZE_SM, AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine,
-  DuplicateLineDown, DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, FindReferences, GoToFile, GoToLine, MoveLineDown,
-  MoveLineUp, NewTerminal, OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence,
-  ShowOutline, ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal,
-  TrustProject, ViewOnHost,
+  command_ranking::{rank, ranked},
+  components::display_path,
+  theme::FONT_SIZE_SM,
+  AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp, EditProfiles,
+  EnableProjectLanguageServers, FindInFile, FindReferences, GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewTerminal, OpenSettings,
+  RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence, ShowOutline, ShowShortcuts, SplitDown,
+  SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use gpui_kit::{
   component::{
@@ -69,6 +71,8 @@ pub(crate) struct CommandPalette {
   projects: Vec<Entry>,
   /// The English titles of the starred commands, listed first.
   favorites: Vec<String>,
+  /// What is typed in the search field; it orders the entries.
+  query: SharedString,
   state: Entity<CommandState>,
 }
 
@@ -212,7 +216,7 @@ impl CommandPalette {
     for entry in &mut commands {
       entry.label = crate::strings::command_title(locale, entry.english).into();
     }
-    Self { commands, projects, favorites, state: cx.new(|cx| CommandState::new(window, cx)) }
+    Self { commands, projects, favorites, query: SharedString::default(), state: cx.new(|cx| CommandState::new(window, cx)) }
   }
 
   /// Give keyboard input to the command palette query.
@@ -223,10 +227,17 @@ impl CommandPalette {
   /// The groups that have entries, in the order they are shown.
   fn sections(&self) -> Vec<(&'static str, Vec<&Entry>)> {
     let starred = |entry: &&Entry| self.favorites.iter().any(|title| title == entry.english);
+    // Best match first; with nothing typed the order is the menus'.
+    let matching = |entries: &'_ [Entry]| -> Vec<usize> { ranked(entries, |entry| rank(&self.query, &entry.label, entry.english, entry.keywords)) };
+    let commands: Vec<&Entry> = matching(&self.commands).into_iter().map(|index| &self.commands[index]).collect();
+    let projects: Vec<&Entry> = ranked(&self.projects, |entry| rank(&self.query, &entry.label, &entry.detail, entry.keywords))
+      .into_iter()
+      .map(|index| &self.projects[index])
+      .collect();
     let sections = vec![
-      ("Favorites", self.commands.iter().filter(starred).collect::<Vec<_>>()),
-      ("Commands", self.commands.iter().filter(|entry| !starred(entry)).collect()),
-      ("Projects", self.projects.iter().collect()),
+      ("Favorites", commands.iter().copied().filter(starred).collect::<Vec<_>>()),
+      ("Commands", commands.iter().copied().filter(|entry| !starred(entry)).collect()),
+      ("Projects", projects),
     ];
     sections.into_iter().filter(|(_, entries)| !entries.is_empty()).collect()
   }
@@ -304,7 +315,18 @@ impl Render for CommandPalette {
     let this = cx.entity().downgrade();
     let mut palette = Command::new(&self.state)
       .bordered(false)
-      .highlight_matches(false)
+      // The entries are ranked here, so the Kit shows them all in the order given.
+      .filterable(false)
+      .on_query({
+        let palette = this.clone();
+        move |query, _, cx| {
+          let query = SharedString::from(query.to_owned());
+          let _ = palette.update(cx, |this, cx| {
+            this.query = query;
+            cx.notify();
+          });
+        }
+      })
       .placeholder("Type a command or a project")
       .empty(move |_, _, _| Label::new("No command matches.").text_color(muted).p_2());
     for (title, entries) in self.sections() {
