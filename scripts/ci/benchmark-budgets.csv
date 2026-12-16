@@ -15,3 +15,5 @@ git/file_diff,3250
 files/copy_large_file,3200
 files/rename,350
 settings/save_and_load,24500
+project/switch,66000
+git/large_file_diff,16000

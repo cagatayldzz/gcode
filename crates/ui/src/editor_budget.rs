@@ -11,3 +11,9 @@ pub const MAX_READY_BYTES: usize = 64 * 1024 * 1024;
 pub fn over_budget(files: usize, bytes: usize) -> bool {
   files > MAX_READY_FILES || bytes > MAX_READY_BYTES
 }
+
+/// Whether a file's editor may be dropped to get back under the budget. The file being opened, the tabs of the project on screen and
+/// unsaved text stay; a clean tab of another project is read again when that project comes back.
+pub fn may_evict(installing: bool, shown_tab: bool, unsaved: bool) -> bool {
+  !installing && !shown_tab && !unsaved
+}

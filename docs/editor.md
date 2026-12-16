@@ -239,3 +239,10 @@ restarted with the backoff above or left stopped with a notification. Terminal e
 **Go to Symbol in Project** asks for part of a name and sends `workspace/symbol` to the active file's language server. The answer is read by
 `ws_language::parse_workspace_symbols`: only files inside the trusted project folder with a position are kept, at most 200, and choosing
 one opens it at its line.
+
+## Memory budget
+
+At most `MAX_READY_FILES` files and `MAX_READY_BYTES` of text keep an editor (`editor_budget.rs`). Beyond that the least recently used
+one is dropped, never a tab of the project on screen or a file with unsaved text. A dropped tab of another project is read from disk
+again, at the same cursor, when it is shown. Diffs are drawn from a virtual list, and files too large to preview are refused. Measure
+with `bun run benchmark` (`project/switch`, `git/large_file_diff`, `minimap/24k_lines`).
