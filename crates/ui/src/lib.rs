@@ -262,6 +262,11 @@ actions!(
     ToggleAllChanges,
     // Terminal panes: split side by side, split one above the other.
     SplitRight,
+    // Ready-made layouts of the shown terminal tab.
+    TerminalSinglePane,
+    TerminalTwoColumns,
+    TerminalTwoRows,
+    TerminalGrid,
     SplitDown,
     // In a terminal: copy the selection, paste, clear the history.
     CopySelection,

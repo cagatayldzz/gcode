@@ -10,6 +10,30 @@ pub(crate) enum Direction {
   Rows,
 }
 
+/// A ready-made way to lay out the panes of a tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Preset {
+  /// Each pane in a tab of its own.
+  Single,
+  /// Two side by side.
+  Columns,
+  /// Two, one above the other.
+  Rows,
+  /// Two columns of two.
+  Grid,
+}
+
+impl Preset {
+  /// How many panes the preset shows together.
+  pub fn panes(self) -> usize {
+    match self {
+      Preset::Single => 1,
+      Preset::Columns | Preset::Rows => 2,
+      Preset::Grid => 4,
+    }
+  }
+}
+
 /// A tab: one pane, or two parts split by a direction, each of which is again a pane or a split.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Node<T> {
@@ -136,6 +160,45 @@ impl<T: PartialEq + Clone> Arrangement<T> {
     let id = self.next_id;
     self.active = index;
     self.tabs[index].split(target, new, direction, id)
+  }
+
+  /// Lays the shown tab's panes out as the preset says, filling empty places with `fresh`. No pane is dropped: those beyond the
+  /// preset's places get tabs of their own after it.
+  pub fn arrange(&mut self, preset: Preset, fresh: Vec<T>) {
+    let index = self.active.min(self.tabs.len());
+    let mut panes: Vec<T> = self.current().map(|tab| tab.panes().into_iter().cloned().collect()).unwrap_or_default();
+    panes.extend(fresh);
+    if panes.is_empty() {
+      return;
+    }
+    if index < self.tabs.len() {
+      self.tabs.remove(index);
+    }
+    let rest = panes.split_off(preset.panes().min(panes.len()));
+    let mut split = |direction, first, second| {
+      self.next_id += 1;
+      Node::Split { id: self.next_id, direction, first: Box::new(first), second: Box::new(second) }
+    };
+    let mut shown = panes.into_iter().map(Node::Pane);
+    let Some(first) = shown.next() else { return };
+    let tab = match (shown.next(), shown.next(), shown.next()) {
+      (None, ..) => first,
+      (Some(second), None, _) => split(if preset == Preset::Rows { Direction::Rows } else { Direction::Columns }, first, second),
+      (Some(second), Some(third), fourth) => {
+        // A grid reads left to right, then top to bottom: the first and third pane share the left column.
+        let left = split(Direction::Rows, first, third);
+        let right = match fourth {
+          Some(fourth) => split(Direction::Rows, second, fourth),
+          None => second,
+        };
+        split(Direction::Columns, left, right)
+      }
+    };
+    self.tabs.insert(index, tab);
+    for (offset, pane) in rest.into_iter().enumerate() {
+      self.tabs.insert(index + 1 + offset, Node::Pane(pane));
+    }
+    self.active = index;
   }
 
   /// Puts `new` in the place of `target`, in the same tab and split, and shows that tab. `false` when `target` is in no tab.

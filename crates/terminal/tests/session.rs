@@ -555,3 +555,39 @@ fn history_is_bounded_by_the_requested_scrollback() {
   assert!(!session.find("line1999", true).is_empty());
   assert!(session.find("line500", true).is_empty());
 }
+
+#[test]
+fn a_flood_of_output_stays_within_the_scrollback() {
+  let (sender, receiver) = mpsc::channel();
+  let options = SessionOptions {
+    program: Some(("/bin/sh".into(), vec!["-c".into(), "seq 1 200000".into()])),
+    working_directory: None,
+    palette: None,
+    scrollback: Some(500),
+    ..Default::default()
+  };
+  let session = Session::spawn(options, 40, 5, move |event| {
+    let _ = sender.send(event);
+  })
+  .unwrap();
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("200000"));
+  let snapshot = session.snapshot(&Palette::light());
+  assert!(snapshot.text().contains("200000"));
+  assert_eq!(snapshot.history_size, 500);
+}
+
+#[cfg(unix)]
+#[test]
+fn dropping_a_session_ends_its_shell() {
+  let dir = tempfile::tempdir().unwrap();
+  let marker = dir.path().join("hung-up");
+  let (session, _receiver) = run(&format!("trap 'echo bye > {}; exit 0' HUP; echo ready; while :; do sleep 0.05; done", marker.display()));
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("ready"));
+  drop(session);
+  let deadline = Instant::now() + Duration::from_secs(5);
+  while !marker.exists() && Instant::now() < deadline {
+    std::thread::sleep(Duration::from_millis(20));
+  }
+  assert!(marker.exists(), "the shell was not told to stop");
+}
