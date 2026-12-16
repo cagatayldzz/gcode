@@ -47,14 +47,9 @@ pub fn search_commits(path: &Path, query: &str, kind: SearchKind) -> Result<Vec<
   arguments.push(&pattern);
   // Nothing after this marker can be read as an option, whatever the query holds.
   arguments.push("--");
-  let output = Command::new("git")
-    .arg("-C")
-    .arg(path)
-    .args(&arguments)
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .stdin(Stdio::null())
-    .output()
-    .map_err(|error| format!("Could not run git: {error}"))?;
+  let mut command = Command::new("git");
+  command.arg("-C").arg(path).args(&arguments).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
+  let output = crate::cancel::output(&mut command)?;
   if !output.status.success() {
     return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
   }
