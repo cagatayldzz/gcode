@@ -82,11 +82,7 @@ pub fn set_signing(path: &Path, signing: &Signing) -> Result<(), String> {
 /// The hooks of the repository, from `core.hooksPath` when it is set. Nothing is run.
 pub fn hooks(path: &Path) -> Result<Vec<Hook>, String> {
   let repository = Repository::discover(path).map_err(message)?;
-  let configured = repository.config().map_err(message)?.get_path("core.hooksPath").ok();
-  let folder = match configured {
-    Some(folder) => repository.workdir().unwrap_or_else(|| repository.path()).join(folder),
-    None => repository.commondir().join("hooks"),
-  };
+  let folder = hooks_folder(&repository)?;
   let Ok(entries) = std::fs::read_dir(folder) else { return Ok(Vec::new()) };
   let mut found: Vec<Hook> = entries
     .flatten()
@@ -99,6 +95,37 @@ pub fn hooks(path: &Path) -> Result<Vec<Hook>, String> {
     .collect();
   found.sort_by(|a, b| a.name.cmp(&b.name));
   Ok(found)
+}
+
+/// Turns a hook on or off by its executable bit, which is what Git goes by; the file itself is not edited. Only a hook the
+/// repository already has can be named.
+pub fn set_hook_enabled(path: &Path, name: &str, enabled: bool) -> Result<(), String> {
+  if !hooks(path)?.iter().any(|hook| hook.name == name) {
+    return Err(format!("This repository has no {name} hook."));
+  }
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt as _;
+    let file = hooks_folder(&Repository::discover(path).map_err(message)?)?.join(name);
+    let mut permissions = std::fs::metadata(&file).map_err(|error| error.to_string())?.permissions();
+    let mode = permissions.mode();
+    permissions.set_mode(if enabled { mode | 0o111 } else { mode & !0o111 });
+    std::fs::set_permissions(&file, permissions).map_err(|error| error.to_string())
+  }
+  #[cfg(not(unix))]
+  {
+    let _ = enabled;
+    Err("On this system Git runs every hook file; remove or rename it to turn it off.".into())
+  }
+}
+
+/// Where the repository's hooks are: `core.hooksPath` when set, else the hooks folder of the repository.
+fn hooks_folder(repository: &Repository) -> Result<std::path::PathBuf, String> {
+  let configured = repository.config().map_err(message)?.get_path("core.hooksPath").ok();
+  Ok(match configured {
+    Some(folder) => repository.workdir().unwrap_or_else(|| repository.path()).join(folder),
+    None => repository.commondir().join("hooks"),
+  })
 }
 
 // Unix decides by the mode; Windows runs hooks through Git's shell whatever their mode.

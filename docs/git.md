@@ -234,3 +234,10 @@ tree, and takes **Has the problem**, **Works** or **Cannot test** until the firs
 
 **Git: Large Files (LFS)** shows the tracked patterns and files, downloads them and tracks new patterns through `git lfs`; without the
 extension it says how to install it. Every change in these dialogs is one explicit button.
+
+## Policy and health
+
+The signing and hooks dialog also turns a hook on or off (its executable bit; not on Windows), shows how the checked-out branch is
+protected when the service says (`ws_hosting::branch_protection`: GitHub rules, GitLab; nothing for Azure DevOps), and runs
+read-only health checks on request (`ws_git::repository_health`: `fsck` connectivity, unfinished operation, detached HEAD, missing
+identity, unpacked objects).

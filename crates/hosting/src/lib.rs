@@ -9,6 +9,7 @@ mod device_flow;
 mod reviews;
 // Typed failures of hosting requests.
 mod error;
+mod protection;
 mod remote;
 mod secrets;
 pub mod secrets_cli;
@@ -28,6 +29,7 @@ pub use api::{
 };
 pub use device_flow::{poll_device_flow, start_device_flow, DeviceCode, Poll};
 pub use error::{ErrorKind, HostingError};
+pub use protection::{branch_protection, BranchProtection};
 pub use remote::{remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use reviews::{review_status, submit_review, Check, LineComment, Review, ReviewStatus, Verdict};
 pub use secrets::{

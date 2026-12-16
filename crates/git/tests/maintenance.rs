@@ -141,3 +141,44 @@ fn a_cancelled_token_stops_a_command_before_and_while_it_runs() {
     assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
   }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_push_refused_by_a_protected_branch_says_why_and_keeps_the_commit() {
+  use std::os::unix::fs::PermissionsExt as _;
+
+  let dir = repository();
+  let server = tempfile::tempdir().unwrap();
+  git(server.path(), &["init", "--bare", "--initial-branch=main"]);
+  git(dir.path(), &["remote", "add", "origin", server.path().to_str().unwrap()]);
+  git(dir.path(), &["push", "-u", "origin", "HEAD"]);
+  // The server's rule, as a protected branch would answer.
+  let hook = server.path().join("hooks/pre-receive");
+  std::fs::write(&hook, "#!/bin/sh\necho 'protected branch: changes need a pull request' >&2\nexit 1\n").unwrap();
+  std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+  git(server.path(), &["config", "core.hooksPath", "hooks"]);
+  git(dir.path(), &["commit", "--allow-empty", "-m", "local work"]);
+  let head = git(dir.path(), &["rev-parse", "HEAD"]);
+  let error = ws_git::push(dir.path(), None, |_| {}).unwrap_err();
+  assert!(error.contains("protected branch"), "{error}");
+  assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]), head);
+}
+
+#[cfg(unix)]
+#[test]
+fn hooks_can_be_turned_off_and_health_problems_are_named() {
+  let dir = repository();
+  git(dir.path(), &["config", "core.hooksPath", ".hooks"]);
+  std::fs::create_dir(dir.path().join(".hooks")).unwrap();
+  std::fs::write(dir.path().join(".hooks/pre-commit"), "#!/bin/sh\nexit 0\n").unwrap();
+  ws_git::set_hook_enabled(dir.path(), "pre-commit", true).unwrap();
+  assert!(hooks(dir.path()).unwrap()[0].executable);
+  ws_git::set_hook_enabled(dir.path(), "pre-commit", false).unwrap();
+  assert!(!hooks(dir.path()).unwrap()[0].executable);
+  assert!(ws_git::set_hook_enabled(dir.path(), "../config", true).is_err());
+
+  let healthy = ws_git::repository_health(dir.path()).unwrap();
+  assert!(healthy.iter().all(|finding| finding.healthy), "{healthy:?}");
+  git(dir.path(), &["checkout", "--detach"]);
+  assert!(ws_git::repository_health(dir.path()).unwrap().iter().any(|finding| !finding.healthy && finding.text.contains("detached")));
+}
