@@ -70,31 +70,19 @@ impl ProjectIndex {
   /// Walks the project and builds its index.
   pub fn scan(root: &Path) -> Self {
     let (sender, receiver) = mpsc::channel();
-    WalkBuilder::new(root)
-      .hidden(false)
-      .git_ignore(true)
-      .git_exclude(true)
-      .require_git(false)
-      .follow_links(false)
-      .filter_entry(|entry| entry.file_name() != ".git")
-      .build_parallel()
-      .run(|| {
-        let sender = sender.clone();
-        Box::new(move |entry| {
-          if let Ok(entry) = entry {
-            if let Some(kind) = entry.file_type() {
-              let metadata = entry.metadata().ok();
-              let _ = sender.send((
-                entry.into_path(),
-                kind.is_dir(),
-                metadata.as_ref().map_or(0, fs::Metadata::len),
-                metadata.as_ref().map_or(0, modified),
-              ));
-            }
+    walker(root).build_parallel().run(|| {
+      let sender = sender.clone();
+      Box::new(move |entry| {
+        if let Ok(entry) = entry {
+          if let Some(kind) = entry.file_type() {
+            let metadata = entry.metadata().ok();
+            let _ =
+              sender.send((entry.into_path(), kind.is_dir(), metadata.as_ref().map_or(0, fs::Metadata::len), metadata.as_ref().map_or(0, modified)));
           }
-          WalkState::Continue
-        })
-      });
+        }
+        WalkState::Continue
+      })
+    });
     drop(sender);
     let mut files = Vec::new();
     let mut stamps = vec![(PathBuf::new(), stamp(root))];
@@ -130,6 +118,72 @@ impl ProjectIndex {
     let index = Self::scan(root);
     let _ = index.save(cache_dir);
     Opened { index, from_cache: false }
+  }
+
+  /// The nearest folder at or above `relative` that the index lists, which is where a change below it shows.
+  pub(crate) fn known_folder(&self, relative: &Path) -> Option<PathBuf> {
+    relative.ancestors().find(|folder| self.stamps.binary_search_by(|(path, _)| path.as_path().cmp(folder)).is_ok()).map(Path::to_path_buf)
+  }
+
+  /// Read one listed folder again: its own files, folders that are new (with all they hold) and folders that are gone. Returns
+  /// whether the index changed. Ignored files and folders are left out as in a full walk.
+  pub(crate) fn reread(&mut self, folder: &Path) -> bool {
+    let directory = self.root.join(folder);
+    if !directory.is_dir() {
+      // Its parent reports it as gone.
+      return folder.parent().is_some_and(|parent| self.reread(parent));
+    }
+    let before = (self.files.clone(), self.stamps.clone());
+    let mut present = std::collections::BTreeSet::new();
+    let mut files = Vec::new();
+    let mut added = Vec::new();
+    for entry in walker(&directory).max_depth(Some(1)).build().flatten() {
+      let Ok(relative) = entry.path().strip_prefix(&self.root).map(Path::to_path_buf) else { continue };
+      let (Some(kind), Ok(metadata)) = (entry.file_type(), entry.metadata()) else { continue };
+      if entry.depth() == 0 {
+        self.set_stamp(relative, modified(&metadata));
+        continue;
+      }
+      present.insert(relative.clone());
+      if !kind.is_dir() {
+        files.push(FileEntry { path: relative, size: metadata.len(), modified: modified(&metadata) });
+      } else if self.stamps.binary_search_by(|(path, _)| path.cmp(&relative)).is_err() {
+        added.push(relative);
+      }
+    }
+    // Forget the folder's own files, and everything below what is no longer in it.
+    let gone = |path: &Path| path.strip_prefix(folder).ok().and_then(|rest| rest.components().next()).map(|first| folder.join(first));
+    self.files.retain(|file| file.path.parent() != Some(folder) && gone(&file.path).is_none_or(|child| present.contains(&child)));
+    self.stamps.retain(|(path, _)| {
+      // Ignore files are stamped besides the folders; a stamp for Git's own rules is below a folder that is never listed.
+      path.starts_with(".git") || gone(path).is_none_or(|child| present.contains(&child))
+    });
+    for new in added {
+      for entry in walker(&self.root.join(&new)).build().flatten() {
+        let Ok(relative) = entry.path().strip_prefix(&self.root).map(Path::to_path_buf) else { continue };
+        let (Some(kind), Ok(metadata)) = (entry.file_type(), entry.metadata()) else { continue };
+        if kind.is_dir() {
+          self.set_stamp(relative, modified(&metadata));
+        } else {
+          if relative.file_name().is_some_and(|name| name == ".gitignore") {
+            self.set_stamp(relative.clone(), modified(&metadata));
+          }
+          files.push(FileEntry { path: relative, size: metadata.len(), modified: modified(&metadata) });
+        }
+      }
+    }
+    self.files.extend(files);
+    self.files.sort_unstable_by(|left, right| left.path.cmp(&right.path));
+    // A folder's time of change alone is not a change of what is listed.
+    before.0 != self.files || !before.1.iter().map(|(path, _)| path).eq(self.stamps.iter().map(|(path, _)| path))
+  }
+
+  /// Record a folder's or ignore file's time of change, keeping the list in order.
+  fn set_stamp(&mut self, path: PathBuf, time: i64) {
+    match self.stamps.binary_search_by(|(known, _)| known.cmp(&path)) {
+      Ok(at) => self.stamps[at].1 = time,
+      Err(at) => self.stamps.insert(at, (path, time)),
+    }
   }
 
   /// Whether the folders and ignore files are as they were when the index was made.
@@ -245,6 +299,13 @@ impl ProjectIndex {
     }
     input.0.is_empty().then_some(Self { root: root.to_path_buf(), files, stamps })
   }
+}
+
+/// A walk of a folder that leaves out what Git ignores, and Git's own folder.
+fn walker(folder: &Path) -> WalkBuilder {
+  let mut builder = WalkBuilder::new(folder);
+  builder.hidden(false).git_ignore(true).git_exclude(true).require_git(false).follow_links(false).filter_entry(|entry| entry.file_name() != ".git");
+  builder
 }
 
 /// The time of change of a file or folder in nanoseconds since 1970; -1 when it is not there.

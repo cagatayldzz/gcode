@@ -150,3 +150,10 @@ new or empty folder and opens it. The copy leaves out Git history, dependencies,
 kept) and private keys, and nothing in the template is run. A template is limited to 5,000 files and 200 MB.
 
 A star in the command palette puts a command under **Favorites** (`favorite_commands` in the preferences).
+
+## Keeping up with the files
+
+`ws_index::ProjectWatcher` watches the open project. Events are collected for 300 ms; only the touched folders are read again, the
+index is saved, and the window refreshes (`workspace/project_refresh.rs`). Lost events and changed ignore rules walk the whole tree,
+ignored output such as `target/` reports nothing, and switching projects drops the watcher. Refreshes that arrive while one runs are
+folded into one (`refresh_gate.rs`), and the periodic refresh stays as the fallback.
