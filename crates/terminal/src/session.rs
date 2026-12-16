@@ -3,6 +3,7 @@
 use crate::{
   palette::Palette,
   search::{find_in_row, find_regex_in_row, fold_query, Highlight, Match, RowCell},
+  shell_integration::{integration_environment, nonce, CommandLog, CommandRecord},
   snapshot::{spans, Cursor, CursorShape, Glyph, Snapshot},
 };
 use alacritty_terminal::{
@@ -50,6 +51,8 @@ pub struct SessionOptions {
   pub environment: Vec<(String, String)>,
   /// How many lines of history to keep; `None` keeps [`DEFAULT_SCROLLBACK`]. Never more than [`MAX_SCROLLBACK`].
   pub scrollback: Option<usize>,
+  /// The folder holding the scripts of [`crate::install_shell_integration`]; `None` leaves the shell as it is.
+  pub integration: Option<PathBuf>,
 }
 
 /// The history a session keeps when nothing else is asked for.
@@ -91,6 +94,8 @@ type Notify = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 /// Bridges emulator events, child status, and notifications to the session owner.
 #[derive(Clone)]
 struct Proxy {
+  /// Marks of the shell integration arrive as titles and end here.
+  commands: Arc<Mutex<CommandLog>>,
   notify: Notify,
   exit_code: Arc<Mutex<Option<i32>>>,
   sender: Arc<OnceLock<EventLoopSender>>,
@@ -188,6 +193,9 @@ impl EventListener for Proxy {
 impl Proxy {
   /// Record a new title for activity tracking and forward it to the view.
   fn send_title(&self, title: String) {
+    if self.commands.lock().unwrap_or_else(|error| error.into_inner()).observe(&title) {
+      return;
+    }
     #[cfg(unix)]
     if let Some(foreground) = &self.foreground {
       foreground.observe_title(&title);
@@ -223,6 +231,10 @@ pub struct Session {
   term: Arc<FairMutex<Term<Proxy>>>,
   sender: EventLoopSender,
   palette: Arc<Mutex<Palette>>,
+  /// What the shell integration reported.
+  commands: Arc<Mutex<CommandLog>>,
+  /// The values given to the shell, removed from exported output.
+  secrets: Vec<String>,
   #[cfg(unix)]
   child_id: u32,
   #[cfg(unix)]
@@ -259,15 +271,26 @@ impl Session {
     let palette = Arc::new(Mutex::new(options.palette.unwrap_or_else(Palette::dark)));
     #[cfg(target_os = "macos")]
     let starts_through_login = options.program.is_none();
+    // The caller's variables are the values an export must not repeat.
+    let secrets: Vec<String> = options.environment.iter().map(|(_, value)| value.clone()).collect();
+    // The caller's variables come first so the terminal's own (`TERM` and friends) cannot be overridden by them.
+    let mut environment: HashMap<String, String> = options.environment.into_iter().collect();
+    environment.extend(child_environment());
+    let commands = match &options.integration {
+      Some(folder) => {
+        let shell = options.program.as_ref().map(|(program, _)| program.clone()).or_else(|| std::env::var("SHELL").ok()).unwrap_or_default();
+        let key = nonce();
+        let variables = integration_environment(&shell, folder, &key, &environment);
+        environment.extend(variables);
+        CommandLog::new(key)
+      }
+      None => CommandLog::default(),
+    };
+    let commands = Arc::new(Mutex::new(commands));
     let pty_options = Options {
       shell: options.program.map(|(program, args)| Shell::new(program, args)),
       working_directory: options.working_directory,
-      env: {
-        // The caller's variables come first so the terminal's own (`TERM` and friends) cannot be overridden by them.
-        let mut environment: HashMap<String, String> = options.environment.into_iter().collect();
-        environment.extend(child_environment());
-        environment
-      },
+      env: environment,
       ..Options::default()
     };
     let pty = tty::new(&pty_options, window_size(columns, lines), 0)?;
@@ -280,6 +303,7 @@ impl Session {
       notify: Arc::new(notify),
       sender: Arc::new(OnceLock::new()),
       palette: palette.clone(),
+      commands: commands.clone(),
       #[cfg(unix)]
       foreground: foreground.clone(),
     };
@@ -300,6 +324,8 @@ impl Session {
       term,
       sender,
       palette,
+      commands,
+      secrets,
       #[cfg(unix)]
       child_id,
       #[cfg(unix)]
@@ -395,6 +421,22 @@ impl Session {
     if self.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
       let _ = self.sender.send(Msg::Input(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] }.into()));
     }
+  }
+
+  /// The commands the shell ran, oldest first. Empty without shell integration.
+  pub fn commands(&self) -> Vec<CommandRecord> {
+    self.commands.lock().unwrap_or_else(|error| error.into_inner()).records()
+  }
+
+  /// The history and the screen as text, with secrets removed, ready to be saved. Wrapped rows are joined.
+  pub fn redacted_text(&self) -> String {
+    let text = {
+      let term = self.term.lock();
+      let start = Point::new(Line(-(term.grid().history_size() as i32)), Column(0));
+      let end = Point::new(Line(term.screen_lines() as i32 - 1), Column(term.columns() - 1));
+      term.bounds_to_string(start, end)
+    };
+    crate::redact(&format!("{}\n", text.trim_end()), &self.secrets)
   }
 
   /// Erases the scrollback history and returns to the live screen.

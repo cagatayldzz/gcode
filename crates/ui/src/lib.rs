@@ -5,6 +5,7 @@ mod all_changes;
 mod assets;
 mod change_view;
 mod close_order;
+mod command_history;
 mod command_palette;
 
 /// The titles of the command palette's commands, in English, so a test can check that every translated title names one.
@@ -267,6 +268,9 @@ actions!(
     TerminalTwoColumns,
     TerminalTwoRows,
     TerminalGrid,
+    // The focused terminal's commands, and its output with secrets removed.
+    ShowCommandHistory,
+    ExportTerminalOutput,
     SplitDown,
     // In a terminal: copy the selection, paste, clear the history.
     CopySelection,

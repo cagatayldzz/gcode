@@ -201,6 +201,8 @@ pub struct Preferences {
   pub sticky_scroll: bool,
   /// Write who last changed the cursor's line after its text.
   pub inline_blame: bool,
+  /// Have zsh and bash report where commands start and how they end.
+  pub shell_integration: bool,
 }
 
 impl Default for Preferences {
@@ -229,6 +231,7 @@ impl Default for Preferences {
       language_server_programs: BTreeMap::new(),
       sticky_scroll: true,
       inline_blame: true,
+      shell_integration: true,
     }
   }
 }
@@ -262,6 +265,7 @@ impl Preferences {
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
       sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
+      shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
       language_server_programs: root
@@ -298,6 +302,7 @@ impl Preferences {
       "agent_environment": self.agent_environment,
       "sticky_scroll": self.sticky_scroll,
       "inline_blame": self.inline_blame,
+      "shell_integration": self.shell_integration,
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs

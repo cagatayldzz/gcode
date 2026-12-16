@@ -81,3 +81,15 @@ Ctrl+C; the tab then closes. Nothing is stopped without a click.
 
 **Terminal Layout: One per Tab / Two Columns / Two Rows / Grid** (command palette) rearranges the panes of the shown tab and starts
 the shells it lacks. No running shell is closed: panes beyond the preset move to tabs of their own (`Arrangement::arrange`).
+
+## Shell integration
+
+New zsh and bash shells load a small script (`crates/terminal/shell`, written to `shell-integration/` in the data directory) that
+marks where a command starts and how it ends; **Settings → Shell integration** turns it off. zsh is pointed at it through `ZDOTDIR`,
+which the script restores before reading anything of the user's; bash loads it from `PROMPT_COMMAND`. The marks are title sequences
+carrying a key made for that session and removed from the environment, so printed text cannot add commands. Other shells are
+untouched.
+
+**Terminal: Command History…** searches the commands with their exit status, types one at the prompt without running it, copies it
+or scrolls to it. **Terminal: Export Output…** previews the history with secrets replaced (values the app gave the shell, common token
+formats, credential assignments, authorization headers, URL passwords, private keys) before saving. This cannot find every secret.
