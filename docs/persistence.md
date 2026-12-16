@@ -13,6 +13,7 @@ Everything gCode owns lives in one data directory:
 ├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
 ├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
 ├── environments.json        named sets of plain variables per project (see Environment profiles), shared by all profiles
+├── templates.json           saved project templates (folders to copy), shared by all profiles
 ├── ssh_profiles.json        saved SSH connections (host, user, port, key file path; never a secret), shared by all profiles
 ├── keybindings.json         the keys the user changed, shared by all profiles (see Keyboard shortcuts)
 ├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
@@ -106,7 +107,7 @@ file; `ProjectIndex::open` uses the saved one while nothing changed, else walks 
 | `preferences.json` | `Preferences` | on each settings change |
 | `editor-recovery/<path-hash>.json` | Unsaved text, file path and original disk version | background checkpoints about every 500 ms while changes are pending, and before normal quit |
 
-`preferences.json` also keeps `disabled_language_servers` and `language_server_programs` (see editor) and `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
+`preferences.json` also keeps `disabled_language_servers` and `language_server_programs` (see editor) and `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). Also: `inline_blame`, `shell_integration`, `favorite_commands`, `theme_colors` (changed colors as `light.text: "#rrggbb"`), `sidebar_hidden` and `terminal_dock` (`right`, `bottom` or `full`). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
 
 ## The config folder of a project
 
@@ -241,8 +242,8 @@ project grants. If `ssh` is not installed the tab does not open and a notificati
 **Workspace: Import Projects** adds what that file has and the list does not. `ws_storage::export_workspace` writes paths under the home
 folder as `~/…`, removes any user name or token from clone addresses and leaves out which project is open, so the file has nothing of
 this machine. A file of a newer format is refused. Folders that do not exist on the reading machine are still added, and the
-notification says how many, so the project page can clone or relocate them. Layout restore, per-project environment profiles, templates
-and favorite commands are not part of it yet.
+notification says how many, so the project page can clone or relocate them. The window layout, per-project environment profiles, project
+templates and favorite commands are not part of it.
 
 ## Environment profiles
 
@@ -251,7 +252,7 @@ active. **Environment: Set Variable** and **Environment: Switch Profile** (comma
 sessions started afterwards receive the active profile's variables, and open shells keep what they started with. A name that carries
 a credential (`is_credential_name`) is refused: secrets stay in the Keychain and reach a program only through the grants of the Secrets
 page, and a granted secret wins over a variable of the same name. Names, values and counts are bounded (`MAX_VARIABLES`, `MAX_VALUE`),
-a damaged file is cleaned on read, and removing a project forgets its profiles. Project templates and favorite commands are not done.
+a damaged file is cleaned on read, and removing a project forgets its profiles.
 
 
 ## Terminal layouts
