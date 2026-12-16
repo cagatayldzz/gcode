@@ -101,12 +101,18 @@ A release goes first: its **Free runners** job (`release.sh priority`) cancels t
 **Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
 
 `release.yml` is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
-for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. **Tests** and the **Build** matrix
+for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The core **Tests** and the **Build** matrix
 run beside and after it. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
 CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-<tag>-macos-arm64.zip` (signed and notarized),
 `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip` (unsigned), `-sbom.cdx.json` and `SHA256SUMS.txt`.
 
 Check where a download came from with `gh attestation verify <file> --repo <owner>/<repository>`.
+
+### Jobs that get no runner
+
+Hosted macOS runners are short at times: a job waits about a quarter of an hour, is cancelled and says *not acquired by Runner*.
+`retry.yml` runs such jobs of **CI** and **Release** again, at most three times; anything that really failed is left alone. The release
+asks for one macOS runner only, for the build: the tests on macOS are those of **CI**, which the release requires.
 
 ### Build caches
 
