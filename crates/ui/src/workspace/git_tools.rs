@@ -10,10 +10,62 @@ struct PolicyForm {
   signing: Signing,
   key: Entity<InputState>,
   hooks: Vec<Hook>,
+  /// What the service says about the checked-out branch, filled in once it answered.
+  protection: Option<SharedString>,
+  /// The results of the health checks, once asked for.
+  findings: Vec<ws_git::Finding>,
+  _protection: Option<Task<()>>,
+  _health: Option<Task<()>>,
 }
 
-// Saving the form.
+// Saving the form and reading what it shows.
 impl PolicyForm {
+  /// Ask the service how the branch is protected, off the interface thread.
+  fn load_protection(&mut self, accounts: ws_hosting::Accounts, url: String, branch: String, cx: &mut Context<Self>) {
+    self.protection = Some(format!("Asking about {branch}…").into());
+    let work = cx.background_executor().spawn(async move {
+      let Some((connection, repository)) = accounts.for_remote(&url, &accounts.keychain()) else {
+        return format!("No connected account can say how {branch} is protected.");
+      };
+      match ws_hosting::branch_protection(&connection, &repository, &branch) {
+        Ok(Some(found)) if found.protected && found.rules.is_empty() => format!("{branch} is protected."),
+        Ok(Some(found)) if found.protected => format!("{branch} is protected. {}", found.rules.join(" ")),
+        Ok(Some(_)) => format!("{branch} is not protected."),
+        Ok(None) => format!("The service does not say how {branch} is protected."),
+        Err(error) => error.message,
+      }
+    });
+    self._protection = Some(cx.spawn(async move |this, cx| {
+      let text = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.protection = Some(text.into());
+        cx.notify();
+      });
+    }));
+  }
+
+  /// Turn a hook on or off and read the list again.
+  fn toggle_hook(&mut self, name: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+    if let Err(error) = ws_git::set_hook_enabled(&self.root, name, enabled) {
+      window.push_notification(crate::failure(error), cx);
+    }
+    self.hooks = ws_git::hooks(&self.root).unwrap_or_default();
+    cx.notify();
+  }
+
+  /// Run the health checks in the background.
+  fn check_health(&mut self, cx: &mut Context<Self>) {
+    let root = self.root.clone();
+    let work = cx.background_executor().spawn(async move { ws_git::repository_health(&root) });
+    self._health = Some(cx.spawn(async move |this, cx| {
+      let result = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.findings = result.unwrap_or_else(|error| vec![ws_git::Finding { healthy: false, text: error }]);
+        cx.notify();
+      });
+    }));
+  }
+
   /// Write the choices into the repository's configuration and close the dialog.
   fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let mut signing = self.signing.clone();
@@ -32,9 +84,26 @@ impl Render for PolicyForm {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let formats = [("gpg", "GPG", SigningFormat::Gpg), ("ssh", "SSH", SigningFormat::Ssh), ("x509", "X.509", SigningFormat::X509)];
-    let hooks = self.hooks.iter().map(|hook| {
-      let note = if hook.executable { "" } else { "not executable, so Git skips it" };
-      h_flex().gap_2().child(Label::new(hook.name.clone())).child(Label::new(note).text_size(FONT_SIZE_SM).text_color(muted))
+    let hooks: Vec<_> = self
+      .hooks
+      .iter()
+      .map(|hook| {
+        let note = if hook.executable { "" } else { "not executable, so Git skips it" };
+        let name = hook.name.clone();
+        h_flex()
+          .gap_2()
+          .child(Label::new(hook.name.clone()))
+          .child(div().flex_1().child(Label::new(note).text_size(FONT_SIZE_SM).text_color(muted)))
+          .child(
+            Switch::new(SharedString::from(format!("hook-{}", hook.name)))
+              .checked(hook.executable)
+              .on_click(cx.listener(move |this, value: &bool, window, cx| this.toggle_hook(&name, *value, window, cx))),
+          )
+      })
+      .collect();
+    let findings = self.findings.iter().map(|finding| {
+      let color = if finding.healthy { muted } else { cx.theme().danger };
+      Label::new(format!("{} {}", if finding.healthy { "✓" } else { "!" }, finding.text)).text_color(color)
     });
     v_flex()
       .gap_3()
@@ -59,6 +128,16 @@ impl Render for PolicyForm {
       .child(Label::new("Hooks").font_weight(FontWeight::SEMIBOLD))
       .children(hooks)
       .when(self.hooks.is_empty(), |column| column.child(Label::new("This repository has no hooks.").text_color(muted)))
+      .children(self.protection.clone().map(|text| {
+        v_flex().gap_1().child(Label::new("Branch protection").font_weight(FontWeight::SEMIBOLD)).child(Label::new(text).text_color(muted))
+      }))
+      .child(
+        h_flex()
+          .justify_between()
+          .child(Label::new("Repository health").font_weight(FontWeight::SEMIBOLD))
+          .child(Button::new("check-health").small().label("Check").on_click(cx.listener(|this, _, _, cx| this.check_health(cx)))),
+      )
+      .children(findings)
       .child(
         h_flex()
           .justify_end()
@@ -208,8 +287,13 @@ impl Workspace {
       Err(error) => return window.push_notification(crate::failure(error), cx),
     };
     let key = cx.new(|cx| InputState::new(window, cx).placeholder("Signing key (optional)").default_value(signing.key.clone().unwrap_or_default()));
-    let form = cx.new(|_| PolicyForm { root, signing, key, hooks });
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Commit signing and hooks").width(px(480.)).p_5().child(form.clone()));
+    let form = cx.new(|_| PolicyForm { root, signing, key, hooks, protection: None, findings: Vec::new(), _protection: None, _health: None });
+    // The branch's protection is the service's to say, when the repository is on a connected account.
+    if let (Some((url, _)), Some(branch)) = (self.hosted_remote(cx), self.git.as_ref().map(|git| git.branch.clone())) {
+      let accounts = self.settings.read(cx).accounts.clone();
+      form.update(cx, |form, cx| form.load_protection(accounts, url, branch.to_string(), cx));
+    }
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Signing, hooks and health").width(px(480.)).p_5().child(form.clone()));
   }
 
   /// List the failures that were shown. Each can be dismissed, and all of them cleared; the list outlives restarts.

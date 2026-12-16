@@ -7,8 +7,8 @@ use std::{
   thread,
 };
 use ws_hosting::{
-  check_access, create_pull_request, current_name, default_branch, pull_requests, repositories, repository_request, verify, Account, Connection,
-  NewPullRequest, Provider, RepoRef, TokenAccess,
+  branch_protection, check_access, create_pull_request, current_name, default_branch, pull_requests, repositories, repository_request, verify,
+  Account, Connection, NewPullRequest, Provider, RepoRef, TokenAccess,
 };
 
 struct Request {
@@ -701,4 +701,33 @@ fn the_device_flow_hands_out_a_code_then_waits_slows_down_and_returns_the_token(
   assert_eq!(poll(), ws_hosting::Poll::Denied);
   assert_eq!(poll(), ws_hosting::Poll::Expired);
   assert!(ws_hosting::start_device_flow(&base, " ", "repo").is_err());
+}
+
+#[test]
+fn branch_protection_is_read_with_its_rules_and_left_unknown_where_there_is_none() {
+  let (base, requests) = serve(|_, target| match target {
+    target if target.contains("/repository/branches/main") => (200, r#"{"protected":true,"can_push":false}"#.into()),
+    target if target.contains("/rules/branches/main") => {
+      (200, r#"[{"type":"pull_request","parameters":{"required_approving_review_count":2}},{"type":"non_fast_forward"}]"#.into())
+    }
+    target if target.contains("/branches/main") => {
+      (200, r#"{"protected":true,"protection":{"required_status_checks":{"contexts":["build"]}}}"#.into())
+    }
+    _ => (404, r#"{"message":"Not Found"}"#.into()),
+  });
+  let repository = |provider| RepoRef { provider, namespace: "octo".into(), name: "tool".into(), project: None };
+  let github = connection(Provider::GitHub, &base, None);
+  let found = branch_protection(&github, &repository(Provider::GitHub), "main").unwrap().unwrap();
+  assert!(found.protected);
+  assert_eq!(
+    found.rules,
+    ["The check “build” has to pass.", "Changes go through a pull request with 2 approving review(s).", "Force pushes are refused."]
+  );
+  assert_eq!(branch_protection(&github, &repository(Provider::GitHub), "gone").unwrap(), None);
+  let gitlab = connection(Provider::GitLab, &base, None);
+  let found = branch_protection(&gitlab, &repository(Provider::GitLab), "main").unwrap().unwrap();
+  assert_eq!(found.rules, ["You cannot push to it directly; open a merge request."]);
+  let azure = connection(Provider::AzureDevOps, &base, Some("octo"));
+  assert_eq!(branch_protection(&azure, &repository(Provider::AzureDevOps), "main").unwrap(), None);
+  drop(requests);
 }

@@ -12,7 +12,7 @@ mod message;
 pub use message::check_conventional;
 // Signing settings and hooks.
 mod policy;
-pub use policy::{hooks, set_signing, signing, Hook, Signing, SigningFormat};
+pub use policy::{hooks, set_hook_enabled, set_signing, signing, Hook, Signing, SigningFormat};
 
 // Listing and updating submodules.
 mod submodules;
@@ -27,6 +27,8 @@ mod lfs;
 pub use lfs::{lfs, lfs_pull, lfs_track, parse_lfs_files, parse_lfs_patterns, Lfs, LfsFile};
 mod stash;
 pub use stash::{apply_stash, drop_stash, stash_patch, stashes, StashEntry, LARGEST_STASH_PATCH};
+mod health;
+pub use health::{repository_health, Finding};
 mod graph;
 pub use graph::{graph, lay_out, Edge, GraphRow, GRAPH_LIMIT};
 mod reflog;
