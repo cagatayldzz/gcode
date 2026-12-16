@@ -161,6 +161,27 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   run.measure("search/replacement_plan", || {}, || project_search::replacement_plan(root, &replace, "replacement_marker", false, None).unwrap());
   run.measure("search/replacement_write", || fs::write(&source, &text).unwrap(), || project_search::apply_replacement(root, &edit).unwrap());
   fs::write(&source, &text).unwrap();
+  // What a project switch reads before the window can show the other project.
+  let other = tempfile::tempdir().unwrap();
+  let other_expanded = create_project(other.path());
+  create_history(other.path());
+  let mut turn = false;
+  run.measure(
+    "project/switch",
+    || {},
+    || {
+      turn = !turn;
+      let (root, expanded) = if turn { (other.path(), &other_expanded) } else { (root, expanded) };
+      (explorer::rows(root, expanded), ws_git::summary(root).unwrap())
+    },
+  );
+  let large = fs::read_to_string(&source).unwrap();
+  run.measure(
+    "git/large_file_diff",
+    || fs::write(&source, large.replace("Some(result) => result", "Some(result) => result + 1")).unwrap(),
+    || ws_git::file_diff(root, Path::new(LARGE_FILE)).unwrap(),
+  );
+  fs::write(&source, &large).unwrap();
   run.measure("minimap/short_buffer", || {}, || sample(black_box(&short_rope)));
   // A `.env` file of 8k settings and 8k comments (under the size limit): classified once when the file is read, then only sliced for each screenful that is drawn.
   let env_text: String =

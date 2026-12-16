@@ -2,7 +2,7 @@
 
 use crate::close_order::CloseOrder;
 use crate::components::strip;
-use crate::editor_budget::over_budget;
+use crate::editor_budget::{may_evict, over_budget};
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
 use crate::markdown_safety;
@@ -295,6 +295,8 @@ pub(crate) struct EditorPanel {
   saved: HashMap<PathBuf, Tabs>,
   /// Paths in `files`, least recently used first.
   recent: Vec<PathBuf>,
+  /// Tabs whose editor was dropped to save memory, with where the cursor was.
+  evicted: HashMap<PathBuf, gpui_kit::component::input::Position>,
   /// A few lines of code drawn out of sight so the first real file of a language does not pay for its highlighter.
   warmup: Option<Entity<EditorState>>,
   _warmup_task: Task<()>,
@@ -475,6 +477,7 @@ impl EditorPanel {
       history: None,
       saved: HashMap::new(),
       recent: Vec::new(),
+      evicted: HashMap::new(),
       warmup: None,
       _warmup_task: warmup_task,
       _refresh_task: refresh_task,
@@ -1121,7 +1124,8 @@ impl EditorPanel {
       },
     );
     self.touch(path);
-    self.evict(path);
+    self.evicted.remove(path);
+    self.evict(path, cx);
     self.sync_problems(path, window, cx);
     self.schedule_symbols(path, cx);
     if let Some(state) = self.files.get(path).map(|file| file.state.clone()) {
@@ -1169,27 +1173,50 @@ impl EditorPanel {
     self.recent.push(path.to_path_buf());
   }
 
-  /// Drops the least recently used editors beyond the limit, never the open file or one with unsaved changes.
-  fn evict(&mut self, installing: &Path) {
-    // The files in tabs, in this project or another, stay.
-    let tabs = std::iter::once(&self.tabs).chain(self.saved.values());
-    let open: Vec<PathBuf> = tabs.flat_map(|tabs| tabs.items.iter()).cloned().collect();
+  /// Drops the least recently used editors beyond the limit, never one of the shown project's tabs or one with unsaved changes.
+  fn evict(&mut self, installing: &Path, cx: &mut Context<Self>) {
     let mut index = 0;
     // The budget is a count of files and their total text; both are measured again after every drop.
     let mut bytes: usize = self.files.values().map(|file| file.bytes).sum();
     while over_budget(self.files.len(), bytes) && index < self.recent.len() {
       let path = self.recent[index].clone();
-      let keep = path == installing || open.contains(&path) || self.files.get(&path).is_some_and(|file| file.dirty);
-      if keep {
+      let dirty = self.files.get(&path).is_some_and(|file| file.dirty);
+      if !may_evict(path == installing, self.tabs.items.contains(&path), dirty) {
         index += 1;
-      } else {
-        if let Some(dropped) = self.files.remove(&path) {
-          bytes -= dropped.bytes;
+        continue;
+      }
+      if let Some(dropped) = self.files.remove(&path) {
+        bytes -= dropped.bytes;
+        // A tab of another project is read again when it is shown: keep its place.
+        if self.saved.values().any(|tabs| tabs.items.contains(&path)) {
+          self.evicted.insert(path.clone(), dropped.state.read(cx).cursor_position());
         }
-        self.release_problems(&path);
-        self.recent.remove(index);
+      }
+      self.release_problems(&path);
+      self.recent.remove(index);
+    }
+  }
+
+  /// Read an evicted file again for the tab that is now shown. A file that can no longer be read loses its tab.
+  fn restore_evicted(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(cursor) = self.evicted.remove(&path) else { return };
+    match self.prepare(&path, window, cx) {
+      Ok(()) => {
+        if let Some(file) = self.files.get_mut(&path) {
+          file.painted = true;
+          file.state.update(cx, |state, cx| state.set_cursor_position(cursor, window, cx));
+        }
+        self.touch(&path);
+      }
+      Err(error) => {
+        if let Some(index) = self.tabs.items.iter().position(|open| *open == path) {
+          self.tabs.remove(index);
+          self.tabs.close_order.reset();
+        }
+        window.push_notification(crate::failure(error), cx);
       }
     }
+    self.announce(cx);
   }
 
   /// Drops what the editor remembers about a file whose changes were thrown away: its text (also unsaved edits), and
@@ -1706,7 +1733,11 @@ impl EditorPanel {
 
 impl Render for EditorPanel {
   /// Arrange the tab strip and choose the current file, report, or preview body.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // The shown tab may belong to a file whose editor was dropped to save memory: read it after this frame.
+    if let Some(path) = self.tabs.current().filter(|path| self.evicted.contains_key(*path)).cloned() {
+      cx.defer_in(window, move |this, window, cx| this.restore_evicted(path, window, cx));
+    }
     let content = if let Some((_, editor)) = self.search_report.as_ref().filter(|_| self.report_active) {
       Editor::new(editor).readonly(true).appearance(false).bordered(false).size_full().into_any_element()
     } else {
