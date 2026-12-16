@@ -456,6 +456,8 @@ impl SettingsWindow {
     let auto_save = self.store.0.read(cx).preferences.auto_save;
     let sticky = self.store.0.read(cx).preferences.sticky_scroll;
     let sticky_store = self.store.clone();
+    let blame = self.store.0.read(cx).preferences.inline_blame;
+    let blame_store = self.store.clone();
     let conventional = self.store.0.read(cx).preferences.conventional_commits;
     let (store, commit_store) = (self.store.clone(), self.store.clone());
     let theme = cx.theme().clone();
@@ -475,6 +477,14 @@ impl SettingsWindow {
       .child(card(
         &palette,
         vec![
+          row(
+            "Inline blame",
+            "Write who last changed the line with the cursor after its text.",
+            Switch::new("inline-blame")
+              .checked(blame)
+              .on_click(move |value, _, cx| blame_store.update(cx, |preferences| preferences.inline_blame = *value)),
+            &palette,
+          ),
           row(
             "Sticky scroll",
             "Keep the lines that open the current function or block in sight above the text. Off for large files.",

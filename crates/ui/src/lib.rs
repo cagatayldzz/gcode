@@ -27,6 +27,7 @@ mod extensions;
 mod file_icons;
 mod find_bar;
 mod hosting_listing;
+mod inline_blame;
 mod job_scope;
 mod labels;
 mod language_servers;
@@ -133,6 +134,8 @@ actions!(
     ShowWorktrees,
     // Lists where HEAD has been, to recover commits.
     ShowReflog,
+    // Shows every branch's commits with their lanes.
+    ShowCommitGraph,
     // Lists the submodules of the open repository and updates them.
     ShowSubmodules,
     // Searches commit messages for a text.

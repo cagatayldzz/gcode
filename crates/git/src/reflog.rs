@@ -42,3 +42,26 @@ pub fn reflog(path: &Path) -> Result<Vec<ReflogEntry>, String> {
       .collect(),
   )
 }
+
+/// The commits a branch made at `id` would bring back: those reachable from it that HEAD does not reach, newest first. It
+/// previews a recovery without changing anything.
+pub fn lost_commits(path: &Path, id: &str, limit: usize) -> Result<Vec<crate::CommitInfo>, String> {
+  let message = |error: git2::Error| error.message().to_owned();
+  let repository = Repository::discover(path).map_err(message)?;
+  let commit = repository.find_commit(git2::Oid::from_str(id).map_err(message)?).map_err(message)?;
+  let mut walk = repository.revwalk().map_err(message)?;
+  walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME).map_err(message)?;
+  walk.push(commit.id()).map_err(message)?;
+  if let Some(head) = repository.head().ok().and_then(|head| head.target()) {
+    walk.hide(head).map_err(message)?;
+  }
+  let (unpushed, tags) = Default::default();
+  Ok(
+    walk
+      .filter_map(Result::ok)
+      .filter_map(|id| repository.find_commit(id).ok())
+      .take(limit)
+      .map(|commit| crate::history::commit_info(&commit, &unpushed, &tags))
+      .collect(),
+  )
+}

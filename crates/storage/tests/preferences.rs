@@ -28,6 +28,7 @@ fn preferences_survive_a_save_and_load() {
     agent_environment: vec!["EXAMPLE_API_KEY".into()],
     disabled_language_servers: vec!["python".into()],
     sticky_scroll: false,
+    inline_blame: false,
     language_server_programs: [("rust".to_owned(), PathBuf::from("/opt/tools/rust-analyzer"))].into(),
   };
   saved.save(&file).unwrap();

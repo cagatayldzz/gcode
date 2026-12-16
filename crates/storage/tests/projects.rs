@@ -340,3 +340,20 @@ fn a_new_category_is_added_at_the_top() {
   assert_eq!(list.categories[0].id, newest);
   assert_eq!(list.categories[1].name, "Old");
 }
+
+#[test]
+fn bookmarked_commits_are_kept_with_their_project() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("projects.json");
+  let project = dir.path().join("project");
+  let mut list = ws_storage::ProjectList::default();
+  list.add_all([project.clone()]);
+  list.set_bookmark(&project, "abc", true);
+  list.set_bookmark(&project, "def", true);
+  list.set_bookmark(&project, "abc", true);
+  list.save(&file).unwrap();
+  let mut loaded = ws_storage::ProjectList::load(&file);
+  assert_eq!(loaded.bookmarks(&project), ["def", "abc"]);
+  loaded.set_bookmark(&project, "def", false);
+  assert_eq!(loaded.bookmarks(&project), ["abc"]);
+}

@@ -73,6 +73,7 @@ impl Workspace {
       let undoable = tip.as_deref() == Some(commit.id.as_str()) && commit.unpushed;
       let (menu_workspace, menu_id) = (workspace.clone(), commit.id.clone());
       let menu_tags = commit.tags.clone();
+      let bookmarked = self.projects.active.as_ref().is_some_and(|root| self.projects.bookmarks(root).contains(&commit.id));
       let (menu_root, menu_current) = (self.projects.active.clone().unwrap_or_default(), git_branch.clone());
       // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
       let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
@@ -148,6 +149,7 @@ impl Workspace {
           let (undo_workspace, undo_id) = (menu_workspace.clone(), menu_id.clone());
           let (tag_workspace, tag_id) = (menu_workspace.clone(), menu_id.clone());
           let copy_id = menu_id.clone();
+          let (bookmark_workspace, bookmark_id, bookmark_root) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone());
           let (tags_workspace, tags) = (menu_workspace.clone(), menu_tags.clone());
           let (revert_workspace, revert_id) = (menu_workspace.clone(), menu_id.clone());
           let (branch_workspace, branch_id) = (menu_workspace.clone(), menu_id.clone());
@@ -206,6 +208,10 @@ impl Workspace {
               })
             })
             .separator()
+            .item(
+              PopupMenuItem::new(if bookmarked { "Remove Bookmark" } else { "Bookmark Commit" })
+                .on_click(move |_, _, cx| bookmark_workspace.update(cx, |this, cx| this.set_bookmark(&bookmark_root, &bookmark_id, !bookmarked, cx))),
+            )
             .item(PopupMenuItem::new("Copy SHA").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))))
         })
     });
