@@ -1521,3 +1521,22 @@ fn the_theme_editor_opens_and_draws(cx: &mut TestAppContext) {
   cx.dispatch_action(handle, ws_ui::EditThemeColors);
   draw_every_window(cx);
 }
+
+#[gpui_kit::test]
+fn settings_pages_are_chosen_with_the_keyboard(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  // "server" matches only the language servers page; an arrow opens it.
+  cx.simulate_input(handle, "server");
+  cx.simulate_keystrokes(handle, "down");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    use gpui_kit::test::TestQueryExt as _;
+
+    window.render_frame(cx);
+    let shown = window.elements().iter().any(|element| format!("{:?}", element.path()).contains("language_servers.rs"));
+    assert!(shown, "the language servers page is drawn");
+  })
+  .unwrap();
+}

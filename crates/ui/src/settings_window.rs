@@ -215,7 +215,11 @@ impl SettingsWindow {
       disk,
       updates,
       language_servers,
-      search,
+      search: {
+        // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
+        search.update(cx, |search, cx| search.focus(window, cx));
+        search
+      },
       scroll: ScrollHandle::new(),
       _subscriptions: subscriptions,
     }
@@ -230,6 +234,21 @@ impl SettingsWindow {
   /// Read the current settings search text.
   fn query(&self, cx: &App) -> String {
     self.search.read(cx).value().trim().to_lowercase()
+  }
+
+  /// Move to the page before or after the shown one among those matching the search.
+  fn step_page(&mut self, forward: bool, cx: &mut Context<Self>) {
+    let query = self.query(cx);
+    let pages: Vec<Page> = SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().filter(|page| page.matches(&query)).collect();
+    if pages.is_empty() {
+      return;
+    }
+    let next = match pages.iter().position(|page| *page == self.page) {
+      Some(index) => (index + if forward { 1 } else { pages.len() - 1 }) % pages.len(),
+      None => 0,
+    };
+    self.page = pages[next];
+    cx.notify();
   }
 
   /// One entry of the list on the left.
@@ -284,7 +303,20 @@ impl SettingsWindow {
     v_flex()
       .size_full()
       .bg(palette.rail)
-      .child(v_flex().gap_3().p_4().child(soft_input(&self.search, cx).prefix(Icon::empty().path("icons/search.svg").size_4())))
+      .child(
+        v_flex()
+          .gap_3()
+          .p_4()
+          // The arrows are unused by a one-line field, so from the search they walk the list of pages.
+          .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
+            "up" | "down" => {
+              this.step_page(event.keystroke.key == "down", cx);
+              cx.stop_propagation();
+            }
+            _ => {}
+          }))
+          .child(soft_input(&self.search, cx).prefix(Icon::empty().path("icons/search.svg").size_4())),
+      )
       .child(
         div()
           .id("settings-pages")

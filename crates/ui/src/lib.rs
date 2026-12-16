@@ -7,6 +7,7 @@ mod change_view;
 mod close_order;
 mod command_history;
 mod command_palette;
+mod command_ranking;
 
 /// The titles of the command palette's commands, in English, so a test can check that every translated title names one.
 pub fn palette_command_titles() -> Vec<&'static str> {
