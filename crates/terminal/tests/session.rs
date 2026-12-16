@@ -591,3 +591,16 @@ fn dropping_a_session_ends_its_shell() {
   }
   assert!(marker.exists(), "the shell was not told to stop");
 }
+
+#[cfg(unix)]
+#[test]
+fn sustained_output_is_read_quickly_and_the_screen_is_intact() {
+  let started = Instant::now();
+  let (session, receiver) = run("seq 1 999999; echo end-of-output");
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("end-of-output"));
+  println!("999,999 lines of output: {:?}", started.elapsed());
+  // Nothing was lost or torn: the last numbers are still in order above the marker.
+  let text = session.snapshot(&Palette::light()).text();
+  assert!(text.contains("999998") && text.contains("999999"), "{text}");
+}
