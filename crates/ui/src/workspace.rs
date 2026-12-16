@@ -81,6 +81,7 @@ mod command_palette;
 mod commit;
 /// The commit box's AI message generation.
 mod commit_box;
+mod commit_graph;
 mod editor_save;
 mod editor_split;
 mod entries;
@@ -1425,6 +1426,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_worktrees))
       .on_action(cx.listener(Self::show_reflog))
+      .on_action(cx.listener(Self::show_commit_graph))
       .on_action(cx.listener(Self::show_submodules))
       .on_action(cx.listener(Self::search_commit_messages))
       .on_action(cx.listener(Self::search_commit_changes))

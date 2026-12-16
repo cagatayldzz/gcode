@@ -74,6 +74,8 @@ pub struct Project {
   pub favorite: bool,
   /// Branches the user starred in this project: listed first in the branch menu. Kept here, not in the repository.
   pub favorite_branches: Vec<String>,
+  /// Commits the user bookmarked in this project, by full id.
+  pub bookmarked_commits: Vec<String>,
   /// Where the repository was cloned from, as it was last seen: what "Clone Again" uses when the folder is gone.
   pub remote_url: Option<String>,
   pub editor: ProjectEditorSettings,
@@ -90,6 +92,7 @@ impl Project {
       color: None,
       favorite: false,
       favorite_branches: Vec::new(),
+      bookmarked_commits: Vec::new(),
       remote_url: None,
       editor: ProjectEditorSettings::default(),
     }
@@ -152,6 +155,11 @@ impl ProjectList {
                 .and_then(Value::as_array)
                 .map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default(),
+              bookmarked_commits: object
+                .get("bookmarked_commits")
+                .and_then(Value::as_array)
+                .map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
               remote_url: text(object, "remote_url").filter(|url| !url.is_empty()),
               editor: object
                 .get("editor")
@@ -198,6 +206,7 @@ impl ProjectList {
           "color": project.color,
           "favorite": project.favorite,
           "favorite_branches": project.favorite_branches,
+          "bookmarked_commits": project.bookmarked_commits,
           "remote_url": project.remote_url,
           "editor": project.editor,
         })).collect::<Vec<_>>(),
@@ -296,6 +305,20 @@ impl ProjectList {
     if favorite {
       project.favorite_branches.push(branch.to_string());
     }
+  }
+
+  /// Bookmark a commit of a project, or take the bookmark away.
+  pub fn set_bookmark(&mut self, path: &Path, commit: &str, bookmarked: bool) {
+    let Some(project) = self.projects.iter_mut().find(|project| project.path == path) else { return };
+    project.bookmarked_commits.retain(|id| id != commit);
+    if bookmarked {
+      project.bookmarked_commits.push(commit.to_string());
+    }
+  }
+
+  /// The bookmarked commits of a project, in the order they were bookmarked.
+  pub fn bookmarks(&self, path: &Path) -> &[String] {
+    self.projects.iter().find(|project| project.path == path).map_or(&[], |project| project.bookmarked_commits.as_slice())
   }
 
   /// The starred branches of a project.

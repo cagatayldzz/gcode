@@ -21,8 +21,10 @@ pub use submodules::{submodules, update_submodules, SubmoduleInfo, SubmoduleStat
 mod search;
 pub use search::{search_commits, FoundCommit, SearchKind, SEARCH_LIMIT};
 // Listing, creating and deleting tags; the reflog.
+mod graph;
+pub use graph::{graph, lay_out, Edge, GraphRow, GRAPH_LIMIT};
 mod reflog;
-pub use reflog::{reflog, ReflogEntry, REFLOG_LIMIT};
+pub use reflog::{lost_commits, reflog, ReflogEntry, REFLOG_LIMIT};
 // Local tags.
 mod tags;
 pub use tags::{create_annotated_tag, create_tag, delete_tag, tags, Tag};
@@ -1103,6 +1105,8 @@ pub fn find_repositories(folder: &Path) -> Vec<PathBuf> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineBlame {
   pub author: String,
+  /// When the commit was made, in seconds since 1970.
+  pub time: i64,
   pub commit: String,
   pub summary: String,
 }
@@ -1122,6 +1126,7 @@ pub fn blame_line(path: &Path, line: usize, buffer: &[u8]) -> Option<LineBlame> 
   let signature = commit.author();
   Some(LineBlame {
     author: signature.name().unwrap_or("Unknown author").to_owned(),
+    time: commit.time().seconds(),
     commit: id.to_string(),
     summary: commit.summary().ok().flatten().unwrap_or_default().to_owned(),
   })

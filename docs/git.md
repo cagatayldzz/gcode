@@ -206,10 +206,20 @@ Every function above has a test in `crates/git/tests/` that works on real reposi
 **Git: Search Commit Messages** and **Git: Search Commit Changes** (command palette) look through every branch for a text. The first matches
 messages, ignoring case; the second uses Git's pickaxe (`-S`) and finds the commits that added or removed the text. The text is passed as a
 literal after `--`, so a pattern character or an option-like query is plain text; at most 100 commits come back (`ws_git::search_commits`).
-A found commit can get a branch from the dialog. Bookmarks are not done.
+A found commit can get a branch from the dialog.
 
 ## Submodules
 
 **Git: Submodules** lists the submodules of the open repository with their state (not cloned, at the recorded commit, at another commit,
 or with uncommitted changes) and an **Update** button that runs `git submodule update --init --recursive` with the user's own credentials
 and never prompts. Git does not overwrite a submodule that has local changes. Guided bisect and LFS management are not done.
+
+## Commit graph, blame and recovery
+
+**Git: Show Commit Graph** (command palette) lists up to 5 000 commits of HEAD and every local and remote branch with their lanes
+(`ws_git::graph`; `lay_out` places them and is tested alone). Only the rows in view are built. A star bookmarks a commit, also from the
+History menu, and **Bookmarked only** lists just those; bookmarks are `bookmarked_commits` of the project in `projects.json`.
+
+The line with the cursor is followed by who last changed it (**Settings → Editor → Inline blame** turns it off), and the status bar
+names the commit. In the reflog, **Preview** lists the commits a branch at that entry would bring back (`ws_git::lost_commits`) before
+anything is made.

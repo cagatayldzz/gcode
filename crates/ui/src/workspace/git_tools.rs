@@ -120,6 +120,15 @@ impl Workspace {
               .child(Label::new(entry.message.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
               .child(Label::new(format!("{short} · {when}{lost}")).text_size(FONT_SIZE_SM).text_color(muted)),
           )
+          // Shows what a branch here would bring back, before anything is made.
+          .when(entry.lost > 0, |row| {
+            let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
+            row.child(Button::new(("reflog-preview", position)).ghost().small().label("Preview").on_click(move |_, window, cx| {
+              window.close_dialog(cx);
+              let (root, id) = (root.clone(), id.clone());
+              let _ = workspace.update(cx, |this, cx| this.preview_recovery(root, id, window, cx));
+            }))
+          })
           // A reflog has no stable key of its own: the same commit appears many times.
           .child(Button::new(("reflog-branch", position)).small().label("Branch…").on_click(move |_, window, cx| {
             window.close_dialog(cx);
@@ -134,6 +143,34 @@ impl Workspace {
           .overflow_y_scroll()
           .children(rows)
           .when(entries.is_empty(), |list| list.child(Label::new("HEAD has not moved yet.").text_color(muted))),
+      )
+    });
+  }
+
+  /// List the commits a branch at a reflog entry would bring back, with the button that makes it.
+  fn preview_recovery(&mut self, root: PathBuf, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    let commits = match ws_git::lost_commits(&root, &id, ws_git::REFLOG_LIMIT) {
+      Ok(commits) => Rc::new(commits),
+      Err(error) => return window.push_notification(crate::failure(error), cx),
+    };
+    let workspace = cx.entity().downgrade();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let muted = cx.theme().muted_foreground;
+      let rows = commits.iter().map(|commit| {
+        v_flex()
+          .py_1()
+          .child(Label::new(commit.summary.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
+          .child(Label::new(format!("{} · {}", commit.short, commit.author)).text_size(FONT_SIZE_SM).text_color(muted))
+      });
+      let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
+      dialog.centered_modal().title("A branch here brings back").width(px(560.)).p_5().child(
+        v_flex().gap_3().child(v_flex().id("recovery-preview").max_h_80().overflow_y_scroll().children(rows)).child(
+          Button::new("recovery-branch").primary().small().label("Create Branch…").on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            let (root, id) = (root.clone(), id.clone());
+            let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
+          }),
+        ),
       )
     });
   }

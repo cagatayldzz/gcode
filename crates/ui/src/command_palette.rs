@@ -93,6 +93,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Git: Search Commit Messages", &["log", "history", "find", "grep"], crate::SearchCommitMessages),
     entry("Git: Search Commit Changes", &["pickaxe", "history", "who added", "removed", "grep"], crate::SearchCommitChanges),
     entry("Git: Submodules", &["submodule", "vendor", "update", "init"], crate::ShowSubmodules),
+    entry("Git: Show Commit Graph", &["log", "branches", "merge", "bookmark", "history"], crate::ShowCommitGraph),
     entry("Git: Show Reflog", &["recover", "lost", "reset", "history"], crate::ShowReflog),
     entry("Git: Commit Signing and Hooks", &["gpg", "ssh", "sign", "hook", "policy"], crate::ShowGitPolicy),
     entry("Show Notifications", &["history", "errors", "failures", "dismiss"], crate::ShowNotifications),

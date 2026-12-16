@@ -161,6 +161,21 @@ impl EditorPanel {
     })
   }
 
+  /// The note written after the cursor's line, unless the profile turned it off.
+  pub(super) fn inline_blame_annotation(&self, path: &Path, cx: &App) -> Option<impl IntoElement> {
+    if !self.tab_preferences.as_ref().is_none_or(|store| store.0.read(cx).preferences.inline_blame) {
+      return None;
+    }
+    let file = self.files.get(path)?;
+    let (row, blame) = file.git.blame.as_ref()?;
+    if *row != file.state.read(cx).cursor_position().line {
+      return None;
+    }
+    let when = crate::labels::time_ago(std::time::UNIX_EPOCH + Duration::from_secs(blame.time.max(0) as u64));
+    let note = format!("{}, {when} · {}", blame.author, blame.summary);
+    Some(crate::inline_blame::annotation(file.state.clone(), *row, note.into()))
+  }
+
   /// Show the attribution only for the current cursor line.
   pub(crate) fn active_line_blame(&self, cx: &App) -> Option<&ws_git::LineBlame> {
     let file = self.files.get(self.active_file()?)?;

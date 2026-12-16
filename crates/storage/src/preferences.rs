@@ -199,6 +199,8 @@ pub struct Preferences {
   pub language_server_programs: BTreeMap<String, PathBuf>,
   /// Keep the headers of the blocks around the first visible line above the text.
   pub sticky_scroll: bool,
+  /// Write who last changed the cursor's line after its text.
+  pub inline_blame: bool,
 }
 
 impl Default for Preferences {
@@ -226,6 +228,7 @@ impl Default for Preferences {
       disabled_language_servers: Vec::new(),
       language_server_programs: BTreeMap::new(),
       sticky_scroll: true,
+      inline_blame: true,
     }
   }
 }
@@ -259,6 +262,7 @@ impl Preferences {
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
       sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
+      inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
       language_server_programs: root
         .get("language_server_programs")
@@ -293,6 +297,7 @@ impl Preferences {
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
       "sticky_scroll": self.sticky_scroll,
+      "inline_blame": self.inline_blame,
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs

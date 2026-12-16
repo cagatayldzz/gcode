@@ -1452,3 +1452,39 @@ fn a_binary_file_opens_read_only_and_a_table_file_has_a_table_beside_it(cx: &mut
   click(cx, format!("entry-{}", project.join("data.csv").display()));
   click(cx, "toggle-structured-preview".to_string());
 }
+
+#[gpui_kit::test]
+fn the_commit_graph_lists_the_commits_and_keeps_a_bookmark(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  cx.dispatch_action(handle, ws_ui::ShowCommitGraph);
+  draw_every_window(cx);
+  let id = git2::Repository::open(&root).unwrap().head().unwrap().target().unwrap().to_string();
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let wanted = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("graph-bookmark-{id}")));
+    let found = window.elements().into_iter().find(|element| element.path().contains(&wanted)).expect("the commit's star");
+    let point = found.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let projects = ws_storage::ProjectList::load(&data.path().join("projects.json"));
+  assert_eq!(projects.projects[0].bookmarked_commits, [id]);
+}
