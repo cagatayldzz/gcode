@@ -51,7 +51,7 @@ impl Workspace {
       });
       self.clear_project_scripts(&old, cx);
       self.terminal_tabs.remove(&old);
-      self.views.remove(&old);
+      self.retained.forget(&old);
     }
     self.sync_projects(window, cx);
     cx.notify();

@@ -75,7 +75,8 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | File | Owns |
 | --- | --- |
 | `workspace.rs` | `Workspace` (one per window): projects, the title bar, the sidebar, the status bar, the dock and the terminals of every project |
-| `workspace/projects.rs` | the project list, `switch_project`, background refresh |
+| `workspace/projects.rs` | the project list, background refresh |
+| `workspace/lifecycle.rs`, `project_state.rs` | switching projects: what is kept on leaving and restored on entering |
 | `workspace/entries.rs` | explorer entries: new file/folder, name prompts (`ask_name`) |
 | `workspace/file_actions.rs` | the file menu: cut/copy/paste, rename, delete, reveal, timeline |
 | `workspace/changes.rs` | the list of changed files: discard, commit |
@@ -88,7 +89,7 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | `workspace/profiles.rs` | adding, renaming, deleting profiles from a window |
 | `workspace/quick_open.rs`, `command_palette.rs` | the Go to File and command palette entry points |
 | `workspace/render_panels.rs` | Explorer, sidebar, activity row and terminal panes |
-| `workspace/projects.rs`, `project_categories.rs`, `project_identity.rs`, `project_refresh.rs` | project switching and the window placement; categories, ordering and favorites; repository rename and appearance settings; background refresh and its gate |
+| `workspace/projects.rs`, `project_categories.rs`, `project_identity.rs`, `project_refresh.rs` | the project list and the window placement; categories, ordering and favorites; repository rename and appearance settings; background refresh and its gate |
 | `workspace/render_git.rs` | the Git toolbar and the changes list |
 | `workspace/render_history.rs` | the commit history list and the compare views |
 | `workspace/render_projects.rs` | the favorite projects in the title band and the project rail |

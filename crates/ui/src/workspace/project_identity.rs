@@ -154,7 +154,7 @@ impl Workspace {
     if chosen.rename_folder {
       self.clear_project_scripts(&chosen.path, cx);
       self.terminal_tabs.remove(&chosen.path);
-      self.views.remove(&chosen.path);
+      self.retained.forget(&chosen.path);
     }
     if self.projects.active.as_ref() == Some(&path) {
       self.refresh_after_change(cx);
