@@ -444,7 +444,7 @@ impl EditorPanel {
   pub(crate) fn request_references(&self, cx: &App) -> std::result::Result<(PathBuf, ReferenceRequest), String> {
     let path = self.active_file().ok_or("Open a source file to find references.")?;
     let file = self.files.get(path).ok_or("Open a text file to find references.")?;
-    let session = self.session_for(path).ok_or("Enable a TypeScript language server for this project to find references.")?;
+    let session = self.session_for(path).ok_or("Enable a language server for this project to find references.")?;
     let state = file.state.read(cx);
     session.sync(path, &state.value());
     let answer = session.request(

@@ -11,7 +11,7 @@ use crate::{
   components::{avatar_look, display_path, strip, strip_tab, tab_close, CenteredModal as _},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
-  editor::{ActiveTab, BufferEdited, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
+  editor::{ActiveTab, BreadcrumbClicked, BufferEdited, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
   explorer, extensions,
   mention_picker::{MentionChoice, MentionPicker, ProjectsChosen},
   merge_dialog::{MergeDialog, MergeEvent},
@@ -625,6 +625,8 @@ pub struct Workspace {
   /// Opens the file a ⌘-click on a name led to.
   _open_location: Subscription,
   _buffer_edited: Subscription,
+  /// Shows a clicked step of the path above the text in the Explorer.
+  _breadcrumb: Subscription,
   /// Explains why ⌘-click found nothing when language servers are not approved or not found.
   _language_hint: Subscription,
   _refresh_task: Task<()>,
@@ -975,6 +977,7 @@ impl Workspace {
       _open_location: cx.subscribe_in(&editor_panel, window, |this, _, target: &OpenLocation, window, cx| {
         this.open_definition(target, window, cx);
       }),
+      _breadcrumb: cx.subscribe(&editor_panel, |this, _, step: &BreadcrumbClicked, cx| this.show_breadcrumb_step(step.0.clone(), cx)),
       _language_hint: cx.subscribe_in(&editor_panel, window, |this, _, hint: &LanguageHint, window, cx| {
         this.explain_language_servers(hint, window, cx);
       }),

@@ -135,6 +135,7 @@ impl Workspace {
       cx.subscribe_in(&editor, window, |this, _, edit: &BufferEdited, window, cx| {
         this.schedule_autosave(edit.0.clone(), window, cx);
       }),
+      cx.subscribe_in(&editor, window, |this, _, step: &BreadcrumbClicked, _, cx| this.show_breadcrumb_step(step.0.clone(), cx)),
       cx.subscribe_in(&editor, window, |this, _, target: &OpenLocation, window, cx| {
         this.open_definition(target, window, cx);
       }),

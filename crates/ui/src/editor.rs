@@ -262,6 +262,11 @@ pub(crate) struct BufferEdited(pub PathBuf);
 // Let the workspace debounce disk writes for edits from either editor group.
 impl EventEmitter<BufferEdited> for EditorPanel {}
 
+/// A step of the path above the text was clicked: the window shows that file or folder in the Explorer.
+pub(crate) struct BreadcrumbClicked(pub PathBuf);
+
+impl EventEmitter<BreadcrumbClicked> for EditorPanel {}
+
 impl EventEmitter<ActiveTab> for EditorPanel {}
 
 /// Owns one group of editor tabs, buffers, previews, and file-specific background work.
@@ -604,11 +609,13 @@ impl EditorPanel {
   }
 
   /// The path of the open file, a folder per step, under the tabs.
-  fn render_breadcrumb(&self, path: &Path, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
+  fn render_breadcrumb(&self, path: &Path, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
     let relative = self.root.as_deref().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path);
-    let names: Vec<String> = relative.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
-    let last = names.len().saturating_sub(1);
+    // The part of the path above the shown steps, so each step knows the whole path it stands for.
+    let mut shown = path.ancestors().nth(relative.components().count()).map(Path::to_path_buf).unwrap_or_default();
+    let parts: Vec<_> = relative.components().collect();
+    let last = parts.len().saturating_sub(1);
     let mut row = gpui_kit::component::h_flex()
       .id("breadcrumb")
       .flex_none()
@@ -619,16 +626,24 @@ impl EditorPanel {
       .overflow_hidden()
       .whitespace_nowrap()
       .text_size(crate::theme::FONT_SIZE_SM)
-      .text_color(theme.muted_foreground);
-    for (index, name) in names.into_iter().enumerate() {
+      .text_color(muted);
+    for (index, part) in parts.into_iter().enumerate() {
+      shown.push(part);
       if index > 0 {
         row = row.child(Icon::new(IconName::ChevronRight).size_3());
       }
-      row = if index == last {
-        row.child(gpui_kit::component::h_flex().gap_1().items_center().child(crate::file_icons::render(path, cx)).child(name))
+      let target = shown.clone();
+      let name = part.as_os_str().to_string_lossy().into_owned();
+      let step = Button::new(SharedString::from(format!("breadcrumb:{}", target.display())))
+        .ghost()
+        .xsmall()
+        .tooltip("Show in Explorer")
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(BreadcrumbClicked(target.clone()))));
+      row = row.child(if index == last {
+        step.child(gpui_kit::component::h_flex().gap_1().items_center().child(crate::file_icons::render(path, cx)).child(name))
       } else {
-        row.child(name)
-      };
+        step.label(name)
+      });
     }
     row
   }
