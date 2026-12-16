@@ -1,5 +1,6 @@
 # Once a week: line coverage, and many more generated cases for the parsers than a normal test run tries. A failing case
 # is saved as a `.proptest-regressions` file, which is committed with the fix so that the case is tried ever after.
+# No Rust cache here: a weekly job must not push the release builds out of the repository's 10 GB of cache.
 
 name: Quality
 
@@ -31,10 +32,6 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: coverage-linux
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Measure the coverage of the core packages
         # Naming the shell turns `pipefail` on: without it a failing test would be hidden behind `tee`.
         shell: bash
@@ -70,10 +67,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: benchmarks-linux
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Measure the editor and Explorer paths
         # Naming the shell turns `pipefail` on, so a failing benchmark is not hidden behind `tee`.
         shell: bash

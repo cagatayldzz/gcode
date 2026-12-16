@@ -108,6 +108,12 @@ CycloneDX SBOM, signs build provenance for all of them and publishes. The assets
 
 Check where a download came from with `gh attestation verify <file> --repo <owner>/<repository>`.
 
+### Build caches
+
+A release build takes a few minutes with its Rust cache and about a quarter of an hour without. GitHub keeps 10 GB of cache per
+repository and drops the least recently used entries beyond that, and entries unused for seven days. So only **CI** and the release
+builds keep a cache; **Platforms** and **Quality** compile from scratch.
+
 ### Failures and retries
 
 Publication creates a draft, uploads to it, pushes the tag, then publishes. Run the failed job again: a draft is replaced, a tag on the
