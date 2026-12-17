@@ -89,3 +89,94 @@ fn no_crate_is_named_after_the_product() {
     assert!(!name.to_lowercase().contains(&product), "{name}");
   }
 }
+
+// The names of every crate a manifest lists under its normal and build dependencies, workspace or not, with the feature-only ones
+// kept: a dependency that only turns on a feature of another crate has no `use` in the source.
+fn all_dependencies(manifest: &str) -> Vec<String> {
+  let mut wanted = false;
+  let mut names = Vec::new();
+  for line in manifest.lines().map(str::trim) {
+    if line.starts_with('[') {
+      // `[dependencies]` and the target-specific tables, but not `[dev-dependencies]` (tests may use what the source does not).
+      wanted = (line.ends_with("dependencies]") || line.contains("dependencies.")) && !line.contains("dev-dependencies");
+      if let Some(name) = line.split("dependencies.").nth(1).map(|name| name.trim_end_matches(']')).filter(|_| wanted) {
+        names.push(name.to_owned());
+      }
+    } else if wanted && !line.starts_with('#') {
+      if let Some((name, _)) = line.split_once('=') {
+        names.push(name.trim().split('.').next().unwrap_or_default().to_owned());
+      }
+    }
+  }
+  names.retain(|name| !name.is_empty() && !name.contains(' '));
+  names
+}
+
+// All the Rust source of a package, concatenated.
+fn source_of(root: &Path, folder: &str) -> String {
+  let mut text = String::new();
+  let mut pending = vec![root.join(folder).join("src")];
+  while let Some(directory) = pending.pop() {
+    for entry in fs::read_dir(&directory).into_iter().flatten().flatten() {
+      let path = entry.path();
+      if path.is_dir() {
+        pending.push(path);
+      } else if path.extension().is_some_and(|extension| extension == "rs") {
+        text.push_str(&fs::read_to_string(&path).unwrap_or_default());
+      }
+    }
+  }
+  text
+}
+
+// Dependencies that are meant to have no mention in the source, with why (a feature switch, a platform shim). None today.
+const SILENT: &[(&str, &str)] = &[];
+
+#[test]
+fn every_dependency_is_used_by_the_package_that_lists_it() {
+  let root = root();
+  let mut unused = Vec::new();
+  for (name, (folder, manifest)) in members(&root) {
+    let source = source_of(&root, &folder);
+    for dependency in all_dependencies(&manifest) {
+      if !SILENT.iter().any(|(silent, _)| *silent == dependency) && !source.contains(&dependency.replace('-', "_")) {
+        unused.push(format!("{name} lists {dependency}"));
+      }
+    }
+  }
+  assert!(unused.is_empty(), "nothing in the source mentions these. Remove them, or list them in SILENT with the reason:\n{}", unused.join("\n"));
+}
+
+#[test]
+fn extensions_reach_the_app_only_through_the_extension_contract() {
+  // What an extension may build on: the contract, the shared data folder rules, the issue tracker operations and the process runner.
+  const ALLOWED: [&str; 5] = ["ws-extensions", "ws-storage", "ws-tracker", "ws-process", "ws-product"];
+  for (name, (folder, manifest)) in members(&root()) {
+    if folder.starts_with("extensions/") {
+      for dependency in workspace_dependencies(&manifest) {
+        assert!(ALLOWED.contains(&dependency.as_str()), "{name} must not depend on {dependency}: extensions use the contract in ws-extensions");
+      }
+    }
+  }
+}
+
+#[test]
+fn the_foundation_crates_depend_on_nothing_but_each_other() {
+  const FOUNDATION: [&str; 4] = ["ws-product", "ws-activity", "ws-process", "ws-version"];
+  let members = members(&root());
+  for name in FOUNDATION {
+    for dependency in workspace_dependencies(&members[name].1) {
+      assert!(FOUNDATION.contains(&dependency.as_str()), "{name} is a foundation crate and must not depend on {dependency}");
+    }
+  }
+}
+
+#[test]
+fn a_package_is_named_after_its_folder() {
+  for (name, (folder, _)) in members(&root()) {
+    let leaf = folder.rsplit('/').next().unwrap();
+    // The executable's folder carries the product name, which no package may (see the next test), so it is named by its role.
+    let expected = if leaf.ends_with("-desktop") { "ws-desktop".to_owned() } else { format!("ws-{leaf}") };
+    assert_eq!(name, expected, "{folder} should hold the package {expected}");
+  }
+}

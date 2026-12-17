@@ -63,6 +63,12 @@ pub trait Host: Send + Sync {
   /// [`Repository::path`]; the host refuses any other. The panel never sees the token.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;
 
+  /// Whether the last request failed because the account's token was refused or lacks a permission, so the panel can offer the
+  /// account settings without reading the text of the failure.
+  fn credential_refused(&self) -> bool {
+    false
+  }
+
   /// The document the extension saved for the open project, or `None` when it saved nothing yet.
   fn load_data(&self) -> Result<Option<Value>, String> {
     Err("This extension cannot keep data here.".into())

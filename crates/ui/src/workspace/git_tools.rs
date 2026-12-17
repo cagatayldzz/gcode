@@ -32,7 +32,7 @@ impl PolicyForm {
         Ok(Some(found)) if found.protected => format!("{branch} is protected. {}", found.rules.join(" ")),
         Ok(Some(_)) => format!("{branch} is not protected."),
         Ok(None) => format!("The service does not say how {branch} is protected."),
-        Err(error) => error.message,
+        Err(error) => error.user_message(),
       }
     });
     self._protection = Some(cx.spawn(async move |this, cx| {

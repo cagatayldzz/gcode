@@ -154,6 +154,8 @@ impl Workspace {
   /// Release the project's shells and script jobs, and clear saved session visibility.
   pub(super) fn close_project_sessions(&mut self, path: &Path, cx: &mut Context<Self>) {
     self.clear_project_scripts(path, cx);
+    // What the project still runs in the background (a push, a search) stops with it.
+    self.jobs.cancel_owner(&path.to_string_lossy());
     self.terminal_tabs.remove(path);
     if let Some(view) = self.retained.view_mut(path) {
       view.terminal_open = false;

@@ -50,6 +50,55 @@ The test drives the library exactly as the interface does, then asserts both the
 drawing the interface — which would crash the app at launch — fails `bun run check`. **Add a case there when a change touches what the first
 window draws.**
 
+### Fixtures
+
+- A test that needs a project writes it into a `tempfile::tempdir()` and points `<prefix>_DATA_DIR` at another one; the window tests take
+  turns on that variable (`scratch_data_dir`).
+- Large fixtures are built in the test (`crates/git/tests/large_repository.rs`: 3,000 files, 300 commits), never committed.
+- External programs are test doubles in the package's `tests/fixtures/` (`crates/process/tests/fixtures/*.sh` for the process runner);
+  they are run by the shell, so they need no file permission. Tests that need a Unix shell are `#![cfg(unix)]`.
+- Time limits in tests are many times what a laptop needs: they catch a quadratic walk or a wait on the interface thread, not a slow
+  runner.
+
+### A test that fails: flaky or a regression?
+
+1. Run it again alone (`cargo test -p <package> --test <file> <name>`). A test that fails the same way twice is a **regression**.
+2. A test that passes alone and fails in the full run shares something: the data-directory variable, a port, a clock. Look for what it
+   shares before anything else.
+3. A test that fails once in many runs with no code change is **flaky**. Do not rerun until it is green and do not add a retry: find the
+   race (a sleep that should wait for a condition, a real clock that should be the test clock) and fix it, or delete the assertion that
+   cannot hold. Open an issue labeled `flaky` with the failing output if it cannot be fixed in the same change.
+4. Time-bound tests: if only the time assertion fails, run the benchmark (`bun run benchmark`) and compare it with the
+   [recorded baselines](./performance.md#recorded-baselines). A case over its budget is a regression; one within it on a quiet machine
+   is a noisy runner.
+
+CI re-runs only jobs that never got a runner (`retry.yml`); a failing test is never retried automatically.
+
+## Window state tests
+
+Beside the render test, `crates/ui/tests/window_render.rs` drives the real window through what a user does and checks the state, not the
+pixels: switching projects (tabs of each project kept, an unsaved edit still unsaved on return and written only by Save, nothing written
+while a project is away) and a search that is still waiting when the project changes. The rules those depend on are plain data and have
+their own tests: `job_scope.rs` (where a finished job lands), `job_board.rs` (owner, progress, superseded, cancelled, shutdown),
+`project_state.rs` and `close_order.rs`.
+
+## Visual baselines
+
+`ws-visual-check` compares a screenshot with a baseline kept for each platform, because every system draws text and shadows its own way:
+
+```sh
+# Save the baseline of this platform (once, then after a change of the look that was meant), and review the image before committing it.
+cargo run -q -p ws-visual-check -- baseline tests/visual/baselines welcome shot.png --update
+# Check a new screenshot; a difference leaves the screenshot and an image that marks the changed pixels in red under ./visual-failures.
+cargo run -q -p ws-visual-check -- baseline tests/visual/baselines welcome shot.png
+```
+
+The check passes when at most 0.1% of the pixels differ by more than 2 in any color channel (`--ratio`, `--channel` change that). A
+missing baseline fails: a screenshot with nothing to compare to proves nothing. Take the screenshots only on the reference platforms of
+each baseline (macOS, Linux, Windows), with a scratch data directory, a fixed window size and the theme named in the file name, and keep
+screenshots that show a name, a machine name or a home path out of the repository. Capturing a window needs the app to run, so it is done
+by hand with `ws-capture`; no baseline is committed yet.
+
 ## Syntax tests
 
 `crates/ui/tests/syntax_highlighting.rs` registers the languages and asserts that tokens use the theme's semantic colors in **both** light
@@ -88,7 +137,7 @@ table is in the run's summary and the `coverage.lcov` artifact has the detail. C
 | CI `test` (Linux) | tests of the plain-Rust crates |
 | CI `interface` (macOS) | tests of the full workspace, including the headless window render test |
 | Platforms (Linux, Windows) | terminal, credential store, clipboard, key bindings, and whether the app starts; see the [platform guide](../guide/platforms.md) |
-| Quality, weekly | line coverage and 50,000 generated cases per fuzz test |
+| Quality, weekly | line coverage, 50,000 generated cases per fuzz test, and the benchmarks against their budgets |
 | Release workflow | the whole workspace's clippy and tests on the release runner |
 
 For routine changes: `cargo check --locked -p <package>` and `cargo test --locked -p <package>`, then `bun run check`. None of it bundles or

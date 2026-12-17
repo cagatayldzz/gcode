@@ -1,9 +1,6 @@
 //! Native menus for the menu bar and Dock icon.
 
-use crate::{
-  AddProfile, AddProject, CheckForUpdates, CloseTab, EditProfiles, GoToFile, OpenCommandPalette, OpenRecentFile, OpenRecentProject, OpenSettings,
-  Quit, SaveFile, SwitchProfile, ToggleTerminal, ViewOnHost,
-};
+use crate::{command_catalog, AddProfile, EditProfiles, OpenRecentFile, OpenRecentProject, Quit, SwitchProfile, ViewOnHost};
 use gpui_kit::*;
 use ws_storage::{Profile, RecentEntry, RecentList};
 
@@ -66,28 +63,12 @@ pub fn menus(host: Option<&str>, profiles: &[Profile], current: &str) -> Vec<Men
     None => "View on Host".to_string(),
   };
   vec![
-    Menu::new(ws_product::NAME).items([
-      MenuItem::action("Settings…", OpenSettings),
-      MenuItem::action("Check for Updates…", CheckForUpdates),
-      MenuItem::separator(),
-      MenuItem::action(format!("Quit {}", ws_product::NAME), Quit),
-    ]),
-    Menu::new("File").items([
-      MenuItem::action("Add Project…", AddProject),
-      MenuItem::separator(),
-      MenuItem::action("Go to File…", GoToFile),
-      MenuItem::separator(),
-      MenuItem::action("Save", SaveFile),
-      MenuItem::action("Close Tab", CloseTab),
-      MenuItem::separator(),
-      MenuItem::action("Back Up Now", crate::BackUpNow),
-      MenuItem::action("Restore from a Backup…", crate::RestoreFromBackup),
-    ]),
-    Menu::new("View").items([
-      MenuItem::action("Command Palette…", OpenCommandPalette),
-      MenuItem::separator(),
-      MenuItem::action("Toggle Terminal", ToggleTerminal),
-    ]),
+    // The items that are commands come from the catalog, with the place it gives them; the rest is dynamic.
+    Menu::new(ws_product::NAME).items(
+      command_catalog::menu_items("Product").into_iter().chain([MenuItem::separator(), MenuItem::action(format!("Quit {}", ws_product::NAME), Quit)]),
+    ),
+    Menu::new("File").items(command_catalog::menu_items("File")),
+    Menu::new("View").items(command_catalog::menu_items("View")),
     Menu::new("Repository").items([MenuItem::action(view, ViewOnHost).disabled(host.is_none())]),
     Menu::new("Profiles").items(profiles.iter().map(|profile| profile_item(profile).checked(profile.id == current)).chain([
       MenuItem::separator(),

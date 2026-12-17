@@ -4,7 +4,7 @@
 
 use crate::{
   api::{listing_page, PAGE_SIZE},
-  Connection, ErrorKind, HostingError, Provider, RepoRef,
+  Connection, ErrorKind, HostingError, RepoRef,
 };
 use serde_json::{json, Value};
 
@@ -95,10 +95,7 @@ impl LineComment {
 
 // Only GitHub is supported here; the other services say so.
 fn require_github(connection: &Connection) -> Result<(), HostingError> {
-  match connection.account.provider {
-    Provider::GitHub => Ok(()),
-    provider => Err(HostingError::new(ErrorKind::Other, format!("Reviews are not available for {} yet.", provider.label()))),
-  }
+  connection.account.provider.require(crate::Capability::Reviews)
 }
 
 /// The reviews and checks of a pull request. Of each reviewer only the latest verdict that says something is kept.

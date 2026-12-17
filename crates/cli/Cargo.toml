@@ -22,7 +22,6 @@ ws-hosting.workspace = true
 ws-tracker.workspace = true
 ws-git.workspace = true
 ws-storage.workspace = true
-ws-product.workspace = true
 serde_json.workspace = true
 
 # The password prompt turns the echo of the terminal off.
@@ -34,4 +33,5 @@ name = "ws-cli"
 path = "src/main.rs"
 
 [dev-dependencies]
+ws-product.workspace = true
 tempfile = "3.27.0"

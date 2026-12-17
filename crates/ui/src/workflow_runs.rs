@@ -79,10 +79,7 @@ impl WorkflowRuns {
           Ok(value) => done(this, value, cx),
           Err(error) => {
             // The message already says what happened; the advice says what to do about it.
-            this.error = Some(match error.advice() {
-              Some(advice) if !error.message.contains("Settings") => format!("{} {advice}", error.message).into(),
-              _ => error.message.into(),
-            });
+            this.error = Some(error.user_message().into());
           }
         }
         cx.notify();

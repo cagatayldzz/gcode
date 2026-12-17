@@ -1,36 +1,37 @@
 //! A register of background jobs: who owns each one, how far it is, how it ended, and the rules for replacing and stopping them.
 //! It holds no tasks itself; the owner keeps the task and the board keeps the facts, so every kind of job is described the same way.
 
-use std::{
-  collections::HashMap,
-  sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-  },
-};
+use std::{collections::HashMap, sync::atomic::AtomicBool};
+use ws_process::CancelToken;
 
 /// What identifies a job on the board.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct JobId(u64);
 
-/// A flag a running job checks to find out it should stop. Cloning gives another handle to the same flag.
+/// What a running job checks to find out it should stop. It is the token every process of the app stops on, so a job that runs a
+/// program hands it to the program and one request ends both. Cloning gives another handle to the same request.
 #[derive(Clone, Debug, Default)]
-pub struct StopFlag(Arc<AtomicBool>);
+pub struct StopFlag(CancelToken);
 
 impl StopFlag {
   /// Whether the job was asked to stop.
   pub fn is_stopped(&self) -> bool {
-    self.0.load(Ordering::Relaxed)
+    self.0.is_cancelled()
   }
 
-  /// The flag as the plain atomic that older cancellable code (a search, a command) takes.
+  /// The request as the plain atomic that older cancellable code (a search) takes.
   pub fn as_atomic(&self) -> &AtomicBool {
+    self.0.as_atomic()
+  }
+
+  /// The request as the token that running programs stop on.
+  pub fn token(&self) -> &CancelToken {
     &self.0
   }
 
   /// Asks the job to stop.
   fn stop(&self) {
-    self.0.store(true, Ordering::Relaxed);
+    self.0.cancel();
   }
 }
 
@@ -96,6 +97,8 @@ impl JobBoard {
     let Some(job) = self.jobs.get_mut(&id).filter(|job| job.state == JobState::Running) else { return false };
     job.state = match result {
       Ok(()) => JobState::Succeeded,
+      // A program that was stopped by request says so; that is a stop, not a failure.
+      Err(reason) if reason.starts_with(ws_process::CANCELLED) => JobState::Cancelled,
       Err(reason) => JobState::Failed(reason),
     };
     job.progress = matches!(job.state, JobState::Succeeded).then_some(1.0);

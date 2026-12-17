@@ -133,9 +133,27 @@ organization. `Credentials` redacts the token from `Debug` output.
 ## Errors
 
 Requests fail with `HostingError`: a `kind` (`Auth`, `Permission`, `NotFound`, `RateLimited`, `Network`, `Invalid`, `Other`) and a message
-that is complete on its own. Code decides by the kind, never by the text; `advice()` names what the user can do, and
-`is_credential_problem()` marks an account. It converts into a `String` for the boundaries that only show errors (the extension host and
-the command line). The Issues panel receives that string from the host, so it still recognizes a refused token by its wording.
+that is complete on its own. Code decides by the kind, never by the text; `advice()` names what the user can do, `user_message()` is the
+message with that advice (once: not when the message already points to Settings), and `is_credential_problem()` marks an account. Every
+place that shows a hosting failure uses `user_message()`. It converts into a `String` for the boundaries that only show errors (the
+command line). The extension host passes the text on and answers `Host::credential_refused()`, so the Issues panel offers the account
+settings by the kind of the failure, not by its wording.
+
+The same statuses give the same kinds on every service (`tests/provider_contract.rs` runs 401, 403, 404, 422, 429, 500 and an unreachable
+host against GitHub, GitLab and Azure DevOps).
+
+## What each service can do
+
+`Provider::supports(Capability)` says what the app can do with a service, and `Provider::require` refuses a feature a service lacks, by
+name and before any request ("Using reviews with GitLab is not available yet."). New code asks it instead of matching on the provider.
+
+| Capability | GitHub | GitLab | Azure DevOps |
+| --- | --- | --- | --- |
+| Repository lists, pull requests, renaming a repository | ✓ | ✓ | ✓ |
+| Reviews and checks | ✓ | | |
+| Workflow runs and logs | ✓ | | |
+| Branch protection | ✓ | ✓ | |
+| Sign in in the browser (device flow) | ✓ | | |
 
 ## GitHub Actions
 

@@ -172,8 +172,8 @@ impl Sdk {
 
 /// The major version of the `java` on the PATH, or `None` when there is none.
 fn system_java_major() -> Option<u32> {
-  let output = Command::new("java").arg("-version").stdin(Stdio::null()).output().ok()?;
-  java_major(&String::from_utf8_lossy(&output.stderr))
+  let output = ws_process::run(&ws_process::Invocation::new("java").args(["-version"]).timeout(std::time::Duration::from_secs(10)), None).ok()?;
+  java_major(&output.stderr)
 }
 
 /// The major version in the first line of what `java -version` prints (`openjdk version "21.0.10"`).

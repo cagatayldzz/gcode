@@ -45,6 +45,14 @@ impl HostingError {
     }
   }
 
+  /// The text for the user: the message and, when there is one, the advice, unless the message already points to the settings.
+  pub fn user_message(&self) -> String {
+    match self.advice() {
+      Some(advice) if !self.message.contains("Settings") => format!("{} {advice}", self.message),
+      _ => self.message.clone(),
+    }
+  }
+
   /// Whether the account is the thing to change, so the interface can offer the account settings.
   pub fn is_credential_problem(&self) -> bool {
     matches!(self.kind, ErrorKind::Auth | ErrorKind::Permission)

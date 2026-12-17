@@ -8,11 +8,7 @@ pub use shortcuts::platform_binding;
 use std::sync::Arc;
 use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
-  AddLineComment, Assets, ClearBuffer, CloseTab, CopySelection, CutEditorText, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp,
-  FindInFile, FindReferences, FormatDocument, FormatSelection, GoToFile, GoToLine, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal,
-  NextProblem, OpenCommandPalette, OpenSearchResults, OpenSettings, PasteClipboard, PreviousProblem, Quit, RemoveLineComment, ReplaceInFile,
-  SaveFile, SearchProject, SelectNextOccurrence, SelectNextRow, SelectPreviousRow, ShowOutline, SplitDown, SplitRight, ToggleBlockComment,
-  ToggleLineComment, ToggleTerminal, ViewOnHost,
+  Assets, ClearBuffer, CopySelection, CutEditorText, MentionProjects, OpenSearchResults, PasteClipboard, Quit, SelectNextRow, SelectPreviousRow,
 };
 
 /// How long a window must stay up before the launch counts as finished.
@@ -76,60 +72,26 @@ pub fn run() {
   app.run(move |cx| {
     gpui_kit::init(cx);
     cx.activate(true);
-    let shipped = vec![
-      bind("cmd-q", Quit, None),
-      bind("cmd-,", OpenSettings, None),
-      bind("cmd-t", NewTerminal, None),
-      bind("cmd-p", GoToFile, None),
-      bind("cmd-shift-p", OpenCommandPalette, None),
-      bind("cmd-s", SaveFile, None),
-      bind("ctrl-.", gpui_kit::base::input::ToggleCodeActions, Some("Input && mode == editor")),
+    // The keys of the commands come from the catalog in `ws_ui`; the ones below belong to no command of the menus or the palette.
+    let mut shipped: Vec<keymap::Bound> = ws_ui::shipped_keys()
+      .into_iter()
+      .map(|key| {
+        let (keys, context) = platform_binding(cfg!(target_os = "macos"), key.keys, key.context);
+        keymap::Bound { keys, context, action: key.action }
+      })
+      .collect();
+    shipped.extend([
       bind("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
-      bind("cmd-k cmd-c", AddLineComment, Some("Input && mode == editor")),
-      bind("cmd-k cmd-u", RemoveLineComment, Some("Input && mode == editor")),
-      bind("cmd-f", FindInFile, Some("Input && mode == editor")),
-      bind("cmd-alt-f", ReplaceInFile, Some("Input && mode == editor")),
-      bind("cmd-shift-f", SearchProject, Some("Input && mode == editor")),
-      bind("cmd-d", SelectNextOccurrence, Some("Input && mode == editor")),
-      bind("cmd-/", ToggleLineComment, Some("Input && mode == editor")),
-      // Match the macOS block comment shortcut in code editors.
-      bind("shift-alt-a", ToggleBlockComment, Some("Input && mode == editor")),
-      // Match the standard macOS line commands, scoped to code editors.
-      bind("alt-up", MoveLineUp, Some("Input && mode == editor")),
-      bind("alt-down", MoveLineDown, Some("Input && mode == editor")),
-      bind("shift-alt-up", DuplicateLineUp, Some("Input && mode == editor")),
-      bind("shift-alt-down", DuplicateLineDown, Some("Input && mode == editor")),
-      bind("cmd-shift-k", DeleteLine, Some("Input && mode == editor")),
       bind("cmd-x", CutEditorText, Some("Input && mode == editor")),
       bind("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),
       bind("cmd-k cmd-u", ws_ui::CloseSavedEditorTabs, Some("EditorGroup")),
-      // Editor navigation and debugging follow the standard desktop bindings.
-      bind("cmd-shift-o", ShowOutline, Some("Input && mode == editor")),
-      bind("shift-alt-f", FormatDocument, Some("Input && mode == editor")),
-      bind("cmd-k cmd-f", FormatSelection, Some("Input && mode == editor")),
-      bind("alt-f8", NextProblem, Some("Input && mode == editor")),
-      bind("shift-alt-f8", PreviousProblem, Some("Input && mode == editor")),
-      bind("ctrl-g", GoToLine, Some("Input && mode == editor")),
-      bind("shift-f12", FindReferences, Some("Input && mode == editor")),
-      bind("f5", DebugNodeFile, Some("Input && mode == editor")),
-      bind("cmd-w", CloseTab, None),
       // The Changes and History lists of the Git view, while one has the keyboard.
       bind("up", SelectPreviousRow, Some("ChangesList")),
       bind("down", SelectNextRow, Some("ChangesList")),
       bind("up", SelectPreviousRow, Some("HistoryList")),
       bind("down", SelectNextRow, Some("HistoryList")),
-      bind("cmd-j", ToggleTerminal, None),
-      bind("cmd-alt-j", ws_ui::ToggleTerminalDock, None),
-      bind("cmd-alt-z", ws_ui::ToggleZenMode, None),
-      bind("cmd-shift-g", ViewOnHost, None),
       bind("cmd-shift-m", MentionProjects, None),
-      bind("cmd-shift-alt-b", ws_ui::BackUpNow, None),
-      bind("cmd-shift-f", SearchProject, None),
       bind("cmd-enter", OpenSearchResults, Some("ProjectSearch")),
-      // A binding without a context counts as the deepest match and would win over the editor's own ⌘D (add next occurrence), so
-      // splitting is bound to the terminal only.
-      bind("cmd-d", SplitRight, Some("Terminal")),
-      bind("cmd-shift-d", SplitDown, None),
       // The terminal's own: they act on the selection and the screen of the shell that has the keyboard.
       bind("cmd-c", CopySelection, Some("Terminal")),
       // A diff table: copy the text or the lines chosen in it.
@@ -138,7 +100,7 @@ pub fn run() {
       bind("cmd-c", CopySelection, Some("ExtensionPage")),
       bind("cmd-v", PasteClipboard, Some("Terminal")),
       bind("cmd-k", ClearBuffer, Some("Terminal")),
-    ];
+    ]);
     // The user's changes (`keybindings.json`) replace the keys of the commands they name.
     let changes = ws_storage::KeyOverrides::load(&ws_storage::KeyOverrides::default_path());
     let keymap = keymap::apply(shipped, &changes, |name| cx.build_action(name, None).ok());
@@ -148,7 +110,7 @@ pub fn run() {
     }
     // Control+J is a line feed in a shell, so showing and hiding the terminal has the usual second key that works inside it.
     #[cfg(not(target_os = "macos"))]
-    cx.bind_keys([KeyBinding::new("ctrl-`", ToggleTerminal, None)]);
+    cx.bind_keys([KeyBinding::new("ctrl-`", ws_ui::ToggleTerminal, None)]);
     // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
     ws_ui::use_extensions(extensions(), cx);
     ws_ui::init(cx);

@@ -741,6 +741,10 @@ fn window_size(columns: usize, lines: usize) -> WindowSize {
   WindowSize { num_lines: lines as u16, num_cols: columns as u16, cell_width: 1, cell_height: 1 }
 }
 
+/// How long a question to the system about a shell may take; the answer is only a convenience.
+#[cfg(target_os = "macos")]
+const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Ask the operating system for the working directory of the shell process.
 #[cfg(unix)]
 fn shell_directory(id: u32) -> Option<PathBuf> {
@@ -749,11 +753,9 @@ fn shell_directory(id: u32) -> Option<PathBuf> {
     // The pty child is `/usr/bin/login`, which runs the shell as its own child. `login` is
     // privileged, so its directory cannot be read, and it never changes anyway.
     let id = macos_shell_id(id);
-    std::process::Command::new("/usr/sbin/lsof")
-      .args(["-a", "-p", &id.to_string(), "-d", "cwd", "-Fn"])
-      .output()
+    ws_process::run(&ws_process::Invocation::new("/usr/sbin/lsof").args(["-a", "-p", &id.to_string(), "-d", "cwd", "-Fn"]).timeout(PROBE_LIMIT), None)
       .ok()
-      .and_then(|output| String::from_utf8(output.stdout).ok())
+      .map(|output| output.stdout)
       .and_then(|text| text.lines().find_map(|line| line.strip_prefix('n').map(PathBuf::from)))
   }
   #[cfg(not(target_os = "macos"))]
@@ -766,7 +768,7 @@ fn shell_directory(id: u32) -> Option<PathBuf> {
 #[cfg(target_os = "macos")]
 fn macos_shell_id(id: u32) -> u32 {
   let run = |program: &str, args: &[&str]| {
-    std::process::Command::new(program).args(args).output().ok().and_then(|output| String::from_utf8(output.stdout).ok())
+    ws_process::run(&ws_process::Invocation::new(program).args(args.iter().copied()).timeout(PROBE_LIMIT), None).ok().map(|output| output.stdout)
   };
   let is_login = run("/bin/ps", &["-o", "comm=", "-p", &id.to_string()]).is_some_and(|name| name.trim().ends_with("/login"));
   if !is_login {

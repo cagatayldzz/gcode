@@ -5,6 +5,7 @@
 mod accounts;
 mod actions;
 mod api;
+mod capabilities;
 mod device_flow;
 mod reviews;
 // Typed failures of hosting requests.
@@ -29,6 +30,7 @@ pub use api::{
   repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest, PageCursor, PermissionReport,
   PullRequest, Repository, TokenAccess,
 };
+pub use capabilities::Capability;
 pub use device_flow::{poll_device_flow, start_device_flow, DeviceCode, Poll};
 pub use error::{ErrorKind, HostingError};
 pub use protection::{branch_protection, BranchProtection};

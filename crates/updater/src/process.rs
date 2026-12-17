@@ -1,15 +1,20 @@
 //! Runs updater subprocesses and transfers release data with the application user agent.
 
 use crate::UpdateError;
-use std::{path::Path, process::Command};
+use std::{path::Path, time::Duration};
+
+/// The longest a system tool of the updater may run: above curl's own longest limit, so curl reports its own timeout first.
+const RUN_LIMIT: Duration = Duration::from_secs(1200);
 
 /// Runs a system tool and returns its combined output, or an error with that
 /// output when it exits unsuccessfully.
 pub fn run(program: &str, args: &[&str]) -> Result<String, UpdateError> {
-  let output = Command::new(program).args(args).output().map_err(|e| UpdateError::new(format!("Could not run {program}: {e}")))?;
-  let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-  text.push_str(&String::from_utf8_lossy(&output.stderr));
-  if output.status.success() {
+  // A tool that hangs must not hold an update forever; a download has its own, longer limit in curl itself.
+  let invocation = ws_process::Invocation::new(program).args(args.iter().copied()).timeout(RUN_LIMIT);
+  let output = ws_process::run(&invocation, None).map_err(|failure| UpdateError::new(format!("Could not run {program}: {}", failure.detail())))?;
+  let mut text = output.stdout;
+  text.push_str(&output.stderr);
+  if output.success {
     Ok(text)
   } else {
     Err(UpdateError::new(format!("{program} failed: {}", text.trim().chars().take(400).collect::<String>())))
