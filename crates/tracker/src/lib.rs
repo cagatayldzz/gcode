@@ -280,6 +280,26 @@ impl<'a> Tracker<'a> {
     }
   }
 
+  /// Changes the milestone named `name` (its title or identifier): only the given parts change. An empty `due` removes the due date.
+  pub fn edit_milestone(&self, name: &str, title: Option<&str>, description: Option<&str>, due: Option<&str>) -> Result<Milestone, String> {
+    if title.is_some_and(|title| title.trim().is_empty()) {
+      return Err("A milestone needs a title.".into());
+    }
+    if title.is_none() && description.is_none() && due.is_none() {
+      return Err("There is nothing to change: give a title, a description or a due date.".into());
+    }
+    // Azure Boards has no such call, so it answers before the milestone is looked up.
+    if self.service == Service::AzureDevOps {
+      return Err("Azure Boards iterations are renamed in the project settings on the web.".into());
+    }
+    let current = self.find_milestone(name)?;
+    match self.service {
+      Service::GitHub => github::edit_milestone(self, &current.id, title, description, due),
+      Service::GitLab => gitlab::edit_milestone(self, &current.id, title, description, due),
+      Service::AzureDevOps => unreachable!("answered above"),
+    }
+  }
+
   /// The people an issue can be assigned to.
   pub fn assignable(&self) -> Result<Vec<String>, String> {
     match self.service {

@@ -38,6 +38,7 @@ Change
 Labels and milestones
   label list | label create NAME [--color HEX] [--description TEXT] | label delete NAME --yes
   milestone list | milestone create TITLE [--description TEXT] [--due YYYY-MM-DD]
+  milestone edit TITLE [--title TEXT] [--description TEXT] [--due YYYY-MM-DD|none]     GitHub and GitLab
 
 Azure Boards: labels are tags, milestones are iterations, an issue has one assignee and a kind (--type Bug|Task|…).";
 
@@ -410,9 +411,9 @@ fn label_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Result
   }
 }
 
-/// `milestone list|create`.
+/// `milestone list|create|edit`.
 fn milestone_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Result<String, String> {
-  let Some(action) = (!args.is_empty()).then(|| args.remove(0)) else { return Err("milestone needs list or create".into()) };
+  let Some(action) = (!args.is_empty()).then(|| args.remove(0)) else { return Err("milestone needs list, create or edit".into()) };
   match action.as_str() {
     "list" => {
       finish(&args)?;
@@ -428,7 +429,16 @@ fn milestone_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Re
       let milestone = tracker.create_milestone(title, &description, &due)?;
       Ok(show(json, milestone_json(&milestone), || format!("Created milestone {}\n", milestone.title)))
     }
-    _ => Err("milestone needs list or create".into()),
+    "edit" => {
+      // `--due none` removes the date; an option left out keeps what the milestone has.
+      let title = take_value(&mut args, "--title")?;
+      let description = take_value(&mut args, "--description")?;
+      let due = take_value(&mut args, "--due")?.map(|due| if due == "none" { String::new() } else { due });
+      let [name] = args.as_slice() else { return Err("milestone edit needs the TITLE of the milestone".into()) };
+      let milestone = tracker.edit_milestone(name, title.as_deref(), description.as_deref(), due.as_deref())?;
+      Ok(show(json, milestone_json(&milestone), || format!("Changed milestone {}\n", milestone.title)))
+    }
+    _ => Err("milestone needs list, create or edit".into()),
   }
 }
 

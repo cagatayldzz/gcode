@@ -216,17 +216,20 @@ impl Workspace {
           };
           div().relative().h_12().overflow_hidden().border_r_1().border_color(palette.border).child(button).children(fill)
         }))
-        // A way out of a transfer that hangs or was started by mistake.
+        // A way out of a transfer that hangs or was started by mistake. Its cell ends with a divider, like the cells around it, so the
+        // arrow that follows sits between two lines.
         .children(self.remote_work_here().map(|work| {
           let cancel = work.cancel.clone();
-          Button::new("cancel-sync")
-            .ghost()
-            .h_12()
-            .rounded_none()
-            .icon(IconName::Close)
-            .tooltip("Cancel")
-            .accessibility_label("Cancel the transfer")
-            .on_click(move |_, _, _| cancel.cancel())
+          div().h_12().border_r_1().border_color(palette.border).child(
+            Button::new("cancel-sync")
+              .ghost()
+              .h_12()
+              .rounded_none()
+              .icon(IconName::Close)
+              .tooltip("Cancel")
+              .accessibility_label("Cancel the transfer")
+              .on_click(move |_, _, _| cancel.cancel()),
+          )
         }))
         // The arrow beside the button opens the other remote actions, which the button's choice, based on the last fetch, hides.
         // Align the menu's right edge with the arrow so it opens beneath the button and extends left.
