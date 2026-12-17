@@ -205,7 +205,7 @@ and the request goes through the same cache, rate-limit handling and activity lo
 | comment, edit, delete a comment | yes | yes | yes |
 | lock, unlock | yes (with a reason) | `discussion_locked` | not available |
 | delete an issue | not available: GitHub deletes only through GraphQL | yes | yes (recycle bin) |
-| labels, milestones | list, create (labels), delete (labels), create and edit milestones | the same | tags (list, delete), iterations (list) |
+| labels, milestones | list, create (labels), delete (labels), create, edit and delete milestones | the same | tags (list, delete), iterations (list) |
 
 What a service cannot do is answered with a message that says so, never with a silent no-op. The text search of a GitHub list is made on the answer, since
 that list has no search of its own. `repository_request` lets a name with a space reach the service as `%20` (a label, a milestone), and still refuses an escape that
@@ -215,7 +215,7 @@ decodes to a dot, a slash, a backslash, a percent sign or a control character.
 
 `ws-cli issues COMMAND` is what an agent or a script uses **instead of the `gh` program**; no other tool or token is involved, only the account connected in Settings → Accounts.
 `list`, `view [--comments]`, `create`, `edit`, `close [--reason] [--comment]`, `reopen`, `comment [--edit ID | --delete ID]`, `lock`, `unlock`, `delete --yes`, `assignees`,
-`label list|create|delete` and `milestone list|create|edit` all take `--repo PATH` and `--json`; `ws-cli issues help` lists the flags. The text of an issue or comment comes
+`label list|create|delete` and `milestone list|create|edit|delete` all take `--repo PATH` and `--json`; `ws-cli issues help` lists the flags. The text of an issue or comment comes
 from `--body` or `--body-file FILE` (`-` is the standard input). Deleting asks for `--yes`. The logic is `ws_cli::issues`: the remote of the folder (`ws_git::remote_url`)
 picks the account of the last used profile that serves its host, with its token from the Keychain, and every request goes through `repository_request`. The command line tool
 does not ask for workspace trust: running it is the user's own deliberate act, like `secrets run`. Without a connected account, or with a token that lacks the permission, the

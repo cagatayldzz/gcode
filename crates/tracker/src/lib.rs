@@ -300,6 +300,19 @@ impl<'a> Tracker<'a> {
     }
   }
 
+  /// Deletes the milestone named `name` (its title or identifier); its issues stay, without a milestone.
+  pub fn delete_milestone(&self, name: &str) -> Result<(), String> {
+    if self.service == Service::AzureDevOps {
+      return Err("Azure Boards iterations are removed in the project settings on the web.".into());
+    }
+    let current = self.find_milestone(name)?;
+    match self.service {
+      Service::GitHub => github::delete_milestone(self, &current.id),
+      Service::GitLab => gitlab::delete_milestone(self, &current.id),
+      Service::AzureDevOps => unreachable!("answered above"),
+    }
+  }
+
   /// The people an issue can be assigned to.
   pub fn assignable(&self) -> Result<Vec<String>, String> {
     match self.service {
