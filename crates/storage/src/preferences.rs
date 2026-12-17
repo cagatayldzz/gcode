@@ -284,6 +284,8 @@ pub struct Preferences {
   pub language_server_programs: BTreeMap<String, PathBuf>,
   /// Have zsh and bash report where commands start and how they end.
   pub shell_integration: bool,
+  /// Announce a long terminal command that finished while the user was elsewhere.
+  pub command_finished_notice: bool,
   /// The palette commands the user starred, by their English title.
   pub favorite_commands: Vec<String>,
   /// Colors changed on top of the built-in appearances.
@@ -322,6 +324,7 @@ impl Default for Preferences {
       offered_language_servers: Vec::new(),
       language_server_programs: BTreeMap::new(),
       shell_integration: true,
+      command_finished_notice: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
       sidebar_hidden: false,
@@ -374,6 +377,7 @@ impl Preferences {
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
+      command_finished_notice: root.get("command_finished_notice").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
       terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
@@ -415,6 +419,7 @@ impl Preferences {
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
       "shell_integration": self.shell_integration,
+      "command_finished_notice": self.command_finished_notice,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,

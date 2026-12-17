@@ -29,6 +29,7 @@ fn preferences_survive_a_save_and_load() {
     enabled_language_servers: vec!["python".into()],
     offered_language_servers: vec!["rust".into(), "go".into()],
     shell_integration: false,
+    command_finished_notice: false,
     favorite_commands: vec!["Settings".into()],
     sidebar_hidden: true,
     terminal_dock: ws_storage::TerminalDock::Bottom,

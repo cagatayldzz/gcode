@@ -124,6 +124,10 @@ impl Workspace {
     // A long command that ends while the user is looking at something else is announced; one in the focused terminal is not.
     let project = root.clone();
     self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, move |this, terminal, finished: &TerminalJobFinished, window, cx| {
+      // The user can turn the announcement off in Settings; the preference is read at the moment a command ends.
+      if !this.settings.read(cx).preferences.command_finished_notice {
+        return;
+      }
       let watching = this.window_active && terminal.read(cx).focus_handle(cx).contains_focused(window, cx);
       let place = project.file_name().map_or_else(|| project.display().to_string(), |name| name.to_string_lossy().into_owned());
       if let Some(message) = crate::job_report::finished_message(&place, finished.0).filter(|_| !watching) {
