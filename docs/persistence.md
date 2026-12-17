@@ -258,6 +258,8 @@ a damaged file is cleaned on read, and removing a project forgets its profiles.
 ## Terminal layouts
 
 `terminal_layouts.json` keeps, per project, the tabs and splits of its terminals with the folder each shell was in (bounded: 12 tabs,
-24 panes, 4 levels of splits; damaged entries are skipped). It is written when the app quits. When a project is opened with no terminal,
+24 panes, 4 levels of splits; damaged entries are skipped). The live arrangement keeps to the same bounds: a new tab or split beyond them
+is refused with a notification, so everything that is shown comes back. An older file with splits nested deeper merges the innermost
+splits into one pane and keeps the tab. It is written when the app quits. When a project is opened with no terminal,
 the saved arrangement is rebuilt as **new shells** in those folders (the project folder for a folder that is gone) and a notification says
 that programs which were running were not reattached. Layout presets and live reattachment are not done.

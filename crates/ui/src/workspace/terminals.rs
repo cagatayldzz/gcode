@@ -1,7 +1,7 @@
 //! Terminal tabs and pane layout.
 
 use super::*;
-use crate::terminal_layout::Preset;
+use crate::terminal_layout::{Full, Preset};
 use crate::{CopySelection, GoToFile, OpenCommandPalette, PasteClipboard, SaveFile, SearchProject, ShowShortcuts};
 
 /// Which project a process starts for and what kind of process it is: together they decide which credentials it may receive.
@@ -284,9 +284,29 @@ impl Workspace {
     self.remember_layout(cx);
   }
 
+  /// Whether `root` can take one more terminal tab. A project keeps as many tabs and panes as a saved layout can hold, so what is
+  /// shown always comes back after a restart; when it is full the reason is returned for the caller to show.
+  pub(super) fn tab_room(&self, root: &Path) -> Result<(), String> {
+    let Some(tabs) = self.terminal_tabs.get(root) else { return Ok(()) };
+    tabs.room_for_tab(ws_storage::MAX_TABS, ws_storage::MAX_PANES).map_err(Self::full_message)
+  }
+
+  /// The words for a bound that stopped a terminal from opening.
+  fn full_message(full: Full) -> String {
+    match full {
+      Full::Tabs => format!("A project keeps up to {} terminal tabs. Close one to open another.", ws_storage::MAX_TABS),
+      Full::Panes => format!("A project keeps up to {} terminal panes. Close one to open another.", ws_storage::MAX_PANES),
+      Full::Depth => format!("Splits can be nested {} deep. Open a new tab instead, or close a split.", ws_storage::MAX_LAYOUT_DEPTH),
+    }
+  }
+
   /// ⌘T: opens a shell in a tab of its own in the open project and shows the terminals.
   pub fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
+    if let Err(reason) = self.tab_room(&root) {
+      window.push_notification(crate::failure(reason), cx);
+      return;
+    }
     let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     self.leave_project_settings();
@@ -315,6 +335,8 @@ impl Workspace {
       window,
       cx,
       move |this, text, window, cx| {
+        // Checked first, so that a full project does not save a connection it cannot open.
+        this.tab_room(&root)?;
         let mut profiles = ws_storage::SshProfiles::load(&ws_storage::SshProfiles::default_path());
         // A saved name opens that connection; anything else is read as a new one.
         let profile = match profiles.profiles.iter().find(|profile| profile.name == text.trim()) {
@@ -345,6 +367,12 @@ impl Workspace {
   /// Splits a pane in two: a new shell beside it or below it, and it gets the keyboard.
   pub(crate) fn split_pane(&mut self, target: Entity<Terminal>, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
+    // The live arrangement keeps to the bounds of a saved layout; a split beyond them would be lost at the next launch.
+    let room = self.terminal_tabs.get(&root).map_or(Ok(()), |tabs| tabs.room_to_split(&target, ws_storage::MAX_LAYOUT_DEPTH, ws_storage::MAX_PANES));
+    if let Err(full) = room {
+      window.push_notification(crate::failure(Self::full_message(full)), cx);
+      return;
+    }
     let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { return };
     let tabs = self.terminal_tabs.entry(root).or_insert_with(Arrangement::new);
     if !tabs.split(&target, terminal.clone(), direction) {
@@ -653,6 +681,10 @@ impl Workspace {
       return;
     }
     // Pass the file as a literal argument to Node and keep debugger input and output in its own terminal.
+    if let Err(reason) = self.tab_room(&root) {
+      window.push_notification(crate::failure(reason), cx);
+      return;
+    }
     let program = Some(("node".into(), vec!["inspect".into(), file.to_string_lossy().into_owned()]));
     let launch = Launch { project: root.clone(), kind: ProcessKind::Script };
     let Some(terminal) = self.start_program(root.clone(), program, launch, "the Node debugger", window, cx) else { return };

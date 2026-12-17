@@ -65,3 +65,171 @@ fn a_preview_made_from_old_text_is_stale_when_any_of_its_files_changed_or_vanish
   assert_eq!(stale_file(&previews, |path| if path == b { Some("edited b\n".into()) } else { texts.get(path).cloned() }), Some(b.as_path()));
   assert_eq!(stale_file(&previews, |path| (path != a).then(|| "old b\n".into())), Some(a.as_path()));
 }
+
+/// A disk in a map that fails the operations it is told to, to see what a rename leaves behind.
+struct FaultyDisk {
+  files: std::sync::Mutex<HashMap<std::path::PathBuf, String>>,
+  /// Staged files by their name, waiting to replace a target.
+  staged: std::sync::Mutex<HashMap<std::path::PathBuf, String>>,
+  /// Targets whose staging fails.
+  fail_stage: Vec<std::path::PathBuf>,
+  /// Targets whose replacement fails, and how many replacements of it fail before it works again (`usize::MAX` for always).
+  fail_replace: std::sync::Mutex<HashMap<std::path::PathBuf, usize>>,
+  counter: std::sync::atomic::AtomicUsize,
+}
+
+impl FaultyDisk {
+  fn new(files: &[(&std::path::Path, &str)]) -> Self {
+    Self {
+      files: std::sync::Mutex::new(files.iter().map(|(path, text)| (path.to_path_buf(), text.to_string())).collect()),
+      staged: Default::default(),
+      fail_stage: Vec::new(),
+      fail_replace: Default::default(),
+      counter: Default::default(),
+    }
+  }
+
+  /// The text of a file now.
+  fn text(&self, path: &std::path::Path) -> String {
+    self.files.lock().unwrap()[path].clone()
+  }
+}
+
+impl ws_language::Disk for FaultyDisk {
+  fn stage(&self, target: &std::path::Path, text: &str) -> std::io::Result<std::path::PathBuf> {
+    if self.fail_stage.iter().any(|path| path == target) {
+      return Err(std::io::Error::other("disk full"));
+    }
+    let id = self.counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let staged = std::path::PathBuf::from(format!("/staged/{id}"));
+    self.staged.lock().unwrap().insert(staged.clone(), text.to_string());
+    Ok(staged)
+  }
+
+  fn replace(&self, staged: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    let mut failing = self.fail_replace.lock().unwrap();
+    if let Some(left) = failing.get_mut(target).filter(|left| **left > 0) {
+      *left = left.saturating_sub(1);
+      return Err(std::io::Error::other("permission denied"));
+    }
+    let text = self.staged.lock().unwrap().remove(staged).unwrap();
+    self.files.lock().unwrap().insert(target.to_path_buf(), text);
+    Ok(())
+  }
+
+  fn discard(&self, staged: &std::path::Path) {
+    self.staged.lock().unwrap().remove(staged);
+  }
+}
+
+/// Three previews of files in `/project`, each renaming `old` to `new`.
+fn three_previews() -> (Vec<ws_language::Preview>, [std::path::PathBuf; 3]) {
+  let paths = ["a.ts", "b.ts", "c.ts"].map(|name| Path::new("/project").join(name));
+  let previews =
+    paths.iter().map(|path| ws_language::Preview { path: path.clone(), before: "old\n".into(), after: "new\n".into(), count: 1 }).collect();
+  (previews, paths)
+}
+
+#[test]
+fn every_file_is_written_when_nothing_fails() {
+  let (previews, paths) = three_previews();
+  let disk = FaultyDisk::new(&[(&paths[0], "old\n"), (&paths[1], "old\n"), (&paths[2], "old\n")]);
+  ws_language::write_files(&previews.iter().collect::<Vec<_>>(), &disk).unwrap();
+  assert!(paths.iter().all(|path| disk.text(path) == "new\n"));
+  assert!(disk.staged.lock().unwrap().is_empty(), "no staged file is left behind");
+  // Nothing to write is nothing to do.
+  ws_language::write_files(&[], &disk).unwrap();
+}
+
+#[test]
+fn a_file_that_cannot_be_staged_changes_nothing_at_all() {
+  let (previews, paths) = three_previews();
+  let mut disk = FaultyDisk::new(&[(&paths[0], "old\n"), (&paths[1], "old\n"), (&paths[2], "old\n")]);
+  // The last file fails, after two were staged successfully.
+  disk.fail_stage = vec![paths[2].clone()];
+  let error = ws_language::write_files(&previews.iter().collect::<Vec<_>>(), &disk).unwrap_err();
+  assert!(error.contains("c.ts") && error.contains("disk full") && error.contains("No file was changed"), "{error}");
+  assert!(paths.iter().all(|path| disk.text(path) == "old\n"));
+  assert!(disk.staged.lock().unwrap().is_empty(), "the staged files were removed");
+}
+
+#[test]
+fn a_failure_while_replacing_restores_the_files_already_written() {
+  let (previews, paths) = three_previews();
+  let disk = FaultyDisk::new(&[(&paths[0], "old\n"), (&paths[1], "old\n"), (&paths[2], "old\n")]);
+  // The last file cannot be replaced, after the first two were.
+  disk.fail_replace.lock().unwrap().insert(paths[2].clone(), usize::MAX);
+  let error = ws_language::write_files(&previews.iter().collect::<Vec<_>>(), &disk).unwrap_err();
+  assert!(error.contains("c.ts") && error.contains("permission denied") && error.contains("restored"), "{error}");
+  assert!(paths.iter().all(|path| disk.text(path) == "old\n"), "every file has its original text again");
+  assert!(disk.staged.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_file_that_cannot_be_restored_is_named_in_the_error() {
+  let (previews, paths) = three_previews();
+  let disk = FaultyDisk::new(&[(&paths[0], "old\n"), (&paths[1], "old\n"), (&paths[2], "old\n")]);
+  // `b.ts` is written, then `c.ts` fails; putting `b.ts` back fails too, but `a.ts` is restored.
+  disk.fail_replace.lock().unwrap().insert(paths[2].clone(), usize::MAX);
+  struct Wrapper<'a>(&'a FaultyDisk, std::sync::atomic::AtomicUsize);
+  impl ws_language::Disk for Wrapper<'_> {
+    fn stage(&self, target: &std::path::Path, text: &str) -> std::io::Result<std::path::PathBuf> {
+      self.0.stage(target, text)
+    }
+    fn replace(&self, staged: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+      // Once the third file has failed, the restore of `b.ts` fails.
+      if target.ends_with("b.ts") && self.1.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        return Err(std::io::Error::other("busy"));
+      }
+      let result = self.0.replace(staged, target);
+      if result.is_err() {
+        self.1.store(1, std::sync::atomic::Ordering::SeqCst);
+      }
+      result
+    }
+    fn discard(&self, staged: &std::path::Path) {
+      self.0.discard(staged)
+    }
+  }
+  let wrapper = Wrapper(&disk, Default::default());
+  let error = ws_language::write_files(&previews.iter().collect::<Vec<_>>(), &wrapper).unwrap_err();
+  assert!(error.contains("could not be restored") && error.contains("b.ts") && !error.contains("a.ts,"), "{error}");
+  assert_eq!(disk.text(&paths[0]), "old\n", "the first file was restored");
+  assert_eq!(disk.text(&paths[1]), "new\n", "the file that could not be restored is the one the message names");
+  assert_eq!(disk.text(&paths[2]), "old\n");
+}
+
+#[test]
+fn the_real_disk_refuses_a_read_only_file_before_changing_any_other() {
+  use ws_language::{Preview, StdDisk};
+
+  let dir = tempfile::tempdir().unwrap();
+  let (writable, locked, missing) = (dir.path().join("a.ts"), dir.path().join("b.ts"), dir.path().join("gone.ts"));
+  std::fs::write(&writable, "old\n").unwrap();
+  std::fs::write(&locked, "old\n").unwrap();
+  let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+  permissions.set_readonly(true);
+  std::fs::set_permissions(&locked, permissions).unwrap();
+  let preview = |path: &std::path::Path| Preview { path: path.to_path_buf(), before: "old\n".into(), after: "new\n".into(), count: 1 };
+
+  let error = ws_language::write_files(&[&preview(&writable), &preview(&locked)], &StdDisk).unwrap_err();
+  assert!(error.contains("b.ts") && error.contains("read-only") && error.contains("No file was changed"), "{error}");
+  assert_eq!(std::fs::read_to_string(&writable).unwrap(), "old\n");
+  // A file that vanished is refused the same way, and no staged file stays in the folder.
+  let error = ws_language::write_files(&[&preview(&writable), &preview(&missing)], &StdDisk).unwrap_err();
+  assert!(error.contains("gone.ts"), "{error}");
+  assert_eq!(std::fs::read_to_string(&writable).unwrap(), "old\n");
+  let mut names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+  names.sort();
+  assert_eq!(names, ["a.ts", "b.ts"]);
+
+  // Without a fault the files are replaced, keep their permissions, and leave nothing behind.
+  let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+  #[allow(clippy::permissions_set_readonly_false)]
+  permissions.set_readonly(false);
+  std::fs::set_permissions(&locked, permissions).unwrap();
+  ws_language::write_files(&[&preview(&writable), &preview(&locked)], &StdDisk).unwrap();
+  assert_eq!(std::fs::read_to_string(&writable).unwrap(), "new\n");
+  assert_eq!(std::fs::read_to_string(&locked).unwrap(), "new\n");
+  assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}

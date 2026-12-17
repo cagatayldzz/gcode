@@ -10,7 +10,7 @@ mod model;
 
 pub use azure::plain;
 pub use model::matches;
-pub use model::{Comment, Edit, Issue, Label, Milestone, NewIssue, Query, Reason, State};
+pub use model::{Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, Reason, State};
 use serde_json::Value;
 
 /// The services whose issues can be handled.
@@ -67,6 +67,9 @@ const PAGE: usize = 100;
 /// The most pages one list reads, so that a huge repository cannot keep the caller waiting.
 const MAX_PAGES: usize = 10;
 
+/// The most issues one list looks at: the newest [`MAX_PAGES`] pages.
+pub const SCAN_LIMIT: usize = PAGE * MAX_PAGES;
+
 impl<'a> Tracker<'a> {
   /// The tracker of the repository whose API paths start with `prefix`.
   pub fn new(service: Service, prefix: impl Into<String>, io: &'a dyn Requester) -> Self {
@@ -90,7 +93,14 @@ impl<'a> Tracker<'a> {
 
   /// Reads a list page after page (`path` already asks for [`PAGE`] items) until `limit` items passed `keep` or the service has no more.
   fn collect(&self, path: &str, limit: usize, keep: impl Fn(&Value) -> bool) -> Result<Vec<Value>, String> {
+    self.scan(path, limit, keep).map(|(found, _)| found)
+  }
+
+  /// Like [`Tracker::collect`], and also tells whether the page cap ended the read while the service still had more and `limit` was
+  /// not reached: the items that passed `keep` are then only those among the newest pages.
+  fn scan(&self, path: &str, limit: usize, keep: impl Fn(&Value) -> bool) -> Result<(Vec<Value>, bool), String> {
     let mut found = Vec::new();
+    let mut incomplete = false;
     for page in 1..=MAX_PAGES {
       let separator = if path.contains('?') { '&' } else { '?' };
       let url = if page == 1 { path.to_string() } else { format!("{path}{separator}page={page}") };
@@ -102,20 +112,26 @@ impl<'a> Tracker<'a> {
       if count < PAGE || found.len() >= limit {
         break;
       }
+      // A full page at the last allowed page: the service has more that was not read.
+      incomplete = page == MAX_PAGES;
     }
     found.truncate(limit);
-    Ok(found)
+    Ok((found, incomplete))
   }
 
-  /// The issues that match `query`, newest first.
+  /// The issues that match `query`, newest first. The search words are applied while the pages are read, so `query.limit` counts
+  /// matches and not the newest issues before filtering.
   pub fn list(&self, query: &Query) -> Result<Vec<Issue>, String> {
-    let issues = match self.service {
+    self.search(query).map(|listing| listing.issues)
+  }
+
+  /// Like [`Tracker::list`], and also says when the scan stopped at its cap before the service ran out of issues.
+  pub fn search(&self, query: &Query) -> Result<Listing, String> {
+    match self.service {
       Service::GitHub => github::list(self, query),
       Service::GitLab => gitlab::list(self, query),
       Service::AzureDevOps => azure::list(self, query),
-    }?;
-    // The text search is made here for the services that have no search of their own on this list.
-    Ok(issues.into_iter().filter(|issue| model::matches(issue, &query.search)).collect())
+    }
   }
 
   /// One issue by its number.

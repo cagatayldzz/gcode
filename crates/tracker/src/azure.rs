@@ -1,7 +1,7 @@
 //! Azure Boards: work items are found with WIQL and changed with JSON Patch, and are mapped to the same shape as GitHub's issues.
 
 use crate::github::apply;
-use crate::{text, Comment, Edit, Issue, Label, Milestone, NewIssue, Query, State, Tracker};
+use crate::{matches, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, State, Tracker, SCAN_LIMIT};
 use serde_json::{json, Value};
 
 /// The version of the Boards API every request asks for.
@@ -34,8 +34,9 @@ fn quote(value: &str) -> String {
   format!("'{}'", value.replace('\'', "''"))
 }
 
-/// The work items that match `query`, newest first.
-pub fn list(tracker: &Tracker, query: &Query) -> Result<Vec<Issue>, String> {
+/// The work items that match `query`, newest first. Without search words the service cuts the list at the limit; with them it hands
+/// over the newest [`SCAN_LIMIT`] items, which are filtered in batches until the limit is reached.
+pub fn list(tracker: &Tracker, query: &Query) -> Result<Listing, String> {
   let mut conditions = vec!["[System.TeamProject] = @project".to_string()];
   let states = CLOSED.map(quote).join(", ");
   match query.state {
@@ -67,16 +68,28 @@ pub fn list(tracker: &Tracker, query: &Query) -> Result<Vec<Issue>, String> {
   }
   let wiql = format!("SELECT [System.Id] FROM WorkItems WHERE {} ORDER BY [System.ChangedDate] DESC", conditions.join(" AND "));
   let limit = query.limit.clamp(1, 1000);
-  let found = tracker.send("POST", &format!("/_apis/wit/wiql?{API_VERSION}&$top={limit}"), Some(json!({ "query": wiql })))?;
-  let ids: Vec<String> =
+  let searching = !query.search.trim().is_empty();
+  // One more than the scan covers shows whether the query had items beyond it.
+  let top = if searching { SCAN_LIMIT + 1 } else { limit };
+  let found = tracker.send("POST", &format!("/_apis/wit/wiql?{API_VERSION}&$top={top}"), Some(json!({ "query": wiql })))?;
+  let mut ids: Vec<String> =
     found["workItems"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_u64()).map(|id| id.to_string()).collect();
-  let mut issues = Vec::new();
+  let beyond_scan = searching && ids.len() > SCAN_LIMIT;
+  ids.truncate(SCAN_LIMIT);
+  let mut issues: Vec<Issue> = Vec::new();
   for chunk in ids.chunks(BATCH) {
     let items = tracker.get(&format!("/_apis/wit/workitems?ids={}&fields={FIELDS}&{API_VERSION}", chunk.join(",")))?;
-    issues.extend(items["value"].as_array().into_iter().flatten().map(work_item));
+    issues.extend(items["value"].as_array().into_iter().flatten().map(work_item).filter(|issue| !searching || matches(issue, &query.search)));
+    // Enough matches: the rest of the scan is not needed.
+    if issues.len() >= limit {
+      break;
+    }
   }
+  issues.truncate(limit);
+  // Older items were not looked at, and the limit did not stop the scan: the list may miss matches.
+  let incomplete = beyond_scan && issues.len() < limit;
   issues.sort_by_key(|issue| std::cmp::Reverse(issue.number));
-  Ok(issues)
+  Ok(Listing { issues, incomplete })
 }
 
 /// The path of one work item.

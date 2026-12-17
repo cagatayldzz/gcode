@@ -162,6 +162,53 @@ fn delete_needs_yes_and_github_cannot_delete() {
   assert!(requests.try_recv().is_err(), "nothing was sent");
 }
 
+/// A search whose match lies on the second page is found with a small limit, and a search that ran into the scan cap says so.
+#[test]
+fn search_reads_past_the_first_page_and_reports_a_cut_scan() {
+  let plain = |first: u64, count: u64| -> Vec<Value> {
+    (0..count)
+      .map(|offset| {
+        let mut item = issue(first - offset, "open");
+        item["title"] = json!("plain");
+        item["body"] = json!("");
+        item
+      })
+      .collect()
+  };
+  let (base, _requests) = serve(move |_, target| match target {
+    t if t.contains("&page=2") => {
+      let mut page = plain(100, 99);
+      let mut hit = issue(1, "open");
+      hit["title"] = json!("needle");
+      page.push(hit);
+      (200, Value::Array(page).to_string())
+    }
+    t if t.contains("&page=3") => (200, "[]".into()),
+    t if t.starts_with("/api/v3/repos/octo/app/issues?") => (200, Value::Array(plain(200, 100)).to_string()),
+    _ => (404, "{}".into()),
+  });
+  let found = run(&remote(&base), "list", &["--search", "needle", "--limit", "10"]).unwrap();
+  assert_eq!(found, "#1\topen\tneedle\tbug\toctocat\n");
+
+  // Every page is full and none matches: the answer is empty but not conclusive.
+  let (endless, _requests) = serve(|_, target| match target {
+    t if t.starts_with("/api/v3/repos/octo/app/issues?") => {
+      let page: Vec<Value> = (1..=100)
+        .map(|number| {
+          let mut item = issue(number, "open");
+          item["title"] = json!("plain");
+          item["body"] = json!("");
+          item
+        })
+        .collect();
+      (200, Value::Array(page).to_string())
+    }
+    _ => (404, "{}".into()),
+  });
+  let text = run(&remote(&endless), "list", &["--search", "needle"]).unwrap();
+  assert!(text.contains("only the newest 1000 issues were searched"), "{text}");
+}
+
 /// A refusal of the service comes back as its message, and `help` lists every command.
 #[test]
 fn a_refusal_comes_back_and_help_lists_the_commands() {

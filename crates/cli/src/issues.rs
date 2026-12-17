@@ -244,11 +244,25 @@ pub fn execute(tracker: &Tracker, verb: &str, mut args: Vec<String>, json: bool)
         limit: limit.unwrap_or(100).max(1),
       };
       finish(&args)?;
-      let issues = tracker.list(&query)?;
+      let listing = tracker.search(&query)?;
+      let issues = listing.issues;
+      // The scan stopped at its cap while the service had more: an empty or short list must not read as "nothing else matches".
+      let note = format!(
+        "(only the newest {} {}s were searched; older ones were not. Narrow the search with --label, --milestone or --state)\n",
+        ws_tracker::SCAN_LIMIT,
+        service.noun()
+      );
+      if listing.incomplete && json {
+        // JSON output stays a plain array, so the warning goes to the error stream.
+        eprint!("{note}");
+      }
       Ok(show(json, Value::Array(issues.iter().map(issue_json).collect()), || {
         let mut text = format_list(&issues);
         if issues.len() >= query.limit {
           text.push_str(&format!("(the list is cut at {} {}s; --limit asks for more)\n", query.limit, service.noun()));
+        }
+        if listing.incomplete {
+          text.push_str(&note);
         }
         text
       }))

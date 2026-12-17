@@ -1214,7 +1214,10 @@ impl Render for Workspace {
       self.change_view.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes {
       let changed = self.git.as_ref().map_or(0, Summary::changed);
-      let (title, description): (_, SharedString) = if changed == 0 {
+      let (title, description): (_, SharedString) = if let Some(error) = self.git.as_ref().and_then(|git| git.status_error.clone()) {
+        // The read failed: an empty list is not a clean tree.
+        ("Git status unavailable", error.into())
+      } else if changed == 0 {
         let description = match self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.ahead > 0) {
           Some(sync) => {
             format!("{} local commit{} ready to push to {}.", sync.ahead, if sync.ahead == 1 { " is" } else { "s are" }, sync.remote).into()

@@ -133,3 +133,40 @@ fn a_preset_rearranges_the_shown_tab_without_dropping_a_pane() {
   tabs.arrange(Preset::Rows, vec![5]);
   assert!(matches!(tabs.current(), Some(Node::Split { direction: Direction::Rows, .. })));
 }
+
+#[test]
+fn splitting_stops_at_the_depth_a_saved_layout_can_hold() {
+  use terminal_layout::Full;
+  const MAX_DEPTH: usize = 4;
+  let mut tabs = Arrangement::new();
+  tabs.add_tab(0u32);
+  // Splitting the newest pane again and again nests deeper each time, exactly as the user does.
+  let mut newest = 0;
+  for next in 1..=MAX_DEPTH as u32 {
+    assert_eq!(tabs.room_to_split(&newest, MAX_DEPTH, 24), Ok(()), "split {next} fits");
+    assert!(tabs.split(&newest, next, Direction::Columns));
+    newest = next;
+  }
+  // The fifth nested split is the one a restart used to lose with its whole tab.
+  assert_eq!(tabs.room_to_split(&newest, MAX_DEPTH, 24), Err(Full::Depth));
+  // The other panes are shallower and can still be split.
+  assert_eq!(tabs.room_to_split(&0, MAX_DEPTH, 24), Ok(()));
+  assert_eq!(tabs.tabs[0].depth_of(&newest), Some(MAX_DEPTH));
+  assert_eq!(tabs.tabs[0].depth_of(&99), None);
+}
+
+#[test]
+fn tabs_and_panes_stop_at_their_caps_over_the_whole_project() {
+  use terminal_layout::Full;
+  let mut tabs = Arrangement::new();
+  for pane in 0..3u32 {
+    assert_eq!(tabs.room_for_tab(3, 24), Ok(()));
+    tabs.add_tab(pane);
+  }
+  assert_eq!(tabs.room_for_tab(3, 24), Err(Full::Tabs));
+  assert_eq!(tabs.room_for_tab(4, 3), Err(Full::Panes), "panes of every tab count");
+  assert_eq!(tabs.room_to_split(&0, 4, 3), Err(Full::Panes));
+  assert_eq!(tabs.room_to_split(&0, 4, 4), Ok(()));
+  // A pane that is in no tab is treated as shallow, so a stale request is not blamed on depth.
+  assert_eq!(tabs.room_to_split(&42, 4, 24), Ok(()));
+}

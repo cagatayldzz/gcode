@@ -34,6 +34,17 @@ impl Preset {
   }
 }
 
+/// Which bound stops a tab or a split from being added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Full {
+  /// The pane already has the most splits above it.
+  Depth,
+  /// The project already has the most panes.
+  Panes,
+  /// The project already has the most tabs.
+  Tabs,
+}
+
 /// A tab: one pane, or two parts split by a direction, each of which is again a pane or a split.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Node<T> {
@@ -59,6 +70,14 @@ impl<T: PartialEq + Clone> Node<T> {
   /// Find out whether the pane is part of this split subtree.
   pub fn contains(&self, target: &T) -> bool {
     self.panes().into_iter().any(|pane| pane == target)
+  }
+
+  /// How many splits are above `target`, or `None` when it is not here.
+  pub fn depth_of(&self, target: &T) -> Option<usize> {
+    match self {
+      Node::Pane(pane) => (pane == target).then_some(0),
+      Node::Split { first, second, .. } => first.depth_of(target).or_else(|| second.depth_of(target)).map(|depth| depth + 1),
+    }
   }
 
   /// Splits `target`: it and `new` share its place, `new` after it. `false` when `target` is not here.
@@ -138,6 +157,30 @@ impl<T: PartialEq + Clone> Arrangement<T> {
   /// Every pane of every tab.
   pub fn panes(&self) -> Vec<&T> {
     self.tabs.iter().flat_map(Node::panes).collect()
+  }
+
+  /// Whether `target` can be split without a pane getting more than `max_depth` splits above it or the project more than `max_panes`
+  /// panes. These are the bounds a saved layout is read back with, so a layout that passes can always be restored whole.
+  pub fn room_to_split(&self, target: &T, max_depth: usize, max_panes: usize) -> Result<(), Full> {
+    let depth = self.tabs.iter().find_map(|tab| tab.depth_of(target)).unwrap_or(0);
+    if depth >= max_depth {
+      return Err(Full::Depth);
+    }
+    if self.panes().len() >= max_panes {
+      return Err(Full::Panes);
+    }
+    Ok(())
+  }
+
+  /// Whether one more tab with one pane fits within `max_tabs` and `max_panes`.
+  pub fn room_for_tab(&self, max_tabs: usize, max_panes: usize) -> Result<(), Full> {
+    if self.tabs.len() >= max_tabs {
+      return Err(Full::Tabs);
+    }
+    if self.panes().len() >= max_panes {
+      return Err(Full::Panes);
+    }
+    Ok(())
   }
 
   /// Opens a tab with one pane and shows it.

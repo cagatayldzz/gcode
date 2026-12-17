@@ -381,3 +381,150 @@ fn milestones_are_deleted_on_github_and_gitlab() {
   assert!(Tracker::new(Service::AzureDevOps, "/P", &azure).delete_milestone("v1").is_err());
   assert!(azure.requests().is_empty());
 }
+
+/// A GitHub issue whose title is `title`.
+fn titled_github_issue(number: u64, title: &str) -> Value {
+  let mut item = github_issue(number, "open");
+  item["title"] = json!(title);
+  item["body"] = json!("");
+  item
+}
+
+/// A page of `count` GitHub issues numbered down from `first`, none of them matching "needle".
+fn plain_github_page(first: u64, count: u64) -> Vec<Value> {
+  (0..count).map(|offset| titled_github_issue(first - offset, "plain")).collect()
+}
+
+/// The only match is on the second page, outside the first `limit` unfiltered issues: the search is applied before the limit.
+#[test]
+fn github_search_finds_a_match_beyond_the_first_page_and_the_limit() {
+  let fake = Fake::new(|method, path| match (method, path) {
+    // The service has nothing after the second page.
+    ("GET", path) if path.contains("&page=3") => Some(json!([])),
+    ("GET", path) if path.contains("&page=2") => {
+      let mut page = plain_github_page(100, 99);
+      page.push(titled_github_issue(1, "the needle"));
+      Some(Value::Array(page))
+    }
+    ("GET", path) if path.starts_with("/r/issues?") => Some(Value::Array(plain_github_page(200, 100))),
+    _ => None,
+  });
+  let tracker = Tracker::new(Service::GitHub, "/r", &fake);
+  let query = Query { search: "needle".into(), limit: 10, ..Query::default() };
+  let listing = tracker.search(&query).unwrap();
+  assert_eq!(listing.issues.iter().map(|issue| issue.number).collect::<Vec<_>>(), [1]);
+  assert!(!listing.incomplete, "the service ran out of issues on a short page");
+  assert_eq!(tracker.list(&query).unwrap().len(), 1);
+}
+
+/// With no match on a short list the answer is a complete "nothing"; with ten full pages it says that older issues were not read.
+#[test]
+fn github_search_says_when_the_scan_was_cut_before_the_end() {
+  let short = Fake::new(|method, path| match (method, path) {
+    ("GET", path) if path.starts_with("/r/issues?") => Some(Value::Array(plain_github_page(50, 50))),
+    _ => None,
+  });
+  let none = Tracker::new(Service::GitHub, "/r", &short).search(&Query { search: "needle".into(), ..Query::default() }).unwrap();
+  assert!(none.issues.is_empty() && !none.incomplete);
+
+  let endless = Fake::new(|method, path| match (method, path) {
+    ("GET", path) if path.starts_with("/r/issues?") => Some(Value::Array(plain_github_page(5000, 100))),
+    _ => None,
+  });
+  let tracker = Tracker::new(Service::GitHub, "/r", &endless);
+  let cut = tracker.search(&Query { search: "needle".into(), ..Query::default() }).unwrap();
+  assert!(cut.issues.is_empty() && cut.incomplete);
+  assert_eq!(endless.requests().len(), 10, "the scan is bounded");
+  // Without search words the limit ends the read, and nothing was skipped.
+  let limited = tracker.search(&Query { limit: 5, ..Query::default() }).unwrap();
+  assert!(limited.issues.len() == 5 && !limited.incomplete);
+}
+
+/// The search combines with the filters that are sent to the service, and pull requests never count as matches.
+#[test]
+fn github_search_keeps_the_other_filters_and_skips_pull_requests() {
+  let fake = Fake::new(|method, path| match (method, path) {
+    ("GET", path) if path.starts_with("/r/issues?") => {
+      let mut pull = titled_github_issue(7, "needle in a pull request");
+      pull["pull_request"] = json!({});
+      Some(json!([pull, titled_github_issue(6, "needle"), titled_github_issue(5, "other")]))
+    }
+    _ => None,
+  });
+  let tracker = Tracker::new(Service::GitHub, "/r", &fake);
+  let query = Query { search: "needle label:bug".into(), labels: vec!["bug".into()], state: State::All, ..Query::default() };
+  let issues = tracker.list(&query).unwrap();
+  assert_eq!(issues.iter().map(|issue| issue.number).collect::<Vec<_>>(), [6]);
+  let request = &fake.requests()[0];
+  assert!(request.contains("state=all") && request.contains("labels=bug"), "{request}");
+}
+
+/// GitLab applies the search words before the limit too.
+#[test]
+fn gitlab_search_finds_a_match_beyond_the_first_page() {
+  let plain = |from: u64, count: u64| -> Vec<Value> {
+    (0..count)
+      .map(|offset| {
+        let mut item = gitlab_issue(from - offset, "opened");
+        item["title"] = json!("plain");
+        item["description"] = json!("");
+        item
+      })
+      .collect()
+  };
+  let fake = Fake::new(move |method, path| match (method, path) {
+    ("GET", path) if path.contains("&page=2") => {
+      let mut page = plain(100, 9);
+      let mut hit = gitlab_issue(1, "opened");
+      hit["title"] = json!("needle");
+      page.push(hit);
+      Some(Value::Array(page))
+    }
+    ("GET", path) if path.starts_with("/p/issues?") => Some(Value::Array(plain(200, 100))),
+    _ => None,
+  });
+  let listing = Tracker::new(Service::GitLab, "/p", &fake).search(&Query { search: "needle".into(), limit: 3, ..Query::default() }).unwrap();
+  assert_eq!(listing.issues.iter().map(|issue| issue.number).collect::<Vec<_>>(), [1]);
+  assert!(!listing.incomplete);
+}
+
+/// Azure asks for the whole scan when searching, filters the work items batch by batch, and reports items beyond the scan.
+#[test]
+fn azure_search_filters_batches_and_reports_a_scan_cut() {
+  let many = |count: u64| -> Value { Value::Array((1..=count).map(|id| json!({"id": id})).collect()) };
+  let item = |id: u64| {
+    let mut item = work_item(id, "Active", "");
+    item["fields"]["System.Title"] = json!(if id == 250 { "the needle".to_string() } else { format!("Item {id}") });
+    item
+  };
+  let fake = Fake::new(move |method, path| match (method, path) {
+    ("POST", path) if path.starts_with("/P/_apis/wit/wiql?") => Some(json!({"workItems": many(300)})),
+    ("GET", path) if path.starts_with("/P/_apis/wit/workitems?ids=") => {
+      let ids = path.split("ids=").nth(1).and_then(|rest| rest.split('&').next()).unwrap();
+      Some(json!({"value": ids.split(',').map(|id| item(id.parse().unwrap())).collect::<Vec<_>>()}))
+    }
+    _ => None,
+  });
+  let tracker = Tracker::new(Service::AzureDevOps, "/P", &fake);
+  let listing = tracker.search(&Query { search: "needle".into(), limit: 5, ..Query::default() }).unwrap();
+  assert_eq!(listing.issues.iter().map(|issue| issue.number).collect::<Vec<_>>(), [250]);
+  assert!(!listing.incomplete);
+  assert!(fake.requests()[0].contains("$top=1001"), "{:?}", fake.requests());
+  // Two batches of work items were read, since the match is in the second.
+  assert_eq!(fake.requests().iter().filter(|line| line.starts_with("GET /P/_apis/wit/workitems?ids=")).count(), 2);
+
+  let beyond = Fake::new(move |method, path| match (method, path) {
+    ("POST", path) if path.starts_with("/P/_apis/wit/wiql?") => Some(json!({"workItems": many(1001)})),
+    ("GET", path) if path.starts_with("/P/_apis/wit/workitems?ids=") => {
+      let ids = path.split("ids=").nth(1).and_then(|rest| rest.split('&').next()).unwrap();
+      Some(json!({"value": ids.split(',').map(|id| work_item(id.parse().unwrap(), "Active", "")).collect::<Vec<_>>()}))
+    }
+    _ => None,
+  });
+  let cut = Tracker::new(Service::AzureDevOps, "/P", &beyond).search(&Query { search: "needle".into(), ..Query::default() }).unwrap();
+  assert!(cut.issues.is_empty() && cut.incomplete);
+  // Without a search the limit alone goes to the service, as before.
+  let plain = Fake::new(|_, _| Some(json!({"workItems": []})));
+  Tracker::new(Service::AzureDevOps, "/P", &plain).list(&Query { limit: 7, ..Query::default() }).unwrap();
+  assert!(plain.requests()[0].contains("$top=7"), "{:?}", plain.requests());
+}

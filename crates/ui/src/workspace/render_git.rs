@@ -80,6 +80,8 @@ impl Workspace {
       };
       let detail = if let Some(work) = self.remote_work_here() {
         work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+      } else if sync.counts_error.is_some() {
+        "Could not compare with the remote".to_string()
       } else if !sync.has_commits {
         "Commit your changes first".to_string()
       } else if !sync.upstream {
@@ -580,10 +582,13 @@ impl Workspace {
     let palette = colors(cx);
     let git = self.git.as_ref()?;
     self.projects.active.as_ref()?;
-    let changed = match git.changed() {
-      0 => "No changes".to_string(),
-      1 => "1 changed file".to_string(),
-      count => format!("{count} changed files"),
+    // A failed status read is not "No changes": say that the state is unknown, and show the last list as stale when there is one.
+    let changed = match (git.changed(), git.status_error.is_some()) {
+      (0, true) => "Status unavailable".to_string(),
+      (count, true) => format!("{count} changed files (last known)"),
+      (0, false) => "No changes".to_string(),
+      (1, false) => "1 changed file".to_string(),
+      (count, false) => format!("{count} changed files"),
     };
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let workspace = cx.entity();

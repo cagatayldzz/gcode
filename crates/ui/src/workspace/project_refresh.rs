@@ -167,6 +167,7 @@ impl Workspace {
           || format!("refresh {} (git status + folder tree)", root.display()),
           || (ws_git::summary(&root), explorer::rows(&root, &expanded), ws_git::history_stamp(&root), ws_storage::ProjectConfig::load(&root)),
           |(git, rows, _, _)| match git {
+            Some(git) if git.problem().is_some() => format!("git state unreadable: {}, {} rows", git.problem().unwrap_or_default(), rows.len()),
             Some(_) => format!("ok, {} rows", rows.len()),
             None => format!("failed: not a Git repository, {} rows", rows.len()),
           },
@@ -200,6 +201,9 @@ impl Workspace {
           this.settling = None;
           cx.notify();
         }
+        // A read that failed halfway keeps what the last good read of this project showed, marked as stale by its error, instead of
+        // replacing it with an empty list that would look clean.
+        let git = if this.projects.active.as_ref() == Some(&root) { git.map(|fresh| fresh.keep_last_known(this.git.as_ref())) } else { git };
         // Explorer expansion affects only the tree. Apply fresh Git status even if a folder changed while the read was running.
         if this.projects.active.as_ref() == Some(&root) && this.git != git {
           this.warm_new_changes(&root, git.as_ref(), cx);

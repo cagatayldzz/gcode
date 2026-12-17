@@ -1,6 +1,8 @@
 //! GitHub issues through the REST interface of the repository.
 
-use crate::{encode, encode_all, names, text, Comment, Edit, Issue, Label, Milestone, NewIssue, Query, Reason, State, Tracker, PAGE};
+use crate::{
+  encode, encode_all, matches, names, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, Reason, State, Tracker, PAGE,
+};
 use serde_json::{json, Value};
 
 /// Normalizes a GitHub issue.
@@ -35,8 +37,9 @@ fn comment(item: &Value) -> Comment {
   }
 }
 
-/// The issues that match `query`, without the pull requests GitHub lists among them.
-pub fn list(tracker: &Tracker, query: &Query) -> Result<Vec<Issue>, String> {
+/// The issues that match `query`, without the pull requests GitHub lists among them. The search words are checked before the limit
+/// is applied, so an older match is found while the scan lasts.
+pub fn list(tracker: &Tracker, query: &Query) -> Result<Listing, String> {
   let state = match query.state {
     State::Open => "open",
     State::Closed => "closed",
@@ -57,8 +60,10 @@ pub fn list(tracker: &Tracker, query: &Query) -> Result<Vec<Issue>, String> {
     let value = if milestone == "none" || milestone == "*" { milestone.clone() } else { tracker.find_milestone(milestone)?.id };
     path += &format!("&milestone={value}");
   }
-  let items = tracker.collect(&path, query.limit, |item| item.get("pull_request").is_none())?;
-  Ok(items.iter().map(issue).collect())
+  let searching = !query.search.trim().is_empty();
+  let (items, incomplete) =
+    tracker.scan(&path, query.limit, |item| item.get("pull_request").is_none() && (!searching || matches(&issue(item), &query.search)))?;
+  Ok(Listing { issues: items.iter().map(issue).collect(), incomplete })
 }
 
 /// One issue; a pull request is refused, since GitHub numbers both the same way.

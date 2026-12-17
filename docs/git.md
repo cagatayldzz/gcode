@@ -250,4 +250,8 @@ the number of conflicts still marked in the result.
 **Git: Export Patch…** (tracked changes against HEAD) and a commit's **Export Patch…** preview the patch before saving it. **Git: Apply
 Patch…** lists what a patch file changes and whether it fits, and applies it to the working tree only on the button; nothing is staged
 or committed. **Git: Copy Permalink to Selection** copies the address of the selected lines at HEAD on the hosting service and warns
-when HEAD is not pushed or the file has local changes.
+when HEAD is not pushed or when the selected lines of the editor buffer, saved or not, are not the same lines of the commit.
+
+Conflict blocks written with `merge.conflictStyle=diff3` or `zdiff3` keep their `|||||||` ancestor section apart from both sides. When
+Git's state cannot be read, the Changes view says so and keeps the last known list as stale instead of showing a clean tree, and
+switching or creating a branch is refused until it can.

@@ -197,6 +197,19 @@ impl Workspace {
       );
       return;
     }
+    // The new tab replaces the script's earlier one, which is closed below; only a project that is full without it is refused.
+    let replaced = self.script_runs.get(&key).and_then(|run| run.terminal.clone());
+    let full = self.terminal_tabs.get(&key.root).map(|tabs| {
+      let mut tabs = tabs.clone();
+      if let Some(old) = &replaced {
+        tabs.remove(old);
+      }
+      tabs.room_for_tab(ws_storage::MAX_TABS, ws_storage::MAX_PANES)
+    });
+    if let Some(Err(_)) = full {
+      window.push_notification(crate::failure("The project has as many terminal tabs as it keeps. Close one to run a script."), cx);
+      return;
+    }
     // Start a new tab after the previous output has been dismissed. Commands are passed as literal arguments.
     let shell = std::env::var("SHELL")
       .ok()

@@ -137,7 +137,7 @@ impl Workspace {
   /// Copy the address of the selected lines, at the checked-out commit, on the service that hosts the repository.
   pub(super) fn copy_permalink(&mut self, _: &crate::CopyPermalink, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
-    let Some((path, first, last)) = editor.read(cx).selected_lines(cx) else {
+    let Some((path, first, last, buffer)) = editor.read(cx).selected_lines(cx) else {
       window.push_notification(Notification::info("Open a text file and select the lines to link to."), cx);
       return;
     };
@@ -145,7 +145,8 @@ impl Workspace {
       window.push_notification(crate::failure("This project has no remote on a hosting service."), cx);
       return;
     };
-    match ws_git::permalink_source(&path) {
+    // The line numbers come from the live buffer, so the link is checked against the buffer and not only against the file on disk.
+    match ws_git::permalink_source_for_selection(&path, ws_git::Selection { text: &buffer, first, last }) {
       Ok(source) => {
         cx.write_to_clipboard(ClipboardItem::new_string(ws_hosting::permalink(&web, &source.commit, &source.file, first, last)));
         match source.warning {
@@ -159,8 +160,8 @@ impl Workspace {
 }
 
 impl crate::editor::EditorPanel {
-  /// The file in front and the first and last line, counted from 1, that the selection covers.
-  pub(crate) fn selected_lines(&self, cx: &App) -> Option<(PathBuf, u32, u32)> {
+  /// The file in front, the first and last line, counted from 1, that the selection covers, and the text of the buffer they belong to.
+  pub(crate) fn selected_lines(&self, cx: &App) -> Option<(PathBuf, u32, u32, String)> {
     let path = self.active_file().filter(|path| self.contains_buffer(path))?.to_path_buf();
     let state = self.buffer_state(&path)?;
     let state = state.read(cx);
@@ -169,6 +170,6 @@ impl crate::editor::EditorPanel {
     let line = |offset: usize| text.as_bytes()[..offset.min(text.len())].iter().filter(|byte| **byte == b'\n').count() as u32 + 1;
     // A selection that ends at the start of a line does not include that line.
     let end = if selection.end > selection.start && text[..selection.end].ends_with('\n') { selection.end - 1 } else { selection.end };
-    Some((path, line(selection.start), line(end)))
+    Some((path, line(selection.start), line(end), text))
   }
 }

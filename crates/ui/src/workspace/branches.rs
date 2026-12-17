@@ -25,6 +25,11 @@ impl Workspace {
     if git.branch == name || self.switching_branch.is_some() {
       return;
     }
+    // With the status unread, "no changes" would be a guess, and the switch could carry or overwrite work nobody was asked about.
+    if let Some(problem) = git.problem() {
+      window.push_notification(crate::failure(format!("Cannot switch branch: {problem} Refresh and try again.")), cx);
+      return;
+    }
     if git.changes.is_empty() {
       self.run_switch(name, None, window, cx);
     } else {
@@ -51,6 +56,11 @@ impl Workspace {
     let name = name.trim().to_owned();
     if let Err(message) = ws_git::check_new_branch(&root, &name) {
       window.push_notification(crate::failure(message), cx);
+      return;
+    }
+    // The same guard as switching: an unread status must not be taken for a clean tree.
+    if let Some(problem) = self.git.as_ref().and_then(|git| git.problem()) {
+      window.push_notification(crate::failure(format!("Cannot create a branch: {problem} Refresh and try again.")), cx);
       return;
     }
     window.close_dialog(cx);
