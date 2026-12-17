@@ -157,6 +157,7 @@ fn commands(worktrees: bool) -> Vec<Entry> {
     entry("Workspace: Import Projects", &["snapshot", "restore", "load", "portable"], crate::ImportWorkspace),
     entry("Go to Symbol in Project", &["workspace symbol", "find", "declaration", "class", "function"], crate::GoToSymbolInProject),
     entry("Rename Symbol", &["refactor", "rename", "identifier", "variable"], crate::RenameSymbol),
+    entry("Backup: Restore…", &["restore", "backup", "import", "settings", "secrets", "new machine"], crate::RestoreFromBackup),
     entry("Show Welcome", &["onboarding", "getting started", "first run", "help"], crate::ShowWelcome),
     entry("Environment: Set Variable", &["env", "variable", "profile", "dotenv"], crate::SetEnvironmentVariable),
     entry("Environment: Switch Profile", &["env", "staging", "development", "profile"], crate::SwitchEnvironment),

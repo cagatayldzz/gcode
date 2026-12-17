@@ -32,19 +32,23 @@ pub(crate) fn clean_url(url: &str) -> String {
   }
 }
 
-/// A path as the export writes it: `~/…` under the home folder, otherwise as it is.
+/// A path as the export writes it: `~/…` under the home folder, otherwise as it is. The part below the home folder always uses `/`,
+/// so an archive made on one system reads on another.
 pub(crate) fn portable(path: &Path, home: &Path) -> String {
   match path.strip_prefix(home) {
     Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-    Ok(rest) => format!("~/{}", rest.to_string_lossy()),
+    Ok(rest) => {
+      let parts: Vec<String> = rest.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+      format!("~/{}", parts.join("/"))
+    }
     Err(_) => path.to_string_lossy().into_owned(),
   }
 }
 
-/// The inverse of [`portable`] on the machine that reads the file.
+/// The inverse of [`portable`] on the machine that reads the file: each part is joined with the separator of this system.
 pub(crate) fn local(text: &str, home: &Path) -> PathBuf {
   match text.strip_prefix("~/") {
-    Some(rest) => home.join(rest),
+    Some(rest) => rest.split('/').filter(|part| !part.is_empty()).fold(home.to_path_buf(), |path, part| path.join(part)),
     None if text == "~" => home.to_path_buf(),
     None => PathBuf::from(text),
   }

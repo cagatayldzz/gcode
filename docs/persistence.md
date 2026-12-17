@@ -20,6 +20,8 @@ Everything gCode owns lives in one data directory:
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
+├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
+├── backup_state.json        when the last backup was made and whether it has a password (never the password)
 ├── extensions.json          the extensions switched on (see Extensions); shared by all profiles
 ├── projects.json            ┐
 ├── accounts.json            ├─ the "default" profile keeps these directly here
@@ -280,9 +282,22 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
 - **Accounts** keep service, host, organization and user only; a restore lists them so the user signs in again.
 - **Trust** and credential grants are exported, but a restore only lists them (with the folders that do not exist here). They are written only
   when the user says so (`--apply-trust`), so a restore never trusts a project or grants a secret by itself.
-- A restore verifies the archive first and writes nothing when it is damaged. It replaces documents (the replaced file stays as `<name>.bak`),
-  never removes or renames a local profile, adds the profiles the restored data belongs to, keeps projects whose folder is missing and
-  reports them, and with `--dry-run` writes nothing.
+- A restore verifies the archive first and writes nothing when it is damaged (`--salvage` takes the intact sections of a damaged archive;
+  `verify` says which is which). It never removes or renames a local profile, adds the profiles the restored data belongs to, and keeps projects
+  whose folder is missing, reporting each with the address to clone it from.
+- **Preview.** The report of `--dry-run`, of the app's review dialog and of the real run is the same `RestoreReport`: each section with its item
+  count and the files it replaces, conflicts, unknown sections and documents of a newer version, missing folders, accounts to sign in and the trust that
+  is only listed. Nothing is written until the person confirms (the app's Restore button; the tool asks on a terminal unless `--yes`).
+- **Replace or merge.** A section is replaced by default (the replaced file stays as `<name>.bak`). `--merge NAME` merges it instead: projects and
+  accounts by identity, trust by content, other documents by top-level key. An item that exists and differs is a conflict, which `--on-conflict keep`
+  (default) or `replace` decides; for secrets `rename` keeps both (`NAME_RESTORED`). The open project of this machine stays open.
+- **Another machine.** `~/…` becomes the home folder of the machine that restores, with its own separators; `--remap FROM=TO` moves a folder prefix
+  (matched part by part, with either separator) for projects that live elsewhere now. Documents of an older build go through the schema migrations
+  before they are written. Where secrets live differs by system (Keychain, Credential Manager, Secret Service), but the archive does not.
+- **Restore points.** Before the first write the files that will change are copied to `restore-points/<id>/files/` with a `journal.json` (`applying`,
+  `done` or `undone`); the secrets of the machine are sealed beside them when the restore replaces any. Files are replaced one at a time and
+  atomically; an error puts every file back, and a point still `applying` at the next start (the app or the tool) is rolled back by
+  `recover_restores`. `backup undo` (or **Undo restore**) puts back the newest point; the newest 5 are kept.
 - The password is read from the terminal without echo, from a file (`--password-file`, which may be `/dev/fd/N`) or from the standard input
   (`--password-stdin`), never from an argument.
 

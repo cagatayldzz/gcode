@@ -27,18 +27,18 @@ fn machine(store: &MemoryStore) -> (tempfile::TempDir, tempfile::TempDir) {
 }
 
 /// The machine the commands work on.
-fn environment<'a>(data: &Path, home: &Path, store: &'a MemoryStore) -> Environment<'a> {
-  Environment { data_dir: data.to_path_buf(), home: home.to_path_buf(), store, now: 1_800_000_000 }
+fn environment<'a>(data: &Path, home: &Path, store: &'a MemoryStore, points: &'a MemoryStore) -> Environment<'a> {
+  Environment { data_dir: data.to_path_buf(), home: home.to_path_buf(), store, points, now: 1_800_000_000 }
 }
 
 /// A backup with secrets is verified, restored on an empty machine and the secrets come back; without the password they stay in the file.
 #[test]
 fn create_verify_and_restore_with_secrets() {
-  let store = MemoryStore::default();
+  let (store, points) = (MemoryStore::default(), MemoryStore::default());
   let (data, home) = machine(&store);
   let output = tempfile::tempdir().unwrap().keep().join("backup.json");
   let args = CreateArgs { output: Some(output.clone()), include_secrets: true, ..CreateArgs::default() };
-  let created = create(&environment(data.path(), home.path(), &store), &args, Some("correct horse")).unwrap();
+  let created = create(&environment(data.path(), home.path(), &store, &points), &args, Some("correct horse")).unwrap();
   assert_eq!(created.secrets, Some(2));
   assert!(created.sections.iter().any(|name| name == "projects/default"));
   let text = fs::read_to_string(&output).unwrap();
@@ -53,7 +53,7 @@ fn create_verify_and_restore_with_secrets() {
   assert!(!refused.problems.is_empty());
   // A restore on another machine.
   let (target, other_home, empty) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), MemoryStore::default());
-  let env = environment(target.path(), other_home.path(), &empty);
+  let env = environment(target.path(), other_home.path(), &empty, &points);
   let without = restore(&env, &output, &RestoreArgs::default(), None).unwrap();
   assert_eq!((without.secrets, without.secrets_added), ("needs a password", 0));
   assert!(!target.path().join("secrets.json").exists());
@@ -73,9 +73,9 @@ fn create_verify_and_restore_with_secrets() {
 /// An existing file is kept without `--force`, secrets need a password, and a backup without them says so.
 #[test]
 fn create_refuses_to_overwrite_and_to_seal_without_a_password() {
-  let store = MemoryStore::default();
+  let (store, points) = (MemoryStore::default(), MemoryStore::default());
   let (data, home) = machine(&store);
-  let env = environment(data.path(), home.path(), &store);
+  let env = environment(data.path(), home.path(), &store, &points);
   let output = tempfile::tempdir().unwrap().keep().join("backup.json");
   let args = CreateArgs { output: Some(output.clone()), ..CreateArgs::default() };
   let made = create(&env, &args, None).unwrap();
@@ -155,4 +155,43 @@ fn the_program_has_exit_codes_and_json_output() {
   assert_eq!(fs::read_dir(fresh.path()).unwrap().count(), 0);
   assert_eq!(run(data.path(), home.path(), &["backup", "frobnicate"]).0, 2);
   assert_eq!(run(data.path(), home.path(), &["backup"]).0, 2);
+}
+
+/// The program restores with a merge and a remap, lists its restore points as JSON, undoes the restore, and the preview of a dry run is the
+/// report of the real run.
+#[test]
+fn the_program_merges_remaps_lists_restore_points_and_undoes() {
+  let store = MemoryStore::default();
+  let (data, home) = machine(&store);
+  let output = tempfile::tempdir().unwrap().keep().join("b.json");
+  let path = output.to_str().unwrap();
+  assert_eq!(run(data.path(), home.path(), &["backup", "create", "--output", path]).0, 0);
+  let (target, other_home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+  put(&target.path().join("projects.json"), json!({ "projects": [{ "path": "/opt/mine" }], "categories": [] }));
+  let arguments = ["backup", "restore", path, "--section", "projects", "--merge", "projects", "--remap", "~/code=/srv/work", "--json"];
+  let mut dry = arguments.to_vec();
+  dry.push("--dry-run");
+  let (status, preview, _) = run(target.path(), other_home.path(), &dry);
+  assert_eq!(status, 0, "{preview}");
+  assert_eq!(fs::read_dir(target.path()).unwrap().count(), 1);
+  let (status, real, _) = run(target.path(), other_home.path(), &arguments);
+  assert_eq!(status, 0, "{real}");
+  let (preview, real): (Value, Value) = (serde_json::from_str(&preview).unwrap(), serde_json::from_str(&real).unwrap());
+  for key in ["restored", "sections", "conflicts", "missing_projects", "sign_in"] {
+    assert_eq!(preview[key], real[key], "{key} differs between the preview and the run");
+  }
+  assert!(real["restore_point"].is_string() && preview["restore_point"].is_null());
+  let projects: Value = serde_json::from_str(&fs::read_to_string(target.path().join("projects.json")).unwrap()).unwrap();
+  let paths: Vec<&str> = projects["projects"].as_array().unwrap().iter().map(|project| project["path"].as_str().unwrap()).collect();
+  assert_eq!(paths, vec!["/opt/mine", "/srv/work/app"]);
+  let (_, listed, _) = run(target.path(), other_home.path(), &["backup", "restore-points", "--json"]);
+  let listed: Value = serde_json::from_str(&listed).unwrap();
+  assert_eq!((listed[0]["state"].clone(), listed[0]["id"].clone()), (json!("done"), real["restore_point"].clone()));
+  let (status, _, _) = run(target.path(), other_home.path(), &["backup", "undo"]);
+  assert_eq!(status, 0);
+  let projects: Value = serde_json::from_str(&fs::read_to_string(target.path().join("projects.json")).unwrap()).unwrap();
+  assert_eq!(projects["projects"].as_array().unwrap().len(), 1);
+  assert_eq!(run(target.path(), other_home.path(), &["backup", "undo"]).0, 1);
+  // A conflict choice that does not exist is a usage error of the command.
+  assert_eq!(run(target.path(), other_home.path(), &["backup", "restore", path, "--on-conflict", "maybe"]).0, 1);
 }

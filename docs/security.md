@@ -44,6 +44,31 @@ An exception is an entry in `ignore` of `deny.toml`. It needs:
 `scripts/tests/security.sh` (part of every CI run) fails once a date has passed or when an entry has none. Then the exception is either fixed or
 renewed with a new reason in a reviewed pull request; it never renews itself. A leaked secret never gets an exception.
 
+## Backups
+
+A backup (`ws-cli backup`, and **Backup: Restore…** in the app; format in [persistence](./persistence.md#backup-archive)) is the one place where the user's
+secrets leave the credential store on purpose. The decisions behind it:
+
+- **Sealing.** Secrets are sealed with the bundle of **Export all**: Argon2id (64 MiB, 3 passes, 1 lane; the reader accepts at most 256 MiB, 10 passes
+  and 4 lanes, so a crafted file cannot exhaust the machine) derives a 256-bit key, and XChaCha20-Poly1305 encrypts and authenticates the bundle with
+  the parameters, the salt and the nonce as associated data. Any changed byte, and a wrong password, fail alike with one message that names no secret.
+  Salt and nonce are new for every backup. Without a password the archive has no secrets section; it says so in its manifest.
+- **The password cannot be reset.** Nothing derives from it or stores it; the app records only that a password was set (`backup_state.json`). A backup
+  password must be at least 10 characters and is refused when it is well known, made of few different characters, or short with a single kind
+  of character; the tool shows a hint and says plainly that there is no reset.
+- **Recovery key (optional).** `--recovery-key` seals the bundle under a random 256-bit data key, and seals that key twice: under the password and
+  under a generated recovery key of 100 bits (`XXXXX-XXXXX-XXXXX-XXXXX`). Either opens the backup; the recovery key is shown once and kept nowhere. It
+  protects against losing the password. It does not protect against losing both, against someone who has the key (it is as strong as the password
+  and should be stored apart from the backup file), or against a weak password being guessed (the key is a second way in, not a second lock).
+- **What a backup never holds.** Tokens of accounts, the plain value of any secret, and environment variables that look like credentials (their names
+  are reported). Clone addresses lose any user name or token.
+- **Trust is never restored silently.** Trusted projects and credential grants are listed and applied only on the person's explicit decision, so a
+  backup cannot make a project trusted on a new machine.
+- **A hostile archive.** The reader refuses files over 256 MiB, more than 512 sections and section names that are not plain; sections must match their
+  SHA-256; a restore writes only the documents it knows by name, inside the data folder, and a profile id that could leave it is refused.
+- **Undo.** Before a restore writes, the files it will replace are copied to `restore-points/` (mode 0700), and the current secrets are sealed there under
+  a random key that is kept in the credential store and nowhere else. A restore that is interrupted is rolled back at the next start.
+
 ## Threat model
 
 What the app protects, from whom, and what it assumes. It is deliberately short; each line points to where the detail is.

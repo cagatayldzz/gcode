@@ -13,6 +13,19 @@ use std::{collections::BTreeMap, io, path::Path};
 /// The format this build writes; a file of a newer one is refused instead of half read.
 pub const FORMAT_VERSION: u64 = 1;
 
+/// The largest archive a reader accepts, in bytes. The file is plain text with no compression, so the limit is also the most memory
+/// a crafted file can make a reader use.
+pub const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The most sections an archive may list; real ones hold a few per profile.
+pub const MAX_SECTIONS: usize = 512;
+
+/// The most notes a manifest may carry.
+pub const MAX_NOTES: usize = 64;
+
+/// The longest name of a section.
+const MAX_NAME_CHARS: usize = 100;
+
 /// The key of the manifest in the file.
 const MANIFEST_KEY: &str = "manifest";
 
@@ -76,6 +89,10 @@ pub struct Archive {
 pub struct Verification {
   /// Everything that is wrong; empty when the archive is intact.
   pub problems: Vec<String>,
+  /// The sections whose text is missing, changed or damaged; a restore can still take the others (see [`Verification::intact`]).
+  pub damaged: Vec<String>,
+  /// The listed sections that match their size and hash.
+  pub intact: Vec<String>,
   /// Sections this build does not know. They are not a problem: a restore reports them and leaves them alone.
   pub unknown_sections: Vec<String>,
 }
@@ -96,6 +113,17 @@ pub fn split_name(name: &str) -> (&str, Option<&str>) {
     Some((kind, profile)) => (kind, Some(profile)),
     None => (name, None),
   }
+}
+
+/// Whether a section name is `kind` or `kind/profile` built from letters, digits, `-` and `_` only, so that a name can never be read as a
+/// path.
+pub fn is_valid_name(name: &str) -> bool {
+  let plain = |part: &str| !part.is_empty() && part.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'));
+  name.chars().count() <= MAX_NAME_CHARS
+    && match name.split_once('/') {
+      Some((kind, profile)) => plain(kind) && plain(profile),
+      None => plain(name),
+    }
 }
 
 /// The lower-case hexadecimal SHA-256 of a text.
@@ -169,6 +197,9 @@ impl Archive {
   /// Reads the text of an archive file. A file of a newer format, or one that is not an archive, is refused; the hashes are not
   /// checked here (see [`Archive::verify`]), so a damaged archive can still be inspected.
   pub fn parse(text: &str) -> Result<Self, String> {
+    if text.len() as u64 > MAX_ARCHIVE_BYTES {
+      return Err("This backup is larger than the limit of a backup file.".into());
+    }
     let Value::Object(mut root) = serde_json::from_str(text).map_err(|error| format!("This is not a backup file: {error}"))? else {
       return Err("This is not a backup file.".into());
     };
@@ -180,8 +211,14 @@ impl Archive {
       return Err(format!("This backup was written by a newer version (format {version}); update the app to read it."));
     }
     let Some(Value::Object(bodies)) = root.remove(SECTIONS_KEY) else { return Err("This is not a backup file: it has no sections.".into()) };
+    if bodies.len() > MAX_SECTIONS {
+      return Err(format!("This backup lists more than {MAX_SECTIONS} sections."));
+    }
     let mut sections = BTreeMap::new();
     for (name, body) in bodies {
+      if !is_valid_name(&name) {
+        return Err("The backup holds a section with a name that is not valid.".into());
+      }
       let Value::String(body) = body else { return Err(format!("The section {name} is not text.")) };
       sections.insert(name, body);
     }
@@ -201,7 +238,7 @@ impl Archive {
         })
       })
       .collect();
-    let notes = listed(manifest.remove("notes")).iter().filter_map(|note| note.as_str().map(str::to_owned)).collect();
+    let notes = listed(manifest.remove("notes")).iter().filter_map(|note| note.as_str().map(str::to_owned)).take(MAX_NOTES).collect();
     let manifest = Manifest {
       format_version: version,
       app_version: text_of(manifest.remove("app_version")).unwrap_or_default(),
@@ -221,11 +258,15 @@ impl Archive {
     let mut result = Verification::default();
     for info in &self.manifest.sections {
       match self.sections.get(&info.name) {
-        None => result.problems.push(format!("The section {} is listed but missing.", info.name)),
+        None => {
+          result.problems.push(format!("The section {} is listed but missing.", info.name));
+          result.damaged.push(info.name.clone());
+        }
         Some(text) if text.len() as u64 != info.size || digest(text) != info.sha256 => {
           result.problems.push(format!("The section {} was changed or damaged.", info.name));
+          result.damaged.push(info.name.clone());
         }
-        Some(_) => {}
+        Some(_) => result.intact.push(info.name.clone()),
       }
     }
     for name in self.sections.keys() {
@@ -251,6 +292,11 @@ impl Archive {
 
   /// Reads an archive file.
   pub fn read(path: &Path) -> Result<Self, String> {
+    // The size is checked before the file is read, so a huge file is refused without being loaded.
+    let size = std::fs::metadata(path).map_err(|error| format!("Could not read the backup: {error}"))?.len();
+    if size > MAX_ARCHIVE_BYTES {
+      return Err("This backup is larger than the limit of a backup file.".into());
+    }
     let text = std::fs::read_to_string(path).map_err(|error| format!("Could not read the backup: {error}"))?;
     Self::parse(&text)
   }

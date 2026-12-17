@@ -1,191 +1,40 @@
-//! The backup commands of the command line tool: `backup create`, `backup verify` and `backup restore`. They use the same engine as the app
-//! (`ws_storage` for the archive and the settings, `ws_hosting::secrets_backup` for the sealed secrets), so an archive made here restores
-//! in the app and the other way round. The password is read from a prompt, a file or the standard input, never from an argument.
+//! The backup commands of the command line tool: `backup create`, `verify`, `restore`, `restore-points` and `undo`. They use the same engine as
+//! the app (`ws_storage` for the archive, the settings and the restore points, `ws_hosting::secrets_backup` for the sealed secrets), so an
+//! archive made here restores in the app and the other way round. The password is read from a prompt, a file or the standard input, never
+//! from an argument.
 
 use serde_json::json;
 use std::{
   io::{BufRead, IsTerminal as _},
   path::{Path, PathBuf},
 };
-use ws_hosting::{
-  secrets_backup::{note_omitted, open_from, restore_from, seal_into, secrets_store},
-  Secrets, TokenStore,
-};
-use ws_storage::{create_backup, restore_backup, Archive, RestoreOptions, SECRETS_SECTION};
+pub use ws_hosting::backup::{create, restore, undo, verify, CreateArgs, Created, Environment, OnConflict, RestoreArgs, Restored, Undone, Verified};
+use ws_hosting::secrets_backup::{points_store, secrets_store};
+use ws_storage::{Archive, SECRETS_SECTION};
 
 /// The text printed for `help` and for a command that is not understood.
 const USAGE: &str = "Usage: backup COMMAND [ARGUMENTS] [--json]
 
 Backs up and restores the settings, projects, accounts and (with a password) the secrets, in one file.
 
-  create [--output PATH] [--include-secrets] [--profile ID]... [--force]
+  create [--output PATH] [--include-secrets [--recovery-key]] [--profile ID]... [--force]
       Writes the archive (default: ./<name>-backup-<date>.json). Secrets are sealed under a password and left out without --include-secrets.
+      --recovery-key makes a second key, shown once, that opens the secrets if the password is lost. A password cannot be reset.
   verify PATH
       Checks the manifest and the hashes without touching any data; with a password also that the secrets open.
-  restore PATH [--section NAME]... [--dry-run] [--apply-trust] [--overwrite-secrets]
-      Puts the sections back (a name like projects/work, or a kind like projects). Trusted projects and credential grants are only listed
-      unless --apply-trust says you decided to trust them on this machine. Secrets need the password and keep existing names unless
-      --overwrite-secrets is given.
+  restore PATH [--section NAME]... [--merge NAME]... [--on-conflict keep|replace|rename] [--remap FROM=TO]...
+               [--dry-run] [--yes] [--salvage] [--apply-trust]
+      Shows what would change, then puts the sections back (a name like projects/work, or a kind like projects). --merge adds to what is
+      here instead of replacing it. A restore point is made first; `undo` puts it back. Trusted projects and credential grants are only
+      listed unless --apply-trust says you decided to trust them on this machine. Secrets need the password.
+  restore-points
+      Lists the restore points.
+  undo
+      Undoes the newest restore: its files and its secrets.
 
 The password is read from the terminal without echo, from a file (--password-file PATH, which may be /dev/fd/N) or from the first line of
 the standard input (--password-stdin). It is never an argument.
 Exit status: 0 done, 1 an error or a damaged archive, 2 a command that is not understood.";
-
-/// The machine a command works on: where the data folder and the home folder are and which credential store holds the secrets.
-pub struct Environment<'a> {
-  /// The folder of the settings and projects.
-  pub data_dir: PathBuf,
-  /// The home folder, written as `~` in the archive.
-  pub home: PathBuf,
-  /// Where the values of the secrets are.
-  pub store: &'a dyn TokenStore,
-  /// The time, in seconds since the Unix epoch.
-  pub now: u64,
-}
-
-/// What `backup create` is asked to do.
-#[derive(Clone, Debug, Default)]
-pub struct CreateArgs {
-  /// Where to write; `None` chooses a name in the current folder.
-  pub output: Option<PathBuf>,
-  /// Whether the secrets go into the archive (they need a password).
-  pub include_secrets: bool,
-  /// The profiles to include; all when empty.
-  pub profiles: Vec<String>,
-  /// Replace a file that exists.
-  pub force: bool,
-}
-
-/// What `backup create` did.
-#[derive(Clone, Debug)]
-pub struct Created {
-  pub path: PathBuf,
-  pub sections: Vec<String>,
-  /// How many secrets were sealed; `None` when the archive has none.
-  pub secrets: Option<usize>,
-  /// Secrets that had no value in the credential store.
-  pub unreadable: Vec<String>,
-  pub warnings: Vec<String>,
-  pub notes: Vec<String>,
-}
-
-/// The default name of an archive made at `now`.
-fn default_name(now: u64) -> String {
-  format!("{}-backup-{}.json", ws_product::slug(), ws_storage::file_stamp(now))
-}
-
-/// Writes an archive of the data folder. A password is required with `include_secrets`, and a file that exists is kept unless `force`.
-pub fn create(env: &Environment, args: &CreateArgs, password: Option<&str>) -> Result<Created, String> {
-  let path = args.output.clone().unwrap_or_else(|| PathBuf::from(default_name(env.now)));
-  if path.exists() && !args.force {
-    return Err(format!("{} exists; use --force to replace it.", path.display()));
-  }
-  let made = create_backup(&env.data_dir, &env.home, &args.profiles, env!("CARGO_PKG_VERSION"), env.now)?;
-  let (mut archive, warnings) = (made.archive, made.warnings);
-  let mut secrets = None;
-  let mut unreadable = Vec::new();
-  if args.include_secrets {
-    let password = password.ok_or("Secrets are sealed under a password; give one.")?;
-    let list = Secrets::load(&env.data_dir.join("secrets.json"));
-    let sealed = seal_into(&mut archive, &list, env.store, password)?;
-    secrets = (sealed.included > 0).then_some(sealed.included);
-    unreadable = sealed.unreadable;
-  } else {
-    note_omitted(&mut archive);
-  }
-  archive.write(&path).map_err(|error| format!("Could not write {}: {error}", path.display()))?;
-  Ok(Created { path, sections: archive.section_names(), secrets, unreadable, warnings, notes: archive.manifest.notes })
-}
-
-/// What `backup verify` found.
-#[derive(Clone, Debug)]
-pub struct Verified {
-  pub format_version: u64,
-  pub app_version: String,
-  pub created: u64,
-  pub sections: Vec<String>,
-  pub problems: Vec<String>,
-  pub unknown_sections: Vec<String>,
-  /// What the check of the secrets found: `absent`, `not checked` (no password), `ok` or `refused`.
-  pub secrets: &'static str,
-  pub secrets_count: usize,
-}
-
-/// Checks an archive file against its manifest, and the secrets against `password` when one is given. Writes nothing.
-pub fn verify(path: &Path, password: Option<&str>) -> Result<Verified, String> {
-  let archive = Archive::read(path)?;
-  let check = archive.verify();
-  let mut problems = check.problems;
-  let (mut secrets, mut secrets_count) = ("absent", 0);
-  if archive.section(SECRETS_SECTION).is_some() {
-    match password {
-      None => secrets = "not checked",
-      Some(password) => match open_from(&archive, password) {
-        Ok(items) => (secrets, secrets_count) = ("ok", items.len()),
-        Err(error) => {
-          secrets = "refused";
-          problems.push(error);
-        }
-      },
-    }
-  }
-  Ok(Verified {
-    format_version: archive.manifest.format_version,
-    app_version: archive.manifest.app_version.clone(),
-    created: archive.manifest.created,
-    sections: archive.section_names(),
-    problems,
-    unknown_sections: check.unknown_sections,
-    secrets,
-    secrets_count,
-  })
-}
-
-/// What `backup restore` is asked to do.
-#[derive(Clone, Debug, Default)]
-pub struct RestoreArgs {
-  pub sections: Vec<String>,
-  pub dry_run: bool,
-  pub apply_trust: bool,
-  pub overwrite_secrets: bool,
-}
-
-/// What `backup restore` did.
-#[derive(Clone, Debug)]
-pub struct Restored {
-  pub report: ws_storage::RestoreReport,
-  /// What happened to the secrets: `none`, `needs a password`, `checked` (a dry run), or `restored`.
-  pub secrets: &'static str,
-  pub secrets_added: usize,
-  pub secrets_replaced: usize,
-  pub secrets_skipped: Vec<String>,
-}
-
-/// Restores an archive. The secrets are restored only when the archive has them, they are selected and a password is given.
-pub fn restore(env: &Environment, path: &Path, args: &RestoreArgs, password: Option<&str>) -> Result<Restored, String> {
-  let archive = Archive::read(path)?;
-  let options = RestoreOptions { sections: args.sections.clone(), dry_run: args.dry_run, apply_trust: args.apply_trust };
-  // Everything else is checked and written first; the secrets follow, so a damaged archive changes nothing at all.
-  let report = restore_backup(&archive, &env.data_dir, &env.home, &options)?;
-  let mut result = Restored { report, secrets: "none", secrets_added: 0, secrets_replaced: 0, secrets_skipped: Vec::new() };
-  if !result.report.secrets_pending {
-    return Ok(result);
-  }
-  let Some(password) = password else {
-    result.secrets = "needs a password";
-    return Ok(result);
-  };
-  if args.dry_run {
-    open_from(&archive, password)?;
-    result.secrets = "checked";
-    return Ok(result);
-  }
-  let mut list = Secrets::load(&env.data_dir.join("secrets.json"));
-  let imported = restore_from(&archive, &mut list, env.store, password, args.overwrite_secrets)?;
-  (result.secrets, result.secrets_added, result.secrets_replaced, result.secrets_skipped) =
-    ("restored", imported.added, imported.replaced, imported.skipped);
-  Ok(result)
-}
 
 /// A path as text, with the home folder written as `~` so that output shown to others does not carry it.
 fn shown(path: &Path, home: &Path) -> String {
@@ -201,14 +50,23 @@ pub fn format_created(created: &Created, home: &Path, json: bool) -> String {
   if json {
     let value = json!({
       "path": created.path, "sections": created.sections, "secrets": created.secrets, "secrets_without_value": created.unreadable,
-      "warnings": created.warnings, "notes": created.notes,
+      "warnings": created.warnings, "notes": created.notes, "recovery_key": created.recovery_key, "password_hint": created.password_hint,
     });
     return serde_json::to_string_pretty(&value).unwrap_or_default();
   }
   let mut out = format!("Backup written to {} ({} sections)\n", shown(&created.path, home), created.sections.len());
   match created.secrets {
-    Some(count) => out.push_str(&format!("Secrets: {count} sealed under the password\n")),
+    Some(count) => {
+      out.push_str(&format!("Secrets: {count} sealed under the password\n"));
+      if let Some(hint) = &created.password_hint {
+        out.push_str(&format!("Password: {hint}\n"));
+      }
+      out.push_str("The password cannot be reset. Without it (or the recovery key) the secrets of this backup cannot be opened by anyone.\n");
+    }
     None => out.push_str("Secrets: not included\n"),
+  }
+  if let Some(key) = &created.recovery_key {
+    out.push_str(&format!("\nRecovery key (shown once; print it or keep it in a password manager):\n  {key}\n\n"));
   }
   for name in &created.unreadable {
     out.push_str(&format!("Left out, no value in the credential store: {name}\n"));
@@ -224,8 +82,9 @@ pub fn format_verified(verified: &Verified, json: bool) -> String {
   if json {
     let value = json!({
       "ok": verified.problems.is_empty(), "format_version": verified.format_version, "app_version": verified.app_version,
-      "created": verified.created, "sections": verified.sections, "problems": verified.problems,
-      "unknown_sections": verified.unknown_sections, "secrets": verified.secrets, "secrets_count": verified.secrets_count,
+      "created": verified.created, "sections": verified.sections, "problems": verified.problems, "damaged": verified.damaged,
+      "intact": verified.intact, "unknown_sections": verified.unknown_sections, "secrets": verified.secrets,
+      "secrets_count": verified.secrets_count,
     });
     return serde_json::to_string_pretty(&value).unwrap_or_default();
   }
@@ -242,30 +101,63 @@ pub fn format_verified(verified: &Verified, json: bool) -> String {
   for problem in &verified.problems {
     out.push_str(&format!("Problem: {problem}\n"));
   }
+  if !verified.damaged.is_empty() {
+    out.push_str(&format!("Damaged: {}\nStill restorable with --salvage: {}\n", verified.damaged.join(", "), verified.intact.join(", ")));
+  }
   out.push_str(if verified.problems.is_empty() { "The backup is intact.\n" } else { "The backup is damaged or incomplete.\n" });
   out
 }
 
-/// The result of `restore`.
+/// The result of `restore`, which for a dry run is the preview.
 pub fn format_restored(restored: &Restored, dry_run: bool, json: bool) -> String {
   let report = &restored.report;
   if json {
     let trust = report.trust.as_ref().map(|trust| json!({ "projects": trust.projects, "missing": trust.missing, "grants": trust.grants }));
+    let previews: Vec<_> = report
+      .previews
+      .iter()
+      .map(|preview| json!({ "name": preview.name, "mode": preview.mode, "documents": preview.documents, "items": preview.items, "replaces": preview.replaces }))
+      .collect();
+    let missing: Vec<_> = report.missing_projects.iter().map(|project| json!({ "path": project.path, "remote_url": project.remote_url })).collect();
+    let conflicts: Vec<_> = report.conflicts.iter().map(|conflict| json!({ "section": conflict.section, "what": conflict.what })).collect();
     let value = json!({
-      "dry_run": dry_run, "restored": report.restored, "unknown_sections": report.unknown_sections, "missing_projects": report.missing_projects,
-      "sign_in": report.sign_in, "trust": trust, "trust_applied": report.trust_applied, "profiles_added": report.profiles_added,
-      "secrets": restored.secrets, "secrets_added": restored.secrets_added, "secrets_replaced": restored.secrets_replaced,
-      "secrets_skipped": restored.secrets_skipped,
+      "dry_run": dry_run, "restored": report.restored, "sections": previews, "conflicts": conflicts, "unknown_sections": report.unknown_sections,
+      "newer_documents": report.newer_documents, "damaged": report.damaged, "missing_projects": missing, "sign_in": report.sign_in,
+      "trust": trust, "trust_applied": report.trust_applied, "profiles_added": report.profiles_added, "restore_point": report.restore_point,
+      "recovered": restored.recovered, "secrets": restored.secrets, "secrets_total": restored.secrets_total,
+      "secrets_conflicts": restored.secrets_conflicts, "secrets_added": restored.secrets_added, "secrets_replaced": restored.secrets_replaced,
+      "secrets_skipped": restored.secrets_skipped, "secrets_renamed": restored.secrets_renamed,
     });
     return serde_json::to_string_pretty(&value).unwrap_or_default();
   }
+  let mut out = String::new();
+  for id in &restored.recovered {
+    out.push_str(&format!("An interrupted restore ({id}) was rolled back.\n"));
+  }
   let verb = if dry_run { "Would restore" } else { "Restored" };
-  let mut out = format!("{verb}: {}\n", if report.restored.is_empty() { "nothing".to_owned() } else { report.restored.join(", ") });
+  out.push_str(&format!("{verb}: {}\n", if report.restored.is_empty() { "nothing".to_owned() } else { report.restored.join(", ") }));
+  for preview in &report.previews {
+    let items = if preview.items > 0 { format!(", {} item(s)", preview.items) } else { String::new() };
+    out.push_str(&format!("  {} [{}]: {} document(s){items}\n", preview.name, preview.mode, preview.documents));
+    for file in &preview.replaces {
+      out.push_str(&format!("    replaces {file}\n"));
+    }
+  }
+  for conflict in &report.conflicts {
+    out.push_str(&format!("Conflict in {}: {}\n", conflict.section, conflict.what));
+  }
   for name in &report.unknown_sections {
     out.push_str(&format!("Left alone, written by a newer version: {name}\n"));
   }
+  for name in &report.newer_documents {
+    out.push_str(&format!("Written by a newer version, kept as it is: {name}\n"));
+  }
+  for name in &report.damaged {
+    out.push_str(&format!("Damaged, left out: {name}\n"));
+  }
   for project in &report.missing_projects {
-    out.push_str(&format!("Project folder not found on this machine: {}\n", project.display()));
+    let clone = project.remote_url.as_ref().map(|url| format!(" (clone from {url})")).unwrap_or_default();
+    out.push_str(&format!("Project folder not found on this machine: {}{clone}\n", project.path.display()));
   }
   for account in &report.sign_in {
     out.push_str(&format!("Sign in again (tokens are never backed up): {account}\n"));
@@ -289,7 +181,16 @@ pub fn format_restored(restored: &Restored, dry_run: bool, json: bool) -> String
   }
   match restored.secrets {
     "needs a password" => out.push_str("Secrets: in the backup, not restored (no password given)\n"),
-    "checked" => out.push_str("Secrets: the password opens them (nothing written)\n"),
+    "checked" => {
+      out.push_str(&format!(
+        "Secrets: the password opens {} secret(s); {} exist here as well\n",
+        restored.secrets_total,
+        restored.secrets_conflicts.len()
+      ));
+      for name in &restored.secrets_conflicts {
+        out.push_str(&format!("  conflict: {name}\n"));
+      }
+    }
     "restored" => out.push_str(&format!(
       "Secrets: {} added, {} replaced, {} skipped\n",
       restored.secrets_added,
@@ -298,8 +199,14 @@ pub fn format_restored(restored: &Restored, dry_run: bool, json: bool) -> String
     )),
     _ => {}
   }
+  for (old, new) in &restored.secrets_renamed {
+    out.push_str(&format!("  stored {old} as {new}\n"));
+  }
   for skipped in &restored.secrets_skipped {
     out.push_str(&format!("  skipped: {skipped}\n"));
+  }
+  if let (Some(id), false) = (&report.restore_point, dry_run) {
+    out.push_str(&format!("Restore point {id} made; `undo` puts everything back.\n"));
   }
   out
 }
@@ -398,7 +305,19 @@ pub fn run(args: Vec<String>) -> i32 {
   }
 }
 
-/// The three commands, each returning its exit status or an error message.
+/// The home folder of the person running the tool.
+fn home_dir() -> PathBuf {
+  std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default()
+}
+
+/// Asks a yes or no question on the terminal; anything but `y` or `yes` is no.
+fn confirmed(question: &str) -> bool {
+  eprint!("{question} [y/N] ");
+  let mut answer = String::new();
+  std::io::stdin().lock().read_line(&mut answer).is_ok() && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
+/// The commands, each returning its exit status or an error message.
 fn command(args: Vec<String>) -> Result<i32, String> {
   let mut args = args;
   let json = take_switch(&mut args, "--json");
@@ -413,15 +332,16 @@ fn command(args: Vec<String>) -> Result<i32, String> {
     println!("{USAGE}");
     return Ok(2);
   };
-  let store = secrets_store();
-  let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+  let (store, points) = (secrets_store(), points_store());
+  let home = home_dir();
   let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-  let env = Environment { data_dir: ws_storage::data_dir(), home: home.clone(), store: &store, now };
+  let env = Environment { data_dir: ws_storage::data_dir(), home: home.clone(), store: &store, points: &points, now };
   match verb.as_str() {
     "create" => {
       let create_args = CreateArgs {
         output: take_values(&mut args, "--output")?.pop().map(PathBuf::from),
         include_secrets: take_switch(&mut args, "--include-secrets"),
+        recovery_key: take_switch(&mut args, "--recovery-key"),
         profiles: take_values(&mut args, "--profile")?,
         force: take_switch(&mut args, "--force"),
       };
@@ -450,12 +370,21 @@ fn command(args: Vec<String>) -> Result<i32, String> {
       Ok(i32::from(!verified.problems.is_empty()))
     }
     "restore" => {
+      let mut remap = Vec::new();
+      for pair in take_values(&mut args, "--remap")? {
+        let (from, to) = pair.split_once('=').filter(|(from, to)| !from.is_empty() && !to.is_empty()).ok_or("--remap takes FROM=TO")?;
+        remap.push((from.to_owned(), to.to_owned()));
+      }
       let restore_args = RestoreArgs {
         sections: take_values(&mut args, "--section")?,
+        merge: take_values(&mut args, "--merge")?,
+        on_conflict: take_values(&mut args, "--on-conflict")?.pop().map_or(Ok(OnConflict::Keep), |text| OnConflict::parse(&text))?,
+        remap,
         dry_run: take_switch(&mut args, "--dry-run"),
         apply_trust: take_switch(&mut args, "--apply-trust"),
-        overwrite_secrets: take_switch(&mut args, "--overwrite-secrets"),
+        salvage: take_switch(&mut args, "--salvage"),
       };
+      let yes = take_switch(&mut args, "--yes");
       let [path] = args.as_slice() else { return Err("restore needs the PATH of a backup".into()) };
       let wants_secrets = Archive::read(Path::new(path)).is_ok_and(|archive| {
         archive.section(SECRETS_SECTION).is_some()
@@ -465,8 +394,46 @@ fn command(args: Vec<String>) -> Result<i32, String> {
         (Some(source), true) => Some(read_password(source, false)?),
         _ => None,
       };
+      // On a terminal the person sees the preview, which is what a dry run prints, and confirms before anything is written.
+      if !restore_args.dry_run && !yes && std::io::stdin().is_terminal() && !json {
+        let preview = restore(&env, Path::new(path), &RestoreArgs { dry_run: true, ..restore_args.clone() }, password.as_deref())?;
+        println!("{}", format_restored(&preview, true, false).trim_end());
+        if !confirmed("Restore this?") {
+          println!("Nothing was changed.");
+          return Ok(1);
+        }
+      }
       let restored = restore(&env, Path::new(path), &restore_args, password.as_deref())?;
       println!("{}", format_restored(&restored, restore_args.dry_run, json).trim_end());
+      Ok(0)
+    }
+    "restore-points" => {
+      let points = ws_storage::restore_points(&env.data_dir);
+      if json {
+        let list: Vec<_> = points
+          .iter()
+          .map(|point| json!({ "id": point.id, "created": point.created, "state": format!("{:?}", point.state).to_lowercase(), "files": point.files.len(), "secrets": point.secrets }))
+          .collect();
+        println!("{}", serde_json::to_string_pretty(&list).unwrap_or_default());
+      } else {
+        for point in &points {
+          println!("{}\t{:?}\t{} file(s){}", point.id, point.state, point.files.len(), if point.secrets { ", secrets" } else { "" });
+        }
+      }
+      Ok(0)
+    }
+    "undo" => {
+      let undone = undo(&env)?;
+      if json {
+        println!("{}", json!({ "undone": undone.id, "files": undone.files, "secrets": undone.secrets }));
+      } else {
+        println!(
+          "Undid restore {}: {} file(s){}",
+          undone.id,
+          undone.files,
+          undone.secrets.map(|count| format!(", {count} secret(s)")).unwrap_or_default()
+        );
+      }
       Ok(0)
     }
     _ => {

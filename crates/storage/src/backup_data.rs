@@ -5,9 +5,8 @@
 //! `accounts/<id>` and `trust/<id>`. The sealed `secrets` section is added by the hosting crate, which owns the Keychain.
 
 use crate::{
-  backup::{split_name, Archive, ProfileEntry, KNOWN_KINDS, SECRETS_SECTION},
-  profiles::valid_id,
-  workspace_export::{clean_url, local, portable},
+  backup::{Archive, ProfileEntry},
+  workspace_export::{clean_url, portable},
   Profile, ProfileList, Schema, DEFAULT_PROFILE,
 };
 use serde_json::{json, Map, Value};
@@ -18,15 +17,15 @@ use std::{
 };
 
 /// A document of the data folder that a backup carries.
-struct Document {
+pub(crate) struct Document {
   /// The name of the file.
-  file: &'static str,
+  pub(crate) file: &'static str,
   /// How it is versioned; `None` for a document that predates the registry.
-  schema: Option<&'static Schema>,
+  pub(crate) schema: Option<&'static Schema>,
 }
 
 /// The documents shared by every profile, in the `settings` section.
-const SHARED: [Document; 8] = [
+pub(crate) const SHARED: [Document; 8] = [
   Document { file: "keybindings.json", schema: Some(&crate::KEYBINDINGS) },
   Document { file: "environments.json", schema: Some(&crate::ENVIRONMENTS) },
   Document { file: "templates.json", schema: None },
@@ -38,7 +37,7 @@ const SHARED: [Document; 8] = [
 ];
 
 /// The document of each per-profile section kind.
-const PER_PROFILE: [(&str, Document); 4] = [
+pub(crate) const PER_PROFILE: [(&str, Document); 4] = [
   ("settings", Document { file: "preferences.json", schema: Some(&crate::PREFERENCES) }),
   ("projects", Document { file: "projects.json", schema: Some(&crate::PROJECTS) }),
   ("accounts", Document { file: "accounts.json", schema: Some(&crate::ACCOUNTS) }),
@@ -46,14 +45,14 @@ const PER_PROFILE: [(&str, Document); 4] = [
 ];
 
 /// The file of the profile list.
-const PROFILES_FILE: &str = "profiles.json";
+pub(crate) const PROFILES_FILE: &str = "profiles.json";
 
 /// The file the secrets' names and categories are kept in; its content goes into the sealed `secrets` section.
 const SECRETS_FILE: &str = "secrets.json";
 
 /// Entries of the data folder that a backup leaves out on purpose, with the reason. A new file must be listed here or be carried by
 /// a section, which a test checks.
-pub const EXCLUDED: [(&str, &str); 10] = [
+pub const EXCLUDED: [(&str, &str); 13] = [
   ("index", "a cache that is rebuilt"),
   ("logs", "crash reports of this machine"),
   ("launching", "state of a launch in progress"),
@@ -64,10 +63,10 @@ pub const EXCLUDED: [(&str, &str); 10] = [
   ("secret-files", "private copies that are made again from the Keychain"),
   ("editor-recovery", "unsaved drafts of this machine"),
   ("local-history", "optional history, not part of the core backup"),
+  ("restore-points", "copies made by a restore of this machine"),
+  ("terminal_layouts.json", "terminal state that belongs to running sessions"),
+  ("backup_state.json", "facts about the backups of this machine"),
 ];
-
-/// Terminal state that belongs to running sessions, so a backup leaves it out for now.
-const TERMINAL_LAYOUTS_FILE: &str = "terminal_layouts.json";
 
 /// Whether a file of the data folder is a copy the app made while saving, never a document.
 fn is_leftover(name: &str) -> bool {
@@ -82,7 +81,7 @@ pub fn uncovered(data_dir: &Path) -> Vec<String> {
     .iter()
     .map(|document| document.file)
     .chain(PER_PROFILE.iter().map(|(_, document)| document.file))
-    .chain([PROFILES_FILE, SECRETS_FILE, TERMINAL_LAYOUTS_FILE])
+    .chain([PROFILES_FILE, SECRETS_FILE])
     .collect();
   let mut check = |folder: &Path, prefix: &str, top: bool| {
     let Ok(entries) = fs::read_dir(folder) else { return };
@@ -109,7 +108,7 @@ pub fn uncovered(data_dir: &Path) -> Vec<String> {
 }
 
 /// The folder of a profile's files inside `data_dir`.
-fn profile_dir(data_dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn profile_dir(data_dir: &Path, id: &str) -> PathBuf {
   if id == DEFAULT_PROFILE {
     data_dir.to_path_buf()
   } else {
@@ -118,7 +117,7 @@ fn profile_dir(data_dir: &Path, id: &str) -> PathBuf {
 }
 
 /// Reads a document as an object, migrated by its schema, without the keys the schema retired.
-fn read_object(path: &Path, schema: Option<&Schema>) -> Option<Map<String, Value>> {
+pub(crate) fn read_object(path: &Path, schema: Option<&Schema>) -> Option<Map<String, Value>> {
   match schema {
     Some(schema) => {
       let mut document = crate::read_document(path, schema)?;
@@ -161,7 +160,7 @@ fn change_keys(object: &mut Map<String, Value>, key: &str, change: &dyn Fn(&str)
 
 /// Rewrites the paths a document holds with `change`: to the portable form when it goes into an archive, to the local form when it comes
 /// out. Only the places known to hold a path are touched, so free text that happens to start with `~/` is never expanded.
-fn rewrite_paths(file: &str, document: &mut Map<String, Value>, change: &dyn Fn(&str) -> String) {
+pub(crate) fn rewrite_paths(file: &str, document: &mut Map<String, Value>, change: &dyn Fn(&str) -> String) {
   match file {
     "projects.json" => {
       change_items(document, "projects", Some("path"), change);
@@ -292,210 +291,7 @@ pub fn create(data_dir: &Path, home: &Path, only: &[String], app_version: &str, 
   Ok(Created { archive, warnings })
 }
 
-/// What a restore is asked to do.
-#[derive(Clone, Debug, Default)]
-pub struct RestoreOptions {
-  /// The sections to restore: a full name (`projects/work`) or a kind (`projects`). Empty means every section.
-  pub sections: Vec<String>,
-  /// Report what would change and write nothing.
-  pub dry_run: bool,
-  /// The user's explicit decision to trust the projects and grant the secrets the archive lists. Without it they are only reported.
-  pub apply_trust: bool,
-}
-
-/// The trust an archive carries, which a restore shows for review instead of applying.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct TrustReview {
-  /// The projects the archive trusted, as folders on this machine.
-  pub projects: Vec<PathBuf>,
-  /// Those of them whose folder does not exist here.
-  pub missing: Vec<PathBuf>,
-  /// The credential grants, each as `SECRET for PROJECT (PROCESS)`.
-  pub grants: Vec<String>,
-}
-
-/// What a restore did, or with `dry_run` would do.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct RestoreReport {
-  /// The sections written.
-  pub restored: Vec<String>,
-  /// Sections of a newer build that this one left alone.
-  pub unknown_sections: Vec<String>,
-  /// Whether the archive has secrets that the caller still has to open with the password.
-  pub secrets_pending: bool,
-  /// Restored projects whose folder does not exist on this machine.
-  pub missing_projects: Vec<PathBuf>,
-  /// Accounts that came back without a token and need to sign in again.
-  pub sign_in: Vec<String>,
-  /// The trust the archive carries (`None` when it has none or its section was not selected).
-  pub trust: Option<TrustReview>,
-  /// Whether the trust was written, which only `apply_trust` does.
-  pub trust_applied: bool,
-  /// Profiles that were added to the list because the archive brought their data.
-  pub profiles_added: Vec<String>,
-}
-
-/// Whether `selector` picks the section `name`: the full name, or its kind alone.
-fn selects(selector: &str, name: &str) -> bool {
-  selector == name || (!selector.contains('/') && split_name(name).0 == selector)
-}
-
-/// A document taken out of a section: its file name, and its content.
-type Found = (&'static str, Map<String, Value>);
-
-/// The documents of a section, keeping only those this build knows by name, so a crafted archive cannot name any other file.
-fn documents_of(archive: &Archive, name: &str) -> Result<Vec<Found>, String> {
-  let text = archive.section(name).ok_or_else(|| format!("The backup has no section {name}."))?;
-  let root: Value = serde_json::from_str(text).map_err(|_| format!("The section {name} is not readable."))?;
-  let Some(Value::Object(documents)) = root.get("documents") else { return Err(format!("The section {name} holds no documents.")) };
-  let (kind, _) = split_name(name);
-  let allowed: Vec<&'static str> = match name {
-    "profiles" => vec![PROFILES_FILE],
-    "settings" => SHARED.iter().map(|document| document.file).collect(),
-    _ => PER_PROFILE.iter().filter(|(section_kind, _)| *section_kind == kind).map(|(_, document)| document.file).collect(),
-  };
-  let mut found = Vec::new();
-  for file in allowed {
-    if let Some(Value::Object(contents)) = documents.get(file) {
-      found.push((file, contents.clone()));
-    }
-  }
-  Ok(found)
-}
-
-/// Writes one restored document: private to the user when it holds trust or a key reference, otherwise through the safe JSON writer
-/// that keeps the replaced file as `<name>.bak`.
-fn write_document_file(path: &Path, file: &str, contents: Map<String, Value>) -> Result<(), String> {
-  let value = Value::Object(contents);
-  let result = if file == "trust.json" || file == "commit.json" {
-    let text = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())? + "\n";
-    path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| crate::write_private(path, text.as_bytes()))
-  } else {
-    crate::write_json(path, &value)
-  };
-  result.map_err(|error| format!("Could not write {file}: {error}"))
-}
-
-/// The strings of an array field of an object.
-fn strings_of(object: &Map<String, Value>, key: &str) -> Vec<String> {
-  object.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(|item| item.as_str().map(str::to_owned)).collect()
-}
-
-/// Whether a folder is certainly gone (a folder that cannot be read for another reason is not counted).
-fn is_gone(path: &Path) -> bool {
-  matches!(fs::metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-}
-
-/// Puts the selected sections of `archive` back into `data_dir` for the machine whose home folder is `home`.
-///
-/// The archive is verified first and nothing is written if it is damaged. Documents replace the ones in the data folder (the replaced
-/// file stays as `<name>.bak`). The trust and credential grants are never applied unless `options.apply_trust` says the user decided
-/// so, and accounts come back without tokens. The `secrets` section is not handled here: the report says whether it is pending.
-pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &RestoreOptions) -> Result<RestoreReport, String> {
-  let verification = archive.verify();
-  if !verification.is_ok() {
-    return Err(verification.problems.join(" "));
-  }
-  let names = archive.section_names();
-  for selector in &options.sections {
-    if !names.iter().any(|name| selects(selector, name)) {
-      return Err(format!("The backup has no section {selector}."));
-    }
-  }
-  let mut report = RestoreReport::default();
-  let from_archive = |text: &str| local(text, home).to_string_lossy().into_owned();
-  let mut needed_profiles: Vec<String> = Vec::new();
-  for name in names.iter().filter(|name| options.sections.is_empty() || options.sections.iter().any(|selector| selects(selector, name))) {
-    let (kind, profile) = split_name(name);
-    if !KNOWN_KINDS.contains(&kind) {
-      report.unknown_sections.push(name.clone());
-      continue;
-    }
-    if name == SECRETS_SECTION {
-      report.secrets_pending = true;
-      continue;
-    }
-    // A profile id names a folder, so an id that could leave the data folder is refused.
-    if profile.is_some_and(|profile| !valid_id(profile)) {
-      return Err(format!("The section {name} names a profile that is not valid."));
-    }
-    let target = profile.map_or_else(|| data_dir.to_path_buf(), |id| profile_dir(data_dir, id));
-    let mut written = false;
-    for (file, mut contents) in documents_of(archive, name)? {
-      rewrite_paths(file, &mut contents, &from_archive);
-      match kind {
-        // The profile list is merged below, never replaced: the profiles of this machine stay.
-        "profiles" => {
-          written = true;
-          continue;
-        }
-        "projects" => {
-          for path in contents.get("projects").and_then(Value::as_array).into_iter().flatten().filter_map(|item| item.get("path")?.as_str()) {
-            if is_gone(Path::new(path)) && !report.missing_projects.iter().any(|known| known == Path::new(path)) {
-              report.missing_projects.push(PathBuf::from(path));
-            }
-          }
-        }
-        "accounts" => {
-          for item in contents.get("accounts").and_then(Value::as_array).into_iter().flatten() {
-            let text = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default();
-            report.sign_in.push(format!("{} {} {}", text("provider"), text("host"), text("username")).trim().to_owned());
-          }
-        }
-        "trust" => {
-          let projects: Vec<PathBuf> = strings_of(&contents, "projects").into_iter().map(PathBuf::from).collect();
-          let grants = contents
-            .get("grants")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|grant| {
-              let text = |key: &str| grant.get(key).and_then(Value::as_str);
-              format!(
-                "{} for {} ({})",
-                text("secret").unwrap_or("?"),
-                text("project").unwrap_or("every trusted project"),
-                text("process").unwrap_or("every process")
-              )
-            })
-            .collect();
-          let missing = projects.iter().filter(|project| is_gone(project)).cloned().collect();
-          report.trust = Some(TrustReview { projects, missing, grants });
-          // Trust is a decision of the person on this machine: without it, the document is shown and not written.
-          if !options.apply_trust {
-            continue;
-          }
-          report.trust_applied = true;
-        }
-        _ => {}
-      }
-      if !options.dry_run {
-        write_document_file(&target.join(file), file, contents)?;
-      }
-      written = true;
-    }
-    if written {
-      report.restored.push(name.clone());
-    }
-    if let Some(profile) = profile.filter(|profile| *profile != DEFAULT_PROFILE) {
-      if written && !needed_profiles.iter().any(|known| known == profile) {
-        needed_profiles.push(profile.to_owned());
-      }
-    }
-  }
-  // The profiles the restored data belongs to must be in the list, or their folders would never be opened. The profiles of the archive
-  // that the list lacks are added when the list itself is restored; the local ones are never removed or renamed.
-  let wanted_all = report.restored.iter().any(|name| name == "profiles");
-  let mut list = ProfileList::load(&data_dir.join(PROFILES_FILE));
-  for entry in &archive.manifest.profiles {
-    let needed = wanted_all || needed_profiles.contains(&entry.id);
-    if needed && valid_id(&entry.id) && list.get(&entry.id).is_none() {
-      list.profiles.push(Profile { id: entry.id.clone(), name: entry.name.clone() });
-      report.profiles_added.push(entry.id.clone());
-    }
-  }
-  if !report.profiles_added.is_empty() && !options.dry_run {
-    list.save(&data_dir.join(PROFILES_FILE)).map_err(|error| format!("Could not write the profile list: {error}"))?;
-  }
-  Ok(report)
+/// The documents a backup carries, by file name: what a test compares with the registry of schemas.
+pub fn carried_files() -> Vec<&'static str> {
+  SHARED.iter().map(|document| document.file).chain(PER_PROFILE.iter().map(|(_, document)| document.file)).chain([PROFILES_FILE]).collect()
 }

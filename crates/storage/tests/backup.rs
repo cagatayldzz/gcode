@@ -165,8 +165,8 @@ fn missing_projects_and_accounts_are_reported() {
   fs::create_dir_all(home.path().join("code/app")).unwrap();
   let report = restore_backup(&archive, target.path(), home.path(), &RestoreOptions::default()).unwrap();
   assert_eq!(get(&target.path().join("projects.json"))["projects"].as_array().unwrap().len(), 2);
-  assert!(report.missing_projects.iter().any(|path| path == Path::new("/srv/gone-for-good")));
-  assert!(!report.missing_projects.contains(&home.path().join("code/app")));
+  assert!(report.missing_projects.iter().any(|project| project.path == Path::new("/srv/gone-for-good")));
+  assert!(!report.missing_projects.iter().any(|project| project.path == home.path().join("code/app")));
   assert_eq!(report.sign_in, vec!["github github.com octo".to_owned()]);
   assert!(!fs::read_to_string(target.path().join("accounts.json")).unwrap().contains("token"));
 }
@@ -278,7 +278,7 @@ fn a_crafted_archive_cannot_write_outside_the_data_folder() {
   alien.add_section("settings", "{\"documents\":{\"../outside.json\":{\"a\":1},\"keybindings.json\":{\"b\":2}}}".into());
   restore_backup(&alien, target.path(), target.path(), &RestoreOptions { sections: vec!["settings".into()], ..RestoreOptions::default() }).unwrap();
   assert!(!target.path().parent().unwrap().join("outside.json").exists() && !target.path().join("../outside.json").exists());
-  assert_eq!(get(&target.path().join("keybindings.json")), json!({ "b": 2 }));
+  assert_eq!(get(&target.path().join("keybindings.json"))["b"], 2);
 }
 
 /// Restoring keeps the file it replaced as a backup and never removes a profile of this machine.
@@ -295,4 +295,17 @@ fn a_restore_keeps_replaced_files_and_local_profiles() {
   assert_eq!(get(&target.path().join("preferences.json.bak"))["theme"], "old");
   let list = fs::read_to_string(target.path().join("profiles.json")).unwrap();
   assert!(list.contains("\"mine\"") && list.contains("\"work\""), "{list}");
+}
+
+/// Every versioned document is carried by the archive or named on the exclusion list, so a document added to the registry cannot be left out
+/// of the backups by accident.
+#[test]
+fn every_registered_document_is_in_the_archive_or_excluded() {
+  let carried = ws_storage::backup_files();
+  for schema in ws_storage::SCHEMAS {
+    let excluded = ws_storage::BACKUP_EXCLUDED.iter().any(|(name, _)| *name == schema.name);
+    assert!(carried.contains(&schema.name) != excluded, "{} must be carried or excluded, and not both", schema.name);
+  }
+  // The exclusions come with a reason.
+  assert!(ws_storage::BACKUP_EXCLUDED.iter().all(|(_, reason)| !reason.is_empty()));
 }

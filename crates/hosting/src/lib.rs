@@ -8,6 +8,7 @@ mod api;
 mod device_flow;
 mod reviews;
 // Typed failures of hosting requests.
+pub mod backup;
 mod error;
 mod protection;
 mod remote;

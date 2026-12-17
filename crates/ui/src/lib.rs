@@ -173,6 +173,8 @@ actions!(
     SwitchEnvironment,
     // Opens the welcome dialog: add a project, connect an account, see the shortcuts.
     ShowWelcome,
+    // Picks a backup file, shows what restoring it would change and restores it after confirmation.
+    RestoreFromBackup,
     // Renames the symbol under the cursor through its language server, after a preview.
     RenameSymbol,
     // Finds a declaration by name anywhere in the project through the language server.
@@ -337,6 +339,12 @@ pub fn init(cx: &mut App) {
   // Data saved under the product's previous name moves to the current folder before anything reads it.
   if let Err(error) = ws_storage::migrate_legacy_data_dir() {
     eprintln!("Could not move the data folder of the previous name: {error}");
+  }
+  // A restore that was interrupted (the app or the machine stopped halfway) is rolled back before anything reads the data folder.
+  match ws_storage::recover_restores(&ws_storage::data_dir()) {
+    Ok(points) if !points.is_empty() => eprintln!("An interrupted restore was rolled back ({} restore point(s)).", points.len()),
+    Ok(_) => {}
+    Err(error) => eprintln!("Could not roll back an interrupted restore: {error}"),
   }
   syntax::register_highlights();
   notification_log::start();
