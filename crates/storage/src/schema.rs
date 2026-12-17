@@ -128,6 +128,26 @@ pub fn migrate(path: &Path, schema: &Schema, document: Map<String, Value>) -> Ma
   migrated
 }
 
+/// The version a document claims, for a caller that only has its content.
+pub fn document_version(document: &Map<String, Value>) -> u64 {
+  version_of(document)
+}
+
+/// Brings a document that was read from somewhere else (a backup) up to the current version, in memory only. Unlike [`migrate`] it
+/// stages no file: the document is about to be written by the caller, and a document from a newer build is returned as it is.
+pub fn migrate_document(schema: &Schema, document: Map<String, Value>) -> Map<String, Value> {
+  let from = version_of(&document);
+  if from >= schema.version() {
+    return document;
+  }
+  let mut migrated = document;
+  for step in &schema.migrations[from as usize..] {
+    step(&mut migrated);
+  }
+  migrated.insert(VERSION_KEY.to_owned(), schema.version().into());
+  migrated
+}
+
 /// Reads a document and migrates it; a missing or damaged file, or one that is not an object, gives `None`.
 pub fn read_document(path: &Path, schema: &Schema) -> Option<Map<String, Value>> {
   match crate::read_json(path)? {

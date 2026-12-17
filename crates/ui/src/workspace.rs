@@ -97,6 +97,7 @@ mod git_maintenance;
 mod patches;
 mod templates;
 // The reflog and the signing dialog.
+mod backup_restore;
 mod git_tools;
 mod helpers;
 mod history_edit;
@@ -1456,6 +1457,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::go_to_symbol_in_project))
       .on_action(cx.listener(Self::export_workspace))
       .on_action(cx.listener(Self::import_workspace))
+      .on_action(cx.listener(Self::restore_from_backup))
       .on_action(cx.listener(Self::new_ssh_terminal))
       .on_action(cx.listener(Self::review_pull_request))
       .on_action(cx.listener(Self::stop_terminal_command))

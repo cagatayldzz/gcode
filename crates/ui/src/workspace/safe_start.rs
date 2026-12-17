@@ -71,7 +71,7 @@ impl Workspace {
     });
   }
 
-  /// The welcome dialog: three optional steps, each a button that runs the same action as its menu and key do. Every button can be
+  /// The welcome dialog: a few optional steps, each a button that runs the same action as its menu and key do. Every button can be
   /// reached and pressed with the keyboard.
   pub(super) fn show_welcome(&mut self, _: &crate::ShowWelcome, window: &mut Window, cx: &mut Context<Self>) {
     use crate::strings::{text, Locale};
@@ -90,6 +90,7 @@ impl Workspace {
           .child(Label::new(text(locale, "welcome.intro")).text_color(muted))
           .child(step("welcome-add-project", "welcome.add_project", || Box::new(crate::AddProject)))
           .child(step("welcome-connect", "welcome.connect", || Box::new(crate::OpenSettings)))
+          .child(step("welcome-restore", "welcome.restore", || Box::new(crate::RestoreFromBackup)))
           .child(step("welcome-shortcuts", "welcome.shortcuts", || Box::new(crate::ShowShortcuts)))
           .child(Button::new("welcome-skip").ghost().label(text(locale, "welcome.skip")).on_click(|_, window, cx| window.close_dialog(cx))),
       )
