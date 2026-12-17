@@ -1333,7 +1333,7 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
   draw_every_window(cx);
 
   let saved = ws_storage::Preferences::load(&data.path().join("preferences.json"));
-  assert_eq!(saved.disabled_language_servers, ["go"]);
+  assert_eq!(saved.enabled_language_servers, ["go"], "a server is off until its switch is turned on");
 }
 
 #[gpui_kit::test]

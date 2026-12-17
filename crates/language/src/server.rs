@@ -123,10 +123,15 @@ impl State {
   }
 }
 
+/// How much of a server's error output is kept to say why it stopped.
+const MAX_STDERR: usize = 2048;
+
 /// Shares the child transport and synchronized session state between worker threads.
 struct Shared {
   outgoing: mpsc::SyncSender<Value>,
   state: Mutex<State>,
+  /// The beginning of what the server wrote to its error output; the cause of a server that stops at once is there.
+  stderr: Mutex<String>,
 }
 
 impl Shared {
@@ -193,16 +198,35 @@ impl Session {
       .current_dir(&server.root)
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
-      .stderr(Stdio::null())
+      .stderr(Stdio::piped())
       .spawn()?;
     let missing = || io::Error::new(io::ErrorKind::BrokenPipe, "the language server has no pipes");
     let mut stdin = child.stdin.take().ok_or_else(missing)?;
     let stdout = child.stdout.take().ok_or_else(missing)?;
+    let stderr = child.stderr.take().ok_or_else(missing)?;
     let (outgoing, messages) = mpsc::sync_channel(MAX_QUEUED + 1);
-    let shared = Arc::new(Shared { outgoing, state: Mutex::new(State::default()) });
+    let shared = Arc::new(Shared { outgoing, state: Mutex::new(State::default()), stderr: Mutex::new(String::new()) });
     let child = Arc::new(Mutex::new(Some(child)));
     let session = Session { shared: shared.clone(), child: child.clone() };
     let monitor = shared.clone();
+    // The error output is always read to its end, so a chatty server never blocks on a full pipe; only its beginning is kept.
+    let (stderr_done, stderr_ended) = mpsc::channel::<()>();
+    let stderr_owner = Arc::downgrade(&shared);
+    std::thread::Builder::new().name("lsp-stderr".into()).spawn(move || {
+      let mut reader = BufReader::new(stderr);
+      let mut line = String::new();
+      while reader.read_line(&mut line).is_ok_and(|read| read > 0) {
+        if let Some(shared) = stderr_owner.upgrade() {
+          if let Ok(mut kept) = shared.stderr.lock() {
+            if kept.len() < MAX_STDERR {
+              kept.push_str(&line);
+            }
+          }
+        }
+        line.clear();
+      }
+      let _ = stderr_done.send(());
+    })?;
     let (mut sender, receiver) = channel(MAX_PENDING);
     let mut watchdog_updates = sender.clone();
     std::thread::Builder::new().name("lsp-watchdog".into()).spawn(move || {
@@ -225,6 +249,9 @@ impl Session {
         }
         std::thread::sleep(Duration::from_millis(50));
       }
+      // A server that stopped on its own has said why by now; the reader of its error output is given a moment to finish before the
+      // owner is told that the connection ended and asks for the reason.
+      let _ = stderr_ended.recv_timeout(Duration::from_millis(300));
       watchdog_updates.close_channel();
       let process = child.lock().ok().and_then(|mut child| child.take());
       if let Some(mut process) = process {
@@ -276,6 +303,18 @@ impl Session {
       shared.stop();
     })?;
     Ok((session, receiver))
+  }
+
+  /// Whether the server answered the initialization: false for one that never started, which restarting does not help.
+  pub fn started(&self) -> bool {
+    self.shared.state.lock().is_ok_and(|state| state.ready)
+  }
+
+  /// The first line of what the server wrote to its error output, shortened; empty when it wrote nothing.
+  pub fn exit_detail(&self) -> String {
+    let kept = self.shared.stderr.lock().map(|kept| kept.clone()).unwrap_or_default();
+    let line = kept.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    line.chars().take(200).collect()
   }
 
   /// Opens or updates the document before later requests for it are enqueued.

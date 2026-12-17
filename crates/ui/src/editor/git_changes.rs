@@ -163,7 +163,8 @@ impl EditorPanel {
 
   /// The note written after the cursor's line, unless the profile turned it off.
   pub(super) fn inline_blame_annotation(&self, path: &Path, cx: &App) -> Option<impl IntoElement> {
-    if !self.tab_preferences.as_ref().is_none_or(|store| store.0.read(cx).preferences.inline_blame) {
+    // Inline blame is an experiment: it is drawn only where the user turned it on.
+    if !self.tab_preferences.as_ref().is_some_and(|store| store.0.read(cx).preferences.experiment_enabled(ws_storage::Experiment::InlineBlame)) {
       return None;
     }
     let file = self.files.get(path)?;
