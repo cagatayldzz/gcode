@@ -29,7 +29,7 @@ pub use health::{repository_health, Finding};
 mod patch;
 pub use patch::{apply_patch, changes_patch, commit_patch, patch_files, preview_patch, PatchFile, PatchPreview, LARGEST_PATCH};
 mod permalink;
-pub use permalink::{permalink_source, PermalinkSource};
+pub use permalink::{permalink_source, permalink_source_for_selection, PermalinkSource, Selection};
 mod graph;
 pub use graph::{graph, lay_out, Edge, GraphRow, GRAPH_LIMIT};
 mod reflog;

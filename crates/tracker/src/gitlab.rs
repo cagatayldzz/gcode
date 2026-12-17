@@ -1,6 +1,6 @@
 //! GitLab issues through the REST interface of the project.
 
-use crate::{encode, encode_all, names, text, Comment, Edit, Issue, Label, Milestone, NewIssue, Query, State, Tracker, PAGE};
+use crate::{encode, encode_all, matches, names, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, State, Tracker, PAGE};
 use serde_json::{json, Map, Value};
 
 /// Normalizes a GitLab issue (`iid` is the number the project shows).
@@ -35,8 +35,9 @@ fn comment(item: &Value) -> Comment {
   }
 }
 
-/// The issues that match `query`; GitLab filters by every field itself, even by the text.
-pub fn list(tracker: &Tracker, query: &Query) -> Result<Vec<Issue>, String> {
+/// The issues that match `query`. GitLab filters by state, labels, people and milestone itself; the search words are checked while the
+/// pages are read, before the limit is applied.
+pub fn list(tracker: &Tracker, query: &Query) -> Result<Listing, String> {
   let state = match query.state {
     State::Open => "opened",
     State::Closed => "closed",
@@ -55,8 +56,9 @@ pub fn list(tracker: &Tracker, query: &Query) -> Result<Vec<Issue>, String> {
   if let Some(milestone) = &query.milestone {
     path += &format!("&milestone={}", if milestone == "none" { "None".to_string() } else { encode(milestone) });
   }
-  let items = tracker.collect(&path, query.limit, |_| true)?;
-  Ok(items.iter().map(issue).collect())
+  let searching = !query.search.trim().is_empty();
+  let (items, incomplete) = tracker.scan(&path, query.limit, |item| !searching || matches(&issue(item), &query.search))?;
+  Ok(Listing { issues: items.iter().map(issue).collect(), incomplete })
 }
 
 /// One issue.

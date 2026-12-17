@@ -107,6 +107,9 @@ pub fn table(text: &str, delimiter: char) -> Result<Table, String> {
   }
   let mut table = Table::default();
   let (mut row, mut field, mut quoted) = (Vec::new(), String::new(), false);
+  // Whether the current field was opened with a quote. A quoted empty field (`""`) decodes to no text, so the text alone cannot tell
+  // that a record exists at the end of the input.
+  let mut opened_with_quote = false;
   let mut characters = text.strip_prefix('\u{feff}').unwrap_or(text).chars().peekable();
   while let Some(character) = characters.next() {
     if quoted {
@@ -121,9 +124,13 @@ pub fn table(text: &str, delimiter: char) -> Result<Table, String> {
       continue;
     }
     match character {
-      '"' if field.is_empty() => quoted = true,
+      '"' if field.is_empty() => {
+        quoted = true;
+        opened_with_quote = true;
+      }
       '\r' if characters.peek() == Some(&'\n') => {}
       '\n' => {
+        opened_with_quote = false;
         push_field(&mut table, &mut row, &mut field);
         table.rows.push(std::mem::take(&mut row));
         if table.rows.len() >= MAX_ROWS && characters.peek().is_some() {
@@ -131,14 +138,18 @@ pub fn table(text: &str, delimiter: char) -> Result<Table, String> {
           return Ok(table);
         }
       }
-      other if other == delimiter => push_field(&mut table, &mut row, &mut field),
+      other if other == delimiter => {
+        opened_with_quote = false;
+        push_field(&mut table, &mut row, &mut field);
+      }
       other => field.push(other),
     }
   }
   if quoted {
     return Err("A quoted field is not closed.".into());
   }
-  if !row.is_empty() || !field.is_empty() {
+  // A final record without a line break still counts when its only content is a quoted empty field.
+  if !row.is_empty() || !field.is_empty() || opened_with_quote {
     push_field(&mut table, &mut row, &mut field);
     table.rows.push(row);
   }

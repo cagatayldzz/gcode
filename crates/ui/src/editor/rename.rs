@@ -58,7 +58,8 @@ impl EditorPanel {
   }
 
   /// Writes a previewed rename. Every file must still have the text the preview was made from, or nothing is written: a rename
-  /// that half-applies leaves a project that does not build.
+  /// that half-applies leaves a project that does not build. The files that are not open are written first, all or none; the open
+  /// ones change only after that succeeded, so a failure on disk leaves every buffer as it was.
   pub(crate) fn apply_rename(&mut self, plan: &RenamePlan, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
     let current = |path: &Path| match self.files.get(path) {
       Some(file) => Some(file.state.read(cx).value().to_string()),
@@ -67,11 +68,14 @@ impl EditorPanel {
     if let Some(path) = ws_language::stale_file(&plan.previews, current) {
       return Err(format!("{} changed after the preview. Rename again.", path.display()));
     }
-    for preview in &plan.previews {
-      match self.files.get(&preview.path) {
+    let (open, closed): (Vec<&Preview>, Vec<&Preview>) = plan.previews.iter().partition(|preview| self.files.contains_key(&preview.path));
+    // The step that can fail goes first. It restores what it already wrote when one file fails, and says which files it could not
+    // restore, so no failure is hidden.
+    ws_language::write_files(&closed, &ws_language::StdDisk)?;
+    for preview in open {
+      if let Some(file) = self.files.get(&preview.path) {
         // An open file is changed through the editor, so undo and dirty tracking work as for any edit.
-        Some(file) => super::formatting::replace_document(&file.state.clone(), &preview.before, preview.after.clone(), window, cx),
-        None => std::fs::write(&preview.path, &preview.after).map_err(|error| format!("Could not write {}: {error}", preview.path.display()))?,
+        super::formatting::replace_document(&file.state.clone(), &preview.before, preview.after.clone(), window, cx);
       }
     }
     Ok(())

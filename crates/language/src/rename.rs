@@ -74,3 +74,95 @@ pub fn preview(files: &[FileEdits], read: impl Fn(&Path) -> Option<String>) -> R
 pub fn stale_file(previews: &[Preview], current: impl Fn(&Path) -> Option<String>) -> Option<&Path> {
   previews.iter().find(|preview| current(&preview.path).as_deref() != Some(preview.before.as_str())).map(|preview| preview.path.as_path())
 }
+
+/// What writing the files of a rename needs from the file system. The program uses [`StdDisk`]; a test stands in a double that fails at
+/// a chosen step.
+pub trait Disk {
+  /// Writes `text` to a new file beside `target` with the permissions of `target`, and returns its path. Fails, without changing
+  /// `target`, when `target` cannot be replaced (read-only, no room, gone).
+  fn stage(&self, target: &Path, text: &str) -> std::io::Result<PathBuf>;
+
+  /// Puts the staged file in the place of `target` in one step.
+  fn replace(&self, staged: &Path, target: &Path) -> std::io::Result<()>;
+
+  /// Deletes a staged file that is not needed. A failure is not worth reporting: it leaves only an unused file.
+  fn discard(&self, staged: &Path);
+}
+
+/// The real file system: staged files are siblings of their target, so that replacing is a rename inside one folder.
+pub struct StdDisk;
+
+impl Disk for StdDisk {
+  /// Writes the staged sibling after checking that the target can be replaced at all.
+  fn stage(&self, target: &Path, text: &str) -> std::io::Result<PathBuf> {
+    let metadata = std::fs::metadata(target)?;
+    // A rename would replace a read-only file without complaint, which a direct write never did: keep refusing it.
+    if metadata.permissions().readonly() {
+      return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the file is read-only"));
+    }
+    let name = target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let staged = target.with_file_name(format!(".{name}.rename-{}.tmp", std::process::id()));
+    let written = std::fs::write(&staged, text).and_then(|()| std::fs::set_permissions(&staged, metadata.permissions()));
+    if let Err(error) = written {
+      let _ = std::fs::remove_file(&staged);
+      return Err(error);
+    }
+    Ok(staged)
+  }
+
+  /// Renames the staged file over the target.
+  fn replace(&self, staged: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::rename(staged, target)
+  }
+
+  /// Removes the staged file, if it is still there.
+  fn discard(&self, staged: &Path) {
+    let _ = std::fs::remove_file(staged);
+  }
+}
+
+/// Writes the `after` text of every preview, all or none. Every file is staged first, so a file that cannot be written (read-only,
+/// disk full, a vanished folder) is found before any file has changed. The staged files then replace the originals one by one; if
+/// one replacement fails, the files already replaced get their `before` text back. The error says what happened and, when a file could
+/// not be restored, which ones are left with the new text.
+pub fn write_files(previews: &[&Preview], disk: &dyn Disk) -> Result<(), String> {
+  // Stage everything; the first failure discards what was staged and nothing has changed.
+  let mut staged: Vec<PathBuf> = Vec::with_capacity(previews.len());
+  for preview in previews {
+    match disk.stage(&preview.path, &preview.after) {
+      Ok(path) => staged.push(path),
+      Err(error) => {
+        staged.iter().for_each(|path| disk.discard(path));
+        return Err(format!("Could not write {}: {error}. No file was changed.", preview.path.display()));
+      }
+    }
+  }
+  for (index, preview) in previews.iter().enumerate() {
+    let Err(error) = disk.replace(&staged[index], &preview.path) else { continue };
+    // Put the original text back in every file that was already replaced, and drop the staged files that were never used.
+    staged[index..].iter().for_each(|path| disk.discard(path));
+    let mut unrestored = Vec::new();
+    for done in previews[..index].iter().rev() {
+      let restored = disk.stage(&done.path, &done.before).and_then(|path| {
+        let replaced = disk.replace(&path, &done.path);
+        if replaced.is_err() {
+          disk.discard(&path);
+        }
+        replaced
+      });
+      if restored.is_err() {
+        unrestored.push(done.path.display().to_string());
+      }
+    }
+    let failed = format!("Could not write {}: {error}.", preview.path.display());
+    return Err(if unrestored.is_empty() {
+      format!("{failed} The files already written were restored, so nothing changed.")
+    } else {
+      format!(
+        "{failed} These files could not be restored and hold the renamed text: {}. Restore them from local history or version control.",
+        unrestored.join(", ")
+      )
+    });
+  }
+  Ok(())
+}

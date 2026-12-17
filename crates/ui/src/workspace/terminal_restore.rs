@@ -13,7 +13,18 @@ impl Workspace {
     for (root, arrangement) in &self.terminal_tabs {
       let fallback = root.clone();
       let tabs = arrangement.tabs.iter().map(|tab| snapshot(tab, &fallback, cx)).collect();
-      layouts.set(&Self::trust_key(root), SavedLayout { tabs, active: arrangement.active });
+      // The live arrangement keeps to the saved bounds, so a cut here means a state that should not exist; say so in the log.
+      let cut = layouts.set(&Self::trust_key(root), SavedLayout { tabs, active: arrangement.active });
+      if !cut.is_empty() {
+        ws_activity::error("terminal", || {
+          format!(
+            "The terminal layout of {} exceeded the saved bounds: {} pane(s) merged, {} tab(s) left out.",
+            root.display(),
+            cut.merged_panes,
+            cut.dropped_tabs
+          )
+        });
+      }
     }
     if let Err(error) = layouts.save(&path) {
       ws_activity::error("terminal", || format!("Could not save the terminal layout: {error}"));

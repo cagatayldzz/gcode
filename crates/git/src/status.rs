@@ -48,6 +48,9 @@ pub struct Summary {
   /// Where the branch stands against its remote; `None` when the repository has no remote.
   pub sync: Option<Sync>,
   pub operation: Operation,
+  /// Why the changes could not be read (an unreadable index, for instance). While it is set, `changes` holds no information: an empty
+  /// list means "unknown", never "clean". [`Summary::keep_last_known`] fills it with the last list that was read.
+  pub status_error: Option<String>,
 }
 
 /// How the checked-out branch relates to its remote.
@@ -67,6 +70,9 @@ pub struct Sync {
   pub last_fetched: Option<std::time::SystemTime>,
   /// The branch has at least one commit; a fresh repository has nothing to publish or push yet.
   pub has_commits: bool,
+  /// Why `ahead` and `behind` could not be counted. While it is set they are not real zeros: they stand for "unknown" (or for the
+  /// last known counts, when [`Summary::keep_last_known`] carried them over).
+  pub counts_error: Option<String>,
 }
 
 /// Compare the current branch with its upstream to count commits ahead and behind.
@@ -85,14 +91,19 @@ pub(crate) fn sync_status(repository: &Repository) -> Option<Sync> {
     Some(remote) => remote,
     None => remotes.iter().flatten().flatten().find(|remote| *remote == "origin").or_else(|| remotes.iter().flatten().flatten().next())?.to_string(),
   };
-  let (ahead, behind) = match (head.as_ref().and_then(|head| head.target()), upstream.as_ref().and_then(|upstream| upstream.get().target())) {
-    (Some(local), Some(remote)) => repository.graph_ahead_behind(local, remote).unwrap_or((0, 0)),
-    _ => (0, 0),
-  };
+  // A branch without an upstream has nothing to count; only a failed count is an error, and it must not look like "in sync".
+  let (ahead, behind, counts_error) =
+    match (head.as_ref().and_then(|head| head.target()), upstream.as_ref().and_then(|upstream| upstream.get().target())) {
+      (Some(local), Some(remote)) => match repository.graph_ahead_behind(local, remote) {
+        Ok((ahead, behind)) => (ahead, behind, None),
+        Err(error) => (0, 0, Some(format!("Could not compare the branch with its remote: {}", error.message()))),
+      },
+      _ => (0, 0, None),
+    };
   let last_fetched = std::fs::metadata(repository.path().join("FETCH_HEAD")).and_then(|meta| meta.modified()).ok();
   let url = repository.find_remote(&remote).ok().and_then(|found| found.url().ok().map(str::to_string)).unwrap_or_default();
   let has_commits = repository.head().ok().and_then(|head| head.target()).is_some();
-  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched, has_commits })
+  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched, has_commits, counts_error })
 }
 
 impl Summary {
@@ -101,8 +112,34 @@ impl Summary {
     self.changes.len()
   }
 
+  /// Whether the changed files and the commit counts were both read. Anything that acts on "nothing changed" or "nothing to push"
+  /// must check this first.
+  pub fn is_known(&self) -> bool {
+    self.status_error.is_none() && self.sync.as_ref().is_none_or(|sync| sync.counts_error.is_none())
+  }
+
+  /// The first reason the state is not fully known, for a message to the user.
+  pub fn problem(&self) -> Option<&str> {
+    self.status_error.as_deref().or_else(|| self.sync.as_ref().and_then(|sync| sync.counts_error.as_deref()))
+  }
+
+  /// This summary with what a failed read could not provide taken from `previous`, the last one that was read for the same
+  /// repository. The error stays set, so the interface can mark the values as stale instead of presenting them as current.
+  pub fn keep_last_known(mut self, previous: Option<&Summary>) -> Self {
+    let Some(previous) = previous else { return self };
+    if self.status_error.is_some() {
+      self.changes = previous.changes.clone();
+    }
+    if let (Some(sync), Some(last)) = (self.sync.as_mut(), previous.sync.as_ref()) {
+      if sync.counts_error.is_some() && sync.remote == last.remote {
+        (sync.ahead, sync.behind) = (last.ahead, last.behind);
+      }
+    }
+    self
+  }
+
   /// How many files have changes, and whether commits are waiting to be pushed (the branch is ahead of its remote, or was
-  /// never published while the repository has a remote).
+  /// never published while the repository has a remote). Read [`Summary::is_known`] before trusting a zero.
   pub fn status(&self) -> (usize, bool) {
     let push = self.sync.as_ref().is_some_and(|sync| sync.has_commits && (sync.ahead > 0 || !sync.upstream));
     (self.changed(), push)
@@ -146,46 +183,50 @@ pub fn summary(path: &Path) -> Option<Summary> {
   };
   let mut options = StatusOptions::new();
   options.include_untracked(true).recurse_untracked_dirs(true).include_ignored(false).renames_head_to_index(true).renames_index_to_workdir(true);
-  let mut changes: Vec<Change> = repository
-    .statuses(Some(&mut options))
-    .map(|statuses| {
-      statuses
-        .iter()
-        .filter_map(|entry| {
-          let status = entry.status();
-          let kind = if status.contains(Status::CONFLICTED) {
-            ChangeKind::Conflicted
-          } else if status.intersects(Status::INDEX_NEW | Status::WT_NEW) {
-            ChangeKind::New
-          } else if status.intersects(Status::INDEX_DELETED | Status::WT_DELETED) {
-            ChangeKind::Deleted
-          } else if status.intersects(Status::INDEX_RENAMED | Status::WT_RENAMED) {
-            ChangeKind::Renamed
-          } else if status.is_empty() || status == Status::IGNORED {
-            return None;
-          } else {
-            ChangeKind::Modified
-          };
-          // A renamed file's `entry.path()` is its old path: the new one is in the delta.
-          let rename = (kind == ChangeKind::Renamed).then(|| entry.head_to_index().or_else(|| entry.index_to_workdir())).flatten();
-          let path =
-            rename.as_ref().and_then(|delta| delta.new_file().path()).map(Path::to_path_buf).or_else(|| entry.path().ok().map(PathBuf::from))?;
-          let from = rename.as_ref().and_then(|delta| delta.old_file().path()).map(Path::to_path_buf);
-          let staged =
-            status.intersects(Status::INDEX_NEW | Status::INDEX_MODIFIED | Status::INDEX_DELETED | Status::INDEX_RENAMED | Status::INDEX_TYPECHANGE);
-          let unstaged = status.intersects(Status::WT_NEW | Status::WT_MODIFIED | Status::WT_DELETED | Status::WT_RENAMED | Status::WT_TYPECHANGE);
-          Some(Change { path, kind, from, staged, unstaged })
-        })
-        .collect()
-    })
-    .unwrap_or_default();
+  // A failed read is kept apart from an empty list, so the summary never reports a clean tree it did not see.
+  let read = repository.statuses(Some(&mut options)).map(|statuses| {
+    statuses
+      .iter()
+      .filter_map(|entry| {
+        let status = entry.status();
+        let kind = if status.contains(Status::CONFLICTED) {
+          ChangeKind::Conflicted
+        } else if status.intersects(Status::INDEX_NEW | Status::WT_NEW) {
+          ChangeKind::New
+        } else if status.intersects(Status::INDEX_DELETED | Status::WT_DELETED) {
+          ChangeKind::Deleted
+        } else if status.intersects(Status::INDEX_RENAMED | Status::WT_RENAMED) {
+          ChangeKind::Renamed
+        } else if status.is_empty() || status == Status::IGNORED {
+          return None;
+        } else {
+          ChangeKind::Modified
+        };
+        // A renamed file's `entry.path()` is its old path: the new one is in the delta.
+        let rename = (kind == ChangeKind::Renamed).then(|| entry.head_to_index().or_else(|| entry.index_to_workdir())).flatten();
+        let path =
+          rename.as_ref().and_then(|delta| delta.new_file().path()).map(Path::to_path_buf).or_else(|| entry.path().ok().map(PathBuf::from))?;
+        let from = rename.as_ref().and_then(|delta| delta.old_file().path()).map(Path::to_path_buf);
+        let staged =
+          status.intersects(Status::INDEX_NEW | Status::INDEX_MODIFIED | Status::INDEX_DELETED | Status::INDEX_RENAMED | Status::INDEX_TYPECHANGE);
+        let unstaged = status.intersects(Status::WT_NEW | Status::WT_MODIFIED | Status::WT_DELETED | Status::WT_RENAMED | Status::WT_TYPECHANGE);
+        Some(Change { path, kind, from, staged, unstaged })
+      })
+      .collect::<Vec<Change>>()
+  });
+  let (mut changes, status_error) = match read {
+    Ok(changes) => (changes, None),
+    Err(error) => (Vec::new(), Some(format!("Could not read the working tree status: {}", error.message()))),
+  };
   changes.sort_by(|a, b| a.path.cmp(&b.path));
   let sync = sync_status(&repository);
-  Some(Summary { branch, changes, sync, operation: Operation::read(&repository) })
+  Some(Summary { branch, changes, sync, operation: Operation::read(&repository), status_error })
 }
 
 /// What the project menu shows beside a project: how many files have changes, and whether commits are waiting to be pushed
-/// (the branch is ahead of its remote, or was never published while the repository has a remote). `None` outside a repository.
+/// (the branch is ahead of its remote, or was never published while the repository has a remote). `None` outside a repository, and
+/// when the state could not be read: no badge is better than a wrong "clean" one.
 pub fn quick_status(path: &Path) -> Option<(usize, bool)> {
-  Some(summary(path)?.status())
+  let summary = summary(path)?;
+  summary.is_known().then(|| summary.status())
 }

@@ -14,13 +14,13 @@ mod symbols;
 pub use discovery::{family_of, find_server, find_server_with, installed_program, language_id, Adapter, Server, ServerKey, ServerSettings, ADAPTERS};
 pub use edits::apply_text_edits;
 pub use formatter::{find_formatter, Formatter};
-pub use rename::{parse_workspace_edit, preview, stale_file, FileEdits, Preview};
+pub use rename::{parse_workspace_edit, preview, stale_file, write_files, Disk, FileEdits, Preview, StdDisk};
 mod uri;
 
 pub use semantic::{SemanticToken, SymbolRole};
 pub use server::{parse_locations, read_frame, Backoff, Session, Update, UpdateKind, BACKOFF_WINDOW, MAX_RESTARTS};
 pub use symbols::{parse_workspace_symbols, WorkspaceSymbol, MAX_SYMBOLS};
-pub use uri::{file_path, file_uri};
+pub use uri::{file_path, file_uri, path_text_from_uri, uri_from_text, PathStyle};
 
 /// How serious a problem is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

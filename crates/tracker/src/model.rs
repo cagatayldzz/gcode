@@ -120,6 +120,15 @@ pub struct Milestone {
   pub due: String,
 }
 
+/// The issues a list found, and whether the service was read to its end.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+  pub issues: Vec<Issue>,
+  /// The scan stopped at its cap (the newest 1000 issues) before the limit was reached and while the service still had more, so older
+  /// issues were not looked at. An empty or short list with this set is not proof that nothing else matches.
+  pub incomplete: bool,
+}
+
 /// What a list asks for. Every filter is optional.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Query {

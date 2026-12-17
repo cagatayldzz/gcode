@@ -36,6 +36,22 @@ fn delimited_text_keeps_quoted_fields_and_is_cut_at_the_limits() {
 }
 
 #[test]
+fn a_final_quoted_empty_field_is_kept_with_or_without_a_line_break() {
+  // Each pair must give the same records.
+  assert_eq!(table("\"\"", ',').unwrap().rows, [vec![""]]);
+  assert_eq!(table("\"\"\n", ',').unwrap().rows, [vec![""]]);
+  assert_eq!(table("header\n\"\"", ',').unwrap().rows, [vec!["header"], vec![""]]);
+  assert_eq!(table("header\n\"\"\n", ',').unwrap().rows, [vec!["header"], vec![""]]);
+  // The same holds for tab separated text, a byte order mark and CRLF endings.
+  assert_eq!(table("\u{feff}h\r\n\"\"", '\t').unwrap().rows, [vec!["h"], vec![""]]);
+  assert_eq!(table("\u{feff}h\r\n\"\"\r\n", '\t').unwrap().rows, [vec!["h"], vec![""]]);
+  // A trailing empty quoted field after a delimiter keeps its column, and empty input stays empty.
+  assert_eq!(table("a,\"\"", ',').unwrap().rows, [vec!["a", ""]]);
+  assert!(table("", ',').unwrap().rows.is_empty());
+  assert!(table("\n", ',').unwrap().rows == [vec![""]]);
+}
+
+#[test]
 fn binary_files_are_told_from_text_and_shown_in_hexadecimal() {
   let dir = tempfile::tempdir().unwrap();
   let binary = dir.path().join("a.bin");

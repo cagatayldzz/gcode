@@ -200,3 +200,63 @@ fn nested_roots_get_their_own_server_depending_on_the_root_that_is_trusted() {
   assert_ne!(root(&outer), root(&inner));
   assert_eq!(root(&inner).0, inner);
 }
+
+#[test]
+fn windows_paths_become_standard_file_uris_and_come_back() {
+  use ws_language::{path_text_from_uri, uri_from_text, PathStyle::Windows};
+
+  // A drive path has an empty host, a slash before the drive and forward slashes.
+  assert_eq!(uri_from_text(r"C:\work\main.rs", Windows), "file:///C:/work/main.rs");
+  assert_eq!(path_text_from_uri("file:///C:/work/main.rs", Windows).as_deref(), Some(r"C:\work\main.rs"));
+  // Spaces, non-ASCII text and a percent sign are escaped in the path but never in the drive's colon.
+  let path = r"D:\proje ct\ünï\100%\a#b.rs";
+  let uri = uri_from_text(path, Windows);
+  assert!(uri.starts_with("file:///D:/proje%20ct/"), "{uri}");
+  assert!(!uri.contains('\\') && !uri.contains(' ') && !uri.contains('#'), "{uri}");
+  assert_eq!(path_text_from_uri(&uri, Windows).as_deref(), Some(path));
+  // Servers write the colon escaped and the drive in lower case; the path comes back with the upper case of this program's paths.
+  assert_eq!(path_text_from_uri("file:///c%3A/work/main.rs", Windows).as_deref(), Some(r"C:\work\main.rs"));
+  // Forward slashes and the long path prefix name the same file.
+  assert_eq!(uri_from_text("C:/work/main.rs", Windows), "file:///C:/work/main.rs");
+  assert_eq!(uri_from_text(r"\\?\C:\work\main.rs", Windows), "file:///C:/work/main.rs");
+  // A drive on its own is a root.
+  assert_eq!(uri_from_text(r"C:\", Windows), "file:///C:/");
+  assert_eq!(path_text_from_uri("file:///C:/", Windows).as_deref(), Some(r"C:\"));
+  assert_eq!(path_text_from_uri("file:///C:", Windows).as_deref(), Some("C:"));
+  // `localhost` is this machine.
+  assert_eq!(path_text_from_uri("file://localhost/C:/a.rs", Windows).as_deref(), Some(r"C:\a.rs"));
+}
+
+#[test]
+fn network_paths_use_the_server_as_the_host() {
+  use ws_language::{path_text_from_uri, uri_from_text, PathStyle::Windows};
+
+  assert_eq!(uri_from_text(r"\\server\share\dir\a b.rs", Windows), "file://server/share/dir/a%20b.rs");
+  assert_eq!(uri_from_text(r"\\?\UNC\server\share\a.rs", Windows), "file://server/share/a.rs");
+  assert_eq!(path_text_from_uri("file://server/share/dir/a%20b.rs", Windows).as_deref(), Some(r"\\server\share\dir\a b.rs"));
+}
+
+#[test]
+fn posix_addresses_keep_their_form_and_refuse_a_remote_host() {
+  use ws_language::{path_text_from_uri, uri_from_text, PathStyle::Posix};
+
+  assert_eq!(uri_from_text("/Users/ada/a b.ts", Posix), "file:///Users/ada/a%20b.ts");
+  // A backslash is part of a name here, not a separator, and a path that looks like a drive is not one.
+  assert_eq!(uri_from_text(r"/tmp/a\b", Posix), "file:///tmp/a%5Cb");
+  assert_eq!(path_text_from_uri("file:///tmp/a%5Cb", Posix).as_deref(), Some(r"/tmp/a\b"));
+  assert_eq!(path_text_from_uri("file:///C:/work", Posix).as_deref(), Some("/C:/work"));
+  assert_eq!(path_text_from_uri("file://localhost/tmp/a", Posix).as_deref(), Some("/tmp/a"));
+  // Another machine's files cannot be opened as local ones, and a bad escape names nothing.
+  assert_eq!(path_text_from_uri("file://server/share/a", Posix), None);
+  assert_eq!(path_text_from_uri("file:///tmp/%zz", Posix), None);
+  assert_eq!(path_text_from_uri("file:///tmp/%4", Posix), None);
+}
+
+/// The conversion for the platform this runs on reads a path as the platform writes it.
+#[cfg(windows)]
+#[test]
+fn the_native_conversion_uses_standard_windows_uris() {
+  let path = std::path::Path::new(r"C:\work\proje ct\main.rs");
+  assert_eq!(file_uri(path), "file:///C:/work/proje%20ct/main.rs");
+  assert_eq!(file_path("file:///C:/work/proje%20ct/main.rs").as_deref(), Some(path));
+}
