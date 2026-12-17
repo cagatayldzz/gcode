@@ -70,7 +70,9 @@ jobs:
         with:
           shared-key: core-macos
           cache-on-failure: true
-          cache-workspace-crates: true
+          # A trial: the workspace's own crates are left out of the cache, which made its restore take about two minutes. They are
+          # rebuilt each run; compare the cache step and the test step with the earlier runs (about 2 and 3 to 4 minutes).
+          cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the full workspace, including the headless interface
         run: bash scripts/ci/test-workspace.sh full
