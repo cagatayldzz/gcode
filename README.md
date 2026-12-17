@@ -46,8 +46,8 @@ projects, a Git client with hunk-level staging, and AI-written commit messages. 
   <tr>
     <td width="33%" valign="top">
       <h3>Editor</h3>
-      Open files instantly, edit side by side, and search and replace across a project. Sticky scroll, snippets, breadcrumbs, inline
-      blame and large-file mode are built in.<br><br>
+      Open files instantly, edit side by side, and search and replace across a project. Snippets, breadcrumbs and large-file mode are built in;
+      sticky scroll and inline blame are experiments you can turn on in **Settings → Experimental**.<br><br>
       <a href="apps/gcode-web/guide/editor.md">Editor guide →</a>
     </td>
     <td width="33%" valign="top">
@@ -88,8 +88,8 @@ projects, a Git client with hunk-level staging, and AI-written commit messages. 
 ## Code with context
 
 - **Language servers.** TypeScript and JavaScript, Rust, Python, Go, Swift and C/C++/Objective-C: diagnostics, completion, hover, go to
-  definition, find references, rename and Quick Fix. They run only for projects you approve, and **Settings → Language servers** shows
-  which are found. TypeScript is bundled on macOS; install the others yourself.
+  definition, find references, rename and Quick Fix. They are off until you turn them on (the first file of a language offers it) and run only for projects you approve;
+  **Settings → Language servers** shows which are found. TypeScript is bundled on macOS; install the others yourself.
 - **Find your way.** Go to File, go to any symbol in the project, outline, clickable breadcrumbs, and Go to Package for monorepos.
 - **More than text.** Preview Markdown, SVG and images, view JSON as a tree and CSV or TSV as a table, and inspect binary files as
   hexadecimal.

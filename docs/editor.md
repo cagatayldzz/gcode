@@ -193,12 +193,16 @@ table `ws_language::ADAPTERS`; `ws_language::find_server_with` picks the program
 
 Project folders are searched only inside the trusted root. **Settings → Language servers** shows for each family whether its program was
 found or is running, copies the install command (nothing is installed for the user), turns a family off, chooses another program and
-restarts the running servers. The choices are `disabled_language_servers` and `language_server_programs` in `preferences.json`; a
+restarts the running servers. The choices are `enabled_language_servers`, `offered_language_servers` and `language_server_programs` in `preferences.json`; a
 change restarts the servers of the open files.
 
+Every server is off until the user turns it on. The first time a file of a language is opened in a trusted project whose server is installed, a notice that stays until it is closed offers it, with a **Turn on** button (`offer_language_server`; each family is offered once, remembered in `offered_language_servers`). Settings → Language servers has the same switches.
 Servers start only for a folder the user trusted (project settings → language servers), because a server runs project code: Cargo build
 scripts and procedural macros for rust-analyzer, the project's environment for Python. A server that stops is restarted after 0.75 s,
 then 1.5 s, 3 s… (at most 30 s), and after five stops within five minutes it is left stopped with a notification (`ws_language::Backoff`).
+A server that stops before it answers the initialization (`Session::started` is false: a rustup shim whose component is not installed, a program of the wrong
+kind) is never restarted, since it would stop the same way each time. One notification gives the first line it wrote to its error output
+(`Session::exit_detail`, the beginning of which is kept while the rest is drained) and the install command of its family.
 
 ## Rename Symbol
 

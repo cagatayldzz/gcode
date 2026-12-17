@@ -83,7 +83,7 @@ impl LanguageServers {
     let palette = colors(cx);
     let preferences = &self.model.read(cx).preferences;
     let family = adapter.family;
-    let enabled = !preferences.disabled_language_servers.iter().any(|name| name == family);
+    let enabled = preferences.enabled_language_servers.iter().any(|name| name == family);
     let chosen = preferences.language_server_programs.get(family).cloned();
     let found = self.found.as_ref().map(|found| found.get(family).cloned());
     // The project's own TypeScript server and the bundled one are found per project, so their absence here says little.
@@ -142,9 +142,9 @@ impl LanguageServers {
           .child(Switch::new(SharedString::from(format!("server-enabled-{family}"))).checked(enabled).on_click(move |value, _, cx| {
             let on = *value;
             store.update(cx, |preferences| {
-              preferences.disabled_language_servers.retain(|name| name != family);
-              if !on {
-                preferences.disabled_language_servers.push(family.to_owned());
+              preferences.enabled_language_servers.retain(|name| name != family);
+              if on {
+                preferences.enabled_language_servers.push(family.to_owned());
               }
             })
           })),

@@ -26,9 +26,8 @@ fn preferences_survive_a_save_and_load() {
     sidebar_width: Some(412),
     language_projects: vec![PathBuf::from("/work/app")],
     agent_environment: vec!["EXAMPLE_API_KEY".into()],
-    disabled_language_servers: vec!["python".into()],
-    sticky_scroll: false,
-    inline_blame: false,
+    enabled_language_servers: vec!["python".into()],
+    offered_language_servers: vec!["rust".into(), "go".into()],
     shell_integration: false,
     favorite_commands: vec!["Settings".into()],
     sidebar_hidden: true,
@@ -205,5 +204,25 @@ fn experiments_are_off_until_turned_on_and_unknown_names_are_dropped() {
   preferences.set_experiment(Experiment::TerminalDragDock, true);
   preferences.set_experiment(Experiment::TerminalDragDock, false);
   assert!(!preferences.experiment_enabled(Experiment::TerminalDragDock));
+  std::fs::remove_dir_all(dir).unwrap();
+}
+
+// Language servers and the experiments start off; the offer of a server is remembered per language.
+#[test]
+fn language_servers_are_off_by_default_and_the_offer_is_remembered() {
+  let preferences = Preferences::default();
+  assert!(preferences.enabled_language_servers.is_empty());
+  assert!(preferences.offered_language_servers.is_empty());
+  let dir = std::env::temp_dir().join(format!("ws-preferences-servers-{}", std::process::id()));
+  std::fs::create_dir_all(&dir).unwrap();
+  let file = dir.join("preferences.json");
+  std::fs::write(&file, r#"{"disabled_language_servers": ["go"]}"#).unwrap();
+  assert!(Preferences::load(&file).enabled_language_servers.is_empty(), "the old list of turned off servers changes nothing");
+  std::fs::write(&file, r#"{"enabled_language_servers": ["rust"], "offered_language_servers": ["rust", "go"]}"#).unwrap();
+  let loaded = Preferences::load(&file);
+  assert_eq!(
+    (loaded.enabled_language_servers, loaded.offered_language_servers),
+    (vec!["rust".to_string()], vec!["rust".to_string(), "go".to_string()])
+  );
   std::fs::remove_dir_all(dir).unwrap();
 }

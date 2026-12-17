@@ -63,6 +63,10 @@ Highlighting comes from tree-sitter grammars through GPUI Kit, plus a few line-b
 
 The status bar shows the language of the open file.
 
+Language servers are off until you turn them on: the first time you open a file of a language whose server is installed, a notice
+with a **Turn on** button stays on screen until you close it, and **Settings → Language servers** has a switch for each. Sticky scroll and inline
+blame are experiments in **Settings → Experimental**.
+
 To use JavaScript and TypeScript diagnostics, completion, hover and Go to Definition, open the Command Palette with ⇧⌘P and choose
 **Enable Language Servers for This Project** (⌘-clicking a name in a project that is not approved yet offers the same with an **Enable** button).
 Confirm only for a project whose code you trust. The approval is remembered for that project, so it is asked once.

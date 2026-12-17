@@ -4,7 +4,11 @@
 use super::*;
 use futures::StreamExt as _;
 use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity, Position};
+use gpui_kit::component::{button::Button, notification::Notification};
 use ws_language::{Problem, Server, Session, Severity, UpdateKind};
+
+/// Identifies the notice that offers a language server, so the button can close it.
+struct LanguageServerOffer;
 
 /// How long typing pauses before the language server is told the new text.
 const SYNC_DELAY: Duration = Duration::from_millis(300);
@@ -151,7 +155,12 @@ impl EditorPanel {
       .or_insert_with(|| ws_language::find_server_with(path, self.trusted_language_root.as_deref(), &settings))
       .clone();
     self.applied_server_settings = settings;
-    let Some(server) = server else { return };
+    let Some(server) = server else {
+      // The settings were stored as the applied ones just above; the offer reads them from there.
+      let applied = self.applied_server_settings.clone();
+      self.offer_language_server(path, &applied, window, cx);
+      return;
+    };
     let text = file.state.read(cx).value();
     // The first file of a server starts it; the rest reuse the session.
     if let std::collections::hash_map::Entry::Vacant(slot) = self.languages.entry(server.key()) {
@@ -160,6 +169,45 @@ impl EditorPanel {
     if let Some(Some(language)) = self.languages.get(&server.key()) {
       language.session.sync(path, &text);
     }
+  }
+
+  /// Offers to turn on the server of a language, once, when the first file of that language is opened in a trusted project and the
+  /// server is off but its program is installed. The notice stays until it is closed, and its button turns the server on.
+  fn offer_language_server(&mut self, path: &Path, settings: &ws_language::ServerSettings, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(store) = self.tab_preferences.clone() else { return };
+    let Some(family) = ws_language::language_id(path).map(ws_language::family_of) else { return };
+    // Nothing to offer for a server the user already chose, or one that was offered before.
+    if !settings.disabled.contains(family) || store.0.read(cx).preferences.offered_language_servers.iter().any(|name| name == family) {
+      return;
+    }
+    // An offer is only useful when turning the server on would start something.
+    let on = ws_language::ServerSettings { disabled: Default::default(), programs: settings.programs.clone() };
+    if ws_language::find_server_with(path, self.trusted_language_root.as_deref(), &on).is_none() {
+      return;
+    }
+    // Remembered first, so the same language is never offered twice, whatever the user does with the notice.
+    store.update(cx, |preferences| preferences.offered_language_servers.push(family.to_owned()));
+    let label = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == family).map_or(family, |adapter| adapter.label);
+    let family = family.to_owned();
+    window.push_notification(
+      Notification::info(format!(
+        "The {label} language server is off. Turn it on to see errors and get completions and navigation. It runs code of this project."
+      ))
+      .title("Language server")
+      .action(move |_, _, _| {
+        let (store, family) = (store.clone(), family.clone());
+        Button::new("turn-on-language-server").primary().small().label("Turn on").on_click(move |_, window, cx| {
+          store.update(cx, |preferences| {
+            if !preferences.enabled_language_servers.contains(&family) {
+              preferences.enabled_language_servers.push(family.clone());
+            }
+          });
+          window.remove_notification::<LanguageServerOffer>(cx);
+        })
+      })
+      .id::<LanguageServerOffer>(),
+      cx,
+    );
   }
 
   /// Start the server and retain the task that receives document updates.
@@ -199,7 +247,8 @@ impl EditorPanel {
           return;
         }
       }
-      let wait = this.update_in(cx, |this, window, cx| this.language_disconnected(&server, window, cx)).unwrap_or(None);
+      let (started, detail) = (connection.started(), connection.exit_detail());
+      let wait = this.update_in(cx, |this, window, cx| this.language_disconnected(&server, started, &detail, window, cx)).unwrap_or(None);
       let Some(wait) = wait else { return };
       cx.background_executor().timer(wait).await;
       let _ = this.update_in(cx, |this, window, cx| {
@@ -230,7 +279,9 @@ impl EditorPanel {
 
   /// Clear stale server state and decide whether to restart the connection, and after how long. The waits double with every stop
   /// that happens within five minutes; after five the server is left stopped and the notification says how to start it again.
-  fn language_disconnected(&mut self, server: &Server, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
+  /// A server that never answered the initialization (a program that is not really installed, a wrong version) is not restarted at
+  /// all: it would stop the same way every time, so one notification names the reason and how to install it.
+  fn language_disconnected(&mut self, server: &Server, started: bool, detail: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
     let files = self.language_files(server);
     if files.is_empty() {
       return None;
@@ -240,6 +291,19 @@ impl EditorPanel {
         file.clear_server_overlays(cx);
       }
       self.take_problems(path, Vec::new(), cx);
+    }
+    if !started {
+      let install = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == server.family).map(|adapter| adapter.install).unwrap_or_default();
+      // The server's own sentence often ends with a full stop already, and the message adds its own.
+      let reason = if detail.is_empty() { "it stopped right after it was started".to_string() } else { detail.trim_end_matches('.').to_string() };
+      window.push_notification(
+        crate::failure(format!(
+          "The {} language server could not start: {reason}. Install it with `{install}`, then disable and enable language servers.",
+          server.family
+        )),
+        cx,
+      );
+      return None;
     }
     let wait = self.language_restarts.entry(server.key()).or_default().next(std::time::Instant::now());
     match wait {
@@ -411,7 +475,13 @@ impl EditorPanel {
 /// The server choices stored in the profile's preferences.
 pub(crate) fn server_settings(preferences: &ws_storage::Preferences) -> ws_language::ServerSettings {
   ws_language::ServerSettings {
-    disabled: preferences.disabled_language_servers.iter().cloned().collect(),
+    // A server is off until the user turned it on, so the families not listed are the disabled ones.
+    disabled: ws_language::ADAPTERS
+      .iter()
+      .map(|adapter| adapter.family)
+      .filter(|family| !preferences.enabled_language_servers.iter().any(|name| name == family))
+      .map(str::to_owned)
+      .collect(),
     programs: preferences.language_server_programs.clone(),
   }
 }

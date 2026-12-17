@@ -13,16 +13,22 @@ use std::{
 pub enum Experiment {
   /// Move the terminal panel by dragging its top edge onto a side of the window.
   TerminalDragDock,
+  /// Write who last changed the cursor's line after its text.
+  InlineBlame,
+  /// Keep the headers of the blocks around the first visible line above the text.
+  StickyScroll,
 }
 
 impl Experiment {
   /// Every experiment, in the order Settings lists them.
-  pub const ALL: &'static [Experiment] = &[Self::TerminalDragDock];
+  pub const ALL: &'static [Experiment] = &[Self::TerminalDragDock, Self::InlineBlame, Self::StickyScroll];
 
   /// The persisted name of the experiment.
   pub fn id(self) -> &'static str {
     match self {
       Self::TerminalDragDock => "terminal_drag_dock",
+      Self::InlineBlame => "inline_blame",
+      Self::StickyScroll => "sticky_scroll",
     }
   }
 
@@ -30,12 +36,16 @@ impl Experiment {
   pub fn title(self) -> &'static str {
     match self {
       Self::TerminalDragDock => "Drag the terminal to a side",
+      Self::InlineBlame => "Inline blame",
+      Self::StickyScroll => "Sticky scroll",
     }
   }
 
   /// What Settings says the experiment does.
   pub fn description(self) -> &'static str {
     match self {
+      Self::InlineBlame => "Writes who last changed the line with the cursor, and when, after its text.",
+      Self::StickyScroll => "Keeps the lines that open the current function or block in sight above the text. Off for large files.",
       Self::TerminalDragDock => {
         "Shows a grip at the top of the terminal panel. Drag it onto Full area, Below the editor or Right of the editor to move the panel. The Layout commands work without it."
       }
@@ -266,14 +276,12 @@ pub struct Preferences {
   /// Names of inherited environment variables that agent sessions may keep although they look like credentials. Agent sessions start
   /// without the cloud tokens and keys of the app's environment; a name listed here is the user's opt-in for one of them.
   pub agent_environment: Vec<String>,
-  /// Language families whose server the user turned off (`typescript`, `rust`…).
-  pub disabled_language_servers: Vec<String>,
+  /// Language families whose server the user turned on (`typescript`, `rust`…). A server is off until it is listed here.
+  pub enabled_language_servers: Vec<String>,
+  /// Language families whose server was offered once, when the first file of that language was opened; it is not offered again.
+  pub offered_language_servers: Vec<String>,
   /// The program the user chose for a family's language server.
   pub language_server_programs: BTreeMap<String, PathBuf>,
-  /// Keep the headers of the blocks around the first visible line above the text.
-  pub sticky_scroll: bool,
-  /// Write who last changed the cursor's line after its text.
-  pub inline_blame: bool,
   /// Have zsh and bash report where commands start and how they end.
   pub shell_integration: bool,
   /// The palette commands the user starred, by their English title.
@@ -310,10 +318,9 @@ impl Default for Preferences {
       sidebar_width: None,
       language_projects: Vec::new(),
       agent_environment: Vec::new(),
-      disabled_language_servers: Vec::new(),
+      enabled_language_servers: Vec::new(),
+      offered_language_servers: Vec::new(),
       language_server_programs: BTreeMap::new(),
-      sticky_scroll: true,
-      inline_blame: true,
       shell_integration: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
@@ -366,7 +373,6 @@ impl Preferences {
       sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
-      sticky_scroll: root.get("sticky_scroll").and_then(Value::as_bool).unwrap_or(true),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
@@ -374,8 +380,8 @@ impl Preferences {
       favorite_commands: strings(root.get("favorite_commands")),
       // Unknown names (an experiment that was removed) are ignored instead of failing the whole file.
       experiments: strings(root.get("experiments")).iter().filter_map(|id| Experiment::from_id(id)).collect(),
-      inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
-      disabled_language_servers: strings(root.get("disabled_language_servers")),
+      enabled_language_servers: strings(root.get("enabled_language_servers")),
+      offered_language_servers: strings(root.get("offered_language_servers")),
       language_server_programs: root
         .get("language_server_programs")
         .and_then(Value::as_object)
@@ -408,15 +414,14 @@ impl Preferences {
       "sidebar_width": self.sidebar_width,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
-      "sticky_scroll": self.sticky_scroll,
-      "inline_blame": self.inline_blame,
       "shell_integration": self.shell_integration,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
       "experiments": self.experiments.iter().map(|experiment| experiment.id()).collect::<Vec<_>>(),
-      "disabled_language_servers": self.disabled_language_servers,
+      "enabled_language_servers": self.enabled_language_servers,
+      "offered_language_servers": self.offered_language_servers,
       "language_server_programs": self
         .language_server_programs
         .iter()

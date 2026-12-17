@@ -157,3 +157,27 @@ fn repeated_restarts_stay_quick_and_stop_each_server() {
   println!("language server restart: {average:?} on average over {ROUNDS} rounds");
   assert!(average < std::time::Duration::from_secs(2), "a restart took {average:?}");
 }
+
+/// A server that exits before it answers the initialization is reported as never started, with the line it wrote as the reason.
+#[test]
+fn a_server_that_exits_at_once_is_reported_as_never_started_with_its_reason() {
+  let root = tempfile::tempdir().unwrap();
+  let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/exit_at_once.sh");
+  let server = Server { program, args: Vec::new(), root: root.path().to_path_buf(), family: "rust" };
+  let (session, mut updates) = Session::start(&server).unwrap();
+  // The updates end when the connection does.
+  assert!(block_on(updates.next()).is_none());
+  assert!(!session.started());
+  assert!(session.exit_detail().contains("Unknown binary 'rust-analyzer'"), "{}", session.exit_detail());
+}
+
+/// A server that answered the initialization counts as started, so a later crash is restarted with a backoff.
+#[test]
+fn a_server_that_answered_the_initialization_counts_as_started() {
+  let root = tempfile::tempdir().unwrap();
+  let path = root.path().join("index.ts");
+  let (session, mut updates) = Session::start(&server(root.path(), "protocol")).unwrap();
+  session.sync(&path, "🦀 workspace");
+  assert!(block_on(updates.next()).is_some());
+  assert!(session.started());
+}
