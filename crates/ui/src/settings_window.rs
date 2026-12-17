@@ -31,7 +31,7 @@ use gpui_kit::{
 };
 use std::path::PathBuf;
 use ws_storage::{
-  FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES,
+  Experiment, FontChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES,
   TERMINAL_SCROLLBACK,
 };
 
@@ -48,14 +48,16 @@ pub(crate) enum Page {
   Accounts,
   Secrets,
   Trust,
+  Experimental,
   About,
 }
 
 /// The headings of the list on the left and the pages under each.
-const SECTIONS: [(&str, &[Page]); 4] = [
+const SECTIONS: [(&str, &[Page]); 5] = [
   ("Application", &[Page::General, Page::Editor, Page::LanguageServers, Page::ActivityBar]),
   ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
   ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust]),
+  ("Labs", &[Page::Experimental]),
   ("Product", &[Page::About]),
 ];
 
@@ -78,6 +80,7 @@ impl Page {
       Self::Accounts => "Accounts",
       Self::Secrets => "Secrets",
       Self::Trust => "Trust",
+      Self::Experimental => "Experimental",
       Self::About => "About",
     }
   }
@@ -95,6 +98,7 @@ impl Page {
       Self::Accounts => "icons/key-round.svg",
       Self::Secrets => "icons/lock-keyhole.svg",
       Self::Trust => "icons/shield-check.svg",
+      Self::Experimental => "icons/flask-conical.svg",
       Self::About => "icons/info.svg",
     }
   }
@@ -117,6 +121,7 @@ impl Page {
       ),
       Self::Secrets => "Passwords and keys shared by every project. A program gets one as an environment variable only in a trusted project and with access from the secret's menu. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
       Self::Trust => "The projects you trust to run their own scripts, language servers and agent instructions, and the secrets each may receive. Everything is denied until you trust a project. Take trust or a secret back here.".into(),
+      Self::Experimental => "New features that are not settled yet. Each is off until you turn it on, and may change or be removed. Tell us which ones you like.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }
   }
@@ -136,6 +141,7 @@ impl Page {
         "password key token environment variable env keychain signing api secret terminal import export backup bundle dotenv rename select"
       }
       Self::Trust => "trust trusted project revoke permission access secret grant language server script agent extension security",
+      Self::Experimental => "experiment experimental beta labs preview feature flag new opt in toggle",
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
   }
@@ -490,6 +496,27 @@ impl SettingsWindow {
     )
   }
 
+  /// Build the page of experimental features: one switch for each, all off until the user turns them on.
+  fn experimental(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let rows = Experiment::ALL
+      .iter()
+      .copied()
+      .map(|experiment| {
+        let store = self.store.clone();
+        row(
+          experiment.title(),
+          experiment.description(),
+          Switch::new(experiment.id())
+            .checked(self.store.0.read(cx).preferences.experiment_enabled(experiment))
+            .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.set_experiment(experiment, *value))),
+          &palette,
+        )
+      })
+      .collect();
+    card(&palette, rows)
+  }
+
   /// Build the appearance and behavior settings for the editor.
   fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
@@ -739,6 +766,7 @@ impl SettingsWindow {
       Page::Accounts => self.accounts.clone().into_any_element(),
       Page::Secrets => self.secrets.clone().into_any_element(),
       Page::Trust => self.trust.clone().into_any_element(),
+      Page::Experimental => self.experimental(cx).into_any_element(),
       Page::About => self.about(cx).into_any_element(),
     };
     let page = self.page;

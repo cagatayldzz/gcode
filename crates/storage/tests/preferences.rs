@@ -33,6 +33,7 @@ fn preferences_survive_a_save_and_load() {
     favorite_commands: vec!["Settings".into()],
     sidebar_hidden: true,
     terminal_dock: ws_storage::TerminalDock::Bottom,
+    experiments: [ws_storage::Experiment::TerminalDragDock].into(),
     theme_colors: [("dark.text".to_string(), "#abcdef".to_string())].into(),
     language_server_programs: [("rust".to_owned(), PathBuf::from("/opt/tools/rust-analyzer"))].into(),
   };
@@ -183,4 +184,26 @@ fn malformed_appearance_settings_fall_back_to_defaults_instead_of_failing() {
   assert_eq!(loaded.explorer_font_size, defaults.explorer_font_size);
   assert_eq!(loaded.terminal_scrollback, defaults.terminal_scrollback);
   assert_eq!(loaded.locale, "");
+}
+
+// Experiments are off by default, are kept when turned on, and a name that no longer exists is ignored.
+#[test]
+fn experiments_are_off_until_turned_on_and_unknown_names_are_dropped() {
+  use ws_storage::Experiment;
+
+  let dir = std::env::temp_dir().join(format!("ws-preferences-experiments-{}", std::process::id()));
+  std::fs::create_dir_all(&dir).unwrap();
+  let file = dir.join("preferences.json");
+  for experiment in Experiment::ALL {
+    assert!(!Preferences::default().experiment_enabled(*experiment));
+  }
+  std::fs::write(&file, r#"{"experiments": ["terminal_drag_dock", "removed_long_ago"]}"#).unwrap();
+  let loaded = Preferences::load(&file);
+  assert!(loaded.experiment_enabled(Experiment::TerminalDragDock));
+  assert_eq!(loaded.experiments.len(), 1);
+  let mut preferences = Preferences::default();
+  preferences.set_experiment(Experiment::TerminalDragDock, true);
+  preferences.set_experiment(Experiment::TerminalDragDock, false);
+  assert!(!preferences.experiment_enabled(Experiment::TerminalDragDock));
+  std::fs::remove_dir_all(dir).unwrap();
 }

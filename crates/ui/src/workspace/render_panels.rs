@@ -504,7 +504,10 @@ impl Workspace {
     let headers = true;
     v_flex()
       .size_full()
-      .child(self.terminal_grip(cx))
+      // The grip that drags the panel exists only while the experiment is on.
+      .when(self.settings.read(cx).preferences.experiment_enabled(ws_storage::Experiment::TerminalDragDock), |panel| {
+        panel.child(self.terminal_grip(cx))
+      })
       .children(strip)
       .child(div().flex_1().min_h_0().child(self.render_pane_node(&node, headers, &root.to_string_lossy(), cx)))
       .into_any_element()
@@ -570,7 +573,8 @@ impl Workspace {
             .xsmall()
             .icon(Icon::empty().path("icons/ellipsis.svg").size_4())
             .tooltip("More")
-            .dropdown_menu(move |menu, _, _| {
+            // The menu grows to the left from the button's right edge, so it stays inside the window at the panel's top right.
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
               let (tab, vertical, horizontal, restart, close) =
                 (menu_workspace.clone(), menu_workspace.clone(), menu_workspace.clone(), menu_workspace.clone(), menu_workspace.clone());
               let (vertical_terminal, horizontal_terminal, restart_terminal, close_terminal) =

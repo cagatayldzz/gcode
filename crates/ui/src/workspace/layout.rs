@@ -1,4 +1,4 @@
-//! How the window is arranged: where the terminal panel docks, dragging it elsewhere, layout presets and Zen Mode. Only what is
+//! How the window is arranged: where the terminal panel docks, dragging it elsewhere (an experiment), layout presets and Zen Mode. Only what is
 //! shown changes; open files and running shells stay as they are.
 
 use super::{TerminalPlace, Workspace};
@@ -108,7 +108,11 @@ impl Workspace {
 
   /// The places the dragged panel can be dropped on, drawn over the main area while it is dragged.
   pub(super) fn terminal_drop_zones(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if !self.dragging_terminal || !cx.has_active_drag() {
+    // Without the experiment no grip starts a drag, and a drag left over from turning it off draws nothing.
+    if !self.settings.read(cx).preferences.experiment_enabled(ws_storage::Experiment::TerminalDragDock)
+      || !self.dragging_terminal
+      || !cx.has_active_drag()
+    {
       return None;
     }
     let zone = |id: &'static str, label: &'static str, place: TerminalPlace, cx: &mut Context<Self>| {
