@@ -5,12 +5,15 @@ use serde_json::Value;
 #[cfg(target_os = "macos")]
 use std::{process::Command, time::Duration};
 
+#[cfg(target_os = "macos")]
 /// How long a quick query of the simulator tools may take.
 const SHORT: Duration = Duration::from_secs(30);
 
+#[cfg(target_os = "macos")]
 /// How long booting, waiting for a boot and deleting may take.
 const LONG: Duration = Duration::from_secs(180);
 
+#[cfg(target_os = "macos")]
 /// Runs a fixed simulator tool with a time limit. A tool that cannot start, does not finish or fails is described after `doing`.
 fn tool(program: &str, arguments: &[&str], limit: Duration, doing: &str) -> Result<ws_process::Output, String> {
   let output = ws_process::run(&ws_process::Invocation::new(program).args(arguments.iter().copied()).timeout(limit), None)
