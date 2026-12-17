@@ -245,6 +245,47 @@ this machine. A file of a newer format is refused. Folders that do not exist on 
 notification says how many, so the project page can clone or relocate them. The window layout, per-project environment profiles, project
 templates and favorite commands are not part of it.
 
+## Backup archive
+
+`ws_storage::Archive` (`backup.rs`) is one file that holds everything worth carrying to another machine; `ws_storage::create_backup` and
+`restore_backup` (`backup_data.rs`) fill it and put it back, `ws_hosting::secrets_backup` adds the sealed secrets, and `ws-cli backup
+create|verify|restore` runs all of it (the app will call the same functions). The file is private to the user (mode 0600).
+
+```json
+{
+  "manifest": { "format_version": 1, "app_version": "...", "created": 1800000000, "profiles": [{ "id": "default", "name": "Default" }],
+                "secrets_included": false, "notes": ["..."], "sections": [{ "name": "projects/default", "size": 123, "sha256": "..." }] },
+  "sections": { "projects/default": "{ \"documents\": { \"projects.json\": { ... } } }" }
+}
+```
+
+- **Sections** are independent, so a restore can take some: `profiles`, `settings` (the documents shared by every profile:
+  `keybindings`, `environments`, `templates`, `ssh_profiles`, `extensions`, `commit`, `window`, `recent`), and for each profile
+  `settings/<id>` (`preferences.json`), `projects/<id>`, `accounts/<id>` and `trust/<id>`, plus the sealed `secrets`. A section is the text its
+  owner wrote; the manifest holds its size and SHA-256, and `verify` checks both without a password.
+- Documents are read through the schema registry, so versions are migrated and retired keys (the plain-text `api_key` of `commit.json`) are
+  gone. Keys this build does not know stay in their document, and sections or manifest keys of a newer build are kept when the file is read
+  and written again. A format newer than this build is refused; an unknown section is reported and left alone by a restore.
+- Paths under the home folder are written as `~/…` (only in the places that hold a path, never in free text), and clone addresses lose any
+  user name or token. A restore expands them for the machine it runs on.
+- **Left out on purpose** (`BACKUP_EXCLUDED`): `index/`, `logs/`, the launch markers, `update-failed`, `notifications.json`,
+  `activity.log`, `secret-files/`, `editor-recovery/`, `local-history/` and `terminal_layouts.json`. A test lists the data folder and fails
+  for a file that no section carries and no exclusion names, so a new file cannot be forgotten.
+- **Environment profiles** hold plain variables. A variable whose name or value looks like a credential is left out of the archive and
+  reported by name in the warnings; keep credentials in Secrets.
+- **Secrets** (text, long text, files and their categories and descriptions) are read from the credential store, sealed with the same
+  Argon2id and XChaCha20-Poly1305 bundle as **Export all**, and stored as `secrets`. Without a password the section is absent and the
+  manifest says so. A secret with no value in the credential store is left out and reported, never fatal; the file only counts them. A wrong
+  password and a changed section are refused alike. Export all on the Secrets page is unchanged.
+- **Accounts** keep service, host, organization and user only; a restore lists them so the user signs in again.
+- **Trust** and credential grants are exported, but a restore only lists them (with the folders that do not exist here). They are written only
+  when the user says so (`--apply-trust`), so a restore never trusts a project or grants a secret by itself.
+- A restore verifies the archive first and writes nothing when it is damaged. It replaces documents (the replaced file stays as `<name>.bak`),
+  never removes or renames a local profile, adds the profiles the restored data belongs to, keeps projects whose folder is missing and
+  reports them, and with `--dry-run` writes nothing.
+- The password is read from the terminal without echo, from a file (`--password-file`, which may be `/dev/fd/N`) or from the standard input
+  (`--password-stdin`), never from an argument.
+
 ## Environment profiles
 
 `environments.json` keeps, per project (by its canonical folder), named profiles of plain `NAME=value` variables and which one is

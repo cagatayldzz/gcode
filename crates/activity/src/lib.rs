@@ -8,7 +8,7 @@
 
 mod redact;
 
-pub use redact::{is_sensitive_file, redact_diff, redact_text, scan_diff, Finding};
+pub use redact::{is_credential_name, is_sensitive_file, redact_diff, redact_text, scan_diff, Finding};
 
 use std::{
   collections::VecDeque,

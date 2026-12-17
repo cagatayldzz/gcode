@@ -1,5 +1,7 @@
 //! Persistent state for the app, stored under `~/Library/Application Support/<name>`.
 
+mod backup;
+mod backup_data;
 mod crash_log;
 mod files;
 mod launch_guard;
@@ -25,7 +27,13 @@ mod schema;
 mod trust;
 mod window;
 
-pub use crash_log::{format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
+pub use backup::{
+  split_name, Archive, Manifest, ProfileEntry, SectionInfo, Verification, FORMAT_VERSION as BACKUP_FORMAT_VERSION, KNOWN_KINDS, SECRETS_SECTION,
+};
+pub use backup_data::{
+  create as create_backup, restore as restore_backup, uncovered, Created, RestoreOptions, RestoreReport, TrustReview, EXCLUDED as BACKUP_EXCLUDED,
+};
+pub use crash_log::{file_stamp, format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
 pub use environments::{Environments, ProjectEnvironments, DEFAULT_ENVIRONMENT, MAX_VALUE, MAX_VARIABLES};
 pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, write_private, FileVersion};
 pub use keybindings::{conflicts, normalize_keys, KeyEntry, KeyOverrides, Override};

@@ -9546,9 +9546,12 @@ dependencies = [
 name = "ws-cli"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde_json",
+ "tempfile",
  "ws-git",
  "ws-hosting",
+ "ws-product",
  "ws-storage",
  "ws-tracker",
 ]
@@ -9711,6 +9714,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "unicode-width",
+ "ws-activity",
  "ws-product",
 ]
 
