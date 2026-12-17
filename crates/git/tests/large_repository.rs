@@ -24,6 +24,10 @@ fn large() -> tempfile::TempDir {
 /// Writes `FILES` files and `COMMITS` commits that each touch `hot.txt` and one more file.
 fn build(dir: &Path) {
   let repository = git2::Repository::init_opts(dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  // The commit made through the `git` program needs an identity; a CI runner has no global one, so the test repository carries its own.
+  let mut config = repository.config().unwrap();
+  config.set_str("user.name", "Ada").unwrap();
+  config.set_str("user.email", "ada@example.com").unwrap();
   for index in 0..FILES {
     let folder = dir.join(format!("module_{:02}", index % 50));
     fs::create_dir_all(&folder).unwrap();
