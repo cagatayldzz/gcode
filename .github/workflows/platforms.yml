@@ -7,10 +7,10 @@
 
 name: Platforms
 
+# Not run per change: with no cache a run takes 15 to 25 minutes, and the checks of a commit are meant to be done in one to two
+# minutes. It runs once a week, and from the Actions tab (Run workflow) before a release or after a change to the terminal, the
+# credential store or the start of the app.
 on:
-  push:
-    branches: [main]
-  pull_request:
   schedule:
     - cron: "11 4 * * 3"
   workflow_dispatch:

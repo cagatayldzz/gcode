@@ -118,7 +118,8 @@ asks for one macOS runner only, for the build: the tests on macOS are those of *
 
 A release build takes a few minutes with its Rust cache and about a quarter of an hour without. GitHub keeps 10 GB of cache per
 repository and drops the least recently used entries beyond that, and entries unused for seven days. So only **CI** and the release
-builds keep a cache; **Platforms** and **Quality** compile from scratch.
+builds keep a cache; **Platforms** and **Quality** compile from scratch, so they do not run per change: **Platforms** runs weekly and by hand
+(Actions → Platforms → Run workflow), **Quality** weekly and by hand.
 
 ### Failures and retries
 
