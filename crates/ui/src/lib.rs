@@ -3,6 +3,8 @@
 mod activity_panel;
 mod all_changes;
 mod assets;
+mod backup_page;
+mod backup_service;
 mod change_view;
 mod close_order;
 mod command_history;
@@ -175,6 +177,12 @@ actions!(
     ShowWelcome,
     // Picks a backup file, shows what restoring it would change and restores it after confirmation.
     RestoreFromBackup,
+    // Makes a backup now, into the destination folder chosen in Settings → Backup.
+    BackUpNow,
+    // Picks a backup file and checks its manifest and hashes without changing any data.
+    VerifyBackup,
+    // Opens Settings on the Backup page.
+    ShowBackupSettings,
     // Renames the symbol under the cursor through its language server, after a preview.
     RenameSymbol,
     // Finds a declaration by name anywhere in the project through the language server.
@@ -346,6 +354,8 @@ pub fn init(cx: &mut App) {
     Ok(_) => {}
     Err(error) => eprintln!("Could not roll back an interrupted restore: {error}"),
   }
+  // Automatic backups run from one owner for the whole app.
+  backup_service::BackupService::start(cx);
   syntax::register_highlights();
   notification_log::start();
   profiles::init(cx);

@@ -192,7 +192,7 @@ impl Workspace {
     .detach();
   }
 
-  /// Lists what is left to do after a restore, and offers to quit so the restored data is loaded, or to undo the restore.
+  /// Lists what is left to do after a restore, and offers to restart so the restored data is loaded, or to undo the restore.
   fn show_restore_checklist(&mut self, done: Restored, window: &mut Window, cx: &mut Context<Self>) {
     let muted = cx.theme().muted_foreground;
     let workspace = cx.entity();
@@ -224,7 +224,7 @@ impl Workspace {
         lines.push(format!("… and {} more folders that are not here.", report.missing_projects.len() - LISTED));
       }
       lines.push("Language servers stay off until you enable them for a project.".to_owned());
-      lines.push("Quit and open the app again to load the restored data; until then, changes you make can overwrite it.".to_owned());
+      lines.push("Restart the app to load the restored data; until then, changes you make can overwrite it.".to_owned());
       let undo = workspace.clone();
       dialog.centered_modal().title("Backup restored").width(px(520.)).p_5().child(
         v_flex()
@@ -246,9 +246,10 @@ impl Workspace {
                 window.close_dialog(cx);
                 undo.update(cx, |this, cx| this.undo_restore_point(window, cx));
               }))
-              .child(Button::new("restore-quit").primary().label("Quit now").on_click(|_, window, cx| {
+              .child(Button::new("restore-quit").primary().label("Restart now").on_click(|_, window, cx| {
                 window.close_dialog(cx);
-                window.dispatch_action(Box::new(crate::Quit), cx);
+                // The app saves unsaved text of every window, then starts again with the restored data.
+                crate::profiles::restart(cx);
               })),
           ),
       )
@@ -260,8 +261,10 @@ impl Workspace {
     cx.spawn_in(window, async move |this, cx| {
       let undone = cx.background_spawn(async move { run_engine(backup::undo) }).await;
       let _ = this.update_in(cx, |_, window, cx| match undone {
-        Ok(undone) => window
-          .push_notification(Notification::success(format!("The restore was undone ({} file(s)). Quit and open the app again.", undone.files)), cx),
+        Ok(undone) => window.push_notification(
+          Notification::success(format!("The restore was undone ({} file(s)). Restart the app to load what was put back.", undone.files)),
+          cx,
+        ),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })

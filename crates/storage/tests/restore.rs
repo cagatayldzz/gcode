@@ -319,3 +319,50 @@ fn the_reader_has_limits() {
   fs::File::create(&big).unwrap().set_len(MAX_ARCHIVE_BYTES + 1).unwrap();
   assert!(Archive::read(&big).unwrap_err().contains("larger"));
 }
+
+/// The saved versions, the drafts and the terminal layouts travel only when chosen, are sized before the backup, and come back byte for byte.
+#[test]
+fn the_optional_sections_are_off_by_default_and_come_back_when_chosen() {
+  use ws_storage::{add_extras, estimate_extras, Extras};
+  let (source, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+  put(&source.path().join("preferences.json"), json!({ "theme": "dark" }));
+  let version: Vec<u8> = (0..=255u8).collect();
+  fs::create_dir_all(source.path().join("local-history/abc123")).unwrap();
+  fs::write(source.path().join("local-history/abc123/1700000000000"), &version).unwrap();
+  fs::create_dir_all(source.path().join("editor-recovery")).unwrap();
+  fs::write(source.path().join("editor-recovery/draft1.json"), b"{\"text\":\"unsaved\"}").unwrap();
+  let code = home.path().join("code/app").to_string_lossy().into_owned();
+  put(&source.path().join("terminal_layouts.json"), json!({ "projects": { code.clone(): { "tabs": [] } } }));
+  let mut archive = create_backup(source.path(), home.path(), &[], "1", 1).unwrap().archive;
+  assert!(archive.section_names().iter().all(|name| !name.starts_with("history") && !name.starts_with("recovery") && name != "terminals"));
+  let sizes = estimate_extras(source.path(), &[], Extras { history: true, recovery: true, terminals: true });
+  assert_eq!(sizes.iter().find(|(name, _)| name.starts_with("history/")).unwrap().1, 256);
+  assert_eq!(sizes.len(), 3);
+  assert!(add_extras(&mut archive, source.path(), home.path(), Extras { history: true, recovery: true, terminals: true }).is_empty());
+  assert!(archive.verify().is_ok() && archive.section("terminals").is_some_and(|text| text.contains("~/code/app") && !text.contains(&code)));
+  let (target, other_home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+  let report = restore_backup(&archive, target.path(), other_home.path(), &RestoreOptions::default()).unwrap();
+  assert!(report.restored.iter().any(|name| name.starts_with("history/")) && report.restored.iter().any(|name| name == "terminals"));
+  assert_eq!(fs::read(target.path().join("local-history/abc123/1700000000000")).unwrap(), version);
+  assert_eq!(fs::read(target.path().join("editor-recovery/draft1.json")).unwrap(), b"{\"text\":\"unsaved\"}");
+  let layouts = get(&target.path().join("terminal_layouts.json"));
+  assert!(layouts["projects"].as_object().unwrap().keys().all(|key| key.starts_with(&*other_home.path().to_string_lossy())));
+}
+
+/// A crafted bundle cannot name a file outside the folder it is restored into, and a value that is not base64 refuses the section.
+#[test]
+fn a_crafted_bundle_cannot_write_outside_its_folder() {
+  for path in ["../escape", "a/b/c", "/etc/passwd", "a/../b", "", "x y"] {
+    let mut archive = Archive::new("1", 1, Vec::new());
+    archive.add_section("history/default", json!({ "files": { path: "AAAA" } }).to_string());
+    let target = tempfile::tempdir().unwrap();
+    let outcome = restore_backup(&archive, target.path(), target.path(), &RestoreOptions::default());
+    assert!(outcome.is_err(), "{path:?} must be refused");
+    assert_eq!(fs::read_dir(target.path()).unwrap().count(), 0, "nothing was written for {path:?}");
+  }
+  let mut archive = Archive::new("1", 1, Vec::new());
+  archive.add_section("recovery/default", json!({ "files": { "good": "***not base64***" } }).to_string());
+  let target = tempfile::tempdir().unwrap();
+  assert!(restore_backup(&archive, target.path(), target.path(), &RestoreOptions::default()).is_err());
+  assert_eq!(fs::read_dir(target.path()).unwrap().count(), 0);
+}

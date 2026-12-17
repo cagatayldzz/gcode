@@ -223,6 +223,18 @@ impl Workspace {
           })),
       );
     }
+    // A failed, missing or stale backup stays in sight until it is dealt with.
+    if let Some((label, tip)) = self.backup_status_button(cx) {
+      bar = bar.left(
+        Button::new("status-backup")
+          .custom(status_variant())
+          .xsmall()
+          .icon(Icon::empty().path("icons/triangle-alert.svg"))
+          .label(label)
+          .tooltip(tip)
+          .on_click(cx.listener(|this, _, window, cx| this.open_settings_page("Backup", window, cx))),
+      );
+    }
     // Keep attribution with the cursor status and show the full commit details on hover.
     if let Some(blame) = self.focused_editor(window, cx).read(cx).active_line_blame(cx) {
       bar = bar.right(

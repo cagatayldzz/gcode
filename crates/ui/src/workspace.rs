@@ -97,6 +97,7 @@ mod git_maintenance;
 mod patches;
 mod templates;
 // The reflog and the signing dialog.
+mod backup_actions;
 mod backup_restore;
 mod git_tools;
 mod helpers;
@@ -601,6 +602,8 @@ pub struct Workspace {
   placement: Rc<Cell<Option<WindowPlacement>>>,
   _window_bounds: Subscription,
   _placement_on_quit: Subscription,
+  /// Shows what the backup service reports in this window.
+  _backup_events: Option<Subscription>,
   _placement_on_close: Subscription,
   _commit_subscriptions: Vec<Subscription>,
   _settings_subscriptions: Vec<Subscription>,
@@ -840,6 +843,7 @@ impl Workspace {
       window_save: Task::ready(()),
       placement: placement.clone(),
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),
+      _backup_events: Self::listen_to_backups(window, cx),
       _placement_on_quit: cx.on_app_quit(|this, cx| {
         this.save_placement_now();
         // Searches and other board jobs stop with the app.
@@ -1458,6 +1462,9 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::export_workspace))
       .on_action(cx.listener(Self::import_workspace))
       .on_action(cx.listener(Self::restore_from_backup))
+      .on_action(cx.listener(Self::back_up_now))
+      .on_action(cx.listener(Self::verify_backup))
+      .on_action(cx.listener(Self::show_backup_settings))
       .on_action(cx.listener(Self::new_ssh_terminal))
       .on_action(cx.listener(Self::review_pull_request))
       .on_action(cx.listener(Self::stop_terminal_command))

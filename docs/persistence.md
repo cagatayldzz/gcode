@@ -21,7 +21,8 @@ Everything gCode owns lives in one data directory:
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
-├── backup_state.json        when the last backup was made and whether it has a password (never the password)
+├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)
+├── backup_settings.json     the destination, schedule, retention and options of automatic backups (see backup.md)
 ├── extensions.json          the extensions switched on (see Extensions); shared by all profiles
 ├── projects.json            ┐
 ├── accounts.json            ├─ the "default" profile keeps these directly here
@@ -271,7 +272,8 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
 - Paths under the home folder are written as `~/…` (only in the places that hold a path, never in free text), and clone addresses lose any
   user name or token. A restore expands them for the machine it runs on.
 - **Left out on purpose** (`BACKUP_EXCLUDED`): `index/`, `logs/`, the launch markers, `update-failed`, `notifications.json`,
-  `activity.log`, `secret-files/`, `editor-recovery/`, `local-history/` and `terminal_layouts.json`. A test lists the data folder and fails
+  `activity.log`, `secret-files/`, `restore-points/`, `backup_state.json` and `backup_settings.json`; `editor-recovery/`, `local-history/` and
+  `terminal_layouts.json` are carried only when chosen (below). A test lists the data folder and fails
   for a file that no section carries and no exclusion names, so a new file cannot be forgotten.
 - **Environment profiles** hold plain variables. A variable whose name or value looks like a credential is left out of the archive and
   reported by name in the warnings; keep credentials in Secrets.
@@ -298,6 +300,15 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
   `done` or `undone`); the secrets of the machine are sealed beside them when the restore replaces any. Files are replaced one at a time and
   atomically; an error puts every file back, and a point still `applying` at the next start (the app or the tool) is rolled back by
   `recover_restores`. `backup undo` (or **Undo restore**) puts back the newest point; the newest 5 are kept.
+- **Optional sections.** `history/<id>` (the files of `local-history/`), `recovery/<id>` (`editor-recovery/`) and `terminals` (`terminal_layouts.json`)
+  are added only when asked (`--include-history`, `--include-recovery`, `--include-terminals`, or the switches in Settings → Backup, which show the
+  size first). A bundle is `{ "files": { "<hash>/<name>": "<base64>" } }`; the reader accepts only paths of one or two plain parts, so a crafted
+  archive cannot write outside the folder it belongs to, and a bundle holds at most 64 MiB (the rest is counted in the warnings).
+- **Automatic backups** (`backup_schedule.rs`): `due` decides from the settings, the state and the clock (a parameter, so a test sets it) whether a
+  trigger (quit, timer, change) runs a backup; a failure waits an hour and a burst of changes five minutes. `prune_plan` keeps the newest N, the
+  newest of each of the latest weeks and months, and only archives named `<name>-auto-<date>-<seconds>.json`. `write_atomically` writes a hidden
+  temporary file and renames it. `health` and `reminder_due` give the status bar and the quiet reminder. The app-wide owner is
+  `BackupService` (`crates/ui/src/backup_service.rs`); the engine call is `ws_hosting::backup::scheduled`.
 - The password is read from the terminal without echo, from a file (`--password-file`, which may be `/dev/fd/N`) or from the standard input
   (`--password-stdin`), never from an argument.
 

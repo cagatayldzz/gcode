@@ -1,0 +1,241 @@
+//! The app-wide owner of automatic backups. One entity (not one per window) keeps the timer, runs a backup on a background thread, and tells
+//! the windows what happened, so two windows never make two backups and Settings, the status bar and the reminder all read one state.
+
+use gpui_kit::*;
+use std::time::Duration;
+use ws_hosting::{
+  backup::{scheduled, Environment, Scheduled},
+  secrets_backup::{points_store, schedule_password, schedule_store, secrets_store},
+};
+use ws_storage::{data_changed_since, data_dir, due, health, reminder_due, BackupSettings, BackupState, Health, Trigger};
+
+/// How often the service looks at the clock and the data.
+const TICK: Duration = Duration::from_secs(60);
+
+/// The longest the app waits for a backup when it quits.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
+
+/// How long after start the first look happens, so opening the app is not slowed by it.
+const FIRST_LOOK: Duration = Duration::from_secs(20);
+
+/// What the service tells the windows.
+#[derive(Clone, Debug)]
+pub(crate) enum BackupEvent {
+  /// A backup finished: the file written, or why nothing was written.
+  Finished(Result<String, String>),
+  /// The state changed (a backup ran, or the health was looked at again).
+  Changed,
+  /// Time to remind the person that backups are missing or stale, with the sentence to show.
+  Remind(String),
+}
+
+/// The service: the timer, the running flag and the last judgement of the health of the backups.
+pub(crate) struct BackupService {
+  /// Whether a backup is being made right now.
+  running: bool,
+  /// What the last look at the backups found.
+  health: Health,
+  /// The loop that wakes the service; owned here so it stops with the service.
+  _timer: Task<()>,
+  /// The backup in progress.
+  work: Task<()>,
+  /// Runs the backup that is due when the app quits.
+  _on_quit: Subscription,
+}
+
+impl EventEmitter<BackupEvent> for BackupService {}
+
+/// The entity of the service, kept as an app-wide global.
+struct ServiceGlobal(Entity<BackupService>);
+
+impl Global for ServiceGlobal {}
+
+/// The real machine: the data folder, the home folder, the system's credential stores and the time.
+fn environment<R>(stores: impl FnOnce(&Environment) -> R) -> R {
+  let (store, points) = (secrets_store(), points_store());
+  let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from).unwrap_or_default();
+  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
+  stores(&Environment { data_dir: data_dir(), home, store: &store, points: &points, now })
+}
+
+/// Whether the system is saving power: Low Power Mode on macOS, the power-saver profile of power-profiles-daemon on Linux, the Power saver plan on
+/// Windows. A program that is missing or an answer that is not understood counts as not saving.
+fn saving_power() -> bool {
+  /// The output of a program, or nothing when it cannot run.
+  fn output(program: &str, args: &[&str]) -> String {
+    std::process::Command::new(program).args(args).output().map(|output| String::from_utf8_lossy(&output.stdout).into_owned()).unwrap_or_default()
+  }
+  #[cfg(target_os = "macos")]
+  {
+    output("pmset", &["-g"]).lines().any(|line| line.split_whitespace().eq(["lowpowermode", "1"]))
+  }
+  #[cfg(target_os = "linux")]
+  {
+    output("powerprofilesctl", &["get"]).trim() == "power-saver"
+  }
+  #[cfg(target_os = "windows")]
+  {
+    // The GUID of the built-in Power saver plan.
+    output("powercfg", &["/getactivescheme"]).to_lowercase().contains("a1841308-3541-4fab-bc81-f71556f20b4a")
+  }
+  #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+  {
+    let _ = output;
+    false
+  }
+}
+
+/// Makes one backup with the saved settings and the password kept for scheduled backups.
+fn make_backup(env: &Environment) -> Scheduled {
+  let settings = BackupSettings::load(&env.data_dir);
+  let password = if settings.include_secrets { schedule_password(&schedule_store()) } else { None };
+  scheduled(env, &settings, password.as_deref())
+}
+
+/// The outcome of one look: the health and whether a reminder was due (with its text).
+struct Look {
+  health: Health,
+  reminder: Option<String>,
+}
+
+/// Looks at the clock and the data for `trigger`, makes the backup that is due and decides on the reminder. Runs on a background thread.
+fn look(trigger: Trigger) -> Look {
+  environment(|env| {
+    let mut settings = BackupSettings::load(&env.data_dir);
+    let state = BackupState::load(&env.data_dir);
+    let has_secrets = std::fs::metadata(env.data_dir.join("secrets.json")).is_ok();
+    let changed = state.last_backup.is_none_or(|last| data_changed_since(&env.data_dir, last));
+    // A scheduled backup waits while the system saves power, if the settings say so; the button and the command do not wait.
+    if due(&settings, &state, env.now, trigger, changed) && !(settings.skip_on_battery_saver && saving_power()) {
+      make_backup(env);
+    }
+    // The state after the backup decides what the status bar and the reminder say.
+    let state = BackupState::load(&env.data_dir);
+    let health = health(&settings, &state, env.now, has_secrets);
+    let reminder = reminder_due(&settings, &state, env.now, has_secrets).then(|| match &health {
+      Health::Missing => "Your secrets and settings have no backup yet.".to_owned(),
+      Health::Stale(days) => format!("The last backup is {days} day(s) old."),
+      _ => String::new(),
+    });
+    // One reminder per period: the time is written before the reminder is shown.
+    if reminder.is_some() {
+      settings.last_reminder = Some(env.now);
+      let _ = settings.save(&env.data_dir);
+    }
+    Look { health, reminder }
+  })
+}
+
+impl BackupService {
+  /// Creates the service and starts it for the whole app; later calls find it again.
+  pub(crate) fn start(cx: &mut App) {
+    if cx.has_global::<ServiceGlobal>() {
+      return;
+    }
+    let service = cx.new(|cx: &mut Context<Self>| {
+      let timer = cx.spawn(async move |this: WeakEntity<Self>, cx| {
+        cx.background_executor().timer(FIRST_LOOK).await;
+        loop {
+          let _ = this.update(cx, |this, cx| this.tick(Trigger::Timer, cx));
+          cx.background_executor().timer(TICK).await;
+        }
+      });
+      // Quitting makes the backup that is due; a write that is cut short leaves no partial file because it is renamed when complete.
+      let on_quit = cx.on_app_quit(|this, cx| {
+        let work = if this.running {
+          None
+        } else {
+          Some(cx.background_spawn(async {
+            environment(|env| {
+              let settings = BackupSettings::load(&env.data_dir);
+              let state = BackupState::load(&env.data_dir);
+              let changed = state.last_backup.is_none_or(|last| data_changed_since(&env.data_dir, last));
+              if due(&settings, &state, env.now, Trigger::Quit, changed) {
+                make_backup(env);
+              }
+            })
+          }))
+        };
+        // The wait is bounded, so a slow destination (a network folder) never holds the app open; the write is renamed only when complete.
+        let limit = cx.background_executor().timer(QUIT_WAIT);
+        async move {
+          if let Some(work) = work {
+            futures::future::select(Box::pin(work), Box::pin(limit)).await;
+          }
+        }
+      });
+      Self { running: false, health: Health::Fine, _timer: timer, work: Task::ready(()), _on_quit: on_quit }
+    });
+    cx.set_global(ServiceGlobal(service));
+  }
+
+  /// The service of the app, once started.
+  pub(crate) fn global(cx: &App) -> Option<Entity<Self>> {
+    cx.try_global::<ServiceGlobal>().map(|global| global.0.clone())
+  }
+
+  /// What the last look found, for the status bar and Settings.
+  pub(crate) fn health(&self) -> &Health {
+    &self.health
+  }
+
+  /// Whether a backup is being made.
+  pub(crate) fn running(&self) -> bool {
+    self.running
+  }
+
+  /// A look at the clock and the data: makes the backup that is due and judges the health. Does nothing while a backup runs.
+  fn tick(&mut self, trigger: Trigger, cx: &mut Context<Self>) {
+    if self.running {
+      return;
+    }
+    self.running = true;
+    cx.notify();
+    let job = cx.background_spawn(async move { look(trigger) });
+    self.work = cx.spawn(async move |this, cx| {
+      let outcome = job.await;
+      let _ = this.update(cx, |this, cx| this.finish(outcome, cx));
+    });
+  }
+
+  /// Makes a backup now, whatever the schedule says (the button and the command). The result comes back as an event.
+  pub(crate) fn back_up_now(&mut self, cx: &mut Context<Self>) {
+    if self.running {
+      return;
+    }
+    self.running = true;
+    cx.notify();
+    let job = cx.background_spawn(async move {
+      let result = environment(|env| match make_backup(env) {
+        Scheduled::Written(created) => Ok(created.path.to_string_lossy().into_owned()),
+        Scheduled::Skipped(reason) => Err(reason),
+      });
+      (result, look(Trigger::Quit).health)
+    });
+    self.work = cx.spawn(async move |this, cx| {
+      let (result, health) = job.await;
+      let _ = this.update(cx, |this, cx| {
+        this.running = false;
+        this.health = health;
+        cx.emit(BackupEvent::Finished(result));
+        cx.emit(BackupEvent::Changed);
+        cx.notify();
+      });
+    });
+  }
+
+  /// Takes the outcome of a look: the health, a backup that was made (a failure is shown once, when it first happens) and the reminder.
+  fn finish(&mut self, outcome: Look, cx: &mut Context<Self>) {
+    self.running = false;
+    let changed = self.health != outcome.health;
+    self.health = outcome.health;
+    // A scheduled backup that fails is not announced: the status bar shows it, and the next try waits an hour.
+    if let Some(text) = outcome.reminder.filter(|text| !text.is_empty()) {
+      cx.emit(BackupEvent::Remind(text));
+    }
+    if changed {
+      cx.emit(BackupEvent::Changed);
+    }
+    cx.notify();
+  }
+}

@@ -105,7 +105,7 @@ impl Verification {
 }
 
 /// The kinds of section this build understands.
-pub const KNOWN_KINDS: [&str; 6] = ["profiles", "settings", "projects", "accounts", "trust", SECRETS_SECTION];
+pub const KNOWN_KINDS: [&str; 9] = ["profiles", "settings", "projects", "accounts", "trust", "history", "recovery", "terminals", SECRETS_SECTION];
 
 /// Splits a section name into its kind and the profile it belongs to (`projects/work` is `("projects", Some("work"))`).
 pub fn split_name(name: &str) -> (&str, Option<&str>) {

@@ -45,7 +45,7 @@ fn populate(data: &Path, home: &Path) {
     &data.join("projects.json"),
     json!({
       "projects": [
-        { "path": code.clone(), "name": "App", "remote_url": "https://octo:ghp_secret@github.com/octo/app.git", "favorite": true },
+        { "path": code.clone(), "name": "App", "remote_url": format!("https://octo:{}@github.com/octo/app.git", "ghp_secret"), "favorite": true },
         { "path": "/srv/gone-for-good", "name": "Gone" }
       ],
       "categories": [],
@@ -308,4 +308,27 @@ fn every_registered_document_is_in_the_archive_or_excluded() {
   }
   // The exclusions come with a reason.
   assert!(ws_storage::BACKUP_EXCLUDED.iter().all(|(_, reason)| !reason.is_empty()));
+}
+
+/// The table of the backup guide names every file of the data folder, and what it says matches what the code does: carried files are `yes`,
+/// the optional ones `optional`, the rest `no`.
+#[test]
+fn the_documentation_table_matches_what_a_backup_carries() {
+  let guide = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/backup.md")).unwrap();
+  let table: std::collections::BTreeMap<String, String> = guide
+    .lines()
+    .filter(|line| line.starts_with("| `"))
+    .filter_map(|line| {
+      let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+      Some((cells.first()?.trim_matches('`').trim_end_matches('/').to_owned(), cells.get(1)?.to_string()))
+    })
+    .collect();
+  for file in ws_storage::backup_files() {
+    assert_eq!(table.get(file).map(String::as_str), Some("yes"), "{file} is carried by a section: the guide must say `yes`");
+  }
+  assert_eq!(table.get("secrets.json").map(String::as_str), Some("yes"));
+  for (name, reason) in ws_storage::BACKUP_EXCLUDED {
+    let expected = if reason.starts_with("optional") { "optional" } else { "no" };
+    assert_eq!(table.get(name).map(String::as_str), Some(expected), "{name} is excluded ({reason}): the guide must say `{expected}`");
+  }
 }

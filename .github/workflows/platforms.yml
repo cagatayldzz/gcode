@@ -84,8 +84,8 @@ jobs:
       - name: Test backup and restore
         timeout-minutes: 15
         run: |
-          cargo test --locked -p ws-storage --test backup --test restore
-          cargo test --locked -p ws-hosting --test secrets_backup
+          cargo test --locked -p ws-storage --test backup --test restore --test backup_schedule
+          cargo test --locked -p ws-hosting --test secrets_backup --test scheduled_backup
           cargo test --locked -p ws-cli --test backup --test backup_end_to_end
       # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Nothing is
       # cached here, so without the quick profile above it took 14, 17 and then 20 minutes, which was this step's old limit.

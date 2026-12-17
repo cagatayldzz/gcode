@@ -66,6 +66,10 @@ secrets leave the credential store on purpose. The decisions behind it:
   backup cannot make a project trusted on a new machine.
 - **A hostile archive.** The reader refuses files over 256 MiB, more than 512 sections and section names that are not plain; sections must match their
   SHA-256; a restore writes only the documents it knows by name, inside the data folder, and a profile id that could leave it is refused.
+- **Scheduled backups.** The secrets of an automatic backup are sealed like any other, under a password the person chose for them. It is kept in the
+  system's credential store (namespace `backup-password`) and never in a file, and it must pass the same strength check. Without it the backup leaves
+  the secrets out and its notes say so. There is no code path that writes a secrets section unsealed, so a destination in a synced folder never
+  holds plain secrets. A destination that is missing is never created, so an unmounted disk does not collect backups in its mount point.
 - **Undo.** Before a restore writes, the files it will replace are copied to `restore-points/` (mode 0700), and the current secrets are sealed there under
   a random key that is kept in the credential store and nowhere else. A restore that is interrupted is rolled back at the next start.
 

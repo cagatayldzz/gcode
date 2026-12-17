@@ -75,3 +75,5 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Terminals](./terminal.md) · [Git](./git.md) · [Editor & performance](./editor.md)
 - [Hosting & accounts](./hosting.md) · [Commit messages](./commit-messages.md) · [Updates](./updates.md) · [Extensions](./extensions.md)
 - [Persistence](./persistence.md) — every file gCode writes
+- [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password
+- [Remote backup destinations](./backup-destinations.md) — why backups go to a folder, and what a remote would need

@@ -3,6 +3,7 @@
 //! right. It looks like the project settings view and uses the app's own text size.
 
 use crate::{
+  backup_page::BackupPage,
   components::{display_path, soft_input},
   connections::AccountsList,
   disk_usage::DiskUsage,
@@ -48,6 +49,7 @@ pub(crate) enum Page {
   Accounts,
   Secrets,
   Trust,
+  Backup,
   Experimental,
   About,
 }
@@ -56,7 +58,7 @@ pub(crate) enum Page {
 const SECTIONS: [(&str, &[Page]); 5] = [
   ("Application", &[Page::General, Page::Editor, Page::LanguageServers, Page::ActivityBar]),
   ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
-  ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust]),
+  ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust, Page::Backup]),
   ("Labs", &[Page::Experimental]),
   ("Product", &[Page::About]),
 ];
@@ -80,6 +82,7 @@ impl Page {
       Self::Accounts => "Accounts",
       Self::Secrets => "Secrets",
       Self::Trust => "Trust",
+      Self::Backup => "Backup",
       Self::Experimental => "Experimental",
       Self::About => "About",
     }
@@ -98,6 +101,7 @@ impl Page {
       Self::Accounts => "icons/key-round.svg",
       Self::Secrets => "icons/lock-keyhole.svg",
       Self::Trust => "icons/shield-check.svg",
+      Self::Backup => "icons/download.svg",
       Self::Experimental => "icons/flask-conical.svg",
       Self::About => "icons/info.svg",
     }
@@ -121,6 +125,7 @@ impl Page {
       ),
       Self::Secrets => "Passwords and keys shared by every project. A program gets one as an environment variable only in a trusted project and with access from the secret's menu. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
       Self::Trust => "The projects you trust to run their own scripts, language servers and agent instructions, and the secrets each may receive. Everything is denied until you trust a project. Take trust or a secret back here.".into(),
+      Self::Backup => "Back up your settings, projects, accounts and (sealed under a password) your secrets to a folder you choose, on a schedule or on demand. Restore them here, on this machine or a new one.".into(),
       Self::Experimental => "New features that are not settled yet. Each is off until you turn it on, and may change or be removed. Tell us which ones you like.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }
@@ -141,6 +146,7 @@ impl Page {
         "password key token environment variable env keychain signing api secret terminal import export backup bundle dotenv rename select"
       }
       Self::Trust => "trust trusted project revoke permission access secret grant language server script agent extension security",
+      Self::Backup => "backup restore export import archive schedule automatic destination icloud dropbox sync retention recovery key password secrets migrate new machine",
       Self::Experimental => "experiment experimental beta labs preview feature flag new opt in toggle",
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
@@ -164,6 +170,7 @@ pub(crate) struct SettingsWindow {
   accounts: Entity<AccountsList>,
   secrets: Entity<SecretsList>,
   trust: Entity<TrustList>,
+  backup: Entity<BackupPage>,
   disk: Entity<DiskUsage>,
   updates: Entity<UpdatePanel>,
   language_servers: Entity<LanguageServers>,
@@ -189,6 +196,7 @@ impl SettingsWindow {
   ) -> Self {
     let secrets = cx.new(|cx| SecretsList::new(model.clone(), window, cx));
     let trust = cx.new(|cx| TrustList::new(model.clone(), workspace.clone(), cx));
+    let backup = cx.new(|cx| BackupPage::new(window, cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
@@ -218,6 +226,7 @@ impl SettingsWindow {
       accounts,
       secrets,
       trust,
+      backup,
       disk,
       updates,
       language_servers,
@@ -695,7 +704,7 @@ impl SettingsWindow {
 }
 
 /// A setting: its name and what it does at the left, its control at the right.
-fn row(title: &'static str, description: impl Into<SharedString>, control: impl IntoElement, palette: &Colors) -> Div {
+pub(crate) fn row(title: &'static str, description: impl Into<SharedString>, control: impl IntoElement, palette: &Colors) -> Div {
   h_flex()
     .gap_6()
     .px_4()
@@ -714,12 +723,12 @@ fn row(title: &'static str, description: impl Into<SharedString>, control: impl 
 }
 
 /// A row that only states a value.
-fn plain_row(title: &'static str, value: impl IntoElement, palette: &Colors) -> Div {
+pub(crate) fn plain_row(title: &'static str, value: impl IntoElement, palette: &Colors) -> Div {
   h_flex().gap_6().px_4().py_3().items_center().justify_between().child(Label::new(title).text_color(palette.text_secondary)).child(value)
 }
 
 /// Rows in one bordered box, separated by lines.
-fn card(palette: &Colors, rows: Vec<Div>) -> Div {
+pub(crate) fn card(palette: &Colors, rows: Vec<Div>) -> Div {
   let last = rows.len().saturating_sub(1);
   v_flex()
     .w_full()
@@ -746,6 +755,7 @@ impl SettingsWindow {
       Page::Accounts => self.accounts.clone().into_any_element(),
       Page::Secrets => self.secrets.clone().into_any_element(),
       Page::Trust => self.trust.clone().into_any_element(),
+      Page::Backup => self.backup.clone().into_any_element(),
       Page::Experimental => self.experimental(cx).into_any_element(),
       Page::About => self.about(cx).into_any_element(),
     };
