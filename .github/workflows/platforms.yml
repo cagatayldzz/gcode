@@ -26,6 +26,7 @@ concurrency:
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
+  # The quick profile (scripts/ci/quick-profile.toml) is added to the Cargo configuration by the first step of each job.
 
 jobs:
   linux:
@@ -41,6 +42,10 @@ jobs:
             libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev \
             xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
       - run: rustup toolchain install
+      - name: Do not optimize the dependencies
+        run: |
+          mkdir -p ~/.cargo
+          cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
       - name: Test the terminal
         timeout-minutes: 15
         run: cargo test --locked -p ws-terminal
@@ -61,6 +66,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
+      - name: Do not optimize the dependencies
+        run: |
+          mkdir -p ~/.cargo
+          cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
       - name: Test the terminal on ConPTY
         timeout-minutes: 15
         run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
@@ -69,8 +78,10 @@ jobs:
         env:
           REQUIRE_SYSTEM_VAULT: "1"
         run: cargo test --locked -p ws-hosting --test system_vault
+      # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Nothing is
+      # cached here, so without the quick profile above it took 14, 17 and then 20 minutes, which was this step's old limit.
       - name: Test the clipboard
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           REQUIRE_SYSTEM_CLIPBOARD: "1"
         run: cargo test --locked -p ws-app --test clipboard --test shortcuts

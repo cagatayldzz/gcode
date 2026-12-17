@@ -1,0 +1,19 @@
+# Added to the Cargo configuration of the slow platform builds (Windows and Linux in platforms.yml), which have no build cache.
+# Dependencies are optimized in development builds (see Cargo.toml) so that syntax highlighting stays fast to use, but that makes a
+# build from nothing take most of an hour on a runner. These jobs only check that the app starts and that the system parts work,
+# so here the dependencies are not optimized.
+
+[profile.dev.package."*"]
+opt-level = 0
+
+[profile.dev.package.gpui-fast]
+opt-level = 0
+
+[profile.dev.package.gpui-fast-platform]
+opt-level = 0
+
+[profile.dev.package.gpui-component]
+opt-level = 0
+
+[profile.dev.package.gpui-kit]
+opt-level = 0
