@@ -500,6 +500,15 @@ impl SettingsWindow {
           }),
           &palette,
         ),
+        row(
+          "Command finished notice",
+          "Show a notification when a command that ran for more than 10 seconds finishes while you are looking elsewhere.",
+          Switch::new("command-finished-notice").checked(self.store.0.read(cx).preferences.command_finished_notice).on_click({
+            let store = self.store.clone();
+            move |value, _, cx| store.update(cx, |preferences| preferences.command_finished_notice = *value)
+          }),
+          &palette,
+        ),
         row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
       ],
     )
