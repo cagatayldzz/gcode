@@ -12,6 +12,7 @@ mod error;
 mod protection;
 mod remote;
 mod secrets;
+pub mod secrets_backup;
 pub mod secrets_cli;
 pub mod secrets_transfer;
 pub mod secrets_vault;

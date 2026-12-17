@@ -188,7 +188,7 @@ impl ProfileList {
 }
 
 /// An id becomes a folder name, so it holds no path separators or dots.
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
   !id.is_empty() && id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
 }
 

@@ -95,8 +95,13 @@ fn prune(dir: &Path) -> io::Result<()> {
   Ok(())
 }
 
+/// The UTC time of `seconds` as `20261126-114738`, for the name of a file.
+pub fn file_stamp(seconds: u64) -> String {
+  stamp(seconds, false)
+}
+
 /// `2026-11-26 11:47:38` (readable) or `20261126-114738` (for a file name), in UTC.
-fn stamp(seconds: u64, readable: bool) -> String {
+pub(crate) fn stamp(seconds: u64, readable: bool) -> String {
   let (days, rest) = ((seconds / 86_400) as i64, seconds % 86_400);
   let (hour, minute, second) = (rest / 3_600, rest % 3_600 / 60, rest % 60);
   // Days since 1970-01-01 to a calendar date (the civil-from-days algorithm).

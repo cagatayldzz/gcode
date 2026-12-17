@@ -162,6 +162,29 @@ fn redact_key_aware(line: &str, in_key: &mut bool) -> String {
   redact_line(line)
 }
 
+/// Parts of a variable name that mark a credential, compared in upper case.
+const CREDENTIAL_PARTS: [&str; 9] = ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "APIKEY", "PRIVATE_KEY", "ACCESS_KEY"];
+
+/// Variables that give access to credentials without carrying one themselves: sockets of agents that hold keys, and cluster configuration.
+const CREDENTIAL_NAMES: [&str; 5] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "KUBECONFIG", "DOCKER_AUTH_CONFIG"];
+
+/// Prefixes of the variables of cloud providers, which are credentials or choose which ones are used.
+const CREDENTIAL_PREFIXES: [&str; 3] = ["AWS_", "AZURE_", "GCP_"];
+
+/// Cloud variables that only name a region and give no access.
+const HARMLESS: [&str; 3] = ["AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PAGER"];
+
+/// Whether the variable `name` holds, or gives access to, a credential.
+pub fn is_credential_name(name: &str) -> bool {
+  let upper = name.to_ascii_uppercase();
+  if HARMLESS.contains(&upper.as_str()) {
+    return false;
+  }
+  CREDENTIAL_NAMES.contains(&upper.as_str())
+    || CREDENTIAL_PREFIXES.iter().any(|prefix| upper.starts_with(prefix))
+    || CREDENTIAL_PARTS.iter().any(|part| upper.contains(part))
+}
+
 /// Whether a file name usually holds credentials: environment files, private keys, key stores.
 pub fn is_sensitive_file(path: &str) -> bool {
   let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();

@@ -17,7 +17,7 @@ pub struct Imported {
 }
 
 /// An address without the user name, password or token in front of the host.
-fn clean_url(url: &str) -> String {
+pub(crate) fn clean_url(url: &str) -> String {
   match url.split_once("://") {
     Some((scheme, rest)) => {
       let (authority, path) = rest.split_once('/').map_or((rest, ""), |(authority, path)| (authority, path));
@@ -33,7 +33,7 @@ fn clean_url(url: &str) -> String {
 }
 
 /// A path as the export writes it: `~/…` under the home folder, otherwise as it is.
-fn portable(path: &Path, home: &Path) -> String {
+pub(crate) fn portable(path: &Path, home: &Path) -> String {
   match path.strip_prefix(home) {
     Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
     Ok(rest) => format!("~/{}", rest.to_string_lossy()),
@@ -42,7 +42,7 @@ fn portable(path: &Path, home: &Path) -> String {
 }
 
 /// The inverse of [`portable`] on the machine that reads the file.
-fn local(text: &str, home: &Path) -> PathBuf {
+pub(crate) fn local(text: &str, home: &Path) -> PathBuf {
   match text.strip_prefix("~/") {
     Some(rest) => home.join(rest),
     None if text == "~" => home.to_path_buf(),

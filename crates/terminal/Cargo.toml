@@ -20,6 +20,7 @@ doctest = false
 
 [dependencies]
 ws-product.workspace = true
+ws-activity.workspace = true
 alacritty_terminal.workspace = true
 serde_json.workspace = true
 regex = "1.13.2"
