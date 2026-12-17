@@ -121,7 +121,7 @@ away in the same panel.
 
 - Edit the theme's colors for light and dark, with contrast warnings, and import or export them.
 - Rebind shortcuts, star favorite commands, and reorder or hide activity bar buttons.
-- Switch layouts, drag the terminal where you want it, or focus with **Zen Mode**.
+- Switch layouts or focus with **Zen Mode**.
 
 ## Extensions
 

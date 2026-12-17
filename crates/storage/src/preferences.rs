@@ -2,10 +2,51 @@
 
 use serde_json::{json, Value};
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, BTreeSet},
   io,
   path::{Path, PathBuf},
 };
+
+/// A feature that is not part of the product yet: it is off until the user turns it on in Settings → Experimental, and it may change
+/// or go away. A new feature that is not settled starts here; one that proves itself moves out of this list into the product.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Experiment {
+  /// Move the terminal panel by dragging its top edge onto a side of the window.
+  TerminalDragDock,
+}
+
+impl Experiment {
+  /// Every experiment, in the order Settings lists them.
+  pub const ALL: &'static [Experiment] = &[Self::TerminalDragDock];
+
+  /// The persisted name of the experiment.
+  pub fn id(self) -> &'static str {
+    match self {
+      Self::TerminalDragDock => "terminal_drag_dock",
+    }
+  }
+
+  /// The name Settings shows.
+  pub fn title(self) -> &'static str {
+    match self {
+      Self::TerminalDragDock => "Drag the terminal to a side",
+    }
+  }
+
+  /// What Settings says the experiment does.
+  pub fn description(self) -> &'static str {
+    match self {
+      Self::TerminalDragDock => {
+        "Shows a grip at the top of the terminal panel. Drag it onto Full area, Below the editor or Right of the editor to move the panel. The Layout commands work without it."
+      }
+    }
+  }
+
+  /// Decode a persisted name; a name of an experiment that no longer exists gives `None` and is dropped.
+  fn from_id(id: &str) -> Option<Self> {
+    Self::ALL.iter().copied().find(|experiment| experiment.id() == id)
+  }
+}
 
 /// Where the terminal panel shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -243,6 +284,8 @@ pub struct Preferences {
   pub sidebar_hidden: bool,
   /// Where the terminal panel was last shown.
   pub terminal_dock: TerminalDock,
+  /// The experiments the user turned on; all are off by default.
+  pub experiments: BTreeSet<Experiment>,
 }
 
 impl Default for Preferences {
@@ -276,11 +319,26 @@ impl Default for Preferences {
       theme_colors: Default::default(),
       sidebar_hidden: false,
       terminal_dock: TerminalDock::default(),
+      experiments: BTreeSet::new(),
     }
   }
 }
 
 impl Preferences {
+  /// Whether the user turned an experiment on.
+  pub fn experiment_enabled(&self, experiment: Experiment) -> bool {
+    self.experiments.contains(&experiment)
+  }
+
+  /// Turn an experiment on or off.
+  pub fn set_experiment(&mut self, experiment: Experiment, enabled: bool) {
+    if enabled {
+      self.experiments.insert(experiment);
+    } else {
+      self.experiments.remove(&experiment);
+    }
+  }
+
   /// Reads the settings; a missing or damaged file gives the defaults.
   pub fn load(path: &Path) -> Self {
     let Some(root) = crate::read_document(path, &crate::PREFERENCES) else {
@@ -314,6 +372,8 @@ impl Preferences {
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
       terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
       favorite_commands: strings(root.get("favorite_commands")),
+      // Unknown names (an experiment that was removed) are ignored instead of failing the whole file.
+      experiments: strings(root.get("experiments")).iter().filter_map(|id| Experiment::from_id(id)).collect(),
       inline_blame: root.get("inline_blame").and_then(Value::as_bool).unwrap_or(true),
       disabled_language_servers: strings(root.get("disabled_language_servers")),
       language_server_programs: root
@@ -355,6 +415,7 @@ impl Preferences {
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
+      "experiments": self.experiments.iter().map(|experiment| experiment.id()).collect::<Vec<_>>(),
       "disabled_language_servers": self.disabled_language_servers,
       "language_server_programs": self
         .language_server_programs
