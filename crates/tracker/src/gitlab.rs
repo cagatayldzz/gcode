@@ -223,6 +223,21 @@ pub fn create_milestone(tracker: &Tracker, title: &str, description: &str, due: 
   tracker.send("POST", "/milestones", Some(body)).map(|item| milestone(&item))
 }
 
+/// Changes a milestone by its identifier; a due date given empty is removed.
+pub fn edit_milestone(tracker: &Tracker, id: &str, title: Option<&str>, description: Option<&str>, due: Option<&str>) -> Result<Milestone, String> {
+  let mut body = serde_json::Map::new();
+  if let Some(title) = title {
+    body.insert("title".into(), json!(title));
+  }
+  if let Some(description) = description {
+    body.insert("description".into(), json!(description));
+  }
+  if let Some(due) = due {
+    body.insert("due_date".into(), json!(due.split('T').next().unwrap_or(due)));
+  }
+  tracker.send("PUT", &format!("/milestones/{}", encode(id)), Some(Value::Object(body))).map(|item| milestone(&item))
+}
+
 /// The members of the project, who can be assigned.
 pub fn assignable(tracker: &Tracker) -> Result<Vec<String>, String> {
   let items = tracker.collect(&format!("/members/all?per_page={PAGE}"), usize::MAX, |_| true)?;

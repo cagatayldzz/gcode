@@ -329,3 +329,31 @@ fn the_search_words_filter_issues() {
     assert!(!matches(&issue, no), "{no:?} should not match");
   }
 }
+
+/// A milestone is found by its title and changed in one request that holds only what was given; Azure Boards says it cannot.
+#[test]
+fn milestones_are_renamed_on_github_and_gitlab() {
+  let github = Fake::new(|method, path| match (method, path) {
+    ("GET", "/r/milestones?state=all&per_page=100") => Some(json!([{"number": 3, "title": "v1", "state": "open"}])),
+    ("PATCH", "/r/milestones/3") => Some(json!({"number": 3, "title": "Stable", "state": "open"})),
+    _ => None,
+  });
+  let tracker = Tracker::new(Service::GitHub, "/r", &github);
+  assert_eq!(tracker.edit_milestone("v1", Some("Stable"), None, Some("")).unwrap().title, "Stable");
+  assert_eq!(github.body("PATCH /r/milestones/3"), json!({"title": "Stable", "due_on": null}));
+  assert!(tracker.edit_milestone("v1", None, None, None).is_err(), "an edit with nothing to change is refused");
+  assert!(tracker.edit_milestone("v1", Some(" "), None, None).is_err(), "an empty title is refused");
+
+  let gitlab = Fake::new(|method, path| match (method, path) {
+    ("GET", path) if path.starts_with("/p/milestones?") => Some(json!([{"id": 42, "title": "v1", "state": "active"}])),
+    ("PUT", "/p/milestones/42") => Some(json!({"id": 42, "title": "Stable", "state": "active"})),
+    _ => None,
+  });
+  let tracker = Tracker::new(Service::GitLab, "/p", &gitlab);
+  tracker.edit_milestone("v1", Some("Stable"), Some("Notes"), None).unwrap();
+  assert_eq!(gitlab.body("PUT /p/milestones/42"), json!({"title": "Stable", "description": "Notes"}));
+
+  let azure = Fake::new(|_, _| None);
+  assert!(Tracker::new(Service::AzureDevOps, "/P", &azure).edit_milestone("v1", Some("x"), None, None).is_err());
+  assert!(azure.requests().is_empty(), "Azure Boards is refused before any request");
+}

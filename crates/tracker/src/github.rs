@@ -217,6 +217,24 @@ pub fn create_milestone(tracker: &Tracker, title: &str, description: &str, due: 
   tracker.send("POST", "/milestones", Some(body)).map(|item| milestone(&item))
 }
 
+/// Changes a milestone by its number; a due date given empty is removed, otherwise it becomes the end of that day like on creation.
+pub fn edit_milestone(tracker: &Tracker, id: &str, title: Option<&str>, description: Option<&str>, due: Option<&str>) -> Result<Milestone, String> {
+  let mut body = serde_json::Map::new();
+  if let Some(title) = title {
+    body.insert("title".into(), json!(title));
+  }
+  if let Some(description) = description {
+    body.insert("description".into(), json!(description));
+  }
+  if let Some(due) = due {
+    body.insert(
+      "due_on".into(),
+      if due.is_empty() { Value::Null } else { json!(if due.contains('T') { due.to_string() } else { format!("{due}T23:59:59Z") }) },
+    );
+  }
+  tracker.send("PATCH", &format!("/milestones/{}", encode(id)), Some(Value::Object(body))).map(|item| milestone(&item))
+}
+
 /// The people an issue can be assigned to.
 pub fn assignable(tracker: &Tracker) -> Result<Vec<String>, String> {
   let items = tracker.collect(&format!("/assignees?per_page={PAGE}"), usize::MAX, |_| true)?;
