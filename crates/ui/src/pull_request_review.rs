@@ -76,7 +76,7 @@ impl PullRequestReview {
             let shown = parse_patch(&diff.patch).ok().filter(|files| !files.is_empty()).map(|files| ShownDiff::new(files, &diff.patch, cx));
             this.diff = Some((diff, shown));
           }
-          Err(error) => this.notice = Some(error.message.into()),
+          Err(error) => this.notice = Some(error.user_message().into()),
         }
         cx.notify();
       });
@@ -127,7 +127,7 @@ impl PullRequestReview {
             this.status = Some(status);
             this.load_diff(cx);
           }
-          Err(error) => this.notice = Some(error.message.into()),
+          Err(error) => this.notice = Some(error.user_message().into()),
         }
         cx.notify();
       });
@@ -184,7 +184,7 @@ impl PullRequestReview {
                 this.lines.clear();
                 this.load(cx);
               }
-              Err(error) => this.notice = Some(error.message.into()),
+              Err(error) => this.notice = Some(error.user_message().into()),
             }
             cx.notify();
           });

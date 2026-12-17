@@ -63,7 +63,8 @@ fn environment<R>(stores: impl FnOnce(&Environment) -> R) -> R {
 fn saving_power() -> bool {
   /// The output of a program, or nothing when it cannot run.
   fn output(program: &str, args: &[&str]) -> String {
-    std::process::Command::new(program).args(args).output().map(|output| String::from_utf8_lossy(&output.stdout).into_owned()).unwrap_or_default()
+    let invocation = ws_process::Invocation::new(program).args(args.iter().copied()).timeout(std::time::Duration::from_secs(3));
+    ws_process::run(&invocation, None).map(|output| output.stdout).unwrap_or_default()
   }
   #[cfg(target_os = "macos")]
   {

@@ -1,0 +1,23 @@
+# One way to run an external program: arguments, a time limit, a stop request and a bounded answer. Used by the crates that start
+# programs, so none of them has its own way to wait for one, stop one or log one.
+
+[package]
+name = "ws-process"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Shared process invocation and cancellation"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ws-activity.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

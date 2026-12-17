@@ -120,7 +120,7 @@ fn nothing(panel: &IssuesPanel) -> Node {
       .gap(Gap::None);
     }
     // The host refused the token: a private repository needs a token that may read it, so say so and offer the page that fixes it.
-    if panel.error.contains("the token lacks a permission") || panel.error.contains("rejected the token") {
+    if panel.credential_refused {
       return Node::column([
         Node::empty(
           "Permission needed",

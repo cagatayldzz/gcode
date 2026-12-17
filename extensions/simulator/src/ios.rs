@@ -3,7 +3,24 @@
 #[cfg(target_os = "macos")]
 use serde_json::Value;
 #[cfg(target_os = "macos")]
-use std::process::Command;
+use std::{process::Command, time::Duration};
+
+/// How long a quick query of the simulator tools may take.
+const SHORT: Duration = Duration::from_secs(30);
+
+/// How long booting, waiting for a boot and deleting may take.
+const LONG: Duration = Duration::from_secs(180);
+
+/// Runs a fixed simulator tool with a time limit. A tool that cannot start, does not finish or fails is described after `doing`.
+fn tool(program: &str, arguments: &[&str], limit: Duration, doing: &str) -> Result<ws_process::Output, String> {
+  let output = ws_process::run(&ws_process::Invocation::new(program).args(arguments.iter().copied()).timeout(limit), None)
+    .map_err(|failure| format!("{doing}: {}", failure.detail()))?;
+  if output.success {
+    Ok(output)
+  } else {
+    Err(format!("{doing}: {}", output.stderr.trim()))
+  }
+}
 
 /// The oldest iOS version whose simulators are offered; devices on older runtimes are left out of the list.
 pub const MIN_IOS_VERSION: u32 = 17;
@@ -45,12 +62,7 @@ pub fn open_simulator(id: &str) -> Result<(), String> {
     let device =
       simulator_devices()?.into_iter().find(|device| device.id == id).ok_or("This simulator is no longer available. Refresh the device list.")?;
     // Resolve the Simulator bundle from the Xcode that supplies simctl, even if Launch Services has never registered it.
-    let tool =
-      Command::new("xcrun").args(["--find", "simctl"]).output().map_err(|error| format!("Could not locate Xcode Simulator tools: {error}"))?;
-    if !tool.status.success() {
-      return Err(format!("Could not locate Xcode Simulator tools: {}", String::from_utf8_lossy(&tool.stderr).trim()));
-    }
-    let tool_path = String::from_utf8_lossy(&tool.stdout);
+    let tool_path = tool("xcrun", &["--find", "simctl"], SHORT, "Could not locate Xcode Simulator tools")?.stdout;
     let developer = std::path::Path::new(tool_path.trim()).ancestors().nth(3).ok_or("Could not locate the active Xcode developer directory.")?;
     let device_hub = developer.join("../Applications/DeviceHub.app");
     let simulator = developer.join("Applications/Simulator.app");
@@ -60,22 +72,13 @@ pub fn open_simulator(id: &str) -> Result<(), String> {
     }
     let booted = device.state == "Booted";
     if !booted {
-      let output = Command::new("xcrun").args(["simctl", "boot", id]).output().map_err(|error| format!("Could not start the simulator: {error}"))?;
-      if !output.status.success() {
-        return Err(format!("Could not start the simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
-      }
+      tool("xcrun", &["simctl", "boot", id], LONG, "Could not start the simulator")?;
     }
     // Device Hub opens the selected device by URL and needs a newly booted device to be ready first.
     let mut open = Command::new("open");
     if uses_device_hub {
       if !booted {
-        let ready = Command::new("xcrun")
-          .args(["simctl", "bootstatus", id])
-          .output()
-          .map_err(|error| format!("Could not wait for the simulator to boot: {error}"))?;
-        if !ready.status.success() {
-          return Err(format!("Could not wait for the simulator to boot: {}", String::from_utf8_lossy(&ready.stderr).trim()));
-        }
+        tool("xcrun", &["simctl", "bootstatus", id], LONG, "Could not wait for the simulator to boot")?;
       }
       open.arg("-a").arg(device_hub).arg(format!("devices://device/open?id={id}"));
     } else {
@@ -137,10 +140,7 @@ pub fn delete_with(xcrun: &std::path::Path, id: &str) -> Result<(), String> {
     return Err("Shut down this iOS simulator before deleting it.".into());
   }
   // Pass the confirmed UDID as one argument so only that simulator can be removed.
-  let output = Command::new(xcrun).args(["simctl", "delete", id]).output().map_err(|error| format!("Could not delete the iOS simulator: {error}"))?;
-  if !output.status.success() {
-    return Err(format!("Could not delete the iOS simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
-  }
+  tool(&xcrun.to_string_lossy(), &["simctl", "delete", id], LONG, "Could not delete the iOS simulator")?;
   Ok(())
 }
 
@@ -148,14 +148,8 @@ pub fn delete_with(xcrun: &std::path::Path, id: &str) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 fn list_devices(xcrun: &std::path::Path) -> Result<Vec<IosDevice>, String> {
   // The command and arguments are fixed by the extension, not supplied by the interface.
-  let output = Command::new(xcrun)
-    .args(["simctl", "list", "devices", "available", "--json"])
-    .output()
-    .map_err(|error| format!("Could not run Xcode Simulator tools: {error}"))?;
-  if !output.status.success() {
-    return Err(format!("Could not list simulators: {}", String::from_utf8_lossy(&output.stderr).trim()));
-  }
-  let value: Value = serde_json::from_slice(&output.stdout).map_err(|error| format!("Invalid simulator device list: {error}"))?;
+  let output = tool(&xcrun.to_string_lossy(), &["simctl", "list", "devices", "available", "--json"], SHORT, "Could not list simulators")?;
+  let value: Value = serde_json::from_str(&output.stdout).map_err(|error| format!("Invalid simulator device list: {error}"))?;
   let mut devices = Vec::new();
   for (runtime, entries) in value.get("devices").and_then(Value::as_object).into_iter().flatten() {
     // Other Apple platforms and iOS versions older than the minimum are not offered.

@@ -142,6 +142,8 @@ pub struct IssuesPanel {
   pub(crate) edit_serial: u32,
   pub(crate) choices: Choices,
   pub(crate) error: String,
+  /// Whether the failure in `error` was the account's credentials being refused, as the host reported it.
+  pub(crate) credential_refused: bool,
   pub(crate) form_error: String,
   pub(crate) loaded: bool,
   /// Whether a read that the interface does not wait for is queued or running; the Refresh button waits for it to end.
@@ -180,6 +182,7 @@ impl Default for IssuesPanel {
       edit_serial: 0,
       choices: Choices::default(),
       error: String::new(),
+      credential_refused: false,
       form_error: String::new(),
       loaded: false,
       loading: false,
@@ -309,6 +312,7 @@ impl IssuesPanel {
     self.cache[self.filter.index()] = Some(Cached { issues: issues.clone(), at: Instant::now() });
     self.issues = issues;
     self.error.clear();
+    self.credential_refused = false;
     // The page keeps what the user is doing to the chosen issue (an edit, a comment) and only takes the state the service now reports.
     if let Some(chosen) = self.selected.as_mut() {
       if let Some(fresh) = self.issues.iter().find(|issue| issue.number == chosen.number) {
@@ -329,8 +333,13 @@ impl IssuesPanel {
         self.cache[self.filter.index()] = Some(Cached { issues: issues.clone(), at: Instant::now() });
         self.issues = issues;
         self.error.clear();
+        self.credential_refused = false;
       }
-      Err(message) => self.error = message,
+      Err(message) => {
+        // The host says whether the account was the cause; the text is only shown.
+        self.credential_refused = host.credential_refused();
+        self.error = message;
+      }
     }
   }
 

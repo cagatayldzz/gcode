@@ -17,6 +17,7 @@ repository/
 │   │   ├── tests/                    headless tests (window render, highlighting, layouts…)
 │   │   └── benches/performance.rs    benchmark suite
 │   ├── product/           ws-product: the name, as constants generated from product.toml
+│   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
 │   ├── terminal/          PTY + emulator
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
@@ -31,7 +32,7 @@ repository/
 │   ├── updater/           self-update
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)
-│   └── visual-check/      screenshot pixel inspection tool
+│   └── visual-check/      screenshot pixel inspection and baseline comparison tool
 ├── extensions/            one Rust crate per extension, with its own tests
 │   ├── issues/             repository issues and work items
 │   ├── notes/              notes about the open project
@@ -65,8 +66,18 @@ The package files use strict JSON. Keep their explanations in the docs so parser
 
 `apps/*` → `app` → `ui` → `extensions/*` and libraries. A crate depends only on a lower layer; libraries may also use each other, so none
 of them can reach `ui`, `app` or an extension. `crates/app/tests/dependency_direction.rs` reads the manifests and enforces this, that the
-desktop entry point depends on `app` alone, and that no crate is named after the product. The one intentional exception to that naming rule
-is the folder of the executable, `apps/gcode-desktop` (its package is `ws-desktop`).
+desktop entry point depends on `app` alone, and that no crate is named after the product. The same test file also enforces:
+
+| Rule | Why |
+| --- | --- |
+| An extension depends only on `ws-extensions`, `ws-storage`, `ws-tracker`, `ws-process` and `ws-product` | an extension reaches the app through the `Host` contract, never through Git, hosting or the interface |
+| The foundation crates (`ws-product`, `ws-activity`, `ws-process`, `ws-version`) depend on nothing but each other | everything may use them, so they must not pull anything in |
+| Every listed dependency is mentioned in the source of the package that lists it | an unused dependency is removed; a dependency that only switches a feature on is listed in `SILENT` in the test, with the reason (none today) |
+| A package is named `ws-<folder>` | one name for one thing; code that cannot be found by its folder is hard to find |
+
+The one intentional exception to the naming rules is the folder of the executable, `apps/gcode-desktop` (its package is `ws-desktop`),
+because the product's name may not be a package's name. Unused code is found by `cargo clippy -- -D warnings` in `bun run check`, which
+compiles every package of the workspace with its tests and benchmarks on each platform CI runs; that is also the workspace build test.
 
 ## `crates/ui` — the interface
 
@@ -116,6 +127,7 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | `merge_dialog.rs` | the merge conflict resolver |
 | `explorer.rs` | folder tree rows |
 | `project_search.rs` | search/replace engine (runs on the background executor) |
+| `command_catalog.rs` | every command described once: palette title and words, menu place and shipped keys; the palette, the menus (`menus.rs`) and the keymap (`ws_ui::shipped_keys`, bound by `crates/app`) are all built from it. A command with a menu item or a key but no palette entry is marked `hidden()` |
 | `quick_open.rs`, `command_palette.rs` | the Go to File and command palette dialogs |
 | `mention_picker.rs` | the project list opened by `⇧⌘M` |
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
@@ -140,6 +152,7 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | `terminal_layout.rs` | `Arrangement`, `Node`, `Direction`: tabs and split panes as data |
 | `selection.rs` | terminal selection math (words, extending, arrow keys) |
 | `close_order.rs` | the order `⌘W` closes tabs in |
+| `job_board.rs` | the register of background jobs: owner, kind, progress, state (running, succeeded, failed, cancelled, superseded). Its stop request is the `ws_process::CancelToken`, so one request ends the job and the programs it runs. Remote Git work and project search are on it; closing a project cancels its jobs and quitting cancels all |
 | `labels.rs` | short texts for numbers: "5m ago", sizes |
 | `syntax.rs` | upstream Tree-sitter registrations for resources GPUI Kit does not load |
 | `theme.rs` | light and dark palettes, fonts, applying them to the Kit theme |
@@ -150,6 +163,7 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | Crate | Key items |
 | --- | --- |
 | **`ws-product`** | `NAME`, `ENV_PREFIX`, `BUNDLE_ID`, `LEGACY_NAME`, `env_name`, `env_var`, `slug` — generated by `build.rs` from `product.toml` |
+| **`ws-process`** | `Invocation` (program, arguments, variables, folder, time limit, output limit, log label) and `run`, which returns `Output` or a `Failure` (`NotStarted`, `TimedOut`, `Cancelled`); `CancelToken` stops the program and everything it started (own process group on Unix, `taskkill /T` on Windows); `CANCELLED`. Git, the updater, the simulator, the terminal's shell probes and the backup service use it; `ws-git` re-exports the token |
 | **`ws-terminal`** | `Session` (PTY, `alacritty_terminal`, shell directory lookup), `Snapshot`/`Span`/`Cursor` (styled screen), `Palette`, `encode_key`, `encode_mouse`, `paste_bytes`, `dropped_paths`, scrollback `search` |
 | **`ws-git`** | See [Git](./git.md): `summary`, `commit`, `amend_commit`, `branch_entries`, `switch_branch_with`, `revert_commit`, `cherry_pick`, `pull`, `push`, `fetch`, `start_merge`, `compare`… |
 | **`ws-storage`** | `data_dir`, `write_atomic`/`write_json`/`read_json`, `Preferences`, `ProjectList`, `ProfileList`, `WindowPlacement` |
@@ -163,7 +177,7 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 | **`ws-extensions`** | See [Extensions](./extensions.md): `fetch_index`, `install`, `uninstall`, `installed`, `Available`, `Manifest`, and the sandboxed script runtime (`Script`, `Host`, `View`) |
 | **`ws-version`** | `is_newer` |
 | **`ws-capture`** | `cargo run -p ws-capture -- window\|screen [--out FILE] [--delay SECONDS]`: saves a PNG (default `<data dir>/captures/`) with macOS `screencapture`; needs Accessibility and Screen Recording access for the terminal |
-| **`ws-visual-check`** | `cargo run -p ws-visual-check -- <png> <x> <y> <w> <h>` |
+| **`ws-visual-check`** | `cargo run -p ws-visual-check -- <png> <x> <y> <w> <h>` samples a pixel; `… compare BASELINE ACTUAL` and `… baseline DIR NAME ACTUAL [--update]` compare a screenshot with the baseline of the platform it runs on (see [Testing](../apps/gcode-web/development/testing.md)) |
 
 ## Finding things quickly
 
@@ -185,6 +199,8 @@ is the folder of the executable, `apps/gcode-desktop` (its package is `ws-deskto
 `<prefix>_BENCH_SAMPLES` sets the sample count). `scripts/ci/benchmark-budgets.csv` holds the largest p95 each case may have: four
 times what a developer laptop measured, because shared CI runners are slower and noisier. The weekly **Quality → Benchmarks** job runs
 the benchmark and `scripts/ci/check-benchmark-budgets.sh` fails on a case over budget, one without a budget, or a budgeted one that
-did not run; `scripts/tests/benchmark_budgets.sh` keeps the budget list equal to the measured cases. Startup time, RSS, CPU and battery
-baselines on reference hardware are not recorded yet, so the budgets only catch large regressions.
+did not run; `scripts/tests/benchmark_budgets.sh` keeps the budget list equal to the measured cases.
+`scripts/ci/calibrate-budgets.sh results.csv [factor]` prints a new budgets file from a measured run, so a case that moved on purpose is
+re-calibrated by one command and a reviewed diff. The recorded baselines (every case, and how to record startup, CPU, RSS and battery with
+`scripts/dev/record-baseline.sh`) are in [Development → Performance](../apps/gcode-web/development/performance.md).
 

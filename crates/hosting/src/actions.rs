@@ -2,7 +2,7 @@
 
 use crate::{
   api::{listing_page, ListingPage, PageCursor, PAGE_SIZE},
-  traffic, transport, Connection, ErrorKind, HostingError, Provider, RepoRef,
+  traffic, transport, Connection, ErrorKind, HostingError, RepoRef,
 };
 use serde_json::Value;
 use std::{io::Read as _, time::Duration};
@@ -55,10 +55,7 @@ pub struct JobLog {
 
 // Only GitHub has this API here; asking another service says so instead of sending a request that cannot work.
 fn require_github(connection: &Connection) -> Result<(), HostingError> {
-  match connection.account.provider {
-    Provider::GitHub => Ok(()),
-    provider => Err(HostingError::new(ErrorKind::Other, format!("Workflow runs are not available for {} yet.", provider.label()))),
-  }
+  connection.account.provider.require(crate::Capability::WorkflowRuns)
 }
 
 // The text of an optional JSON string.

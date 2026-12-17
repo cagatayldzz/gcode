@@ -53,3 +53,38 @@ fn a_failed_process_keeps_its_reason_and_progress_only_moves_forward() {
   assert_eq!(board.prune(), 1);
   assert_eq!(board.running().count(), 1);
 }
+
+#[test]
+fn a_stop_reaches_the_token_that_running_programs_stop_on() {
+  let mut board = JobBoard::default();
+  let (id, stop) = board.start("/p", "remote-sync");
+  // The program and the job share one request: stopping the job stops the program, and the other way round.
+  let token = stop.token().clone();
+  assert!(!token.is_cancelled());
+  board.cancel(id);
+  assert!(token.is_cancelled() && stop.is_stopped());
+  let (_, superseding) = board.start("/p", "remote-sync");
+  assert!(!superseding.token().is_cancelled());
+}
+
+#[test]
+fn a_program_that_was_stopped_ends_its_job_as_cancelled_not_failed() {
+  let mut board = JobBoard::default();
+  let (id, _) = board.start("/p", "remote-sync");
+  assert!(board.finish(id, Err(ws_process::CANCELLED.into())));
+  assert_eq!(board.get(id).unwrap().state, JobState::Cancelled);
+  // The same words with a note after them (a pull that left something behind) are a stop too.
+  let (other, _) = board.start("/p", "pull");
+  assert!(board.finish(other, Err(format!("{} Local changes were kept.", ws_process::CANCELLED))));
+  assert_eq!(board.get(other).unwrap().state, JobState::Cancelled);
+}
+
+#[test]
+fn closing_one_project_leaves_the_jobs_of_the_others_running() {
+  let mut board = JobBoard::default();
+  let (_, kept) = board.start("/a", "remote-sync");
+  let (_, stopped) = board.start("/b", "remote-sync");
+  assert_eq!(board.cancel_owner("/b"), 1);
+  assert!(stopped.is_stopped() && !kept.is_stopped());
+  assert_eq!(board.running().count(), 1);
+}

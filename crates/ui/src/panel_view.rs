@@ -68,12 +68,14 @@ struct WorkspaceHost {
   /// The extension the panel belongs to; it names the folder of its data.
   extension: String,
   context: Mutex<HostContext>,
+  /// Whether the last request failed on the account's credentials (kept apart from the context, which is replaced on every sync).
+  refused: std::sync::atomic::AtomicBool,
 }
 
 impl WorkspaceHost {
   /// A host for the panel of `extension`, which knows no project yet.
   fn new(extension: &str) -> Self {
-    Self { extension: extension.to_string(), context: Mutex::default() }
+    Self { extension: extension.to_string(), context: Mutex::default(), refused: std::sync::atomic::AtomicBool::new(false) }
   }
 
   /// Update the project, remote and accounts exposed to the running extension.
@@ -149,7 +151,15 @@ impl Host for WorkspaceHost {
     let (connection, repository) = accounts
       .for_remote(&url, &accounts.keychain())
       .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Accounts.")?;
-    ws_hosting::repository_request(&connection, &repository, method, path, body).map_err(String::from)
+    // The kind of the failure is kept for the panel, which asks for it instead of reading the text.
+    let result = ws_hosting::repository_request(&connection, &repository, method, path, body);
+    self.refused.store(result.as_ref().is_err_and(ws_hosting::HostingError::is_credential_problem), std::sync::atomic::Ordering::Relaxed);
+    result.map_err(|error| error.user_message())
+  }
+
+  /// Whether the last request failed on the account's credentials.
+  fn credential_refused(&self) -> bool {
+    self.refused.load(std::sync::atomic::Ordering::Relaxed)
   }
 
   /// Read the document saved for the open project.

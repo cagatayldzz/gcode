@@ -136,10 +136,7 @@ impl PullRequestForm {
             if error.is_credential_problem() {
               cx.emit(PullRequestEvent::Refused);
             }
-            this.error = Some(match error.advice() {
-              Some(advice) if !error.message.contains("Settings") => format!("{} {advice}", error.message).into(),
-              _ => error.message.into(),
-            });
+            this.error = Some(error.user_message().into());
           }
         }
         cx.notify();

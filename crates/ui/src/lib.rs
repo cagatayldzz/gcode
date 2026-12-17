@@ -7,6 +7,7 @@ mod backup_page;
 mod backup_service;
 mod change_view;
 mod close_order;
+mod command_catalog;
 mod command_history;
 mod command_palette;
 mod command_ranking;
@@ -48,6 +49,7 @@ mod shortcut_editor;
 mod sticky_scroll;
 pub mod strings;
 mod structured_view;
+pub use command_catalog::{shipped_keys, summaries, Key, ShippedKey, Summary};
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.

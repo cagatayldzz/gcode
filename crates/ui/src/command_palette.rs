@@ -1,15 +1,13 @@
 //! The command palette (⇧⌘P): every command of the menus and the projects in one searchable list.
 //!
-//! A command is an `Action`, the same one a button, a menu item or a key runs, so the palette adds no command of its own.
+//! A command is an `Action`, the same one a button, a menu item or a key runs, and comes from the catalog (`command_catalog`), so the
+//! palette adds no command of its own.
 
 use crate::{
+  command_catalog::{catalog, Spec},
   command_ranking::{rank, ranked},
   components::display_path,
   theme::FONT_SIZE_SM,
-  AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp, EditProfiles,
-  EnableProjectLanguageServers, FindInFile, FindReferences, GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewTerminal, OpenSettings,
-  RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence, ShowOutline, ShowShortcuts, SplitDown,
-  SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use gpui_kit::{
   component::{
@@ -76,125 +74,26 @@ pub(crate) struct CommandPalette {
   state: Entity<CommandState>,
 }
 
-/// Build an entry for an action registered by the host or a bundled extension.
-pub(crate) fn entry(label: &'static str, keywords: &'static [&'static str], action: impl Action) -> Entry {
+/// The palette's entry for a command of the catalog.
+fn entry(spec: Spec) -> Entry {
   Entry {
-    label: label.into(),
-    english: label,
+    label: spec.title.into(),
+    english: spec.title,
     detail: SharedString::default(),
-    keywords,
-    command: PaletteCommand::Action(Box::new(action)),
+    keywords: spec.keywords,
+    command: PaletteCommand::Action(spec.action),
     current: false,
   }
 }
 
 /// The English titles of every palette command, with the worktree command included.
 pub(crate) fn command_english_titles() -> Vec<&'static str> {
-  commands(true).into_iter().map(|entry| entry.english).collect()
+  catalog(true).into_iter().filter(|spec| spec.palette).map(|spec| spec.title).collect()
 }
 
-/// The commands that have a menu item or a key, with the words they are also found by. The worktree command is left out while the
-/// Worktrees setting is off.
+/// The commands the palette lists, as entries.
 fn commands(worktrees: bool) -> Vec<Entry> {
-  let mut commands = vec![
-    entry("Go to File", &["open", "quick", "find file"], GoToFile),
-    entry("Search in Project", &["find", "grep", "replace"], SearchProject),
-    entry("Add Project", &["open folder", "clone", "new"], AddProject),
-    entry("Save File", &["write"], SaveFile),
-    entry("Toggle Split Editor", &["editor", "side"], crate::ToggleEditorSplit),
-    entry("Git: Manage Worktrees", &["worktree", "branch", "project"], crate::ShowWorktrees),
-    entry("Git: Search Commit Messages", &["log", "history", "find", "grep"], crate::SearchCommitMessages),
-    entry("Git: Search Commit Changes", &["pickaxe", "history", "who added", "removed", "grep"], crate::SearchCommitChanges),
-    entry("Git: Submodules", &["submodule", "vendor", "update", "init"], crate::ShowSubmodules),
-    entry("Git: Show Commit Graph", &["log", "branches", "merge", "bookmark", "history"], crate::ShowCommitGraph),
-    entry("Git: Manage Stashes", &["stash", "apply", "drop", "shelve"], crate::ShowStashes),
-    entry("Git: Bisect", &["regression", "find", "bad commit"], crate::ShowBisect),
-    entry("Git: Large Files (LFS)", &["lfs", "binary", "track"], crate::ShowLfs),
-    entry("Git: Export Patch…", &["diff", "save", "share"], crate::ExportPatch),
-    entry("Git: Apply Patch…", &["import", "am", "diff"], crate::ApplyPatch),
-    entry("Git: Copy Permalink to Selection", &["link", "url", "share", "lines"], crate::CopyPermalink),
-    entry("Git: Show Reflog", &["recover", "lost", "reset", "history"], crate::ShowReflog),
-    entry("Git: Commit Signing and Hooks", &["gpg", "ssh", "sign", "hook", "policy"], crate::ShowGitPolicy),
-    entry("Show Notifications", &["history", "errors", "failures", "dismiss"], crate::ShowNotifications),
-    entry("GitHub: Show Workflow Runs", &["actions", "ci", "pipeline", "build", "rerun"], crate::ShowWorkflowRuns),
-    entry("Terminal: Show Running Commands", &["process", "kill", "stop", "jobs"], crate::ShowRunningCommands),
-    entry("Terminal: Stop Running Command", &["interrupt", "ctrl+c", "kill", "cancel"], crate::StopTerminalCommand),
-    entry("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
-    entry("Toggle Terminal Dock", &["terminal", "bottom", "maximize"], crate::ToggleTerminalDock),
-    entry("Next Problem", &["diagnostic"], crate::NextProblem),
-    entry("Previous Problem", &["diagnostic"], crate::PreviousProblem),
-    entry("Format Selection", &["formatter", "range"], crate::FormatSelection),
-    entry("Format Document", &["formatter", "indent"], crate::FormatDocument),
-    entry("Quick Fix", &["code actions", "diagnostics"], gpui_kit::base::input::ToggleCodeActions),
-    entry("Add Line Comment", &["comment out", "#", "//"], AddLineComment),
-    entry("Remove Line Comment", &["uncomment", "comment in"], RemoveLineComment),
-    entry("Toggle Line Comment", &["comment", "uncomment"], ToggleLineComment),
-    entry("Toggle Block Comment", &["comment", "uncomment", "selection"], ToggleBlockComment),
-    entry("Move Line Up", &["line"], MoveLineUp),
-    entry("Move Line Down", &["line"], MoveLineDown),
-    entry("Copy Line Up", &["duplicate"], DuplicateLineUp),
-    entry("Copy Line Down", &["duplicate"], DuplicateLineDown),
-    entry("Delete Line", &["line"], DeleteLine),
-    entry("Outline", &["symbol", "go to symbol"], ShowOutline),
-    entry("Go to Line", &[], GoToLine),
-    entry("Find All References", &[], FindReferences),
-    entry("Debug Current File with Node", &[], DebugNodeFile),
-    entry("Find in File", &["search", "replace"], FindInFile),
-    entry("Replace in File", &["find", "substitute"], ReplaceInFile),
-    entry("Add Next Occurrence", &["select", "multi cursor", "same word"], SelectNextOccurrence),
-    entry("Close Tab", &["close file"], CloseTab),
-    entry("Terminal Layout: One per Tab", &["preset", "single", "split"], crate::TerminalSinglePane),
-    entry("Terminal Layout: Two Columns", &["preset", "split"], crate::TerminalTwoColumns),
-    entry("Terminal Layout: Two Rows", &["preset", "split"], crate::TerminalTwoRows),
-    entry("Terminal Layout: Grid", &["preset", "split", "four"], crate::TerminalGrid),
-    entry("Terminal: Command History…", &["shell", "search", "exit status", "rerun"], crate::ShowCommandHistory),
-    entry("Terminal: Export Output…", &["save", "log", "redact"], crate::ExportTerminalOutput),
-    entry("New Terminal", &["shell", "console"], NewTerminal),
-    entry("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal),
-    entry("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest),
-    entry("Terminal: New SSH Session", &["ssh", "remote", "server", "connect"], crate::NewSshTerminal),
-    entry("Workspace: Export Projects", &["snapshot", "backup", "share", "portable"], crate::ExportWorkspace),
-    entry("Workspace: Import Projects", &["snapshot", "restore", "load", "portable"], crate::ImportWorkspace),
-    entry("Go to Symbol in Project", &["workspace symbol", "find", "declaration", "class", "function"], crate::GoToSymbolInProject),
-    entry("Rename Symbol", &["refactor", "rename", "identifier", "variable"], crate::RenameSymbol),
-    entry("Backup: Back Up Now", &["backup", "save", "export", "settings", "secrets"], crate::BackUpNow),
-    entry("Backup: Verify…", &["backup", "check", "hash", "integrity"], crate::VerifyBackup),
-    entry("Backup: Settings", &["backup", "schedule", "destination", "retention"], crate::ShowBackupSettings),
-    entry("Backup: Restore…", &["restore", "backup", "import", "settings", "secrets", "new machine"], crate::RestoreFromBackup),
-    entry("Show Welcome", &["onboarding", "getting started", "first run", "help"], crate::ShowWelcome),
-    entry("Environment: Set Variable", &["env", "variable", "profile", "dotenv"], crate::SetEnvironmentVariable),
-    entry("Environment: Switch Profile", &["env", "staging", "development", "profile"], crate::SwitchEnvironment),
-    entry("Insert Snippet", &["template", "boilerplate"], crate::InsertSnippet),
-    entry("Go to Package", &["monorepo", "workspace", "crate", "module", "folder"], crate::ShowPackages),
-    entry("Keyboard Shortcuts: Edit", &["keybindings", "rebind", "remap", "customize"], crate::EditShortcuts),
-    entry("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),
-    entry("Split Terminal Right", &["pane", "side by side"], SplitRight),
-    entry("Split Terminal Down", &["pane", "below"], SplitDown),
-  ];
-  commands.extend([
-    entry("Toggle All Changes", &["git", "diff", "review"], ToggleAllChanges),
-    entry("Show Branch Stashes", &["git", "restore", "stash"], crate::ShowBranchStashes),
-    entry("Toggle Project Settings", &["index", "project"], ToggleProjectSettings),
-    entry("Enable Language Servers for This Project", &["trust", "lsp", "typescript", "format"], EnableProjectLanguageServers),
-    entry("Trust This Project", &["trust", "workspace", "tasks", "scripts", "credentials"], TrustProject),
-    entry("Revoke Trust for This Project", &["revoke", "trust", "workspace", "credentials"], RevokeProjectTrust),
-    entry("View Repository on Host", &["github", "gitlab", "browser", "remote"], ViewOnHost),
-    entry("Save Project as Template", &["boilerplate", "starter"], crate::SaveProjectTemplate),
-    entry("New Project from Template…", &["boilerplate", "starter", "create"], crate::NewProjectFromTemplate),
-    entry("Add Profile", &["account", "workspace"], AddProfile),
-    entry("Edit Profiles", &["account", "workspace"], EditProfiles),
-    entry("View: Toggle Zen Mode", &["focus", "distraction free"], crate::ToggleZenMode),
-    entry("Layout: Editor Only", &["preset", "arrange"], crate::LayoutEditor),
-    entry("Layout: Terminal Below", &["preset", "arrange", "bottom"], crate::LayoutTerminalBelow),
-    entry("Layout: Terminal Beside", &["preset", "arrange", "right"], crate::LayoutTerminalBeside),
-    entry("Theme: Edit Custom Colors…", &["appearance", "import", "export", "contrast"], crate::EditThemeColors),
-    entry("Settings", &["preferences", "theme", "font"], OpenSettings),
-    entry("Check for Updates", &["version", "upgrade"], CheckForUpdates),
-  ]);
-  if !worktrees {
-    commands.retain(|entry| entry.english != "Git: Manage Worktrees");
-  }
-  commands
+  catalog(worktrees).into_iter().filter(|spec| spec.palette).map(entry).collect()
 }
 
 impl CommandPalette {

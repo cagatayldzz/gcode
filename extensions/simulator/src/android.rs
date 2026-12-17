@@ -43,18 +43,18 @@ pub fn default_sdk() -> Option<std::ffi::OsString> {
 
 /// List configured AVD names using a host-selected emulator executable.
 pub fn devices(executable: &Path) -> Result<Vec<String>, String> {
-  let output = Command::new(executable).arg("-list-avds").stdin(Stdio::null()).output().map_err(|error| {
+  let invocation = ws_process::Invocation::new(executable.to_string_lossy()).args(["-list-avds"]).timeout(std::time::Duration::from_secs(30));
+  let output = ws_process::run(&invocation, None).map_err(|failure| match failure {
     // A missing executable is an expected setup state, so explain the action instead of exposing an OS error.
-    if error.kind() == std::io::ErrorKind::NotFound {
+    ws_process::Failure::NotStarted(_) if !executable.exists() => {
       "Android SDK tools are not installed. Set up the Android Emulator to get started.".to_owned()
-    } else {
-      format!("Could not run Android Emulator: {error}")
     }
+    other => format!("Could not run Android Emulator: {}", other.detail()),
   })?;
-  if !output.status.success() {
-    return Err(format!("Could not list Android devices: {}", String::from_utf8_lossy(&output.stderr).trim()));
+  if !output.success {
+    return Err(format!("Could not list Android devices: {}", output.stderr.trim()));
   }
-  Ok(String::from_utf8_lossy(&output.stdout).lines().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect())
+  Ok(output.stdout.lines().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect())
 }
 
 /// Start a configured AVD without allowing a script to choose commands or additional arguments.

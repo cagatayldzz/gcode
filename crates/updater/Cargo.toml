@@ -21,6 +21,7 @@ base64 = "0.23.1"
 ring = "0.17"
 sha2 = "0.11"
 ws-activity.workspace = true
+ws-process.workspace = true
 ws-product.workspace = true
 ws-version.workspace = true
 serde_json.workspace = true

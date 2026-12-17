@@ -164,8 +164,11 @@ impl Workspace {
     let progress = Arc::new(Mutex::new(String::from(if pushing { "Preparing push…" } else { "Connecting…" })));
     let fetching_after_push = Arc::new(AtomicBool::new(false));
     let fraction = Arc::new(AtomicU32::new(0));
-    let cancel = ws_git::CancelToken::default();
+    // The board owns the request to stop: the button, closing the project and quitting all end the `git` programs through it.
+    let (job, stop) = self.jobs.start(&root.to_string_lossy(), "remote-sync");
+    let cancel = stop.token().clone();
     self.remote_work = Some(RemoteWork {
+      job,
       cancel: cancel.clone(),
       root: root.clone(),
       title: title.into(),
@@ -213,7 +216,9 @@ impl Workspace {
       cx.background_executor().timer(PROGRESS_INTERVAL).await;
       if this
         .update(cx, |this, cx| {
-          if this.remote_work.is_some() {
+          // The board is told how far the work is, so every kind of job reports progress the same way.
+          if let Some((job, shown)) = this.remote_work.as_ref().map(|work| (work.job, work.shown())) {
+            this.jobs.progress(job, shown);
             cx.notify();
           }
           this.remote_work.is_some()
@@ -229,6 +234,10 @@ impl Workspace {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         if let Some(work) = this.remote_work.take() {
+          // The board records how it ended; a stop by request is a stop, not a failure.
+          this.jobs.finish(work.job, result.as_ref().map(|_| ()).map_err(Clone::clone));
+          // Ended jobs are not kept: nothing reads them after the result was shown.
+          this.jobs.prune();
           // The fill runs on to the right edge and goes away.
           this.remote_runs += 1;
           let run = this.remote_runs;

@@ -1,4 +1,8 @@
-//! Pixel inspection and coordinate conversion for screenshots.
+//! Pixel inspection and coordinate conversion for screenshots, and baselines to compare new screenshots with.
+
+mod baseline;
+
+pub use baseline::{baseline_path, check, compare, difference_image, platform, Difference, Mismatch, Tolerance, Verdict};
 
 use image::{DynamicImage, GenericImageView, Rgba};
 

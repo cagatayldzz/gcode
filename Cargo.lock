@@ -9612,6 +9612,7 @@ dependencies = [
  "proptest",
  "tempfile",
  "ws-activity",
+ "ws-process",
 ]
 
 [[package]]
@@ -9672,6 +9673,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-process"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "ws-activity",
+]
+
+[[package]]
 name = "ws-product"
 version = "0.1.0"
 
@@ -9699,6 +9708,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "ws-extensions",
+ "ws-process",
  "ws-storage",
 ]
 
@@ -9727,6 +9737,7 @@ dependencies = [
  "tempfile",
  "unicode-width",
  "ws-activity",
+ "ws-process",
  "ws-product",
 ]
 
@@ -9782,6 +9793,7 @@ dependencies = [
  "ws-hosting",
  "ws-index",
  "ws-language",
+ "ws-process",
  "ws-product",
  "ws-simulations",
  "ws-storage",
@@ -9799,6 +9811,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "ws-activity",
+ "ws-process",
  "ws-product",
  "ws-version",
 ]
@@ -9812,6 +9825,7 @@ name = "ws-visual-check"
 version = "0.1.0"
 dependencies = [
  "image",
+ "tempfile",
 ]
 
 [[package]]

@@ -296,6 +296,8 @@ struct RemoteWork {
   fetching_after_push: Arc<AtomicBool>,
   /// Stops the `git` program the work is running.
   cancel: ws_git::CancelToken,
+  /// The work on the job board, which tracks its progress and how it ended.
+  job: crate::job_board::JobId,
 }
 
 /// Progress for the clone owned by this window, even when another project is selected.

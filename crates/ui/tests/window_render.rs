@@ -1609,3 +1609,175 @@ fn shows_a_terminal(window: &mut gpui_kit::Window) -> bool {
 
   window.elements().iter().any(|element| format!("{:?}", element.path().last()).contains("terminal-menu-"))
 }
+
+/// Switching projects through the project menu keeps what each project had open, and an edit that was not saved is still there, unsaved,
+/// when the project is shown again. Nothing is written to either project while it is away.
+#[gpui_kit::test]
+fn switching_projects_keeps_each_projects_tabs_and_unsaved_edits(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (first, second) = (data.path().join("first"), data.path().join("second"));
+  for (project, file, text) in [(&first, "one.txt", "first project"), (&second, "two.txt", "second project")] {
+    fs::create_dir(project).unwrap();
+    fs::write(project.join(file), text).unwrap();
+  }
+  let (one, two) = (first.join("one.txt"), second.join("two.txt"));
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(first.clone());
+  projects.add(second.clone());
+  projects.active = Some(first.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let tab = |path: &Path| gpui_kit::SharedString::from(format!("close-tab:{}", path.display()));
+  let shown = |cx: &mut TestAppContext, path: &Path| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find(tab(path)).is_some()
+    })
+    .unwrap()
+  };
+  let open_file = |cx: &mut TestAppContext, path: &Path| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", path.display())));
+      let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("file in the explorer").bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  let switch_to = |cx: &mut TestAppContext, project: &Path| {
+    cx.update_window(handle, |_, window, cx| window.click("repository-trigger", cx)).unwrap();
+    draw_every_window(cx);
+    let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("project-row-{}", project.display())));
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("project in the menu").bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  // An edit in the first project that is not saved.
+  open_file(cx, &one);
+  // The keyboard goes to the editor once the user has clicked into it.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("input-state", cx);
+    window.input("edited ", cx)
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert!(shown(cx, &one));
+
+  // The second project has its own tab, and the first project's tab is not shown there.
+  switch_to(cx, &second);
+  open_file(cx, &two);
+  assert!(shown(cx, &two));
+  assert!(!shown(cx, &one), "the other project's tab is not shown");
+  assert_eq!(fs::read_to_string(&one).unwrap(), "first project", "nothing is written while a project is away");
+
+  // Back in the first project the tab is there, and so is the edit: saving writes it.
+  switch_to(cx, &first);
+  assert!(shown(cx, &one));
+  assert!(!shown(cx, &two));
+  assert_eq!(fs::read_to_string(&one).unwrap(), "first project");
+  // The keyboard is not in the editor after the switch; the user chooses the tab, as the test does.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("editor-tab:{}", one.display())));
+    let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("the tab").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.dispatch_action(handle, ws_ui::SaveFile);
+  draw_every_window(cx);
+  assert!(fs::read_to_string(&one).unwrap().contains("edited "));
+  assert_eq!(fs::read_to_string(&two).unwrap(), "second project");
+}
+
+/// A search that is still waiting when the window shows another project is dropped: its matches belong to the project it started in
+/// and must not appear among the files of the one now open.
+#[gpui_kit::test]
+fn a_search_started_in_one_project_does_not_land_in_the_next(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let (first, second) = (data.path().join("first"), data.path().join("second"));
+  for project in [&first, &second] {
+    fs::create_dir(project).unwrap();
+  }
+  let hit = first.join("hit.txt");
+  fs::write(&hit, "needle\n").unwrap();
+  fs::write(second.join("other.txt"), "nothing\n").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(first.clone());
+  projects.add(second.clone());
+  projects.active = Some(first.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::SearchProject);
+  draw_every_window(cx);
+  // The query is typed, but the search waits out its pause before it reads any file.
+  cx.simulate_input(handle, "needle");
+  cx.run_until_parked();
+
+  // The window moves to the second project while the first one's search is waiting.
+  cx.update_window(handle, |_, window, cx| window.click("repository-trigger", cx)).unwrap();
+  draw_every_window(cx);
+  let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("project-row-{}", second.display())));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("project in the menu").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  // Time passes; the old search would have run by now.
+  cx.executor().advance_clock(std::time::Duration::from_millis(400));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let id = gpui_kit::SharedString::from(format!("search-file-{}", hit.display()));
+    assert!(window.try_find(id).is_none(), "a match of the first project is listed in the second");
+  })
+  .unwrap();
+}
+
+/// Opening a window with a project and drawing it for the first time stays within a generous budget: many times what a laptop needs, so
+/// a slow runner does not fail it but a start that does something slow on the interface thread (a scan, a network wait) does. The
+/// time is printed, so a run with `--nocapture` shows how close it is.
+#[gpui_kit::test]
+fn a_window_with_a_project_starts_and_draws_within_the_startup_budget(cx: &mut TestAppContext) {
+  const BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+  let started = std::time::Instant::now();
+  let (_data, _handle) = open_window_with_project(cx);
+  let took = started.elapsed();
+  eprintln!("startup to first draw: {took:?}");
+  assert!(took < BUDGET, "starting took {took:?}, the budget is {BUDGET:?}");
+}

@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 ws-extensions.workspace = true
+ws-process.workspace = true
 ws-storage.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
