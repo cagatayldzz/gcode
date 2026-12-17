@@ -235,6 +235,11 @@ pub fn edit_milestone(tracker: &Tracker, id: &str, title: Option<&str>, descript
   tracker.send("PATCH", &format!("/milestones/{}", encode(id)), Some(Value::Object(body))).map(|item| milestone(&item))
 }
 
+/// Deletes a milestone by its number.
+pub fn delete_milestone(tracker: &Tracker, id: &str) -> Result<(), String> {
+  tracker.send("DELETE", &format!("/milestones/{}", encode(id)), None).map(|_| ())
+}
+
 /// The people an issue can be assigned to.
 pub fn assignable(tracker: &Tracker) -> Result<Vec<String>, String> {
   let items = tracker.collect(&format!("/assignees?per_page={PAGE}"), usize::MAX, |_| true)?;

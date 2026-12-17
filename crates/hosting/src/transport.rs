@@ -161,6 +161,8 @@ pub fn send_with_budget(
       ("POST", Some(body)) => with_headers(agent.post(&url), headers).send_json(body),
       ("PATCH", Some(body)) => with_headers(agent.patch(&url), headers).send_json(body),
       ("PUT", Some(body)) => with_headers(agent.put(&url), headers).send_json(body),
+      // A delete has no body; without this arm it would fall through to a read and look like it succeeded.
+      ("DELETE", _) => with_headers(agent.delete(&url), headers).call(),
       _ => with_headers(agent.get(&url), headers).call(),
     }
     .map_err(|error| error.to_string())?;

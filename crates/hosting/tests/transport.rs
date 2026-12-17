@@ -166,3 +166,13 @@ fn a_loop_of_redirects_ends_with_an_error() {
   let error = send(&agent(Duration::from_secs(5)), "GET", &format!("{url}/start"), &[], None).unwrap_err();
   assert!(error.contains("too many times"), "{error}");
 }
+
+// A DELETE reaches the service as a DELETE; it must never be turned into a read that looks like it worked.
+#[test]
+fn a_delete_is_sent_as_a_delete() {
+  let (url, requests) = serve(vec![(200, String::new())]);
+  let agent = agent(Duration::from_secs(5));
+  send(&agent, "DELETE", &format!("{url}/milestones/3"), &[], None).unwrap();
+  let request = requests.recv_timeout(Duration::from_secs(5)).unwrap();
+  assert!(request.starts_with("DELETE /milestones/3 "), "{request}");
+}

@@ -357,3 +357,27 @@ fn milestones_are_renamed_on_github_and_gitlab() {
   assert!(Tracker::new(Service::AzureDevOps, "/P", &azure).edit_milestone("v1", Some("x"), None, None).is_err());
   assert!(azure.requests().is_empty(), "Azure Boards is refused before any request");
 }
+
+/// A milestone is deleted by its identifier after it is found by title; Azure Boards is refused before any request.
+#[test]
+fn milestones_are_deleted_on_github_and_gitlab() {
+  let github = Fake::new(|method, path| match (method, path) {
+    ("GET", "/r/milestones?state=all&per_page=100") => Some(json!([{"number": 3, "title": "v1", "state": "open"}])),
+    ("DELETE", "/r/milestones/3") => Some(Value::Null),
+    _ => None,
+  });
+  Tracker::new(Service::GitHub, "/r", &github).delete_milestone("v1").unwrap();
+  assert!(github.requests().contains(&"DELETE /r/milestones/3".to_string()));
+
+  let gitlab = Fake::new(|method, path| match (method, path) {
+    ("GET", path) if path.starts_with("/p/milestones?") => Some(json!([{"id": 42, "title": "v1", "state": "active"}])),
+    ("DELETE", "/p/milestones/42") => Some(Value::Null),
+    _ => None,
+  });
+  Tracker::new(Service::GitLab, "/p", &gitlab).delete_milestone("v1").unwrap();
+  assert!(gitlab.requests().contains(&"DELETE /p/milestones/42".to_string()));
+
+  let azure = Fake::new(|_, _| None);
+  assert!(Tracker::new(Service::AzureDevOps, "/P", &azure).delete_milestone("v1").is_err());
+  assert!(azure.requests().is_empty());
+}

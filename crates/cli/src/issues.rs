@@ -39,6 +39,7 @@ Labels and milestones
   label list | label create NAME [--color HEX] [--description TEXT] | label delete NAME --yes
   milestone list | milestone create TITLE [--description TEXT] [--due YYYY-MM-DD]
   milestone edit TITLE [--title TEXT] [--description TEXT] [--due YYYY-MM-DD|none]     GitHub and GitLab
+  milestone delete TITLE --yes                     its issues stay, without a milestone; GitHub and GitLab
 
 Azure Boards: labels are tags, milestones are iterations, an issue has one assignee and a kind (--type Bug|Task|…).";
 
@@ -411,9 +412,9 @@ fn label_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Result
   }
 }
 
-/// `milestone list|create|edit`.
+/// `milestone list|create|edit|delete`.
 fn milestone_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Result<String, String> {
-  let Some(action) = (!args.is_empty()).then(|| args.remove(0)) else { return Err("milestone needs list, create or edit".into()) };
+  let Some(action) = (!args.is_empty()).then(|| args.remove(0)) else { return Err("milestone needs list, create, edit or delete".into()) };
   match action.as_str() {
     "list" => {
       finish(&args)?;
@@ -438,7 +439,17 @@ fn milestone_command(tracker: &Tracker, mut args: Vec<String>, json: bool) -> Re
       let milestone = tracker.edit_milestone(name, title.as_deref(), description.as_deref(), due.as_deref())?;
       Ok(show(json, milestone_json(&milestone), || format!("Changed milestone {}\n", milestone.title)))
     }
-    _ => Err("milestone needs list, create or edit".into()),
+    "delete" => {
+      let confirmed = take_switch(&mut args, "--yes");
+      let [name] = args.as_slice() else { return Err("milestone delete needs the TITLE of the milestone".into()) };
+      // Deleting cannot be undone, so it is never done by a command that was not explicit about it.
+      if !confirmed {
+        return Err(format!("Deleting the milestone {name} takes it off every issue. Run the command again with --yes."));
+      }
+      tracker.delete_milestone(name)?;
+      Ok(show(json, json!({"deleted": name}), || format!("Deleted milestone {name}\n")))
+    }
+    _ => Err("milestone needs list, create, edit or delete".into()),
   }
 }
 
