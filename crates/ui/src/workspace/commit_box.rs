@@ -238,11 +238,16 @@ impl Workspace {
       (Some(file), line) => format!("{file}:{line}"),
       (None, _) => "the diff".to_owned(),
     };
-    let mut lines: Vec<String> = findings.iter().take(REVIEW_LIST_LIMIT).map(|finding| format!("• {} in {}", finding.kind, place(finding))).collect();
+    // One row per finding: what it looks like, and where (the kind and the place only, never the value).
+    let mut rows: Vec<(SharedString, SharedString)> = findings
+      .iter()
+      .take(REVIEW_LIST_LIMIT)
+      .map(|finding| (SharedString::from(capitalized(finding.kind)), SharedString::from(place(finding))))
+      .collect();
     if findings.len() > REVIEW_LIST_LIMIT {
-      lines.push(format!("… and {} more", findings.len() - REVIEW_LIST_LIMIT));
+      rows.push((SharedString::from(format!("… and {} more", findings.len() - REVIEW_LIST_LIMIT)), SharedString::default()));
     }
-    let list: SharedString = lines.join("\n").into();
+    let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
     // The files to leave out: every file that has a finding, once.
     let mut files: Vec<PathBuf> = Vec::new();
     for file in findings.iter().filter_map(|finding| finding.file.as_ref()) {
@@ -253,6 +258,16 @@ impl Workspace {
     }
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
+      // Each finding is a block with the kind on top and the file below it, so a long path wraps under its own heading.
+      let list =
+        v_flex().id("commit-findings").max_h_64().overflow_y_scrollbar().gap_2().p_2().border_1().border_color(border).rounded_md().children(
+          rows.iter().map(|(kind, place)| {
+            v_flex()
+              .gap_0p5()
+              .child(Label::new(kind.clone()).text_sm().font_weight(FontWeight::SEMIBOLD))
+              .when(!place.is_empty(), |row| row.child(Label::new(place.clone()).text_xs().text_color(muted)))
+          }),
+        );
       let (send, leave_out, files) = (workspace.clone(), workspace.clone(), files.clone());
       alert
         .centered_modal()
@@ -260,7 +275,7 @@ impl Workspace {
         .description(SharedString::from(
           "The changes below look like they contain keys, tokens or passwords. Their values are never sent to the service.",
         ))
-        .child(Label::new(list.clone()))
+        .child(list)
         .footer(
           DialogFooter::new()
             .child(Button::new("commit-review-cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
@@ -280,6 +295,12 @@ impl Workspace {
         )
     });
   }
+}
+
+/// The text with its first letter in upper case, for the heading of a finding.
+fn capitalized(text: &str) -> String {
+  let mut chars = text.chars();
+  chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 /// Where the commit message API key is kept: the system credential store, in its own namespace while a simulator is active so a
