@@ -10,7 +10,8 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 use ws_storage::{
-  create_backup, recover_restores, restore_backup, restore_point_dir, undo_restore, Archive, BackupState, Conflicts, RestoreOptions, SECRETS_SECTION,
+  add_extras, auto_name, check_destination, create_backup, ensure_space, prune_automatic, recover_restores, restore_backup, restore_point_dir,
+  undo_restore, write_atomically, Archive, BackupSettings, BackupState, Conflicts, Extras, RestoreOptions, SECRETS_SECTION,
 };
 
 /// The machine a command works on: where the data folder and the home folder are and which credential stores hold the secrets.
@@ -40,6 +41,8 @@ pub struct CreateArgs {
   pub profiles: Vec<String>,
   /// Replace a file that exists.
   pub force: bool,
+  /// The optional sections to include (saved versions, drafts, terminal layouts).
+  pub extras: Extras,
 }
 
 /// What `backup create` did.
@@ -64,17 +67,24 @@ fn default_name(now: u64) -> String {
   format!("{}-backup-{}.json", ws_product::slug(), ws_storage::file_stamp(now))
 }
 
-/// Writes an archive of the data folder. A password is required with `include_secrets`, and a file that exists is kept unless `force`.
-pub fn create(env: &Environment, args: &CreateArgs, password: Option<&str>) -> Result<Created, String> {
-  let path = args.output.clone().unwrap_or_else(|| PathBuf::from(default_name(env.now)));
-  if path.exists() && !args.force {
-    return Err(format!("{} exists; use --force to replace it.", path.display()));
-  }
+/// Everything that went into an archive besides its documents.
+struct Assembled {
+  archive: Archive,
+  secrets: Option<usize>,
+  unreadable: Vec<String>,
+  warnings: Vec<String>,
+  recovery_key: Option<String>,
+  password_hint: Option<String>,
+}
+
+/// Collects the documents, the optional sections and (with a password) the sealed secrets into an archive, without writing it.
+fn assemble(env: &Environment, args: &CreateArgs, password: Option<&str>) -> Result<Assembled, String> {
   if args.recovery_key && !args.include_secrets {
     return Err("--recovery-key belongs to the secrets: add --include-secrets.".into());
   }
   let made = create_backup(&env.data_dir, &env.home, &args.profiles, env!("CARGO_PKG_VERSION"), env.now)?;
-  let (mut archive, warnings) = (made.archive, made.warnings);
+  let (mut archive, mut warnings) = (made.archive, made.warnings);
+  warnings.extend(add_extras(&mut archive, &env.data_dir, &env.home, args.extras));
   let (mut secrets, mut unreadable, mut recovery_key, mut password_hint) = (None, Vec::new(), None, None);
   if args.include_secrets {
     let password = password.ok_or("Secrets are sealed under a password; give one.")?;
@@ -87,11 +97,97 @@ pub fn create(env: &Environment, args: &CreateArgs, password: Option<&str>) -> R
   } else {
     note_omitted(&mut archive);
   }
-  archive.write(&path).map_err(|error| format!("Could not write {}: {error}", path.display()))?;
-  // Remember that a backup was made and whether it has a password and a recovery key; never the password or the key.
-  let state = BackupState { last_backup: Some(env.now), secrets_password_set: secrets.is_some(), recovery_key_made: recovery_key.is_some() };
+  Ok(Assembled { archive, secrets, unreadable, warnings, recovery_key, password_hint })
+}
+
+/// Remembers a backup that was written: when, how big, where, and whether it has a password and a recovery key; never the password or the key.
+fn remember(env: &Environment, path: &Path, assembled: &Assembled) {
+  let size = std::fs::metadata(path).map(|metadata| metadata.len()).ok();
+  let state = BackupState {
+    last_backup: Some(env.now),
+    secrets_password_set: assembled.secrets.is_some(),
+    recovery_key_made: assembled.recovery_key.is_some(),
+    last_attempt: Some(env.now),
+    last_size: size,
+    last_destination: Some(path.to_string_lossy().into_owned()),
+    last_error: None,
+  };
   let _ = state.save(&env.data_dir);
-  Ok(Created { path, sections: archive.section_names(), secrets, unreadable, warnings, notes: archive.manifest.notes, recovery_key, password_hint })
+}
+
+/// What a finished assembly reports.
+fn finished(path: PathBuf, assembled: Assembled) -> Created {
+  Created {
+    path,
+    sections: assembled.archive.section_names(),
+    secrets: assembled.secrets,
+    unreadable: assembled.unreadable,
+    warnings: assembled.warnings,
+    notes: assembled.archive.manifest.notes,
+    recovery_key: assembled.recovery_key,
+    password_hint: assembled.password_hint,
+  }
+}
+
+/// Writes an archive of the data folder. A password is required with `include_secrets`, and a file that exists is kept unless `force`.
+pub fn create(env: &Environment, args: &CreateArgs, password: Option<&str>) -> Result<Created, String> {
+  let path = args.output.clone().unwrap_or_else(|| PathBuf::from(default_name(env.now)));
+  if path.exists() && !args.force {
+    return Err(format!("{} exists; use --force to replace it.", path.display()));
+  }
+  let assembled = assemble(env, args, password)?;
+  assembled.archive.write(&path).map_err(|error| format!("Could not write {}: {error}", path.display()))?;
+  remember(env, &path, &assembled);
+  Ok(finished(path, assembled))
+}
+
+/// What a scheduled backup did.
+#[derive(Clone, Debug)]
+pub enum Scheduled {
+  /// A backup was written.
+  Written(Created),
+  /// Nothing was written, for a reason that is not a failure of the app (no destination, the folder is offline).
+  Skipped(String),
+}
+
+/// Writes one automatic backup into the destination folder of the settings, prunes the old ones the app made, and records the outcome in
+/// the backup state. The secrets go in only when the settings ask for them and the password kept for scheduled backups opens them; a
+/// backup without them says so in its notes. A destination that is missing (a disk that is not mounted) is never created: the backup is
+/// skipped and the state says why, once.
+pub fn scheduled(env: &Environment, settings: &BackupSettings, password: Option<&str>) -> Scheduled {
+  let Some(destination) = settings.destination.clone() else { return Scheduled::Skipped("No destination folder is chosen.".into()) };
+  let fail = |reason: String| {
+    let mut state = BackupState::load(&env.data_dir);
+    state.last_attempt = Some(env.now);
+    state.last_error = Some(reason.clone());
+    let _ = state.save(&env.data_dir);
+    Scheduled::Skipped(reason)
+  };
+  if let Err(reason) = check_destination(&destination) {
+    return fail(reason);
+  }
+  let args = CreateArgs {
+    include_secrets: settings.include_secrets && password.is_some(),
+    extras: Extras { history: settings.include_history, recovery: settings.include_recovery, terminals: settings.include_terminals },
+    ..CreateArgs::default()
+  };
+  let assembled = match assemble(env, &args, password) {
+    Ok(assembled) => assembled,
+    Err(reason) => return fail(reason),
+  };
+  // A full disk is found before anything is written.
+  if let Err(reason) = ensure_space(&destination, assembled.archive.to_text().len() as u64) {
+    return fail(reason);
+  }
+  let name = auto_name(&ws_product::slug(), env.now);
+  if let Err(error) = write_atomically(&destination, &name, &assembled.archive, &|| {}) {
+    return fail(format!("Could not write the backup to {}: {error}", destination.display()));
+  }
+  let path = destination.join(&name);
+  remember(env, &path, &assembled);
+  // Old automatic backups beyond the retention rules are removed; files the app did not make are never touched.
+  let _ = prune_automatic(&destination, &ws_product::slug(), settings);
+  Scheduled::Written(finished(path, assembled))
 }
 
 /// What `backup verify` found.
@@ -275,13 +371,30 @@ pub fn restore(env: &Environment, path: &Path, args: &RestoreArgs, password: Opt
       point.id
     }
   };
-  snapshot_to(&restore_point_dir(&env.data_dir, &id), &id, &list, env.store, env.points)?;
+  // A failure from here on puts the files and the secrets back, so a restore never ends half done.
+  let undone = |env: &Environment, error: String| match undo(env) {
+    Ok(_) => format!("{error} Everything this restore changed was put back."),
+    Err(problem) => format!("{error} Putting things back failed too ({problem}); run the undo command."),
+  };
+  if let Err(error) = snapshot_to(&restore_point_dir(&env.data_dir, &id), &id, &list, env.store, env.points) {
+    return Err(undone(env, error));
+  }
   let policy = match args.on_conflict {
     OnConflict::Keep => SecretConflict::Keep,
     OnConflict::Replace => SecretConflict::Replace,
     OnConflict::Rename => SecretConflict::Rename,
   };
-  let restored = restore_from(&archive, &mut list, env.store, password, policy)?;
+  let restored = match restore_from(&archive, &mut list, env.store, password, policy) {
+    Ok(restored) => restored,
+    Err(error) => return Err(undone(env, error)),
+  };
+  // A secret the credential store refused is a failure of the restore, not a detail: everything is put back. A secret kept because it
+  // exists is no failure. The message gives the reason and the count, never a name.
+  let failed: Vec<&String> = restored.report.skipped.iter().filter(|text| !text.ends_with(": already exists")).collect();
+  if let Some(first) = failed.first() {
+    let reason = first.split_once(": ").map_or(first.as_str(), |(_, reason)| reason);
+    return Err(undone(env, format!("{} secret(s) could not be stored ({reason}).", failed.len())));
+  }
   result.secrets = "restored";
   (result.secrets_added, result.secrets_replaced, result.secrets_skipped) =
     (restored.report.added, restored.report.replaced, restored.report.skipped);

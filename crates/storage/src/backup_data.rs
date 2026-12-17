@@ -52,7 +52,7 @@ const SECRETS_FILE: &str = "secrets.json";
 
 /// Entries of the data folder that a backup leaves out on purpose, with the reason. A new file must be listed here or be carried by
 /// a section, which a test checks.
-pub const EXCLUDED: [(&str, &str); 13] = [
+pub const EXCLUDED: [(&str, &str); 14] = [
   ("index", "a cache that is rebuilt"),
   ("logs", "crash reports of this machine"),
   ("launching", "state of a launch in progress"),
@@ -61,11 +61,12 @@ pub const EXCLUDED: [(&str, &str); 13] = [
   ("notifications.json", "a history of this machine"),
   ("activity.log", "a log of this machine"),
   ("secret-files", "private copies that are made again from the Keychain"),
-  ("editor-recovery", "unsaved drafts of this machine"),
-  ("local-history", "optional history, not part of the core backup"),
+  ("editor-recovery", "optional: unsaved drafts, carried only when chosen (`recovery` sections)"),
+  ("local-history", "optional: saved versions of files, carried only when chosen (`history` sections)"),
   ("restore-points", "copies made by a restore of this machine"),
-  ("terminal_layouts.json", "terminal state that belongs to running sessions"),
+  ("terminal_layouts.json", "optional: saved terminal layouts, carried only when chosen (`terminals` section)"),
   ("backup_state.json", "facts about the backups of this machine"),
+  ("backup_settings.json", "the destination and schedule of this machine"),
 ];
 
 /// Whether a file of the data folder is a copy the app made while saving, never a document.
@@ -170,7 +171,7 @@ pub(crate) fn rewrite_paths(file: &str, document: &mut Map<String, Value>, chang
       change_items(document, "projects", None, change);
       change_items(document, "grants", Some("project"), change);
     }
-    "environments.json" => change_keys(document, "projects", change),
+    "environments.json" | "terminal_layouts.json" => change_keys(document, "projects", change),
     "recent.json" => {
       change_items(document, "files", Some("path"), change);
       change_items(document, "projects", Some("path"), change);

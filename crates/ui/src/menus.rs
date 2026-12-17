@@ -79,6 +79,9 @@ pub fn menus(host: Option<&str>, profiles: &[Profile], current: &str) -> Vec<Men
       MenuItem::separator(),
       MenuItem::action("Save", SaveFile),
       MenuItem::action("Close Tab", CloseTab),
+      MenuItem::separator(),
+      MenuItem::action("Back Up Now", crate::BackUpNow),
+      MenuItem::action("Restore from a Backup…", crate::RestoreFromBackup),
     ]),
     Menu::new("View").items([
       MenuItem::action("Command Palette…", OpenCommandPalette),

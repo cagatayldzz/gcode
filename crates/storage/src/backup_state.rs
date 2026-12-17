@@ -17,6 +17,14 @@ pub struct BackupState {
   pub secrets_password_set: bool,
   /// Whether a recovery key was made for the last backup (the key is never kept).
   pub recovery_key_made: bool,
+  /// When a backup was last tried, whether or not it worked, in seconds since the epoch.
+  pub last_attempt: Option<u64>,
+  /// The size of the last backup in bytes.
+  pub last_size: Option<u64>,
+  /// Where the last backup went (a file or a folder).
+  pub last_destination: Option<String>,
+  /// Why the last attempt failed; `None` after a backup that worked.
+  pub last_error: Option<String>,
 }
 
 impl BackupState {
@@ -27,6 +35,10 @@ impl BackupState {
       last_backup: root.get("last_backup").and_then(Value::as_u64),
       secrets_password_set: root.get("secrets_password_set").and_then(Value::as_bool).unwrap_or(false),
       recovery_key_made: root.get("recovery_key_made").and_then(Value::as_bool).unwrap_or(false),
+      last_attempt: root.get("last_attempt").and_then(Value::as_u64),
+      last_size: root.get("last_size").and_then(Value::as_u64),
+      last_destination: root.get("last_destination").and_then(Value::as_str).map(str::to_owned),
+      last_error: root.get("last_error").and_then(Value::as_str).map(str::to_owned),
     }
   }
 
@@ -36,6 +48,10 @@ impl BackupState {
       "last_backup": self.last_backup,
       "secrets_password_set": self.secrets_password_set,
       "recovery_key_made": self.recovery_key_made,
+      "last_attempt": self.last_attempt,
+      "last_size": self.last_size,
+      "last_destination": self.last_destination,
+      "last_error": self.last_error,
     });
     crate::write_json(&data_dir.join(FILE), &value)
   }

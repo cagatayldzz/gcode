@@ -17,7 +17,8 @@ const USAGE: &str = "Usage: backup COMMAND [ARGUMENTS] [--json]
 
 Backs up and restores the settings, projects, accounts and (with a password) the secrets, in one file.
 
-  create [--output PATH] [--include-secrets [--recovery-key]] [--profile ID]... [--force]
+  create [--output PATH] [--include-secrets [--recovery-key]] [--include-history] [--include-recovery] [--include-terminals]
+         [--profile ID]... [--force]
       Writes the archive (default: ./<name>-backup-<date>.json). Secrets are sealed under a password and left out without --include-secrets.
       --recovery-key makes a second key, shown once, that opens the secrets if the password is lost. A password cannot be reset.
   verify PATH
@@ -27,6 +28,14 @@ Backs up and restores the settings, projects, accounts and (with a password) the
       Shows what would change, then puts the sections back (a name like projects/work, or a kind like projects). --merge adds to what is
       here instead of replacing it. A restore point is made first; `undo` puts it back. Trusted projects and credential grants are only
       listed unless --apply-trust says you decided to trust them on this machine. Secrets need the password.
+      --include-history, --include-recovery and --include-terminals add the saved versions of files, the unsaved editor drafts and the saved
+      terminal layouts; they are left out otherwise.
+  run
+      Makes one automatic backup now, into the destination folder of the settings (Settings → Backup), and prunes the old automatic ones.
+  status
+      Shows the last backup, where it went, and whether it needs attention.
+  schedule-password set|clear
+      Keeps (or forgets) in the system's credential store the password that scheduled backups seal the secrets under.
   restore-points
       Lists the restore points.
   undo
@@ -344,6 +353,11 @@ fn command(args: Vec<String>) -> Result<i32, String> {
         recovery_key: take_switch(&mut args, "--recovery-key"),
         profiles: take_values(&mut args, "--profile")?,
         force: take_switch(&mut args, "--force"),
+        extras: ws_storage::Extras {
+          history: take_switch(&mut args, "--include-history"),
+          recovery: take_switch(&mut args, "--include-recovery"),
+          terminals: take_switch(&mut args, "--include-terminals"),
+        },
       };
       if !args.is_empty() {
         return Err(format!("unexpected argument {}", args[0]));
@@ -356,6 +370,60 @@ fn command(args: Vec<String>) -> Result<i32, String> {
       let created = create(&env, &create_args, password.as_deref())?;
       println!("{}", format_created(&created, &home, json).trim_end());
       Ok(0)
+    }
+    "run" => {
+      let settings = ws_storage::BackupSettings::load(&env.data_dir);
+      let password = ws_hosting::secrets_backup::schedule_password(&ws_hosting::secrets_backup::schedule_store());
+      match ws_hosting::backup::scheduled(&env, &settings, password.as_deref()) {
+        ws_hosting::backup::Scheduled::Written(created) => {
+          println!("{}", format_created(&created, &home, json).trim_end());
+          Ok(0)
+        }
+        ws_hosting::backup::Scheduled::Skipped(reason) => Err(reason),
+      }
+    }
+    "status" => {
+      let settings = ws_storage::BackupSettings::load(&env.data_dir);
+      let state = ws_storage::BackupState::load(&env.data_dir);
+      let health = ws_storage::health(&settings, &state, now, std::fs::metadata(env.data_dir.join("secrets.json")).is_ok());
+      let (kind, detail) = match &health {
+        ws_storage::Health::Fine => ("fine", String::new()),
+        ws_storage::Health::Missing => ("missing", "There are secrets and no backup yet.".to_owned()),
+        ws_storage::Health::Stale(days) => ("stale", format!("The last backup is {days} day(s) old.")),
+        ws_storage::Health::Failed(reason) => ("failed", reason.clone()),
+      };
+      if json {
+        let value = json!({ "health": kind, "detail": detail, "last_backup": state.last_backup, "size": state.last_size, "destination": state.last_destination, "secrets_password_set": state.secrets_password_set });
+        println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+      } else {
+        println!("Last backup: {}", state.last_backup.map_or("never".to_owned(), ws_storage::file_stamp));
+        if let Some(place) = &state.last_destination {
+          println!("Where: {}", shown(Path::new(place), &home));
+        }
+        println!("Status: {kind}{}", if detail.is_empty() { String::new() } else { format!(" ({detail})") });
+      }
+      Ok(i32::from(kind == "failed"))
+    }
+    "schedule-password" => {
+      let store = ws_hosting::secrets_backup::schedule_store();
+      match args.as_slice() {
+        [action] if action == "clear" => {
+          ws_hosting::secrets_backup::forget_schedule_password(&store);
+          println!("The password of scheduled backups was forgotten; they leave the secrets out.");
+          Ok(0)
+        }
+        [action] if action == "set" => {
+          let source = source.as_ref().ok_or("Give the password with --password-file or --password-stdin, or run it in a terminal.")?;
+          let password = read_password(source, true)?;
+          let assessment = ws_hosting::secrets_backup::remember_schedule_password(&store, &password)?;
+          println!(
+            "The password was kept in the system's credential store. {} It cannot be reset: without it the sealed secrets cannot be opened.",
+            assessment.hint
+          );
+          Ok(0)
+        }
+        _ => Err("schedule-password takes set or clear".into()),
+      }
     }
     "verify" => {
       let [path] = args.as_slice() else { return Err("verify needs the PATH of a backup".into()) };

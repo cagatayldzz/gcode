@@ -4,6 +4,7 @@
 use crate::{
   backup::{split_name, Archive, KNOWN_KINDS, SECRETS_SECTION},
   backup_data::{profile_dir, read_object, rewrite_paths, PER_PROFILE, PROFILES_FILE, SHARED},
+  backup_extras::{bundle_folder, bundle_of},
   profiles::valid_id,
   restore_points,
   schema::{document_version, migrate_document},
@@ -140,6 +141,7 @@ fn documents_of(archive: &Archive, name: &str) -> Result<Vec<Found>, String> {
   let allowed: Vec<(&'static str, Option<&'static Schema>)> = match name {
     "profiles" => vec![(PROFILES_FILE, Some(&crate::PROFILES))],
     "settings" => SHARED.iter().map(|document| (document.file, document.schema)).collect(),
+    "terminals" => vec![("terminal_layouts.json", Some(&crate::TERMINAL_LAYOUTS))],
     _ => PER_PROFILE.iter().filter(|(section_kind, _)| *section_kind == kind).map(|(_, document)| (document.file, document.schema)).collect(),
   };
   Ok(allowed.into_iter().filter_map(|(file, schema)| Some((file, schema, documents.get(file)?.as_object()?.clone()))).collect())
@@ -276,6 +278,8 @@ struct Planned {
   /// Relative to the data folder.
   relative: String,
   value: Value,
+  /// The bytes of a file that is not a JSON document (a saved version or a draft); `value` is unused then.
+  raw: Option<Vec<u8>>,
   /// Written with the owner-only mode.
   private: bool,
 }
@@ -284,7 +288,9 @@ struct Planned {
 /// file as `<name>.bak`.
 fn write_planned(data_dir: &Path, item: &Planned) -> Result<(), String> {
   let path = data_dir.join(&item.relative);
-  let result = if item.private {
+  let result = if let Some(bytes) = &item.raw {
+    path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| crate::write_private(&path, bytes))
+  } else if item.private {
     let text = serde_json::to_string_pretty(&item.value).map_err(|error| error.to_string())? + "\n";
     path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| crate::write_private(&path, text.as_bytes()))
   } else {
@@ -342,6 +348,25 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
     let mut preview =
       SectionPreview { name: name.clone(), mode: if merging { "merge" } else { "replace" }, documents: 0, items: 0, replaces: Vec::new() };
     let mut written = false;
+    // History and drafts are bundles of files: each is written under the profile's folder, replacing a file of the same name.
+    if let Some(folder_name) = bundle_folder(kind) {
+      let Some(profile) = profile else { return Err(format!("The section {name} names no profile.")) };
+      let text = archive.section(name).ok_or_else(|| format!("The backup has no section {name}."))?;
+      for (relative, bytes) in bundle_of(text, name)? {
+        let target = format!("{prefix}{folder_name}/{relative}");
+        preview.documents += 1;
+        if data_dir.join(&target).is_file() {
+          preview.replaces.push(target.clone());
+        }
+        plan.push(Planned { relative: target, value: Value::Null, raw: Some(bytes), private: true });
+      }
+      report.restored.push(name.clone());
+      report.previews.push(preview);
+      if profile != DEFAULT_PROFILE && !needed_profiles.iter().any(|known| known == profile) {
+        needed_profiles.push(profile.to_owned());
+      }
+      continue;
+    }
     for (file, schema, mut contents) in documents_of(archive, name)? {
       // A document of an older build is migrated before it is written; one of a newer build is kept as it is.
       if let Some(schema) = schema {
@@ -412,7 +437,7 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
       } else if target.is_file() {
         preview.replaces.push(relative.clone());
       }
-      plan.push(Planned { relative, value: Value::Object(contents), private: matches!(file, "trust.json" | "commit.json") });
+      plan.push(Planned { relative, value: Value::Object(contents), raw: None, private: matches!(file, "trust.json" | "commit.json") });
       written = true;
     }
     if written {
@@ -440,7 +465,7 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
   if !report.profiles_added.is_empty() {
     let items: Vec<Value> = list.profiles.iter().map(|profile| json!({ "id": profile.id, "name": profile.name })).collect();
     let value = crate::stamped(&list_path, &crate::PROFILES, json!({ "profiles": items, "last": list.last }));
-    plan.push(Planned { relative: PROFILES_FILE.to_owned(), value, private: false });
+    plan.push(Planned { relative: PROFILES_FILE.to_owned(), value, raw: None, private: false });
   }
   if options.dry_run || plan.is_empty() {
     return Ok(report);

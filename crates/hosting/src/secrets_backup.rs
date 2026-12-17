@@ -257,6 +257,34 @@ pub fn points_store() -> KeychainStore {
   KeychainStore::new(Some("restore-point".into()))
 }
 
+/// The credential store that holds the password of scheduled backups, so a backup that nobody is watching can still seal the secrets.
+pub fn schedule_store() -> KeychainStore {
+  KeychainStore::new(Some("backup-password".into()))
+}
+
+/// The key of the password in [`schedule_store`].
+const SCHEDULE_KEY: &str = "password";
+
+/// Keeps the password of scheduled backups in `store` after checking that it is not weak. It is never written to a file.
+pub fn remember_schedule_password(store: &dyn TokenStore, password: &str) -> Result<Assessment, String> {
+  let assessment = assess_password(password);
+  if assessment.strength == Strength::Weak {
+    return Err(assessment.hint);
+  }
+  store.set(SCHEDULE_KEY, password)?;
+  Ok(assessment)
+}
+
+/// The password kept for scheduled backups, if any.
+pub fn schedule_password(store: &dyn TokenStore) -> Option<String> {
+  store.get(SCHEDULE_KEY)
+}
+
+/// Forgets the password of scheduled backups; later scheduled backups leave the secrets out.
+pub fn forget_schedule_password(store: &dyn TokenStore) {
+  store.delete(SCHEDULE_KEY);
+}
+
 /// The file in a restore point that holds the sealed secrets.
 const SNAPSHOT: &str = "secrets.sealed";
 

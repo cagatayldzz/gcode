@@ -1125,6 +1125,14 @@ impl Render for SecretsList {
               })),
           ),
       )
+      // Export all keeps the secrets alone; a full backup also holds the settings and projects and can run on a schedule.
+      .child(
+        h_flex().gap_1().items_center().child(Label::new("Settings, projects and secrets together, on a schedule:").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)).child(
+          Button::new("secret-full-backup").label("Full backup").small().ghost().on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(crate::ShowBackupSettings), cx);
+          }),
+        ),
+      )
       .when(self.adding, |page| page.child(self.form(cx)))
       .when_some(self.import.as_ref(), |page, draft| page.child(self.import_review(draft, cx)))
       .when_some(self.locked.as_ref().map(|locked| locked.source.clone()), |page, source| {

@@ -123,6 +123,7 @@ pub fn run() {
       bind("cmd-alt-z", ws_ui::ToggleZenMode, None),
       bind("cmd-shift-g", ViewOnHost, None),
       bind("cmd-shift-m", MentionProjects, None),
+      bind("cmd-shift-alt-b", ws_ui::BackUpNow, None),
       bind("cmd-shift-f", SearchProject, None),
       bind("cmd-enter", OpenSearchResults, Some("ProjectSearch")),
       // A binding without a context counts as the deepest match and would win over the editor's own ⌘D (add next occurrence), so
