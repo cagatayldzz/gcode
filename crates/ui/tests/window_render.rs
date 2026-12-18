@@ -503,6 +503,8 @@ fn go_to_file_opens_and_draws_its_list(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_first_launch_without_projects_offers_the_welcome_once(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestEventExt as _;
+
   let data = scratch_data_dir();
   // Someone who has never seen it.
   ws_storage::Preferences::default().save(&data.path().join("preferences.json")).unwrap();
@@ -514,7 +516,20 @@ fn a_first_launch_without_projects_offers_the_welcome_once(cx: &mut TestAppConte
   draw_every_window(cx);
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  cx.update_window(handle, |_, window, _| {
+  // The full-window screen comes first; its one button leads on to the optional steps.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("welcome-add-project").is_none());
+    let point = window.find("welcome-start").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .expect("press the button");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("welcome-start").is_none());
     assert!(window.try_find("welcome-add-project").is_some() && window.try_find("welcome-skip").is_some());
   })
   .expect("read the window");

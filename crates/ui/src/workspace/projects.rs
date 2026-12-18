@@ -122,6 +122,9 @@ impl Workspace {
 
   /// Opens the dialog that creates, clones or imports a project.
   pub fn add_project(&mut self, _: &AddProject, window: &mut Window, cx: &mut Context<Self>) {
+    // Adding a project leaves the welcome screen, so the new project is what shows behind the dialog.
+    self.welcome_open = false;
+    cx.notify();
     let location = self.new_project_dir(cx);
     let accounts = self.settings.read(cx).accounts.clone();
     let setup = cx.new(|cx| ProjectSetup::new(location, accounts, window, cx));

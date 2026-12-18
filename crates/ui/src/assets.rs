@@ -4,6 +4,12 @@ use gpui_kit::{AssetSource, Result, SharedString};
 use gpui_kit_assets::AllAssets;
 use std::borrow::Cow;
 
+/// The virtual path of the app's own icon, shown on the welcome screen.
+pub const APP_ICON: &str = "app/icon.png";
+
+/// The same picture the app bundle is built with, so the welcome screen and the Dock never drift apart.
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../apps/gcode-desktop/resources/icon.png");
+
 /// The desktop asset source shared by all windows.
 pub struct Assets;
 
@@ -78,6 +84,10 @@ impl AssetSource for Assets {
     // Keep missing file icons separate from Kit catalog lookups.
     if path.starts_with("file-icons/") {
       return Ok(FILE_SVGS.binary_search_by_key(&path, |&(name, _)| name).ok().map(|index| Cow::Borrowed(FILE_SVGS[index].1)));
+    }
+    // The app icon is not part of the Kit catalog either.
+    if path == APP_ICON {
+      return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
     }
     AllAssets.load(path)
   }
