@@ -5,7 +5,7 @@ use git2::{Oid, Repository};
 use std::{
   ffi::OsStr,
   path::Path,
-  process::{Command, Output, Stdio},
+  process::{Output, Stdio},
 };
 
 fn message(error: git2::Error) -> String {
@@ -20,11 +20,8 @@ pub(crate) fn git(path: &Path, arguments: &[impl AsRef<OsStr>]) -> Result<Output
       crate::describe_git(path, &arguments.iter().map(|argument| argument.as_ref()).collect::<Vec<_>>())
     },
     || {
-      let mut command = Command::new("git");
-      crate::shell_path::apply(&mut command);
+      let mut command = crate::guard::git_command(path)?;
       command
-        .arg("-C")
-        .arg(path)
         .args(arguments)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")

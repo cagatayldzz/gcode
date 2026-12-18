@@ -196,6 +196,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     updates: UpdateState::new(simulated),
     rechecking: Vec::new(),
   });
+  publish_trust(&profile.id, &model.read(cx).trust);
   if first {
     cx.set_global(SettingsRegistry::default());
   }
@@ -205,6 +206,11 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     model.update(cx, |model, cx| model.check_update(cx));
   }
   model
+}
+
+// Git runs a repository's own programs and receives a stored login only in the projects this list names.
+fn publish_trust(profile_id: &str, trust: &ws_storage::Trust) {
+  ws_git::set_trusted_projects(profile_id, trust.projects.clone());
 }
 
 /// Forgets a profile's model, once no window shows the profile any more, so that it is read from disk again next time.
@@ -252,7 +258,9 @@ pub(crate) fn choose_projects_folder(store: Store, cx: &mut App) {
 impl SettingsModel {
   /// The trust and grants as `trust.json` holds them now, so an edit made outside the app counts without restarting it.
   pub(crate) fn trust_from_disk(&self) -> ws_storage::Trust {
-    ws_storage::Trust::load(&self.profile.trust_path())
+    let trust = ws_storage::Trust::load(&self.profile.trust_path());
+    publish_trust(&self.profile.id, &trust);
+    trust
   }
 
   /// Applies `change` to the profile's trust and grants and saves them at once, so a revocation takes effect for the next process
@@ -262,6 +270,7 @@ impl SettingsModel {
     // overwritten by this save.
     self.trust = self.trust_from_disk();
     change(&mut self.trust);
+    publish_trust(&self.profile.id, &self.trust);
     cx.notify();
     self.trust.save(&self.profile.trust_path())
   }

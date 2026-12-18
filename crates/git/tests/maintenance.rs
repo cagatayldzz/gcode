@@ -1,5 +1,7 @@
 //! Checks tags, the reflog, commit subject rules, signing settings, hooks, and stopping a running `git` command.
 
+mod common;
+
 use std::{
   fs,
   path::Path,
@@ -30,6 +32,7 @@ fn repository() -> tempfile::TempDir {
   fs::write(path.join("a"), "1").unwrap();
   git(path, &["add", "."]);
   git(path, &["commit", "-q", "-m", "first"]);
+  common::trust(path);
   dir
 }
 

@@ -3,7 +3,7 @@
 use git2::{IndexEntry, Repository, RepositoryState};
 use std::{
   path::Path,
-  process::{Command, Output, Stdio},
+  process::{Output, Stdio},
 };
 
 /// A conflicting path and its available index sides.
@@ -48,11 +48,8 @@ fn git(path: &Path, args: &[&str]) -> Result<Output, String> {
     "git",
     || crate::describe_git(path, args),
     || {
-      let mut command = Command::new("git");
-      crate::shell_path::apply(&mut command);
+      let mut command = crate::guard::git_command(path)?;
       command
-        .arg("-C")
-        .arg(path)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")

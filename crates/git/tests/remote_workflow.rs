@@ -1,5 +1,7 @@
 //! Uses local remotes to exercise pull, push, hooks, conflicts, and tracking branches.
 
+mod common;
+
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
 fn git(dir: &Path, arguments: &[&str]) -> String {
@@ -37,6 +39,8 @@ impl Remote {
     git(&seed, &["push", "-u", "origin", "main"]);
     git(&root, &["clone", origin.to_str().unwrap(), "mine"]);
     git(&root, &["clone", origin.to_str().unwrap(), "other"]);
+    common::trust(&root.join("mine"));
+    common::trust(&root.join("other"));
     // The library reads the identity from the repository: CI machines have none of their own.
     for clone in ["mine", "other"] {
       git(&root.join(clone), &["config", "user.name", "Test"]);

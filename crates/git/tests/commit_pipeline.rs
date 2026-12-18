@@ -1,5 +1,7 @@
 //! Runs commits against real Git hooks and verifies index isolation, signing failures, and rollback.
 
+mod common;
+
 use std::{
   fs,
   os::unix::fs::PermissionsExt as _,
@@ -27,6 +29,7 @@ fn repository() -> tempfile::TempDir {
   fs::write(root.join("other.txt"), "base other").unwrap();
   git(root, &["add", "--", "."]);
   git(root, &["commit", "-m", "Initial commit"]);
+  common::trust(root);
   dir
 }
 

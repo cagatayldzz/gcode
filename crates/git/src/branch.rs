@@ -6,7 +6,7 @@ use git2::{BranchType, Repository};
 use std::{
   collections::HashSet,
   path::Path,
-  process::{Command, Output, Stdio},
+  process::{Output, Stdio},
 };
 
 /// What `switch_branch` says when the changes in the working tree are in the way: the interface offers to set them aside.
@@ -46,11 +46,8 @@ fn git(path: &Path, arguments: &[&str]) -> Result<Output, String> {
     "git",
     || crate::describe_git(path, arguments),
     || {
-      let mut command = Command::new("git");
-      crate::shell_path::apply(&mut command);
+      let mut command = crate::guard::git_command(path)?;
       command
-        .arg("-C")
-        .arg(path)
         .args(arguments)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
@@ -165,7 +162,7 @@ pub fn delete_remote_branch(
   if name.starts_with('-') || remote.starts_with('-') {
     return Err(format!("\"{name}\" is not a branch."));
   }
-  super::with_login(credentials, |credentials| {
+  super::with_login(path, credentials, |credentials| {
     super::finish(
       super::run_git(path, &["push", remote, "--delete", name], credentials, &mut on_progress)?,
       "Could not delete the branch on the remote.",

@@ -35,7 +35,7 @@ pub(crate) fn credentials_for_url(accounts: &Accounts, url: &str) -> Option<ws_g
   }
   let (connection, _) = accounts.for_remote(url, &accounts.keychain())?;
   let (username, password) = connection.git_login();
-  Some(ws_git::Credentials { username, password })
+  ws_git::Credentials::for_url(url, username, password)
 }
 
 /// The login Git gets for the remote of the repository at `root` (see [`credentials_for_url`]).

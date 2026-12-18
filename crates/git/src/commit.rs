@@ -7,7 +7,7 @@ use std::{
   fs::{self, File, OpenOptions},
   io,
   path::{Component, Path, PathBuf},
-  process::{Command, Output, Stdio},
+  process::{Output, Stdio},
 };
 
 /// Git committed successfully, but the caller may need to show a warning before any follow-up operation.
@@ -346,11 +346,8 @@ fn execute(workdir: &Path, index: &Path, command: &str, args: impl IntoIterator<
     "git",
     || super::describe_git(workdir, &[command]),
     || {
-      let mut git = Command::new("git");
-      super::shell_path::apply(&mut git);
+      let mut git = super::guard::git_command(workdir)?;
       git
-        .arg("-C")
-        .arg(workdir)
         .arg(command)
         .args(args)
         .env_remove("GIT_DIR")

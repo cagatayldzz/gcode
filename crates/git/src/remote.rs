@@ -44,7 +44,7 @@ pub fn clone_with_progress(
 /// published to `origin`. `on_progress` gets git's progress lines ("Writing objects: 45% …") while it runs. With `credentials`
 /// (a connected account's token) they are tried first, and the user's own login after a refusal.
 pub fn push(path: &Path, credentials: Option<&Credentials>, mut on_progress: impl FnMut(&str)) -> Result<String, String> {
-  with_login(credentials, |credentials| {
+  with_login(path, credentials, |credentials| {
     let mut result = run_git(path, &["push"], credentials, &mut on_progress)?;
     if !result.0 && result.1.contains("no upstream branch") {
       result = run_git(path, &["push", "--set-upstream", "origin", "HEAD"], credentials, &mut on_progress)?;
@@ -55,7 +55,7 @@ pub fn push(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
 
 /// Fetches the remote of the current branch (`git fetch`). Changes nothing in the working tree.
 pub fn fetch(path: &Path, credentials: Option<&Credentials>, mut on_progress: impl FnMut(&str)) -> Result<String, String> {
-  with_login(credentials, |credentials| finish(run_git(path, &["fetch"], credentials, &mut on_progress)?, "git fetch failed."))
+  with_login(path, credentials, |credentials| finish(run_git(path, &["fetch"], credentials, &mut on_progress)?, "git fetch failed."))
 }
 
 /// Brings in the remote's new commits with `git pull`: a branch that only fell behind moves forward, and one
@@ -67,7 +67,7 @@ pub fn pull(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
   operation::require_idle(&repository)?;
   let rebase_configured = repository.config().is_ok_and(|config| config.get_entry("pull.rebase").is_ok());
   let arguments: &[&str] = if rebase_configured { &["pull"] } else { &["pull", "--no-rebase", "--no-edit"] };
-  with_login(credentials, |credentials| {
+  with_login(path, credentials, |credentials| {
     let result = run_git(path, arguments, credentials, &mut on_progress)?;
     // git reports the conflicting files on its standard output, which is not read: the state of the repository says it.
     if !result.0 {

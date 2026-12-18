@@ -1,5 +1,7 @@
 //! Checks searching history by message and by changed text in a temporary repository.
 
+mod common;
+
 use std::{fs, path::Path};
 use ws_git::{search_commits, SearchKind};
 
@@ -41,6 +43,7 @@ fn messages_and_changed_text_are_found_literally() {
 fn a_cancelled_search_reports_it_instead_of_results() {
   let dir = tempfile::tempdir().unwrap();
   git2::Repository::init(dir.path()).unwrap();
+  common::trust(dir.path());
   let token = ws_git::CancelToken::default();
   token.cancel();
   let found = ws_git::with_cancel(&token, || ws_git::search_commits(dir.path(), "anything", ws_git::SearchKind::Message));
