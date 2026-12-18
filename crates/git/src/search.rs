@@ -1,9 +1,6 @@
 //! Searching history: commits whose message mentions a text, or whose changes added or removed it.
 
-use std::{
-  path::Path,
-  process::{Command, Stdio},
-};
+use std::{path::Path, process::Stdio};
 
 /// The most commits a search returns, so a common word does not build a huge list.
 pub const SEARCH_LIMIT: usize = 100;
@@ -47,8 +44,8 @@ pub fn search_commits(path: &Path, query: &str, kind: SearchKind) -> Result<Vec<
   arguments.push(&pattern);
   // Nothing after this marker can be read as an option, whatever the query holds.
   arguments.push("--");
-  let mut command = Command::new("git");
-  command.arg("-C").arg(path).args(&arguments).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
+  let mut command = crate::guard::git_command(path)?;
+  command.args(&arguments).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
   let output = crate::cancel::output(&mut command)?;
   if !output.status.success() {
     return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());

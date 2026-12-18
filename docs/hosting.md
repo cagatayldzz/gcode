@@ -65,6 +65,13 @@ the status bar shows **Trusted** or **Restricted** for the open project (a click
 trusted projects with the secrets each may receive, a button to take a project's trust back and one to remove the grants made for that project alone. The access
 menu of a secret (Settings → Secrets) uses checked menu items for its grants. Grants for every project stay in the Secrets menu. Terminals keep the inherited
 environment, but agent sessions start without credential-like variables (see terminal).
+Trust also covers Git (`ws_git::set_trusted_projects`, fed from the same list). A repository brings its `.git/config` and hooks with it, so
+in an untrusted project every `git` the app starts replaces each setting that names a program (file system monitor, filters, diff and
+merge drivers, SSH command, signing program, credential helpers, configured hooks) with the user's own value or nothing, turns
+`.git/hooks` off, names the standard transport programs, and refuses to update submodules. A connected account's token is not given to
+it either: push, pull and fetch use the user's own Git login. In every project the token is offered only to the server it was chosen for,
+so a `pushurl` or a redirect to another server receives nothing. In a trusted project the repository's hooks run with the command, and can
+read the token a push was given.
 Language servers keep their separate per-project approval. The command line tool's `secrets run` is a deliberate command by the user and is not filtered.
 
 ## Transport security (`transport`)

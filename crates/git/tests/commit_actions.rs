@@ -1,5 +1,7 @@
 //! Checks revert, cherry-pick, and branch creation from history, including rollback on conflicts.
 
+mod common;
+
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
 fn git(dir: &Path, arguments: &[&str]) -> String {
@@ -25,6 +27,7 @@ fn repository(name: &str) -> PathBuf {
   fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
   git(&dir, &["add", "."]);
   git(&dir, &["commit", "-m", "first"]);
+  common::trust(&dir);
   dir
 }
 

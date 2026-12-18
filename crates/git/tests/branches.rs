@@ -1,5 +1,7 @@
 //! Exercises branch creation, switching, branch-specific stashes, and file history in temporary repositories.
 
+mod common;
+
 use std::{fs, path::PathBuf};
 use ws_git::{branches, create_branch, diff_files, summary, switch_branch};
 
@@ -11,6 +13,7 @@ fn repository(name: &str) -> PathBuf {
   let mut config = repository.config().unwrap();
   config.set_str("user.name", "Test").unwrap();
   config.set_str("user.email", "test@example.com").unwrap();
+  common::trust(&dir);
   dir
 }
 
@@ -285,7 +288,7 @@ fn the_remote_url_and_the_last_commit_summary_are_read() {
 
 #[test]
 fn credentials_reach_git_through_the_helper_and_stay_out_of_debug_output() {
-  let credentials = ws_git::Credentials { username: "user".into(), password: "s3cret".into() };
+  let credentials = ws_git::Credentials::for_url("https://example.com/a.git", "user".into(), "s3cret".into()).unwrap();
   assert!(!format!("{credentials:?}").contains("s3cret"));
   // A local remote needs no login, so a push with credentials must simply work: the helper is only asked when a server wants it.
   let (dir, remote) = remote_pair("credentials");
@@ -337,7 +340,7 @@ fn a_refused_token_is_followed_by_the_users_own_login_and_the_message_says_both_
   fs::write(dir.join("a.txt"), "a").unwrap();
   commit_all(&dir, "first");
   git2::Repository::open(&dir).unwrap().remote("origin", &url).unwrap();
-  let credentials = ws_git::Credentials { username: "me".into(), password: "tok".into() };
+  let credentials = ws_git::Credentials::for_url(&url, "me".into(), "tok".into()).unwrap();
 
   let error = ws_git::push(&dir, Some(&credentials), |_| {}).unwrap_err();
   assert!(error.contains("403") && error.contains("refused the token of the connected account") && error.contains("own Git login"), "{error}");

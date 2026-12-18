@@ -137,7 +137,7 @@ pub fn commit_sequence(path: &Path, selected: &str) -> Result<CommitSequence, St
 pub fn rewrite_commit_sequence(path: &Path, sequence: &CommitSequence, rows: &[(String, bool)]) -> Result<crate::Operation, String> {
   use std::collections::HashSet;
   use std::fmt::Write as _;
-  use std::process::{Command, Stdio};
+  use std::process::Stdio;
 
   let repository = checked_repository(path, &sequence.head)?;
   // Require every original commit exactly once, so a malformed plan cannot drop history.
@@ -161,9 +161,8 @@ pub fn rewrite_commit_sequence(path: &Path, sequence: &CommitSequence, rows: &[(
   let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
   let todo_path = directory.path().join("todo");
   std::fs::write(&todo_path, todo).map_err(|error| error.to_string())?;
-  let mut command = Command::new("git");
-  crate::shell_path::apply(&mut command);
-  command.arg("-C").arg(path).args([
+  let mut command = crate::guard::git_command(path)?;
+  command.args([
     "-c",
     "rebase.missingCommitsCheck=error",
     "rebase",

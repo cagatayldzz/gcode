@@ -1,5 +1,9 @@
 //! Git access for the app. Never depends on the interface.
 
+// Trusted repositories, and the `git` command that keeps the others from running their own programs.
+mod guard;
+pub use guard::set_trusted_projects;
+
 // Stopping a running `git` program.
 mod cancel;
 pub use cancel::{with_cancel, CancelToken, CANCELLED};
@@ -99,7 +103,9 @@ pub use worktree_edit::{branches, check_new_branch, create_branch, discard_chang
 
 // Running the `git` program: credentials, progress, cancellation and messages a person can act on.
 mod command;
-pub use command::{Credentials, CREDENTIAL_HELPER, FETCH_FIRST, LOCAL_CHANGES_IN_THE_WAY, NO_LOGIN, TOKEN_REFUSED, WORKFLOWS_REFUSED};
+pub use command::{
+  Credentials, CREDENTIAL_HELPER, FETCH_FIRST, LOCAL_CHANGES_IN_THE_WAY, NO_LOGIN, TOKEN_REFUSED, UNTRUSTED_LOGIN, WORKFLOWS_REFUSED,
+};
 // Shared with the other modules of the crate.
 pub(crate) use command::{describe_git, describe_output, finish, last_line, overwritten_files_message, run_git, with_login};
 

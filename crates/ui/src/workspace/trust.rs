@@ -61,7 +61,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     let description: SharedString = format!(
-      "Trusting {} lets it {purpose}: its tasks, scripts, language servers, formatters and the instructions it gives to agents. A project you did not write can run anything on this computer. Credentials are still shared only where you allow them.",
+      "Trusting {} lets it {purpose}: its tasks, scripts, Git hooks and configured programs, language servers, formatters and the instructions it gives to agents. A project you did not write can run anything on this computer. Git uses your connected account for it, and secrets are still shared only where you allow them.",
       display_path(&root)
     )
     .into();

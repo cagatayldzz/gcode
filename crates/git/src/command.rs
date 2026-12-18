@@ -21,14 +21,31 @@ pub(crate) fn describe_output(output: &Result<std::process::Output, String>) -> 
 /// helper that reads them from the environment, so they never appear in a command line or a file.
 #[derive(Clone)]
 pub struct Credentials {
-  pub username: String,
-  pub password: String,
+  /// The server the login belongs to (`https://host[:port]`). Git is offered the login for this server only.
+  server: String,
+  username: String,
+  password: String,
+}
+
+// A login is built from the address it was chosen for.
+impl Credentials {
+  /// The login for the server of `url`; `None` when `url` is not an HTTP(S) address.
+  pub fn for_url(url: &str, username: String, password: String) -> Option<Self> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !matches!(scheme, "https" | "http") {
+      return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    // A user name in the address is not part of the server.
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    (!host.is_empty()).then(|| Self { server: format!("{scheme}://{host}"), username, password })
+  }
 }
 
 impl std::fmt::Debug for Credentials {
   /// Keep secrets out of debug output while displaying the credential metadata.
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    formatter.debug_struct("Credentials").field("username", &self.username).field("password", &"…").finish()
+    formatter.debug_struct("Credentials").field("server", &self.server).field("username", &self.username).field("password", &"…").finish()
   }
 }
 
@@ -41,7 +58,8 @@ pub(crate) fn credential_options(command: &mut std::process::Command, credential
   let Some(credentials) = credentials else { return };
   command
     .args(["-c", "credential.helper=", "-c"])
-    .arg(format!("credential.helper={CREDENTIAL_HELPER}"))
+    // Scoped to the server: a push address or redirect elsewhere is offered nothing.
+    .arg(format!("credential.{}.helper={CREDENTIAL_HELPER}", credentials.server))
     .env("WS_GIT_USERNAME", &credentials.username)
     .env("WS_GIT_PASSWORD", &credentials.password);
 }
@@ -79,10 +97,19 @@ pub(crate) fn run_git_untimed(
   if token.as_ref().is_some_and(CancelToken::is_cancelled) {
     return Err(CANCELLED.into());
   }
-  let mut command = std::process::Command::new("git");
-  shell_path::apply(&mut command);
-  command.arg("-C").arg(path);
-  credential_options(&mut command, credentials);
+  let trusted = guard::is_trusted(path);
+  let mut command = guard::git_command(path)?;
+  // An untrusted repository's commands never carry a stored login.
+  credential_options(&mut command, credentials.filter(|_| trusted));
+  // Git takes the first of these programs it is told, so a setting cannot replace the repository's; the option does.
+  let mut arguments = arguments.to_vec();
+  if !trusted {
+    match arguments.first() {
+      Some(&"fetch" | &"pull") => arguments.insert(1, "--upload-pack=git-upload-pack"),
+      Some(&"push") => arguments.insert(1, "--receive-pack=git-receive-pack"),
+      _ => {}
+    }
+  }
   // Some hooks print their diagnostics to stdout. A shared pipe streams both channels without blocking either one.
   let (mut output, writer) = std::io::pipe().map_err(|error| format!("Could not capture git's output: {error}"))?;
   let stdout = writer.try_clone().map_err(|error| format!("Could not capture git's output: {error}"))?;
@@ -286,6 +313,9 @@ pub const NO_LOGIN: &str = "The app had no login to give Git";
 
 pub const TOKEN_REFUSED: &str = "refused the token of the connected account";
 
+/// Added to a refused login when the connected account was held back.
+pub const UNTRUSTED_LOGIN: &str = "The connected account is not used in a project you have not trusted. Run Trust This Project, then try again.";
+
 /// Whether git's message says the server turned the login down (rather than, say, a network failure).
 pub(crate) fn login_refused(message: &str) -> bool {
   ["403", "401", "Authentication failed", "denied", "could not read Username", "could not read Password", "Permission to"]
@@ -297,9 +327,14 @@ pub(crate) fn login_refused(message: &str) -> bool {
 /// once more with the user's own Git login (SSH key, credential helper), which is what happened before an account was
 /// connected. When both are refused, the message says so.
 pub(crate) fn with_login(
+  path: &Path,
   credentials: Option<&Credentials>,
   mut command: impl FnMut(Option<&Credentials>) -> Result<String, String>,
 ) -> Result<String, String> {
+  // Without trust the stored login stays where it is; only the user's own Git login is tried, and a refusal says why.
+  if credentials.is_some() && !guard::is_trusted(path) {
+    return command(None).map_err(|error| if login_refused(&error) { format!("{} {UNTRUSTED_LOGIN}", error.trim_end()) } else { error });
+  }
   match (command(credentials), credentials) {
     (Err(first), Some(_)) if login_refused(&first) => command(None).map_err(|second| {
       if login_refused(&second) {
