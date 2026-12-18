@@ -649,6 +649,8 @@ pub struct Workspace {
   script_runs: HashMap<project_scripts::ScriptKey, project_scripts::ScriptRun>,
   scripts_discovery: Option<Task<()>>,
   _terminal_subscriptions: Vec<Subscription>,
+  /// The welcome screen is drawn instead of the workspace.
+  welcome_open: bool,
 }
 
 impl Workspace {
@@ -1030,12 +1032,13 @@ impl Workspace {
       syncing: false,
       missing_projects: HashSet::new(),
       recovering: false,
+      welcome_open: false,
     };
     let safe_start_happened = safe_start.is_some();
     if let Some(outcome) = safe_start {
       this.announce_safe_start(outcome, window, cx);
     }
-    this.offer_welcome(safe_start_happened, window, cx);
+    this.offer_welcome(safe_start_happened, cx);
     this.reconcile_extension_views(window, cx);
     this.apply_language_approval(window, cx);
     this.reload_project_config(window, cx);
@@ -1506,94 +1509,101 @@ impl Render for Workspace {
       .bg(theme.background)
       .text_color(theme.foreground)
       .text_size(FONT_SIZE)
-      .children(self.render_branch_menu(window, cx))
-      .child(TitleBar::new().h(TOOLBAR_HEIGHT).pl(px(96.)).bg(palette.rail).border_b_1().border_color(palette.border).child(if self.zen {
-        // Nothing but the way out: the band stays for the window buttons and to move the window.
-        let focus = self.focus_handle.clone();
-        h_flex().size_full().items_center().justify_end().pr_3().child(
-          Button::new("leave-zen")
-            .ghost()
-            .xsmall()
-            .label("Leave Zen Mode")
-            .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
-        )
-      } else {
-        h_flex()
-          .size_full()
-          .items_center()
-          .gap_2()
-          .pr_3()
-          // The project menu, the favorite projects and the Add button sit right of the window buttons.
-          .child(self.render_repository_switcher(cx))
-          .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
-          // The project tabs touch each other: no gap between them.
-          .child(h_flex().h_full().items_center().children(self.render_favorite_projects(cx)))
-          .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
-            window.dispatch_action(Box::new(AddProject), cx)
+      // The welcome screen stands in for everything under the root, which keeps handling the commands.
+      .map(|root| {
+        if self.welcome_open {
+          return root.child(self.render_welcome(cx));
+        }
+        root
+          .children(self.render_branch_menu(window, cx))
+          .child(TitleBar::new().h(TOOLBAR_HEIGHT).pl(px(96.)).bg(palette.rail).border_b_1().border_color(palette.border).child(if self.zen {
+            // Nothing but the way out: the band stays for the window buttons and to move the window.
+            let focus = self.focus_handle.clone();
+            h_flex().size_full().items_center().justify_end().pr_3().child(
+              Button::new("leave-zen")
+                .ghost()
+                .xsmall()
+                .label("Leave Zen Mode")
+                .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
+            )
+          } else {
+            h_flex()
+              .size_full()
+              .items_center()
+              .gap_2()
+              .pr_3()
+              // The project menu, the favorite projects and the Add button sit right of the window buttons.
+              .child(self.render_repository_switcher(cx))
+              .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
+              // The project tabs touch each other: no gap between them.
+              .child(h_flex().h_full().items_center().children(self.render_favorite_projects(cx)))
+              .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
+                window.dispatch_action(Box::new(AddProject), cx)
+              }))
+              .child(div().flex_1())
+              .when(ws_simulations::is_active(cx), |row| {
+                row.child(Button::new("simulation-panel-toggle").ghost().xsmall().label("Simulation").selected(self.simulation_panel_open).on_click(
+                  cx.listener(|this, _, _, cx| {
+                    this.simulation_panel_open = !this.simulation_panel_open;
+                    cx.notify();
+                  }),
+                ))
+              })
+              .child(self.render_panel_controls(cx))
           }))
-          .child(div().flex_1())
-          .when(ws_simulations::is_active(cx), |row| {
-            row.child(Button::new("simulation-panel-toggle").ghost().xsmall().label("Simulation").selected(self.simulation_panel_open).on_click(
-              cx.listener(|this, _, _, cx| {
-                this.simulation_panel_open = !this.simulation_panel_open;
-                cx.notify();
-              }),
-            ))
-          })
-          .child(self.render_panel_controls(cx))
-      }))
-      .child(
-        div()
-          .relative()
-          .flex()
-          .flex_col()
-          .flex_1()
-          .min_h_0()
-          .child(match &self.activity_log {
-            // Overlay the workspace content while keeping the left rail and its log toggle accessible.
-            // The content keeps its size, and the grip on the top edge resizes the panel.
-            Some((log, _)) => div()
+          .child(
+            div()
               .relative()
+              .flex()
+              .flex_col()
               .flex_1()
               .min_h_0()
-              .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
-                let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
-                if this.activity_log_height != height {
-                  this.activity_log_height = height;
-                  cx.notify();
-                }
-              }))
-              .child(v_flex().size_full().child(content))
-              .child(
-                div()
-                  .absolute()
-                  .left(PROJECT_RAIL_WIDTH)
-                  .right_0()
-                  .bottom_0()
-                  .h(self.activity_log_height)
-                  .bg(palette.background)
-                  .border_t_1()
-                  .border_color(palette.border)
-                  .occlude()
-                  .child(log.clone())
+              .child(match &self.activity_log {
+                // Overlay the workspace content while keeping the left rail and its log toggle accessible.
+                // The content keeps its size, and the grip on the top edge resizes the panel.
+                Some((log, _)) => div()
+                  .relative()
+                  .flex_1()
+                  .min_h_0()
+                  .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
+                    let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
+                    if this.activity_log_height != height {
+                      this.activity_log_height = height;
+                      cx.notify();
+                    }
+                  }))
+                  .child(v_flex().size_full().child(content))
                   .child(
                     div()
-                      .id("activity-log-grip")
                       .absolute()
-                      .top_0()
-                      .left_0()
+                      .left(PROJECT_RAIL_WIDTH)
                       .right_0()
-                      .h_1()
-                      .cursor_row_resize()
-                      .hover(|grip| grip.bg(palette.accent))
-                      .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
-                  ),
-              )
-              .into_any_element(),
-            None => content,
-          })
-          .when(ws_simulations::is_active(cx) && self.simulation_panel_open, |content| content.child(self.render_simulation_panel(cx))),
-      )
+                      .bottom_0()
+                      .h(self.activity_log_height)
+                      .bg(palette.background)
+                      .border_t_1()
+                      .border_color(palette.border)
+                      .occlude()
+                      .child(log.clone())
+                      .child(
+                        div()
+                          .id("activity-log-grip")
+                          .absolute()
+                          .top_0()
+                          .left_0()
+                          .right_0()
+                          .h_1()
+                          .cursor_row_resize()
+                          .hover(|grip| grip.bg(palette.accent))
+                          .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
+                      ),
+                  )
+                  .into_any_element(),
+                None => content,
+              })
+              .when(ws_simulations::is_active(cx) && self.simulation_panel_open, |content| content.child(self.render_simulation_panel(cx))),
+          )
+      })
   }
 }
 

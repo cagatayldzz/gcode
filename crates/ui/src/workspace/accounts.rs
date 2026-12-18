@@ -34,6 +34,11 @@ impl Workspace {
 
   /// Opens the Settings, or closes them when they are open.
   pub fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
+    // Settings opened from the welcome screen must be visible, not toggled closed behind it.
+    if std::mem::take(&mut self.welcome_open) && self.app_settings.is_some() {
+      cx.notify();
+      return;
+    }
     if self.app_settings.is_some() {
       self.hide_terminal(window, cx);
       return;
