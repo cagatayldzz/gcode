@@ -9,7 +9,7 @@ release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 
 assert_contains "pull_request:" "$ci" "CI runs on pull requests"
-for job in Lint Test Interface; do
+for job in Lint "Test \${{ matrix.shard }}" Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
 assert_contains "bash scripts/ci/test-workspace.sh full" "$ci" "CI runs the full workspace on macOS"
@@ -22,7 +22,7 @@ assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
 assert_not_contains "rust-cache" "$(cat .github/workflows/platforms.yml .github/workflows/quality.yml)" \
   "workflows nothing waits for leave the 10 GB of cache to the release and CI builds"
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
-assert_contains "bash scripts/ci/test-workspace.sh core" "$ci" "CI tests the core crates"
+assert_contains "bash scripts/ci/test-workspace.sh core test \${{ matrix.shard }}" "$ci" "CI tests the core crates in shards"
 assert_contains "core lint" "$ci" "CI invokes the shared lint rules"
 
 assert_contains "workflow_dispatch:" "$release" "release is started by hand"

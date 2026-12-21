@@ -42,21 +42,27 @@ jobs:
       - name: Lint core packages
         run: bash scripts/ci/test-workspace.sh core lint
 
+  # The core packages are split over parallel runners; each shard keeps its own cache. Raise the list (and the total in the shard
+  # value) to scale to 4 or 8 shards.
   test:
-    name: Test
+    name: Test ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: core-linux
+          shared-key: core-linux-${{ strategy.job-index }}
           cache-on-failure: true
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test core packages
-        run: bash scripts/ci/test-workspace.sh core
+        run: bash scripts/ci/test-workspace.sh core test ${{ matrix.shard }}
 
   # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner.
   interface:
