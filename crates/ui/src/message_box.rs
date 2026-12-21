@@ -370,7 +370,7 @@ pub(crate) fn send_button(
     .cursor_pointer()
     .small()
     .size_8()
-    .rounded_full()
+    .rounded_lg()
     .when(written, |button| button.primary())
     .when(!written, |button| button.ghost().bg(crate::theme::raised(colors(cx).hover, cx)))
     .icon(Icon::empty().path("icons/arrow-up.svg"))

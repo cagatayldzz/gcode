@@ -98,14 +98,8 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Starts the process of a conversation. It runs the project's own instructions and hooks, so the project must be trusted.
-  fn connect_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
-    let project = chat.read(cx).conversation.project.clone();
-    if !self.project_trusted(&project, cx) {
-      chat.update(cx, |chat, cx| chat.failed("Trust this project to start an assistant in it, then send the message again.".into(), cx));
-      self.ask_to_trust(project, "run an assistant in it", |_, _, _| {}, window, cx);
-      return;
-    }
+  /// Starts the process of a conversation. Trust is asked once, when a project is added, never when a conversation starts.
+  fn connect_chat(&mut self, chat: Entity<Chat>, _: &mut Window, cx: &mut Context<Self>) {
     let start = self.chat_start(&chat, cx);
     chat.update(cx, |chat, cx| chat.connect(start, cx));
   }

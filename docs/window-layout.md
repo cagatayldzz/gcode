@@ -4,7 +4,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 ```text
  ┌────┬──────────────────────────────────────────────────────────────────────────┐
- │ ● ●│               │ title band: tabs, page header, tools        TOOLBAR_HEIGHT│
+ │ ● ●│ project filter │ title band: tabs, page header, tools        TOOLBAR_HEIGHT│
  ├────┼───────────────┬──────────────────────────────────────────────────────────┤
  │ ◎  │ Explorer, Git │  DockArea ── EditorPanel                                  │
  │ ▦  │ or the        │   or ChangeView / CommitView / AllChanges                 │
@@ -17,7 +17,8 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 ## The pieces
 
-**Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
+**Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
+project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
 The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
 at the bottom the update badge, the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*) and Settings, with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
@@ -29,8 +30,9 @@ group's tabs. Dragging an empty part moves the window. A page that fills the win
 new conversation) is drawn over the band through `terminal_overlay`, opaque, so that nothing of the band shows through.
 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
-field and a new-thread button; the project filter (a funnel beside the new-thread button) limits the list (Shift-click chooses several projects, shown as overlapping avatars) and a plain click selects that project without changing the page the rail shows (a window of a new
-conversation follows the choice). "No project" lists the conversations that belong to none (the new-conversation window offers it too). Conversations at work and ones set as Done sit in two folding groups (Working, Settled) at the foot of the column. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
+views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
+button (both at the bottom left of the column, the funnel's menu opening upward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Conversations at work and ones set as Done sit in two folding groups (Working, Settled) at the foot of the column. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation. The main area shows a timeline of every conversation with an assistant (a terminal whose program reports its work in the
 title) grouped by status as on a project board: **Draft**, **Todo**, **In progress**, **In review** and **Done**, each heading (shown only while the status holds a conversation)
@@ -156,8 +158,9 @@ the shell that has the keyboard, and a terminal's right-click menu uses the same
 
 ## Theme and custom colors
 
-`theme.rs` holds two palettes, GitHub (default) and Carbon, each with a light and a dark appearance (`theme` and `palette` in the
-preferences, both on the **Appearance** page of Settings). Settings hide the activity bar; their menu has a **Back** button. Views read them through `colors(cx)` or `cx.theme()`, and status lines
+`theme.rs` holds three palettes, GitHub (default), Carbon and the product's own (`PaletteChoice::Own`, labelled with the product's name),
+each with a light and a dark appearance (`theme` and `palette` in the preferences, both on the **Appearance** page of Settings, which
+shows the appearance as three small pictures of the window and the palettes as cards with a light and a dark ball; `settings_window/appearance.rs`). Settings hide the activity bar; their menu has a **Back** button. Views read them through `colors(cx)` or `cx.theme()`, and status lines
 use `components::feedback`. **Theme: Edit Custom Colors…** changes twelve of them per appearance (`theme_colors` in the preferences,
 `#rrggbb`), warns where text loses contrast, and imports or exports the changes as `theme.json`. A malformed file is refused with the
 reason; malformed saved entries are ignored.

@@ -31,4 +31,20 @@ impl Workspace {
           .children(self.account_badge(cx)),
       )
   }
+
+  /// The title band beside the window buttons: the project selector. The profile's mark is at the bottom of
+  /// the rail, over Settings.
+  pub(super) fn render_project_switcher(&self, width: Option<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
+    h_flex()
+      .h_full()
+      // Over the sidebar the controls stay inside it; without one they run to the edge of the window.
+      .map(|row| match width {
+        Some(width) => row.w(width),
+        None => row.w_full(),
+      })
+      .items_center()
+      .gap_1()
+      .child(div().h_full().flex().items_center().flex_none().child(self.render_project_filter(false, cx)))
+      .pr_2()
+  }
 }

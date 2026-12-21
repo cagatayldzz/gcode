@@ -128,6 +128,8 @@ pub enum PaletteChoice {
   GitHub,
   /// Neutral grays: Carbon Light and Carbon Dark.
   Carbon,
+  /// The product's own colors: near-black and white surfaces with a blue accent.
+  Own,
 }
 
 impl PaletteChoice {
@@ -136,6 +138,7 @@ impl PaletteChoice {
     match self {
       Self::GitHub => "github",
       Self::Carbon => "carbon",
+      Self::Own => "own",
     }
   }
 
@@ -143,6 +146,7 @@ impl PaletteChoice {
   fn from_name(name: &str) -> Self {
     match name {
       "carbon" => Self::Carbon,
+      "own" => Self::Own,
       _ => Self::GitHub,
     }
   }

@@ -39,6 +39,8 @@ impl Workspace {
       .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
       .children(self.render_undo_offer(cx))
       .children((!groups.is_empty()).then(|| v_flex().flex_none().max_h(rems(24.)).px_2().pb_2().children(groups)))
+      // The project filter and the new-thread button sit at the bottom left, where the menu of the filter opens upward.
+      .child(self.render_threads_footer(cx))
   }
 
   /// One folding group at the foot of the column: its name, how many it holds and a chevron, then its cards while it is open.
@@ -114,39 +116,43 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The heading of the list of threads, with the button that starts a new one at its right.
+  /// The heading of the list of threads: the tabs, and under them the project filter and the button that starts a new thread.
   fn render_threads_heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
-    h_flex()
+    // Only the tabs: the project filter and the new-thread button are at the foot of the column.
+    v_flex()
       .flex_none()
+      .gap_1()
       .px_3()
-      .items_center()
-      .justify_between()
       // The same segmented control as the Git panel's: the active conversations or the archived ones.
       .child(
-        TabBar::new("threads-archive-switch")
-          .segmented()
-          .xsmall()
-          .flex_none()
-          .bg(crate::theme::raised(colors(cx).surface_alt, cx))
-          .selected_index(usize::from(self.navigator_archived))
-          .on_click(cx.listener(|this, index: &usize, _, cx| {
-            this.navigator_archived = *index == 1;
-            cx.notify();
-          }))
-          .children([Tab::new().cursor_pointer().label("Threads"), Tab::new().cursor_pointer().label("Archived")]),
-      )
-      .child(
-        h_flex().gap_1().items_center().child(self.render_project_filter(cx)).child(
-          Button::new("threads-add")
-            .ghost()
-            .small()
-            .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
-            .tooltip("New thread (⇧⌘O)")
-            .accessibility_label("New thread")
-            .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx))),
+        h_flex().items_center().child(
+          TabBar::new("threads-archive-switch")
+            .segmented()
+            .xsmall()
+            .flex_none()
+            .bg(crate::theme::raised(colors(cx).surface_alt, cx))
+            .selected_index(usize::from(self.navigator_archived))
+            .on_click(cx.listener(|this, index: &usize, _, cx| {
+              this.navigator_archived = *index == 1;
+              cx.notify();
+            }))
+            .children([Tab::new().cursor_pointer().label("Threads"), Tab::new().cursor_pointer().label("Archived")]),
         ),
       )
+  }
+
+  /// The foot of the thread column: the project filter and the new-thread button, side by side at the left.
+  fn render_threads_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex().flex_none().items_center().gap_1().px_3().pb_3().child(self.render_project_filter(true, cx)).child(
+      Button::new("threads-add")
+        .ghost()
+        .small()
+        .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
+        .tooltip("New thread (⇧⌘O)")
+        .accessibility_label("New thread")
+        .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx))),
+    )
   }
 
   /// The search field, with the project filter under it.
@@ -161,13 +167,14 @@ impl Workspace {
     v_flex().flex_none().gap_2().child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
   }
 
-  /// The project filter beside the new-thread button: a funnel that opens the project menu, and shows the chosen projects' avatars once
-  /// some are chosen. It is filled while the menu is open.
-  pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The button that opens the project menu, in two forms: the wide one of the title band (`compact` off), with the chosen projects'
+  /// names between a folder and a pair of chevrons, and the funnel beside the new-thread button of the thread column, which shows the
+  /// chosen projects' avatars once some are chosen. It is filled while its menu is open.
+  pub(super) fn render_project_filter(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let open = self.projects_menu_open;
-    let slot = self.projects_menu_bounds.clone();
+    let open = self.projects_menu_open && self.projects_menu_from_column == compact;
+    let slot = if compact { self.projects_menu_column_bounds.clone() } else { self.projects_menu_bounds.clone() };
     // The projects the cards are limited to, in the order chosen, or "All projects" while none limits them.
     let chosen: Vec<&Project> =
       self.navigator_project_filter.iter().filter_map(|path| self.projects.projects.iter().find(|project| &project.path == path)).collect();
@@ -231,16 +238,55 @@ impl Workspace {
       (0, true) => Icon::empty().path("icons/square-dashed.svg").text_color(muted).into_any_element(),
       _ => lead,
     };
-    let button = Button::new("navigator-projects-filter")
-      .ghost()
-      .small()
-      .cursor_pointer()
-      // Filled like a chosen button of the rail while its menu is open.
-      .when(open, |button| button.bg(palette.explorer_selected))
-      .child(lead)
-      .tooltip(tooltip)
-      .accessibility_label("Projects")
-      .on_click(cx.listener(move |this, _, window, cx| this.set_projects_menu(!open, window, cx)));
+    let toggle = cx.listener(move |this, _, window, cx| {
+      this.projects_menu_from_column = compact;
+      this.set_projects_menu(!open, window, cx);
+    });
+    let button = if compact {
+      Button::new("navigator-projects-filter")
+        .ghost()
+        .small()
+        .cursor_pointer()
+        // Filled like a chosen button of the rail while its menu is open.
+        .when(open, |button| button.bg(palette.explorer_selected))
+        .child(lead)
+        .tooltip(tooltip)
+        .accessibility_label("Projects")
+        .on_click(toggle)
+    } else {
+      // The title band's button names the open project, which the code and Git views show: a folder, the name, a pair of chevrons.
+      let lead = Icon::empty().path("icons/folder.svg").size_4().text_color(muted).flex_none().into_any_element();
+      let label: SharedString = self
+        .projects
+        .active
+        .as_ref()
+        .and_then(|path| self.projects.projects.iter().find(|project| &project.path == path))
+        .map_or_else(|| "Select a project".into(), |project| project.name().into());
+      let tooltip: SharedString = format!("Open project: {label}").into();
+      Button::new("title-projects-filter")
+        .ghost()
+        .h_7()
+        .min_w_40()
+        .max_w_64()
+        .px_2p5()
+        .rounded_md()
+        .cursor_pointer()
+        // Raised at rest; filled like a chosen button of the rail while its menu is open.
+        .bg(crate::theme::raised(palette.surface_alt, cx))
+        .when(open, |button| button.bg(palette.explorer_selected))
+        .child(
+          h_flex()
+            .w_full()
+            .gap_2()
+            .items_center()
+            .child(lead)
+            .child(div().flex_1().min_w_0().truncate().text_left().font_weight(FontWeight::SEMIBOLD).child(label))
+            .child(Icon::empty().path("icons/chevrons-up-down.svg").size_4().text_color(muted).flex_none()),
+        )
+        .tooltip(tooltip)
+        .accessibility_label("Projects")
+        .on_click(toggle)
+    };
     // The menu is placed under the button, whose place is measured here.
     div().flex_none().child(button).on_children_prepainted(move |bounds, _, _| {
       if let Some(bounds) = bounds.first() {

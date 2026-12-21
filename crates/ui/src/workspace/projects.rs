@@ -144,6 +144,11 @@ impl Workspace {
         projects.add(path.clone());
         projects.set_favorite(&path, true);
       });
+      // A new project is the one place where trust is asked; the answer is kept, so later work in it never asks again.
+      let path = event.0.clone();
+      if !this.project_trusted(&path, cx) {
+        this.ask_to_trust(path, "run its code", |_, _, _| {}, window, cx);
+      }
     }));
     self._clone_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &CloneRequested, window, cx| {
       this.start_clones(event.urls.clone(), event.parent.clone(), window, cx);
