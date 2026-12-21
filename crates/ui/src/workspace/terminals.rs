@@ -598,6 +598,16 @@ impl Workspace {
 
   /// Hides the terminals; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
   pub(crate) fn hide_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // Under a conversation the terminal is a drawer: hiding it closes the drawer and leaves the conversation where it is.
+    if let Some(chat) = self.shown_chat.clone().filter(|chat| chat.read(cx).terminal_open) {
+      chat.update(cx, |chat, cx| {
+        chat.terminal_open = false;
+        cx.notify();
+      });
+      window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
+      cx.notify();
+      return;
+    }
     self.leave_settings();
     self.terminal_pane_tab = false;
     // The computer's own terminal gives way to what the project had on screen, its own terminals included.

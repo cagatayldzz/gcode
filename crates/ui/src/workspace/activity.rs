@@ -14,10 +14,6 @@ use ws_conversation::Status;
 const DRAWER_WIDTH: Rems = rems(38.);
 const DRAWER_SLIDE: Duration = Duration::from_millis(160);
 
-/// The width of the timeline's left column, and where its line runs in it: through the middle, under the marks.
-const TIMELINE_GUTTER: Rems = rems(3.);
-const TIMELINE_LINE: Rems = rems(1.5);
-
 /// The program column when the system does not name the program.
 const UNNAMED: &str = "assistant";
 
@@ -225,8 +221,6 @@ impl Workspace {
     };
     let changes = self.worktree_changes.get(&folder).copied().filter(|&(added, removed)| added + removed > 0);
     let id = Self::session_id(&session.target);
-    // A faint wash of the text color, so a row under the pointer is not mistaken for a heading's filled band.
-    let fill = cx.theme().foreground.opacity(0.05);
     let Session { target, project, title, program, state, status, age, .. } = session;
     let mark = self.status_mark(&target, status, cx);
     // What is happening right now, after the title.
@@ -238,23 +232,16 @@ impl Workspace {
       SessionState::Idle => ("Turn ended", muted),
     };
     let one_line = |text: SharedString| div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text);
-    // The mark sits on the timeline's line; the row itself is a soft card at its right.
-    let node = self.timeline_node(mark, cx);
     let body = h_flex()
       .id(id.clone())
       .test_support()
       .flex_1()
       .min_w_0()
-      .h_9()
-      // Set in from the heading's edge, so the rows read as what is under it.
-      .ml_6()
-      .px_3()
+      .h_full()
       .gap_3()
       .items_center()
-      .rounded_md()
       .cursor_pointer()
-      // The rows under a heading are not filled while shown: only the headings are cards; a row is lit under the pointer.
-      .hover(|row| row.bg(fill))
+      // A row has no fill of its own, at rest or under the pointer: only the status cards are filled.
       // The title keeps a readable width; what it is doing and the columns give way to it in a narrow list.
       .child(
         h_flex()
@@ -302,19 +289,19 @@ impl Workspace {
       })))
       .child(div().w_8().flex_none().text_right().text_xs().text_color(muted).child(age))
       .on_click(cx.listener(move |this, _, window, cx| this.open_activity_drawer(id.clone(), &target, window, cx)));
-    h_flex().w_full().h_10().flex_none().pr_3().items_center().child(node).child(body).into_any_element()
-  }
-
-  /// The timeline's left column for one entry: the mark in the middle, on a patch of the page's own color that cuts the line behind it.
-  fn timeline_node(&self, mark: AnyElement, cx: &App) -> Div {
-    div()
-      .w(TIMELINE_GUTTER)
-      .h_full()
+    // One row of the status's card: its mark at the left, the columns after it, a faint line above it.
+    h_flex()
+      .w_full()
+      .h_10()
       .flex_none()
-      .flex()
+      .px_3()
+      .gap_2()
       .items_center()
-      .justify_center()
-      .child(div().flex().items_center().justify_center().rounded_full().bg(crate::theme::surface(cx.theme().background, cx)).child(mark))
+      .border_t_1()
+      .border_color(palette.border.opacity(0.5))
+      .child(mark)
+      .child(body)
+      .into_any_element()
   }
 
   /// The mark of a card's status. On a conversation it opens the list of statuses; a terminal's only shows where it is.
@@ -536,21 +523,19 @@ impl Workspace {
       shown = rest;
       let open = !self.activity_folded.contains(&status);
       let (icon, tint) = status_look(status, cx);
-      // The status heads its entries on the timeline: its icon is the node, its name and meaning are at the right.
-      let node = self.timeline_node(Icon::empty().path(icon).size_4().text_color(tint).into_any_element(), cx).h_9();
+      // One card per status: the heading with the status's icon, then the conversations of that status under it.
       let heading = h_flex()
         .id(SharedString::from(format!("activity-group-{}", status.title())))
-        .flex_1()
-        .min_w_0()
-        .h_9()
+        .w_full()
+        .h_10()
         .px_3()
         .gap_2()
         .items_center()
-        .rounded_md()
         .cursor_pointer()
-        // A filled band: a heading stands out from the rows under it.
+        // Only the heading is filled; the rows under it show the page.
         .bg(crate::theme::raised(palette.surface_alt, cx))
         .hover(|row| row.bg(crate::theme::raised(palette.hover, cx)))
+        .child(div().size_6().flex_none().flex().items_center().justify_center().child(Icon::empty().path(icon).size_4().text_color(tint)))
         .child(Label::new(status.title()).font_weight(FontWeight::SEMIBOLD))
         .child(div().px_1p5().rounded_full().text_xs().bg(crate::theme::raised(palette.hover, cx)).text_color(muted).child(rows.len().to_string()))
         .child(Icon::new(if open && !rows.is_empty() { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().text_color(muted))
@@ -572,10 +557,8 @@ impl Workspace {
           }
           cx.notify();
         }));
-      groups.push(h_flex().w_full().h_9().flex_none().pr_3().mt_3().items_center().child(node).child(heading).into_any_element());
-      if open {
-        groups.extend(rows.into_iter().map(|session| self.render_session(session.clone(), cx)));
-      }
+      let rows: Vec<AnyElement> = if open { rows.into_iter().map(|session| self.render_session(session.clone(), cx)).collect() } else { Vec::new() };
+      groups.push(v_flex().w_full().flex_none().rounded_lg().overflow_hidden().child(heading).children(rows).into_any_element());
     }
     if total == 0 {
       groups.push(
@@ -642,18 +625,9 @@ impl Workspace {
       .size_full()
       .bg(crate::theme::surface(cx.theme().background, cx))
       .children(header)
-      // The groups and their rows run the whole width of the page.
-      // One line runs down the page behind the marks of the groups and rows: a timeline.
+      // The status cards run the whole width of the page, one under the other.
       .child(
-        div().id("activity-groups").flex_1().min_h_0().overflow_y_scroll().child(
-          div().w_full().pt_2().pb_4().child(
-            div()
-              .relative()
-              .w_full()
-              .child(div().absolute().top_0().bottom_0().left(TIMELINE_LINE).w_px().bg(palette.border))
-              .child(v_flex().relative().w_full().children(groups)),
-          ),
-        ),
+        div().id("activity-groups").flex_1().min_h_0().overflow_y_scroll().child(v_flex().w_full().px_4().pt_3().pb_4().gap_3().children(groups)),
       )
       .children(drawer)
   }

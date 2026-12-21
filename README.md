@@ -28,8 +28,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="apps/gcode-web/static/images/workspace-light.svg" alt="Light theme: the workspace folder tree, a Rust file in the editor and a bottom terminal"></td>
-    <td width="50%"><img src="apps/gcode-web/static/images/workspace-dark.svg" alt="Dark theme: the workspace folder tree, a Rust file in the editor and a bottom terminal"></td>
+    <td width="50%"><img src="apps/gcode-web/static/images/workspace-light.svg" alt="Light theme: the rail, the folder tree, a Rust file in the editor and a bottom terminal"></td>
+    <td width="50%"><img src="apps/gcode-web/static/images/workspace-dark.svg" alt="Dark theme: the rail, the folder tree, a Rust file in the editor and a bottom terminal"></td>
   </tr>
   <tr>
     <td align="center"><sub>Light</sub></td>

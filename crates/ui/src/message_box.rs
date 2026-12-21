@@ -63,13 +63,15 @@ fn row(id: SharedString, name: String, checked: bool, on_click: impl Fn(&mut Win
   let palette = colors(cx);
   h_flex()
     .id(id)
-    .h_8()
+    .h_7()
     .px_2()
     .gap_2()
     .items_center()
     .rounded_md()
     .cursor_pointer()
-    .hover(|row| row.bg(palette.hover))
+    // The chosen row is filled; the others light up under the pointer.
+    .when(checked, |row| row.bg(palette.selected))
+    .when(!checked, |row| row.hover(|row| row.bg(palette.hover)))
     .child(div().flex_1().min_w_0().truncate().child(name))
     .children(checked.then(|| Icon::empty().path("icons/check.svg").size_3p5().text_color(cx.theme().foreground)))
     .on_click(move |_, window, cx| on_click(window, cx))
@@ -79,7 +81,8 @@ fn row(id: SharedString, name: String, checked: bool, on_click: impl Fn(&mut Win
 pub(crate) fn options_card(options: &Options, on_pick: OnPick, cx: &App) -> Div {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
-  let heading = |title: &'static str| div().px_2().h_8().flex().items_center().text_xs().text_color(muted).child(title);
+  let heading =
+    |title: &'static str| div().px_2().h_7().flex().items_center().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(muted).child(title);
   let list = |which: Pick, name: &'static str, choices: &[Choice], chosen: &Option<String>| {
     let mut rows: Vec<AnyElement> = Vec::new();
     // "Default" leaves the choice to the assistant.
@@ -119,25 +122,23 @@ pub(crate) fn options_card(options: &Options, on_pick: OnPick, cx: &App) -> Div 
     ))
   });
   let modes = (!options.modes.is_empty()).then(|| {
-    h_flex()
-      .p_2()
-      .gap_1()
-      .items_center()
-      .border_t_1()
-      .border_color(palette.border)
-      .child(div().px_1().text_xs().text_color(muted).child("Permissions"))
-      .children(std::iter::once(None).chain(options.modes.iter().map(|mode| Some(mode.name.clone()))).map(|name| {
-        let on_pick = on_pick.clone();
-        let value = name.clone();
-        Button::new(SharedString::from(format!("pick-mode-{}", name.clone().unwrap_or_default())))
-          .ghost()
-          .xsmall()
-          .selected(options.mode == name)
-          .label(name.unwrap_or_else(|| "Default".to_string()))
-          .on_click(move |_, window, cx| on_pick(Pick::Mode, value.clone(), window, cx))
-      }))
+    // The permissions are one segmented control under a heading of their own.
+    v_flex().p_1().border_t_1().border_color(palette.border).child(heading("Permissions")).child(
+      h_flex().mx_1().mb_1().p_0p5().gap_0p5().items_center().rounded_md().bg(palette.surface_alt).children(
+        std::iter::once(None).chain(options.modes.iter().map(|mode| Some(mode.name.clone()))).map(|name| {
+          let on_pick = on_pick.clone();
+          let value = name.clone();
+          Button::new(SharedString::from(format!("pick-mode-{}", name.clone().unwrap_or_default())))
+            .ghost()
+            .xsmall()
+            .selected(options.mode == name)
+            .label(name.unwrap_or_else(|| "Default".to_string()))
+            .on_click(move |_, window, cx| on_pick(Pick::Mode, value.clone(), window, cx))
+        }),
+      ),
+    )
   });
-  v_flex().w(rems(30.)).text_size(FONT_SIZE_SM).child(h_flex().items_start().child(models).children(efforts)).children(modes)
+  v_flex().w(rems(28.)).text_size(FONT_SIZE_SM).child(h_flex().items_start().child(models).children(efforts)).children(modes)
 }
 
 /// The button with the model and its reasoning, opening the card of choices. Without any list to choose from it is not drawn.
@@ -159,7 +160,7 @@ pub(crate) fn options_button(
     Popover::new(SharedString::from(format!("{id}-popover")))
       .anchor(Anchor::BottomRight)
       .p_0()
-      .rounded_xl()
+      .rounded_lg()
       .open(open)
       .on_open_change(move |open, window, cx| on_open(*open, window, cx))
       .trigger(trigger)
@@ -172,18 +173,36 @@ pub(crate) fn options_button(
 pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window, &mut App) + 'static, cx: &App) -> impl IntoElement {
   let on_pick = Rc::new(on_pick);
   let muted = cx.theme().muted_foreground;
-  Button::new(id).ghost().small().icon(Icon::empty().path("icons/paperclip.svg").text_color(muted)).tooltip("Attach files or a folder").dropdown_menu(
-    move |menu, _, _| {
-      let (files, folder) = (on_pick.clone(), on_pick.clone());
-      menu
-        .item(PopupMenuItem::new("Files…").icon(Icon::empty().path("icons/file.svg")).on_click(move |_, window, cx| files(false, window, cx)))
-        .item(PopupMenuItem::new("Folder…").icon(Icon::empty().path("icons/folder.svg")).on_click(move |_, window, cx| folder(true, window, cx)))
-    },
-  )
+  Button::new(id)
+    .ghost()
+    .small()
+    .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
+    .tooltip("Attach files or a folder")
+    .dropdown_menu_with_anchor(
+      // The box sits at the bottom of the window, so the menu opens upward.
+      Anchor::BottomLeft,
+      move |menu, _, _| {
+        let (files, folder) = (on_pick.clone(), on_pick.clone());
+        menu
+          .item(PopupMenuItem::new("Files…").icon(Icon::empty().path("icons/file.svg")).on_click(move |_, window, cx| files(false, window, cx)))
+          .item(PopupMenuItem::new("Folder…").icon(Icon::empty().path("icons/folder.svg")).on_click(move |_, window, cx| folder(true, window, cx)))
+      },
+    )
 }
 
 /// The card around the field: the text above, and below it `left` and `right` in one row. A faint frame keeps it light on the page.
 pub(crate) fn message_card(input: &Entity<TextareaState>, left: impl IntoElement, right: impl IntoElement, cx: &App) -> Div {
+  message_card_with(None, input, left, right, cx)
+}
+
+/// The same card with a row of attached pictures above the text, when there are any.
+pub(crate) fn message_card_with(
+  top: Option<AnyElement>,
+  input: &Entity<TextareaState>,
+  left: impl IntoElement,
+  right: impl IntoElement,
+  cx: &App,
+) -> Div {
   let palette = colors(cx);
   v_flex()
     .w_full()
@@ -193,6 +212,7 @@ pub(crate) fn message_card(input: &Entity<TextareaState>, left: impl IntoElement
     .border_1()
     .border_color(palette.border)
     .bg(cx.theme().background)
+    .children(top)
     .child(Textarea::new(input).h(rems(4.)).appearance(false))
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
 }
