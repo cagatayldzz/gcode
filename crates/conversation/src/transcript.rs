@@ -82,6 +82,8 @@ pub struct Conversation {
   pub updated: u64,
   /// The status the user chose; `None` follows what the conversation is doing.
   pub status: Option<Status>,
+  /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
+  pub archived: bool,
   #[serde(skip)]
   pub working: bool,
   /// The reply as far as it has arrived.

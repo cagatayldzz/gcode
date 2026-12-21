@@ -250,7 +250,7 @@ impl Render for ExtensionsPanel {
     v_flex()
       .size_full()
       // The tab above names the view: the list starts with the search field.
-      .child(div().flex_none().px_3().pt_3().pb_3().child(soft_input(&self.search, cx).bg(palette.background)))
+      .child(div().flex_none().px_3().pt_3().pb_3().child(soft_input(&self.search, cx).prefix(Icon::empty().path("icons/search.svg").size_4())))
       // The scrollbar has a strip of its own beside the list, as in History, shown only while the rows are taller than the list.
       .child(
         h_flex()

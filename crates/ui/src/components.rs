@@ -100,9 +100,11 @@ pub(crate) fn selected_style(cx: &App) -> ButtonCustomVariant {
   ButtonCustomVariant::new(cx).color(primary).foreground(colors(cx).on_accent).hover(primary).active(primary)
 }
 
-/// A text field with the soft border the dialogs use; the kit's own `theme.input` border is as strong as a checkbox's.
+/// The text field every search and form shares: a soft filled box with no line at rest, and the kit's blue ring while it has the
+/// keyboard. The kit's own `theme.input` border is as strong as a checkbox's.
 pub(crate) fn soft_input(state: &Entity<InputState>, cx: &App) -> Input {
-  Input::new(state).border_color(colors(cx).border)
+  // The kit draws the ring itself while the field is focused, over this transparent border.
+  Input::new(state).bg(crate::theme::raised(colors(cx).surface_alt, cx)).border_color(gpui_kit::transparent_black())
 }
 
 /// A multi-line field with the same soft border.

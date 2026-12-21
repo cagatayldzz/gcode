@@ -75,3 +75,19 @@ fn a_status_follows_the_conversation_until_chosen() {
   conversation.said("One more thing");
   assert_eq!(conversation.board_status(), Status::InProgress);
 }
+
+/// An archived conversation stays archived after it is saved and loaded, and a file saved before archiving existed loads as active.
+#[test]
+fn the_archived_flag_survives_saving_and_older_files_are_active() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
+  assert!(!conversation.archived);
+  conversation.archived = true;
+  save(folder.path(), &conversation).unwrap();
+  assert!(load_all(folder.path()).iter().all(|saved| saved.archived));
+  // A file written before the flag existed has no such key.
+  let older = folder.path().join("older.json");
+  std::fs::write(&older, r#"{"id":"older","title":"before"}"#).unwrap();
+  let loaded = load_all(folder.path());
+  assert!(loaded.iter().find(|saved| saved.id == "older").is_some_and(|saved| !saved.archived));
+}

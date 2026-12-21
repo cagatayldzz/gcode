@@ -290,6 +290,7 @@ impl Workspace {
       mode: name(&assistant.modes, composer.mode),
       reported: String::new(),
       locked: false,
+      icon: assistant.icon.clone(),
     }
   }
 
