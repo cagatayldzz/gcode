@@ -91,3 +91,10 @@ fn the_archived_flag_survives_saving_and_older_files_are_active() {
   let loaded = load_all(folder.path());
   assert!(loaded.iter().find(|saved| saved.id == "older").is_some_and(|saved| !saved.archived));
 }
+
+// A conversation saved while the backlog status existed still loads, and is read as todo.
+#[test]
+fn a_saved_backlog_status_is_read_as_todo() {
+  let conversation: Conversation = serde_json::from_str(r#"{"status":"backlog"}"#).unwrap();
+  assert_eq!(conversation.status, Some(Status::Todo));
+}

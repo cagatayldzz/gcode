@@ -348,6 +348,32 @@ impl Workspace {
     self.shown_chat = None;
   }
 
+  /// Switches to the project chosen in the project menu without changing what the window shows: the page chosen in the rail (activity,
+  /// code, Git, terminal, an extension), the conversation open in it and the window of a new conversation all stay. A new conversation
+  /// that is being written follows the choice, keeping its text.
+  pub(super) fn select_project_keeping_view(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    // `switch_project` shows the page the project was left on; what is shown now is put aside to be put back after it.
+    let (sidebar_tab, contributed_tab, system_terminal) = (self.sidebar_tab, self.contributed_tab.clone(), self.system_terminal);
+    let (activity_open, activity_drawer, shown_chat) = (self.activity_open, self.activity_drawer.clone(), self.shown_chat.clone());
+    let composer = self.composer.take();
+    self.select_project(path.clone(), window, cx);
+    self.sidebar_tab = sidebar_tab;
+    self.contributed_tab = contributed_tab;
+    self.system_terminal = system_terminal;
+    self.activity_open = activity_open;
+    self.activity_drawer = activity_drawer;
+    self.shown_chat = shown_chat;
+    if let Some(composer) = composer {
+      let starting = composer.progress.is_some();
+      self.composer = Some(composer);
+      // A conversation that is starting keeps its project; a written one moves to the chosen project.
+      if !starting {
+        self.open_composer(path, window, cx);
+      }
+    }
+    cx.notify();
+  }
+
   /// Switch the window to the selected project and restore its view state.
   pub(super) fn select_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&path) {

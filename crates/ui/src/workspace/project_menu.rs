@@ -51,6 +51,7 @@ impl Workspace {
     let palette = colors(cx);
     let query = self.project_filter.read(cx).value().trim().to_lowercase();
     let chosen = self.navigator_project_filter.clone();
+    let none_chosen = chosen.is_empty();
     let menu_height = (window.viewport_size().height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.).max(MENU_LIST_MAX_HEIGHT);
     let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
     let visible: Vec<&Project> =
@@ -59,7 +60,8 @@ impl Workspace {
     // One row: the star, the name and, at the right, the folder the project is in.
     let make_row = |project: &Project| -> AnyElement {
       let path = project.path.clone();
-      let selected = chosen.as_ref() == Some(&path);
+      let selected = chosen.contains(&path);
+      let look = crate::components::avatar_look(project, false, cx);
       let workspace = workspace.clone();
       let folder = project.path.parent().map(crate::components::display_path).unwrap_or_default();
       h_flex()
@@ -74,6 +76,39 @@ impl Workspace {
         .when(selected, |row| row.bg(palette.selected))
         .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
         .child(project_favorite_button(&project.path, project.favorite, cx))
+        // The project's avatar; a chosen project has a blue check over its corner.
+        .child(
+          div()
+            .relative()
+            .size_5()
+            .flex_none()
+            .child(
+              div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .text_xs()
+                .bg(crate::theme::raised(palette.surface_alt, cx))
+                .text_color(look.text)
+                .when_some(look.fill, |avatar, fill| avatar.bg(fill))
+                .child(look.letter),
+            )
+            .children(selected.then(|| {
+              div()
+                .absolute()
+                .bottom_neg_0p5()
+                .right_neg_0p5()
+                .size_3p5()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(theme.primary)
+                .child(Icon::empty().path("icons/check.svg").size_2p5().text_color(palette.on_accent))
+            })),
+        )
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
         .child(
           Label::new(folder)
@@ -85,12 +120,24 @@ impl Workspace {
             .whitespace_nowrap()
             .text_ellipsis(),
         )
-        .on_click(move |_, window, cx| {
+        .on_click(move |event, window, cx| {
+          let many = event.modifiers().shift;
           workspace.update(cx, |this, cx| {
+            // Shift adds the project to the chosen ones, or takes it away, and leaves the menu open for the next.
+            if many {
+              match this.navigator_project_filter.iter().position(|chosen| chosen == &path) {
+                Some(at) => {
+                  this.navigator_project_filter.remove(at);
+                }
+                None => this.navigator_project_filter.push(path.clone()),
+              }
+              cx.notify();
+              return;
+            }
             this.projects_menu_open = false;
-            this.navigator_project_filter = Some(path.clone());
-            // The project is opened too: the folder tree, the Git panel and the editor follow the choice.
-            this.select_project(path.clone(), window, cx);
+            this.navigator_project_filter = vec![path.clone()];
+            // The project is opened too (the folder tree, the Git panel and the editor follow the choice), on the page that was showing.
+            this.select_project_keeping_view(path.clone(), window, cx);
             cx.notify();
           })
         })
@@ -100,7 +147,7 @@ impl Workspace {
     // "All projects" lifts the limit of the cards without opening a project; it stays first and is shown while the search is empty or matches it.
     if query.is_empty() || "all projects".contains(&query) {
       let workspace = workspace.clone();
-      let selected = chosen.is_none();
+      let selected = none_chosen;
       rows.push(
         h_flex()
           .id("project-menu-all")
@@ -118,7 +165,7 @@ impl Workspace {
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               this.projects_menu_open = false;
-              this.navigator_project_filter = None;
+              this.navigator_project_filter.clear();
               cx.notify();
             })
           })
@@ -170,6 +217,16 @@ impl Workspace {
             .when(rows.is_empty(), |list| list.child(Label::new("No matching projects").px_3().py_1().text_color(theme.muted_foreground)))
             .children(rows),
         ),
+      )
+      // A line under the list tells how to choose several projects.
+      .child(
+        div()
+          .flex_none()
+          .px_3()
+          .py_2()
+          .border_t_1()
+          .border_color(theme.border)
+          .child(Label::new("Hold Shift to choose several projects").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
       );
     Some(
       deferred(

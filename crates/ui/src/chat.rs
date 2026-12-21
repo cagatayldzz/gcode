@@ -17,7 +17,7 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Enter, Escape, InputEvent, MoveDown, MoveUp, TextareaState},
+    input::{Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, TextareaState},
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
     progress::Progress,
@@ -66,6 +66,8 @@ pub(crate) struct Chat {
   /// Whether the tool calls of a turn are shown, by the position of its first entry, once the user chose; unset follows the turn.
   open_turns: HashMap<usize, bool>,
   options_open: bool,
+  /// The field that filters the models in the card of the model button.
+  model_search: Entity<InputState>,
   /// The text of the answer the next message replies to.
   replying: Option<String>,
   /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
@@ -101,6 +103,8 @@ pub(crate) struct Chat {
   generation: u64,
   _reading: Option<Task<()>>,
   _input: Subscription,
+  /// Typing in the model search redraws the card.
+  _model_search: Subscription,
 }
 
 impl EventEmitter<ChatEvent> for Chat {}
@@ -125,7 +129,7 @@ pub(crate) fn mention_files(input: Entity<TextareaState>, folder: PathBuf, direc
 }
 
 /// The `@` mention of a file, relative to the project when it is inside it. Spaces would end the mention, so such a path is quoted.
-fn mention_of(path: &Path, folder: &Path) -> String {
+pub(crate) fn mention_of(path: &Path, folder: &Path) -> String {
   let path = path.strip_prefix(folder).unwrap_or(path).display().to_string();
   if path.contains(char::is_whitespace) {
     format!("@\"{path}\"")
@@ -259,6 +263,12 @@ impl Chat {
         this.refresh_completion(cx);
       }
     });
+    let model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
+    let search_subscription = cx.subscribe(&model_search, |_, _, event: &InputEvent, cx| {
+      if matches!(event, InputEvent::Change) {
+        cx.notify();
+      }
+    });
     let scroll = ScrollHandle::new();
     scroll.scroll_to_bottom();
     Self {
@@ -271,6 +281,7 @@ impl Chat {
       scroll,
       open_turns: HashMap::new(),
       options_open: false,
+      model_search,
       replying: None,
       summary_open: false,
       copied: None,
@@ -292,6 +303,7 @@ impl Chat {
       generation: 0,
       _reading: None,
       _input: subscription,
+      _model_search: search_subscription,
     }
   }
 
@@ -480,6 +492,7 @@ impl Chat {
       reported: model_name(&self.conversation.reported_model),
       locked: self.conversation.working,
       icon: assistant.icon,
+      search: self.model_search.clone(),
     })
   }
 
@@ -986,51 +999,20 @@ impl Chat {
       .collect();
     let thumbs = self.images.iter().map(|path| {
       let (shown, removed) = (path.clone(), path.clone());
-      let id = SharedString::from(format!("chat-image-{}", path.display()));
-      let group = id.clone();
-      div()
-        .id(id)
-        .group(group.clone())
-        .relative()
-        .size_16()
-        .flex_none()
-        .rounded_lg()
-        .overflow_hidden()
-        .border_1()
-        .border_color(palette.border)
-        .cursor_pointer()
-        .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
-        // A magnifier shows over the picture under the pointer: a click opens it large.
-        .child(
-          div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(gpui_kit::black().opacity(0.4))
-            .opacity(0.)
-            .group_hover(group, |cover| cover.opacity(1.))
-            .child(Icon::empty().path("icons/zoom-in.svg").size_5().text_color(gpui_kit::white())),
-        )
-        .child(
-          div().absolute().top_1().right_1().child(
-            Button::new(SharedString::from(format!("chat-image-remove-{}", removed.display())))
-              .xsmall()
-              .rounded_full()
-              .icon(IconName::Close)
-              .tooltip("Remove")
-              .on_click(cx.listener(move |this, _, _, cx| {
-                this.images.retain(|image| image != &removed);
-                cx.stop_propagation();
-                cx.notify();
-              })),
-          ),
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
+      crate::message_box::picture_tile(
+        "chat",
+        path,
+        cx.listener(move |this, _, _, cx| {
+          this.images.retain(|image| image != &removed);
+          cx.notify();
+        }),
+        // A click shows the picture large.
+        Some(Rc::new(cx.listener(move |this, _, _, cx| {
           this.preview = Some(shown.clone());
           cx.notify();
-        }))
+        }))),
+        cx,
+      )
     });
     Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(thumbs).children(chips).into_any_element())
   }
@@ -1368,7 +1350,20 @@ impl Chat {
           .min_w_0()
           .gap_2()
           .items_center()
-          .child(Label::new(project).text_color(cx.theme().muted_foreground).flex_none())
+          // The project is a filled chip with a folder icon in the normal text color, so that in the "All projects" view it is clear at a
+          // glance which project this conversation belongs to.
+          .child(
+            h_flex()
+              .flex_none()
+              .gap_1()
+              .items_center()
+              .px_2()
+              .py_0p5()
+              .rounded_md()
+              .bg(crate::theme::raised(crate::theme::colors(cx).surface_alt, cx))
+              .child(Icon::empty().path("icons/folder.svg").size_4().text_color(cx.theme().muted_foreground))
+              .child(Label::new(project).text_color(cx.theme().foreground).font_weight(FontWeight::MEDIUM)),
+          )
           .child(Label::new("/").text_color(cx.theme().muted_foreground).flex_none())
           .child(Label::new(title).font_weight(FontWeight::SEMIBOLD).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
