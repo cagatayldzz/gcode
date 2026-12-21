@@ -106,6 +106,8 @@ pub enum Event {
   Menu { item: String, action: String },
   /// An image was pasted into a field that takes attachments, or chosen after [`Effect::PickImage`].
   Attach(Vec<u8>),
+  /// A file was chosen after [`Effect::PickFile`].
+  File { id: String, path: std::path::PathBuf },
   /// Slow work a panel split off from an earlier event with [`Effect::Queue`], so that the view could draw first.
   Load,
 }
@@ -132,6 +134,8 @@ pub enum Effect {
   OpenUrl(String),
   /// Asks the user for an image file; the app answers with [`Event::Attach`] when one is chosen.
   PickImage,
+  /// Asks the user for a file; the app answers with [`Event::File`] under the same id when one is chosen.
+  PickFile { id: String, prompt: String },
   /// Asks the user to trust the open project, which is what lifts the denial of a [`Capability`].
   AskTrust,
   /// Opens Settings on the Accounts page, where the user connects an account or gives its token more permissions.

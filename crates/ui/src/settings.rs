@@ -1,17 +1,7 @@
 //! The Settings dialog, built with the Kit's `Settings` component, and the model that holds the settings.
 
 use crate::updates::{UpdateState, UPDATES_ENABLED};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-  component::{
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    label::Label,
-    switch::Switch,
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
-  },
-  *,
-};
+use gpui_kit::{component::h_flex, *};
 use std::collections::HashMap;
 use ws_commitgen::Config;
 use ws_hosting::Accounts;
@@ -63,87 +53,6 @@ pub(crate) fn sidebar_width(model: &Entity<SettingsModel>, cx: &App) -> Pixels {
 /// The id an extension's button has in the activity bar.
 pub(crate) fn contributed_id(extension: &str, button: &str) -> String {
   format!("{extension}:{button}")
-}
-
-/// The main navigation buttons in their fixed order, shared by the rail and its visibility settings.
-pub(crate) const PRIMARY_ACTIVITY_ITEMS: [(&str, &str); 3] = [("explorer", "Explorer"), ("search", "Search"), ("git", "Git")];
-
-/// The shortcut buttons contributed by enabled extensions, in their default order.
-fn extension_activity_items(cx: &App) -> Vec<(String, String)> {
-  let mut items = Vec::new();
-  for (extension, panel) in crate::extensions::active_panels(cx) {
-    items.push((contributed_id(extension, panel.id), panel.title.to_string()));
-  }
-  items
-}
-
-/// The ids whose order can be customized within the extension group.
-pub(crate) fn extension_activity_ids(cx: &App) -> Vec<String> {
-  extension_activity_items(cx).into_iter().map(|(id, _)| id).collect()
-}
-
-/// The visibility controls for main navigation and the ordered controls for extension shortcuts.
-pub(crate) fn activity_layout(model: &Entity<SettingsModel>, cx: &App) -> Vec<(String, String, bool)> {
-  let layout = &model.read(cx).preferences.activity_bar;
-  let items = extension_activity_items(cx);
-  let ids: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
-  // Keep navigation in rail order and apply saved positions only to extension shortcuts.
-  PRIMARY_ACTIVITY_ITEMS
-    .into_iter()
-    .map(|(id, name)| (id.to_string(), name.to_string(), !layout.is_hidden(id)))
-    .chain(layout.arranged(&ids).into_iter().map(|id| {
-      let name = items.iter().find(|(known, _)| known == id).map(|(_, name)| name.clone()).unwrap_or_default();
-      (id.to_string(), name, !layout.is_hidden(id))
-    }))
-    .collect()
-}
-
-/// One row of the activity bar page: the name, the arrows that move the button and the switch that shows or hides it.
-pub(crate) fn activity_row(store: &Store, index: usize, count: usize, id: String, name: String, shown: bool, cx: &App) -> impl IntoElement {
-  let muted = cx.theme().muted_foreground;
-  // Only extension shortcuts move, and their first position stays below Extensions.
-  let first_extension = PRIMARY_ACTIVITY_ITEMS.len();
-  h_flex()
-    .gap_2()
-    .items_center()
-    .py_1()
-    .child(Label::new(name).flex_1().when(!shown, |label| label.text_color(muted)))
-    .child(
-      Button::new(SharedString::from(format!("activity-up-{id}")))
-        .ghost()
-        .xsmall()
-        .icon(Icon::new(IconName::ChevronUp))
-        .tooltip("Move up")
-        .disabled(index <= first_extension)
-        .on_click({
-          let (store, id) = (store.clone(), id.clone());
-          move |_, _, cx| {
-            let ids = extension_activity_ids(cx);
-            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-            store.update(cx, |preferences| preferences.activity_bar.move_by(&ids, &id, -1))
-          }
-        }),
-    )
-    .child(
-      Button::new(SharedString::from(format!("activity-down-{id}")))
-        .ghost()
-        .xsmall()
-        .icon(Icon::new(IconName::ChevronDown))
-        .tooltip("Move down")
-        .disabled(index < first_extension || index + 1 == count)
-        .on_click({
-          let (store, id) = (store.clone(), id.clone());
-          move |_, _, cx| {
-            let ids = extension_activity_ids(cx);
-            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-            store.update(cx, |preferences| preferences.activity_bar.move_by(&ids, &id, 1))
-          }
-        }),
-    )
-    .child(Switch::new(SharedString::from(format!("activity-show-{id}"))).checked(shown).on_click({
-      let store = store.clone();
-      move |checked, _, cx| store.update(cx, |preferences| preferences.activity_bar.set_hidden(&id, !*checked))
-    }))
 }
 
 /// The settings models by profile id: windows of one profile share a model, windows of different profiles do not.

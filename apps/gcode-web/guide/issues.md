@@ -13,7 +13,7 @@ Open **Extensions → Issues** and choose **Enable**. Then select **Issues** in 
   - **Open in browser** opens its page on the service.
 - **+** opens a draft with title, description, labels, assignees and milestone (a Task or a Bug on Azure Boards). Select **Preview** to review the destination and what will be sent, then **Publish** to create it or **Edit draft** to make changes.
 - **Refresh** reloads the list from the repository host.
-- **Disable** or **Uninstall** it in the Extensions view and the button, the view and its entry in Settings → Activity bar are gone.
+- **Disable** or **Uninstall** it in the Extensions view and the button and the view are gone.
 
 ## Azure Boards
 

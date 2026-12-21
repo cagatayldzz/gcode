@@ -9,7 +9,7 @@ pub(super) fn observe(state: &Entity<EditorState>, cx: &mut Context<EditorPanel>
   let mut last_selection = None;
   let mut pending = None;
   cx.observe(state, move |_, state, cx| {
-    // Repaint dependent UI, including the status bar, on cursor movement.
+    // Repaint dependent UI, including the cursor position on the path row, on cursor movement.
     cx.notify();
     let editor = state.read(cx);
     let range = editor.selected_range();

@@ -42,7 +42,7 @@ pub enum ButtonStyle {
   Ghost,
 }
 
-/// A question the user answers before an action of a row runs.
+/// A question the user answers before an action of a row or a button runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Confirm {
   pub title: String,
@@ -98,6 +98,8 @@ pub enum Node {
     style: ButtonStyle,
     disabled: bool,
     tooltip: String,
+    /// Asked before the press is sent to the panel.
+    confirm: Option<Confirm>,
   },
   /// A text field. The app keeps what is typed; the panel reads it from the fields of the next event, or at once when `live`.
   Input {
@@ -205,7 +207,15 @@ impl Node {
 
   /// A button; give it a label, an icon or both with [`Node::label`] and [`Node::icon`].
   pub fn button(id: impl Into<String>) -> Node {
-    Node::Button { id: id.into(), label: String::new(), icon: None, style: ButtonStyle::Outline, disabled: false, tooltip: String::new() }
+    Node::Button {
+      id: id.into(),
+      label: String::new(),
+      icon: None,
+      style: ButtonStyle::Outline,
+      disabled: false,
+      tooltip: String::new(),
+      confirm: None,
+    }
   }
 
   /// A one-line text field.
@@ -355,6 +365,14 @@ impl Node {
   pub fn tooltip(mut self, value: impl Into<String>) -> Node {
     if let Node::Button { tooltip, .. } = &mut self {
       *tooltip = value.into();
+    }
+    self
+  }
+
+  /// Makes a button ask this before its press reaches the panel.
+  pub fn ask(mut self, title: impl Into<String>, description: impl Into<String>, ok: impl Into<String>) -> Node {
+    if let Node::Button { confirm, .. } = &mut self {
+      *confirm = Some(Confirm { title: title.into(), description: description.into(), ok: ok.into() });
     }
     self
   }

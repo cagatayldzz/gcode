@@ -1783,6 +1783,10 @@ fn the_backup_page_offers_cloudflare_r2(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    // The form is behind its section, which starts closed.
+    assert!(window.try_find("r2-save").is_none());
+    window.click("backup-cloud", cx);
+    window.render_frame(cx);
     assert!(window.try_find("r2-save").is_some() && window.try_find("r2-upload").is_some());
   })
   .unwrap();
@@ -2350,4 +2354,57 @@ fn settings_lists_shortcuts_and_restores_defaults(cx: &mut TestAppContext) {
   cx.run_until_parked();
   let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
   assert_eq!(saved.pointer("/auto_save").or_else(|| saved.pointer("/data/auto_save")), Some(&serde_json::json!(false)), "{saved}");
+}
+
+/// Choosing a conversation of another project in the thread column shows it and leaves the open project as it was.
+#[gpui_kit::test]
+fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let (open, other) = (data.path().join("open"), data.path().join("other"));
+  for folder in [&open, &other, &data.path().join("conversations")] {
+    fs::create_dir_all(folder).unwrap();
+  }
+  let projects = serde_json::json!({ "projects": [{ "path": open }, { "path": other }], "active": open });
+  fs::write(data.path().join("projects.json"), projects.to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "9", "project": other, "folder": other, "title": "Elsewhere", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Elsewhere", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/9.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+      .expect("the thread is listed")
+      .bounds()
+      .center();
+    window.pointer_move(card, None, cx);
+    window.pointer_down(card, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(card, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-status").is_some(), "the conversation is shown");
+  })
+  .unwrap();
+  cx.run_until_parked();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("projects.json")).unwrap()).unwrap();
+  let active = saved.pointer("/active").or_else(|| saved.pointer("/data/active"));
+  assert_eq!(active, Some(&serde_json::json!(open)), "{saved}");
 }

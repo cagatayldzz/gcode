@@ -15,11 +15,10 @@ use crate::{
   mention_picker::{MentionChoice, MentionPicker, ProjectsChosen},
   merge_dialog::{MergeDialog, MergeEvent},
   profiles::ProfileManager,
-  project_manager::ProjectManager,
   project_search,
   project_setup::{CloneRequested, ProjectReady, ProjectSetup},
   pull_request::{PullRequestEvent, PullRequestForm, PullRequestTarget},
-  settings::{extension_activity_ids, settings_for, SettingsModel},
+  settings::{settings_for, SettingsModel},
   settings_window::SettingsWindow,
   terminal::{Terminal, TerminalActivityChanged, TerminalExited, TerminalJobFinished},
   terminal_layout::{Arrangement, Direction, Node},
@@ -131,7 +130,6 @@ mod render_projects;
 mod safe_start;
 mod search;
 mod snippets;
-mod status_bar;
 mod terminals;
 mod trust;
 mod worktrees;
@@ -569,6 +567,8 @@ pub struct Workspace {
   history_loaded: Option<(PathBuf, usize, String)>,
   /// Whether the commits are being read, so that the History list shows a loader.
   history_loading: bool,
+  /// The History view lists only the commits the remote does not have.
+  history_unpushed_only: bool,
   /// Why the last read of the commits failed; the list shown is the one before it.
   history_error: Option<SharedString>,
   /// The branch being switched to, while the switch runs: the branch button, the changes and the commits show a loader until it is done.
@@ -891,6 +891,7 @@ impl Workspace {
       history_stamp: None,
       history_loaded: None,
       history_loading: false,
+      history_unpushed_only: false,
       history_error: None,
       switching_branch: None,
       history_limit: HISTORY_PAGE,
@@ -1521,7 +1522,7 @@ impl Render for Workspace {
                   .flex_1()
                   .min_w_0()
                   .h_full()
-                  .child(div().flex_1().min_h_0().w_full().child(self.render_chat_with_side(chat, cx)))
+                  .child(div().flex_1().min_h_0().w_full().child(self.render_chat_with_side(chat, window.rem_size(), cx)))
                   .when(drawer, |column| {
                     column.child(div().flex_none().w_full().h(rems(18.)).border_t_1().border_color(line).child(self.render_terminal_area(cx)))
                   })
@@ -1676,8 +1677,6 @@ impl Render for Workspace {
         ),
       )
       .into_any_element();
-    // The status bar runs under all of it.
-    let content = v_flex().flex_1().min_h_0().w_full().child(content).children(self.render_status_bar(cx));
     v_flex()
       .id("workspace")
       .key_context("Workspace")
@@ -1859,7 +1858,7 @@ impl Render for Workspace {
                   .size_full()
                   .relative()
                   .items_center()
-                  .child(self.render_project_switcher(self.side_shown().then(|| self.sidebar_edge.get().max(TITLE_BAR_INSET) - TITLE_BAR_INSET), cx))
+                  .child(self.render_project_switcher(cx))
                   .children(layout.map(|layout| div().absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
@@ -1911,7 +1910,7 @@ impl Render for Workspace {
                       ),
                   )
                   .into_any_element(),
-                None => content.into_any_element(),
+                None => content,
               })
               .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx))),
           )
@@ -2069,13 +2068,6 @@ impl Workspace {
   /// The row over the editor: its tabs when they are here.
   fn render_tab_row(&self, with_tabs: bool, reviewing: bool, cx: &mut Context<Self>) -> AnyElement {
     h_flex().flex_none().w_full().child(self.render_tab_row_rest(with_tabs, reviewing, cx)).into_any_element()
-  }
-
-  /// Whether the left side is one sidebar from the top of the window down: the side panel of the code views, or the column of
-  /// threads of the activity views. The title band then stops at its edge.
-  fn side_shown(&self) -> bool {
-    let in_activity = self.activity_open || self.shown_chat.is_some() || self.composer.is_some();
-    !self.zen && ((self.sidebar_visible && !self.full_area_open()) || in_activity || self.system_terminal)
   }
 
   /// Measures the left edge of the element it is placed over into `cell`, and draws again when it moves.

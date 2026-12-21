@@ -400,6 +400,7 @@ impl Workspace {
     let place: Rc<Cell<Bounds<Pixels>>> = Rc::default();
     let card = v_flex()
       .id(id.clone())
+      .test_support()
       .relative()
       .group("session-card")
       .w_full()

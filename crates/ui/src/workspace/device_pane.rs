@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 
 /// What a check of one platform found: still running, available (with a line to show), or missing (with the reason).
 #[derive(Clone, PartialEq)]
@@ -352,7 +353,7 @@ impl Workspace {
 
   /// The open conversation, and at its right, when its panel is open, the devices under a row of their tabs, as in the second editor
   /// group, or the list of what can open.
-  pub(super) fn render_chat_with_side(&self, chat: Entity<crate::chat::Chat>, cx: &mut Context<Self>) -> AnyElement {
+  pub(super) fn render_chat_with_side(&self, chat: Entity<crate::chat::Chat>, rem: Pixels, cx: &mut Context<Self>) -> AnyElement {
     let (side_open, maximized) = {
       let chat = chat.read(cx);
       (chat.side_open, chat.side_maximized)
@@ -362,41 +363,32 @@ impl Workspace {
     }
     // The panel shows the devices once they are chosen, and otherwise the conversation's list of what can open.
     let content = if self.device_pane { self.render_split_device(cx) } else { chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element()) };
-    let palette = colors(cx);
     let toggle = chat.clone();
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
-    h_flex()
-      .size_full()
-      // Maximized, the panel takes the place of the messages.
-      .when(!maximized, |row| row.child(div().flex_1().min_w_0().h_full().child(chat)))
-      .child(
-        div()
-          .relative()
-          .flex_none()
-          .h_full()
-          .border_l_1()
-          .border_color(palette.border)
-          .when(!maximized, |panel| panel.w(rems(22.)))
-          .when(maximized, |panel| panel.flex_1().min_w_0())
-          .child(content)
-          .child(
-            div().absolute().top_1().right_2().child(
-              Button::new("chat-side-maximize")
-                .ghost()
-                .small()
-                .size_7()
-                .rounded_md()
-                .icon(Icon::empty().path(icon))
-                .tooltip(if maximized { "Restore Panel" } else { "Maximize Panel" })
-                .on_click(move |_, _, cx| {
-                  toggle.update(cx, |chat, cx| {
-                    chat.side_maximized = !chat.side_maximized;
-                    cx.notify();
-                  })
-                }),
-            ),
-          ),
-      )
+    let panel = div().relative().size_full().child(content).child(
+      div().absolute().top_1().right_2().child(
+        Button::new("chat-side-maximize")
+          .ghost()
+          .small()
+          .size_7()
+          .rounded_md()
+          .icon(Icon::empty().path(icon))
+          .tooltip(if maximized { "Restore Panel" } else { "Maximize Panel" })
+          .on_click(move |_, _, cx| {
+            toggle.update(cx, |chat, cx| {
+              chat.side_maximized = !chat.side_maximized;
+              cx.notify();
+            })
+          }),
+      ),
+    );
+    // Maximized, the panel takes the place of the messages; otherwise the line between them can be dragged.
+    if maximized {
+      return panel.into_any_element();
+    }
+    h_resizable("chat-side-split")
+      .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(chat))
+      .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
       .into_any_element()
   }
 

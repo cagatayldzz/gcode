@@ -35,22 +35,6 @@ If a project's folder disappears (deleted in Finder, by a command, by another ap
 next start, when the window comes to the front, and every few seconds, and tells you which one it removed. A folder that cannot be
 read (no permission, an unmounted disk) is **not** counted as deleted.
 
-## Categories
-
-Group projects under headings in **Settings → Projects**.
-
-### The Projects page
-
-| You can | How |
-| --- | --- |
-| Add a category | **New category** (top right) asks for a name. |
-| Move a project | Drag a row by its grip: onto a category title to put it in, onto **No category** to take it out, onto another project to put it right before that one. |
-| Per project | **Name, icon and color**, the category menu, **Move up / down**, and **Remove from gCode** (asks first; its terminals stop, the folder and files stay). |
-| Per category | **Rename**, **Move up / down**, **Fold / unfold** in the menu, and **Delete** (the projects stay). |
-
-The top of the same page holds the projects folder (where new and cloned projects go) and **Add all**, which adds every Git repository
-directly inside that folder at once.
-
 ## Favorites and project settings
 
 Right-click a project in the column to start a conversation, add it to or remove it from the favorites, open its

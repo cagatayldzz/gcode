@@ -13,7 +13,7 @@ use gpui_kit::{
     h_flex,
     input::InputState,
     label::Label,
-    v_flex, ActiveTheme as _, Disableable as _, Sizable as _,
+    ActiveTheme as _, Disableable as _, Sizable as _,
   },
   *,
 };
@@ -117,7 +117,7 @@ impl R2Section {
   }
 
   /// What the last upload did.
-  fn status(&self) -> String {
+  pub(crate) fn status(&self) -> String {
     match &self.config {
       None => "Not set up".into(),
       Some(R2Config { error: Some(error), .. }) => format!("Failed: {error}"),
@@ -170,6 +170,6 @@ impl Render for R2Section {
     if let Some(note) = self.note.clone() {
       rows.push(div().px_4().py_3().child(Label::new(note).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground)));
     }
-    v_flex().gap_2().child(Label::new("Cloudflare R2").font_weight(FontWeight::SEMIBOLD)).child(card(&palette, rows))
+    card(&palette, rows)
   }
 }

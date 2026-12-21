@@ -69,16 +69,21 @@ gives it the whole main area while the sidebar stays, and *Toggle Split Editor* 
 window, so they work while the second group is not drawn.
 
 **Devices.** The device list is a page of the Simulator extension (`extensions/simulator`): the iOS simulators and the Android emulators as
-rows of a card, each with its state, *Start* or *Open*, and, for a running iOS device, a stop button. The first time, a dialog sets the
+rows of a card, each with icon buttons to start or show it, to turn a running iOS device off and to delete it (after a question). Where
+Google's Android CLI is installed (Apple Silicon macOS, x86_64 Linux), the Android card starts with **Run an APK**, which hands a chosen
+file to the CLI's experimental `apksim` (`apksim.rs`); no virtual device is involved. The first time, a dialog sets the
 devices up in steps (`devices_ready` in the preferences remembers it). Choosing an iOS simulator boots it and draws its screen in the pane
 (`ws-devices`: a picture from `simctl` about twice a second, fitted by hand into the room measured while drawing), with a strip of
 buttons: Home and Rotate (the Device menu of the Simulator application, through `osascript`; macOS asks once for the Accessibility
 permission), light or dark look, text size, a screenshot and a menu with *Close device panel* and *Power off device*. Touches are not
 forwarded, since `simctl` cannot send them.
 
+**Panel beside a conversation.** The line between the conversation and the panel at its right can be dragged.
+
 **Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
 rows. *General* holds the language, worktrees and terminals; *Editor* saving, the minimap and commits; *Keyboard shortcuts* every
-command with its key as the keymap has it. General, Appearance and Editor offer **Restore defaults** while something differs.
+command with its key as the keymap has it. *Backup* shows the last backup and **Back up now**, then the folder and schedule;
+the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance and Editor offer **Restore defaults** while something differs.
 
 **Agents in Settings.** *Agents*, *Accounts* and *Automations* are pages under their own heading; the hosting accounts are *Git
 accounts*. Their values are the `agents` object of `preferences.json`; added agent sign-ins live in `agent-accounts/<id>` in the data
@@ -91,28 +96,28 @@ clears them.
 **Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
 belong to no project; they fill the window and leave the project's terminals and their place as they were.
 
-In the Git panel, **Graph** is one of three views (**Uncommitted**, **Branch**, **Graph**); while a view with no change chosen is shown, the
+In the Git panel, **History** is one of three views (**Uncommitted**, **Branch**, **History**); while a view with no change chosen is shown, the
 main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
 Explorer's title names the project; the search is opened with its key or from the menu.
 
-**Status bar** (`workspace/status_bar.rs`). Under the whole window while code is on screen: the branch (opens Changes), how far it is
-behind and ahead (synchronizes) and the problem counts (opens the list) at the left; the cursor (opens *Go to Line*), indentation,
-encoding, line endings and language of the file in front at the right. It is not drawn on the Activity page, in a conversation, in Zen
-mode or over the full-width terminals.
+**Title band.** Beside the project's button: the branch (opens Changes); syncing is the Git tab's main button. The path row over a
+file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
+endings and language. There is no bar under the window.
 
 **Side panel** (`render_sidebar`). Right of the rail's buttons; extension
-views show here too. `Preferences.activity_bar` stores which tabs are shown and the order of the extension shortcuts. It is *plain
-workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Settings and Zen
+views show here too.
+It is *plain workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Settings and Zen
 mode leave it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
-**Uncommitted**, **Branch** (a comparison with another branch) or **Graph**. Uncommitted lists the changed files with their added and
+**Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
 removed lines, each with a box, and keeps the message and one main button at its foot: **Commit & Push** (**Commit** without a remote)
 for the ticked files, with the other ways to commit in the menu beside it. An empty message commits with the line shown under the box
 (`ws_git::suggested_summary`). With a clean tree the button is the branch's next step: publish, pull, push or create a pull request.
-**Graph** lists the
+**History** lists the
 commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
-scrollbar; a commit unfolds into its files. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
+scrollbar. Commits not pushed yet come first under their own heading, tinted and marked with an arrow. A commit unfolds into its files;
+its actions are in the right-click menu. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
 there fills the editor's place.
 
 **Main column.** Right of the side panel, a column holds the Kit **`DockArea`**. The dock holds the main

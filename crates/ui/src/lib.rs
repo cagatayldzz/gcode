@@ -84,7 +84,6 @@ mod model_viewer;
 mod occurrences;
 mod panel_view;
 mod profiles;
-mod project_manager;
 mod project_search;
 mod project_setup;
 mod project_state;

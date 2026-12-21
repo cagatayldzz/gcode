@@ -29,19 +29,27 @@ impl Workspace {
       )
   }
 
-  /// The title band beside the window buttons: the project selector. The profile's mark is at the bottom of
-  /// the rail.
-  pub(super) fn render_project_switcher(&self, width: Option<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The title band beside the window buttons: the project selector and, after it, where its repository stands. The profile's mark
+  /// is at the bottom of the rail.
+  pub(super) fn render_project_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
       .h_full()
-      // Over the sidebar the controls stay inside it; without one they run to the edge of the window.
-      .map(|row| match width {
-        Some(width) => row.w(width),
-        None => row.w_full(),
-      })
+      .flex_none()
       .items_center()
-      .gap_1()
+      .gap_2()
       .child(div().h_full().flex().items_center().flex_none().child(self.render_project_filter(false, cx)))
+      // The branch beside the project; syncing it is the Git tab's main button.
+      .children(self.git.as_ref().map(|git| {
+        Button::new("title-branch")
+          .ghost()
+          .small()
+          .cursor_pointer()
+          .text_color(cx.theme().muted_foreground)
+          .icon(Icon::empty().path("icons/git-branch.svg"))
+          .label(git.branch.clone())
+          .tooltip("Show changes")
+          .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx))
+      }))
       .pr_2()
   }
 }

@@ -1,6 +1,6 @@
 # Git: History
 
-Open **Git** and select **Graph** to review the current branch’s commits. Select a commit to unfold the files it changed, select a file to see its message and diff (double-click opens the file itself; the menu beside the path moves between the commit’s files), or choose **Branch** at the top of the panel to compare with another branch. The newest commits come first. Select **Load 50 more commits** or scroll to the end to see the next page.
+Open **Git** and select **History** to review the current branch’s commits, grouped by age, with those not pushed yet first and marked; search them or show only the unpushed ones. Right-click a commit for its actions. Select a commit to unfold the files it changed (**Open commit** shows it whole), select a file to see its message and diff (double-click opens the file itself; the menu beside the path moves between the commit’s files), or choose **Branch** at the top of the panel to compare with another branch. The newest commits come first. Select **Load 50 more commits** or scroll to the end to see the next page.
 
 ![The History panel can compare branches. An up arrow marks an unpushed commit and tags appear on the right.](../static/images/history-panel.svg)
 

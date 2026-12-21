@@ -137,7 +137,7 @@ struct ReadyFile {
   /// Disk contents the buffer was based on, including the original version of a recovered draft.
   disk: Option<FileVersion>,
   _changes: Subscription,
-  /// Repaints the status bar when the cursor moves.
+  /// Repaints the panel when the cursor moves, for the position on the path row.
   _cursor: Subscription,
   /// The find and replace widget, made the first time ⌘F is pressed in this file.
   find: Option<(Entity<FindBar>, Subscription)>,
@@ -1467,7 +1467,7 @@ fn display_name(path: &Path) -> String {
   path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
-/// What the status bar says about the file in front; line and column count from 1.
+/// What is said at the end of the path row about the file in front; line and column count from 1.
 pub(crate) struct FileFacts {
   pub line: u32,
   pub column: u32,
@@ -1495,7 +1495,64 @@ impl EditorPanel {
   }
 }
 
-/// The name of a file's language as the status bar shows it.
+impl EditorPanel {
+  /// How many errors and warnings the open files have, as a button that opens the list; nothing without any.
+  fn render_problem_count(&self) -> Option<Button> {
+    // Only a trusted project has a language server, so only it has problems.
+    let root = self.trusted_language_root.clone()?;
+    let (mut errors, mut warnings) = (0, 0);
+    for problem in self.problems_under(&root).into_iter().flat_map(|file| file.problems) {
+      match problem.severity {
+        ws_language::Severity::Error => errors += 1,
+        ws_language::Severity::Warning => warnings += 1,
+        ws_language::Severity::Info | ws_language::Severity::Hint => {}
+      }
+    }
+    (errors + warnings > 0).then(|| {
+      Button::new("file-problems")
+        .ghost()
+        .xsmall()
+        .cursor_pointer()
+        .icon(IconName::TriangleAlert)
+        .label(format!("{errors} · {warnings}"))
+        .tooltip(format!("{errors} errors, {warnings} warnings"))
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleProblems), cx))
+    })
+  }
+
+  /// The cursor, indentation, encoding, line endings and language of the file in front, at the right of the path above it.
+  fn render_file_facts(&self, cx: &mut Context<Self>) -> Option<Div> {
+    let facts = self.file_facts(cx)?;
+    let indentation = format!("{}: {}", if facts.hard_tabs { "Tab Size" } else { "Spaces" }, facts.tab_size);
+    Some(
+      gpui_kit::component::h_flex()
+        .flex_none()
+        .h_6()
+        .pr_3()
+        .gap_3()
+        .items_center()
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        // Errors and warnings of the open files, only while there are some.
+        .children(self.render_problem_count())
+        .child(
+          Button::new("file-position")
+            .ghost()
+            .xsmall()
+            .cursor_pointer()
+            .label(format!("Ln {}, Col {}", facts.line, facts.column))
+            .tooltip("Go to line")
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::GoToLine), cx)),
+        )
+        .child(indentation)
+        .child("UTF-8")
+        .child(if facts.crlf { "CRLF" } else { "LF" })
+        .child(facts.language),
+    )
+  }
+}
+
+/// The name of a file's language as the path row shows it.
 fn language_label(path: &Path) -> &'static str {
   if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jsonc")) {
     return "JSON with Comments";
@@ -1945,6 +2002,7 @@ impl Render for EditorPanel {
         .child(div().flex_1().min_w_0().child(self.render_breadcrumb(&path, cx)))
         .children(toggle.take().map(|switch| div().flex_none().px_2().child(switch)))
         .children(controls)
+        .children(self.render_file_facts(cx))
     });
     let git_preview = self.active_file().map(Path::to_owned).and_then(|path| self.render_git_preview(&path, cx));
     let tabs = (!self.tabs_above && (self.empty_strip || !self.tabs.items.is_empty() || self.search_report.is_some())).then(|| self.render_tabs(cx));

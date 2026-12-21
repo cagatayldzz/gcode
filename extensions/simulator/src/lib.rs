@@ -3,6 +3,7 @@
 //! opened or deleted when it is in the list that was just read.
 
 pub mod android;
+pub mod apksim;
 pub mod ios;
 mod panel;
 pub mod setup;

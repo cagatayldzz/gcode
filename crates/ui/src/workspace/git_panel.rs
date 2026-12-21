@@ -649,7 +649,7 @@ impl Workspace {
           .children([
             Tab::new().cursor_pointer().label("Uncommitted"),
             Tab::new().cursor_pointer().label("Branch"),
-            Tab::new().cursor_pointer().label("Graph"),
+            Tab::new().cursor_pointer().label("History"),
           ]),
       );
     let body = match view {
