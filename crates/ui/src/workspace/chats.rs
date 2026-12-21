@@ -32,6 +32,7 @@ impl Workspace {
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::Changed => cx.notify(),
+      ChatEvent::Status(status) => this.set_chat_status(chat.clone(), *status, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::TerminalToggled => {
         // Opening the drawer starts a shell in the project when there is none, and puts the keyboard in it.

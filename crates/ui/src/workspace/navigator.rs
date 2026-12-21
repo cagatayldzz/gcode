@@ -13,8 +13,7 @@ pub(super) fn threads_dir() -> PathBuf {
 pub(super) struct Undo {
   /// What the foot of the column says, such as "Archived".
   message: SharedString,
-  chat: Entity<crate::chat::Chat>,
-  change: UndoChange,
+  changes: Vec<(Entity<crate::chat::Chat>, UndoChange)>,
 }
 
 /// The state a conversation had before the change.
@@ -34,14 +33,27 @@ impl Workspace {
     let before = chat.read(cx).conversation.archived;
     chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
     let message = if archived { "Archived" } else { "Restored" };
-    self.offer_undo(Undo { message: message.into(), chat, change: UndoChange::Archived(before) }, cx);
+    self.offer_undo(Undo { message: message.into(), changes: vec![(chat, UndoChange::Archived(before))] }, cx);
   }
 
   /// Puts a conversation in a column the user chose and offers to take that back.
   pub(super) fn set_chat_status(&mut self, chat: Entity<crate::chat::Chat>, status: ws_conversation::Status, cx: &mut Context<Self>) {
     let before = chat.read(cx).chosen_status();
     chat.update(cx, |chat, cx| chat.set_status(status, cx));
-    self.offer_undo(Undo { message: format!("Moved to {}", status.title()).into(), chat, change: UndoChange::Status(before) }, cx);
+    self.offer_undo(Undo { message: format!("Moved to {}", status.title()).into(), changes: vec![(chat, UndoChange::Status(before))] }, cx);
+  }
+
+  /// Approves several conversations at once; one offer takes all of them back.
+  pub(super) fn approve_chats(&mut self, chats: Vec<Entity<crate::chat::Chat>>, cx: &mut Context<Self>) {
+    let changes: Vec<_> = chats
+      .into_iter()
+      .map(|chat| {
+        let before = chat.read(cx).chosen_status();
+        chat.update(cx, |chat, cx| chat.set_status(ws_conversation::Status::Done, cx));
+        (chat, UndoChange::Status(before))
+      })
+      .collect();
+    self.offer_undo(Undo { message: format!("Approved {}", changes.len()).into(), changes }, cx);
   }
 
   /// Shows the offer at the foot of the column; it goes by itself after a few seconds, or when another change replaces it.
@@ -60,11 +72,13 @@ impl Workspace {
   /// Takes back the change on offer.
   pub(super) fn undo_navigator_change(&mut self, cx: &mut Context<Self>) {
     self._navigator_undo_expiry = None;
-    let Some(Undo { chat, change, .. }) = self.navigator_undo.take() else { return };
-    chat.update(cx, |chat, cx| match change {
-      UndoChange::Archived(archived) => chat.set_archived(archived, cx),
-      UndoChange::Status(status) => chat.restore_status(status, cx),
-    });
+    let Some(Undo { changes, .. }) = self.navigator_undo.take() else { return };
+    for (chat, change) in changes {
+      chat.update(cx, |chat, cx| match change {
+        UndoChange::Archived(archived) => chat.set_archived(archived, cx),
+        UndoChange::Status(status) => chat.restore_status(status, cx),
+      });
+    }
     cx.notify();
   }
 

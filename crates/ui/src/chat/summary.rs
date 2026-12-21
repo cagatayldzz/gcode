@@ -17,26 +17,10 @@ use gpui_kit::{
 use std::path::{Path, PathBuf};
 use ws_conversation::Item;
 
-/// The tools that write a file; their one-line summary is the file's path.
-const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
-
 /// How many sources show before "View all".
 const SOURCES_SHOWN: usize = 3;
 
 impl Chat {
-  /// The files the assistant wrote in this conversation, each once, in the order they were first written.
-  fn outputs(&self) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = Vec::new();
-    for item in &self.conversation.items {
-      let Item::Tool { name, summary, output: Some(_), failed: false, .. } = item else { continue };
-      let path = self.conversation.folder.join(summary);
-      if WRITERS.contains(&name.as_str()) && !found.contains(&path) {
-        found.push(path);
-      }
-    }
-    found
-  }
-
   /// The files attached to the messages, and to the one being written, each once.
   fn sources(&self, cx: &App) -> Vec<PathBuf> {
     let written = self.input.read(cx).value().to_string();
@@ -84,7 +68,7 @@ impl Chat {
     let heading = |title: &'static str| h_flex().px_2().h_8().items_center().child(Label::new(title).flex_1().text_color(muted));
     let note = |text: &'static str| div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child(text);
 
-    let written = self.outputs();
+    let written = self.conversation.written_files();
     let outputs_empty = written.is_empty();
     let chevron = if self.outputs_open { IconName::ChevronDown } else { IconName::ChevronRight };
     let mut outputs = v_flex().child(

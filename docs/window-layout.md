@@ -34,10 +34,14 @@ field and a new-thread button. Two project buttons work independently: the one i
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
 button (in a row under the Threads and Archived tabs, the funnel at the left and the new-thread button at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first; one at work shows a spinner. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
-conversation. The main area shows a timeline of every conversation with an assistant (a terminal whose program reports its work in the
-title) grouped by status as on a project board: **Draft**, **Todo**, **In progress**, **In review** and **Done**, each heading (shown only while the status holds a conversation)
-a filled band on one vertical line of status marks. A row's mark sets a conversation's status, saved with it; a new message makes it follow
-what the conversation does again. A row also shows its project, assistant, branch, changed lines and age in columns.
+conversation.
+
+The main area is the approval queue (`workspace/approvals.rs`). A conversation goes **Draft** → **Working** → **Needs approval** →
+**Done**: a new message puts it to work; an answer, or a question for permission, hands it to the user; approving marks it done.
+Waiting ones are cards with the start of the last answer, the branch, changed lines and written files; they are approved (one or all),
+allowed or denied in place. `J`/`K` or the arrows choose a card, `A` approves, `Enter` opens. Under the queue are the working ones,
+the drafts and the approved ones (folded). Nothing in the repository changes on approval. A conversation's header has the same
+**Approve** button, and *Approved* takes it back.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
