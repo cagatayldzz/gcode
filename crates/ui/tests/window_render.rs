@@ -2277,3 +2277,37 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/7.json")).unwrap()).unwrap();
   assert_eq!(kept["status"], serde_json::json!("done"));
 }
+
+/// With the message box left empty the main button commits with the line the panel suggests.
+#[gpui_kit::test]
+fn the_git_panel_commits_without_a_written_message(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(root.join("example.txt"), "first\n").unwrap();
+
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("commit", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  draw_every_window(cx);
+  assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "Add example.txt");
+}

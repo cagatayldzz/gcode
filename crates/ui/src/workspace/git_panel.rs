@@ -2,10 +2,7 @@
 //! branch, the commit box, the changed files; the comparison and the graph of commits are its other views.
 
 use super::*;
-use gpui_kit::component::{
-  button::{ButtonCustomVariant, ButtonRounded},
-  menu::{PopupMenu, PopupMenuItem},
-};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 /// One row of the changed files: in the tree view a folder heads the files in it.
 pub(super) enum ChangeRow<'a> {
@@ -18,6 +15,15 @@ pub(super) enum ChangeRow<'a> {
 pub(super) enum AfterCommit {
   Stay,
   Push,
+  PullRequest,
+}
+
+/// The next thing to do with a branch that has nothing to commit; the numbers are commits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NextStep {
+  Publish,
+  Pull(usize),
+  Push(usize),
   PullRequest,
 }
 
@@ -301,45 +307,84 @@ impl Workspace {
     )
   }
 
-  /// The message field and the Commit button, whose arrow holds the other ways to commit.
+  /// The one thing to do next with the branch once nothing is left to commit.
+  fn next_step(&self, git: &Summary, cx: &App) -> Option<NextStep> {
+    let sync = git.sync.as_ref().filter(|sync| sync.has_commits && git.operation == ws_git::Operation::Idle)?;
+    if !sync.upstream {
+      Some(NextStep::Publish)
+    } else if sync.behind > 0 {
+      Some(NextStep::Pull(sync.behind))
+    } else if sync.ahead > 0 {
+      Some(NextStep::Push(sync.ahead))
+    } else if self.hosted_remote(cx).is_some() && !matches!(git.branch.as_str(), "main" | "master") {
+      Some(NextStep::PullRequest)
+    } else {
+      None
+    }
+  }
+
+  /// The one button that carries a clean branch on: publish, pull, push or open a pull request.
+  fn render_next_step(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let step = self.next_step(git, cx)?;
+    let (icon, label) = match step {
+      NextStep::Publish => ("icons/upload.svg", "Publish branch".to_string()),
+      NextStep::Pull(count) => ("icons/arrow-down.svg", format!("Pull {count} {}", if count == 1 { "commit" } else { "commits" })),
+      NextStep::Push(count) => ("icons/arrow-up.svg", format!("Push {count} {}", if count == 1 { "commit" } else { "commits" })),
+      NextStep::PullRequest => ("icons/git-pull-request.svg", "Create pull request".to_string()),
+    };
+    Some(
+      Button::new("git-next-step")
+        .primary()
+        .w_full()
+        .cursor_pointer()
+        .icon(Icon::empty().path(icon))
+        .label(label)
+        .loading(self.remote_work_here().is_some())
+        .disabled(step != NextStep::PullRequest && !self.remote_sync_ready())
+        .on_click(cx.listener(move |this, _, window, cx| match step {
+          NextStep::PullRequest => this.open_pull_request_form(window, cx),
+          _ => this.sync_remote(window, cx),
+        }))
+        .into_any_element(),
+    )
+  }
+
+  /// The foot of the changes: the message and the one main button, which commits (and pushes, where there is a remote), with the
+  /// other ways to commit behind its arrow. With nothing to commit it is the next step of the branch instead.
   fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let foot = v_flex().flex_none().p_3().gap_2().border_t_1().border_color(palette.border);
+    if git.changed() == 0 {
+      return foot.children(self.render_next_step(git, cx)).into_any_element();
+    }
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let staged = git.changes.iter().filter(|change| change.staged).count();
     let partial = git.changes.iter().any(|change| change.staged && change.unstaged);
     let busy =
       self.stage_task.is_some() || self.committing || self.discarding || git.operation != ws_git::Operation::Idle || self.merge_task.is_some();
-    let blocked = busy || self.commit_parts(cx).0.is_empty();
-    let ready = chosen > 0 && !blocked;
-    let tooltip = match chosen {
-      1 => format!("Commit 1 file to {}", git.branch),
-      count => format!("Commit {count} files to {}", git.branch),
-    };
+    let ready = chosen > 0 && !busy;
+    let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
+    let files = format!("{chosen} {}", if chosen == 1 { "file" } else { "files" });
+    let label = if can_push { format!("Commit & Push {files}") } else { format!("Commit {files}") };
     let commit = Button::new("commit")
+      .primary()
       .flex_1()
+      .cursor_pointer()
       .icon(IconName::Check)
-      .label("Commit")
-      .tooltip(tooltip)
+      .label(label)
+      .tooltip(format!("Commit {files} to {}", git.branch))
       .loading(self.committing)
       .disabled(!ready)
-      .on_click(cx.listener(|this, _, window, cx| this.commit_changes(window, cx)));
+      .on_click(cx.listener(move |this, _, window, cx| this.commit_then(if can_push { AfterCommit::Push } else { AfterCommit::Stay }, window, cx)));
     let workspace = cx.entity();
     let root = self.projects.active.clone().unwrap_or_default();
-    let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
     let undoable = git.status().1;
-    // One control in two halves: committing, and the other ways to commit behind the arrow. The halves are plain buttons with square
-    // corners, since the box around them is round and the field above is part of it; the Kit's split button rounds its upper corners.
-    // Without anything to commit neither half is filled, and neither lights up under the pointer.
-    let clear = gpui_kit::transparent_black();
-    let flat = ButtonCustomVariant::new(cx).color(clear).foreground(cx.theme().muted_foreground).hover(clear).active(clear);
-    let commit = commit.rounded(ButtonRounded::None).when(ready, |button| button.primary()).when(!ready, |button| button.custom(flat));
     let caret = Button::new("commit-split-more")
+      .primary()
       .dropdown_caret(true)
       .accessibility_label("Other ways to commit")
-      .w_10()
-      .rounded(ButtonRounded::None)
-      .when(ready, |button| button.primary())
-      .when(!ready, |button| button.custom(flat))
-      .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, window, cx| {
+      .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu: PopupMenu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label)
@@ -349,10 +394,7 @@ impl Workspace {
         let author_workspace = workspace.clone();
         let author_root = root.clone();
         menu
-          .item(
-            item("Commit & Push".into(), "icons/arrow-up.svg", |this, window, cx| this.commit_then(AfterCommit::Push, window, cx))
-              .disabled(!ready || !can_push),
-          )
+          .item(item("Commit only".into(), "icons/check.svg", |this, window, cx| this.commit_changes(window, cx)).disabled(!ready))
           .item(
             item("Commit, push and create pull request".into(), "icons/git-pull-request.svg", |this, window, cx| {
               this.commit_then(AfterCommit::PullRequest, window, cx)
@@ -364,7 +406,7 @@ impl Workspace {
               item(format!("Commit staged ({staged})"), "icons/check.svg", |_, window, cx| {
                 window.dispatch_action(Box::new(crate::CommitStagedChanges), cx)
               })
-              .disabled(blocked),
+              .disabled(busy),
             )
           })
           .separator()
@@ -384,25 +426,22 @@ impl Workspace {
             })
           })
       });
-    let split = h_flex().w_full().child(commit).child(div().w_px().h_auto().bg(colors(cx).border)).child(caret);
-    // The field and the button are one box: a single frame, with a line between the two parts.
-    let palette = colors(cx);
-    v_flex().flex_none().px_3().pb_2().child(
-      v_flex()
-        .w_full()
-        .rounded(cx.theme().radius)
-        .border_1()
-        .border_color(palette.border)
-        .overflow_hidden()
-        .child(
-          div()
-            .relative()
-            // One line until the message has more; the room on the right is the generator's.
-            .child(gpui_kit::component::input::Textarea::new(&self.commit_message).appearance(false).pr_8())
-            .children(self.commit_generate_control(chosen, cx)),
-        )
-        .child(div().w_full().border_t_1().border_color(palette.border).child(split)),
-    )
+    // What an empty box commits with, said before the button is pressed.
+    let suggestion = self.commit_parts(cx).0.is_empty().then(|| self.suggested_commit_summary(false, cx)).filter(|line| !line.is_empty());
+    foot
+      .child(
+        div()
+          .relative()
+          .rounded(cx.theme().radius)
+          .border_1()
+          .border_color(palette.border)
+          // One line until the message has more; the room on the right is the generator's.
+          .child(gpui_kit::component::input::Textarea::new(&self.commit_message).appearance(false).pr_8())
+          .children(self.commit_generate_control(chosen, cx)),
+      )
+      .children(suggestion.map(|line| div().truncate().text_xs().text_color(muted).child(format!("Left empty: “{line}”"))))
+      .child(h_flex().w_full().gap_1().child(commit).child(caret))
+      .into_any_element()
   }
 
   /// The heading of the files with the box that includes them all, then the filter and the rows.
@@ -615,7 +654,7 @@ impl Workspace {
       );
     let body = match view {
       GitView::Changes => {
-        v_flex().flex_1().min_h_0().child(self.render_commit_box(git, cx)).child(self.render_changed_files(git, window, cx)).into_any_element()
+        v_flex().flex_1().min_h_0().child(self.render_changed_files(git, window, cx)).child(self.render_commit_box(git, cx)).into_any_element()
       }
       GitView::History => self.render_branch_comparison(cx),
       GitView::Graph => self.render_graph(cx),
