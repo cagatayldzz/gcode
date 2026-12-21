@@ -77,7 +77,7 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
       .key("cmd-shift-f", None),
     spec("Add Project", &["open folder", "clone", "new"], AddProject).menu("File", "Add Project…", 0),
     spec("Save File", &["write"], SaveFile).menu("File", "Save", 2).key("cmd-s", None),
-    spec("Toggle Split Editor", &["editor", "side"], crate::ToggleEditorSplit),
+    spec("Toggle Split Editor", &["editor", "side"], crate::ToggleEditorSplit).key("cmd-\\", None),
     spec("New Thread", &["conversation", "chat", "session", "assistant"], crate::NewThread).key("cmd-shift-o", None),
     spec("Maximize Panel", &["split", "second", "side", "restore", "full"], crate::ToggleSplitMaximize).key("cmd-alt-e", None),
     spec("Expand Editor Group", &["split", "widen", "maximize", "narrow"], crate::ToggleSplitExpand).key("cmd-alt-enter", None),
@@ -132,11 +132,15 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
     spec("Toggle Activity Log", &["git", "requests", "debug", "commands", "log"], crate::ToggleActivityLog).menu("View", "Toggle Activity Log", 3),
     spec("Toggle Side Panel", &["explorer", "files", "changes", "show", "hide"], crate::ToggleSidePanel)
       .menu("View", "Toggle Side Panel", 1)
+      .key("cmd-b", None)
       .key("cmd-alt-b", None),
     spec("Toggle Bottom Terminal", &["panel", "shell", "show", "hide"], crate::ToggleBottomTerminal).menu("View", "Toggle Bottom Terminal", 1),
-    spec("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal).menu("View", "Toggle Terminal", 1).key("cmd-j", None),
+    spec("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal)
+      .menu("View", "Toggle Terminal", 1)
+      .key("cmd-j", None)
+      .key("ctrl-`", None),
     spec("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest).key("cmd-alt-4", None),
-    spec("View: Files Pane", &["explorer", "tree", "side panel"], crate::ShowFilesPane).key("cmd-alt-2", None),
+    spec("View: Files Pane", &["explorer", "tree", "side panel"], crate::ShowFilesPane).key("cmd-shift-e", None).key("cmd-alt-2", None),
     spec("View: Changes Pane", &["git", "diff", "side panel"], crate::ShowChangesPane).key("cmd-alt-3", None),
     spec("View: Terminal Pane", &["shell", "console"], crate::ShowTerminalPane).key("cmd-alt-5", None),
     spec("View: Simulator Pane", &["ios", "android", "device"], crate::ShowSimulatorPane).key("cmd-alt-6", None),
