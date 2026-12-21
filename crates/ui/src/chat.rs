@@ -19,7 +19,6 @@ use gpui_kit::{
     input::{Enter, Escape, InputEvent, MoveDown, MoveUp, TextareaState},
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
-    popover::Popover,
     progress::Progress,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     text::TextView,
@@ -65,8 +64,6 @@ pub(crate) struct Chat {
   scroll: ScrollHandle,
   /// The turns whose tool calls are shown, by the position of their first entry.
   open_turns: HashSet<usize>,
-  /// The card about the session is open, and so is the card of the model and its reasoning.
-  session_open: bool,
   options_open: bool,
   /// The text of the answer the next message replies to.
   replying: Option<String>,
@@ -86,6 +83,8 @@ pub(crate) struct Chat {
   /// The skills on disk, read when the list after `$` first opens.
   skills: Option<Vec<completion::Skill>>,
   _scan: Option<Task<()>>,
+  /// The scrolling of the list, so that the row the keys are on stays in view.
+  completion_scroll: ScrollHandle,
   /// The picture shown large; the window draws it over everything, so it is read there.
   pub(crate) preview: Option<PathBuf>,
   /// The terminal drawer under the conversation, which the workspace fills, and the panel at the right edge.
@@ -300,7 +299,6 @@ impl Chat {
       input,
       scroll,
       open_turns: HashSet::new(),
-      session_open: false,
       options_open: false,
       replying: None,
       summary_open: false,
@@ -312,6 +310,7 @@ impl Chat {
       files: Vec::new(),
       skills: None,
       _scan: None,
+      completion_scroll: ScrollHandle::new(),
       preview: None,
       terminal_open: false,
       drawer_actions: None,
@@ -800,6 +799,7 @@ impl Chat {
       self.skills = Some(completion::load_skills(&self.conversation.folder));
     }
     let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]));
+    self.completion_scroll.scroll_to_item(0);
     self.completion = (!entries.is_empty()).then_some(Completion { trigger, entries, active: 0 });
     cx.notify();
   }
@@ -808,6 +808,7 @@ impl Chat {
   fn move_completion(&mut self, step: isize, cx: &mut Context<Self>) {
     if let Some(menu) = &mut self.completion {
       menu.active = menu.active.saturating_add_signed(step).min(menu.entries.len() - 1);
+      self.completion_scroll.scroll_to_item(menu.active);
       cx.notify();
     }
   }
@@ -878,21 +879,28 @@ impl Chat {
         .on_click(cx.listener(move |this, _, window, cx| this.choose_completion(index, window, cx)))
     });
     Some(
-      v_flex()
-        .id("chat-completion-list")
+      div()
         .absolute()
         .bottom(relative(1.))
-        // Like the strip of a reply: it sits on the top edge of the box, narrower than it, with no line where they meet.
-        .mx_3()
-        .max_h(rems(18.))
-        .overflow_y_scroll()
-        .p_1()
+        // As wide as the box, on its top edge, with no line where they meet.
+        .left_0()
+        .right_0()
         .rounded_t_xl()
         .border_1()
         .border_b_0()
         .border_color(palette.border)
-        .bg(cx.theme().background)
-        .children(rows)
+        // Solid: the theme's own background is see-through, and the messages must not show through the list.
+        .bg(Hsla { a: 1., ..cx.theme().background })
+        .child(v_flex().id("chat-completion-list").max_h(rems(18.)).overflow_y_scroll().track_scroll(&self.completion_scroll).p_1().children(rows))
+        .child(
+          div().absolute().inset_0().child(
+            Scrollbar::new(&self.completion_scroll)
+              .id("chat-completion-scrollbar")
+              .axis(ScrollbarAxis::Vertical)
+              .mode(ScrollbarMode::Scrolling)
+              .viewport_from_layout(),
+          ),
+        )
         .into_any_element(),
     )
   }
@@ -1144,42 +1152,36 @@ impl Chat {
     let limits = self.conversation.limits;
     // The context is the figure shown; before it is known, the usage of the account stands in.
     let percent = match (window, limits.week.or(limits.five_hours)) {
-      (0, None) => return None,
-      (0, Some(limit)) => (limit.used * 100.).round() as u64,
-      _ => (used.saturating_mul(100) / window).min(100),
+      (0, None) => None,
+      (0, Some(limit)) => Some((limit.used * 100.).round() as u64),
+      _ => Some((used.saturating_mul(100) / window).min(100)),
     };
     let muted = cx.theme().muted_foreground;
-    let arrow = if self.session_open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
-    let trigger = Button::new("chat-context-button").ghost().h_7().rounded_md().px_2p5().child(
+    let arrow = if self.summary_open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
+    let trigger = Button::new("chat-context-button").ghost().h_7().rounded_md().px_2p5().cursor_pointer().child(
       h_flex()
         .gap_2()
         .items_center()
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{percent}%")))
+        // Before anything is known the figure is left out, but the button stays: it still opens the details.
+        .children(percent.map(|percent| div().font_weight(FontWeight::SEMIBOLD).child(format!("{percent}%"))))
         .child(Icon::empty().path("icons/monitor.svg").size_4().text_color(muted))
         .child(Icon::empty().path(arrow).size_3p5().text_color(muted)),
     );
-    let (opened, content) = (cx.weak_entity(), cx.entity());
+    // The figure opens and closes the thread details at the right, which hold the session and the context.
     Some(
-      Popover::new("chat-context")
-        .anchor(Anchor::TopRight)
-        .p_0()
-        .rounded_xl()
-        .open(self.session_open)
-        .on_open_change(move |open, _, cx| {
-          let open = *open;
-          let _ = opened.update(cx, |this, cx| {
-            this.session_open = open;
-            cx.notify();
-          });
-        })
-        .trigger(trigger)
-        .content(move |_, _, cx| content.update(cx, |this, cx| this.render_session_card(cx)))
+      trigger
+        .selected(self.summary_open)
+        .tooltip("Toggle thread details")
+        .on_click(cx.listener(|this, _, _, cx| {
+          this.summary_open = !this.summary_open;
+          cx.notify();
+        }))
         .into_any_element(),
     )
   }
 
   /// Who the conversation is with and on which branch, the room left in the context and the account's usage windows.
-  fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
+  pub(super) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
@@ -1192,13 +1194,7 @@ impl Chat {
       chip.font_family(mono.clone()).overflow_hidden().whitespace_nowrap().text_ellipsis().child(branch)
     });
     let section = || v_flex().px_4().py_3().gap_2().border_color(palette.border);
-    let close = Button::new("chat-context-close").ghost().xsmall().icon(Icon::empty().path("icons/chevron-up.svg").text_color(muted)).on_click(
-      cx.listener(|this, _, _, cx| {
-        this.session_open = false;
-        cx.notify();
-      }),
-    );
-    let head = section().gap_1().child(h_flex().justify_between().child(Label::new("Session").font_weight(FontWeight::SEMIBOLD)).child(close)).child(
+    let head = section().gap_1().child(h_flex().justify_between().child(Label::new("Session").font_weight(FontWeight::SEMIBOLD))).child(
       h_flex()
         .gap_2()
         .items_center()
@@ -1234,7 +1230,7 @@ impl Chat {
         .children(limits.five_hours.map(|limit| Self::usage_row("usage-five-hours", "5-hour limit", limit, cx)))
         .children(limits.week.map(|limit| Self::usage_row("usage-week", "Weekly limit", limit, cx)))
     });
-    v_flex().w_80().child(head).children(context).children(usage)
+    v_flex().w_full().child(head).children(context).children(usage)
   }
 
   /// The branch checked out where the conversation works.
@@ -1287,7 +1283,8 @@ impl Chat {
         .border_1()
         .border_b_0()
         .border_color(palette.border)
-        .bg(cx.theme().background)
+        // Solid, so that the messages do not show through the strip.
+        .bg(Hsla { a: 1., ..cx.theme().background })
         .text_xs()
         .text_color(muted)
         .child(Icon::empty().path("icons/reply.svg").size_3p5().flex_none())
@@ -1365,8 +1362,8 @@ impl Chat {
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
       .child(div().flex_1())
-      .children(self.render_session(cx))
-      .child(self.render_summary_button("chat-summary-button", cx))
+      // While the details are open they hold the figure at their top, above their own column.
+      .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
       .children(self.drawer_actions.as_ref().map(|actions| actions()))
   }
 
@@ -1377,6 +1374,7 @@ impl Chat {
       .items_center()
       .child(
         Button::new("chat-terminal-button")
+          .cursor_pointer()
           .ghost()
           .small()
           .size_7()
@@ -1392,6 +1390,7 @@ impl Chat {
       )
       .child(
         Button::new("chat-side-button")
+          .cursor_pointer()
           .ghost()
           .small()
           .size_7()
@@ -1443,6 +1442,7 @@ impl Render for Chat {
     let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(2.).to_pixels(FONT_SIZE);
     let to_end = (!at_end).then(|| {
       Button::new("chat-scroll-end")
+        .cursor_pointer()
         .small()
         .rounded_full()
         .outline()
@@ -1473,10 +1473,6 @@ impl Render for Chat {
             .children(turns),
         )
         .children(prompts)
-        // The scrollbar over the right edge: shown while the messages scroll, faded out when they rest.
-        .child(div().absolute().inset_0().child(
-          Scrollbar::new(&self.scroll).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
-        ))
         .child(
           v_flex().absolute().bottom_0().left_0().right_0().items_center().gap_2().pb_6().children(to_end).child(column().child(self.render_box(cx))),
         ),
@@ -1490,5 +1486,12 @@ impl Render for Chat {
       // Pictures dropped on the conversation wait above the text; other files become mentions.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths.paths(), window, cx)))
       .child(h_flex().relative().flex_1().min_w_0().h_full().child(conversation).children(summary))
+      // The scrollbar over the right edge of the whole view, beyond the details when they are open: shown while the messages scroll,
+      // faded out when they rest.
+      .child(
+        div().absolute().inset_0().child(
+          Scrollbar::new(&self.scroll).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
+        ),
+      )
   }
 }

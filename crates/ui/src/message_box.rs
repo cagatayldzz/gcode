@@ -154,8 +154,12 @@ pub(crate) fn options_button(
     return None;
   }
   let spark = Icon::empty().path("icons/sparkles.svg").size_4().text_color(cx.theme().warning);
-  let trigger =
-    Button::new(id).ghost().small().disabled(options.locked).child(h_flex().gap_1p5().items_center().child(spark).child(model_label(&options, cx)));
+  let trigger = Button::new(id)
+    .cursor_pointer()
+    .ghost()
+    .small()
+    .disabled(options.locked)
+    .child(h_flex().gap_1p5().items_center().child(spark).child(model_label(&options, cx)));
   Some(
     Popover::new(SharedString::from(format!("{id}-popover")))
       .anchor(Anchor::BottomRight)
@@ -174,6 +178,7 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
   let on_pick = Rc::new(on_pick);
   let muted = cx.theme().muted_foreground;
   Button::new(id)
+    .cursor_pointer()
     .ghost()
     .small()
     .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
@@ -227,6 +232,7 @@ pub(crate) fn send_button(
   cx: &App,
 ) -> Button {
   Button::new(id)
+    .cursor_pointer()
     .small()
     .size_8()
     .rounded_full()

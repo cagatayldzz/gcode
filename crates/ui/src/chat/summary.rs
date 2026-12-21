@@ -10,7 +10,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -24,22 +24,6 @@ const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 const SOURCES_SHOWN: usize = 3;
 
 impl Chat {
-  /// The button in the header that shows and hides the panel.
-  pub(super) fn render_summary_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
-    Button::new(id)
-      .ghost()
-      .small()
-      .size_7()
-      .rounded_md()
-      .icon(Icon::empty().path("panel/summary.svg"))
-      .selected(self.summary_open)
-      .tooltip("Toggle thread details")
-      .on_click(cx.listener(|this, _, _, cx| {
-        this.summary_open = !this.summary_open;
-        cx.notify();
-      }))
-  }
-
   /// The files the assistant wrote in this conversation, each once, in the order they were first written.
   fn outputs(&self) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
@@ -197,18 +181,31 @@ impl Chat {
         .child(outputs)
         .child(sources)
     });
+    // The session and the context come first, as the figure in the header promises.
+    let session = self.render_session_card(cx);
+    // The figure of the header moves here while the details are open: the band above the card is the header's own height.
+    let figure = self.render_session(cx);
     div()
       .id("chat-summary")
       // A column at the right of the conversation, which gives up that width; under the header (as tall as `header_bar`), so that
       // the card never covers its buttons.
       .flex_none()
       .h_full()
-      .pt(rems(3.))
       .pr_3()
       .pl_1()
       .w(rems(20.))
+      .child(h_flex().h(rems(3.)).flex_none().items_center().justify_end().children(figure))
       .child(
-        v_flex().w_full().rounded_xl().border_1().border_color(palette.border).bg(cx.theme().background).child(top).child(middle).children(files),
+        v_flex()
+          .w_full()
+          .rounded_xl()
+          .border_1()
+          .border_color(palette.border)
+          .bg(cx.theme().background)
+          .child(session)
+          .child(top)
+          .child(middle)
+          .children(files),
       )
       .into_any_element()
   }
