@@ -1,0 +1,12 @@
+{
+  "models": [
+    {
+      "slug": "gpt-test",
+      "display_name": "GPT-Test",
+      "visibility": "list",
+      "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "ultra" }]
+    },
+    { "slug": "gpt-hidden", "display_name": "Hidden", "visibility": "hide" },
+    { "slug": "bad; rm", "display_name": "Unusable", "visibility": "list" }
+  ]
+}

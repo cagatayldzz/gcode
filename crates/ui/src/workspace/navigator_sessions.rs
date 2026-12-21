@@ -13,20 +13,9 @@ use gpui_kit::component::{
 impl Workspace {
   /// The column: the header, then the cards in one scrolling list.
   pub(super) fn render_navigator(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let (cards, working, settled) = self.render_session_cards(cx);
-    let (working_count, settled_count) = (working.len(), settled.len());
+    let cards = self.render_session_cards(cx);
     // With nothing to list, a note says why and what to do, instead of an empty column.
-    let list = if cards.is_empty() && working.is_empty() && settled.is_empty() {
-      self.render_no_threads(cx)
-    } else {
-      v_flex().gap_1().children(cards).into_any_element()
-    };
-    // The conversations at work and the ones set as done wait in two folding groups at the foot of the column.
-    let groups = [("Working", working_count, self.navigator_working_open, working), ("Settled", settled_count, self.navigator_settled_open, settled)]
-      .into_iter()
-      .filter(|(_, count, _, _)| *count > 0)
-      .map(|(title, count, open, rows)| self.render_thread_group(title, count, open, rows, cx))
-      .collect::<Vec<_>>();
+    let list = if cards.is_empty() { self.render_no_threads(cx) } else { v_flex().gap_1().children(cards).into_any_element() };
     v_flex()
       .id("navigator")
       // The resizable panel around it gives the width and draws the line beside it.
@@ -36,48 +25,9 @@ impl Workspace {
       .bg(crate::theme::surface(colors(cx).rail, cx))
       .child(self.render_navigator_header(cx))
       .child(self.render_threads_heading(cx))
+      .child(self.render_threads_toolbar(cx))
       .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
       .children(self.render_undo_offer(cx))
-      .children((!groups.is_empty()).then(|| v_flex().flex_none().max_h(rems(24.)).px_2().pb_2().children(groups)))
-      // The project filter and the new-thread button sit at the bottom left, where the menu of the filter opens upward.
-      .child(self.render_threads_footer(cx))
-  }
-
-  /// One folding group at the foot of the column: its name, how many it holds and a chevron, then its cards while it is open.
-  fn render_thread_group(&self, title: &'static str, count: usize, open: bool, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    v_flex()
-      .flex_none()
-      .child(
-        h_flex()
-          .id(SharedString::from(format!("threads-group-{title}")))
-          .h_8()
-          .px_2()
-          .gap_2()
-          .items_center()
-          .text_xs()
-          .text_color(muted)
-          .cursor_pointer()
-          .child(div().flex_1().child(title))
-          .child(count.to_string())
-          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3())
-          .on_click(cx.listener(move |this, _, _, cx| {
-            // Each group folds on its own.
-            match title {
-              "Working" => this.navigator_working_open = !this.navigator_working_open,
-              _ => this.navigator_settled_open = !this.navigator_settled_open,
-            }
-            cx.notify();
-          })),
-      )
-      .children(open.then(|| {
-        div()
-          .id(SharedString::from(format!("threads-group-rows-{title}")))
-          .max_h(rems(18.))
-          .overflow_y_scroll()
-          .child(v_flex().gap_1().children(rows))
-      }))
-      .into_any_element()
   }
 
   /// What the column shows when no thread is listed: the reason (nothing archived, a search or project without a match, no thread yet)
@@ -116,9 +66,8 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The heading of the list of threads: the tabs, and under them the project filter and the button that starts a new thread.
+  /// The heading of the list of threads: the segmented tabs.
   fn render_threads_heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    // Only the tabs: the project filter and the new-thread button are at the foot of the column.
     v_flex()
       .flex_none()
       .gap_1()
@@ -141,10 +90,10 @@ impl Workspace {
       )
   }
 
-  /// The foot of the thread column: the project filter and the new-thread button, side by side at the left.
-  fn render_threads_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The row under the tabs: the project filter at the left and the new-thread button at the right.
+  fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    h_flex().flex_none().items_center().gap_1().px_3().pb_3().child(self.render_project_filter(true, cx)).child(
+    h_flex().flex_none().items_center().justify_between().px_3().child(self.render_project_filter(true, cx)).child(
       Button::new("threads-add")
         .ghost()
         .small()
@@ -295,10 +244,8 @@ impl Workspace {
     })
   }
 
-  /// The sessions of every project that the search and the project filter leave, newest first.
-  /// The cards of the column in three lots: the ones listed on top, then the ones whose assistant works and the ones set as done, which
-  /// have a group of their own. The archive lists everything in one.
-  fn render_session_cards(&self, cx: &mut Context<Self>) -> (Vec<AnyElement>, Vec<AnyElement>, Vec<AnyElement>) {
+  /// The cards of the sessions of every project that the search, the project filter and the tab leave, newest first.
+  fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
     sessions.retain(|session| {
@@ -310,18 +257,7 @@ impl Workspace {
         && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
     });
     sessions.sort_by_key(|session| session.idle);
-    let (mut top, mut working, mut settled) = (Vec::new(), Vec::new(), Vec::new());
-    for session in sessions {
-      let lot = match (self.navigator_archived, session.state, session.status) {
-        (true, ..) => &mut top,
-        (false, SessionState::Working, _) => &mut working,
-        (false, _, ws_conversation::Status::Done) => &mut settled,
-        _ => &mut top,
-      };
-      let card = self.render_session_card(session, cx);
-      lot.push(card);
-    }
-    (top, working, settled)
+    sessions.into_iter().map(|session| self.render_session_card(session, cx)).collect()
   }
 
   /// One session: its project and age, its title, and where it runs with the mark of what it is doing. On hover a card with the details comes up.
@@ -357,11 +293,12 @@ impl Workspace {
       SessionState::NeedsYou => Some(Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element()),
       SessionState::Done | SessionState::Idle => None,
     };
-    // What the corner of the card says: that the assistant works, that a turn ended unseen, or else how long ago it last did anything.
-    let (corner, corner_tint): (SharedString, Hsla) = match state {
-      SessionState::Working => ("Working".into(), cx.theme().primary),
-      SessionState::Done => ("Done".into(), cx.theme().success),
-      SessionState::NeedsYou | SessionState::Idle => (age.clone().into(), muted),
+    // What the corner of the card says: that a turn ended unseen, or else how long ago it last did anything. While the assistant works
+    // its spinner says so by itself.
+    let (corner, corner_tint): (Option<SharedString>, Hsla) = match state {
+      SessionState::Working => (None, muted),
+      SessionState::Done => (Some("Done".into()), cx.theme().success),
+      SessionState::NeedsYou | SessionState::Idle => (Some(age.clone().into()), muted),
     };
     let avatar = |look: Option<crate::components::AvatarLook>| {
       look.map(|look| {
@@ -477,7 +414,7 @@ impl Workspace {
           .items_center()
           .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
           .children(mark.map(|mark| div().flex_none().child(mark)))
-          .child(div().flex_none().text_xs().text_color(corner_tint).child(corner)),
+          .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
       )
       // Under it the project with its letter, then the branch, so that it is clear which project a thread belongs to.
       .child(

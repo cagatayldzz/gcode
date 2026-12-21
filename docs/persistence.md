@@ -20,6 +20,7 @@ Everything gCode owns lives in one data directory:
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
+├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── attachments/<time>-<name>   copies of the pictures dropped on a message box, so that a sent message still shows them after the dropped file is gone
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
 ├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)

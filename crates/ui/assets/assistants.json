@@ -4,6 +4,10 @@
     "name": "Claude Code",
     "program": "claude",
     "icon": "assistants/claude.svg",
+    "catalog": {
+      "format": "claude",
+      "args": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
+    },
     "chat": [
       "-p",
       "--input-format",
@@ -36,17 +40,19 @@
       "status": ["auth", "status"]
     },
     "modes": [
-      { "name": "Ask", "args": ["--permission-mode", "manual"] },
-      { "name": "Auto", "args": ["--permission-mode", "auto"] },
-      { "name": "Accept edits", "args": ["--permission-mode", "acceptEdits"] },
-      { "name": "Plan", "args": ["--permission-mode", "plan"] },
-      { "name": "Full", "args": ["--permission-mode", "bypassPermissions"] }
+      { "name": "Ask", "args": ["--permission-mode", "manual"], "description": "Ask before edits and commands." },
+      { "name": "Auto", "args": ["--permission-mode", "auto"], "title": "Auto", "description": "Act on its own, stopping at risky steps." },
+      { "name": "Accept edits", "args": ["--permission-mode", "acceptEdits"], "description": "Edit files without asking; ask before commands." },
+      { "name": "Plan", "args": ["--permission-mode", "plan"], "description": "Read and plan without changing anything." },
+      { "name": "Full", "args": ["--permission-mode", "bypassPermissions"], "title": "Full access", "description": "Allow commands and edits without prompts." }
     ]
   },
   {
     "id": "codex",
     "name": "Codex",
     "program": "codex",
+    "icon": "icons/square-terminal.svg",
+    "catalog": { "format": "codex", "args": ["debug", "models"] },
     "efforts": [
       { "name": "Low", "args": ["-c", "model_reasoning_effort=low"] },
       { "name": "Medium", "args": ["-c", "model_reasoning_effort=medium"] },
@@ -55,10 +61,10 @@
     ],
     "account": { "variable": "CODEX_HOME", "login": ["login"], "logout": ["logout"], "status": ["login", "status"] },
     "modes": [
-      { "name": "Auto", "args": ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"] },
-      { "name": "Ask", "args": ["--sandbox", "read-only", "--ask-for-approval", "on-request"] },
-      { "name": "Full", "args": ["--dangerously-bypass-approvals-and-sandbox"] }
+      { "name": "Auto", "args": ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"], "description": "Work inside the project and ask to go further." },
+      { "name": "Ask", "args": ["--sandbox", "read-only", "--ask-for-approval", "on-request"], "description": "Read only; ask before edits and commands." },
+      { "name": "Full", "args": ["--dangerously-bypass-approvals-and-sandbox"], "title": "Full access", "description": "Allow commands and edits without prompts." }
     ]
   },
-  { "id": "opencode", "name": "OpenCode", "program": "opencode", "prompt_flag": "--prompt", "modes": [{ "name": "Auto", "args": ["--auto"] }] }
+  { "id": "opencode", "name": "OpenCode", "program": "opencode", "prompt_flag": "--prompt", "modes": [{ "name": "Auto", "args": ["--auto"], "description": "Act without asking." }] }
 ]

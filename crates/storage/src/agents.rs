@@ -18,6 +18,8 @@ pub struct AgentPreferences {
   pub chat: bool,
   /// Give a new conversation a worktree of its own instead of the project's folder.
   pub worktree: bool,
+  /// The models starred in the model picker, as `agent/model`.
+  pub favorites: Vec<String>,
   /// What was changed on single agents, by id.
   pub providers: BTreeMap<String, AgentProvider>,
   /// The sign-ins added besides each agent's own.
@@ -37,6 +39,7 @@ impl Default for AgentPreferences {
       plan: false,
       chat: true,
       worktree: true,
+      favorites: Vec::new(),
       providers: BTreeMap::new(),
       accounts: Vec::new(),
       selected: BTreeMap::new(),

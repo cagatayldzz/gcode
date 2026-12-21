@@ -1,0 +1,2 @@
+{"type":"system","subtype":"hook_started"}
+{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[{"value":"default","displayName":"Default"},{"value":"opus","displayName":"Opus 9","supportedEffortLevels":["low","max"]},{"value":"claude-old","displayName":"Old","overflow":true}]}}}

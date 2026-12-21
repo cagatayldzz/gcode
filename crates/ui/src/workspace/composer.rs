@@ -2,13 +2,17 @@
 //! a new worktree of it. Sending opens a terminal there and runs the assistant with the message.
 
 use super::*;
-use crate::message_box::{attach_button, message_card_with, options_button, options_card, OnPick, Options, Pick};
-use crate::{
-  assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
-  backdrop::backdrop,
-  branch_name::branch_name,
+use crate::message_box::{attach_button, message_card_with};
+use crate::model_card::{
+  options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
 };
-use gpui_kit::component::menu::PopupMenuItem;
+use crate::{
+  agent_settings::update_agents,
+  assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
+  branch_name::branch_name,
+  project_setup::SetupMode,
+};
+use gpui_kit::component::{menu::PopupMenuItem, popover::Popover};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use ws_conversation::Conversation;
@@ -26,8 +30,11 @@ pub(super) struct Composer {
   pub mode: Option<usize>,
   /// How hard the model may think; `None` is the user's setting for the assistant.
   pub effort: Option<usize>,
-  /// The card of the model, its reasoning and its permissions is open.
+  /// The card of the model, its reasoning and its permissions is open, and what is open inside it.
   pub options_open: bool,
+  pub card: CardView,
+  /// The permissions under the box are open.
+  pub permissions_open: bool,
   /// The branch a new worktree starts from; `None` is what is checked out.
   pub base: Option<String>,
   /// The local branches of the project, once they are read.
@@ -49,20 +56,25 @@ pub(super) struct Progress {
 /// The steps shown while a worktree is made, in their order.
 const STEPS: [&str; 3] = ["Preparing", "Checking branch name", "Creating git worktree"];
 
-/// The size of the field of characters: enough to fill a large display.
-const BACKDROP: (usize, usize) = (220, 90);
-
 impl Workspace {
   /// The assistants the project has not switched off.
   fn enabled_assistants(&self, project: &Path, cx: &App) -> Vec<Assistant> {
     let off = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.disabled_assistants.clone()).unwrap_or_default();
-    enabled(&self.settings.read(cx).preferences.agents).into_iter().filter(|assistant| !off.contains(&assistant.id)).collect()
+    let allowed: Vec<Assistant> =
+      enabled(&self.settings.read(cx).preferences.agents).into_iter().filter(|assistant| !off.contains(&assistant.id)).collect();
+    // Programs that are not installed are not offered, unless that would leave nothing to choose.
+    let missing = crate::model_catalog::current().missing;
+    match allowed.iter().all(|assistant| missing.contains(&assistant.id)) {
+      true => allowed,
+      false => allowed.into_iter().filter(|assistant| !missing.contains(&assistant.id)).collect(),
+    }
   }
 
   /// Opens the window for a new conversation in `project`.
   pub(super) fn open_composer(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
     let agents = self.settings.read(cx).preferences.agents.clone();
+    crate::model_discovery::refresh(&agents, cx);
     let offered = self.enabled_assistants(&project, cx);
     let found = |id: &String| offered.iter().find(|assistant| &assistant.id == id);
     let assistant = previous.as_ref().and_then(found).or_else(|| found(&agents.default_agent)).or_else(|| offered.first()).cloned();
@@ -82,6 +94,8 @@ impl Workspace {
       mode,
       effort: None,
       options_open: false,
+      card: CardView::default(),
+      permissions_open: false,
       base: None,
       branches: Vec::new(),
       branch_open: false,
@@ -327,81 +341,187 @@ impl Workspace {
     self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
   }
 
-  /// The lists of the chosen assistant and what the box has chosen in them.
-  fn composer_options(&self, assistant: &Assistant, composer: &Composer) -> Options {
+  /// What the card of the model offers in the window of a new conversation, with what the box has chosen.
+  pub(super) fn composer_options(&self, composer: &Composer, cx: &App) -> Option<Options> {
+    let enabled = self.enabled_assistants(&composer.project, cx);
+    let assistant = enabled.iter().find(|assistant| assistant.id == composer.assistant)?.clone();
     let name = |choices: &[Choice], at: Option<usize>| at.and_then(|at| choices.get(at)).map(|choice| choice.name.clone());
-    Options {
-      models: assistant.models.clone(),
-      efforts: assistant.efforts.clone(),
-      modes: assistant.modes.clone(),
+    Some(Options {
       model: name(&assistant.models, composer.model),
       effort: name(&assistant.efforts, composer.effort),
       mode: name(&assistant.modes, composer.mode),
+      current: assistant.id,
+      efforts: assistant.efforts,
+      modes: assistant.modes,
+      agents: enabled.into_iter().map(|one| AgentModels { id: one.id, name: one.name, icon: one.icon, models: one.models }).collect(),
       reported: String::new(),
       locked: false,
-      icon: assistant.icon.clone(),
+      favorites: self.settings.read(cx).preferences.agents.favorites.clone(),
       search: self.composer_model_search.clone(),
-    }
+      view: composer.card.clone(),
+      can_add: true,
+    })
   }
 
-  /// Applies a pick of the card to the composer.
-  fn pick_option(&mut self, pick: Pick, name: Option<String>, cx: &mut Context<Self>) {
-    let Some(composer) = self.composer.as_mut() else { return };
-    let Some(assistant) = enabled(&self.settings.read(cx).preferences.agents).into_iter().find(|assistant| assistant.id == composer.assistant) else {
+  /// Stars a model of the picker, or takes its star away.
+  pub(super) fn toggle_favorite_model(&mut self, key: String, cx: &mut Context<Self>) {
+    update_agents(&crate::settings::Store(self.settings.clone()), cx, |agents| toggle_favorite(&mut agents.favorites, key));
+    cx.notify();
+  }
+
+  /// Applies what was done in the card of the model to the composer.
+  fn composer_action(&mut self, action: CardAction, window: &mut Window, cx: &mut Context<Self>) {
+    if let CardAction::Favorite(key) = action {
+      self.toggle_favorite_model(key, cx);
       return;
-    };
-    let at = |choices: &[Choice]| name.as_ref().and_then(|name| choices.iter().position(|choice| &choice.name == name));
-    match pick {
-      Pick::Model => composer.model = at(&assistant.models),
-      Pick::Effort => composer.effort = at(&assistant.efforts),
-      Pick::Mode => composer.mode = at(&assistant.modes),
+    }
+    if let CardAction::AddAgent = action {
+      if let Some(composer) = &mut self.composer {
+        composer.options_open = false;
+      }
+      self.open_settings_page("Agents", window, cx);
+      return;
+    }
+    let agents = self.settings.read(cx).preferences.agents.clone();
+    let Some(composer) = self.composer.as_mut() else { return };
+    let find = |id: &str| enabled(&agents).into_iter().find(|assistant| assistant.id == id);
+    match action {
+      CardAction::Model { agent, name } => {
+        let Some(assistant) = find(&agent) else { return };
+        // Reasoning and modes belong to one assistant, so another one starts from its own defaults.
+        if composer.assistant != agent {
+          composer.assistant = agent;
+          composer.effort = None;
+          composer.mode = default_mode(&assistant, &agents);
+        }
+        composer.model = name.and_then(|name| named(&assistant.models, &name));
+        // A level the new model does not take goes back to the default.
+        let levels = composer.model.and_then(|at| assistant.models.get(at)).map(|model| model.levels.as_slice()).unwrap_or_default();
+        let effort = composer.effort.and_then(|at| assistant.efforts.get(at));
+        if !levels.is_empty() && effort.is_some_and(|effort| !levels.contains(&effort.name)) {
+          composer.effort = None;
+        }
+      }
+      CardAction::Effort(name) => {
+        composer.effort = find(&composer.assistant).zip(name).and_then(|(assistant, name)| named(&assistant.efforts, &name));
+      }
+      CardAction::Mode(name) => {
+        composer.mode = find(&composer.assistant).zip(name).and_then(|(assistant, name)| named(&assistant.modes, &name));
+      }
+      CardAction::Show(tab) => composer.card.tab = Some(tab),
+      CardAction::Permissions(open) => composer.card.permissions_open = open,
+      CardAction::ShowMore => composer.card.more = true,
+      CardAction::Favorite(_) | CardAction::AddAgent => {}
     }
     cx.notify();
   }
 
-  /// The whole window of a new conversation: the question, the message box with the assistant and its options, and where it starts.
+  /// The callback of the card and of the permissions under the box.
+  fn composer_actions(workspace: Entity<Workspace>) -> OnAction {
+    Rc::new(move |action, window, cx| workspace.update(cx, |this, cx| this.composer_action(action, window, cx)))
+  }
+
+  /// The permissions of the conversation being written, as a button under the box that opens them.
+  pub(super) fn render_permissions(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let options = self.composer_options(composer, cx).filter(|options| !options.modes.is_empty())?;
+    let workspace = cx.entity();
+    let trigger = permissions_trigger("composer-permissions", &options, cx);
+    let popover = Popover::new("composer-permissions-popover")
+      .anchor(Anchor::BottomRight)
+      .p_0()
+      .rounded_xl()
+      .open(composer.permissions_open)
+      .on_open_change({
+        let workspace = workspace.clone();
+        move |open, _, cx| {
+          let open = *open;
+          workspace.update(cx, |this, cx| {
+            if let Some(composer) = &mut this.composer {
+              composer.permissions_open = open;
+            }
+            cx.notify();
+          })
+        }
+      })
+      .trigger(trigger)
+      .content(move |_, _, cx| {
+        let on_action = Self::composer_actions(workspace.clone());
+        workspace.update(cx, |this, cx| {
+          let options = this.composer.as_ref().and_then(|composer| this.composer_options(composer, cx));
+          options.map_or_else(div, |options| permissions_panel(&options, on_action, cx))
+        })
+      });
+    Some(popover.into_any_element())
+  }
+
+  /// The question over the box. The project's name is the button that changes the project.
+  fn render_question(&self, composer: &Composer, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let workspace = cx.entity();
+    // A conversation in the folder of project-less threads has no project to name.
+    let without_project = composer.project == super::navigator::threads_dir();
+    let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
+    let name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
+    let trigger = match without_project {
+      true => Button::new("composer-project").ghost().small().label("Choose a project").text_color(muted),
+      false => Button::new("composer-project").ghost().h_auto().px_1().child(div().text_3xl().font_weight(FontWeight::SEMIBOLD).child(name)),
+    };
+    let picker = trigger.cursor_pointer().tooltip("Change the project").dropdown_menu({
+      let current = composer.project.clone();
+      move |mut menu, _, _| {
+        for (path, name) in &projects {
+          let (workspace, path) = (workspace.clone(), path.clone());
+          menu = menu.item(
+            PopupMenuItem::new(name.clone())
+              .checked(current == path)
+              .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.open_composer(path.clone(), window, cx))),
+          );
+        }
+        let entry = |label: &'static str, icon: &'static str, mode: SetupMode| {
+          let workspace = workspace.clone();
+          PopupMenuItem::new(label)
+            .icon(Icon::empty().path(icon))
+            .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.show_project_setup(Some(mode), window, cx)))
+        };
+        menu.separator().item(entry("Open folder…", "icons/folder-input.svg", SetupMode::Import)).item(entry(
+          "Clone from URL…",
+          "icons/git-fork.svg",
+          SetupMode::Clone,
+        ))
+      }
+    });
+    let title = |text: &'static str| div().text_3xl().child(text);
+    if without_project {
+      return v_flex().items_center().gap_2().pb_2().child(title("What should we work on?")).child(picker).into_any_element();
+    }
+    v_flex()
+      .items_center()
+      .gap_2()
+      .pb_2()
+      .child(h_flex().items_center().child(title("What should we build in")).child(div().pl_1().child(picker)).child(title("?")))
+      // A way out for a question that belongs to no project.
+      .child(
+        Button::new("composer-no-project")
+          .ghost()
+          .small()
+          .cursor_pointer()
+          .label("or start without a project")
+          .text_color(muted)
+          .on_click(cx.listener(|this, _, window, cx| this.new_thread_without_project(window, cx))),
+      )
+      .into_any_element()
+  }
+
+  /// The whole window of a new conversation: the question, the message box with the model and its options, and where it starts.
   pub(super) fn render_composer(&self, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     if let Some(progress) = &composer.progress {
       return render_progress(progress, cx);
     }
-    let muted = cx.theme().muted_foreground;
     let workspace = cx.entity();
-    let enabled = self.enabled_assistants(&composer.project, cx);
-    let assistant = enabled.iter().find(|assistant| assistant.id == composer.assistant).cloned();
-    let chosen = assistant.as_ref().map_or_else(|| "No assistant".to_string(), |assistant| assistant.name.clone());
-    let options = assistant.as_ref().map(|assistant| self.composer_options(assistant, composer));
-    let assistant_picker =
-      Button::new("composer-assistant").ghost().small().icon(Icon::empty().path("icons/bot.svg")).label(chosen).dropdown_caret(true).dropdown_menu({
-        let (workspace, current) = (workspace.clone(), composer.assistant.clone());
-        move |mut menu, _, _| {
-          for assistant in &enabled {
-            let (workspace, id) = (workspace.clone(), assistant.id.clone());
-            menu = menu.item(PopupMenuItem::new(assistant.name.clone()).checked(current == assistant.id).on_click(move |_, _, cx| {
-              workspace.update(cx, |this, cx| {
-                // Models and modes belong to one assistant.
-                if let Some(composer) = &mut this.composer {
-                  composer.assistant = id.clone();
-                  (composer.model, composer.mode, composer.effort) = (None, None, None);
-                }
-                cx.notify();
-              })
-            }));
-          }
-          menu
-        }
-      });
     let written = !self.composer_input.read(cx).value().trim().is_empty() || !self.composer_images.is_empty();
-    let field = v_flex()
-      .absolute()
-      .inset_0()
-      .overflow_hidden()
-      .font_family(cx.theme().mono_font_family.clone())
-      .text_xs()
-      .text_color(muted.opacity(0.3))
-      .children(backdrop(BACKDROP.0, BACKDROP.1).into_iter().map(|line| div().flex_none().whitespace_nowrap().child(line)));
-    // The model button with its card, then the send button; the paperclip and the assistant are at the left.
-    let model = options.and_then(|options| {
+    // The model button with its card, then the send button; the paperclip is at the left.
+    let model = self.composer_options(composer, cx).map(|options| {
       let (opened, content) = (workspace.downgrade(), workspace.clone());
       options_button(
         "composer-model",
@@ -411,21 +531,16 @@ impl Workspace {
           let _ = opened.update(cx, |this, cx| {
             if let Some(composer) = &mut this.composer {
               composer.options_open = open;
+              composer.card = CardView::default();
             }
             cx.notify();
           });
         },
         move |_, cx| {
-          let on_pick: OnPick = {
-            let workspace = content.clone();
-            Rc::new(move |pick, value, _, cx| workspace.update(cx, |this, cx| this.pick_option(pick, value, cx)))
-          };
+          let on_action = Self::composer_actions(content.clone());
           content.update(cx, |this, cx| {
-            let options = this.composer.as_ref().and_then(|composer| {
-              let assistant = this.enabled_assistants(&composer.project, cx).into_iter().find(|assistant| assistant.id == composer.assistant)?;
-              Some(this.composer_options(&assistant, composer))
-            });
-            options.map_or_else(div, |options| options_card(&options, on_pick, cx))
+            let options = this.composer.as_ref().and_then(|composer| this.composer_options(composer, cx));
+            options.map_or_else(div, |options| options_card(&options, on_action, cx))
           })
         },
         cx,
@@ -445,9 +560,6 @@ impl Workspace {
       cx.listener(|this, _, window, cx| this.start_conversation(window, cx)),
       cx,
     );
-    let project_name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
-    // A conversation in the folder of project-less threads has no project to name.
-    let without_project = composer.project == super::navigator::threads_dir();
     // The dropped pictures wait above the text as thumbnails, each with a cross.
     let pictures = (!self.composer_images.is_empty()).then(|| {
       let tiles = self.composer_images.iter().map(|path| {
@@ -465,60 +577,28 @@ impl Workspace {
       });
       h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()
     });
-    let message = div().w_full().max_w(rems(40.)).child(message_card_with(
+    let message = div().w_full().max_w(rems(46.)).child(message_card_with(
       pictures,
       &self.composer_input,
-      h_flex().gap_1().items_center().child(attach).child(assistant_picker),
+      attach,
       h_flex().gap_1().items_center().children(model).child(send),
       cx,
     ));
     div()
       .id("composer-view")
-      .relative()
       .size_full()
       .overflow_hidden()
       .bg(crate::theme::surface(cx.theme().background, cx))
       // Pictures dropped on the window wait above the text; other files and folders become mentions in it.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.drop_on_composer(paths.paths(), window, cx)))
-      .child(field)
       .child(
         v_flex()
-          .relative()
           .size_full()
           .items_center()
           .justify_center()
-          .gap_4()
+          .gap_3()
           .px_6()
-          .child(if without_project {
-            v_flex()
-              .items_center()
-              .gap_1()
-              .child(Label::new("What should we work on?").text_xl())
-              .child(Label::new("No project").text_color(cx.theme().muted_foreground))
-              .into_any_element()
-          } else {
-            v_flex()
-              .items_center()
-              .gap_1()
-              .child(
-                h_flex()
-                  .gap_2()
-                  .items_baseline()
-                  .child(Label::new("What should we build in").text_xl())
-                  .child(Label::new(project_name).text_xl().font_weight(FontWeight::BOLD))
-                  .child(Label::new("?").text_xl()),
-              )
-              // A way out for a question that belongs to no project.
-              .child(
-                Button::new("composer-no-project")
-                  .ghost()
-                  .xsmall()
-                  .label("or start without a project")
-                  .text_color(cx.theme().muted_foreground)
-                  .on_click(cx.listener(|this, _, window, cx| this.new_thread_without_project(window, cx))),
-              )
-              .into_any_element()
-          })
+          .child(self.render_question(composer, cx))
           .child(message)
           .child(self.render_places(composer, cx)),
       )

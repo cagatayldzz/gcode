@@ -6,9 +6,10 @@ mod summary;
 use crate::mentions::{is_picture, split_pictures};
 use crate::{
   activity_state::age,
-  assistants::{configured, Assistant},
+  assistants::{configured, named, Assistant},
   components::header_bar,
-  message_box::{attach_button, message_card_with, options_button, options_card, OnPick, Options, Pick},
+  message_box::{attach_button, message_card_with},
+  model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
 };
@@ -49,6 +50,8 @@ pub(crate) enum ChatEvent {
   Changed,
   /// The terminal drawer under the conversation was opened or closed: the workspace makes sure a shell is there to show.
   TerminalToggled,
+  /// The user starred a model or took a star away, by its key.
+  Favorite(String),
 }
 
 /// One conversation and its process.
@@ -66,6 +69,8 @@ pub(crate) struct Chat {
   /// Whether the tool calls of a turn are shown, by the position of its first entry, once the user chose; unset follows the turn.
   open_turns: HashMap<usize, bool>,
   options_open: bool,
+  /// What is open inside that card.
+  card: CardView,
   /// The field that filters the models in the card of the model button.
   model_search: Entity<InputState>,
   /// The text of the answer the next message replies to.
@@ -281,6 +286,7 @@ impl Chat {
       scroll,
       open_turns: HashMap::new(),
       options_open: false,
+      card: CardView::default(),
       model_search,
       replying: None,
       summary_open: false,
@@ -475,35 +481,72 @@ impl Chat {
     cx.notify();
   }
 
-  /// Chooses the model, how hard it thinks or the mode. The next message starts a process with it, going on with the same session.
-  fn choose(&mut self, pick: Pick, name: Option<String>, cx: &mut Context<Self>) {
+  /// Applies what was done in the card of the model. A new model, reasoning or mode takes effect with the next message, which starts a
+  /// process that goes on with the same session.
+  fn card_action(&mut self, action: CardAction, cx: &mut Context<Self>) {
+    match action {
+      CardAction::Show(tab) => self.card.tab = Some(tab),
+      CardAction::Permissions(open) => self.card.permissions_open = open,
+      CardAction::ShowMore => self.card.more = true,
+      // The workspace keeps the preferences.
+      CardAction::Favorite(key) => cx.emit(ChatEvent::Favorite(key)),
+      CardAction::Model { name, .. } => {
+        // A level the new model does not take goes back to the default.
+        let levels = self.assistant(cx).and_then(|assistant| {
+          let model = assistant.models.into_iter().find(|model| Some(&model.name) == name.as_ref())?;
+          Some(model.levels)
+        });
+        self.choose(
+          |conversation| {
+            conversation.model = name;
+            if levels.is_some_and(|levels| !levels.is_empty() && conversation.effort.as_ref().is_some_and(|effort| !levels.contains(effort))) {
+              conversation.effort = None;
+            }
+          },
+          cx,
+        )
+      }
+      CardAction::Effort(name) => self.choose(|conversation| conversation.effort = name, cx),
+      CardAction::Mode(name) => self.choose(|conversation| conversation.mode = name, cx),
+      // A conversation stays with its assistant, so its card does not offer this.
+      CardAction::AddAgent => {}
+    }
+    cx.notify();
+  }
+
+  /// Changes a choice of the conversation and drops the process that was started with the old one.
+  fn choose(&mut self, change: impl FnOnce(&mut Conversation), cx: &mut Context<Self>) {
     if self.conversation.working {
       return;
     }
-    match pick {
-      Pick::Model => self.conversation.model = name,
-      Pick::Effort => self.conversation.effort = name,
-      Pick::Mode => self.conversation.mode = name,
-    }
+    change(&mut self.conversation);
     self.generation += 1;
     self.process = None;
     self.changed(cx);
   }
 
-  /// The lists the card of the model offers and what the conversation has chosen in them.
+  /// What the card of the model offers and what the conversation has chosen in it.
   fn options(&self, cx: &App) -> Option<Options> {
     let assistant = self.assistant(cx)?;
     Some(Options {
-      models: assistant.models,
-      efforts: assistant.efforts,
-      modes: assistant.modes,
-      model: self.conversation.model.clone(),
+      current: assistant.id.clone(),
+      // The saved name as the list writes it, so that its row is the checked one.
+      model: self
+        .conversation
+        .model
+        .as_ref()
+        .map(|name| named(&assistant.models, name).map_or_else(|| name.clone(), |at| assistant.models[at].name.clone())),
       effort: self.conversation.effort.clone(),
       mode: self.conversation.mode.clone(),
       reported: model_name(&self.conversation.reported_model),
       locked: self.conversation.working,
-      icon: assistant.icon,
+      favorites: self.settings.read(cx).preferences.agents.favorites.clone(),
       search: self.model_search.clone(),
+      view: self.card.clone(),
+      can_add: false,
+      efforts: assistant.efforts,
+      modes: assistant.modes,
+      agents: vec![AgentModels { id: assistant.id, name: assistant.name, icon: assistant.icon, models: assistant.models }],
     })
   }
 
@@ -511,25 +554,26 @@ impl Chat {
   fn model_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let options = self.options(cx)?;
     let (chat, opened) = (cx.entity(), cx.weak_entity());
-    options_button(
+    Some(options_button(
       "chat-model",
       options,
       self.options_open,
       move |open, _, cx| {
         let _ = opened.update(cx, |this, cx| {
           this.options_open = open;
+          this.card = CardView::default();
           cx.notify();
         });
       },
       move |_, cx| {
-        let on_pick: OnPick = {
+        let on_action: OnAction = {
           let chat = chat.clone();
-          Rc::new(move |pick, value, _, cx| chat.update(cx, |this, cx| this.choose(pick, value, cx)))
+          Rc::new(move |action, _, cx| chat.update(cx, |this, cx| this.card_action(action, cx)))
         };
-        chat.update(cx, |this, cx| this.options(cx).map_or_else(div, |options| options_card(&options, on_pick, cx)))
+        chat.update(cx, |this, cx| this.options(cx).map_or_else(div, |options| options_card(&options, on_action, cx)))
       },
       cx,
-    )
+    ))
   }
 
   /// A button that copies a message; a check stands in its place for a moment, as in the Git panel.
@@ -574,7 +618,7 @@ impl Chat {
       _ => None,
     });
     let mut shown: Vec<AnyElement> = Vec::new();
-    // The answer's text and its actions form one block, so that the actions show while the pointer is over the answer.
+    // The answer's text and its actions form one block.
     let mut answer: Vec<AnyElement> = Vec::new();
     let mut replies = String::new();
     let mut answered = 0;
@@ -595,12 +639,10 @@ impl Chat {
             .icon(Icon::empty().path("icons/pencil.svg"))
             .tooltip("Edit and send again")
             .on_click(cx.listener(move |this, _, window, cx| this.rewrite(edited.clone(), window, cx)));
-          // The actions under a message show while the pointer is over it.
           let group = SharedString::from(format!("chat-message-{at}"));
           shown.push(
             v_flex()
-              .id(group.clone())
-              .group(group.clone())
+              .id(group)
               .items_end()
               .gap_1()
               // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
@@ -623,8 +665,6 @@ impl Chat {
                   .gap_1()
                   .items_center()
                   .text_color(muted)
-                  .opacity(0.)
-                  .group_hover(group, |row| row.opacity(1.))
                   .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
                   .child(edit)
                   .child(said(format!("chat-said-{at}"), *when, cx)),
@@ -672,14 +712,11 @@ impl Chat {
           this.focus(window, cx);
           cx.notify();
         }));
-      let group = SharedString::from(format!("chat-answer-{start}"));
       answer.push(
         h_flex()
           .gap_2()
           .items_center()
           .text_color(muted)
-          .opacity(0.)
-          .group_hover(group.clone(), |row| row.opacity(1.))
           .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
           .children(retry)
           .child(reply)
@@ -687,7 +724,7 @@ impl Chat {
           .child(said(format!("chat-said-{answered}"), replied, cx))
           .into_any_element(),
       );
-      shown.push(v_flex().id(group.clone()).group(group).gap_3().children(std::mem::take(&mut answer)).into_any_element());
+      shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(std::mem::take(&mut answer)).into_any_element());
     }
     shown.extend(answer);
     shown

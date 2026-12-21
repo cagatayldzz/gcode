@@ -122,6 +122,8 @@ pub fn run() {
     // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
     ws_ui::use_extensions(extensions(), cx);
     ws_ui::init(cx);
+    // The model picker lists what the installed assistants report.
+    ws_ui::enable_model_discovery(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // The Profiles menu is handled by `ws_ui::init`.
     ws_ui::open_last_window(cx);

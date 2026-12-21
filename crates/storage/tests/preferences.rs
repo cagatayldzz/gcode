@@ -9,6 +9,7 @@ fn preferences_survive_a_save_and_load() {
   let file = dir.join("preferences.json");
   let saved = Preferences {
     agents: ws_storage::AgentPreferences {
+      favorites: vec!["claude/Opus".into()],
       default_agent: "codex".into(),
       mode: "Auto".into(),
       plan: true,

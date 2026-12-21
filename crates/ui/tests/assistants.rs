@@ -4,6 +4,9 @@
 #[allow(dead_code)]
 #[path = "../src/assistants.rs"]
 mod assistants;
+#[allow(dead_code)]
+#[path = "../src/model_catalog.rs"]
+mod model_catalog;
 
 use assistants::{assistants, command_line, configured, default_mode, enabled, named, quoted, Choice};
 use ws_storage::{AgentPreferences, AgentProvider};
@@ -18,14 +21,17 @@ fn a_conversation_is_started_by_one_shell_line() {
   // One that is shown as a conversation also says how to go on with a session.
   assert!(all.iter().all(|one| one.chat.is_empty() == one.resume_flag.is_none()));
   // A logo is named by an asset path.
-  assert!(all.iter().filter_map(|one| one.icon.as_ref()).all(|icon| icon.starts_with("assistants/") && icon.ends_with(".svg")));
+  assert!(all
+    .iter()
+    .filter_map(|one| one.icon.as_ref())
+    .all(|icon| (icon.starts_with("assistants/") || icon.starts_with("icons/")) && icon.ends_with(".svg")));
   assert_eq!(quoted("it's $HOME"), "'it'\\''s $HOME'");
   let mut assistant = all[0].clone();
   assistant.program = "helper".into();
   assistant.prompt_flag = None;
   assert_eq!(command_line(&assistant, &[], "  ", ""), "helper");
   assert_eq!(command_line(&assistant, &[], "fix it", "make deps"), "make deps && helper 'fix it'");
-  let mode = Choice { name: "Plan".into(), args: vec!["--mode".into(), "plan".into()] };
+  let mode = Choice { name: "Plan".into(), args: vec!["--mode".into(), "plan".into()], ..Default::default() };
   assert_eq!(command_line(&assistant, &[&mode], "fix it", ""), "helper --mode plan 'fix it'");
   assistant.prompt_flag = Some("--prompt".into());
   assert_eq!(command_line(&assistant, &[], "fix it", ""), "helper --prompt 'fix it'");
