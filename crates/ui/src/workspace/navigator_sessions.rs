@@ -9,6 +9,7 @@ use gpui_kit::component::{
   menu::{PopupMenu, PopupMenuItem},
   tab::{Tab, TabBar},
 };
+use ws_conversation::Status;
 
 impl Workspace {
   /// The column: the header, then the cards in one scrolling list.
@@ -284,21 +285,23 @@ impl Workspace {
       Target::Chat(chat) => self.shown_chat.as_ref() == Some(chat),
       Target::Terminal { .. } => false,
     };
-    let Session { root, target, project: project_name, title, program, state, age, archived, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, status, age, archived, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
     // What the assistant is doing: at work, asking for the user, or the mark of the program.
     // A finished or resting session has no mark: the program's star says nothing the card does not already.
     let mark = match state {
       SessionState::Working => Some(Spinner::new().xsmall().into_any_element()),
       SessionState::NeedsYou => Some(Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element()),
-      SessionState::Done | SessionState::Idle => None,
+      SessionState::Done | SessionState::Idle => {
+        (status == Status::Done).then(|| Icon::empty().path("status/done.svg").size_3p5().text_color(cx.theme().success).into_any_element())
+      }
     };
-    // What the corner of the card says: that a turn ended unseen, or else how long ago it last did anything. While the assistant works
-    // its spinner says so by itself.
-    let (corner, corner_tint): (Option<SharedString>, Hsla) = match state {
-      SessionState::Working => (None, muted),
-      SessionState::Done => (Some("Done".into()), cx.theme().success),
-      SessionState::NeedsYou | SessionState::Idle => (Some(age.clone().into()), muted),
+    // The corner of the card: that it waits for the user, or else how long ago it last did anything. While the assistant works its
+    // spinner says so by itself; an approved one carries a check.
+    let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
+      Status::Working => (None, muted),
+      Status::Approval => (Some("Review".into()), cx.theme().primary),
+      Status::Draft | Status::Done => (Some(age.clone().into()), muted),
     };
     let avatar = |look: Option<crate::components::AvatarLook>| {
       look.map(|look| {

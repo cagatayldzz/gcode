@@ -2226,3 +2226,54 @@ fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
   let favorites = saved.pointer("/agents/favorites").or_else(|| saved.pointer("/data/agents/favorites"));
   assert_eq!(favorites, Some(&serde_json::json!(["claude/Opus"])), "{saved}");
 }
+
+/// An answered conversation waits on the Activity page, and its button approves it.
+#[gpui_kit::test]
+fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Say hello", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Say hello", "at": 1 }, { "kind": "reply", "text": "**Hello** there", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let approve = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-approve-"))
+      .expect("the card offers to approve")
+      .bounds()
+      .center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(approve, None, cx);
+    window.pointer_down(approve, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(approve, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("activity-caught-up").is_some(), "the queue is empty once it is approved");
+    assert!(window.try_find("activity-drawer").is_none(), "approving does not open the conversation");
+  })
+  .unwrap();
+  let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  assert_eq!(kept["status"], serde_json::json!("done"));
+}

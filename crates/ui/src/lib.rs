@@ -157,6 +157,10 @@ actions!(
     ToggleActivityLog,
     // Opens the window of a new conversation that belongs to no project.
     NewThread,
+    NextApproval,
+    PreviousApproval,
+    ApproveConversation,
+    OpenApproval,
     // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
     // Shows or hides the left sidebar without changing its selected view.

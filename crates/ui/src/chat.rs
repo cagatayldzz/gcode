@@ -50,6 +50,8 @@ pub(crate) enum ChatEvent {
   Changed,
   /// The terminal drawer under the conversation was opened or closed: the workspace makes sure a shell is there to show.
   TerminalToggled,
+  /// The user approved the conversation, or took the approval back.
+  Status(ws_conversation::Status),
   /// The user starred a model or took a star away, by its key.
   Favorite(String),
 }
@@ -466,7 +468,7 @@ impl Chat {
   }
 
   /// Answers the request with the given id.
-  fn answer(&mut self, id: &str, allowed: bool, cx: &mut Context<Self>) {
+  pub(crate) fn answer(&mut self, id: &str, allowed: bool, cx: &mut Context<Self>) {
     let Some(at) = self.conversation.waiting.iter().position(|request| request.id == id) else { return };
     let request = self.conversation.waiting.remove(at);
     let line = if allowed { allow_line(&request) } else { deny_line(&request) };
@@ -1432,10 +1434,32 @@ impl Chat {
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
       .child(div().flex_1())
+      // The verdict on the work is given where it is read.
+      .children(self.render_approval(cx))
       // While the details are open they hold the figure at their top, above their own column. Closed, the figure is offset to the same
       // place: the details' band is 3rem tall with a wider right inset, and the header is 2.5rem tall with a narrower one.
       .children((!self.summary_open).then(|| self.render_session(cx)).flatten().map(|figure| div().mr_2().mt_3().child(figure)))
       .children(self.drawer_actions.as_ref().map(|actions| actions()))
+  }
+
+  /// The button that approves an answered conversation, or the mark of an approved one with the way back.
+  fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    use ws_conversation::Status;
+    let button = match self.conversation.board_status() {
+      Status::Approval if self.conversation.waiting.is_empty() => Button::new("chat-approve")
+        .primary()
+        .icon(Icon::empty().path("icons/check.svg"))
+        .label("Approve")
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Done)))),
+      Status::Done => Button::new("chat-reopen")
+        .ghost()
+        .icon(Icon::empty().path("status/done.svg").text_color(cx.theme().success))
+        .label("Approved")
+        .tooltip("Send back to Needs approval")
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Approval)))),
+      _ => return None,
+    };
+    Some(button.small().cursor_pointer().into_any_element())
   }
 
   /// The two switches of the terminal drawer and of the panel at the right, which the window shows at the end of its title band.

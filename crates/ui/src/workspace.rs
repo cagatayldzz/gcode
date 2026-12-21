@@ -78,6 +78,7 @@ use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowP
 
 mod accounts;
 mod activity;
+mod approvals;
 mod automations;
 mod branches;
 mod changes;
@@ -496,6 +497,10 @@ pub struct Workspace {
   activity_projects: HashSet<PathBuf>,
   activity_programs: HashSet<SharedString>,
   activity_folded: HashSet<ws_conversation::Status>,
+  /// The card of the approval queue the keyboard is on; `None` is the first.
+  activity_selected: Option<SharedString>,
+  /// The keyboard's place on the Activity page.
+  activity_focus: FocusHandle,
   /// The row whose conversation is shown in the drawer of the activity list.
   activity_drawer: Option<SharedString>,
   /// The branch of each open project that is not the one shown.
@@ -837,7 +842,10 @@ impl Workspace {
       _navigator_undo_expiry: None,
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
-      activity_folded: HashSet::new(),
+      // The approved ones are out of the way until asked for.
+      activity_folded: HashSet::from([ws_conversation::Status::Done]),
+      activity_selected: None,
+      activity_focus: cx.focus_handle(),
       activity_drawer: None,
       project_branches: HashMap::new(),
       commit_message: commit_message.clone(),

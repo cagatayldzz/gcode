@@ -12,35 +12,41 @@ fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
-/// Where a conversation stands in the user's own work, as on a project board.
+/// Where a conversation stands on its way to the user's approval. The serde aliases read the statuses of earlier versions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
+  /// Nothing was sent yet.
+  #[serde(alias = "todo", alias = "backlog")]
   Draft,
-  // Conversations saved while "backlog" still existed are read as todo.
-  #[serde(alias = "backlog")]
-  Todo,
-  InProgress,
-  InReview,
+  /// The assistant is at work.
+  #[serde(alias = "in-progress")]
+  Working,
+  /// The assistant answered, or asks for permission: the user's turn.
+  #[serde(alias = "in-review")]
+  Approval,
+  /// The user approved it.
   Done,
 }
 
 // The statuses in their order and with their names.
 impl Status {
-  /// Every status, in the order of a board's columns.
-  pub const ALL: [Self; 5] = [Self::Draft, Self::Todo, Self::InProgress, Self::InReview, Self::Done];
+  /// Every status, in the order a conversation goes through them.
+  pub const ALL: [Self; 4] = [Self::Draft, Self::Working, Self::Approval, Self::Done];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
     match self {
       Self::Draft => "Draft",
-      Self::Todo => "Todo",
-      Self::InProgress => "In progress",
-      Self::InReview => "In review",
+      Self::Working => "Working",
+      Self::Approval => "Needs approval",
       Self::Done => "Done",
     }
   }
 }
+
+/// The tools that write a file; their one-line summary is the file's path.
+const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 
 /// One entry of the transcript.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,15 +122,41 @@ impl Conversation {
     self.status = None;
   }
 
-  /// The column of the conversation: the chosen one, else a draft without messages, in progress while the assistant works or asks,
-  /// and in review once it has answered.
+  /// Where the conversation stands. A question for permission and running work say so themselves; otherwise the user's choice
+  /// counts, else a conversation without messages is a draft and an answered one waits for approval.
   pub fn board_status(&self) -> Status {
+    if !self.waiting.is_empty() {
+      return Status::Approval;
+    }
+    if self.working {
+      return Status::Working;
+    }
     match self.status {
       Some(status) => status,
-      None if self.working || !self.waiting.is_empty() => Status::InProgress,
       None if self.items.is_empty() => Status::Draft,
-      None => Status::InReview,
+      None => Status::Approval,
     }
+  }
+
+  /// The files the assistant wrote, each once, in the order they were first written.
+  pub fn written_files(&self) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for item in &self.items {
+      let Item::Tool { name, summary, output: Some(_), failed: false, .. } = item else { continue };
+      let path = self.folder.join(summary);
+      if WRITERS.contains(&name.as_str()) && !found.contains(&path) {
+        found.push(path);
+      }
+    }
+    found
+  }
+
+  /// The last thing the assistant said.
+  pub fn last_reply(&self) -> Option<&str> {
+    self.items.iter().rev().find_map(|item| match item {
+      Item::Reply { text, .. } => Some(text.as_str()),
+      _ => None,
+    })
   }
 
   /// Takes in one event of the assistant.

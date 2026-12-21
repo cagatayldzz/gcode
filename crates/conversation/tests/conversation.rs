@@ -61,19 +61,19 @@ fn an_early_end_is_explained() {
   assert!(!conversation.working);
 }
 
-/// The status follows the conversation until the user chooses one, and a new message takes the choice away.
+/// A conversation goes from draft over working to waiting for approval, and a new message takes an approval back.
 #[test]
-fn a_status_follows_the_conversation_until_chosen() {
+fn a_conversation_waits_for_approval_once_answered() {
   let mut conversation = Conversation::new(PathBuf::from("project"), PathBuf::from("project"), "assistant");
   assert_eq!(conversation.board_status(), Status::Draft);
   conversation.said("Fix the build");
-  assert_eq!(conversation.board_status(), Status::InProgress);
+  assert_eq!(conversation.board_status(), Status::Working);
   conversation.working = false;
-  assert_eq!(conversation.board_status(), Status::InReview);
+  assert_eq!(conversation.board_status(), Status::Approval);
   conversation.status = Some(Status::Done);
   assert_eq!(conversation.board_status(), Status::Done);
   conversation.said("One more thing");
-  assert_eq!(conversation.board_status(), Status::InProgress);
+  assert_eq!(conversation.board_status(), Status::Working);
 }
 
 /// An archived conversation stays archived after it is saved and loaded, and a file saved before archiving existed loads as active.
@@ -92,9 +92,11 @@ fn the_archived_flag_survives_saving_and_older_files_are_active() {
   assert!(loaded.iter().find(|saved| saved.id == "older").is_some_and(|saved| !saved.archived));
 }
 
-// A conversation saved while the backlog status existed still loads, and is read as todo.
+/// The statuses of earlier versions are read as the ones they became.
 #[test]
-fn a_saved_backlog_status_is_read_as_todo() {
-  let conversation: Conversation = serde_json::from_str(r#"{"status":"backlog"}"#).unwrap();
-  assert_eq!(conversation.status, Some(Status::Todo));
+fn saved_statuses_of_earlier_versions_are_read() {
+  for (saved, read) in [("backlog", Status::Draft), ("todo", Status::Draft), ("in-progress", Status::Working), ("in-review", Status::Approval)] {
+    let conversation: Conversation = serde_json::from_str(&format!(r#"{{"status":"{saved}"}}"#)).unwrap();
+    assert_eq!(conversation.status, Some(read), "{saved}");
+  }
 }
