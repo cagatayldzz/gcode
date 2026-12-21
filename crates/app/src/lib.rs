@@ -128,6 +128,9 @@ pub fn run() {
     // Control+J is a line feed in a shell, so showing and hiding the terminal has the usual second key that works inside it.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([KeyBinding::new("ctrl-`", ws_ui::ToggleTerminal, None)]);
+    // Source control has the key code editors give it on macOS. Elsewhere the same keys already open the repository on its host.
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([KeyBinding::new("ctrl-shift-g", ws_ui::ShowChangesPane, None)]);
     // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
     ws_ui::use_extensions(extensions(), cx);
     ws_ui::init(cx);

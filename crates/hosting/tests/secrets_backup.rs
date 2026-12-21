@@ -16,7 +16,8 @@ fn sample(directory: &std::path::Path, store: &MemoryStore) -> (Secrets, String,
   let bytes: Vec<u8> = (0..=255u8).chain([13, 10, 0, 255]).collect();
   let source = directory.join("key.p12");
   std::fs::write(&source, &bytes).unwrap();
-  secrets.set_in(store, "SHORT", "", "one").unwrap();
+  // The space and the mark are not in base64, so the sealed text cannot contain this value by chance.
+  secrets.set_in(store, "SHORT", "", "one value!").unwrap();
   secrets.set_in(store, "LONG", "ci", &long).unwrap();
   secrets.set_file_in(store, "KEYSTORE", "android", &source).unwrap();
   secrets.set_description("SHORT", "the short one").unwrap();
@@ -34,13 +35,13 @@ fn secrets_survive_a_backup_and_a_restore() {
   assert_eq!((sealed.included, sealed.unreadable.len()), (3, 0));
   assert!(archive.manifest.secrets_included && archive.verify().is_ok());
   let text = archive.to_text();
-  assert!(!text.contains("SHORT") && !text.contains("KEYSTORE") && !text.contains("line-0001") && !text.contains("one"), "plain text leaked");
+  assert!(!text.contains("SHORT") && !text.contains("KEYSTORE") && !text.contains("line-0001") && !text.contains("one value!"), "plain text leaked");
   let (other, empty) = (tempfile::tempdir().unwrap(), MemoryStore::default());
   let mut target = Secrets::load(&other.path().join("secrets.json"));
   let report = restore_from(&Archive::parse(&text).unwrap(), &mut target, &empty, "correct horse", SecretConflict::Keep).unwrap().report;
   assert_eq!((report.added, report.replaced, report.skipped.len()), (3, 0, 0));
   let values = target.values_in(&empty, other.path());
-  assert_eq!(values.iter().find(|entry| entry.name == "SHORT").unwrap().value, "one");
+  assert_eq!(values.iter().find(|entry| entry.name == "SHORT").unwrap().value, "one value!");
   assert_eq!(values.iter().find(|entry| entry.name == "LONG").unwrap().value, long);
   assert_eq!(target.file_bytes_in(&empty, "KEYSTORE").unwrap(), bytes);
   let short = target.items.iter().find(|item| item.name == "SHORT").unwrap();
@@ -177,7 +178,7 @@ fn conflicts_are_previewed_and_can_be_kept_replaced_or_renamed() {
   assert_eq!(done.renamed, vec![("SHORT".to_owned(), "SHORT_RESTORED_2".to_owned())]);
   let values = target.values_in(&other_store, other.path());
   let value = |name: &str| values.iter().find(|entry| entry.name == name).unwrap().value.clone();
-  assert_eq!((value("SHORT"), value("SHORT_RESTORED"), value("SHORT_RESTORED_2")), ("mine".into(), "taken".into(), "one".into()));
+  assert_eq!((value("SHORT"), value("SHORT_RESTORED"), value("SHORT_RESTORED_2")), ("mine".into(), "taken".into(), "one value!".into()));
 }
 
 /// The secrets of a restore point are sealed under a key that is only in the key store; undo brings the old values back and removes what
@@ -190,7 +191,7 @@ fn a_restore_point_seals_the_secrets_and_undo_brings_them_back() {
   let point = tempfile::tempdir().unwrap();
   snapshot_to(point.path(), "p1", &secrets, &store, &keys).unwrap();
   let file = std::fs::read_to_string(point.path().join("secrets.sealed")).unwrap();
-  assert!(!file.contains("SHORT") && !file.contains("one"));
+  assert!(!file.contains("SHORT") && !file.contains("one value!"));
   assert!(keys.get("p1").is_some());
   // The restore replaces a value and adds a secret.
   secrets.set_in(&store, "SHORT", "", "changed").unwrap();
@@ -198,7 +199,7 @@ fn a_restore_point_seals_the_secrets_and_undo_brings_them_back() {
   let restored = undo_from(point.path(), "p1", &mut secrets, &store, &keys).unwrap();
   assert_eq!(restored, 3);
   let values = secrets.values_in(&store, directory.path());
-  assert_eq!(values.iter().find(|entry| entry.name == "SHORT").unwrap().value, "one");
+  assert_eq!(values.iter().find(|entry| entry.name == "SHORT").unwrap().value, "one value!");
   assert!(!secrets.items.iter().any(|item| item.name == "ADDED"));
   assert_eq!(secrets.file_bytes_in(&store, "KEYSTORE").unwrap(), bytes);
   // Without the key nothing opens.
