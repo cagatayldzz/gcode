@@ -18,7 +18,7 @@ use gpui_kit::{
     h_flex,
     highlighter::HighlightTheme,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
-    scroll::{ScrollableMask, ScrollbarHandle},
+    scroll::{ScrollableMask, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode},
     tooltip::Tooltip,
     ActiveTheme as _, Icon, IconName, Sizable as _, Theme,
   },
@@ -225,6 +225,7 @@ impl DiffTable {
       layout,
       list,
       split: false,
+      // Side by side, each half is half the width, so long lines wrap there instead of scrolling sideways.
       wrap: wraps(cx) || language == "markdown",
       emphasis: Emphasis::Words,
       language,
@@ -388,9 +389,11 @@ impl DiffTable {
   }
 
   /// Switch the diff table between unified and split presentation.
-  fn set_split(&mut self, split: bool, cx: &mut Context<Self>) {
+  pub(crate) fn set_split(&mut self, split: bool, cx: &mut Context<Self>) {
     if self.split != split {
       self.split = split;
+      // Side by side never scrolls sideways: its lines wrap in their half.
+      self.wrap = wraps(cx) || self.language == "markdown" || split;
       self.relayout(cx);
       cx.notify();
     }
@@ -691,7 +694,7 @@ impl Render for DiffTable {
     let size = code_font_size(&self.settings, cx);
     // The setting may have been changed from another diff: the rows are measured again with the new one.
     // Markdown wraps its long lines, as the editor does, whatever the setting says: prose is read, not scrolled sideways.
-    let wrap = wraps(cx) || self.language == "markdown";
+    let wrap = wraps(cx) || self.language == "markdown" || self.split;
     if wrap != self.wrap {
       cx.defer_in(window, move |this, _, cx| {
         this.wrap = wrap;
@@ -711,41 +714,48 @@ impl Render for DiffTable {
       .size_full()
       .relative()
       .overflow_hidden()
-      .bg(palette.background)
+      .bg(crate::theme::surface(palette.background, cx))
       .child(
-        h_flex()
-          .flex_1()
-          .min_h_0()
-          .w_full()
-          .overflow_hidden()
-          .child(
-            div()
-              .relative()
-              .flex_1()
-              .min_w_0()
-              .h_full()
-              .overflow_hidden()
-              .child(
-                div()
-                  .id("diff-horizontal")
-                  .size_full()
-                  .when(scrolls_sideways, |body| body.overflow_x_hidden())
-                  .track_scroll(&self.scroll_x)
-                  .child(if scrolls_sideways { rows.w(self.content_width(size)).min_w_full().h_full() } else { rows.size_full() }),
+        h_flex().flex_1().min_h_0().w_full().overflow_hidden().child(
+          div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .child(
+              div()
+                .id("diff-horizontal")
+                .size_full()
+                .when(scrolls_sideways, |body| body.overflow_x_hidden())
+                .track_scroll(&self.scroll_x)
+                .child(if scrolls_sideways { rows.w(self.content_width(size)).min_w_full().h_full() } else { rows.size_full() }),
+            )
+            .when(scrolls_sideways, |table| table.child(ScrollableMask::new(Axis::Horizontal, &self.scroll_x).id("diff-horizontal-wheel")))
+            // The Kit's scrollbars, as in the explorer, over the right and the bottom edge: they show while the diff scrolls and take
+            // no strip of their own.
+            .child(
+              div().absolute().inset_0().child(
+                Scrollbar::new(&DiffScrollbar(self.list.clone()))
+                  .id("diff-scrollbar")
+                  .axis(ScrollbarAxis::Vertical)
+                  .mode(ScrollbarMode::Scrolling)
+                  .viewport_from_layout(),
+              ),
+            )
+            .when(scrolls_sideways, |table| {
+              table.child(
+                div().absolute().inset_0().child(
+                  Scrollbar::new(&self.scroll_x)
+                    .id("diff-horizontal-scrollbar")
+                    .axis(ScrollbarAxis::Horizontal)
+                    .mode(ScrollbarMode::Scrolling)
+                    .viewport_from_layout(),
+                ),
               )
-              .when(scrolls_sideways, |table| table.child(ScrollableMask::new(Axis::Horizontal, &self.scroll_x).id("diff-horizontal-wheel"))),
-          )
-          // End the vertical strip at the content viewport so its thumb reflects the visible rows.
-          .child(crate::components::scrollbar_strip(&DiffScrollbar(self.list.clone()), "diff-scrollbar", cx)),
+            }),
+        ),
       )
-      .when(scrolls_sideways, |table| {
-        // Keep the horizontal track the same width as the code viewport, leaving a corner under the vertical strip.
-        table.child(div().flex_none().bg(palette.surface).pr(crate::components::STRIP_WIDTH).child(crate::components::horizontal_scrollbar_strip(
-          &self.scroll_x,
-          "diff-horizontal-scrollbar",
-          cx,
-        )))
-      })
       // A drag over the numbers or the text may end anywhere.
       .on_mouse_up(
         MouseButton::Left,
@@ -761,6 +771,19 @@ impl Render for DiffTable {
           this.selecting_text = false;
         }),
       )
+  }
+}
+
+impl DiffTable {
+  /// Whether old and new are side by side.
+  pub(crate) fn is_split(&self) -> bool {
+    self.split
+  }
+
+  /// How many lines the diff adds and removes.
+  pub(crate) fn line_totals(&self) -> (usize, usize) {
+    let count = |kind| self.patch.lines.iter().filter(|line| line.kind == kind).count();
+    (count(crate::diff_model::LineKind::Added), count(crate::diff_model::LineKind::Removed))
   }
 }
 

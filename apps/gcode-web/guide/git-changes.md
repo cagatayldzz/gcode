@@ -1,8 +1,6 @@
 # Git: Changes & commits
 
-Open **Git → Changes** to review your working tree. Select a file to see its diff, check the files you want to include, then enter a summary and commit. To select individual hunks, use [partial staging](#staging-part-of-a-file).
-
-![The Changes panel filters files and selects which ones go into the commit. Click a file to open its diff. The AI button writes the summary and description.](../static/images/changes-panel.svg)
+Open **Git → Uncommitted** to review your working tree. Select a file to see its diff, check the files you want to include, then write a message and commit (`⌘↩`). The first line is the summary, the rest the description. The arrow beside **Commit** offers **Commit & Push**, **Commit, push and create pull request**, **Amend Last Commit** and **Undo Last Commit**. To select individual hunks, use [partial staging](#staging-part-of-a-file).
 
 ## The list of changes
 
@@ -95,6 +93,6 @@ by themselves. The History list is read again only when a commit is made or the 
 
 ## Interrupted Git operations
 
-The Git toolbar shows an operation stopped by conflicts. For a merge, choose **Resolve** to open the resolver.
+The Git panel shows an operation stopped by conflicts. For a merge, choose **Resolve** to open the resolver.
 For a rebase, cherry-pick, or revert, resolve the files and stage them in the terminal before choosing **Continue**.
 **Skip** leaves out the current commit. **Abort** asks Git to return to the state before the operation.

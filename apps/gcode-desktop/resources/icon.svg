@@ -2,17 +2,17 @@
   <!-- Shared vector source for the release and development icon bundles. -->
   <defs>
     <linearGradient id="body" x2="0%" y2="100%">
-      <stop stop-color="#1c2532"/>
-      <stop offset="1" stop-color="#0a0e16"/>
+      <stop stop-color="#000000"/>
+      <stop offset="1" stop-color="#000000"/>
     </linearGradient>
     <radialGradient id="glow" cx="76%" cy="22%" r="76%">
-      <stop stop-color="#3568b4" stop-opacity="0.28"/>
-      <stop offset="1" stop-color="#3568b4" stop-opacity="0"/>
+      <stop stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="rim" x2="0%" y2="100%">
-      <stop stop-color="#c7dcff" stop-opacity="0.34"/>
-      <stop offset="0.54" stop-color="#819cbf" stop-opacity="0.10"/>
-      <stop offset="1" stop-color="#acc6eb" stop-opacity="0.18"/>
+      <stop stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="0.54" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.12"/>
     </linearGradient>
     <linearGradient id="left" x2="72%" y2="100%">
       <stop stop-color="#ffffff"/>
@@ -33,7 +33,7 @@
       <rect x="512" y="380" width="320" height="72" fill="#000"/>
     </mask>
   </defs>
-  <rect x="100" y="112" width="824" height="824" rx="185" fill="#020611" opacity="0.45" filter="url(#soft)"/>
+  <rect x="100" y="112" width="824" height="824" rx="185" fill="#000000" opacity="0.45" filter="url(#soft)"/>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#body)"/>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
   <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="url(#rim)" stroke-width="4"/>

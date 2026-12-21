@@ -9,7 +9,7 @@ use gpui_kit::component::{
   command::{Command, CommandItem, CommandState},
   h_flex,
   label::Label,
-  menu::{DropdownMenu as _, PopupMenuItem},
+  Selectable as _,
 };
 
 actions!(
@@ -42,6 +42,11 @@ impl EditorPanel {
   /// Keep the default preview behavior for standalone, unconfigured editor panels.
   pub(super) fn preview_editors_enabled(&self, cx: &App) -> bool {
     self.tab_preferences.as_ref().is_none_or(|store| store.0.read(cx).preferences.preview_editors)
+  }
+
+  /// Whether the minimap is hidden by the profile.
+  pub(super) fn minimap_hidden(&self, cx: &App) -> bool {
+    self.tab_preferences.as_ref().is_some_and(|store| store.0.read(cx).preferences.hide_minimap)
   }
 
   /// Change the profile preference without closing the current preview.
@@ -84,51 +89,77 @@ impl EditorPanel {
   }
 
   /// Place the split shortcut and overflow menu at the end of the tab strip.
-  pub(super) fn tab_strip_actions(&self, cx: &Context<Self>) -> impl IntoElement {
-    let panel = cx.weak_entity();
-    let focus = self.focus_handle.clone();
-    let menu_focus = focus.clone();
+  // The commands are sent from the window, not from this group's own focus: while the terminals or the devices take the second group's
+  // place the group is not drawn, and a focus that is not on screen reaches nothing.
+  pub(super) fn tab_strip_actions(&self) -> impl IntoElement {
     h_flex()
       .flex_none()
       .gap_0p5()
       .px_1()
       .items_center()
+      // These buttons sit in the title band, where a double click zooms the window: it stops here, so pressing a button twice
+      // quickly only toggles it twice.
+      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+      .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+      // The second group of a split can take the whole area, which closes the first group's column.
+      .children(self.maximizing.map(|maximized| {
+        Button::new("split-maximize")
+          .ghost()
+          .small()
+          .size_7()
+          .rounded_md()
+          .icon(Icon::empty().path(if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" }))
+          .tooltip(if maximized { "Restore panel (⌥⌘E)" } else { "Maximize panel (⌥⌘E)" })
+          .accessibility_label(if maximized { "Restore the panel" } else { "Maximize the panel" })
+          .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleSplitMaximize), cx))
+      }))
+      .child(
+        Button::new("terminal-drawer-from-tabs")
+          .ghost()
+          .small()
+          .size_7()
+          .rounded_md()
+          .icon(Icon::empty().path("icons/panel-bottom.svg"))
+          .selected(self.bottom_terminal)
+          .tooltip("Toggle Bottom Terminal")
+          .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleBottomTerminal), cx)),
+      )
       .child(
         Button::new("split-editor-from-tabs")
           .ghost()
-          .xsmall()
-          .icon(Icon::empty().path("icons/columns-2.svg").size_4())
+          .small()
+          .size_7()
+          .rounded_md()
+          .icon(Icon::empty().path("icons/columns-2.svg"))
           .tooltip("Toggle Split Editor")
-          .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleEditorSplit, window, cx)),
+          .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleEditorSplit), cx)),
       )
-      .child(
-        Button::new("editor-tab-options")
-          .ghost()
-          .xsmall()
-          .icon(Icon::empty().path("icons/ellipsis.svg").size_4())
-          .tooltip("Editor Actions")
-          .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-            let Some(panel) = panel.upgrade() else { return menu };
-            let editor = panel.read(cx);
-            menu
-              .accessibility_label("Editor Actions")
-              .action_context(menu_focus.clone())
-              .menu("Show Opened Editors", Box::new(ShowOpenedEditors))
-              .separator()
-              .item(
-                PopupMenuItem::new("Close All")
-                  .action(Box::new(CloseAllEditorTabs))
-                  .disabled(editor.matching_tabs(TabCommand::CloseAll, editor.tabs.active).next().is_none() && editor.search_report.is_none()),
-              )
-              .item(
-                PopupMenuItem::new("Close Saved")
-                  .action(Box::new(CloseSavedEditorTabs))
-                  .disabled(editor.matching_tabs(TabCommand::CloseSaved, editor.tabs.active).next().is_none()),
-              )
-              .separator()
-              .item(PopupMenuItem::new("Enable Preview Editors").checked(editor.preview_editors_enabled(cx)).action(Box::new(TogglePreviewEditors)))
-          }),
-      )
+  }
+
+  /// The empty second group: a short list of what can open in it, in place of the message about files.
+  pub(super) fn render_surfaces(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let focus = self.focus_handle.clone();
+    let entry = |id: &'static str, label: &'static str, icon: &'static str, action: Box<dyn Action>| {
+      let focus = focus.clone();
+      Button::new(id)
+        .ghost()
+        .w_full()
+        .justify_start()
+        .icon(Icon::empty().path(icon).text_color(muted))
+        .label(label)
+        .on_click(move |_, window, cx| focus.dispatch_action(action.as_ref(), window, cx))
+    };
+    v_flex().size_full().items_center().justify_center().child(
+      v_flex()
+        .w(rems(16.))
+        .gap_1()
+        .child(Label::new("Open a surface").font_weight(FontWeight::SEMIBOLD).text_center().pb_2())
+        .child(entry("surface-terminal", "Terminal", "icons/terminal.svg", Box::new(crate::ShowTerminalPane)))
+        .children(
+          self.surfaces.unwrap_or(false).then(|| entry("surface-device", "Device", "icons/smartphone.svg", Box::new(crate::ShowSimulatorPane))),
+        ),
+    )
   }
 
   /// Show this group's open editors, including unsaved files, in a Kit command picker.

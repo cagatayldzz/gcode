@@ -1,0 +1,277 @@
+//! Settings, Accounts under Agents: each agent's own sign-in and the ones added beside it, which account new conversations use,
+//! and how much of its limits it has used.
+
+use crate::{
+  agent_settings::update_agents,
+  assistants::{enabled, Assistant},
+  components::CenteredModal as _,
+  settings::{SettingsModel, Store},
+  settings_window::{card, row},
+  theme::{colors, FONT_SIZE_SM},
+  workspace::Workspace,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+  component::{
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    label::Label,
+    menu::{DropdownMenu as _, PopupMenuItem},
+    progress::Progress,
+    v_flex, Icon, IconName, Sizable as _, WindowExt as _,
+  },
+  *,
+};
+use std::{
+  collections::HashMap,
+  process::Command,
+  time::{SystemTime, UNIX_EPOCH},
+};
+use ws_conversation::Start;
+use ws_storage::{AgentAccount, AgentPreferences};
+
+/// What an agent says about one sign-in.
+#[derive(Clone, Default)]
+struct Status {
+  signed_in: bool,
+  email: String,
+  plan: String,
+}
+
+/// An account is an agent's id and, for an added one, its own id.
+type Key = (String, Option<String>);
+
+/// The content of the page.
+pub(crate) struct AgentAccountsPage {
+  store: Store,
+  workspace: Entity<Workspace>,
+  statuses: HashMap<Key, Status>,
+  checks: Vec<Task<()>>,
+}
+
+impl AgentAccountsPage {
+  /// Makes the page and asks every agent who is signed in.
+  pub(crate) fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
+    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), checks: Vec::new() };
+    this.check(cx);
+    this
+  }
+
+  /// Every account: the agent's own first, then the added ones.
+  fn accounts(agents: &AgentPreferences) -> Vec<(Assistant, Option<AgentAccount>)> {
+    enabled(agents)
+      .into_iter()
+      .filter(|assistant| assistant.account.is_some())
+      .flat_map(|assistant| {
+        let added = agents.accounts.iter().filter(|account| account.agent == assistant.id).cloned().map(Some);
+        std::iter::once(None).chain(added).map(|account| (assistant.clone(), account)).collect::<Vec<_>>()
+      })
+      .collect()
+  }
+
+  /// Asks for the state of each account, off the interface thread.
+  fn check(&mut self, cx: &mut Context<Self>) {
+    self.checks.clear();
+    for (assistant, account) in Self::accounts(&self.store.preferences(cx).agents) {
+      let Some(commands) = assistant.account.clone() else { continue };
+      let (shell, words) = Start::login_shell(&assistant.program, &commands.status);
+      let folder = account.as_ref().map(AgentAccount::folder);
+      let key: Key = (assistant.id, account.map(|account| account.id));
+      let work = cx.background_executor().spawn(async move {
+        let mut command = Command::new(shell);
+        command.args(words);
+        if let Some(folder) = folder {
+          command.env(commands.variable, folder);
+        }
+        let output = command.output().ok()?;
+        // An agent that answers in JSON says who it is; the others only whether they are signed in.
+        let said: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+        let text = |name: &str| said.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        let signed_in = said.get("loggedIn").and_then(|value| value.as_bool()).unwrap_or(output.status.success());
+        Some(Status { signed_in, email: text("email"), plan: text("subscriptionType") })
+      });
+      self.checks.push(cx.spawn(async move |this, cx| {
+        let status = work.await.unwrap_or_default();
+        let _ = this.update(cx, |this, cx| {
+          this.statuses.insert(key, status);
+          cx.notify();
+        });
+      }));
+    }
+    cx.notify();
+  }
+
+  /// Adds an account of an agent and starts its sign-in.
+  fn add(&mut self, assistant: Assistant, window: &mut Window, cx: &mut Context<Self>) {
+    let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_string();
+    let count = self.store.preferences(cx).agents.accounts.iter().filter(|account| account.agent == assistant.id).count();
+    let account = AgentAccount { id, agent: assistant.id.clone(), name: format!("Account {}", count + 2) };
+    if let Err(error) = std::fs::create_dir_all(account.folder()) {
+      window.push_notification(crate::failure(format!("Could not make the account's folder: {error}")), cx);
+      return;
+    }
+    update_agents(&self.store, cx, |agents| agents.accounts.push(account.clone()));
+    self.sign(&assistant, Some(&account), true, window, cx);
+  }
+
+  /// Signs in or out in the computer's terminal, where the agent shows its link and asks its questions.
+  fn sign(&mut self, assistant: &Assistant, account: Option<&AgentAccount>, sign_in: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(commands) = assistant.account.clone() else { return };
+    let arguments = if sign_in { &commands.login } else { &commands.logout };
+    let mut line = String::new();
+    if let Some(account) = account {
+      line = format!("{}={} ", commands.variable, crate::assistants::quoted(&account.folder().to_string_lossy()));
+    }
+    line.push_str(&assistant.program);
+    for word in arguments {
+      line.push(' ');
+      line.push_str(word);
+    }
+    self.workspace.update(cx, |workspace, cx| workspace.run_in_computer_terminal(line, window, cx));
+  }
+
+  /// Takes an added account away; its folder with the sign-in is deleted after a yes.
+  fn ask_remove(&mut self, account: AgentAccount, window: &mut Window, cx: &mut Context<Self>) {
+    let page = cx.entity();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (page, account) = (page.clone(), account.clone());
+      alert
+        .centered_modal()
+        .title("Remove this account?")
+        .description("Its sign-in and the sessions kept with it are deleted from this computer.")
+        .confirm()
+        .ok_text("Remove")
+        .on_ok(move |_, window, cx| {
+          page.update(cx, |this, cx| this.remove(&account, window, cx));
+          true
+        })
+    });
+  }
+
+  /// Deletes the account's folder and forgets it.
+  fn remove(&mut self, account: &AgentAccount, window: &mut Window, cx: &mut Context<Self>) {
+    if let Err(error) = std::fs::remove_dir_all(account.folder()) {
+      if error.kind() != std::io::ErrorKind::NotFound {
+        window.push_notification(crate::failure(format!("Could not remove the account: {error}")), cx);
+        return;
+      }
+    }
+    let id = account.id.clone();
+    update_agents(&self.store, cx, |agents| {
+      agents.accounts.retain(|other| other.id != id);
+      agents.selected.retain(|_, selected| *selected != id);
+    });
+  }
+
+  /// One account: whether it is the chosen one, who it is, what it has used and its menu.
+  fn account_row(&self, assistant: &Assistant, account: Option<AgentAccount>, agents: &AgentPreferences, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let key: Key = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
+    let chosen = agents.selected_account(&assistant.id).map(|selected| selected.id.clone()) == key.1;
+    let status = self.statuses.get(&key);
+    let who = match status {
+      None => "Checking…".to_string(),
+      Some(status) if !status.email.is_empty() => status.email.clone(),
+      Some(status) if status.signed_in => "Signed in".to_string(),
+      Some(_) => "Not signed in".to_string(),
+    };
+    let kind = account.as_ref().map_or_else(|| "Built-in".to_string(), |account| account.name.clone());
+    let plan = status.map(|status| status.plan.clone()).filter(|plan| !plan.is_empty());
+    let detail = [Some(assistant.name.clone()), Some(kind), plan].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let limits = self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx);
+    let bars = [("5h", limits.five_hours), ("Week", limits.week)].into_iter().filter_map(|(title, limit)| {
+      let used = (limit?.used * 100.).round();
+      Some(
+        h_flex()
+          .gap_2()
+          .text_size(FONT_SIZE_SM)
+          .child(div().w_10().child(title))
+          .child(div().w_24().child(Progress::new(SharedString::from(format!("account-{}-{title}", assistant.id))).value(used as f32)))
+          .child(div().w_10().child(format!("{used}%"))),
+      )
+    });
+    let page = cx.entity();
+    let signed_in = status.is_some_and(|status| status.signed_in);
+    let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
+    let menu = {
+      let (assistant, account, store) = (assistant.clone(), account.clone(), self.store.clone());
+      Button::new(SharedString::from(menu_id)).ghost().small().icon(IconName::Ellipsis).dropdown_menu(move |mut menu, _, _| {
+        let (store, id, value) = (store.clone(), assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
+        menu = menu.item(PopupMenuItem::new("Use for new agents").disabled(chosen).on_click(move |_, _, cx| {
+          let (id, value) = (id.clone(), value.clone());
+          update_agents(&store, cx, |agents| match value {
+            Some(value) => {
+              agents.selected.insert(id, value);
+            }
+            None => {
+              agents.selected.remove(&id);
+            }
+          });
+        }));
+        let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
+        menu =
+          menu.separator().item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
+            page_sign.update(cx, |this, cx| this.sign(&sign_assistant, sign_account.as_ref(), !signed_in, window, cx))
+          }));
+        if let Some(account) = account.clone() {
+          let page = page.clone();
+          menu = menu.item(
+            PopupMenuItem::new("Remove…").on_click(move |_, window, cx| page.update(cx, |this, cx| this.ask_remove(account.clone(), window, cx))),
+          );
+        }
+        menu
+      })
+    };
+    let mark = if chosen { "icons/circle-check.svg" } else { "icons/circle.svg" };
+    h_flex()
+      .gap_3()
+      .px_4()
+      .py_3()
+      .items_center()
+      .child(Icon::empty().path(mark).size_4().when(chosen, |icon| icon.text_color(palette.accent)))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(Label::new(who).font_weight(FontWeight::MEDIUM))
+          .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+      )
+      .child(v_flex().flex_none().gap_1().children(bars))
+      .child(menu)
+  }
+}
+
+// Draw the toolbar and the accounts.
+impl Render for AgentAccountsPage {
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let agents = self.store.preferences(cx).agents;
+    let rows: Vec<Div> = Self::accounts(&agents).into_iter().map(|(assistant, account)| self.account_row(&assistant, account, &agents, cx)).collect();
+    let page = cx.entity();
+    let addable: Vec<Assistant> = enabled(&agents).into_iter().filter(|assistant| assistant.account.is_some()).collect();
+    let toolbar = h_flex()
+      .gap_2()
+      .justify_end()
+      .child(Button::new("accounts-refresh").ghost().small().label("Refresh").on_click(cx.listener(|this, _, _, cx| this.check(cx))))
+      .child(Button::new("accounts-add").small().outline().label("Add account…").dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+        for assistant in &addable {
+          let (page, assistant) = (page.clone(), assistant.clone());
+          menu = menu.item(
+            PopupMenuItem::new(assistant.name.clone())
+              .on_click(move |_, window, cx| page.update(cx, |this, cx| this.add(assistant.clone(), window, cx))),
+          );
+        }
+        menu
+      }));
+    let list = if rows.is_empty() {
+      card(&palette, vec![row("No accounts", "Turn on an agent with accounts on the Agents page.", div(), &palette)])
+    } else {
+      card(&palette, rows)
+    };
+    v_flex().gap_3().child(toolbar).child(list).child(
+      Label::new("New conversations start on the marked account. Usage appears once a conversation has run on it.")
+        .text_size(FONT_SIZE_SM)
+        .text_color(palette.text_secondary),
+    )
+  }
+}

@@ -27,6 +27,8 @@ pub(crate) enum BackupEvent {
   Changed,
   /// Time to remind the person that backups are missing or stale, with the sentence to show.
   Remind(String),
+  /// A copy to Cloudflare R2 that the person is waiting for ended.
+  Uploaded(Result<(), String>),
 }
 
 /// The service: the timer, the running flag and the last judgement of the health of the backups.
@@ -93,10 +95,18 @@ fn make_backup(env: &Environment) -> Scheduled {
   scheduled(env, &settings, password.as_deref())
 }
 
+/// Copies the newest backup to Cloudflare R2 when that is set up and due, or when `asked`. Runs on a background thread.
+fn copy_to_r2(env: &Environment, asked: bool) -> Option<Result<(), String>> {
+  let newest = BackupState::load(&env.data_dir).last_destination;
+  ws_hosting::r2::mirror(&env.data_dir, &schedule_store(), newest.as_deref(), env.now, asked)
+}
+
 /// The outcome of one look: the health and whether a reminder was due (with its text).
 struct Look {
   health: Health,
   reminder: Option<String>,
+  /// What the copy to R2 did, when one was due.
+  upload: Option<Result<(), String>>,
 }
 
 /// Looks at the clock and the data for `trigger`, makes the backup that is due and decides on the reminder. Runs on a background thread.
@@ -110,6 +120,8 @@ fn look(trigger: Trigger) -> Look {
     if due(&settings, &state, env.now, trigger, changed) && !(settings.skip_on_battery_saver && saving_power()) {
       make_backup(env);
     }
+    // A backup made here or while quitting reaches R2 from this look.
+    let upload = copy_to_r2(env, false);
     // The state after the backup decides what the status bar and the reminder say.
     let state = BackupState::load(&env.data_dir);
     let health = health(&settings, &state, env.now, has_secrets);
@@ -123,7 +135,7 @@ fn look(trigger: Trigger) -> Look {
       settings.last_reminder = Some(env.now);
       let _ = settings.save(&env.data_dir);
     }
-    Look { health, reminder }
+    Look { health, reminder, upload }
   })
 }
 
@@ -211,15 +223,38 @@ impl BackupService {
         Scheduled::Written(created) => Ok(created.path.to_string_lossy().into_owned()),
         Scheduled::Skipped(reason) => Err(reason),
       });
-      (result, look(Trigger::Quit).health)
+      (result, look(Trigger::Quit))
     });
     self.work = cx.spawn(async move |this, cx| {
-      let (result, health) = job.await;
+      let (result, outcome) = job.await;
       let _ = this.update(cx, |this, cx| {
         this.running = false;
-        this.health = health;
+        this.health = outcome.health;
         cx.emit(BackupEvent::Finished(result));
+        if let Some(upload) = outcome.upload {
+          cx.emit(BackupEvent::Uploaded(upload));
+        }
         cx.emit(BackupEvent::Changed);
+        cx.notify();
+      });
+    });
+  }
+
+  /// Copies the newest backup to R2 now (the button). The result comes back as an event.
+  pub(crate) fn upload_now(&mut self, cx: &mut Context<Self>) {
+    if self.running {
+      return;
+    }
+    self.running = true;
+    cx.notify();
+    let job = cx.background_spawn(async move { environment(|env| copy_to_r2(env, true)) });
+    self.work = cx.spawn(async move |this, cx| {
+      let upload = job.await;
+      let _ = this.update(cx, |this, cx| {
+        this.running = false;
+        if let Some(upload) = upload {
+          cx.emit(BackupEvent::Uploaded(upload));
+        }
         cx.notify();
       });
     });
@@ -234,7 +269,8 @@ impl BackupService {
     if let Some(text) = outcome.reminder.filter(|text| !text.is_empty()) {
       cx.emit(BackupEvent::Remind(text));
     }
-    if changed {
+    // Like a failed scheduled backup, a failed copy is not announced: the Backup page says why.
+    if changed || outcome.upload.is_some() {
       cx.emit(BackupEvent::Changed);
     }
     cx.notify();

@@ -220,7 +220,7 @@ fn with_tracker<T>(host: &dyn Host, work: impl FnOnce(&Tracker, &Repository) -> 
   if !host.allows(Capability::Network) {
     return Err(NOT_TRUSTED.into());
   }
-  let repository = host.repository().ok_or("Connect the account of this repository's host in Settings → Accounts to see its issues.")?;
+  let repository = host.repository().ok_or("Connect the account of this repository's host in Settings → Git accounts to see its issues.")?;
   let io = HostIo(host);
   work(&Tracker::new(service(repository.provider), repository.path.clone(), &io), &repository)
 }
@@ -374,7 +374,7 @@ impl IssuesPanel {
       return;
     }
     let Some(repository) = host.repository() else {
-      self.form_error = "Connect a GitHub, GitLab or Azure DevOps account for this repository in Settings → Accounts.".into();
+      self.form_error = "Connect a GitHub, GitLab or Azure DevOps account for this repository in Settings → Git accounts.".into();
       return;
     };
     self.draft.target = repository.url;

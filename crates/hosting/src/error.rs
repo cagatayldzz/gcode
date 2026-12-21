@@ -38,8 +38,8 @@ impl HostingError {
   /// What the user can do about it, when there is something to say beyond the message.
   pub fn advice(&self) -> Option<&'static str> {
     match self.kind {
-      ErrorKind::Auth => Some("Connect the account again with a new token in Settings → Accounts."),
-      ErrorKind::Permission => Some("Change the token's permissions, or connect the account again in Settings → Accounts."),
+      ErrorKind::Auth => Some("Connect the account again with a new token in Settings → Git accounts."),
+      ErrorKind::Permission => Some("Change the token's permissions, or connect the account again in Settings → Git accounts."),
       ErrorKind::Network => Some("Check the connection and try again."),
       ErrorKind::NotFound | ErrorKind::RateLimited(_) | ErrorKind::Invalid | ErrorKind::Other => None,
     }

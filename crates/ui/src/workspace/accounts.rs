@@ -40,10 +40,26 @@ impl Workspace {
       return;
     }
     if self.app_settings.is_some() {
-      self.hide_terminal(window, cx);
+      self.close_settings(window, cx);
       return;
     }
     self.open_settings_page("General", window, cx);
+  }
+
+  /// Closes the settings modal and gives the keyboard back to the window.
+  pub(super) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self._settings_view_observer = None;
+    self.app_settings = None;
+    self.focus_handle.focus(window, cx);
+    cx.notify();
+  }
+
+  /// Puts the keyboard in the search of Settings; elsewhere the key goes on to whatever else uses it.
+  pub fn focus_settings_search(&mut self, _: &crate::FocusSettingsSearch, window: &mut Window, cx: &mut Context<Self>) {
+    match &self.app_settings {
+      Some(settings) => settings.update(cx, |settings, cx| settings.focus_search(window, cx)),
+      None => cx.propagate(),
+    }
   }
 
   /// Opens Settings on the Updates page and looks for a newer release.
@@ -232,8 +248,7 @@ impl Workspace {
     });
     let settings = self.settings.clone();
     let view = cx.new(|cx| SettingsWindow::new(settings, workspace, fallback, projects, profiles, accounts, updates, page, window, cx));
-    self.leave_project_settings();
-    self.terminal_open = false;
+    // The settings are a modal over the window: what was on screen stays where it was.
     // The workspace draws the settings view itself, so it draws again when the view changes.
     self._settings_view_observer = Some(cx.observe(&view, |_, _, cx| cx.notify()));
     self.app_settings = Some(view);

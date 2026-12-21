@@ -12,6 +12,7 @@ mod reviews;
 pub mod backup;
 mod error;
 mod protection;
+pub mod r2;
 mod remote;
 mod secrets;
 pub mod secrets_backup;

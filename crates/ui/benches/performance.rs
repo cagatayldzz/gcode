@@ -97,7 +97,7 @@ fn create_project(root: &Path) -> HashSet<PathBuf> {
 
 /// Build the scratch Git history used by the repository benchmarks.
 fn create_history(root: &Path) {
-  let repository = git2::Repository::init_opts(root, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(root, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let signature = git2::Signature::now("Benchmark", "benchmark@example.test").unwrap();
   let mut index = repository.index().unwrap();
   let timeline = Path::new("timeline.rs");

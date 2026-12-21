@@ -104,11 +104,6 @@ impl EditorPanel {
     cx.notify();
   }
 
-  /// Whether a language server is running for some project: only then do zero problems mean something.
-  pub fn has_language_server(&self) -> bool {
-    self.languages.values().flatten().any(|language| language.session.is_running())
-  }
-
   /// The files under `root` that have problems, sorted by path.
   pub fn problems_under(&self, root: &Path) -> Vec<FileProblems> {
     let mut found: Vec<FileProblems> = self
@@ -119,23 +114,6 @@ impl EditorPanel {
       .collect();
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found
-  }
-
-  /// The number of errors and of warnings under `root`.
-  pub fn problem_counts(&self, root: &Path) -> (usize, usize) {
-    let mut counts = (0, 0);
-    for (path, problems) in &self.problems {
-      if path.starts_with(root) {
-        for problem in problems {
-          if problem.severity == Severity::Error {
-            counts.0 += 1;
-          } else {
-            counts.1 += 1;
-          }
-        }
-      }
-    }
-    counts
   }
 
   /// Tells the language server the text of a file, starting the project's server the first time.

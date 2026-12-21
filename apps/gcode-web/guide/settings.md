@@ -1,16 +1,37 @@
 # Settings
 
-Press `⌘,` or click the gear in the activity bar to open Settings. Choose a page or use the search field to find an option. Changes save and apply immediately.
+Press `⌘,` or click the gear in the activity bar to open Settings. Choose a page or use the search field to find an option. Changes save and apply immediately. Settings take the place of the activity bar; The title bar keeps only the window buttons. **Back** at the top of the menu (or `⌘,`) returns, and `⌘F` puts the keyboard in the search.
 
 | Page | Contains |
 | --- | --- |
-| **General** | **Appearance → Theme**: System (follows macOS), Light or Dark. Applies in every window. |
-| **Editor** | **Font**: GitHub (the system font and Menlo), Geist (the default) or Inter (with Geist Mono for code); it applies to the interface, the editor and the terminals. **Code → Font size** (9–24 px, 13 by default) for the editor and file changes; **Explorer → Font size** (14 px by default). The terminal keeps its own size. |
+| **General** | Language, worktrees, shell integration, the command finished notice and terminal history. |
+| **Appearance** | **Theme**: GitHub (the default) or Carbon (neutral grays), each light and dark. **Appearance**: System (follows macOS), Light or Dark. **Custom colors**. **Font**: GitHub (the system font and Menlo), Geist (the default) or Inter (with Geist Mono for code); it applies to the interface, the editor and the terminals. **Code → Font size** (9–24 px, 13 by default) for the editor and file changes; **Explorer → Font size** (14 px by default). The terminal keeps its own size. |
+| **Editor** | Auto Save and Conventional Commits. |
 | **Activity bar** | **Buttons**: reorder the activity bar's buttons and hide the ones you do not use. |
 | **Projects** | **Folder**: where new and cloned projects are created (the *Local Path* of the Add project dialog starts here). **Change…** chooses it; **Reset** returns to the default — the folder containing the open project, else your home folder. **Add all** adds every Git repository directly inside it. Below that, every project and category with actions ([details](./projects.md#the-projects-page)). |
 | **Profiles** | Create, rename and delete [profiles](./projects.md#profiles). |
-| **Accounts** | [GitHub, GitLab and Azure DevOps](./accounts.md). |
+| **Git accounts** | [GitHub, GitLab and Azure DevOps](./accounts.md). |
+| **Agents** | Each coding agent with a switch, its model, effort, name and command, and how a new conversation starts ([details](#agents)). |
+| **Accounts** | The sign-ins of your agents and the account new conversations use. |
+| **Automations** | Prompts an agent is given every hour, day or week. |
 | **About** | The version and data folder, [updates](#updates) and links to the project: repository, releases and issues. |
+
+## Agents
+
+**Agents** lists the agents found on your `PATH`; the others are folded under *not installed*, where **Set command…** points to the program.
+The **⋯** menu makes an agent the default or switches it off, and the chevron opens its page: label, model, effort, command and the
+arguments for the first message and for resuming.
+
+**New sessions** sets the default agent, the permission mode, plan mode, whether an agent that can talk is shown as a chat, and whether
+it works in a new worktree or the project's folder. **Full** skips every approval and the sandbox: the agent can run any command without
+asking.
+
+**Accounts** (Claude Code and Codex) keeps each added account in its own folder under `agent-accounts/` in the data folder. **Add
+account…** and **Sign in** run the agent's own login in the computer's terminal. A conversation stays on the account it started with.
+Added accounts are not part of backups.
+
+**Automations** run while the app is open, only in trusted projects. Each run is a new conversation listed under its project, in a new
+worktree when new sessions get one. A time missed while the app was closed runs once when it opens.
 
 ## Commit messages
 

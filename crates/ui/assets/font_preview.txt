@@ -1,0 +1,3 @@
+- const ready = isRestored;
++ const ready = terminalSettled(session.id);
+  return ready ? "reveal" : "wait";

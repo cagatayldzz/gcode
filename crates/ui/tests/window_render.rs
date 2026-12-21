@@ -2,7 +2,7 @@
 //! twice) fails here and not only when the app is launched.
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext, TestAppContext};
+use gpui_kit::{AppContext, SharedString, TestAppContext};
 use std::{
   fs,
   path::Path,
@@ -151,19 +151,22 @@ fn restoring_a_project_warns_about_invalid_configuration_without_a_recommendatio
   .unwrap();
 }
 
-/// Detects a visible terminal by its pane controls, independent of the status bar.
+/// Detects a visible terminal by its pane controls, whatever else the window shows.
+// A shell shows its header's close button, or its card in the list of the computer's terminal, which has no header.
 fn has_terminal_pane(window: &gpui_kit::Window) -> bool {
   use gpui_kit::test::TestQueryExt as _;
 
-  window
-    .elements()
-    .iter()
-    .any(|element| element.path().iter().any(|id| matches!(id, gpui_kit::ElementId::Name(name) if name.starts_with("terminal-close-"))))
+  window.elements().iter().any(|element| {
+    element
+      .path()
+      .iter()
+      .any(|id| matches!(id, gpui_kit::ElementId::Name(name) if name.starts_with("terminal-close-") || name.starts_with("terminal-card-")))
+  })
 }
 
-/// Clicking the title-band controls toggles the sidebar and the bottom terminal independently.
+/// The commands toggle the sidebar and the bottom terminal independently.
 #[gpui_kit::test]
-fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppContext) {
+fn the_commands_toggle_workspace_panels_independently(cx: &mut TestAppContext) {
   use gpui_kit::test::TestQueryExt as _;
 
   let data = scratch_data_dir();
@@ -198,15 +201,24 @@ fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppCon
     draw_every_window(cx);
   };
 
+  let toggle_sidebar = |cx: &mut TestAppContext| {
+    cx.dispatch_action(handle, ws_ui::ToggleSidePanel);
+    draw_every_window(cx);
+  };
+  let toggle_bottom = |cx: &mut TestAppContext| {
+    cx.dispatch_action(handle, ws_ui::ToggleBottomTerminal);
+    draw_every_window(cx);
+  };
+
   // Collapse the sidebar, open the bottom terminal, and restore the sidebar while it remains open.
   verify(cx, true, false);
-  click(cx, "toggle-sidebar");
+  toggle_sidebar(cx);
   verify(cx, false, false);
-  click(cx, "toggle-bottom-terminal");
+  toggle_bottom(cx);
   verify(cx, false, true);
-  click(cx, "toggle-sidebar");
+  toggle_sidebar(cx);
   verify(cx, true, true);
-  click(cx, "toggle-bottom-terminal");
+  toggle_bottom(cx);
   verify(cx, true, false);
 
   // The rail opens a full terminal area, then restores the existing sidebar on the second click.
@@ -219,8 +231,6 @@ fn title_band_controls_toggle_workspace_panels_independently(cx: &mut TestAppCon
 /// Opening Git leaves remote refs alone until the user clicks Fetch in the toolbar.
 #[gpui_kit::test]
 fn opening_git_requires_a_manual_fetch_before_pulling(cx: &mut TestAppContext) {
-  use gpui_kit::test::TestEventExt as _;
-
   let data = scratch_data_dir();
   let upstream = data.path().join("upstream");
   let project = data.path().join("project");
@@ -255,28 +265,23 @@ fn opening_git_requires_a_manual_fetch_before_pulling(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  // Explorer, Search and Git occupy the first three rows under the title bar.
-  let click_rail = |cx: &mut TestAppContext, row: f32| {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      let title = window.find("title-bar").bounds();
-      let terminal = window.find("terminal-full-toggle").bounds();
-      let y = title.bottom() + gpui_kit::rems(1.75 + row * 2.5).to_pixels(window.rem_size());
-      let point = gpui_kit::point(terminal.center().x, y);
-      window.pointer_move(point, None, cx);
-      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    })
-    .unwrap();
+  // Code is a button on the rail; Changes is chosen from the plus menu of the pane row.
+  let click_tab = |cx: &mut TestAppContext, tab: &'static str| {
+    // Changes is a tab of the pane row, reached from its plus menu, which runs this command.
+    if tab == "changes-view" {
+      cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+    } else {
+      cx.update_window(handle, |_, window, cx| window.click(tab, cx)).unwrap();
+    }
     draw_every_window(cx);
   };
 
   // Neither opening the project nor selecting Git contacts the remote.
   assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
-  click_rail(cx, 2.);
+  click_tab(cx, "changes-view");
   assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
-  click_rail(cx, 0.);
-  click_rail(cx, 2.);
+  click_tab(cx, "code-view");
+  click_tab(cx, "changes-view");
   assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
 
   // Fetch updates the tracking ref, so a second toolbar click can pull the incoming commit.
@@ -287,6 +292,150 @@ fn opening_git_requires_a_manual_fetch_before_pulling(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
   draw_every_window(cx);
   assert_eq!(git(&project, &["rev-parse", "HEAD"]), incoming);
+}
+
+/// A commit of the graph unfolds into the files it changed when clicked.
+#[gpui_kit::test]
+fn a_commit_in_the_graph_unfolds_into_its_files(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&project)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+  };
+  git(&["init", "-b", "topic"]);
+  fs::write(project.join("notes.txt"), "one\n").unwrap();
+  git(&["add", "notes.txt"]);
+  git(&["commit", "-m", "Add notes"]);
+  let commit = git(&["rev-parse", "HEAD"]);
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  // The graph is the third segment of the Git view switch, at the right end of its header row.
+  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(190.), gpui_kit::px(16.)), cx)).unwrap();
+  draw_every_window(cx);
+  let row = SharedString::from(format!("commit-{commit}"));
+  cx.update_window(handle, |_, window, cx| window.click(row, cx)).unwrap();
+  draw_every_window(cx);
+  // The window keeps the project under the path it was added with; the file row is named by commit and path.
+  let file = format!("graph-file-{commit}-notes.txt");
+  cx.update_window(handle, |_, window, _| {
+    assert!(window.elements().iter().any(|element| format!("{:?}", element.path()).contains(&file)), "the changed file is listed");
+  })
+  .unwrap();
+}
+
+/// A card of the activity list opens its conversation in a drawer, which its close button puts away.
+#[gpui_kit::test]
+fn an_activity_card_opens_its_conversation_in_a_drawer(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let conversation = ws_conversation::Conversation::new(project.clone(), project, "claude");
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The rail is plain elements, so it is clicked by position: Activity is its first button.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!drawn(window, "activity-drawer"), "no drawer before a card is chosen");
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the card");
+    let point = card.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // Until the drawer has slid in, its buttons are outside the window.
+  cx.executor().advance_clock(std::time::Duration::from_millis(250));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(drawn(window, "activity-drawer") && drawn(window, "chat-view"), "the conversation is in the drawer");
+    window.click("activity-drawer-close", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!drawn(window, "activity-drawer"), "the drawer is put away");
+  })
+  .unwrap();
+}
+
+/// The palette draws its own search field: the arrows move through the list from it and Enter runs the highlighted entry.
+#[gpui_kit::test]
+fn the_palette_moves_with_the_arrows_and_runs_with_enter(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (first, second, third) = (data.path().join("qq-first"), data.path().join("qq-second"), data.path().join("qq-third"));
+  for project in [&first, &second, &third] {
+    fs::create_dir_all(project).unwrap();
+  }
+  let list = serde_json::json!({ "projects": [{ "path": first }, { "path": second }, { "path": third }], "active": first });
+  fs::write(data.path().join("projects.json"), list.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::OpenCommandPalette);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "qq");
+  draw_every_window(cx);
+  // The second entry of the list is the second project.
+  cx.simulate_keystrokes(handle, "down");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("projects.json")).unwrap()).unwrap();
+  assert_eq!(saved["active"], serde_json::json!(second));
 }
 
 #[gpui_kit::test]
@@ -361,8 +510,6 @@ fn open_window_with_trust_grants(cx: &mut TestAppContext, trusted: bool, grants:
 /// Changing branches through the toolbar refreshes the History picker while it is open.
 #[gpui_kit::test]
 fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppContext) {
-  use gpui_kit::test::TestEventExt as _;
-
   let (data, handle) = open_window_with_project(cx);
   let root = data.path().join("project");
   let git = |args: &[&str]| {
@@ -384,22 +531,13 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(6.75).to_pixels(window.rem_size()));
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
   })
   .unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let tabs = window.find("git-view-header").bounds();
-    let point = gpui_kit::point(tabs.origin.x + tabs.size.width * 0.75, tabs.center().y);
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    window.within("git-view-switch").click(1usize, cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -428,7 +566,7 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
 /// Search rows share the viewport width, and the current file stays visible when its matches scroll.
 #[gpui_kit::test]
 fn search_pins_the_current_file_above_full_width_results(cx: &mut TestAppContext) {
-  use gpui_kit::{point, px, PlatformInput, ScrollDelta, ScrollEvent, SharedString};
+  use gpui_kit::{point, px, PlatformInput, ScrollDelta, ScrollEvent};
 
   let (data, handle) = open_window_with_project(cx);
   let folder = data.path().join("project").join("a-long-folder-name-for-search-results").join("nested");
@@ -467,27 +605,6 @@ fn search_pins_the_current_file_above_full_width_results(cx: &mut TestAppContext
   .unwrap();
 }
 
-/// Runs the action in the window the way a button or a shortcut does, then draws the result.
-fn toggle_project_settings(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
-  cx.update_window(handle, |_, window, cx| window.dispatch_action(Box::new(ws_ui::ToggleProjectSettings), cx)).expect("dispatch");
-  cx.run_until_parked();
-  cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("draw");
-}
-
-fn settings_view_is_open(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> bool {
-  cx.update_window(handle, |_, window, _| window.try_find("settings-save").is_some()).expect("look at the window")
-}
-
-#[gpui_kit::test]
-fn the_project_settings_view_opens_and_closes_from_the_activity_bar(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project(cx);
-  assert!(!settings_view_is_open(cx, handle), "the settings view is not open yet");
-  toggle_project_settings(cx, handle);
-  assert!(settings_view_is_open(cx, handle), "the settings view takes the main area");
-  toggle_project_settings(cx, handle);
-  assert!(!settings_view_is_open(cx, handle), "the button closes the settings view again");
-}
-
 #[gpui_kit::test]
 fn go_to_file_opens_and_draws_its_list(cx: &mut TestAppContext) {
   let (data, handle) = open_window_with_project(cx);
@@ -516,10 +633,9 @@ fn a_first_launch_without_projects_offers_the_welcome_once(cx: &mut TestAppConte
   draw_every_window(cx);
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  // The full-window screen comes first; its one button leads on to the optional steps.
+  // The full-window screen comes first; its one button leads into the app.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("welcome-add-project").is_none());
     let point = window.find("welcome-start").bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
@@ -529,8 +645,7 @@ fn a_first_launch_without_projects_offers_the_welcome_once(cx: &mut TestAppConte
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("welcome-start").is_none());
-    assert!(window.try_find("welcome-add-project").is_some() && window.try_find("welcome-skip").is_some());
+    assert!(window.try_find("welcome-start").is_none() && window.try_find("terminal-full-toggle").is_some(), "the workspace is shown");
   })
   .expect("read the window");
   // It is remembered as shown, so the next launch does not repeat it.
@@ -602,29 +717,6 @@ fn recovered_edits_open_as_a_tab_and_require_approval_to_overwrite_a_changed_dis
   cx.executor().advance_clock(std::time::Duration::from_millis(500));
   cx.run_until_parked();
   assert!(ws_storage::RecoveryJournal::new(data.path()).load().unwrap().0.is_empty());
-}
-
-#[gpui_kit::test]
-fn project_editor_settings_save_changes_from_the_editor_page(cx: &mut TestAppContext) {
-  let (data, handle) = open_window_with_project(cx);
-  toggle_project_settings(cx, handle);
-  cx.update_window(handle, |_, window, cx| {
-    use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
-    let page = gpui_kit::ElementId::from("project-settings-page-Editor");
-    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Editor page navigation label").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    window.render_frame(cx);
-    assert!(window.try_find("project-tab-width").is_some());
-    window.click("project-format-on-save", cx);
-  })
-  .unwrap();
-  cx.run_until_parked();
-
-  let projects = ws_storage::ProjectList::load(&data.path().join("projects.json"));
-  assert!(projects.projects[0].editor.format_on_save);
 }
 
 #[gpui_kit::test]
@@ -787,26 +879,29 @@ fn an_untrusted_project_does_not_run_its_scripts(cx: &mut TestAppContext) {
   assert!(!data.path().join("trust.json").exists(), "asking must not trust the project by itself");
 }
 
-/// The status bar shows whether the open project is trusted.
-#[gpui_kit::test]
-fn the_status_bar_shows_that_a_project_is_restricted(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project_trust(cx, false);
-  cx.update_window(handle, |_, window, _| {
-    assert!(window.try_find("status-untrusted").is_some(), "an untrusted project says so");
-    assert!(window.try_find("status-trusted").is_none());
-  })
-  .unwrap();
-}
-
-/// A trusted project says so, and the trust page lists it with the secrets it may receive and takes its trust back.
+/// The trust page lists a trusted project with the secrets it may receive and takes its trust back.
 #[gpui_kit::test]
 fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
   let grants = serde_json::json!([{ "secret": "EXAMPLE_KEY", "project": "{project}", "process": null }]);
   let (data, handle) = open_window_with_trust_grants(cx, true, grants);
   let canonical = data.path().join("project").canonicalize().unwrap();
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  // The menu scrolls inside the modal: the search brings the page to its top.
+  cx.dispatch_action(handle, ws_ui::FocusSettingsSearch);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "trust");
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
-    assert!(window.try_find("status-trusted").is_some(), "a trusted project says so");
-    window.click("status-trusted", cx);
+    window.render_frame(cx);
+    // A menu entry is a plain element, so it is found through the label inside it and clicked there.
+    let page = gpui_kit::ElementId::from("settings-page-Trust");
+    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Trust is in the menu").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -827,6 +922,38 @@ fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext
     assert!(window.try_find(format!("trust-revoke-{}", canonical.display())).is_none(), "the page no longer lists the project");
   })
   .unwrap();
+}
+
+/// The agent pages under Settings draw, and a switch on them is kept with the preferences.
+#[gpui_kit::test]
+fn the_agent_settings_pages_draw_and_keep_a_choice(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  for name in ["Automations", "Agents"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let page = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("settings-page-{name}")));
+      let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("default-agent").is_some());
+    window.click("agent-plan", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.run_until_parked();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
+  assert_eq!(saved.pointer("/agents/plan").or_else(|| saved.pointer("/data/agents/plan")), Some(&serde_json::json!(true)), "{saved}");
 }
 
 #[gpui_kit::test]
@@ -937,10 +1064,9 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
 
   cx.update_window(cx.windows()[0], |_, window, cx| {
     // Enter Extensions through the rail, then choose the installed entry.
-    // The rail is plain elements, so it is clicked by position: Explorer, Search, Git and the terminal, then Extensions below the divider.
-    let title = window.find("title-bar").bounds();
+    // The rail is plain elements, so it is clicked by position: Extensions is the first button below the divider after the terminal.
     let terminal = window.find("terminal-full-toggle").bounds();
-    let rail = point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75 + 4. * 2.5).to_pixels(window.rem_size()));
+    let rail = point(terminal.center().x, terminal.center().y + gpui_kit::rems(2.9).to_pixels(window.rem_size()));
     window.pointer_move(rail, None, cx);
     window.pointer_down(rail, MouseButton::Left, cx);
     window.pointer_up(rail, MouseButton::Left, cx);
@@ -955,6 +1081,9 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
     window.pointer_move(row, None, cx);
     window.pointer_down(row, MouseButton::Left, cx);
     window.pointer_up(row, MouseButton::Left, cx);
+    window.render_frame(cx);
+    // The page rises into the title band once the sidebar's edge is measured, which takes one more frame.
+    window.render_frame(cx);
     window.render_frame(cx);
     let title = window
       .elements()
@@ -982,7 +1111,7 @@ fn extension_details_can_be_selected_and_copied(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn git_diff_copies_the_word_or_line_selected_by_multiple_clicks(cx: &mut TestAppContext) {
   use gpui_kit::{
-    point, px, rems,
+    point, px,
     test::{TestEventExt as _, TestQueryExt as _},
     ElementId, InputEvent as _, KeyBinding, MouseButton, MouseDownEvent,
   };
@@ -1004,15 +1133,11 @@ fn git_diff_copies_the_word_or_line_selected_by_multiple_clicks(cx: &mut TestApp
   draw_every_window(cx);
   let handle = cx.windows()[0];
 
+  // Open Git in the side panel, then select the untracked file in Changes.
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
-    // Open Git from the rail and select the untracked file in Changes.
     window.render_frame(cx);
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let git = point(terminal.center().x, title.bottom() + rems(6.75).to_pixels(window.rem_size()));
-    window.pointer_move(git, None, cx);
-    window.pointer_down(git, MouseButton::Left, cx);
-    window.pointer_up(git, MouseButton::Left, cx);
     let row = ElementId::from("change-row-example.txt");
     let file = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("changed file").bounds().center();
     window.pointer_move(file, None, cx);
@@ -1342,6 +1467,12 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
     for family in ["typescript", "rust", "python", "go", "swift", "cpp"] {
       assert!(window.try_find(gpui_kit::SharedString::from(format!("server-enabled-{family}"))).is_some(), "{family} is listed");
     }
+    eprintln!(
+      "DEBUG {:?} {:?} {:?}",
+      window.find("server-enabled-go").bounds(),
+      window.viewport_size(),
+      window.find("server-enabled-typescript").bounds()
+    );
     window.click("server-enabled-go", cx);
   })
   .unwrap();
@@ -1538,6 +1669,124 @@ fn the_theme_editor_opens_and_draws(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn settings_open_in_a_modal_over_the_window_and_close_returns_to_it(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The window keeps its rail under the modal, and the modal is a window of its own, not the whole area.
+    let close = window.try_find("settings-close").expect("the modal has a close button").bounds();
+    let title = window.find("title-bar").bounds();
+    assert!(close.left() > gpui_kit::rems(8.).to_pixels(window.rem_size()), "the modal does not start at the window's edge: {close:?}");
+    assert!(close.top() > title.bottom(), "the modal sits under the title band: {close:?}");
+    // A menu entry is a plain element, so it is found through the label inside it and clicked there.
+    let page = gpui_kit::ElementId::from("settings-page-Appearance");
+    let entry = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Appearance is in the menu");
+    let point = entry.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    window.render_frame(cx);
+    assert!(window.try_find("custom-colors").is_some(), "the theme settings are on the Appearance page");
+    window.click("settings-close", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-close").is_none(), "Close leaves Settings");
+  })
+  .unwrap();
+}
+
+/// A command of the window chosen in the palette runs after the workspace is free again, not inside its update.
+#[gpui_kit::test]
+fn a_command_chosen_in_the_palette_runs(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenCommandPalette);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "Show Welcome");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("welcome-start").is_some(), "the welcome screen is shown");
+  })
+  .unwrap();
+}
+
+/// Closing an edited tab and answering Save writes the file and closes the tab.
+#[gpui_kit::test]
+fn closing_an_edited_tab_can_save_it(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  // Exercise the opt-in background save path in the split editor.
+  ws_storage::Preferences { auto_save: false, welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let first = project.join("first.txt");
+  let second = project.join("second.txt");
+  fs::write(&first, "first source").unwrap();
+  fs::write(&second, "second source").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let open = |cx: &mut TestAppContext, path: &Path| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", path.display())));
+      let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("file in the explorer").bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+
+  // The split gives the editor the keyboard, as in the test above.
+  open(cx, &first);
+  cx.dispatch_action(handle, ws_ui::ToggleEditorSplit);
+  draw_every_window(cx);
+  open(cx, &second);
+  cx.update_window(handle, |_, window, cx| window.input("edited ", cx)).unwrap();
+  draw_every_window(cx);
+  cx.dispatch_action(handle, ws_ui::CloseTab);
+  draw_every_window(cx);
+  assert!(cx.has_pending_prompt(), "the editor asks what to do with the changes");
+  cx.simulate_prompt_answer("Save");
+  draw_every_window(cx);
+  assert!(fs::read_to_string(&second).unwrap().contains("edited "));
+}
+
+/// The Backup page asks where the copy in R2 goes, and nothing can be uploaded before that is saved.
+#[gpui_kit::test]
+fn the_backup_page_offers_cloudflare_r2(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::ShowBackupSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("r2-save").is_some() && window.try_find("r2-upload").is_some());
+  })
+  .unwrap();
+  assert!(!data.path().join("r2.json").exists(), "opening the page sets nothing up");
+}
+
+#[gpui_kit::test]
 fn settings_pages_are_chosen_with_the_keyboard(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
@@ -1565,7 +1814,7 @@ fn layouts_and_zen_mode_arrange_the_window(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("leave-zen").is_some() && window.try_find("toggle-sidebar").is_none());
+    assert!(window.try_find("leave-zen").is_some() && window.try_find("terminal-full-toggle").is_none());
   })
   .unwrap();
   cx.dispatch_action(handle, ws_ui::ToggleZenMode);
@@ -1573,17 +1822,15 @@ fn layouts_and_zen_mode_arrange_the_window(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("toggle-sidebar").is_some() && !shows_a_terminal(window));
+    assert!(window.try_find("terminal-full-toggle").is_some() && !shows_a_terminal(window));
   })
   .unwrap();
 }
 
 #[gpui_kit::test]
 fn the_layout_survives_a_resize_and_a_project_switch(cx: &mut TestAppContext) {
-  use gpui_kit::SharedString;
-
   let data = scratch_data_dir();
-  let [first, second] = ["first", "second"].map(|name| data.path().join(name));
+  let [first, second] = ["qq-first", "qq-second"].map(|name| data.path().join(name));
   for project in [&first, &second] {
     fs::create_dir_all(project).unwrap();
   }
@@ -1603,13 +1850,7 @@ fn the_layout_survives_a_resize_and_a_project_switch(cx: &mut TestAppContext) {
   draw_every_window(cx);
   // To the second project and back: each project keeps what it showed.
   for project in [&second, &first] {
-    let tab = SharedString::from(format!("favorite-project-{}", project.display()));
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.click(tab, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
+    switch_from_palette(cx, handle, project);
   }
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -1618,11 +1859,21 @@ fn the_layout_survives_a_resize_and_a_project_switch(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// Switches the window to `project` as the user does without the keys of a list: its name in the command palette.
+fn switch_from_palette(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, project: &Path) {
+  cx.dispatch_action(handle, ws_ui::OpenCommandPalette);
+  draw_every_window(cx);
+  cx.simulate_input(handle, project.file_name().and_then(|name| name.to_str()).expect("a folder name"));
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+}
+
 /// Whether a terminal pane is drawn, told by the menu button of its header.
 fn shows_a_terminal(window: &mut gpui_kit::Window) -> bool {
   use gpui_kit::test::TestQueryExt as _;
 
-  window.elements().iter().any(|element| format!("{:?}", element.path().last()).contains("terminal-menu-"))
+  window.elements().iter().any(|element| format!("{:?}", element.path().last()).contains("terminal-hide-"))
 }
 
 /// Switching projects through the project menu keeps what each project had open, and an edit that was not saved is still there, unsaved,
@@ -1630,7 +1881,7 @@ fn shows_a_terminal(window: &mut gpui_kit::Window) -> bool {
 #[gpui_kit::test]
 fn switching_projects_keeps_each_projects_tabs_and_unsaved_edits(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
-  let (first, second) = (data.path().join("first"), data.path().join("second"));
+  let (first, second) = (data.path().join("qq-first"), data.path().join("qq-second"));
   for (project, file, text) in [(&first, "one.txt", "first project"), (&second, "two.txt", "second project")] {
     fs::create_dir(project).unwrap();
     fs::write(project.join(file), text).unwrap();
@@ -1669,20 +1920,7 @@ fn switching_projects_keeps_each_projects_tabs_and_unsaved_edits(cx: &mut TestAp
     .unwrap();
     draw_every_window(cx);
   };
-  let switch_to = |cx: &mut TestAppContext, project: &Path| {
-    cx.update_window(handle, |_, window, cx| window.click("repository-trigger", cx)).unwrap();
-    draw_every_window(cx);
-    let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("project-row-{}", project.display())));
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("project in the menu").bounds().center();
-      window.pointer_move(point, None, cx);
-      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  };
+  let switch_to = |cx: &mut TestAppContext, project: &Path| switch_from_palette(cx, handle, project);
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   // An edit in the first project that is not saved.
@@ -1690,7 +1928,7 @@ fn switching_projects_keeps_each_projects_tabs_and_unsaved_edits(cx: &mut TestAp
   // The keyboard goes to the editor once the user has clicked into it.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("input-state", cx);
+    window.within("dock-area").click("input-state", cx);
     window.input("edited ", cx)
   })
   .unwrap();
@@ -1730,10 +1968,8 @@ fn switching_projects_keeps_each_projects_tabs_and_unsaved_edits(cx: &mut TestAp
 /// and must not appear among the files of the one now open.
 #[gpui_kit::test]
 fn a_search_started_in_one_project_does_not_land_in_the_next(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   let data = scratch_data_dir();
-  let (first, second) = (data.path().join("first"), data.path().join("second"));
+  let (first, second) = (data.path().join("qq-first"), data.path().join("qq-second"));
   for project in [&first, &second] {
     fs::create_dir(project).unwrap();
   }
@@ -1760,18 +1996,7 @@ fn a_search_started_in_one_project_does_not_land_in_the_next(cx: &mut TestAppCon
   cx.run_until_parked();
 
   // The window moves to the second project while the first one's search is waiting.
-  cx.update_window(handle, |_, window, cx| window.click("repository-trigger", cx)).unwrap();
-  draw_every_window(cx);
-  let row = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("project-row-{}", second.display())));
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let point = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("project in the menu").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  switch_from_palette(cx, handle, &second);
 
   // Time passes; the old search would have run by now.
   cx.executor().advance_clock(std::time::Duration::from_millis(400));
@@ -1795,4 +2020,172 @@ fn a_window_with_a_project_starts_and_draws_within_the_startup_budget(cx: &mut T
   let took = started.elapsed();
   eprintln!("startup to first draw: {took:?}");
   assert!(took < BUDGET, "starting took {took:?}, the budget is {BUDGET:?}");
+}
+
+/// The Git tab commits the ticked files with the message of its one box, and then says the tree is clean.
+#[gpui_kit::test]
+fn the_git_panel_commits_with_the_message_box(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(root.join("example.txt"), "first\n").unwrap();
+
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("side-panel-split").click("input-state", cx);
+  })
+  .unwrap();
+  cx.simulate_input(handle, "Add the example");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.click("commit", cx)).unwrap();
+  draw_every_window(cx);
+  draw_every_window(cx);
+  assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "Add the example");
+  assert!(git(&["status", "--porcelain"]).is_empty());
+}
+
+/// The activity list holds conversations only: a plain shell is not one.
+#[gpui_kit::test]
+fn the_activity_list_leaves_plain_shells_out(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  allow_shell_threads(cx);
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The rail is plain elements, so it is clicked by position: Activity is its first button.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let paths: Vec<String> = window.elements().into_iter().map(|element| format!("{:?}", element.path())).collect();
+    assert!(paths.iter().any(|path| path.contains("activity-empty")), "the list says it is empty");
+    assert!(!paths.iter().any(|path| path.contains("activity-session-")), "a shell is not listed");
+  })
+  .unwrap();
+}
+
+/// A saved conversation opened from the activity list shows its messages and the box for the next one.
+#[gpui_kit::test]
+fn a_saved_conversation_opens_from_the_activity_list(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("qq-chat");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Say hello", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Say hello", "at": 1 }, { "kind": "reply", "text": "Hello", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  cx.run_until_parked();
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  // The code view has no column of conversations: the conversation is reached from the activity list.
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // Activity is the first button of the rail, which is plain elements.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = card.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(250));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-drawer-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-send").is_some(), "the box for the next message");
+    // The conversation's title bar has no button for a new one: the list of threads has it.
+    assert!(window.try_find("chat-new").is_none());
+    assert!(window.try_find("chat-summary-button").is_some());
+  })
+  .unwrap();
+}
+
+// The rail's terminal belongs to no project: it opens beside the project's own terminals and gives way to them again.
+#[gpui_kit::test]
+fn the_computer_terminal_leaves_the_project_terminals_alone(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  for shown in [true, false] {
+    cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+    allow_shell_threads(cx);
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert_eq!(has_terminal_pane(window), shown);
+    })
+    .unwrap();
+  }
+}
+
+// The column beside the rail has a search field, the project filter and a button that starts a conversation of its own.
+#[gpui_kit::test]
+fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  // The column of sessions belongs to the Activity view.
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert!(data.path().join("threads").is_dir());
 }

@@ -1,0 +1,153 @@
+//! What the user chose for the coding agents: how a new conversation starts, changes to each agent, extra sign-ins and the
+//! prompts that run on a schedule. Kept with the profile's preferences.
+
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, path::PathBuf};
+
+/// All the choices about agents. Every field has a default, so an older or partial file still loads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentPreferences {
+  /// The id of the agent a new conversation starts with; empty takes the first one that is on.
+  pub default_agent: String,
+  /// The permission mode new conversations ask for, by name; empty leaves it to the agent's own settings.
+  pub mode: String,
+  /// Start in plan mode with the agents that have one.
+  pub plan: bool,
+  /// Show an agent that can talk as a conversation instead of running it in a terminal.
+  pub chat: bool,
+  /// Give a new conversation a worktree of its own instead of the project's folder.
+  pub worktree: bool,
+  /// What was changed on single agents, by id.
+  pub providers: BTreeMap<String, AgentProvider>,
+  /// The sign-ins added besides each agent's own.
+  pub accounts: Vec<AgentAccount>,
+  /// The account new conversations of an agent use, by agent id; none means the agent's own sign-in.
+  pub selected: BTreeMap<String, String>,
+  /// The prompts that start on a schedule.
+  pub automations: Vec<Automation>,
+}
+
+impl Default for AgentPreferences {
+  /// A conversation in a worktree of its own, with everything else left to the agent.
+  fn default() -> Self {
+    Self {
+      default_agent: String::new(),
+      mode: String::new(),
+      plan: false,
+      chat: true,
+      worktree: true,
+      providers: BTreeMap::new(),
+      accounts: Vec::new(),
+      selected: BTreeMap::new(),
+      automations: Vec::new(),
+    }
+  }
+}
+
+impl AgentPreferences {
+  /// The changes made to one agent; the defaults when there are none.
+  pub fn provider(&self, agent: &str) -> AgentProvider {
+    self.providers.get(agent).cloned().unwrap_or_default()
+  }
+
+  /// The added account new conversations of `agent` use, if one is chosen and still there.
+  pub fn selected_account(&self, agent: &str) -> Option<&AgentAccount> {
+    let id = self.selected.get(agent)?;
+    self.account(id).filter(|account| account.agent == agent)
+  }
+
+  /// An added account by its id.
+  pub fn account(&self, id: &str) -> Option<&AgentAccount> {
+    self.accounts.iter().find(|account| account.id == id)
+  }
+}
+
+/// What was changed on one agent. An empty text keeps what the agent is offered with.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentProvider {
+  pub disabled: bool,
+  /// The name shown in place of the built-in one.
+  pub label: String,
+  /// The program's name or path.
+  pub command: String,
+  /// The names of the model and effort new conversations ask for.
+  pub model: String,
+  pub effort: String,
+  /// The option the first message is given with.
+  pub prompt_flag: String,
+  /// The option that goes on with an earlier session.
+  pub resume_flag: String,
+}
+
+/// A second sign-in of an agent: the agent keeps it in a folder of its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentAccount {
+  pub id: String,
+  pub agent: String,
+  pub name: String,
+}
+
+impl AgentAccount {
+  /// The folder the agent keeps this sign-in in.
+  pub fn folder(&self) -> PathBuf {
+    crate::data_dir().join("agent-accounts").join(&self.id)
+  }
+}
+
+/// How often an automation runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Every {
+  Hour,
+  #[default]
+  Day,
+  Week,
+}
+
+impl Every {
+  /// Every choice, in the order it is offered.
+  pub const ALL: [Self; 3] = [Self::Hour, Self::Day, Self::Week];
+
+  /// The words shown for the choice.
+  pub fn label(self) -> &'static str {
+    match self {
+      Self::Hour => "Every hour",
+      Self::Day => "Every day",
+      Self::Week => "Every week",
+    }
+  }
+
+  /// The time between two runs, in seconds.
+  pub fn seconds(self) -> u64 {
+    match self {
+      Self::Hour => 60 * 60,
+      Self::Day => 24 * 60 * 60,
+      Self::Week => 7 * 24 * 60 * 60,
+    }
+  }
+}
+
+/// A prompt an agent is given again and again while the app is open.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Automation {
+  pub id: String,
+  pub name: String,
+  pub project: PathBuf,
+  pub agent: String,
+  pub prompt: String,
+  pub every: Every,
+  pub enabled: bool,
+  /// When it last started, in seconds since the epoch; a new one counts from when it was made.
+  pub last_run: u64,
+}
+
+impl Automation {
+  /// Whether it should start at `now`. A time missed while the app was closed counts once.
+  pub fn due(&self, now: u64) -> bool {
+    self.enabled && now.saturating_sub(self.last_run) >= self.every.seconds()
+  }
+}

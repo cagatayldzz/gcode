@@ -138,6 +138,11 @@ impl ForegroundActivity {
     }
   }
 
+  /// Whether the group reports its work in the title, as assistants that hold a conversation do.
+  fn is_conversation(&self, group: u32) -> bool {
+    self.title_activity.lock().unwrap_or_else(|error| error.into_inner()).is_some_and(|(tracked_group, _)| tracked_group == group)
+  }
+
   /// Use the tracking state for the requested group to decide whether foreground work is active.
   fn is_working(&self, group: u32) -> bool {
     self.title_activity.lock().unwrap_or_else(|error| error.into_inner()).is_none_or(|(tracked_group, working)| tracked_group != group || working)
@@ -339,9 +344,36 @@ impl Session {
     })
   }
 
-  /// A background-safe check for a job that has taken control of the shell's terminal.
-  /// An idle shell owns the foreground process group itself.
+  /// A background-safe check for a job that has taken control of the shell's terminal and is working.
   pub fn foreground_job_probe(&self) -> Option<impl Fn() -> bool + Clone + Send + 'static> {
+    #[cfg(unix)]
+    {
+      let group = self.foreground_group_probe()?;
+      let foreground = self.foreground.clone()?;
+      Some(move || group().is_some_and(|group| foreground.is_working(group)))
+    }
+    #[cfg(not(unix))]
+    {
+      None::<fn() -> bool>
+    }
+  }
+
+  /// A background-safe check of whether a process group holds a conversation with an assistant.
+  pub fn conversation_probe(&self) -> Option<impl Fn(u32) -> bool + Clone + Send + 'static> {
+    #[cfg(unix)]
+    {
+      let foreground = self.foreground.clone()?;
+      Some(move |group| foreground.is_conversation(group))
+    }
+    #[cfg(not(unix))]
+    {
+      None::<fn(u32) -> bool>
+    }
+  }
+
+  /// A background-safe read of the process group that has taken control of the shell's terminal, whether it works or waits.
+  /// An idle shell owns the foreground process group itself.
+  pub fn foreground_group_probe(&self) -> Option<impl Fn() -> Option<u32> + Clone + Send + 'static> {
     #[cfg(unix)]
     {
       let foreground = self.foreground.clone()?;
@@ -349,28 +381,28 @@ impl Session {
       #[cfg(target_os = "macos")]
       let login_shell_id = self.starts_through_login.then(|| Arc::new(OnceLock::new()));
       Some(move || {
-        let Some(group_id) = foreground.group_id() else { return false };
+        let group_id = foreground.group_id()?;
         if group_id == child_id {
-          return false;
+          return None;
         }
         #[cfg(target_os = "macos")]
         if let Some(shell_id) = &login_shell_id {
           let id = shell_id.get().copied().unwrap_or_else(|| macos_shell_id(child_id));
           if id == child_id {
             // The real shell may not exist yet while login is starting.
-            return false;
+            return None;
           }
           let _ = shell_id.set(id);
           if group_id == id {
-            return false;
+            return None;
           }
         }
-        foreground.is_working(group_id)
+        Some(group_id)
       })
     }
     #[cfg(not(unix))]
     {
-      None::<fn() -> bool>
+      None::<fn() -> Option<u32>>
     }
   }
 
@@ -794,4 +826,36 @@ fn unwrap_shell_prompt_padding<T>(term: &mut Term<T>) {
       row[last].flags.remove(Flags::WRAPLINE);
     }
   }
+}
+
+/// The name of the program that leads a process group, as a person would call it; `None` when the system does not tell.
+pub fn program_name(group: u32) -> Option<String> {
+  #[cfg(unix)]
+  {
+    let invocation = ws_process::Invocation::new("/bin/ps").args(["-o", "command=", "-p", &group.to_string()]).timeout(NAME_LIMIT);
+    command_name(&ws_process::run(&invocation, None).ok()?.stdout)
+  }
+  #[cfg(not(unix))]
+  {
+    let _ = group;
+    None
+  }
+}
+
+/// How long the system may take to name a program.
+#[cfg(unix)]
+const NAME_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The program a command line runs. An interpreter is named after the script it was given.
+pub fn command_name(command: &str) -> Option<String> {
+  let file = |word: &str| word.rsplit('/').next().unwrap_or(word).trim_start_matches('-').to_string();
+  let mut words = command.split_whitespace();
+  let program = file(words.next()?);
+  if matches!(program.as_str(), "node" | "bun" | "deno" | "python" | "python3" | "ruby") {
+    if let Some(script) = words.find(|word| !word.starts_with('-')).filter(|word| word.contains('/')) {
+      let script = file(script);
+      return Some(script.strip_suffix(".js").unwrap_or(&script).to_string());
+    }
+  }
+  Some(program).filter(|name| !name.is_empty())
 }

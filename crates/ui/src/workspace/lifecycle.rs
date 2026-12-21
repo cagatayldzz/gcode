@@ -5,8 +5,6 @@ use super::*;
 /// What the window shows for a project that is not open at the moment.
 #[derive(Default)]
 pub(super) struct ProjectView {
-  pub(super) sidebar_tab: SidebarTab,
-  pub(super) git_view: GitView,
   pub(super) terminal_open: bool,
   pub(super) terminal_place: TerminalPlace,
   pub(super) split_open: bool,
@@ -26,13 +24,16 @@ impl Workspace {
   pub(super) fn switch_project(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut ProjectList)) {
     self.hovered_folder = None;
     self.settling = None;
-    self.leave_project_settings();
+    self.leave_settings();
     let before = self.projects.active.clone();
     if let Some(root) = &before {
       self.leave_project(root, cx);
     }
     self.close_project_search(cx);
     change(&mut self.projects);
+    // A project that was opened stays in the navigator.
+    self.projects.list_active();
+    self.refresh_worktree_parents();
     // Commit messages and pull request listings belong to the project that requested them.
     if self.projects.active != before {
       self.commit_generation = None;
@@ -55,14 +56,13 @@ impl Workspace {
     self.compare_choices_task = None;
     self.history_limit = HISTORY_PAGE;
     self.selected_commit = None;
+    self.commit_files.clear();
     self.enter_project(before, window, cx);
   }
 
   /// Keep what the window shows for `root`, the project being left.
   fn leave_project(&mut self, root: &Path, cx: &mut Context<Self>) {
     let view = ProjectView {
-      sidebar_tab: self.sidebar_tab,
-      git_view: self.git_view,
       terminal_open: self.terminal_open,
       terminal_place: self.terminal_place,
       split_open: self.split_open,
@@ -74,7 +74,7 @@ impl Workspace {
     };
     self.explorer_selection.clear();
     self.selection_anchor = None;
-    // What the tab of the project being left shows comes from here on from what is remembered, which can be ten seconds old: remember
+    // What the row of the project being left shows comes from here on from what is remembered, which can be ten seconds old: remember
     // what the window knows now, so a push that just ended is not shown as waiting.
     let status = self.git.as_ref().map(|git| {
       let (changed, push) = git.status();
@@ -82,8 +82,8 @@ impl Workspace {
     });
     job_scope::remember_status(&mut self.project_status, root, status);
     // The commit message typed for it stays with it.
-    let draft =
-      Draft { summary: self.commit_summary.read(cx).value().to_string(), description: self.commit_description.read(cx).value().to_string() };
+    let (summary, description) = self.commit_parts(cx);
+    let draft = Draft { summary, description };
     self.retained.leave(root, view, draft);
   }
 
@@ -94,8 +94,9 @@ impl Workspace {
     let terminal_dock = self.settings.read(cx).preferences.terminal_dock;
     let (view, draft) = after.as_ref().map(|root| self.retained.enter(root)).unwrap_or_default();
     let view = view.unwrap_or_else(|| ProjectView { terminal_place: terminal_dock, ..ProjectView::default() });
-    self.sidebar_tab = view.sidebar_tab;
-    self.git_view = view.git_view;
+    // The left panel is not the project's: whatever it shows (the files, Git, search) stays when another project is opened, and so
+    // does the Git panel's page, so the work goes on in the same view.
+    self.system_terminal = false;
     self.terminal_open = view.terminal_open;
     self.terminal_place = view.terminal_place;
     self.split_open = view.split_open;
@@ -107,8 +108,9 @@ impl Workspace {
     // The filter text belongs to the project it was typed for; a project opened for the first time starts with none.
     self.changes_filter.update(cx, |input, cx| input.set_value(view.changes_filter, window, cx));
     self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
-    self.commit_summary.update(cx, |input, cx| input.set_value(draft.summary, window, cx));
-    self.commit_description.update(cx, |input, cx| input.set_value(draft.description, window, cx));
+    self.set_commit_message(&draft.summary, &draft.description, window, cx);
+    self.line_counts.clear();
+    self.line_counts_read = None;
     if let (Some(root), Some(file)) = (after.clone(), self.selected_change.clone()) {
       self.change_view.update(cx, |view, cx| view.show(root, file, None, cx));
     }
@@ -139,12 +141,11 @@ impl Workspace {
     }
     self.rows = after.as_ref().map(|root| explorer::rows(root, &self.expanded)).unwrap_or_default();
     self.refresh_with_explorer_reveal(None, cx);
-    if self.git_view == GitView::History {
+    if self.git_view != GitView::Changes {
       self.load_history(cx);
     }
     self.ensure_terminal(window, cx);
     self.warm_index(cx);
-    self.check_remote_rename(cx);
     if self.sidebar_tab == SidebarTab::Search {
       self.ensure_project_search(window, cx);
     }

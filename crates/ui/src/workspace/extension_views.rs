@@ -44,8 +44,9 @@ impl Workspace {
       let observer = cx.observe(&view, |_, _, cx| cx.notify());
       // The panel cannot open Settings itself, so the window does it when the view asks.
       let requests = cx.subscribe_in(&view, window, |this, _, event: &PanelViewEvent, window, cx| match event {
-        PanelViewEvent::OpenAccounts => this.open_settings_page("Accounts", window, cx),
+        PanelViewEvent::OpenAccounts => this.open_settings_page("Git accounts", window, cx),
         PanelViewEvent::AskTrust => this.trust_project(&TrustProject, window, cx),
+        PanelViewEvent::ShowDevice { id, name, detail } => this.show_device(id.clone(), name.clone().into(), detail.clone().into(), window, cx),
       });
       self.contributed.push(ContributedView {
         id,

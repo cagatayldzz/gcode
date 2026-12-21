@@ -249,16 +249,14 @@ impl Render for ExtensionsPanel {
     let overflows = self.list_scroll.max_offset().y > px(0.);
     v_flex()
       .size_full()
-      .child(h_flex().px_3().pt_3().pb_2().items_center().child(Label::new("Extensions").font_weight(FontWeight::SEMIBOLD)))
-      .child(
-        div().flex_none().px_3().pt_1().pb_3().border_b_1().border_color(palette.border).child(soft_input(&self.search, cx).bg(palette.background)),
-      )
+      // The tab above names the view: the list starts with the search field.
+      .child(div().flex_none().px_3().pt_3().pb_3().child(soft_input(&self.search, cx).bg(palette.background)))
       // The scrollbar has a strip of its own beside the list, as in History, shown only while the rows are taller than the list.
       .child(
         h_flex()
           .flex_1()
           .min_h_0()
-          .bg(palette.background)
+          .bg(crate::theme::surface(palette.background, cx))
           .child(
             div().flex_1().min_w_0().h_full().child(
               v_flex()
@@ -405,7 +403,7 @@ impl Render for ExtensionPage {
         }
       })
       .size_full()
-      .bg(palette.background)
+      .bg(crate::theme::surface(palette.background, cx))
       .child(
         h_flex()
           .gap_4()

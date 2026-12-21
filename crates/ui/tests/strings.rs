@@ -22,7 +22,7 @@ fn every_language_has_every_text_and_a_missing_one_falls_back() {
       assert!(!text(locale, key).is_empty() && text(locale, key) != key, "{key} in {locale:?}");
     }
   }
-  assert_ne!(text(Locale::Turkish, "welcome.skip"), text(Locale::English, "welcome.skip"));
+  assert_ne!(text(Locale::Turkish, "welcome.start"), text(Locale::English, "welcome.start"));
   // A key nobody translated shows the key, never an empty label.
   assert_eq!(text(Locale::Turkish, "no.such.key"), "no.such.key");
 }

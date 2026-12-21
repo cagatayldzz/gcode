@@ -114,7 +114,7 @@ fn a_project_keeps_its_name_icon_and_color_across_a_save() {
 
   // The folder's own name, or nothing, goes back to the default.
   list.set_appearance(&a, "atlas", None, None);
-  assert_eq!(list.projects[0], ws_storage::Project::new(a));
+  assert_eq!(list.projects[0], ws_storage::Project { listed: true, ..ws_storage::Project::new(a) });
   std::fs::remove_dir_all(dir).unwrap();
 }
 

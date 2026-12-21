@@ -59,7 +59,7 @@ impl PullRequestReview {
   // The account and repository of the open project, or why there is none.
   fn target(&self) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), SharedString> {
     self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| {
-      "No connected account serves this repository, or its token is missing from the Keychain. Connect it in Settings → Accounts.".into()
+      "No connected account serves this repository, or its token is missing from the Keychain. Connect it in Settings → Git accounts.".into()
     })
   }
 

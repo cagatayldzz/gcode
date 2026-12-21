@@ -682,7 +682,7 @@ pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name
         Provider::AzureDevOps => "the permission Code: Read, write & manage, and the right to manage the repository",
       };
       let message = format!(
-        "{} refused the request: renaming a repository needs {needs}. Change the token's permissions, or connect the account again with a new token in Settings → Accounts.",
+        "{} refused the request: renaming a repository needs {needs}. Change the token's permissions, or connect the account again with a new token in Settings → Git accounts.",
         connection.account.provider.label()
       );
       HostingError::new(ErrorKind::Permission, message)

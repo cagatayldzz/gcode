@@ -70,33 +70,9 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The button above the profile picker toggles the activity log panel in debug builds.
-  pub(super) fn render_activity_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if !cfg!(debug_assertions) {
-      return None;
-    }
-    let palette = colors(cx);
-    Some(
-      Button::new("activity-log-toggle")
-        .custom(
-          ButtonCustomVariant::new(cx)
-            .color(gpui_kit::transparent_black())
-            // The orange glyph identifies an active log while the button stays transparent.
-            .foreground(if self.activity_log.is_some() { palette.activity_accent } else { palette.rail_text })
-            .hover(palette.hover)
-            .active(gpui_kit::transparent_black()),
-        )
-        .selected(self.activity_log.is_some())
-        // Match the profile button's footprint while giving the debug glyph less visual weight.
-        .size_9()
-        .p_0()
-        .rounded_md()
-        .child(Icon::empty().path("icons/bug.svg").size_4())
-        .accessibility_label("Log Git commands and requests")
-        .tooltip("Log Git commands and requests")
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_activity_log(window, cx)))
-        .into_any_element(),
-    )
+  /// The View menu's command: shows or hides the log of Git commands and requests.
+  pub(super) fn toggle_activity_log_action(&mut self, _: &crate::ToggleActivityLog, window: &mut Window, cx: &mut Context<Self>) {
+    self.toggle_activity_log(window, cx);
   }
 
   /// Shows one sidebar control from update discovery through verification and restart.

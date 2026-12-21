@@ -51,6 +51,11 @@ impl Backend for Devices {
     Ok(())
   }
 
+  fn stop_ios(&self, id: &str) -> Result<(), String> {
+    self.log.lock().unwrap().push(format!("stop {id}"));
+    Ok(())
+  }
+
   fn delete_ios(&self, id: &str) -> Result<(), String> {
     self.log.lock().unwrap().push(format!("delete {id}"));
     Ok(())
@@ -160,4 +165,39 @@ fn android_rows_show_that_they_are_starting() {
   let panel = SimulatorPanel::new(Devices::new(true));
   assert_eq!(panel.pending(&Event::Select("android:Pixel_API_35".into())), Some("Starting…"));
   assert_eq!(panel.pending(&Event::Select("AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into())), Some("Opening…"));
+}
+
+/// The page of the main area lists the devices of both platforms, each with a button that starts it, and a button that reads them again.
+#[test]
+fn page_has_a_button_for_each_device_and_one_to_refresh() {
+  let devices = Devices::new(true);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  let mut buttons = Vec::new();
+  panel.view().page.expect("the panel has a page").walk(&mut |node| {
+    if let Node::Button { id, label, .. } = node {
+      buttons.push((id.clone(), label.clone()));
+    }
+  });
+  assert!(buttons.contains(&("open:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(), "Start".into())));
+  assert!(buttons.contains(&("open:android:Pixel_API_35".into(), "Start".into())));
+  assert!(buttons.iter().any(|(id, _)| id == "refresh"));
+  // The button of an Android row starts the emulator; the button of an iOS row asks the app to show that device itself.
+  send(&mut panel, Event::Click("open:android:Pixel_API_35".into()));
+  assert_eq!(devices.log(), vec!["open android:Pixel_API_35".to_string()]);
+  let effects = send(&mut panel, Event::Click("open:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into()));
+  assert!(matches!(effects.as_slice(), [Effect::ShowDevice { name, .. }] if name == "iPhone"));
+  assert_eq!(devices.log().len(), 1);
+}
+
+/// The stop button of a device's row turns that iOS device off and reads the list again.
+#[test]
+fn the_stop_button_reaches_the_backend() {
+  let devices = Devices::new(true);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  let effects = send(&mut panel, Event::Click("stop:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into()));
+  assert!(matches!(effects.as_slice(), [Effect::Notify(message)] if message == "Device turned off."));
+  assert_eq!(devices.log(), ["stop AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"]);
+  assert_eq!(panel.pending(&Event::Click("stop:x".into())), Some("Turning off…"));
 }

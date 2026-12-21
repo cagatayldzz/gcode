@@ -39,7 +39,7 @@ impl Workspace {
     self.zen = !self.zen;
     if self.zen {
       // Settings belong to the chrome that is being hidden.
-      self.leave_project_settings();
+      self.leave_settings();
       self.app_settings = None;
       // Focus must not stay in a part that is no longer drawn.
       self.focus_handle.focus(window, cx);
@@ -53,8 +53,9 @@ impl Workspace {
     self.zen = false;
     self.sidebar_visible = true;
     self.app_settings = None;
-    self.leave_project_settings();
-    if self.terminal_open {
+    self.leave_settings();
+    if self.terminal_visible() {
+      self.system_terminal = false;
       self.hide_terminal(window, cx);
     }
     self.remember_layout(cx);

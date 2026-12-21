@@ -1,5 +1,6 @@
 //! The application: startup, windows and key bindings. `apps/gcode-desktop` only calls [`run`].
 
+pub mod build_cleanup;
 pub mod keymap;
 mod shortcuts;
 
@@ -18,7 +19,7 @@ const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// the sketches at the end are announced and do nothing yet.
 fn extensions() -> Registry {
   let sketch = |id, name, description, icon| ws_extensions::planned(Info::new(id, name, description, "gcode", "0.0.0", icon));
-  let built: [Arc<dyn Extension>; 3] = [ws_issues::extension(), ws_notes::extension(), ws_simulator::extension()];
+  let built: [Arc<dyn Extension>; 2] = [ws_notes::extension(), ws_simulator::extension()];
   Registry::new(built.into_iter().chain([
     sketch("spotify", "Spotify", "Spotify, inside the app. In development.", "icons/music.svg"),
     sketch("youtube-music", "YouTube Music", "YouTube Music, inside the app. In development.", "icons/headphones.svg"),
@@ -69,6 +70,12 @@ pub fn run() {
     }
     cx.activate(true);
   });
+  // Only a development build has a source tree of its own to keep small.
+  #[cfg(debug_assertions)]
+  if let Some(mut child) = build_cleanup::prune_when_due(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")) {
+    // Waiting on another thread collects the process when it ends without holding up the start.
+    std::thread::spawn(move || child.wait());
+  }
   app.run(move |cx| {
     gpui_kit::init(cx);
     cx.activate(true);
@@ -81,6 +88,7 @@ pub fn run() {
       })
       .collect();
     shipped.extend([
+      bind("cmd-f", ws_ui::FocusSettingsSearch, Some("Workspace")),
       bind("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
       bind("cmd-x", CutEditorText, Some("Input && mode == editor")),
       bind("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),

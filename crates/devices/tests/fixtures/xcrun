@@ -1,0 +1,20 @@
+#!/bin/sh
+# A stand-in for Xcode's `xcrun simctl`: it records its arguments in the file named by FAKE_LOG and answers like the real tool.
+echo "$@" >> "$FAKE_LOG"
+case "$2" in
+  io)
+    # `simctl io <id> screenshot --type=<type> <file>`: the last argument is the file to write.
+    for last; do :; done
+    printf 'picture' > "$last"
+    ;;
+  ui)
+    # `simctl ui <id> appearance|content_size [value]`: reading prints a value, setting prints nothing.
+    if [ -z "$5" ]; then
+      case "$4" in
+        appearance) echo dark ;;
+        *) echo extra-large ;;
+      esac
+    fi
+    ;;
+esac
+exit 0

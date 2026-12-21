@@ -543,8 +543,7 @@ impl Workspace {
       return;
     }
     let files = self.selected_commit_files(git);
-    let mut summary = self.commit_summary.read(cx).value().to_string();
-    let mut description = self.commit_description.read(cx).value().to_string();
+    let (mut summary, mut description) = self.commit_parts(cx);
     self.committing = true;
     cx.notify();
     let work = cx.background_executor().spawn({
@@ -617,7 +616,7 @@ impl Workspace {
   /// Adds a `Co-authored-by` line for a person to the description of the commit box, once.
   pub(super) fn add_co_author(&mut self, name: &str, email: &str, window: &mut Window, cx: &mut Context<Self>) {
     let line = format!("Co-authored-by: {name} <{email}>");
-    let description = self.commit_description.read(cx).value().to_string();
+    let (summary, description) = self.commit_parts(cx);
     if description.lines().any(|existing| existing.trim().eq_ignore_ascii_case(&line)) {
       return;
     }
@@ -626,6 +625,6 @@ impl Workspace {
       next.push_str("\n\n");
     }
     next.push_str(&line);
-    self.commit_description.update(cx, |input, cx| input.set_value(next, window, cx));
+    self.set_commit_message(&summary, &next, window, cx);
   }
 }

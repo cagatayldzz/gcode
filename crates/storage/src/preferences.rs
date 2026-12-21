@@ -120,6 +120,34 @@ impl ThemeChoice {
   }
 }
 
+/// Which set of colors the light and dark appearances are painted with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaletteChoice {
+  /// The GitHub Default colors.
+  #[default]
+  GitHub,
+  /// Neutral grays: Carbon Light and Carbon Dark.
+  Carbon,
+}
+
+impl PaletteChoice {
+  /// Encode the palette as its persisted setting name.
+  fn name(self) -> &'static str {
+    match self {
+      Self::GitHub => "github",
+      Self::Carbon => "carbon",
+    }
+  }
+
+  /// Decode a palette setting and use the default for unknown values.
+  fn from_name(name: &str) -> Self {
+    match name {
+      "carbon" => Self::Carbon,
+      _ => Self::GitHub,
+    }
+  }
+}
+
 /// Which fonts the interface and the code use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontChoice {
@@ -168,6 +196,10 @@ impl FontChoice {
     }
   }
 }
+
+/// The range of the window's opacity, in percent. Lower than this the text stops being readable over a busy desktop.
+pub const MIN_WINDOW_OPACITY: u32 = 40;
+pub const MAX_WINDOW_OPACITY: u32 = 100;
 
 /// The smallest and largest configurable font sizes, in pixels.
 pub const FONT_SIZES: std::ops::RangeInclusive<u32> = 9..=24;
@@ -240,8 +272,14 @@ impl ActivityBarLayout {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
   pub theme: ThemeChoice,
+  /// The colors of each appearance.
+  pub palette: PaletteChoice,
   /// The fonts of the interface and of the code.
   pub font: FontChoice,
+  /// The family of code and terminals; empty follows the interface font.
+  pub code_font: String,
+  /// How solid the window is in the dark appearance, in percent; under 100 the desktop shows through.
+  pub window_opacity: u32,
   /// The folder new and cloned projects go into; `None` is the folder of the open project, else home.
   pub projects_dir: Option<PathBuf>,
   /// The size of the code in the editor and in changes, in pixels, within [`FONT_SIZES`].
@@ -252,6 +290,10 @@ pub struct Preferences {
   pub auto_save: bool,
   /// Reuse a temporary tab when files are opened with a single click.
   pub preview_editors: bool,
+  /// Hide the overview of the file at the right edge of the editor.
+  pub hide_minimap: bool,
+  /// The one-time setup of the device pane (simulators and emulators) was completed.
+  pub devices_ready: bool,
   /// The instructions the commit message generator follows besides its rules; `None` is the built-in text, `Some("")` none at all.
   pub commit_instructions: Option<String>,
   /// Ask GitHub for a newer release when the app starts.
@@ -268,7 +310,7 @@ pub struct Preferences {
   pub conventional_commits: bool,
   /// The order of the activity bar's buttons and which of them are hidden.
   pub activity_bar: ActivityBarLayout,
-  /// The width the user gave the sidebar, in pixels; `None` is the built-in width.
+  /// The width the user gave the left column, in pixels, the same in every view of the rail; `None` is the built-in width.
   pub sidebar_width: Option<u32>,
   /// The projects (their canonical folders) whose language servers the user approved: a server can run code from the project, so each
   /// project is approved once, and this list is how it is remembered.
@@ -296,6 +338,8 @@ pub struct Preferences {
   pub terminal_dock: TerminalDock,
   /// The experiments the user turned on; all are off by default.
   pub experiments: BTreeSet<Experiment>,
+  /// The choices about coding agents, their accounts and their automations.
+  pub agents: crate::AgentPreferences,
 }
 
 impl Default for Preferences {
@@ -303,12 +347,17 @@ impl Default for Preferences {
   fn default() -> Self {
     Self {
       theme: ThemeChoice::default(),
+      palette: PaletteChoice::default(),
       font: FontChoice::default(),
+      code_font: String::new(),
+      window_opacity: MAX_WINDOW_OPACITY,
       projects_dir: None,
       code_font_size: DEFAULT_CODE_FONT_SIZE,
       explorer_font_size: DEFAULT_EXPLORER_FONT_SIZE,
       auto_save: false,
       preview_editors: true,
+      hide_minimap: false,
+      devices_ready: false,
       commit_instructions: None,
       check_updates: true,
       worktrees: true,
@@ -330,6 +379,7 @@ impl Default for Preferences {
       sidebar_hidden: false,
       terminal_dock: TerminalDock::default(),
       experiments: BTreeSet::new(),
+      agents: Default::default(),
     }
   }
 }
@@ -349,6 +399,30 @@ impl Preferences {
     }
   }
 
+  /// Whether two sets of settings look the same: theme, colors, fonts and window opacity. These are shared by every profile.
+  pub fn same_appearance(&self, other: &Preferences) -> bool {
+    self.theme == other.theme
+      && self.palette == other.palette
+      && self.theme_colors == other.theme_colors
+      && self.window_opacity == other.window_opacity
+      && self.font == other.font
+      && self.code_font == other.code_font
+      && self.code_font_size == other.code_font_size
+      && self.explorer_font_size == other.explorer_font_size
+  }
+
+  /// Takes over everything the Appearance settings hold from `other`, leaving the rest of these settings as they are.
+  pub fn adopt_appearance(&mut self, other: &Preferences) {
+    self.theme = other.theme;
+    self.palette = other.palette;
+    self.theme_colors = other.theme_colors.clone();
+    self.window_opacity = other.window_opacity;
+    self.font = other.font;
+    self.code_font = other.code_font.clone();
+    self.code_font_size = other.code_font_size;
+    self.explorer_font_size = other.explorer_font_size;
+  }
+
   /// Reads the settings; a missing or damaged file gives the defaults.
   pub fn load(path: &Path) -> Self {
     let Some(root) = crate::read_document(path, &crate::PREFERENCES) else {
@@ -356,12 +430,20 @@ impl Preferences {
     };
     Self {
       theme: root.get("theme").and_then(Value::as_str).map(ThemeChoice::from_name).unwrap_or_default(),
+      palette: root.get("palette").and_then(Value::as_str).map(PaletteChoice::from_name).unwrap_or_default(),
       font: root.get("font").and_then(Value::as_str).map(FontChoice::from_name).unwrap_or_default(),
+      code_font: root.get("code_font").and_then(Value::as_str).unwrap_or_default().to_string(),
+      window_opacity: root
+        .get("window_opacity")
+        .and_then(Value::as_u64)
+        .map_or(MAX_WINDOW_OPACITY, |percent| (percent as u32).clamp(MIN_WINDOW_OPACITY, MAX_WINDOW_OPACITY)),
       projects_dir: root.get("projects_dir").and_then(Value::as_str).map(PathBuf::from),
       code_font_size: font_size(root.get("code_font_size"), DEFAULT_CODE_FONT_SIZE),
       explorer_font_size: font_size(root.get("explorer_font_size"), DEFAULT_EXPLORER_FONT_SIZE),
       auto_save: root.get("auto_save").and_then(Value::as_bool).unwrap_or(false),
       preview_editors: root.get("preview_editors").and_then(Value::as_bool).unwrap_or(true),
+      hide_minimap: root.get("hide_minimap").and_then(Value::as_bool).unwrap_or(false),
+      devices_ready: root.get("devices_ready").and_then(Value::as_bool).unwrap_or(false),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
@@ -386,6 +468,7 @@ impl Preferences {
       experiments: strings(root.get("experiments")).iter().filter_map(|id| Experiment::from_id(id)).collect(),
       enabled_language_servers: strings(root.get("enabled_language_servers")),
       offered_language_servers: strings(root.get("offered_language_servers")),
+      agents: root.get("agents").and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default(),
       language_server_programs: root
         .get("language_server_programs")
         .and_then(Value::as_object)
@@ -400,12 +483,17 @@ impl Preferences {
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({
       "theme": self.theme.name(),
+      "palette": self.palette.name(),
       "font": self.font.name(),
+      "code_font": self.code_font,
+      "window_opacity": self.window_opacity,
       "projects_dir": self.projects_dir.as_ref().map(|path| path.to_string_lossy()),
       "code_font_size": self.code_font_size,
       "explorer_font_size": self.explorer_font_size,
       "auto_save": self.auto_save,
       "preview_editors": self.preview_editors,
+      "hide_minimap": self.hide_minimap,
+      "devices_ready": self.devices_ready,
       "commit_instructions": self.commit_instructions,
       "check_updates": self.check_updates,
       "worktrees": self.worktrees,
@@ -425,6 +513,7 @@ impl Preferences {
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
       "experiments": self.experiments.iter().map(|experiment| experiment.id()).collect::<Vec<_>>(),
+      "agents": self.agents,
       "enabled_language_servers": self.enabled_language_servers,
       "offered_language_servers": self.offered_language_servers,
       "language_server_programs": self

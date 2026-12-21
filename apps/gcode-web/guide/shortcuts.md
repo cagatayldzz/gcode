@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Use the keyboard button in the status bar to see the active shortcuts. You can also press `⇧⌘P` to find a command and see its key binding beside it.
+Run **Keyboard Shortcuts** from the command palette to see the active shortcuts. You can also press `⇧⌘P` to find a command and see its key binding beside it.
 
 ## Everywhere
 
@@ -11,6 +11,10 @@ Use the keyboard button in the status bar to see the active shortcuts. You can a
 | `⇧⌘F` | Search in project |
 | `⌘S` | Save the open file |
 | `⌘W` | Close the open editor tab; pressed again, the remaining tabs from the last to the first (never the window). In a terminal it does nothing, so a running terminal is never closed by accident |
+| `⌥⌘B` | Show or hide the panel of files and changes |
+| `⌥⌘2` / `⌥⌘3` | Show Files or Changes in the side panel |
+| `⌥⌘4` | Review a pull request |
+| `⌥⌘5` / `⌥⌘6` | Show the project's terminals or the Simulator |
 | `⌘J` | Show or hide the terminals |
 | `⇧⌘M` | Mention projects (in terminals) |
 | `⇧⌘G` | Open the repository on its hosting service |
