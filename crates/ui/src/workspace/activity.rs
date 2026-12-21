@@ -2,16 +2,13 @@
 //! opens in. The page itself is in `approvals.rs`.
 
 use super::*;
-use crate::{
-  activity_state::{age, conversation_title, SessionState},
-  components::avatar_look,
-};
+use crate::activity_state::{age, conversation_title, SessionState};
 use gpui_kit::component::menu::PopupMenuItem;
 use std::time::Duration;
 use ws_conversation::Status;
 
 /// How wide the drawer of a conversation is, and how long it takes to slide in.
-const DRAWER_WIDTH: Rems = rems(38.);
+const DRAWER_WIDTH: Rems = rems(46.);
 const DRAWER_SLIDE: Duration = Duration::from_millis(160);
 
 /// The program column when the system does not name the program.
@@ -39,17 +36,6 @@ pub(super) struct Session {
 pub(super) enum Target {
   Terminal { tab: usize, pane: Entity<Terminal> },
   Chat(Entity<crate::chat::Chat>),
-}
-
-/// The icon and the color of a status.
-pub(super) fn status_look(status: Status, cx: &App) -> (&'static str, Hsla) {
-  let theme = cx.theme();
-  match status {
-    Status::Draft => ("status/draft.svg", theme.muted_foreground),
-    Status::Working => ("status/in-progress.svg", theme.warning),
-    Status::Approval => ("status/in-review.svg", theme.primary),
-    Status::Done => ("status/done.svg", theme.success),
-  }
 }
 
 impl Workspace {
@@ -209,86 +195,6 @@ impl Workspace {
     .into()
   }
 
-  /// Gives a button the mark of a status and the list that changes the conversation's status: shared by the row's mark and the drawer's chip.
-  fn status_menu(button: Button, chat: Entity<crate::chat::Chat>, status: Status, cx: &mut Context<Self>) -> impl IntoElement {
-    let (icon, tint) = status_look(status, cx);
-    let workspace = cx.entity();
-    let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
-    button.icon(Icon::empty().path(icon).text_color(tint)).tooltip(status.title()).dropdown_menu(move |mut menu, _, _| {
-      menu = menu.label("Status");
-      for (choice, (icon, tint)) in looks {
-        let (chat, workspace) = (chat.clone(), workspace.clone());
-        menu = menu.item(
-          PopupMenuItem::new(choice.title())
-            .icon(Icon::empty().path(icon).text_color(tint))
-            .checked(choice == status)
-            .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.set_chat_status(chat.clone(), choice, cx))),
-        );
-      }
-      menu
-    })
-  }
-
-  /// The row at the top of a conversation's drawer: its status (which can be changed here), its project, its assistant and its branch.
-  fn render_drawer_facts(&self, chat: &Entity<crate::chat::Chat>, session: &Session, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    let folder = chat.read(cx).conversation.folder.clone();
-    let branch = match &self.git {
-      Some(git) if self.projects.active.as_ref() == Some(&folder) => Some(git.branch.clone()),
-      _ => self.project_branches.get(&folder).cloned(),
-    };
-    let project = self.projects.projects.iter().find(|project| project.path == session.root);
-    let look = project.map(|project| avatar_look(project, false, cx));
-    // A fact is a soft pill like the choices under the message box; the project, the assistant and the branch are fixed once the
-    // conversation has started, so they are shown and not offered.
-    let pill = |id: &'static str| {
-      h_flex().id(id).h_8().px_2p5().gap_1p5().items_center().rounded_lg().border_1().border_color(palette.border).bg(palette.hover)
-    };
-    let status = Self::status_menu(
-      Button::new("activity-drawer-status").ghost().small().rounded_lg().label(session.status.title()).dropdown_caret(true),
-      chat.clone(),
-      session.status,
-      cx,
-    );
-    h_flex()
-      .flex_none()
-      .flex_wrap()
-      .gap_2()
-      .px_3()
-      .py_2()
-      .items_center()
-      .border_b_1()
-      .border_color(palette.border)
-      .child(status)
-      .child(
-        pill("activity-drawer-project")
-          .children(look.map(|look| {
-            div()
-              .size_4()
-              .flex()
-              .items_center()
-              .justify_center()
-              .rounded_sm()
-              .text_xs()
-              .text_color(look.text)
-              .when_some(look.fill, |avatar, fill| avatar.bg(fill))
-              .child(look.letter)
-          }))
-          .child(Label::new(session.project.clone()).text_color(palette.text)),
-      )
-      .child(
-        pill("activity-drawer-assistant")
-          .child(Icon::empty().path("icons/bot.svg").size_4().text_color(palette.text_secondary))
-          .child(Label::new(session.program.clone()).text_color(palette.text)),
-      )
-      .children(branch.map(|branch| {
-        pill("activity-drawer-branch")
-          .child(Icon::empty().path("icons/git-branch.svg").size_4().text_color(palette.text_secondary))
-          .child(Label::new(branch).text_color(palette.text))
-      }))
-      .into_any_element()
-  }
-
   /// Shows a conversation beside the list and hands it the keyboard.
   pub(super) fn open_activity_drawer(&mut self, id: SharedString, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
     self.activity_drawer = Some(id);
@@ -348,7 +254,7 @@ impl Workspace {
   }
 
   /// Puts the drawer away.
-  fn close_activity_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn close_activity_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.activity_drawer = None;
     self.clear_drawer_actions(cx);
     self.activity_focus.focus(window, cx);
@@ -408,10 +314,6 @@ impl Workspace {
               .on_click(cx.listener(|this, _, window, cx| this.close_activity_drawer(window, cx))),
           )
       }))
-      .children(match &session.target {
-        Target::Chat(chat) => Some(self.render_drawer_facts(chat, session, cx)),
-        Target::Terminal { .. } => None,
-      })
       .child(div().flex_1().min_h_0().child(body))
       // Named after the conversation, so that each one slides in.
       .with_animation(id, Animation::new(DRAWER_SLIDE).with_easing(ease_out_quint()), |panel, progress| {
