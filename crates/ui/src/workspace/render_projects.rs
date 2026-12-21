@@ -32,7 +32,7 @@ impl Workspace {
       )
   }
 
-  /// The title band beside the window buttons: the project the Activity cards are limited to. The profile's mark is at the bottom of
+  /// The title band beside the window buttons: the project selector. The profile's mark is at the bottom of
   /// the rail, over Settings.
   pub(super) fn render_project_switcher(&self, width: Option<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
@@ -45,8 +45,6 @@ impl Workspace {
       .items_center()
       .gap_1()
       .child(div().h_full().flex().items_center().flex_none().child(self.render_project_filter(cx)))
-      // The starred projects follow the menu button.
-      .child(self.render_favorite_projects(cx))
       .pr_2()
   }
 }

@@ -97,6 +97,34 @@ impl Workspace {
         .into_any_element()
     };
     let mut rows: Vec<AnyElement> = Vec::new();
+    // "All projects" lifts the limit of the cards without opening a project; it stays first and is shown while the search is empty or matches it.
+    if query.is_empty() || "all projects".contains(&query) {
+      let workspace = workspace.clone();
+      let selected = chosen.is_none();
+      rows.push(
+        h_flex()
+          .id("project-menu-all")
+          .test_support()
+          .min_h_8()
+          .gap_2()
+          .px_3()
+          .py_0p5()
+          .items_center()
+          .cursor_pointer()
+          .when(selected, |row| row.bg(palette.selected))
+          .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+          .child(Label::new("All projects").flex_1().min_w_0())
+          .children(selected.then(|| Icon::empty().path("icons/check.svg").size_4().text_color(theme.muted_foreground).flex_none()))
+          .on_click(move |_, _, cx| {
+            workspace.update(cx, |this, cx| {
+              this.projects_menu_open = false;
+              this.navigator_project_filter = None;
+              cx.notify();
+            })
+          })
+          .into_any_element(),
+      );
+    }
     for (label, projects) in [("Favorites", favorites), ("Other Projects", others)] {
       if projects.is_empty() {
         continue;
