@@ -54,8 +54,6 @@ pub(crate) struct CommitView {
   /// The message box is unfolded to show more of the message, and the details of the commit are written out.
   message_unfolded: bool,
   message_scroll: ScrollHandle,
-  /// The subject and its fold button are drawn in the window's title band instead of above the details.
-  title_in_band: bool,
 }
 
 impl CommitView {
@@ -72,19 +70,7 @@ impl CommitView {
       epoch: 0,
       message_unfolded: false,
       message_scroll: ScrollHandle::new(),
-      title_in_band: false,
     }
-  }
-
-  /// Chooses whether the subject is drawn in the title band (the window then asks for it with `band_title`) or above the details.
-  pub fn set_title_in_band(&mut self, in_band: bool) {
-    self.title_in_band = in_band;
-  }
-
-  /// The subject of the commit with the button that folds its message, as one row for the title band. Nothing while it loads.
-  pub fn band_title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let Load::Ready(detail) = &self.detail else { return None };
-    Some(self.title_row(detail.info.summary.clone().into(), cx).h_full().items_center().into_any_element())
   }
 
   /// The subject and the button that folds the message: a long subject goes down onto further lines, and the button stays at the top right.
@@ -246,7 +232,7 @@ impl Render for CommitView {
         .tooltip("Copy the full commit id")
     };
     let muted = theme.muted_foreground;
-    let title = (!self.title_in_band).then(|| self.title_row(detail.info.summary.clone().into(), cx));
+    let title = Some(self.title_row(detail.info.summary.clone().into(), cx));
     // The message as it was written (a fixed-width font keeps lists and wrapped lines as typed), in a box that scrolls.
     let body_box = (!detail.body.is_empty()).then(|| {
       let height = if unfolded { MESSAGE_UNFOLDED_HEIGHT } else { MESSAGE_FOLDED_HEIGHT };

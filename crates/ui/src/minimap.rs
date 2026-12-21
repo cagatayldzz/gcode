@@ -12,6 +12,9 @@ const EDIT_DEBOUNCE: Duration = Duration::from_millis(90);
 const MAX_LINE_STEP_REMS: f32 = 0.16;
 const MAX_FONT_SIZE_REMS: f32 = 0.125;
 
+/// The least height of the slider, in rems, so that a long file does not shrink it to a sliver that is hard to see and to grab.
+const MIN_SLIDER_REMS: f32 = 3.;
+
 mod outline;
 
 pub(crate) use outline::line_styles;
@@ -90,6 +93,9 @@ struct Geometry {
   line_height: Pixels,
   scroll_limit: Pixels,
   folded_limit: Option<Pixels>,
+  /// The height of the track the slider moves in, and the least height the slider has in it.
+  track: Pixels,
+  min_slider: Pixels,
 }
 
 impl Geometry {
@@ -102,7 +108,16 @@ impl Geometry {
     let scroll_limit = folded_limit.unwrap_or_else(|| (px(editor.content_height_f64() as f32) - viewport).max(Pixels::ZERO));
     let extent = ((viewport + scroll_limit) / line_height).max(rows as f32).max(1.);
     let step = (track.size.height / extent).min(window.rem_size() * MAX_LINE_STEP_REMS);
-    Some(Self { rows, step, viewport, line_height, scroll_limit, folded_limit })
+    Some(Self {
+      rows,
+      step,
+      viewport,
+      line_height,
+      scroll_limit,
+      folded_limit,
+      track: track.size.height,
+      min_slider: window.rem_size() * MIN_SLIDER_REMS,
+    })
   }
 
   /// Express editor-space distances in the same units as the preview rows.
@@ -112,7 +127,10 @@ impl Geometry {
 
   /// Position the viewport over the displayed rows it actually covers.
   fn indicator(&self, editor: &EditorState) -> (Pixels, Pixels) {
-    (self.scale((-editor.scroll_offset().y).clamp(Pixels::ZERO, self.scroll_limit)), self.scale(self.viewport))
+    // A slider that would be thinner than the least height is made that tall, and kept inside the track.
+    let height = self.scale(self.viewport).max(self.min_slider.min(self.track));
+    let top = self.scale((-editor.scroll_offset().y).clamp(Pixels::ZERO, self.scroll_limit)).min((self.track - height).max(Pixels::ZERO));
+    (top, height)
   }
 
   /// Convert a minimap gesture to a bounded editor position.

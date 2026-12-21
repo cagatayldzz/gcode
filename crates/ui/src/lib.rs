@@ -148,6 +148,8 @@ actions!(
     ToggleSplitExpand,
     // Gives the whole area to the second editable group, closing the first one's column; the same command brings it back.
     ToggleSplitMaximize,
+    // Gives the whole area to the first editable group, putting the second one away while it lasts; the same command brings it back.
+    ToggleFirstMaximize,
     // Shows or hides the log of Git commands and requests.
     ToggleActivityLog,
     // Opens the window of a new conversation that belongs to no project.

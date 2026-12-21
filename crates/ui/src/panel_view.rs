@@ -587,7 +587,17 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       column.when(*pad, |column| if *gap == Gap::Large { column.p_6() } else { column.p_3() }).into_any_element()
     }
     Node::Row { children, gap, between, center, wrap } => {
-      let row = h_flex().items_center().children(children.iter().map(|child| draw(child, view, data, cx)));
+      // A row that spreads its parts (a list row: the text on the left, the controls on the right) gives the text the room that is left and
+      // cuts it with an ellipsis, and keeps the controls at their own size, so a long name never pushes a button out of the row.
+      let row = h_flex().items_center().children(children.iter().map(|child| match child {
+        // A field takes the room that is left, like the text: with no size of its own it would shrink to nothing.
+        Node::Input { .. } if *between => div().flex_1().min_w_0().child(draw(child, view, data, cx)).into_any_element(),
+        Node::Column { .. } | Node::Text { .. } if *between => {
+          div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(draw(child, view, data, cx)).into_any_element()
+        }
+        _ if *between => div().flex_none().child(draw(child, view, data, cx)).into_any_element(),
+        _ => draw(child, view, data, cx),
+      }));
       let row = match gap {
         Gap::None => row,
         Gap::Small => row.gap_1p5(),

@@ -37,8 +37,33 @@
   </tr>
 </table>
 
-Everything a project needs lives in one window: an editor with language servers, terminals that keep running while you switch
-projects, a Git client with hunk-level staging, and AI-written commit messages. It follows the system appearance, or wears your own colors.
+Everything a project needs lives in one window: AI assistants you can talk to and follow, an editor with language servers, terminals that
+keep running while you switch projects, a Git client with hunk-level staging, and iOS and Android devices beside your code. It follows the
+system appearance, or wears your own colors.
+
+## One window, six views
+
+A narrow rail at the left picks what the side panel and the main area show; the title band above holds your projects (star them, switch between
+them) and the layout buttons. [How the window is composed](docs/window-layout.md)
+
+| View | What it is for |
+| --- | --- |
+| **Activity** | Every conversation with an assistant, across all projects, on a board of statuses. |
+| **Code** | The folder tree, project-wide search and replace, and the editor with its terminals. |
+| **Git** | Uncommitted changes, branch comparison and the commit graph, with the commit box. |
+| **Terminal** | A terminal that takes the whole window. |
+| **Extensions** | The features you switch on, such as Issues and the Simulator. |
+| **Notes** | Notes about the open project. |
+
+## Work with assistants
+
+- **Start from a message.** Pick the assistant, its model and mode, attach files with `@`, and choose the project, a new **worktree** (the
+  default, so the work gets its own branch) or the project's own folder.
+- **Follow every conversation.** Activity groups them as **Draft**, **Backlog**, **Todo**, **In progress**, **In review** and **Done**, with
+  the project, branch, changed lines and age of each. A card opens its conversation; the project filter limits the list.
+- **Read what happened.** A conversation shows messages, the tools used, requests to allow a tool, the context in use and the account's
+  usage. A summary panel lists the files the assistant wrote. Conversations are saved and resume with the assistant's own session.
+- **Only where you trust it.** Assistants start only in projects you have marked trusted.
 
 ## Your workspace
 
@@ -46,8 +71,9 @@ projects, a Git client with hunk-level staging, and AI-written commit messages. 
   <tr>
     <td width="33%" valign="top">
       <h3>Editor</h3>
-      Open files instantly, edit side by side, and search and replace across a project. Snippets, breadcrumbs and large-file mode are built in;
-      sticky scroll and inline blame are experiments you can turn on in **Settings → Experimental**.<br><br>
+      Open files instantly, edit side by side, and search and replace across a project with case, whole-word and regular-expression
+      switches and include and exclude filters. Snippets, breadcrumbs and large-file mode are built in; sticky scroll and inline blame are
+      experiments you can turn on in **Settings → Experimental**.<br><br>
       <a href="apps/gcode-web/guide/editor.md">Editor guide →</a>
     </td>
     <td width="33%" valign="top">
@@ -58,29 +84,29 @@ projects, a Git client with hunk-level staging, and AI-written commit messages. 
     </td>
     <td width="33%" valign="top">
       <h3>Git</h3>
-      Review diffs, stage single hunks and commit what you picked. Compare branches, rebase, bisect, and manage stashes, submodules and
-      linked worktrees.<br><br>
+      Review diffs, stage single hunks and commit what you picked. Compare branches, read the commit graph page by page, rebase, bisect,
+      and manage stashes, submodules and linked worktrees.<br><br>
       <a href="apps/gcode-web/guide/git-changes.md">Git guide →</a>
     </td>
   </tr>
   <tr>
     <td width="33%" valign="top">
       <h3>Projects</h3>
-      Create, clone or import projects, or start from your own template. Group and star them, and switch between them while their
+      Create, clone or import projects, or start from your own template. Star them, group them, and switch between them while their
       terminals keep running.<br><br>
       <a href="apps/gcode-web/guide/projects.md">Project guide →</a>
     </td>
     <td width="33%" valign="top">
       <h3>Accounts and hosting</h3>
-      Connect GitHub, GitLab or Azure DevOps to browse repositories and open pull requests. On GitHub, review pull requests and follow
-      workflow runs.<br><br>
+      Connect GitHub, GitLab or Azure DevOps to browse repositories, open pull requests and work with issues. On GitHub, review pull
+      requests and follow workflow runs.<br><br>
       <a href="apps/gcode-web/guide/accounts.md">Accounts guide →</a>
     </td>
     <td width="33%" valign="top">
-      <h3>Secrets and trust</h3>
-      Keep secrets in the system's credential store and hand them only to the trusted projects you choose. Profiles keep work and
-      personal setups apart.<br><br>
-      <a href="docs/hosting.md">How trust works →</a>
+      <h3>Secrets, trust and backup</h3>
+      Keep secrets in the system's credential store and hand them only to trusted projects. Profiles keep work and personal setups apart,
+      and an encrypted backup moves everything to a new machine.<br><br>
+      <a href="docs/hosting.md">How trust works →</a> · <a href="docs/backup.md">Backup →</a>
     </td>
   </tr>
 </table>
@@ -88,8 +114,9 @@ projects, a Git client with hunk-level staging, and AI-written commit messages. 
 ## Code with context
 
 - **Language servers.** TypeScript and JavaScript, Rust, Python, Go, Swift and C/C++/Objective-C: diagnostics, completion, hover, go to
-  definition, find references, rename and Quick Fix. They are off until you turn them on (the first file of a language offers it) and run only for projects you approve;
-  **Settings → Language servers** shows which are found. TypeScript is bundled on macOS; install the others yourself.
+  definition, find references, rename and Quick Fix. They are off until you turn them on (the first file of a language offers it) and run
+  only for projects you approve; **Settings → Language servers** shows which are found. TypeScript is bundled on macOS; install the others
+  yourself.
 - **Find your way.** Go to File, go to any symbol in the project, outline, clickable breadcrumbs, and Go to Package for monorepos.
 - **More than text.** Preview Markdown, SVG and images, view JSON as a tree and CSV or TSV as a table, and inspect binary files as
   hexadecimal.
@@ -97,14 +124,14 @@ projects, a Git client with hunk-level staging, and AI-written commit messages. 
 
 ## Git, the way you read a diff
 
-Tick the files, pick single lines or hunks, write the message and commit. History, branch comparison, rebase and worktrees are one click
-away in the same panel.
+Tick the files, pick single lines or hunks, write the message and commit. AI-written commit messages come from any OpenAI-compatible
+service you configure. History, branch comparison, rebase and worktrees are one click away in the same panel.
 
 - **Stage exactly what you mean.** Partial staging by file, hunk or line, with an inline diff and a *Commit Staged* button.
 - **Merge without leaving the window.** See how many files would conflict before you merge, compare base, ours, theirs and the result,
   and resolve each conflict by taking a side or editing the file.
-- **Read history.** Browse the commit graph, bookmark commits, search messages and changed text, and recover from the reflog with a
-  preview of what comes back.
+- **Read history.** Browse the commit graph with a **Load more** button instead of reading everything at once, bookmark commits, search
+  messages and changed text, and recover from the reflog with a preview of what comes back.
 - **Do the rest too.** Stashes, bisect, submodules, tags, Git LFS, patch export and import, permalinks, hooks, signing and repository
   health checks.
 - **Hosting.** Open pull requests on GitHub, GitLab or Azure DevOps. On GitHub, read the diff, comment on lines and submit a review.
@@ -120,18 +147,19 @@ away in the same panel.
 ## Make it yours
 
 - Edit the theme's colors for light and dark, with contrast warnings, and import or export them.
-- Rebind shortcuts, star favorite commands, and reorder or hide activity bar buttons.
-- Switch layouts or focus with **Zen Mode**.
+- Rebind shortcuts, star favorite commands, and reorder or hide rail buttons.
+- Put a second editor group beside the first (a file, a terminal or a device) and maximize either one, or switch to **Zen Mode**.
 
 ## Extensions
 
 Features that not everyone needs are extensions with their own code, installed from the Extensions view and removed completely when you
-switch them off: their button leaves the activity bar and their settings disappear. [How extensions work](docs/extensions.md)
+switch them off: their button leaves the rail and their settings disappear. [How extensions work](docs/extensions.md)
 
 | Extension | What it adds |
 | --- | --- |
 | **Notes** | Notes about the open project, kept on your computer, with pinning and search. |
-| **Simulator** | Browse and launch iOS simulators and Android virtual devices, with Android Emulator set up without Android Studio. |
+| **Issues** | The issues of the open project's repository on GitHub, GitLab or Azure DevOps: list, search, create, edit, comment and close. |
+| **Simulator** | Browse and start iOS simulators and Android virtual devices, and see a running iOS device's screen in a pane next to your code. |
 
 A project can recommend extensions in `.gcode/extensions.json`; they are marked **Recommended** in the Extensions view.
 
@@ -154,7 +182,7 @@ See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
 
 ## Platform support
 
-The desktop app is validated on Apple Silicon with macOS 15 or later. Releases also package Linux x86-64 and AArch64 and Windows x86-64. See the [support matrix](apps/gcode-web/guide/platforms.md) for archive names, test coverage, and update behavior.
+The desktop app is validated on Apple Silicon with macOS 15 or later. Releases also package Linux x86-64 and AArch64 and Windows x86-64; the iOS simulator needs macOS. See the [support matrix](apps/gcode-web/guide/platforms.md) for archive names, test coverage, and update behavior.
 
 ## Run from source
 

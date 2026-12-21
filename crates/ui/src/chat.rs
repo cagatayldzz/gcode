@@ -71,9 +71,9 @@ pub(crate) struct Chat {
   summary_open: bool,
   /// The terminal drawer under the conversation, which the workspace fills, and the panel at the right edge.
   pub(crate) terminal_open: bool,
+  /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
+  pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
   side_open: bool,
-  /// Whether the title bar is drawn by the window in its title band instead of at the top of the conversation.
-  header_in_band: bool,
   outputs_open: bool,
   sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
@@ -200,8 +200,8 @@ impl Chat {
       replying: None,
       summary_open: false,
       terminal_open: false,
+      drawer_actions: None,
       side_open: false,
-      header_in_band: false,
       outputs_open: false,
       sources_all: false,
       generation: 0,
@@ -836,16 +836,6 @@ impl Chat {
     ))
   }
 
-  /// Moves the title bar between the top of the conversation and the window's title band.
-  pub(crate) fn set_header_in_band(&mut self, in_band: bool) {
-    self.header_in_band = in_band;
-  }
-
-  /// The title bar for the window's title band: it fills the band, with no line of its own.
-  pub(crate) fn band_header(&self, cx: &mut Context<Self>) -> AnyElement {
-    self.render_header(cx).border_b_0().h_full().w_full().px_3().into_any_element()
-  }
-
   /// The title bar of the conversation.
   fn render_header(&self, cx: &mut Context<Self>) -> Div {
     let project = self.conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -865,7 +855,14 @@ impl Chat {
       .child(div().flex_1())
       .children(self.render_session(cx))
       .child(self.render_summary_button("chat-summary-button", cx))
-      // The terminal drawer and the panel at the right: three switches in a row, like the title of a window with panes.
+      .children(self.drawer_actions.as_ref().map(|actions| actions()))
+  }
+
+  /// The two switches of the terminal drawer and of the panel at the right, which the window shows at the end of its title band.
+  pub(crate) fn layout_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    h_flex()
+      .gap_1()
+      .items_center()
       .child(
         Button::new("chat-terminal-button")
           .ghost()
@@ -924,7 +921,7 @@ impl Render for Chat {
       .flex_1()
       .min_w_0()
       .h_full()
-      .children((!self.header_in_band).then(|| self.render_header(cx)))
+      .child(self.render_header(cx))
       .child(
         div()
           .relative()

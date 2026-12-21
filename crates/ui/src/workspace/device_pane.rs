@@ -340,11 +340,11 @@ impl Workspace {
       .child(close)
   }
 
-  /// The devices in the place of the second editor, under the strip of the title band that carries their tab.
-  pub(super) fn render_split_device(&self, in_band: bool, cx: &mut Context<Self>) -> AnyElement {
+  /// The devices in the place of the second editor, under a row that carries their tab.
+  pub(super) fn render_split_device(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    // With the strip in the title band the tabs sit there, left of the plus button, and this group has no row of its own.
-    let tabs = if in_band { Vec::new() } else { self.second_surface_tabs(cx) };
+    // The group has a row of its own for the tabs of its surfaces.
+    let tabs = self.second_surface_tabs(cx);
     v_flex()
       .size_full()
       .children(
@@ -368,6 +368,16 @@ impl Workspace {
     }
     if self.device_in_split() {
       tabs.push(self.split_device_tab(devices_on_screen || !self.terminal_in_split(), cx).into_any_element());
+    }
+    // The plus button ends the tabs, as in the strip of an editor group: another surface opens in a tab of its own.
+    if !tabs.is_empty() {
+      let simulator = self.simulator_view();
+      let menu = super::render_panels::PaneMenu {
+        simulating: self.device_in_split() && simulator.is_some(),
+        has_simulator: simulator.is_some(),
+        focus: self.focus_handle.clone(),
+      };
+      tabs.push(super::render_panels::pane_add_button("group-surface-open", menu).into_any_element());
     }
     tabs
   }

@@ -92,6 +92,18 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Swaps the Explorer's file tree for the project search, or back, and puts the cursor in the search field.
+  pub(super) fn toggle_explorer_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.explorer_search = !self.explorer_search;
+    if self.explorer_search {
+      self.ensure_project_search(window, cx);
+      let field = self.search_state.clone();
+      // Focus once the field is on screen.
+      window.defer(cx, move |window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
+    }
+    cx.notify();
+  }
+
   /// Create or attach the search controls for this workspace.
   pub(super) fn ensure_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if !self.search_open {
@@ -338,11 +350,13 @@ impl Workspace {
 
   /// Render the search and replacement controls for the active project.
   pub(super) fn render_project_search(&self, cx: &mut Context<Self>) -> AnyElement {
-    let theme = cx.theme().clone();
-    let loading = self.search_cancellation.is_some();
-    let status = self.search_error.as_ref().map_or_else(|| self.search_status(), ToString::to_string);
+    self.render_project_search_with(true, cx)
+  }
+
+  /// The three switches of the search field: match case, whole word and regular expression.
+  pub(super) fn search_flags(&self, cx: &mut Context<Self>) -> Div {
     let option = |label, title, selected| Button::new(title).ghost().xsmall().label(label).tooltip(title).selected(selected);
-    let flags = h_flex()
+    h_flex()
       .gap_0p5()
       .child(option("Aa", "Match case", self.search_options.case_sensitive).on_click(cx.listener(|this, _, window, cx| {
         this.search_options.case_sensitive = !this.search_options.case_sensitive;
@@ -355,7 +369,17 @@ impl Workspace {
       .child(option(".*", "Use regular expression", self.search_options.regex).on_click(cx.listener(|this, _, window, cx| {
         this.search_options.regex = !this.search_options.regex;
         this.run_project_search(window, cx);
-      })));
+      })))
+  }
+
+  /// The search page. Without `controls` only what was found is drawn (the summary and the results): the Explorer has the search field
+  /// over its tree and shows the results in place of the tree while the field has text.
+  pub(super) fn render_project_search_with(&self, controls_shown: bool, cx: &mut Context<Self>) -> AnyElement {
+    let theme = cx.theme().clone();
+    let loading = self.search_cancellation.is_some();
+    let status = self.search_error.as_ref().map_or_else(|| self.search_status(), ToString::to_string);
+    let option = |label, title, selected| Button::new(title).ghost().xsmall().label(label).tooltip(title).selected(selected);
+    let flags = self.search_flags(cx);
     let action = |id, icon, tooltip| Button::new(id).ghost().xsmall().icon(Icon::empty().path(icon)).tooltip(tooltip);
     let caption = |text| Label::new(text).text_xs().text_color(theme.muted_foreground);
     let replace = self.search_show_replace.then(|| {
@@ -437,7 +461,7 @@ impl Workspace {
       .key_context("ProjectSearch")
       .flex_1()
       .min_h_0()
-      .child(controls)
+      .children(controls_shown.then_some(controls))
       .children(summary)
       .child(self.render_search_results(cx))
       .into_any_element()

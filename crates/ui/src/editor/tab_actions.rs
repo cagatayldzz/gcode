@@ -88,17 +88,14 @@ impl EditorPanel {
     self.announce(cx);
   }
 
-  /// Place the split shortcut and overflow menu at the end of the tab strip.
-  // The commands are sent from the window, not from this group's own focus: while the terminals or the devices take the second group's
-  // place the group is not drawn, and a focus that is not on screen reaches nothing.
-  pub(super) fn tab_strip_actions(&self) -> impl IntoElement {
+  /// The second group's end of the tab strip: only the button that gives it the whole area.
+  pub(crate) fn tab_strip_actions(&self) -> impl IntoElement {
+    let first = self.maximizes_first;
     h_flex()
       .flex_none()
-      .gap_0p5()
       .px_1()
       .items_center()
-      // These buttons sit in the title band, where a double click zooms the window: it stops here, so pressing a button twice
-      // quickly only toggles it twice.
+      // Pressing the button twice quickly only toggles it twice.
       .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
       .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
       // The second group of a split can take the whole area, which closes the first group's column.
@@ -111,8 +108,28 @@ impl EditorPanel {
           .icon(Icon::empty().path(if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" }))
           .tooltip(if maximized { "Restore panel (⌥⌘E)" } else { "Maximize panel (⌥⌘E)" })
           .accessibility_label(if maximized { "Restore the panel" } else { "Maximize the panel" })
-          .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleSplitMaximize), cx))
+          .on_click(move |_, window, cx| {
+            if first {
+              window.dispatch_action(Box::new(crate::ToggleFirstMaximize), cx)
+            } else {
+              window.dispatch_action(Box::new(crate::ToggleSplitMaximize), cx)
+            }
+          })
       }))
+  }
+
+  /// The layout buttons at the right of the window's title band: the bottom terminal and the split editor.
+  // The commands are sent from the window, not from this group's own focus: while the terminals or the devices take the second group's
+  // place the group is not drawn, and a focus that is not on screen reaches nothing.
+  pub(crate) fn layout_buttons(&self) -> impl IntoElement {
+    h_flex()
+      .flex_none()
+      .gap_0p5()
+      .px_1()
+      .items_center()
+      // The band zooms the window on a double click: it stops here, so pressing a button twice quickly only toggles it twice.
+      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+      .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
       .child(
         Button::new("terminal-drawer-from-tabs")
           .ghost()

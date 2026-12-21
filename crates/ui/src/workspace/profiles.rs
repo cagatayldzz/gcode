@@ -20,7 +20,7 @@ impl Workspace {
 
   /// The profile's round mark at the bottom of the rail, over Settings: the profiles to switch to, how to manage them, Settings and the
   /// way out. The menu opens over the button.
-  pub(super) fn render_profile_avatar(&self) -> impl IntoElement {
+  pub(super) fn render_profile_avatar(&self, cx: &App) -> impl IntoElement {
     let current = self.profile.id.clone();
     let focus = self.focus_handle.clone();
     let initial: SharedString = self.profile.name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
@@ -30,7 +30,23 @@ impl Workspace {
       .size_9()
       .p_0()
       .rounded_md()
-      .child(gpui_kit::component::avatar::Avatar::new().name(initial).small())
+      // The letter sits in the middle of the ring: a flex box with a line as tall as the text, not the Kit's avatar text box.
+      .child(
+        div()
+          .size_7()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded_full()
+          .border_1()
+          .border_color(colors(cx).modified)
+          .bg(colors(cx).modified.opacity(0.18))
+          .text_color(colors(cx).modified)
+          .text_sm()
+          .font_weight(FontWeight::SEMIBOLD)
+          .line_height(relative(1.))
+          .child(initial),
+      )
       .tooltip(self.profile.name.clone())
       .accessibility_label(SharedString::from(format!("Profile: {}", self.profile.name)))
       .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))

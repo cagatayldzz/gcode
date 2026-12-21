@@ -101,6 +101,14 @@ impl Workspace {
     }
   }
 
+  /// Stars a project, or takes its star away: starred projects are listed first in the project filter menu.
+  pub(crate) fn toggle_favorite_project(&mut self, path: &Path, cx: &mut Context<Self>) {
+    let favorite = self.projects.projects.iter().any(|project| project.path == path && project.favorite);
+    self.projects.set_favorite(path, !favorite);
+    self.persist_projects();
+    cx.notify();
+  }
+
   /// Stars a branch of the open project, or takes its star away: starred branches are listed first in the branch menu.
   pub(crate) fn toggle_favorite_branch(&mut self, branch: &str, cx: &mut Context<Self>) {
     let Some(path) = self.projects.active.clone() else { return };

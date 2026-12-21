@@ -263,12 +263,13 @@ impl Workspace {
       .gap_0p5()
       .items_center()
       .child(
-        action("explorer-new-file", "icons/file-plus-corner.svg", "New file")
-          .on_click(cx.listener(|this, _, window, cx| this.new_entry(false, window, cx))),
+        action("explorer-search", "icons/search.svg", "Search in files")
+          .selected(self.explorer_search)
+          .on_click(cx.listener(|this, _, window, cx| this.toggle_explorer_search(window, cx))),
       )
       .child(
-        action("explorer-new-folder", "icons/folder-plus.svg", "New folder")
-          .on_click(cx.listener(|this, _, window, cx| this.new_entry(true, window, cx))),
+        action("explorer-new-entry", "icons/plus.svg", "New file or folder")
+          .on_click(cx.listener(|this, _, window, cx| this.new_entry_choice(window, cx))),
       )
       .child(action("explorer-refresh", "icons/rotate-cw.svg", "Refresh").on_click(cx.listener(|this, _, _, cx| {
         this.refresh_with_explorer_reveal(None, cx);
@@ -286,21 +287,32 @@ impl Workspace {
       .context_menu(self.explorer_menu(None, cx))
       .child(
         // The project's name is plain bold text: no icon and no filled tab around it.
-        div()
-          .flex_1()
-          .min_w_0()
-          .h_7()
-          .flex()
-          .items_center()
-          .px_2()
-          .child(Label::new(name).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis()),
+        // One line box as tall as the buttons beside it, with the text centered in it, so the name and the icons share a middle line.
+        div().flex_1().min_w_0().h_7().flex().items_center().px_2().child(
+          div()
+            .min_w_0()
+            .line_height(relative(1.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .child(name),
+        ),
       )
       .child(actions);
-    v_flex().flex_1().min_h_0().gap_2().child(header).child(rows).into_any_element()
+    // The search icon swaps the tree for the project search with all its fields (replace, case, whole word, regular expression, the
+    // files to include and to exclude); pressing it again brings the tree back.
+    let below = if self.explorer_search { self.render_project_search_with(true, cx) } else { rows.into_any_element() };
+    v_flex().flex_1().min_h_0().gap_2().pt_2().child(header).child(below).into_any_element()
   }
 
   /// The repository summary, the folder tree and the other views of the side panel.
   pub(super) fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // The Explorer's search field is the project search's: its controls are made, once, after this frame.
+    if self.sidebar_tab == SidebarTab::Explorer && !self.search_open {
+      let workspace = cx.entity();
+      window.defer(cx, move |window, cx| workspace.update(cx, |this, cx| this.ensure_project_search(window, cx)));
+    }
     let content = match self.sidebar_tab {
       SidebarTab::Explorer => self.render_explorer(cx).into_any_element(),
       SidebarTab::Search => self.render_project_search(cx),
@@ -628,11 +640,6 @@ impl Workspace {
       })
       .children(strip)
       .child(div().flex_1().min_h_0().child(self.render_pane_node(&node, headers, node.panes().len() == 1, &root.to_string_lossy(), cx)));
-    // Once the edge of the list is measured, the terminal rises into the title band instead of leaving it empty.
-    // Not while the activity list, a conversation or the window of a new one covers the area: they are drawn there, and the terminal under
-    // them must not be drawn over them.
-    let covering = self.activity_open || self.composer.is_some() || self.shown_chat.is_some();
-    let overlaid = listed && !covering && self.side_shown() && self.sidebar_edge.get() > px(0.);
     match history {
       Some(history) => {
         // The list can be dragged wider or narrower, at the width of the column of threads.
@@ -654,13 +661,7 @@ impl Workspace {
               .fixed()
               .child(history),
           )
-          .child(resizable_panel().child(div().size_full().min_w_0().child(if overlaid {
-            // Drawn over the window's top right by the window itself; the panel keeps the place.
-            *self.terminal_overlay.borrow_mut() = Some(content.into_any_element());
-            div().into_any_element()
-          } else {
-            content.into_any_element()
-          })))
+          .child(resizable_panel().child(div().size_full().min_w_0().child(content)))
           .into_any_element()
       }
       None => content.into_any_element(),
@@ -707,10 +708,11 @@ impl Workspace {
         .id(SharedString::from(format!("terminal-card-{key}")))
         .group("strip-tab")
         .w_full()
-        .p_2()
-        .gap_2()
+        .px_2()
+        .py_1()
+        .gap_1p5()
         .items_center()
-        .rounded_lg()
+        .rounded_md()
         .border_1()
         .border_color(palette.border)
         .cursor_pointer()
@@ -723,7 +725,7 @@ impl Workspace {
             .min_w_0()
             .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
             // Where the shell is, and what it is busy with, so the cards of several shells tell apart.
-            .child(div().truncate().text_sm().text_color(muted).child(subtitle)),
+            .child(div().truncate().text_xs().text_color(muted).child(subtitle)),
         )
         .children(busy.then(|| div().size_2().flex_none().rounded_full().bg(cx.theme().success)))
         .child(close)

@@ -23,7 +23,7 @@ impl Workspace {
           .items_center()
           .gap_1()
           .children(self.render_update_button(cx))
-          .child(self.render_profile_avatar())
+          .child(self.render_profile_avatar(cx))
           .child(activity_tab("rail-settings", Icon::empty().path("icons/settings.svg"), "Settings", false, &palette, |_, window, cx| {
             window.dispatch_action(Box::new(crate::OpenSettings), cx)
           }))
@@ -44,6 +44,9 @@ impl Workspace {
       })
       .items_center()
       .gap_1()
-      .child(div().h_full().flex().items_center().flex_1().min_w_0().pr_2().child(self.render_project_filter(cx)))
+      .child(div().h_full().flex().items_center().flex_none().child(self.render_project_filter(cx)))
+      // The starred projects follow the menu button.
+      .child(self.render_favorite_projects(cx))
+      .pr_2()
   }
 }

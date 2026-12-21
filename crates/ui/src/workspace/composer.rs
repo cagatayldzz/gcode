@@ -394,6 +394,7 @@ impl Workspace {
       cx.listener(|this, _, window, cx| this.start_conversation(window, cx)),
       cx,
     );
+    let project_name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
     let message = div().w_full().max_w(rems(40.)).child(message_card(
       &self.composer_input,
       h_flex().gap_1().items_center().child(attach).child(assistant_picker),
@@ -414,7 +415,14 @@ impl Workspace {
           .justify_center()
           .gap_4()
           .px_6()
-          .child(Label::new("What should we build next?").text_xl().font_weight(FontWeight::SEMIBOLD))
+          .child(
+            h_flex()
+              .gap_2()
+              .items_baseline()
+              .child(Label::new("What should we build in").text_xl())
+              .child(Label::new(project_name).text_xl().font_weight(FontWeight::BOLD))
+              .child(Label::new("?").text_xl()),
+          )
           .child(message)
           .child(self.render_places(composer, cx)),
       )

@@ -83,6 +83,17 @@ impl Workspace {
   pub(super) fn toggle_split_maximize(&mut self, _: &crate::ToggleSplitMaximize, _: &mut Window, cx: &mut Context<Self>) {
     if self.split_open && self.split_editor.is_some() {
       self.split_maximized = !self.split_maximized;
+      // The two states exclude each other: one group has the whole area at a time.
+      self.first_maximized = false;
+      cx.notify();
+    }
+  }
+
+  /// Gives the whole area to the first group while two are shown, so the second one is put away; a second use brings it back.
+  pub(super) fn toggle_first_maximize(&mut self, _: &crate::ToggleFirstMaximize, _: &mut Window, cx: &mut Context<Self>) {
+    if self.split_open && self.split_editor.is_some() {
+      self.first_maximized = !self.first_maximized;
+      self.split_maximized = false;
       cx.notify();
     }
   }
@@ -93,6 +104,7 @@ impl Workspace {
     // Closing the split also ends the widened state.
     self.split_expanded = false;
     self.split_maximized = false;
+    self.first_maximized = false;
     self.split_focused = self.split_open;
     if self.split_open {
       self.reveal_editor_groups(window, cx);

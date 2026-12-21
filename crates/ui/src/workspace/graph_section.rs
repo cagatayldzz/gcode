@@ -72,15 +72,15 @@ impl Workspace {
       .child(
         div().flex_none().px_3().pb_2().child(
           crate::components::soft_input(&self.history_filter, cx)
-            .small()
             .prefix(Icon::new(IconName::Search).size_3p5().text_color(cx.theme().muted_foreground)),
         ),
       )
-      .child(div().flex_1().min_h_0().child(self.commit_rows(cx)))
+      // A column, so the list below takes the height that is left and scrolls inside it, with its scrollbar.
+      .child(v_flex().flex_1().min_h_0().child(self.commit_rows(cx)))
       .into_any_element()
   }
 
-  /// The commits of the branch, newest first. The next page is loaded when the list is scrolled to its end.
+  /// The commits of the branch, newest first. The next page is loaded by the button under the last commit.
   fn commit_rows(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     if self.history.is_empty() {
@@ -169,7 +169,11 @@ impl Workspace {
                 .items_center()
                 .text_xs()
                 .text_color(muted)
-                .child(gpui_kit::component::avatar::Avatar::new().name(commit.author.clone()).xsmall())
+                .child(
+                  gpui_kit::component::avatar::Avatar::new()
+                    .name(commit.author.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>())
+                    .xsmall(),
+                )
                 .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!(
                   "{} · {}",
                   commit.author,
@@ -227,22 +231,37 @@ impl Workspace {
         .context_menu(self.commit_menu(commit, cx));
       let entry = self.commit_files.get(&commit.id);
       let files = entry.and_then(|entry| entry.files.clone()).map(|files| self.commit_file_rows(&commit.id, &files, lanes, &below, cx));
-      v_flex().flex_none().w_full().min_w_0().child(row).child(
-        Collapsible::new()
-          .w_full()
-          .motion_id(SharedString::from(format!("commit-fold-{}", commit.id)))
-          .open(entry.is_some_and(|entry| entry.open))
-          .content(v_flex().w_full().min_w_0().children(files.into_iter().flatten())),
-      )
+      // An unfolded commit and its files are one block: tinted, with a line under it, so that the files are not taken for commits.
+      let unfolded = entry.is_some_and(|entry| entry.open);
+      v_flex()
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .border_b_1()
+        // A faint line between commits; an unfolded one gets the full line.
+        .border_color(palette.border.opacity(0.4))
+        .when(unfolded, |block| block.bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border))
+        .child(row)
+        .child(
+          Collapsible::new()
+            .w_full()
+            .motion_id(SharedString::from(format!("commit-fold-{}", commit.id)))
+            .open(entry.is_some_and(|entry| entry.open))
+            .content(v_flex().w_full().min_w_0().children(files.into_iter().flatten())),
+        )
     });
     let rows: Vec<Div> = rows.collect();
     let unmatched = (rows.is_empty() && !query.is_empty()).then(|| Label::new("No commits match").px_3().py_2().text_color(muted));
     let more = (self.history.len() >= self.history_limit).then(|| {
-      Button::new("history-more")
-        .ghost()
-        .small()
-        .label(format!("Load {HISTORY_PAGE} more commits"))
-        .on_click(cx.listener(|this, _, _, cx| this.load_more_history(false, cx)))
+      // A button of its own under the last commit: the next page is read only when it is pressed.
+      div().flex_none().w_full().p_3().child(
+        Button::new("history-more")
+          .outline()
+          .small()
+          .w_full()
+          .label(format!("Load {HISTORY_PAGE} more"))
+          .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx))),
+      )
     });
     // The Kit's scrollbar stays over the list's right edge, so the long history can be seen and dragged.
     let list = div().relative().size_full().key_context("HistoryList").track_focus(&self.history_focus).child(
@@ -251,13 +270,6 @@ impl Workspace {
         .size_full()
         .overflow_y_scroll()
         .track_scroll(&self.history_scroll)
-        .on_scroll(cx.listener(move |_, _: &ScrollEvent, _, cx| {
-          cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HISTORY_SCROLL_SETTLE).await;
-            let _ = this.update(cx, |this, cx| this.load_more_history(true, cx));
-          })
-          .detach();
-        }))
         .children(rows)
         .children(unmatched)
         .children(more),

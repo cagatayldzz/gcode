@@ -12,9 +12,7 @@ use gpui_kit::component::{
 impl Workspace {
   /// The column: the header, then the cards in one scrolling list.
   pub(super) fn render_navigator(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
     let cards = self.render_session_cards(cx);
-    let empty = cards.is_empty();
     v_flex()
       .id("navigator")
       // The resizable panel around it gives the width and draws the line beside it.
@@ -23,14 +21,31 @@ impl Workspace {
       .gap_2()
       .bg(crate::theme::surface(colors(cx).rail, cx))
       .child(self.render_navigator_header(cx))
+      .child(self.render_threads_heading(cx))
+      .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(v_flex().gap_2().children(cards)))
+  }
+
+  /// The heading of the list of threads, with the button that starts a new one at its right.
+  fn render_threads_heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+      .flex_none()
+      .px_3()
+      .items_center()
+      .justify_between()
+      .child(Label::new("Threads").font_weight(FontWeight::SEMIBOLD).text_color(muted))
       .child(
-        div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(
-          v_flex().gap_2().children(cards).when(empty, |list| list.child(div().px_2().py_2().text_sm().text_color(muted).child("No sessions"))),
-        ),
+        Button::new("threads-add")
+          .ghost()
+          .small()
+          .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
+          .tooltip("New thread (⇧⌘O)")
+          .accessibility_label("New thread")
+          .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx))),
       )
   }
 
-  /// The search field and the new thread button, in one row.
+  /// The search field, with the project filter under it.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -46,31 +61,28 @@ impl Workspace {
       .bg(crate::theme::raised(palette.surface_alt, cx))
       .child(Icon::new(IconName::Search).size_3p5().text_color(muted).flex_none())
       .child(div().flex_1().min_w_0().child(Input::new(&self.navigator_search).appearance(false).bordered(false).small()));
-    let new_thread = Button::new("threads-add")
-      .ghost()
-      .small()
-      .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
-      .tooltip("New thread (⇧⌘O)")
-      .accessibility_label("New thread")
-      .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
-    h_flex().flex_none().px_2().gap_1().items_center().child(search).child(new_thread)
+    // The search row, and under it the project the cards are limited to.
+    v_flex()
+      .flex_none()
+      .gap_2()
+      .child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
+      .child(div().px_2().child(self.render_project_picker(cx)))
   }
 
-  /// The button of the title band, right of the profile: the project the cards are limited to, or all of them. It opens a menu of projects
-  /// below it.
-  pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The filter under the search field of the column of threads: a button with the chosen project (or all of them) that opens a menu of
+  /// the projects. Choosing one limits the cards to it, without opening the project; "All projects" lifts the limit.
+  fn render_project_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let workspace = cx.entity();
     let filter = self.navigator_project_filter.clone();
     let entries: Vec<(PathBuf, SharedString)> =
       self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name().into())).collect();
-    // The name of the chosen project, or "All projects" while none limits the cards.
     let label: SharedString = filter
       .as_ref()
       .and_then(|path| entries.iter().find(|(entry, _)| entry == path).map(|(_, name)| name.clone()))
       .unwrap_or_else(|| "All projects".into());
-    Button::new("navigator-projects-filter")
+    Button::new("navigator-project-picker")
       .ghost()
       .max_w_full()
       .h_7()
@@ -88,33 +100,107 @@ impl Workspace {
       )
       .tooltip("Projects")
       .accessibility_label("Projects")
-      .dropdown_menu({
-        let workspace = workspace.clone();
-        move |menu, _, _| {
-          let all = workspace.clone();
-          let mut menu = menu.check_side(gpui_kit::component::Side::Right).item(
-            PopupMenuItem::new("All projects").checked(filter.is_none()).on_click(move |_, _, cx| {
-              all.update(cx, |this, cx| {
-                this.navigator_project_filter = None;
-                cx.notify();
-              })
-            }),
-          );
-          for (path, label) in entries.iter().cloned() {
-            let workspace = workspace.clone();
-            let checked = filter.as_ref() == Some(&path);
-            menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| {
-              workspace.update(cx, |this, cx| {
-                this.navigator_project_filter = Some(path.clone());
-                // The project is opened too: the folder tree, the Git panel and the editor follow the choice, as in the project's own tab.
-                this.select_project(path.clone(), window, cx);
-                cx.notify();
-              })
-            }));
-          }
-          menu
+      .dropdown_menu(move |menu, _, _| {
+        let all = workspace.clone();
+        let mut menu = menu.check_side(gpui_kit::component::Side::Right).item(PopupMenuItem::new("All projects").checked(filter.is_none()).on_click(
+          move |_, _, cx| {
+            all.update(cx, |this, cx| {
+              this.navigator_project_filter = None;
+              cx.notify();
+            })
+          },
+        ));
+        for (path, label) in entries.iter().cloned() {
+          let workspace = workspace.clone();
+          let checked = filter.as_ref() == Some(&path);
+          menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, _, cx| {
+            // Only the list of threads is limited; the open project stays as it is.
+            workspace.update(cx, |this, cx| {
+              this.navigator_project_filter = Some(path.clone());
+              cx.notify();
+            })
+          }));
         }
+        menu
       })
+  }
+
+  /// The button of the title band, right of the window buttons: it opens the project menu, and is lit while it is open or while no project
+  /// limits the cards.
+  pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let open = self.projects_menu_open;
+    let slot = self.projects_menu_bounds.clone();
+    let button = Button::new("navigator-projects-filter")
+      .ghost()
+      .h_7()
+      .w_8()
+      .rounded_md()
+      .cursor_pointer()
+      // Plain at rest, lit under the pointer by the Kit; filled like a chosen button of the rail while its menu is open.
+      .when(open, |button| button.bg(palette.explorer_selected))
+      .child(Icon::empty().path("icons/folders.svg").size_4().text_color(cx.theme().foreground))
+      .tooltip("Projects")
+      .accessibility_label("Projects")
+      .on_click(cx.listener(move |this, _, window, cx| this.set_projects_menu(!open, window, cx)));
+    // The menu is placed under the button, whose place is measured here.
+    div().flex_none().child(button).on_children_prepainted(move |bounds, _, _| {
+      if let Some(bounds) = bounds.first() {
+        slot.set(*bounds)
+      }
+    })
+  }
+
+  /// The projects as small buttons beside the all-projects button, the starred ones first: one press limits the cards to the project and
+  /// opens it, and a press on the chosen one lifts the limit again. The context menu stars a project or takes its star away.
+  pub(super) fn render_favorite_projects(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let workspace = cx.entity();
+    let chosen = self.navigator_project_filter.clone();
+    let chips: Vec<_> = self
+      .navigator_projects()
+      .into_iter()
+      .map(|project| {
+        let path = project.path.clone();
+        let selected = chosen.as_ref() == Some(&path);
+        let workspace = workspace.clone();
+        let favorite = project.favorite;
+        let star_workspace = workspace.clone();
+        let star_path = path.clone();
+        // As tall and as rounded as the projects button.
+        let button = Button::new(SharedString::from(format!("favorite-project-{}", path.display())))
+          .ghost()
+          .h_7()
+          .px_2p5()
+          .rounded_md()
+          .cursor_pointer()
+          // Only the chosen project is filled; the others are plain text.
+          .when(selected, |button| button.bg(crate::theme::raised(colors(cx).surface_alt, cx)))
+          .selected(selected)
+          .tooltip(SharedString::from(project.name().to_owned()))
+          .label(project.name().to_owned())
+          .on_click(move |_, window, cx| {
+            workspace.update(cx, |this, cx| {
+              if selected {
+                this.navigator_project_filter = None;
+              } else {
+                this.navigator_project_filter = Some(path.clone());
+                this.select_project(path.clone(), window, cx);
+              }
+              cx.notify();
+            })
+          });
+        // The star is changed from the chip's own menu: starred projects come first in the row.
+        div().flex_none().child(button).id(SharedString::from(format!("project-chip-{}", star_path.display()))).context_menu(move |menu, _, _| {
+          let workspace = star_workspace.clone();
+          let path = star_path.clone();
+          menu.item(
+            PopupMenuItem::new(if favorite { "Remove from favorites" } else { "Add to favorites" })
+              .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle_favorite_project(&path, cx))),
+          )
+        })
+      })
+      .collect();
+    h_flex().flex_1().min_w_0().overflow_hidden().gap_1().items_center().children(chips)
   }
 
   /// The sessions of every project that the search and the project filter leave, newest first.

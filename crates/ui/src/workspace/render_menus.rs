@@ -114,6 +114,18 @@ impl Workspace {
               .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
               // The default branch has a fixed position at the top of this picker.
               .when(!default, |row| row.child(branch_favorite_button(&name, favorite, cx)))
+              // The default branch is marked with a house, where the others have a star, so that it stands out at the top of the list.
+              .when(default, |row| {
+                row.child(
+                  div()
+                    .size_6()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::empty().path("icons/house.svg").size_4().text_color(palette.accent)),
+                )
+              })
               .child(Label::new(name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
               // When work last landed on the branch: its latest commit.
               .when_some(time, |row, time| {
@@ -180,9 +192,6 @@ impl Workspace {
                 .gap_2()
                 .items_center()
                 .p_3()
-                .pb_1()
-                .border_b_1()
-                .border_color(palette.border)
                 .child(div().flex_1().child(crate::components::soft_input(&filter, cx)))
                 .child(new_branch)
                 .when(self.settings.read(cx).preferences.worktrees, |row| {

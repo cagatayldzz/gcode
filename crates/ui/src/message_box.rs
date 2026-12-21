@@ -189,7 +189,7 @@ pub(crate) fn message_card(input: &Entity<TextareaState>, left: impl IntoElement
     .w_full()
     .p_2()
     .gap_1()
-    .rounded_2xl()
+    .rounded_xl()
     .border_1()
     .border_color(palette.border)
     .bg(cx.theme().background)

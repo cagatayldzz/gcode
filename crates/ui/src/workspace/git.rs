@@ -162,7 +162,6 @@ impl Workspace {
     };
     let pushing = sync.behind == 0 && (sync.ahead > 0 || !sync.upstream);
     let progress = Arc::new(Mutex::new(String::from(if pushing { "Preparing push…" } else { "Connecting…" })));
-    let fetching_after_push = Arc::new(AtomicBool::new(false));
     let fraction = Arc::new(AtomicU32::new(0));
     // The board owns the request to stop: the button, closing the project and quitting all end the `git` programs through it.
     let (job, stop) = self.jobs.start(&root.to_string_lossy(), "remote-sync");
@@ -175,8 +174,10 @@ impl Workspace {
       progress: progress.clone(),
       fraction: fraction.clone(),
       started: std::time::Instant::now(),
-      fetching_after_push: fetching_after_push.clone(),
     });
+    // The start is told in a notification at the top right, not in the Git panel.
+    window
+      .push_notification(Notification::info(format!("{}…", self.remote_work.as_ref().map_or_else(String::new, |work| work.title.to_string()))), cx);
     cx.notify();
     let accounts = self.settings.read(cx).accounts.clone();
     let work = cx.background_executor().spawn({
@@ -200,7 +201,6 @@ impl Workspace {
           } else if sync.ahead > 0 || !sync.upstream {
             let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
             report(0.85, 0.15, "Connecting…");
-            fetching_after_push.store(true, Ordering::Relaxed);
             ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line))
               .map_err(|error| format!("Push succeeded, but fetching failed: {error}"))?;
             Ok(pushed)
@@ -474,16 +474,10 @@ impl Workspace {
     .detach();
   }
 
-  /// Loads the next page of commits when the History list has been scrolled to its end. Called after the list was scrolled, once its
-  /// position has settled, and by the button at the end of the list.
-  pub(super) fn load_more_history(&mut self, only_at_end: bool, cx: &mut Context<Self>) {
+  /// Loads the next page of commits. Only the button at the end of the History list calls it: nothing is loaded by scrolling.
+  pub(super) fn load_more_history(&mut self, cx: &mut Context<Self>) {
     let more_may_exist = self.history.len() >= self.history_limit;
-    let at_end = {
-      let (offset, max) = (self.history_scroll.offset(), self.history_scroll.max_offset());
-      let (travelled, total) = (offset.y.abs(), max.y.abs());
-      total <= px(0.) || travelled >= total - HISTORY_END_MARGIN
-    };
-    if self.git_view == GitView::Changes || !more_may_exist || (only_at_end && !at_end) {
+    if self.git_view == GitView::Changes || !more_may_exist {
       return;
     }
     self.history_limit += HISTORY_PAGE;

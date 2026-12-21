@@ -3,7 +3,7 @@
 
 use super::*;
 use gpui_kit::component::{
-  button::DropdownButton,
+  button::{ButtonCustomVariant, ButtonRounded},
   menu::{PopupMenu, PopupMenuItem},
 };
 
@@ -99,8 +99,6 @@ impl Workspace {
   }
 
   /// The branch name, which opens the branch menu, then the sync button, the list and tree switch and the other actions.
-  /// The branch name with its menu and, after it, the sync, layout and more buttons. With the buttons in the title band (`in_band`) the
-  /// row in the panel has the branch name alone and the band's row has the buttons alone, as tall as the band.
   pub(super) fn render_git_header(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let switching = self.switching_branch.clone();
@@ -165,17 +163,6 @@ impl Workspace {
         .accessibility_label("Cancel the transfer")
         .on_click(move |_, _, _| cancel.cancel())
     });
-    let tree = self.git_tree;
-    let layout = Button::new("changes-layout")
-      .ghost()
-      .small()
-      .selected(tree)
-      .icon(Icon::empty().path("icons/layout-list.svg").size_4())
-      .tooltip(if tree { "Show as a list" } else { "Show as a tree" })
-      .on_click(cx.listener(|this, _, _, cx| {
-        this.git_tree = !this.git_tree;
-        cx.notify();
-      }));
     let more = self.git_more_button(git, cx);
     // The branch, and the sync, layout and more buttons at its right.
     h_flex()
@@ -192,7 +179,6 @@ impl Workspace {
       .child(div().flex_1())
       .children(cancel)
       .children(sync)
-      .child(layout)
       .child(more)
   }
 
@@ -289,18 +275,13 @@ impl Workspace {
     )
   }
 
-  /// A running push, pull, fetch or clone: what it is doing, its step, and how far it is.
+  /// A running clone: what it is doing, its step, and how far it is.
   fn render_git_progress(&self, cx: &App) -> Option<AnyElement> {
     let step = |text: &Mutex<String>| text.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-    let (title, detail, fraction) = match self.clone_work.as_ref().filter(|work| self.projects.active.as_ref() == Some(&work.root)) {
-      Some(work) => (SharedString::from("Cloning repository"), step(&work.progress), &work.fraction),
-      None => {
-        let work = self.remote_work_here()?;
-        // After a push the branch is fetched again, which the title says.
-        let title = if work.fetching_after_push.load(Ordering::Relaxed) { "Fetching".into() } else { work.title.clone() };
-        (title, step(&work.progress), &work.fraction)
-      }
-    };
+    // Only a clone takes room in the panel: a push, pull or fetch is told by a notification when it starts, and the toolbar's button shows
+    // its step as a tooltip and stops it.
+    let work = self.clone_work.as_ref().filter(|work| self.projects.active.as_ref() == Some(&work.root))?;
+    let (title, detail, fraction) = (SharedString::from("Cloning repository"), step(&work.progress), &work.fraction);
     let palette = colors(cx);
     let done = fraction.load(Ordering::Relaxed) as f32 / 1000.;
     Some(
@@ -345,14 +326,19 @@ impl Workspace {
     let root = self.projects.active.clone().unwrap_or_default();
     let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
     let undoable = git.status().1;
-    // One control in two halves: committing, and the other ways to commit behind the arrow.
-    let split = DropdownButton::new("commit-split")
-      .button(commit)
-      // With nothing to commit only the Commit half is off, and the Kit would outline the two halves differently: both go
-      // without an outline then, and the frame around them draws one.
-      .map(|split| if ready { split.primary() } else { split.ghost() })
-      .menu_accessibility_label("Other ways to commit")
-      .w_full()
+    // One control in two halves: committing, and the other ways to commit behind the arrow. The halves are plain buttons with square
+    // corners, since the box around them is round and the field above is part of it; the Kit's split button rounds its upper corners.
+    // Without anything to commit neither half is filled, and neither lights up under the pointer.
+    let clear = gpui_kit::transparent_black();
+    let flat = ButtonCustomVariant::new(cx).color(clear).foreground(cx.theme().muted_foreground).hover(clear).active(clear);
+    let commit = commit.rounded(ButtonRounded::None).when(ready, |button| button.primary()).when(!ready, |button| button.custom(flat));
+    let caret = Button::new("commit-split-more")
+      .dropdown_caret(true)
+      .accessibility_label("Other ways to commit")
+      .w_10()
+      .rounded(ButtonRounded::None)
+      .when(ready, |button| button.primary())
+      .when(!ready, |button| button.custom(flat))
       .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
@@ -398,6 +384,7 @@ impl Workspace {
             })
           })
       });
+    let split = h_flex().w_full().child(commit).child(div().w_px().h_auto().bg(colors(cx).border)).child(caret);
     // The field and the button are one box: a single frame, with a line between the two parts.
     let palette = colors(cx);
     v_flex().flex_none().px_3().pb_2().child(
@@ -493,24 +480,46 @@ impl Workspace {
         files.child(div().flex_none().px_3().pb_1().child(crate::components::soft_input(&self.changes_filter, cx).small()))
       })
       .child(
-        h_flex().id("changes-header").flex_none().h_7().px_3().child(
-          Checkbox::new("include-all-changes")
-            .label(title)
-            .checked(chosen == git.changed())
-            .indeterminate(chosen > 0 && chosen < git.changed())
-            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-              if let Some(git) = &this.git {
-                for change in &git.changes {
-                  if *checked {
-                    this.excluded.remove(&change.path);
-                  } else {
-                    this.excluded.insert(change.path.clone());
+        // The select-all box at the left and the list or tree switch at the right, with a line under them that sets them off the files.
+        h_flex()
+          .id("changes-header")
+          .flex_none()
+          .h_8()
+          .px_3()
+          .items_center()
+          .justify_between()
+          .border_b_1()
+          .border_color(colors(cx).border)
+          .child(
+            Checkbox::new("include-all-changes")
+              .label(title)
+              .checked(chosen == git.changed())
+              .indeterminate(chosen > 0 && chosen < git.changed())
+              .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                if let Some(git) = &this.git {
+                  for change in &git.changes {
+                    if *checked {
+                      this.excluded.remove(&change.path);
+                    } else {
+                      this.excluded.insert(change.path.clone());
+                    }
                   }
+                  cx.notify();
                 }
+              })),
+          )
+          .child(
+            Button::new("changes-layout")
+              .ghost()
+              .small()
+              .selected(self.git_tree)
+              .icon(Icon::empty().path("icons/layout-list.svg").size_4())
+              .tooltip(if self.git_tree { "Show as a list" } else { "Show as a tree" })
+              .on_click(cx.listener(|this, _, _, cx| {
+                this.git_tree = !this.git_tree;
                 cx.notify();
-              }
-            })),
-        ),
+              })),
+          ),
       )
       .child(
         div()
@@ -574,7 +583,7 @@ impl Workspace {
       .child(
         TabBar::new("git-view-switch")
           .segmented()
-          .xsmall()
+          .small()
           .flex_none()
           .bg(crate::theme::raised(colors(cx).surface_alt, cx))
           .selected_index(match view {

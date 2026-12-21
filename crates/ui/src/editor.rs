@@ -285,6 +285,8 @@ pub(crate) struct EditorPanel {
   empty_strip: bool,
   /// The second group of a split: whether it has the whole area; `None` when the group has no such button.
   maximizing: Option<bool>,
+  /// The maximize button belongs to the first group of a split, so it gives the whole area to that group.
+  maximizes_first: bool,
   /// Whether the terminal is shown in the lower dock, which lights the button that toggles it.
   bottom_terminal: bool,
   /// Whether a line is drawn under the strip of tabs.
@@ -486,6 +488,7 @@ impl EditorPanel {
       tabs_above: false,
       empty_strip: false,
       maximizing: None,
+      maximizes_first: false,
       bottom_terminal: false,
       strip_line: true,
       surfaces: None,
@@ -1552,6 +1555,11 @@ impl EditorPanel {
     self.maximizing = maximizing;
   }
 
+  /// Makes the maximize button act for the first group of a split (`true`) or for the second (`false`).
+  pub(crate) fn set_maximizes_first(&mut self, first: bool) {
+    self.maximizes_first = first;
+  }
+
   /// Tells the strip whether the lower terminal is shown.
   pub(crate) fn set_bottom_terminal(&mut self, shown: bool) {
     self.bottom_terminal = shown;
@@ -1685,7 +1693,8 @@ impl EditorPanel {
           // The plus button of the pane ends the list of open files.
           .children(self.group_add.as_ref().map(|add| add())),
       )
-      .when(self.tab_preferences.is_some(), |bar| bar.child(self.tab_strip_actions()))
+      // The first group's buttons are in the window's title band; only the second group keeps its own, with its maximize button.
+      .when(self.tab_preferences.is_some() && self.maximizing.is_some(), |bar| bar.child(self.tab_strip_actions()))
   }
 }
 
