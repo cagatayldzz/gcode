@@ -146,35 +146,6 @@ struct Completion {
   active: usize,
 }
 
-/// The card that opens beside a line of the prompt rail: the message and the start of its answer.
-struct PromptCard {
-  title: SharedString,
-  preview: SharedString,
-}
-
-impl Render for PromptCard {
-  /// A rounded card with the message in bold over up to three lines of the answer.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    // Narrow and tight: the message in the text color, and two lines of the answer in a readable gray.
-    v_flex()
-      .w(rems(18.))
-      .gap_0p5()
-      .px_2p5()
-      .py_1p5()
-      .rounded_lg()
-      .border_1()
-      .border_color(palette.border)
-      .bg(cx.theme().popover)
-      .shadow_md()
-      .text_sm()
-      .child(div().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground).line_clamp(1).child(self.title.clone()))
-      .when(!self.preview.is_empty(), |card| {
-        card.child(div().text_xs().text_color(cx.theme().foreground.opacity(0.7)).line_clamp(2).child(self.preview.clone()))
-      })
-  }
-}
-
 /// One round of the dots that say the assistant is busy.
 const DOTS_CYCLE: Duration = Duration::from_millis(900);
 
@@ -1011,36 +982,6 @@ impl Chat {
     cx.notify();
   }
 
-  /// Short lines at the right edge, one for each message of the user: hovering shows it and a click scrolls to its turn.
-  fn render_prompts(&self, prompts: &[(usize, SharedString, SharedString)], cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    // At the end of the transcript the last one is current, however much of the one before is still in sight.
-    let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(1.).to_pixels(FONT_SIZE);
-    let top = if at_end { usize::MAX } else { self.scroll.top_item() };
-    let current = prompts.iter().rev().find(|(turn, ..)| *turn <= top).map(|(turn, ..)| *turn);
-    let lines = prompts.iter().map(|(turn, message, answer)| {
-      let (turn, message, answer) = (*turn, message.clone(), answer.clone());
-      let shown = current == Some(turn);
-      h_flex()
-        .id(SharedString::from(format!("chat-prompt-{turn}")))
-        .w_6()
-        .h_2()
-        .justify_start()
-        .items_center()
-        .cursor_pointer()
-        .child(div().h_0p5().rounded_full().map(|line| if shown { line.w_5().bg(palette.text) } else { line.w_3().bg(muted.opacity(0.5)) }))
-        // A card with the message and the start of its answer opens beside the line.
-        .tooltip(move |_, cx| cx.new(|_| PromptCard { title: message.clone(), preview: answer.clone() }).into())
-        .on_click(cx.listener(move |this, _, _, cx| {
-          this.scroll.scroll_to_top_of_item(turn);
-          cx.notify();
-        }))
-    });
-    // At the left edge, where the card has room to open to the right.
-    div().absolute().top_0().bottom_0().left_3().flex().items_center().child(v_flex().items_start().gap_0p5().children(lines))
-  }
-
   /// The line that says how long the assistant worked, opening to the tools it used.
   fn render_work(&self, turn: usize, name: &str, tools: &[&Item], took: Option<u64>, working: bool, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
@@ -1169,7 +1110,8 @@ impl Chat {
     // The figure opens and closes the thread details at the right, which hold the session and the context.
     Some(
       trigger
-        .selected(self.summary_open)
+        // Filled at rest too, as it is while the details are open.
+        .selected(true)
         .tooltip("Toggle thread details")
         .on_click(cx.listener(|this, _, _, cx| {
           this.summary_open = !this.summary_open;
@@ -1410,22 +1352,10 @@ impl Render for Chat {
     let items = self.conversation.items.clone();
     let starts: Vec<usize> = (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect();
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
-    // Each turn is one child of the scrolled column, so that a prompt line can scroll to it.
+    // Each turn is one child of the scrolled column.
     let mut turns: Vec<AnyElement> = Vec::new();
-    let mut prompts: Vec<(usize, SharedString, SharedString)> = Vec::new();
     for (number, &start) in starts.iter().enumerate() {
       let end = starts.get(number + 1).copied().unwrap_or(items.len());
-      if let Item::User { text, .. } = &items[start] {
-        let answer = items[start..end].iter().find_map(|item| match item {
-          Item::Reply { text, .. } => Some(text.split_whitespace().collect::<Vec<_>>().join(" ")),
-          _ => None,
-        });
-        prompts.push((
-          turns.len(),
-          text.chars().take(120).collect::<String>().into(),
-          answer.unwrap_or_default().chars().take(240).collect::<String>().into(),
-        ));
-      }
       let shown = self.render_turn(start, &items[start..end], number + 1 == starts.len(), cx);
       turns.push(column().py_2().gap_3().children(shown).into_any_element());
     }
@@ -1433,7 +1363,6 @@ impl Render for Chat {
     if !requests.is_empty() {
       turns.push(column().py_2().gap_3().children(requests).into_any_element());
     }
-    let prompts = (prompts.len() > 1).then(|| self.render_prompts(&prompts, cx));
     let summary = self.summary_open.then(|| self.render_summary(cx));
     // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
     // last one can be read.
@@ -1467,11 +1396,10 @@ impl Render for Chat {
             .pb(room)
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            // The button and the rail follow the scroll.
+            // The button follows the scroll.
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .children(turns),
         )
-        .children(prompts)
         .child(
           v_flex().absolute().bottom_0().left_0().right_0().items_center().gap_2().pb_6().children(to_end).child(column().child(self.render_box(cx))),
         ),

@@ -10,7 +10,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
   },
   *,
 };
@@ -137,33 +137,12 @@ impl Chat {
       ));
     }
 
-    // The rows that say where the conversation works, over its changes.
-    let folder = self.conversation.folder.clone();
-    let place = if self.conversation.folder == self.conversation.project { "Local checkout" } else { "Worktree" };
-    let plain = |icon: &'static str, text: &'static str| {
-      h_flex().gap_3().px_2().h_7().items_center().child(Icon::empty().path(icon).size_4().text_color(muted)).child(Label::new(text))
-    };
-    let open_code = Self::summary_row("summary-open-code".into(), "icons/code-xml.svg", "Open in VS Code".to_string(), cx).on_click(cx.listener(
-      move |_, _, window, cx| {
-        // The command line tool first; on a Mac the application itself when the tool is not installed.
-        let started = std::process::Command::new("code").arg(&folder).spawn().or_else(|_| {
-          if cfg!(target_os = "macos") {
-            std::process::Command::new("open").args(["-a", "Visual Studio Code"]).arg(&folder).spawn()
-          } else {
-            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "code is not installed"))
-          }
-        });
-        if let Err(error) = started {
-          window.push_notification(crate::failure(format!("Could not open VS Code: {error}")), cx);
-        }
-      },
-    ));
+    // The project script and the changes of the conversation.
     let add_script = Self::summary_row("summary-add-script".into(), "icons/plus.svg", "Add project script".to_string(), cx)
       .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::ShowProjectScripts), cx)));
     let branch = Self::branch(&self.conversation.folder)
       .map(|branch| Self::summary_row("summary-branch".into(), "icons/git-branch.svg", branch.to_string(), cx));
-    let top =
-      v_flex().p_2().child(plain("icons/laptop.svg", "This computer")).child(plain("icons/folder.svg", place)).child(open_code).child(add_script);
+    let top = v_flex().p_2().child(add_script);
     let middle = v_flex().p_2().border_t_1().border_color(palette.border).children(branch).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
@@ -194,7 +173,8 @@ impl Chat {
       .pr_3()
       .pl_1()
       .w(rems(20.))
-      .child(h_flex().h(rems(3.)).flex_none().items_center().justify_end().children(figure))
+      // A little left of the edge and lower, so that the figure sits over the card's own corner.
+      .child(h_flex().h(rems(3.)).flex_none().items_center().justify_end().pr_1().pt_1().children(figure))
       .child(
         v_flex()
           .w_full()

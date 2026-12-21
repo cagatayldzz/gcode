@@ -15,11 +15,6 @@ pub(super) enum PaneTab {
   Contributed(String),
 }
 
-/// The home folder, to show it as a tilde in the list of shells.
-fn dirs_home() -> Option<PathBuf> {
-  std::env::var_os("HOME").map(PathBuf::from)
-}
-
 impl Workspace {
   /// The tab the side panel shows now.
   fn current_pane_tab(&self) -> PaneTab {
@@ -612,9 +607,8 @@ impl Workspace {
     let Some(node) = arrangement.current().cloned() else {
       return Label::new("No terminal is open.").text_color(theme.muted_foreground).p_3().into_any_element();
     };
-    // The computer's own terminal has the list of its shells at the left, like the list of threads, instead of a strip of tabs.
-    let listed = self.system_terminal;
-    let strip = (arrangement.tabs.len() > 1 && !listed).then(|| {
+    // Several tabs show a strip, also in the computer's own terminal.
+    let strip = (arrangement.tabs.len() > 1).then(|| {
       let tabs = arrangement.tabs.iter().enumerate().map(|(index, tab)| {
         let first = tab.panes().first().cloned();
         let label = first.as_ref().map(|terminal| terminal.read(cx).title()).unwrap_or_default();
@@ -644,7 +638,6 @@ impl Workspace {
     });
     // Every pane carries its tools (split, new, close, hide), also in the computer's terminal.
     let headers = true;
-    let history = listed.then(|| self.render_terminal_history(arrangement, cx));
     let content = v_flex()
       .size_full()
       // The grip that drags the panel exists only while the experiment is on.
@@ -653,116 +646,7 @@ impl Workspace {
       })
       .children(strip)
       .child(div().flex_1().min_h_0().child(self.render_pane_node(&node, headers, node.panes().len() == 1, &root.to_string_lossy(), cx)));
-    match history {
-      Some(history) => {
-        // The list can be dragged wider or narrower, at the width of the column of threads.
-        let settings = self.settings.clone();
-        h_resizable("terminal-history-split")
-          .on_resize(move |state, _, cx| {
-            let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
-            if settings.read(cx).preferences.sidebar_width != Some(width) {
-              settings.update(cx, |model, cx| {
-                model.preferences.sidebar_width = Some(width);
-                cx.notify();
-              });
-            }
-          })
-          .child(
-            resizable_panel()
-              .size(crate::settings::sidebar_width(&self.settings, cx))
-              .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
-              .fixed()
-              .child(history),
-          )
-          .child(resizable_panel().child(div().size_full().min_w_0().child(content)))
-          .into_any_element()
-      }
-      None => content.into_any_element(),
-    }
-  }
-
-  /// The list of the shells at the left of the computer's terminal: one card for each, the shown one filled, and a button for a new one.
-  fn render_terminal_history(&self, arrangement: &Arrangement<Entity<Terminal>>, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    let hover = crate::theme::raised(palette.hover, cx);
-    let cards = arrangement.tabs.iter().enumerate().map(|(index, tab)| {
-      let first = tab.panes().first().cloned();
-      let title = first.as_ref().map(|terminal| terminal.read(cx).title()).unwrap_or_default();
-      // The folder the shell is in (home shown as a tilde) and whether a program holds it.
-      let home = dirs_home();
-      let subtitle: SharedString = first
-        .as_ref()
-        .and_then(|terminal| terminal.read(cx).directory())
-        .map(|dir| {
-          if Some(&dir) == home.as_ref() {
-            "~".to_string()
-          } else {
-            dir.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| dir.display().to_string())
-          }
-        })
-        .unwrap_or_else(|| "Shell".to_string())
-        .into();
-      let busy = first.as_ref().is_some_and(|terminal| terminal.read(cx).has_foreground_job());
-      let key = first.map_or_else(|| index.to_string(), |terminal| terminal.entity_id().to_string());
-      let shown = index == arrangement.active;
-      let owner = cx.weak_entity();
-      let close = tab_close(
-        SharedString::from(format!("close-terminal-tab-{key}")),
-        false,
-        shown,
-        move |_, window, cx| {
-          let _ = owner.update(cx, |this, cx| this.close_terminal_tab(index, window, cx));
-        },
-        cx,
-      );
-      // The same card as a thread in the column of the activity views.
-      h_flex()
-        .id(SharedString::from(format!("terminal-card-{key}")))
-        .group("strip-tab")
-        .w_full()
-        .px_2()
-        .py_1()
-        .gap_1p5()
-        .items_center()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
-        .cursor_pointer()
-        .when(shown, |card| card.bg(hover))
-        .hover(|card| card.bg(hover))
-        .child(Icon::empty().path("icons/terminal.svg").size_4().text_color(muted).flex_none())
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-            // Where the shell is, and what it is busy with, so the cards of several shells tell apart.
-            .child(div().truncate().text_xs().text_color(muted).child(subtitle)),
-        )
-        .children(busy.then(|| div().size_2().flex_none().rounded_full().bg(cx.theme().success)))
-        .child(close)
-        .on_click(cx.listener(move |this, _, window, cx| this.select_terminal_tab(index, window, cx)))
-    });
-    v_flex()
-      .relative()
-      .flex_none()
-      .size_full()
-      .gap_2()
-      .p_2()
-      .child(
-        h_flex().h_8().items_center().justify_between().px_1().child(Label::new("Terminals").font_weight(FontWeight::SEMIBOLD)).child(
-          Button::new("terminal-new-tab")
-            .ghost()
-            .small()
-            .icon(Icon::empty().path("icons/plus.svg").size_4())
-            .tooltip("New terminal")
-            .on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))),
-        ),
-      )
-      .child(v_flex().id("terminal-cards").flex_1().min_h_0().overflow_y_scroll().gap_2().children(cards))
-      .child(self.edge_probe(cx))
-      .into_any_element()
+    content.into_any_element()
   }
 
   /// A part of a tab: a pane, or two parts split by a divider that can be dragged.

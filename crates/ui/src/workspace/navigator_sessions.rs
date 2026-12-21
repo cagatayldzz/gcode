@@ -62,34 +62,34 @@ impl Workspace {
       .child(Icon::new(IconName::Search).size_3p5().text_color(muted).flex_none())
       .child(div().flex_1().min_w_0().child(Input::new(&self.navigator_search).appearance(false).bordered(false).small()));
     // The search row, and under it the project the cards are limited to.
-    v_flex()
-      .flex_none()
-      .gap_2()
-      .child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
-      .child(div().px_2().child(self.render_project_picker(cx)))
+    v_flex().flex_none().gap_2().child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
   }
 
-  /// The filter under the search field of the column of threads: a button with the chosen project (or all of them) that opens a menu of
-  /// the projects. Choosing one limits the cards to it, without opening the project; "All projects" lifts the limit.
-  fn render_project_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The project selector of the title band, right of the window buttons: the open project's name between a folder and a pair of
+  /// chevrons. It opens the project menu, and is filled while the menu is open.
+  pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let workspace = cx.entity();
-    let filter = self.navigator_project_filter.clone();
-    let entries: Vec<(PathBuf, SharedString)> =
-      self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name().into())).collect();
-    let label: SharedString = filter
+    let open = self.projects_menu_open;
+    let slot = self.projects_menu_bounds.clone();
+    // The project the cards are limited to, or "All projects" while no project limits them.
+    let label: SharedString = self
+      .navigator_project_filter
       .as_ref()
-      .and_then(|path| entries.iter().find(|(entry, _)| entry == path).map(|(_, name)| name.clone()))
+      .and_then(|path| self.projects.projects.iter().find(|project| &project.path == path))
+      .map(|project| project.name().to_owned().into())
       .unwrap_or_else(|| "All projects".into());
-    Button::new("navigator-project-picker")
+    let button = Button::new("navigator-projects-filter")
       .ghost()
-      .max_w_full()
-      // As tall as the search field above it.
-      .h_8()
+      .h_7()
+      .min_w_40()
+      .max_w_64()
       .px_2p5()
       .rounded_md()
+      .cursor_pointer()
+      // Raised at rest like the project picker of the thread column; filled like a chosen button of the rail while its menu is open.
       .bg(crate::theme::raised(palette.surface_alt, cx))
+      .when(open, |button| button.bg(palette.explorer_selected))
       .child(
         h_flex()
           .w_full()
@@ -101,49 +101,6 @@ impl Workspace {
       )
       .tooltip("Projects")
       .accessibility_label("Projects")
-      .dropdown_menu(move |menu, _, _| {
-        let all = workspace.clone();
-        let mut menu = menu.check_side(gpui_kit::component::Side::Right).item(PopupMenuItem::new("All projects").checked(filter.is_none()).on_click(
-          move |_, _, cx| {
-            all.update(cx, |this, cx| {
-              this.navigator_project_filter = None;
-              cx.notify();
-            })
-          },
-        ));
-        for (path, label) in entries.iter().cloned() {
-          let workspace = workspace.clone();
-          let checked = filter.as_ref() == Some(&path);
-          menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, _, cx| {
-            // Only the list of threads is limited; the open project stays as it is.
-            workspace.update(cx, |this, cx| {
-              this.navigator_project_filter = Some(path.clone());
-              cx.notify();
-            })
-          }));
-        }
-        menu
-      })
-  }
-
-  /// The button of the title band, right of the window buttons: it opens the project menu, and is filled while the menu is open.
-  pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let open = self.projects_menu_open;
-    let slot = self.projects_menu_bounds.clone();
-    let button = Button::new("navigator-projects-filter")
-      .cursor_pointer()
-      .ghost()
-      .h_7()
-      .w_8()
-      .rounded_md()
-      .cursor_pointer()
-      // Plain at rest, lit under the pointer by the Kit; filled like a chosen button of the rail while its menu is open.
-      .when(open, |button| button.bg(palette.explorer_selected))
-      // The icon goes through the Kit's own icon slot, like the buttons beside it, so that it is sized and centered the same way.
-      .icon(Icon::empty().path("icons/folder-open.svg").text_color(cx.theme().foreground))
-      .tooltip("Projects")
-      .accessibility_label("Projects")
       .on_click(cx.listener(move |this, _, window, cx| this.set_projects_menu(!open, window, cx)));
     // The menu is placed under the button, whose place is measured here.
     div().flex_none().child(button).on_children_prepainted(move |bounds, _, _| {
@@ -151,60 +108,6 @@ impl Workspace {
         slot.set(*bounds)
       }
     })
-  }
-
-  /// The starred projects as small buttons beside the projects button: one press limits the cards to the project and
-  /// opens it, and a press on the chosen one lifts the limit again. The context menu stars a project or takes its star away.
-  pub(super) fn render_favorite_projects(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let workspace = cx.entity();
-    let chosen = self.navigator_project_filter.clone();
-    let chips: Vec<_> = self
-      .navigator_projects()
-      .into_iter()
-      // Only the starred projects stand in the band; the menu of the button beside them lists all.
-      .filter(|project| project.favorite)
-      .map(|project| {
-        let path = project.path.clone();
-        let selected = chosen.as_ref() == Some(&path);
-        let workspace = workspace.clone();
-        let favorite = project.favorite;
-        let star_workspace = workspace.clone();
-        let star_path = path.clone();
-        // As tall and as rounded as the projects button.
-        let button = Button::new(SharedString::from(format!("favorite-project-{}", path.display())))
-          .ghost()
-          .h_7()
-          .px_2p5()
-          .rounded_md()
-          .cursor_pointer()
-          // Only the chosen project is filled; the others are plain text.
-          .when(selected, |button| button.bg(crate::theme::raised(colors(cx).surface_alt, cx)))
-          .selected(selected)
-          .tooltip(SharedString::from(project.name().to_owned()))
-          .label(project.name().to_owned())
-          .on_click(move |_, window, cx| {
-            workspace.update(cx, |this, cx| {
-              if selected {
-                this.navigator_project_filter = None;
-              } else {
-                this.navigator_project_filter = Some(path.clone());
-                this.select_project(path.clone(), window, cx);
-              }
-              cx.notify();
-            })
-          });
-        // The star is changed from the chip's own menu: starred projects come first in the row.
-        div().flex_none().child(button).id(SharedString::from(format!("project-chip-{}", star_path.display()))).context_menu(move |menu, _, _| {
-          let workspace = star_workspace.clone();
-          let path = star_path.clone();
-          menu.item(
-            PopupMenuItem::new(if favorite { "Remove from favorites" } else { "Add to favorites" })
-              .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.toggle_favorite_project(&path, cx))),
-          )
-        })
-      })
-      .collect();
-    h_flex().flex_1().min_w_0().overflow_hidden().gap_1().items_center().children(chips)
   }
 
   /// The sessions of every project that the search and the project filter leave, newest first.
