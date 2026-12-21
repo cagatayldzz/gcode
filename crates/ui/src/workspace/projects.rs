@@ -74,7 +74,7 @@ impl Workspace {
     };
     if added > 0 {
       if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-        eprintln!("Could not save the project list: {error}");
+        crate::failures::save_failed("the project list", error, cx);
       }
       // With no project open before, the first one just opened.
       if self.terminal_tabs.is_empty() {
@@ -106,7 +106,7 @@ impl Workspace {
       cx.background_executor()
         .spawn(async move {
           if let Err(error) = placement.save(&WindowPlacement::default_path()) {
-            eprintln!("Could not save the window size: {error}");
+            ws_activity::error("window", || format!("Could not save the window size: {error}"));
           }
         })
         .await;
@@ -185,7 +185,7 @@ impl Workspace {
     } else {
       self.projects.add_all([root.clone()]);
       self.projects.set_favorite(&root, true);
-      self.persist_projects();
+      self.persist_projects(cx);
       cx.notify();
     }
     let accounts = self.settings.read(cx).accounts.clone();
@@ -233,7 +233,7 @@ impl Workspace {
               this.switch_project(window, cx, |projects| projects.remove(&root));
             } else {
               this.projects.remove(&root);
-              this.persist_projects();
+              this.persist_projects(cx);
             }
             window.push_notification(crate::failure(format!("Could not clone {name}: {message}")), cx);
           }
@@ -245,10 +245,10 @@ impl Workspace {
     }));
   }
 
-  /// Writes the project list; a failure is logged, the window keeps working.
-  pub(super) fn persist_projects(&self) {
+  /// Writes the project list; a failure is shown, the window keeps working.
+  pub(super) fn persist_projects(&self, cx: &mut App) {
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-      eprintln!("Could not save the project list: {error}");
+      crate::failures::save_failed("the project list", error, cx);
     }
   }
 
@@ -292,7 +292,7 @@ impl Workspace {
       project.worktree_setup = edited.worktree_setup;
       project.worktree_teardown = edited.worktree_teardown;
     }
-    self.persist_projects();
+    self.persist_projects(cx);
     cx.notify();
   }
 
@@ -303,7 +303,7 @@ impl Workspace {
       self.switch_project(window, cx, move |projects| projects.remove(&removed));
     } else {
       self.projects.remove(path);
-      self.persist_projects();
+      self.persist_projects(cx);
     }
     for panel in self.editor_panels() {
       panel.update(cx, |editor, cx| editor.clear_editor_preferences(path, cx));
@@ -315,7 +315,7 @@ impl Workspace {
     let mut environments = ws_storage::Environments::load(&environments_path);
     environments.forget(&Self::trust_key(path));
     if let Err(error) = environments.save(&environments_path) {
-      ws_activity::error("environment", || format!("Could not save the environments: {error}"));
+      crate::failures::save_failed("the environments", error, cx);
     }
     crate::recent::forget_project(&self.profile.id, path, cx);
     self.refresh_worktree_parents();
@@ -391,7 +391,7 @@ impl Workspace {
 pub(super) fn save_placement(latest: &Cell<Option<WindowPlacement>>) {
   if let Some(placement) = latest.take() {
     if let Err(error) = placement.save(&WindowPlacement::default_path()) {
-      eprintln!("Could not save the window size: {error}");
+      ws_activity::error("window", || format!("Could not save the window size: {error}"));
     }
   }
 }

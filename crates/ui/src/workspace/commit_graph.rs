@@ -220,7 +220,7 @@ impl Workspace {
   /// Bookmark a commit of a project or take the bookmark away, and save the list.
   pub(super) fn set_bookmark(&mut self, root: &Path, commit: &str, bookmarked: bool, cx: &mut Context<Self>) {
     self.projects.set_bookmark(root, commit, bookmarked);
-    self.persist_projects();
+    self.persist_projects(cx);
     cx.notify();
   }
 }

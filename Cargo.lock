@@ -9534,6 +9534,7 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "tempfile",
+ "ws-activity",
  "ws-extensions",
  "ws-notes",
  "ws-product",

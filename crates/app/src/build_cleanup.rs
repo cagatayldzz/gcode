@@ -25,9 +25,9 @@ pub fn prune_when_due(root: &Path) -> Option<Child> {
   }
   // The stamp is written before the start, so a restart during the cleanup does not begin a second one.
   if let Err(error) = std::fs::write(&stamp, "") {
-    eprintln!("Could not record the build cleanup: {error}");
+    ws_activity::error("cleanup", || format!("Could not record the build cleanup: {error}"));
     return None;
   }
   let child = Command::new("nice").arg("bash").arg(script).arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-  child.inspect_err(|error| eprintln!("Could not start the build cleanup: {error}")).ok()
+  child.inspect_err(|error| ws_activity::error("cleanup", || format!("Could not start the build cleanup: {error}"))).ok()
 }

@@ -16,6 +16,7 @@ workspace = true
 doctest = false
 
 [dependencies]
+ws-activity.workspace = true
 ws-ui.workspace = true
 ws-updater.workspace = true
 ws-storage.workspace = true

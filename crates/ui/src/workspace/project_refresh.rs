@@ -18,7 +18,7 @@ impl Workspace {
     let work = cx.background_executor().spawn(async move {
       let cache = ws_storage::index_dir();
       ws_index::ProjectWatcher::start(&cache, &root).inspect_err(|error| {
-        eprintln!("Could not watch {}: {error}", root.display());
+        ws_activity::error("index", || format!("Could not watch {}: {error}", root.display()));
         ws_index::ProjectIndex::open(&cache, &root);
       })
     });
@@ -218,7 +218,7 @@ impl Workspace {
           if branch_changed {
             this.reload_compare_choices(cx);
           }
-          this.remember_remote();
+          this.remember_remote(cx);
           // The views of the extensions follow the repository that is open, shown or not.
           this.sync_contributed(cx);
           cx.notify();

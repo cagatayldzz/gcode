@@ -82,7 +82,7 @@ impl Workspace {
       };
       account.issue = Some(format!("{action} was refused with this token. It needs {permission}."));
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-        eprintln!("Could not save the accounts: {error}");
+        crate::failures::save_failed("the accounts", error, cx);
       }
       cx.notify();
     });
@@ -146,7 +146,7 @@ impl Workspace {
         account.issue = issue;
       }
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-        eprintln!("Could not save the accounts: {error}");
+        crate::failures::save_failed("the accounts", error, cx);
       }
       cx.notify();
     });

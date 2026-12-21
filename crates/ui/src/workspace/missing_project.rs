@@ -10,13 +10,13 @@ impl Workspace {
   }
 
   /// Keeps the address the open project's repository has, so that the project can be cloned again if its folder is deleted.
-  pub(super) fn remember_remote(&mut self) {
+  pub(super) fn remember_remote(&mut self, cx: &mut Context<Self>) {
     let (Some(root), Some(url)) = (self.projects.active.clone(), self.git.as_ref().and_then(|git| git.sync.as_ref()).map(|sync| sync.url.clone()))
     else {
       return;
     };
     if self.projects.set_remote_url(&root, &url) {
-      self.persist_projects();
+      self.persist_projects(cx);
     }
   }
 

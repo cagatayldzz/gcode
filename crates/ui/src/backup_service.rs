@@ -133,7 +133,9 @@ fn look(trigger: Trigger) -> Look {
     // One reminder per period: the time is written before the reminder is shown.
     if reminder.is_some() {
       settings.last_reminder = Some(env.now);
-      let _ = settings.save(&env.data_dir);
+      if let Err(error) = settings.save(&env.data_dir) {
+        ws_activity::error("backup", || format!("Could not note the time of the reminder: {error}"));
+      }
     }
     Look { health, reminder, upload }
   })

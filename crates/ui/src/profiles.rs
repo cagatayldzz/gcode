@@ -37,16 +37,18 @@ pub(crate) fn profile_list(cx: &mut App) -> ProfileList {
   cx.global::<ProfilesGlobal>().0.clone()
 }
 
-/// Changes the list and saves it; a failed save is logged and the change stays for this run.
+/// Changes the list and saves it; a failed save is shown and the change stays for this run.
 pub(crate) fn update_profiles<T>(cx: &mut App, change: impl FnOnce(&mut ProfileList) -> T) -> T {
   ensure_loaded(cx);
   let list = &mut cx.global_mut::<ProfilesGlobal>().0;
   let previous_profiles = list.profiles.clone();
   let result = change(list);
-  if let Err(error) = list.save(&ProfileList::default_path()) {
-    eprintln!("Could not save the profiles: {error}");
+  let saved = list.save(&ProfileList::default_path());
+  let changed = list.profiles != previous_profiles;
+  if let Err(error) = saved {
+    crate::failures::save_failed("the profiles", error, cx);
   }
-  if list.profiles != previous_profiles {
+  if changed {
     crate::recent::refresh_dock_menu(cx);
   }
   result

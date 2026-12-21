@@ -64,6 +64,7 @@ pub use command_catalog::{shipped_keys, summaries, Key, ShippedKey, Summary};
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
 // Failures that were shown, kept for the notification dialog.
+mod failures;
 mod notification_log;
 // The workflow runs dialog.
 mod workflow_runs;
@@ -387,20 +388,22 @@ pub fn init(cx: &mut App) {
   if cfg!(debug_assertions) && ws_product::env_var("SIMULATOR").is_some() && ws_product::env_var("DATA_DIR").is_some() {
     cx.set_global(ws_simulations::Simulation);
   }
+  notification_log::start();
   // Data saved under the product's previous name moves to the current folder before anything reads it.
   if let Err(error) = ws_storage::migrate_legacy_data_dir() {
-    eprintln!("Could not move the data folder of the previous name: {error}");
+    failures::report(format!("Could not move the data folder of the previous name: {error}"), cx);
   }
   // A restore that was interrupted (the app or the machine stopped halfway) is rolled back before anything reads the data folder.
   match ws_storage::recover_restores(&ws_storage::data_dir()) {
-    Ok(points) if !points.is_empty() => eprintln!("An interrupted restore was rolled back ({} restore point(s)).", points.len()),
+    Ok(points) if !points.is_empty() => {
+      ws_activity::record("backup", || format!("An interrupted restore was rolled back ({} restore point(s)).", points.len()));
+    }
     Ok(_) => {}
-    Err(error) => eprintln!("Could not roll back an interrupted restore: {error}"),
+    Err(error) => failures::report(format!("Could not roll back an interrupted restore: {error}"), cx),
   }
   // Automatic backups run from one owner for the whole app.
   backup_service::BackupService::start(cx);
   syntax::register_highlights();
-  notification_log::start();
   profiles::init(cx);
   recent::init(cx);
   extensions::init(cx);
@@ -418,7 +421,7 @@ pub fn init(cx: &mut App) {
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
     std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
   ]) {
-    eprintln!("Could not load fonts: {error}");
+    ws_activity::error("ui", || format!("Could not load fonts: {error}"));
   }
 }
 

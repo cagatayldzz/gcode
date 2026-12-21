@@ -9,7 +9,9 @@ use std::{collections::HashMap, path::Path, sync::LazyLock};
 
 /// Resolve the bundled theme once, independently of which files are displayed.
 static THEME: LazyLock<Option<IconTheme>> = LazyLock::new(|| {
-  serde_json::from_str(include_str!("../assets/seti/icon-theme.json")).map_err(|error| eprintln!("Could not load file icons: {error}")).ok()
+  serde_json::from_str(include_str!("../assets/seti/icon-theme.json"))
+    .map_err(|error| ws_activity::error("ui", || format!("Could not load file icons: {error}")))
+    .ok()
 });
 
 /// The color keyed by an icon definition in the bundled theme.

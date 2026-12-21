@@ -117,7 +117,7 @@ impl Render for TrustList {
                   )
                 });
                 if let Err(error) = result {
-                  ws_activity::error("ui", || format!("Could not save the trust settings: {error}"));
+                  crate::failures::save_failed("the trust settings", error, cx);
                 }
               }),
           );

@@ -148,7 +148,7 @@ pub(crate) fn keep_pictures(paths: Vec<std::path::PathBuf>, cx: &App) -> Task<Ve
       .into_iter()
       .map(|path| {
         crate::mentions::keep_picture(&path, &folder).unwrap_or_else(|error| {
-          eprintln!("Could not keep a copy of {}: {error}", path.display());
+          ws_activity::error("attachments", || format!("Could not keep a copy of {}: {error}", path.display()));
           path
         })
       })
