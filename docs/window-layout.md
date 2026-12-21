@@ -3,30 +3,38 @@
 One `Workspace` entity renders one window. This page explains how the pieces are composed and which state decides what is shown.
 
 ```text
- ┌──────────────────────────────────────────────────────────────────────────────┐
- │ title band   ● ● ●                                                           │  TOOLBAR_HEIGHT
- ├────┬───────────────┬──────────────────┬───────────────────────────────────────┤
- │ ◎  │ search        │ Explorer or Git  │  DockArea ── EditorPanel              │
- │ ▦  │ PROJECTS      │                  │   or ChangeView / CommitView /        │
- │ ▸  │ THREADS       │  SIDE PANEL      │      AllChanges                       │
- │    │ h_resizable   │  h_resizable     │                                       │
- │ ◉  │               │                  │                                       │
- │ ⚙  │               │                  │                                       │
- └────┴───────────────┴──────────────────┴───────────────────────────────────────┘
+ ┌────┬──────────────────────────────────────────────────────────────────────────┐
+ │ ● ●│ project filter │ title band: tabs, page header, tools        TOOLBAR_HEIGHT│
+ ├────┼───────────────┬──────────────────────────────────────────────────────────┤
+ │ ◎  │ Explorer, Git │  DockArea ── EditorPanel                                  │
+ │ ▦  │ or the        │   or ChangeView / CommitView / AllChanges                 │
+ │ ⑂  │ sessions      │   (a second editor group: files, terminals, a device)     │
+ │ ▸  │               │                                                           │
+ │ ◉  │ SIDE PANEL    │                                                           │
+ │ ⚙  │ one width     │                                                           │
+ └────┴───────────────┴──────────────────────────────────────────────────────────┘
 ```
 
 ## The pieces
 
-**Left rail** (`render_project_rail`). A narrow column down the left edge: Activity, Code (the Explorer and the editor), Terminal, then Extensions with the enabled extension
-shortcuts, and at the bottom the update badge, and Settings, with a warning badge while an account
-needs attention.
+**Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
+project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
+The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
+at the bottom the update badge, the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*) and Settings, with a
+warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
+ends), so widening the column in one widens it in the others.
 
-**Activity** (`workspace/activity.rs`). A click on a conversation's row opens it in a drawer at the right, with **Open** to go to its own place. The list takes the main area: every conversation with an assistant (a terminal whose program reports its
-work in the title) in every project of the window, grouped by status as on a project board: **Draft**, **Backlog**, **Todo**,
-**In progress**, **In review** and **Done**, with a search field and filters by project and by program. A row's status mark sets a
-conversation's status, saved with it; a new message makes it follow what the conversation does again (in progress while working,
-then in review). A terminal keeps no record, so its status only follows. A row also says what is happening now, and shows its project, assistant,
-branch, changed lines and age in columns across the page.
+**Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
+the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a diff's or a conversation's header (`band_slot`), or the second
+group's tabs. Dragging an empty part moves the window. A page that fills the window from its top (the computer's terminal, the window of a
+new conversation) is drawn over the band through `terminal_overlay`, opaque, so that nothing of the band shows through.
+
+**Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
+field and a new-thread button; the project filter in the band limits the list and selects that project. A click on a card opens the
+conversation. The main area shows a timeline of every conversation with an assistant (a terminal whose program reports its work in the
+title) grouped by status as on a project board: **Draft**, **Backlog**, **Todo**, **In progress**, **In review** and **Done**, each heading
+a filled band on one vertical line of status marks. A row's mark sets a conversation's status, saved with it; a new message makes it follow
+what the conversation does again. A row also shows its project, assistant, branch, changed lines and age in columns.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area over a still field of characters
 (`backdrop.rs`): a message box with the assistant, its model and mode (`assets/assistants.json`, less the assistants the project
@@ -39,15 +47,25 @@ conversation in the main area: messages, the time it worked with the tools it us
 context in use and the account's usage. It starts only in a trusted project, with the same environment as other assistant processes.
 Each is saved as `conversations/<id>.json` in the data directory, listed under its project and in Activity, and goes on with the
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
+A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
+title. With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
+box is the one of the new conversation (`message_box.rs`).
 
 **Summary of a conversation** (`chat/summary.rs`). The button at the right of the header opens a panel beside the transcript: the project
 and branch (opens Changes for the folder), the files the assistant wrote and the files attached with `@`.
 
-**Panel label.** At the start of the tab row, a label says what the side panel shows (Files, Changes, …) and **+** (*Open in this pane*) puts Files, Changes, a pull
-request, the project's terminals or the Simulator there (`⌥⌘2`–`⌥⌘6`). Under Files a row of icons makes a file or folder, folds the folders
-and searches.
+**Second group.** **+** at the end of the tab row (*Open in this pane*) opens the project's **Terminal** or the **Simulator** in the place of the
+second editor; the tab sits in the title band left of **+**. With a second group open, **Maximize Panel** (`⌥⌘E`, `ToggleSplitMaximize`)
+gives it the whole main area while the sidebar stays, and *Toggle Split Editor* closes it. The buttons dispatch their actions through the
+window, so they work while the second group is not drawn.
 
-**Devices.** With two editors shown, **+** → *Simulator* (or *Device* in the empty second group) opens the device list in the place of the second editor, as the terminals do: its tab sits in the title band left of **+**, and the list has the iOS simulators and the Android emulators, each with *Open* or *Start*. The first time, a dialog sets the devices up in steps (device hub, checks of the iOS and Android tools, done); `devices_ready` in the preferences remembers it. Choosing an iOS simulator boots it and draws its screen in the pane (`ws-devices`: a picture from `simctl` about twice a second), with a strip of buttons for its light or dark look, its text size, a screenshot, *Power off device* and *Close device panel*, and a switch between the bare screen and the screen in the body of the device. Touches and the hardware buttons (Home, Rotate) are not forwarded, since `simctl` cannot send them. An Android emulator still opens in its own window.
+**Devices.** The device list is a page of the Simulator extension (`extensions/simulator`): the iOS simulators and the Android emulators as
+rows of a card, each with its state, *Start* or *Open*, and, for a running iOS device, a stop button. The first time, a dialog sets the
+devices up in steps (`devices_ready` in the preferences remembers it). Choosing an iOS simulator boots it and draws its screen in the pane
+(`ws-devices`: a picture from `simctl` about twice a second, fitted by hand into the room measured while drawing), with a strip of
+buttons: Home and Rotate (the Device menu of the Simulator application, through `osascript`; macOS asks once for the Accessibility
+permission), light or dark look, text size, a screenshot and a menu with *Close device panel* and *Power off device*. Touches are not
+forwarded, since `simctl` cannot send them.
 
 **Agents in Settings.** *Agents*, *Accounts* and *Automations* are pages under their own heading; the hosting accounts are *Git
 accounts*. Their values are the `agents` object of `preferences.json`; added agent sign-ins live in `agent-accounts/<id>` in the data
@@ -57,47 +75,34 @@ directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Every win
 for a project and its worktree commands stay in `projects.json` and are still honored; the dialog no longer edits them, and reset
 clears them.
 
-**Title band.** Only the window buttons; dragging it moves the window.
-
-**Tab row.** Under the title band, one row runs over the side panel and the editor: a label for what the panel shows with its **+**, then the
-tabs of the open files. The row stays when no file is open. Two editors side by side keep a strip each, and Zen mode has no row.
-
-**Conversation** (`chat.rs`). The title and the usage and context figures over the messages, the box under them. A message of the user
-has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
-title and the work line. With two or more messages, short lines at the right edge stand for them: hovering shows the message and a
-click scrolls to it.
-
 **Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
 belong to no project; they fill the window and leave the project's terminals and their place as they were.
 
-While the code is in front, a **Changes** button slides open under **Code**, and the two share one group on the rail; the fill slides to the one shown, and the group closes the same way when another page takes over.
+In the Git panel, **Graph** is one of three views (**Uncommitted**, **Branch**, **Graph**); while a view with no change chosen is shown, the
+main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
+Explorer's title names the project; the search is opened with its key or from the menu.
 
-In the Git panel, **Graph** folds open from the row at its foot; while Changes is shown with no change chosen, the main area asks
-for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The Explorer's header names the project beside its tools; the search is opened with its key or from the menu.
-
-**Projects column** (`workspace/navigator.rs`). Right of the rail: a search field over the whole column, **PROJECTS** (each with its
-conversations under it, which fold away) and **THREADS**, conversations that belong to no project and run in the `threads` folder of
-the data directory. Its width is the sidebar's: one width (`sidebar_width` in `preferences.json`) for the left column in every view of the rail, so widening it in one view widens it in the others. It stays beside every page, Activity included; Settings and Zen mode leave it out. No line parts it from the rail.
-
-**Side panel** (`render_sidebar`). Between the rail and the editor; extension
+**Side panel** (`render_sidebar`). Right of the rail's buttons; extension
 views show here too. `Preferences.activity_bar` stores which tabs are shown and the order of the extension shortcuts. It is *plain
-workspace content, not a dock panel*, in a Kit `h_resizable` pane; its width is saved in `preferences.json` (`sidebar_width`) when a drag
-ends. `⌥⌘B` shows or hides it, keeping its view and width.
+workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Settings and Zen
+mode leave it out.
 
-**Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu), the sync button, the list/tree switch and a `…` menu; then
-**Uncommitted** or **Branch** (a comparison with another branch). Uncommitted has one message box (first line the summary, `⌘↩` commits),
-**Commit** with a menu of the other ways to commit, the changed files with their added and removed lines. **Branch** compares with another branch, and **Graph** fills the panel with the commits, where a commit unfolds into its files. A search field over the list narrows the loaded commits by message, author or hash, and the row under the pointer has a button that copies its hash.
-A file or a commit chosen there fills the editor's place.
+**Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
+**Uncommitted**, **Branch** (a comparison with another branch) or **Graph**. Uncommitted has one message box (first line the summary, `⌘↩`
+commits), **Commit** with a menu of the other ways to commit, and the changed files with their added and removed lines. **Graph** lists the
+commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
+scrollbar; a commit unfolds into its files. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
+there fills the editor's place.
 
 **Main column.** Right of the side panel, a column holds the Kit **`DockArea`**. The dock holds the main
 `EditorPanel`. A Kit horizontal resizable group can show the editable split beside it. The window routes file operations to the
 panel that owns the buffer and editing commands to the focused panel. The two panels share the profile recovery writer. Each
 project's open tabs stay in their panel during project switches. Explorer can also open a read-only side preview.
 Long text files show a minimap, which samples the buffer in the background and reuses the editor's scroll position. The Kit draws the dock
-chrome (the title, zoom button and `…` menu).
+chrome.
 
-**Activity log panel** (`activity_panel.rs`, debug builds). The bug button in the title band toggles a 280 px panel fixed over the bottom
-of the workspace content, to the right of the rail. The workspace content keeps its size. The panel's own close
+**Activity log panel** (`activity_panel.rs`, debug builds). *View → Toggle Activity Log* (`ToggleActivityLog`) shows a 280 px panel fixed over
+the bottom of the workspace content, to the right of the rail. The workspace content keeps its size. The panel's own close
 button does the same, and its top edge is a grip that drags the height. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
 the newest line while it is at the bottom; new lines wait while text is selected. Filters, Copy (the selection, else everything) and Clear.
 
@@ -118,7 +123,7 @@ project's window state (`Workspace.terminal_place`).
 
 - `ToggleTerminal` (`⌘J`) sets `terminal_open`; `render_terminal_area` draws a tab strip when there are several tabs and the shown tab as a
   tree of panes, in the place `terminal_place` names. The **Keyboard Shortcuts** command (`ShowShortcuts`) opens the shortcuts in a dialog.
-- The left rail's Terminal button (`ToggleFullTerminal`) toggles the full terminal area and shows a dot while a command runs.
+- The left rail's Terminal button (`ToggleFullTerminal`) toggles the computer's terminal; its tools float over each pane like the project terminals', and the Activity list, a conversation or a new conversation cover it while they are open (the shells go on running).
 - `ToggleBottomTerminal` opens or hides the terminal in the bottom dock.
 - The app settings view also takes the place of the left rail, and its title band holds nothing but the window buttons.
   Its menu has a fixed width and its page is a centered column under a title bar.
