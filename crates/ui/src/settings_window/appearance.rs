@@ -203,8 +203,7 @@ impl SettingsWindow {
     let interface = card(
       &palette,
       vec![row("Window opacity", "Lower lets more of the desktop show through the glass. Dark appearance only.", self.opacity_control(cx), &palette)],
-    )
-    .bg(palette.surface);
+    );
 
     // The typography: each font with its size, and a preview under it.
     let sample = div()
@@ -237,8 +236,7 @@ impl SettingsWindow {
           &palette,
         ),
       ],
-    )
-    .bg(palette.surface);
+    );
 
     v_flex()
       .gap_8()

@@ -1,0 +1,111 @@
+//! The General page (language, worktrees and terminals) and the Editor page (saving, what is shown beside the text, commits), each as
+//! titled cards of rows.
+
+use super::{card, row, section, SettingsWindow};
+use crate::theme::colors;
+use gpui_kit::{
+  component::{switch::Switch, v_flex},
+  *,
+};
+use ws_storage::Preferences;
+
+impl SettingsWindow {
+  /// A row with a switch that reads and writes one preference.
+  fn switch_row(&self, id: &'static str, title: &'static str, description: &'static str, on: bool, set: fn(&mut Preferences, bool), cx: &App) -> Div {
+    let store = self.store.clone();
+    let switch = Switch::new(id).checked(on).on_click(move |value, _, cx| {
+      let value = *value;
+      store.update(cx, move |preferences| set(preferences, value))
+    });
+    row(title, description, switch, &colors(cx))
+  }
+
+  /// Build the profile's general preferences controls.
+  pub(super) fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    let language = card(
+      &palette,
+      vec![row(
+        "Language",
+        "The language of the welcome dialog; more of the interface follows as it is translated. Texts without a translation stay English.",
+        self.language_control(cx),
+        &palette,
+      )],
+    );
+    let workspace = card(
+      &palette,
+      vec![self.switch_row(
+        "worktrees",
+        "Worktrees",
+        "Shows the Worktrees button in the branch menu and the Git: Manage Worktrees command, to work on several branches side by side.",
+        preferences.worktrees,
+        |preferences, value| preferences.worktrees = value,
+        cx,
+      )],
+    );
+    let terminal = card(
+      &palette,
+      vec![
+        self.switch_row(
+          "shell-integration",
+          "Shell integration",
+          "Record where commands start and how they end in new zsh and bash terminals.",
+          preferences.shell_integration,
+          |preferences, value| preferences.shell_integration = value,
+          cx,
+        ),
+        self.switch_row(
+          "command-finished-notice",
+          "Command finished notice",
+          "Show a notification when a command that ran for more than 10 seconds finishes while you are looking elsewhere.",
+          preferences.command_finished_notice,
+          |preferences, value| preferences.command_finished_notice = value,
+          cx,
+        ),
+        row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
+      ],
+    );
+    v_flex().gap_8().child(section("Language", language)).child(section("Projects", workspace)).child(section("Terminal", terminal))
+  }
+
+  /// Build the saving, minimap and committing settings of the editor.
+  pub(super) fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    let files = card(
+      &palette,
+      vec![self.switch_row(
+        "auto-save",
+        "Auto Save",
+        "Save edited files after a short pause in typing.",
+        preferences.auto_save,
+        |preferences, value| preferences.auto_save = value,
+        cx,
+      )],
+    );
+    let display = card(
+      &palette,
+      vec![self.switch_row(
+        "minimap",
+        "Minimap",
+        "Show the overview of the file at the right edge of the editor.",
+        !preferences.hide_minimap,
+        |preferences, value| preferences.hide_minimap = !value,
+        cx,
+      )],
+    );
+    let commits = card(
+      &palette,
+      vec![self.switch_row(
+        "conventional-commits",
+        "Conventional Commits",
+        "Refuse a commit whose subject is not type(scope): description.",
+        preferences.conventional_commits,
+        |preferences, value| preferences.conventional_commits = value,
+        cx,
+      )],
+    );
+    v_flex().gap_8().child(section("Files", files)).child(section("Display", display)).child(section("Commits", commits))
+  }
+}

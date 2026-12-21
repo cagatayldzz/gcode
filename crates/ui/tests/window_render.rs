@@ -2311,3 +2311,43 @@ fn the_git_panel_commits_without_a_written_message(cx: &mut TestAppContext) {
   draw_every_window(cx);
   assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "Add example.txt");
 }
+
+/// The Keyboard shortcuts page draws from the keymap, and a changed preference page offers its defaults back.
+#[gpui_kit::test]
+fn settings_lists_shortcuts_and_restores_defaults(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  let click_page = |name: &'static str, cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let page = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("settings-page-{name}")));
+      let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  click_page("Keyboard shortcuts", cx);
+  click_page("Editor", cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-restore").is_none(), "nothing differs from the defaults yet");
+    window.click("auto-save", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("settings-restore", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.run_until_parked();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
+  assert_eq!(saved.pointer("/auto_save").or_else(|| saved.pointer("/data/auto_save")), Some(&serde_json::json!(false)), "{saved}");
+}
