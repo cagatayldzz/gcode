@@ -1,5 +1,6 @@
 //! Persistent state for the app, stored under `~/Library/Application Support/<name>`.
 
+mod agents;
 mod backup;
 mod backup_data;
 mod backup_extras;
@@ -33,6 +34,7 @@ mod schema;
 mod trust;
 mod window;
 
+pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, Every};
 pub use backup::{
   is_valid_name as is_backup_section_name, split_name, Archive, Manifest, ProfileEntry, SectionInfo, Verification,
   FORMAT_VERSION as BACKUP_FORMAT_VERSION, KNOWN_KINDS, MAX_ARCHIVE_BYTES, MAX_SECTIONS, SECRETS_SECTION,
@@ -59,8 +61,8 @@ pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED}
 pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};
 pub use paths::{data_dir, index_dir, migrate_legacy_data_dir};
 pub use preferences::{
-  ActivityBarLayout, Experiment, FontChoice, Preferences, TerminalDock, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE,
-  DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, TERMINAL_SCROLLBACK,
+  ActivityBarLayout, Experiment, FontChoice, PaletteChoice, Preferences, TerminalDock, ThemeChoice, DEFAULT_CODE_FONT_SIZE,
+  DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK,
 };
 pub use profiles::{delete_profile_files, Profile, ProfileList, DEFAULT_PROFILE};
 pub use project_config::{config_folder, ConfigTask, EditorOverrides, ProjectConfig};

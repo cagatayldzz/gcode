@@ -1,0 +1,186 @@
+//! The lines an assistant writes, read as events, and the lines written back to it.
+
+use serde_json::{json, Value};
+
+/// The most of a tool's output that is kept, in characters.
+const OUTPUT_LIMIT: usize = 4_000;
+
+/// How much of one usage window is used and when it starts over, in seconds since the epoch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limit {
+  pub used: f64,
+  pub resets_at: u64,
+}
+
+/// The usage windows of the account.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Limits {
+  pub five_hours: Option<Limit>,
+  pub week: Option<Limit>,
+}
+
+/// A tool waiting for the user's permission.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+  pub id: String,
+  pub tool: String,
+  pub summary: String,
+  /// Sent back unchanged when the tool is allowed.
+  pub input: Value,
+}
+
+/// Something the assistant reported.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+  /// The session to resume later and the model in use.
+  Started { session: String, model: String },
+  /// More text of the reply being written.
+  Delta(String),
+  /// A finished block of the reply.
+  Reply(String),
+  /// A tool is being used.
+  Tool { id: String, name: String, summary: String },
+  /// What a tool returned.
+  Output { id: String, text: String, failed: bool },
+  /// A tool waits for permission.
+  Permission(Request),
+  /// The assistant no longer waits for an answer to a request.
+  Withdrawn(String),
+  /// The tokens the conversation now takes of the model's context.
+  Context(u64),
+  /// The account's usage windows.
+  Usage(Limits),
+  /// A turn ended; `window` is the size of the model's context and `error` what went wrong.
+  Finished { milliseconds: u64, window: Option<u64>, error: Option<String> },
+  /// The process ended; the text is what it said on its error output.
+  Closed(String),
+}
+
+/// The text of a field, or nothing.
+fn text(value: &Value, key: &str) -> String {
+  value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// One line saying what a tool call does: its command, file or pattern.
+fn summary(input: &Value) -> String {
+  let found = ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"]
+    .iter()
+    .find_map(|key| input.get(key).and_then(Value::as_str));
+  found.map_or_else(|| input.to_string(), str::to_string).lines().next().unwrap_or_default().chars().take(200).collect()
+}
+
+/// A tool's result is a string or a list of text blocks.
+fn output(content: &Value) -> String {
+  let whole = match content {
+    Value::String(text) => text.clone(),
+    Value::Array(blocks) => blocks.iter().map(|block| text(block, "text")).collect::<Vec<_>>().join("\n"),
+    _ => String::new(),
+  };
+  whole.chars().take(OUTPUT_LIMIT).collect()
+}
+
+/// One usage window of a limit report.
+fn limit(windows: &Value, key: &str) -> Option<Limit> {
+  let window = windows.get(key)?;
+  Some(Limit { used: window.get("utilization")?.as_f64()?, resets_at: window.get("resetsAt").and_then(Value::as_u64).unwrap_or_default() })
+}
+
+/// The events one line carries. Lines that are not JSON (a shell profile may print) and kinds nothing is shown for give none.
+pub fn parse(line: &str) -> Vec<Event> {
+  let Ok(value) = serde_json::from_str::<Value>(line) else { return Vec::new() };
+  // What a subagent says stays inside its tool call.
+  if value.get("parent_tool_use_id").is_some_and(Value::is_string) {
+    return Vec::new();
+  }
+  let blocks = value.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
+  match text(&value, "type").as_str() {
+    "system" if text(&value, "subtype") == "init" => vec![Event::Started { session: text(&value, "session_id"), model: text(&value, "model") }],
+    "stream_event" => value
+      .pointer("/event/delta")
+      .filter(|delta| text(delta, "type") == "text_delta")
+      .map(|delta| Event::Delta(text(delta, "text")))
+      .into_iter()
+      .collect(),
+    "assistant" => {
+      let mut events: Vec<Event> = blocks
+        .iter()
+        .filter_map(|block| match text(block, "type").as_str() {
+          "text" => Some(Event::Reply(text(block, "text"))),
+          "tool_use" => {
+            Some(Event::Tool { id: text(block, "id"), name: text(block, "name"), summary: summary(block.get("input").unwrap_or(&Value::Null)) })
+          }
+          _ => None,
+        })
+        .collect();
+      if let Some(usage) = value.pointer("/message/usage") {
+        let total = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
+          .iter()
+          .filter_map(|key| usage.get(key).and_then(Value::as_u64))
+          .sum();
+        events.push(Event::Context(total));
+      }
+      events
+    }
+    "user" => blocks
+      .iter()
+      .filter(|block| text(block, "type") == "tool_result")
+      .map(|block| Event::Output {
+        id: text(block, "tool_use_id"),
+        text: output(block.get("content").unwrap_or(&Value::Null)),
+        failed: block.get("is_error").and_then(Value::as_bool).unwrap_or(false),
+      })
+      .collect(),
+    "control_request" => {
+      let Some(request) = value.get("request").filter(|request| text(request, "subtype") == "can_use_tool") else { return Vec::new() };
+      let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
+      vec![Event::Permission(Request { id: text(&value, "request_id"), tool: text(request, "tool_name"), summary: summary(&input), input })]
+    }
+    "control_cancel_request" => vec![Event::Withdrawn(text(&value, "request_id"))],
+    "rate_limit_event" => {
+      let windows = value.pointer("/rate_limit_info/unifiedWindows").cloned().unwrap_or_default();
+      vec![Event::Usage(Limits { five_hours: limit(&windows, "five_hour"), week: limit(&windows, "seven_day") })]
+    }
+    "result" => {
+      let window = value
+        .get("modelUsage")
+        .and_then(Value::as_object)
+        .and_then(|models| models.values().filter_map(|model| model.get("contextWindow").and_then(Value::as_u64)).max());
+      let failed = value.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+      let error = failed.then(|| {
+        let said = text(&value, "result");
+        if said.is_empty() {
+          text(&value, "subtype")
+        } else {
+          said
+        }
+      });
+      vec![Event::Finished { milliseconds: value.get("duration_ms").and_then(Value::as_u64).unwrap_or_default(), window, error }]
+    }
+    _ => Vec::new(),
+  }
+}
+
+/// A message of the user.
+pub fn user_line(message: &str) -> String {
+  json!({ "type": "user", "message": { "role": "user", "content": message } }).to_string()
+}
+
+/// The answer to a permission request.
+fn answer(id: &str, response: Value) -> String {
+  json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": response } }).to_string()
+}
+
+/// Lets the tool of a request run with the input it asked for.
+pub fn allow_line(request: &Request) -> String {
+  answer(&request.id, json!({ "behavior": "allow", "updatedInput": request.input }))
+}
+
+/// Refuses the tool of a request.
+pub fn deny_line(request: &Request) -> String {
+  answer(&request.id, json!({ "behavior": "deny", "message": "The user did not allow this." }))
+}
+
+/// Asks the assistant to stop what it is doing; `number` tells one request from another.
+pub fn interrupt_line(number: u64) -> String {
+  json!({ "type": "control_request", "request_id": format!("interrupt-{number}"), "request": { "subtype": "interrupt" } }).to_string()
+}

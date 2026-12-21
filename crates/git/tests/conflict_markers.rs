@@ -53,7 +53,7 @@ fn a_real_diff3_merge_keeps_the_base_text_out_of_ours() {
   use std::path::Path;
 
   let dir = tempfile::tempdir().unwrap();
-  let repository = git2::Repository::init_opts(dir.path(), git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(dir.path(), git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let signature = git2::Signature::now("Test", "test@example.com").unwrap();
   let commit = |message: &str, parents: &[&git2::Commit]| {
     let mut index = repository.index().unwrap();

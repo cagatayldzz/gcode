@@ -392,7 +392,7 @@ impl Render for AllChanges {
           .block_mouse_except_scroll()
           .relative()
           .w(header_width)
-          .bg(cx.theme().background)
+          .bg(crate::theme::surface(cx.theme().background, cx))
           .child(
             h_flex()
               .gap_1()

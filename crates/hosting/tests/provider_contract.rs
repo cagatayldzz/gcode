@@ -104,8 +104,8 @@ fn a_service_that_cannot_be_reached_is_a_network_failure() {
 fn the_text_for_the_user_adds_advice_once() {
   // A credential failure gets the advice, unless the message already sends the user to the settings.
   let plain = HostingError::new(ErrorKind::Auth, "The token was refused.");
-  assert_eq!(plain.user_message(), "The token was refused. Connect the account again with a new token in Settings → Accounts.");
-  let pointing = HostingError::new(ErrorKind::Auth, "Connect it again in Settings → Accounts.");
+  assert_eq!(plain.user_message(), "The token was refused. Connect the account again with a new token in Settings → Git accounts.");
+  let pointing = HostingError::new(ErrorKind::Auth, "Connect it again in Settings → Git accounts.");
   assert_eq!(pointing.user_message(), pointing.message);
   // Kinds without advice are shown as they are.
   assert_eq!(HostingError::new(ErrorKind::NotFound, "Gone.").user_message(), "Gone.");

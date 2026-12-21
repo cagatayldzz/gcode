@@ -5,6 +5,12 @@ use gpui_kit::component::clipboard::Clipboard;
 use ws_language::Severity;
 
 impl Workspace {
+  /// Shows or hides the list of problems the language servers report.
+  pub(super) fn toggle_problems(&mut self, _: &crate::ToggleProblems, _: &mut Window, cx: &mut Context<Self>) {
+    self.problems_open = !self.problems_open;
+    cx.notify();
+  }
+
   /// Opens the file of a problem with the cursor on it.
   fn open_problem(&mut self, path: PathBuf, line: u32, column: u32, window: &mut Window, cx: &mut Context<Self>) {
     self.open_file(path.clone(), window, cx);
@@ -100,7 +106,7 @@ impl Workspace {
         .flex_none()
         .h_56()
         .w_full()
-        .bg(palette.background)
+        .bg(crate::theme::surface(palette.background, cx))
         .border_t_1()
         .border_color(palette.border)
         .child(

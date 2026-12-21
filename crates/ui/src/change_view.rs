@@ -12,11 +12,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     h_flex,
     label::Label,
     spinner::Spinner,
-    v_flex, ActiveTheme as _, Sizable as _,
+    tab::{Tab, TabBar},
+    v_flex, ActiveTheme as _, IconName, Sizable as _,
   },
   *,
 };
@@ -180,6 +180,8 @@ pub(crate) struct ChangeView {
   spans: Vec<Spans>,
   task: Option<Task<()>>,
   show_preview: bool,
+  /// Whether the header is drawn in the title band instead of above the diff.
+  header_in_band: bool,
   svg_preview: Option<Load<ImageChanges>>,
   preview_task: Option<Task<()>>,
   /// The patch the shown diff was made from, to leave the diff (and its scroll position) alone while nothing changed.
@@ -199,6 +201,12 @@ pub(crate) struct StageRequest {
 
 impl EventEmitter<StageRequest> for ChangeView {}
 
+/// The diff's close button was pressed.
+pub(crate) struct CloseChange;
+
+// Let the workspace put the editor back.
+impl EventEmitter<CloseChange> for ChangeView {}
+
 impl ChangeView {
   /// Create the selected-file viewer with the profile's diff preferences.
   pub fn new(settings: Entity<SettingsModel>) -> Self {
@@ -213,6 +221,7 @@ impl ChangeView {
       spans: Vec::new(),
       task: None,
       show_preview: false,
+      header_in_band: false,
       svg_preview: None,
       preview_task: None,
       patch: String::new(),
@@ -255,13 +264,6 @@ impl ChangeView {
     if let Some(index) = &self.index {
       let (side, hunk) = index.request(group, &self.spans);
       self.stage(side, hunk, cx);
-    }
-  }
-
-  /// The check box of the whole file: a staged file is unstaged, any other is staged.
-  fn toggle_file(&self, cx: &mut Context<Self>) {
-    if let Some(index) = &self.index {
-      self.stage(if index.file == Staging::Staged { StageSide::Staged } else { StageSide::Unstaged }, None, cx);
     }
   }
 
@@ -394,38 +396,51 @@ impl ChangeView {
   }
 }
 
-impl Render for ChangeView {
-  /// Choose the text diff or file preview and present the actions available for the selection.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let theme = cx.theme().clone();
+impl ChangeView {
+  /// Whether the header is drawn in the title band, which the window asks for with [`Self::band_header`].
+  pub fn set_header_in_band(&mut self, in_band: bool) {
+    self.header_in_band = in_band;
+  }
+
+  /// The header (the file, its line counts, the layout switch, the controls and the close button) as one row for the title band.
+  pub fn band_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    self.header(true, cx).into_any_element()
+  }
+
+  /// The header of the diff: what it shows and the controls; `in_band` leaves out the padding and the line of the header above a page.
+  fn header(&self, in_band: bool, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let can_preview =
       self.file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) && matches!(self.diff, Load::Ready(ChangeDiff::Text(_)));
-    // One box for the whole file, as in the list of changes: ticked when everything of it is staged, a dash when some of it is.
-    let file_box = self.index.as_ref().map(|index| {
-      Checkbox::new("stage-file")
-        .label("Staged")
-        .checked(index.file == Staging::Staged)
-        .indeterminate(index.file == Staging::Partial)
-        .tooltip(if index.file == Staging::Staged { "Unstage this file" } else { "Stage this file" })
-        .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_file(cx)))
-    });
-    let header = h_flex()
+    h_flex()
       .flex_none()
       .gap_3()
       .px_4()
-      .py_1p5()
       .items_center()
-      .border_b_1()
-      .border_color(palette.border)
+      // Over the page the header has a line under it; in the title band it is part of the band, which has its own.
+      .when(!in_band, |header| header.py_1p5().border_b_1().border_color(palette.border))
+      .when(in_band, |header| header.size_full())
       .child(crate::components::file_path_bar(
         "change",
-        &self.file.to_string_lossy(),
+        &self.file.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join(" / "),
         self.from.as_deref().map(|from| from.to_string_lossy()).as_deref(),
         cx,
       ))
+      .children(match &self.diff {
+        Load::Ready(ChangeDiff::Text(table)) => {
+          let (added, removed) = table.read(cx).line_totals();
+          Some(
+            h_flex()
+              .flex_none()
+              .gap_1()
+              .text_size(crate::theme::FONT_SIZE_SM)
+              .child(div().text_color(palette.new).child(format!("+{added}")))
+              .child(div().text_color(palette.deleted).child(format!("-{removed}"))),
+          )
+        }
+        _ => None,
+      })
       .child(div().flex_1())
-      .children(file_box)
       .when(can_preview, |header| {
         header.child(Button::new("toggle-svg-change-preview").ghost().small().label(if self.show_preview { "Source" } else { "Preview" }).on_click(
           cx.listener(|this, _, _, cx| {
@@ -437,13 +452,48 @@ impl Render for ChangeView {
           }),
         ))
       })
+      // How the two sides are laid out.
+      .children(match &self.diff {
+        Load::Ready(ChangeDiff::Text(table)) if !self.show_preview => {
+          let split = table.read(cx).is_split();
+          let table = table.clone();
+          Some(
+            TabBar::new("diff-layout")
+              .segmented()
+              .xsmall()
+              .flex_none()
+              .bg(crate::theme::raised(palette.surface_alt, cx))
+              .selected_index(usize::from(split))
+              .on_click(move |index, _, cx| table.update(cx, |table, cx| table.set_split(*index == 1, cx)))
+              .children([Tab::new().cursor_pointer().label("Unified"), Tab::new().cursor_pointer().label("Split")]),
+          )
+        }
+        _ => None,
+      })
       // The previous/next/options buttons of a text diff sit at the right end.
       .children(match &self.diff {
         Load::Ready(ChangeDiff::Text(table)) if !self.show_preview => Some(table_controls(table)),
         _ => None,
       })
       // The mark of the change, as in the Changes list.
-      .children(self.kind.map(|kind| div().child(crate::components::change_kind_mark(kind, cx))));
+      .children(self.kind.map(|kind| div().child(crate::components::change_kind_mark(kind, cx))))
+      .child(
+        Button::new("diff-close")
+          .ghost()
+          .xsmall()
+          .icon(IconName::Close)
+          .tooltip("Close the diff")
+          .accessibility_label("Close the diff")
+          .on_click(cx.listener(|_, _, _, cx| cx.emit(CloseChange))),
+      )
+  }
+}
+
+impl Render for ChangeView {
+  /// Choose the text diff or file preview and present the actions available for the selection.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let theme = cx.theme().clone();
+    let header = (!self.header_in_band).then(|| self.header(false, cx));
     let loading = || {
       h_flex()
         .gap_2()
@@ -468,6 +518,6 @@ impl Render for ChangeView {
       },
       Load::Ready(ChangeDiff::Text(table)) => div().size_full().child(table.clone()).into_any_element(),
     };
-    v_flex().size_full().bg(theme.background).child(header).child(v_flex().flex_1().min_h_0().child(body))
+    v_flex().size_full().bg(crate::theme::surface(theme.background, cx)).children(header).child(v_flex().flex_1().min_h_0().child(body))
   }
 }

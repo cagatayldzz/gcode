@@ -19,6 +19,6 @@ pub use mouse::{encode_mouse, MouseAction, MouseButton, MouseEvent};
 pub use palette::{Palette, Rgb};
 pub use redact::redact;
 pub use search::{Highlight, Match};
-pub use session::{Modes, Session, SessionEvent, SessionOptions, DEFAULT_SCROLLBACK, MAX_SCROLLBACK};
+pub use session::{command_name, program_name, Modes, Session, SessionEvent, SessionOptions, DEFAULT_SCROLLBACK, MAX_SCROLLBACK};
 pub use shell_integration::{install_shell_integration, CommandRecord, MAX_COMMANDS};
 pub use snapshot::{Cursor, CursorShape, Snapshot, Span};

@@ -288,15 +288,15 @@ impl Workspace {
       return;
     }
     self.git_view = view;
-    // Going back and forth between Changes and History reloads the list only when its inputs changed.
-    if view == GitView::History && !self.history_is_current() {
+    // Going back and forth between the views reloads the list only when its inputs changed.
+    if view != GitView::Changes && !self.history_is_current() {
       self.load_history(cx);
     }
     cx.notify();
   }
 
   /// Whether the list matches this project, page size, branch tips and tags (`history_stamp` is renewed by every refresh).
-  fn history_is_current(&self) -> bool {
+  pub(super) fn history_is_current(&self) -> bool {
     match (&self.history_loaded, &self.projects.active, &self.history_stamp) {
       (Some((root, limit, stamp)), Some(active), Some(now)) => root == active && *limit == self.history_limit && stamp == now,
       _ => false,
@@ -411,8 +411,7 @@ impl Workspace {
         match result {
           Ok((summary, description)) => {
             if this.settle_job(&root, cx) {
-              this.commit_summary.update(cx, |input, cx| input.set_value(summary, window, cx));
-              this.commit_description.update(cx, |input, cx| input.set_value(description, window, cx));
+              this.set_commit_message(&summary, &description, window, cx);
               this.selected_commit = None;
               this.git_view = GitView::Changes;
             } else {
@@ -484,7 +483,7 @@ impl Workspace {
       let (travelled, total) = (offset.y.abs(), max.y.abs());
       total <= px(0.) || travelled >= total - HISTORY_END_MARGIN
     };
-    if self.git_view != GitView::History || !more_may_exist || (only_at_end && !at_end) {
+    if self.git_view == GitView::Changes || !more_may_exist || (only_at_end && !at_end) {
       return;
     }
     self.history_limit += HISTORY_PAGE;
@@ -761,6 +760,8 @@ impl Workspace {
   pub(super) fn select_commit(&mut self, id: String, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     self.selected_commit = Some(id.clone());
+    self.selected_change = None;
+    self.all_changes_open = false;
     self.commit_view.update(cx, |view, cx| view.show(root, id, cx));
     cx.notify();
   }
@@ -811,7 +812,7 @@ impl Workspace {
     let work = cx.background_executor().spawn(async move {
       let (connection, repository) = accounts
         .for_remote(&url, &accounts.keychain())
-        .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Accounts.")?;
+        .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.")?;
       if fresh {
         connection.expire();
       }
@@ -941,20 +942,7 @@ impl Workspace {
     window.defer(cx, move |window, cx| focus.focus(window, cx));
   }
 
-  /// Opens or closes the repository menu of the title bar; opening clears the filter and focuses it.
-  pub(super) fn set_projects_menu(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-    self.projects_menu_open = open;
-    if open {
-      self.load_project_status(true, cx);
-      self.projects_menu_scroll.set_offset(point(Pixels::ZERO, Pixels::ZERO));
-      self.project_filter.update(cx, |input, cx| input.set_value("", window, cx));
-      let focus = self.project_filter.read(cx).focus_handle(cx);
-      window.defer(cx, move |window, cx| focus.focus(window, cx));
-    }
-    cx.notify();
-  }
-
-  /// Reads what one project holds off the interface thread, so its tab stops showing what it held before a push, pull or fetch ended
+  /// Reads what one project holds off the interface thread, so its row stops showing what it held before a push, pull or fetch ended
   /// while another project was open.
   pub(super) fn refresh_status_of(&mut self, root: PathBuf, cx: &mut Context<Self>) {
     let work = cx.background_executor().spawn({
@@ -972,8 +960,56 @@ impl Workspace {
     .detach();
   }
 
+  /// Reads what every open project holds (changed files, commits to push, linked worktrees) off the interface thread.
+  pub(super) fn load_project_status(&mut self, cx: &mut Context<Self>) {
+    self.project_status_read = Some(Instant::now());
+    // Projects may have been added since.
+    self.refresh_worktree_parents();
+    let paths: Vec<PathBuf> = self.open_projects().map(|project| project.path.clone()).collect();
+    let work = cx.background_executor().spawn(async move {
+      let mut statuses = HashMap::new();
+      let mut worktrees = HashMap::new();
+      let mut branches = HashMap::new();
+      for path in paths {
+        let Some((changed, push)) = ws_git::quick_status(&path) else { continue };
+        statuses.insert(path.clone(), ProjectStatus { changed, push });
+        let trees = ws_git::worktrees(&path).unwrap_or_default();
+        if let Some(branch) = trees.iter().find(|tree| tree.path == path || tree.main).and_then(|tree| tree.branch.clone()) {
+          branches.insert(path.clone(), branch);
+        }
+        let linked: Vec<_> = trees.into_iter().filter(|tree| !tree.main && !tree.prunable).collect();
+        if !linked.is_empty() {
+          worktrees.insert(path, linked);
+        }
+      }
+      let changes: HashMap<PathBuf, (usize, usize)> = worktrees
+        .values()
+        .flatten()
+        .map(|tree: &ws_git::Worktree| {
+          let lines = ws_git::line_counts(&tree.path);
+          (tree.path.clone(), lines.values().fold((0, 0), |sum, (added, removed)| (sum.0 + added, sum.1 + removed)))
+        })
+        .collect();
+      (statuses, worktrees, branches, changes)
+    });
+    cx.spawn(async move |this, cx| {
+      let (statuses, worktrees, branches, changes) = work.await;
+      let _ = this.update(cx, |this, cx| {
+        if this.worktree_changes != changes {
+          this.worktree_changes = changes;
+          cx.notify();
+        }
+        if this.project_status != statuses || this.project_worktrees != worktrees || this.project_branches != branches {
+          (this.project_status, this.project_worktrees, this.project_branches) = (statuses, worktrees, branches);
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+  }
+
   /// Settles what a background job for `root` changed, once it ended: the open project is read again; when the user moved on to
-  /// another one, only what the tab of `root` shows is. Returns whether `root` is still the open project, the only case in which the
+  /// another one, only what the row of `root` shows is. Returns whether `root` is still the open project, the only case in which the
   /// job may change anything else the window shows.
   pub(super) fn settle_job(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
     if job_scope::lands_here(self.projects.active.as_deref(), root) {
@@ -1006,8 +1042,7 @@ impl Workspace {
   /// Empties the commit box of `root` after a commit was made there: the open project's boxes, or the draft put away for another one.
   pub(super) fn clear_commit_draft(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
     if job_scope::lands_here(self.projects.active.as_deref(), root) {
-      self.commit_summary.update(cx, |input, cx| input.set_value("", window, cx));
-      self.commit_description.update(cx, |input, cx| input.set_value("", window, cx));
+      self.set_commit_message("", "", window, cx);
       self.selected_change = None;
     } else {
       self.retained.drafts().clear(root);
@@ -1020,46 +1055,5 @@ impl Workspace {
   /// The push, pull or fetch that is running for the open project, not for another one.
   pub(super) fn remote_work_here(&self) -> Option<&RemoteWork> {
     self.remote_work.as_ref().filter(|work| job_scope::shown_in(&work.root, self.projects.active.as_deref()))
-  }
-
-  /// What a project holds: for the open project what the window already read, for the others what the last background read found.
-  pub(super) fn status_of(&self, path: &Path) -> Option<ProjectStatus> {
-    if self.projects.active.as_deref() == Some(path) {
-      if let Some(git) = &self.git {
-        let (changed, push) = git.status();
-        return Some(ProjectStatus { changed, push });
-      }
-    }
-    self.project_status.get(path).copied()
-  }
-
-  /// Reads what projects hold (changed files, commits to push) off the interface thread: every project for the project menu
-  /// (`all`), else the favorites, whose tabs show it.
-  pub(super) fn load_project_status(&mut self, all: bool, cx: &mut Context<Self>) {
-    self.project_status_read = Some(Instant::now());
-    let paths: Vec<PathBuf> = if all {
-      self.projects.projects.iter().map(|project| project.path.clone()).collect()
-    } else {
-      self.projects.favorites().map(|project| project.path.clone()).collect()
-    };
-    let work = cx.background_executor().spawn(async move {
-      paths
-        .into_iter()
-        .filter_map(|path| ws_git::quick_status(&path).map(|(changed, push)| (path, ProjectStatus { changed, push })))
-        .collect::<HashMap<_, _>>()
-    });
-    cx.spawn(async move |this, cx| {
-      let found = work.await;
-      let _ = this.update(cx, |this, cx| {
-        // All projects replace what was known; the favorites only refresh their own entries.
-        let mut next = if all { HashMap::new() } else { this.project_status.clone() };
-        next.extend(found);
-        if this.project_status != next {
-          this.project_status = next;
-          cx.notify();
-        }
-      });
-    })
-    .detach();
   }
 }

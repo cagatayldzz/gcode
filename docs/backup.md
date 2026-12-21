@@ -20,10 +20,10 @@ is made from **Settings → Backup**, from the command palette (**Backup: Back U
 - **Optional data.** Saved versions of files, editor drafts and terminal layouts are off by default (they are large or private). Settings → Backup
   shows the size of each before you turn it on. Files over 1 MiB and credential-like files are never kept in local history, so they are not in a backup.
 - **Reminders.** When you store secrets and have never made a backup, or the last one is old (14 days by default), a quiet notice offers **Back up
-  now**, at most once in that period, and the status bar shows a failed or old backup until it is dealt with. **Remind me** switches this off. Scheduled backups also wait while the system saves power (Low Power Mode on macOS, the power-saver profile on Linux, the Power saver plan on Windows); **Back up now** does not wait.
+  now**, at most once in that period, and Settings → Backup shows a failed or old backup until it is dealt with. **Remind me** switches this off. Scheduled backups also wait while the system saves power (Low Power Mode on macOS, the power-saver profile on Linux, the Power saver plan on Windows); **Back up now** does not wait.
 - **If the disk is full** the free space is checked before the write, so the backup is skipped with a message that says how much is needed, instead of leaving a half file.
 - **If the destination is not there** (an unmounted disk, a network folder offline) the backup waits: nothing is created in its place, the reason is
-  shown once in the status bar, and the next try is an hour later.
+  shown once, and the next try is an hour later.
 
 `ws-cli backup status` shows the last backup and its health, `ws-cli backup run` makes the automatic backup now (from a cron job or a launch agent,
 for example), and `ws-cli backup schedule-password set|clear` keeps or forgets the password of scheduled backups.
@@ -91,8 +91,24 @@ and you can enter the secrets again.
 | `restore-points/` | no | copies made by a restore of this machine |
 | `backup_state.json` | no | when the last backup was made; never a password |
 | `backup_settings.json` | no | the destination and schedule of this machine |
+| `r2.json` | no | the bucket this machine copies its backups to; the secret access key is in the credential store |
+| `r2-download` | no | a backup fetched from the bucket to be restored |
+| `agent-accounts/` | no | sign-ins of coding agents on this machine |
 
 A test compares this table with the files a backup carries and the exclusion list, so a new file cannot be added to one and forgotten in the other.
+
+## Cloudflare R2
+
+**Settings → Backup → Cloudflare R2** keeps a copy of the newest backup in a bucket of your own. It needs a destination folder as well: the
+backup is written there first, and the copy is the same file, so secrets are only in it sealed. The bucket holds one object, which every
+upload replaces, so two machines that share a bucket overwrite each other. A failed upload leaves the local backup in place, is shown on the
+page and is tried again an hour later.
+
+1. In the Cloudflare dashboard make a private bucket, then an R2 API token with **Object Read & Write** for that bucket only.
+2. Enter the account ID, the bucket, the access key ID and the secret access key, then **Save** and **Upload now**.
+3. On a new machine enter the same values and press **Restore from R2…**, which opens the usual review.
+
+Jurisdiction-specific buckets are entered by writing the account ID with its suffix, such as `<account>.eu`.
 
 ## The other exports
 

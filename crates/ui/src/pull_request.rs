@@ -121,7 +121,7 @@ impl PullRequestForm {
       let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or_else(|| {
         ws_hosting::HostingError::new(
           ws_hosting::ErrorKind::Auth,
-          "The account for this repository is not connected any more. Connect it again in Settings → Accounts.",
+          "The account for this repository is not connected any more. Connect it again in Settings → Git accounts.",
         )
       })?;
       ws_hosting::create_pull_request(&connection, &repository, &new)

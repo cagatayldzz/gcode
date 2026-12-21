@@ -1,0 +1,63 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "program": "claude",
+    "chat": [
+      "-p",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--include-partial-messages",
+      "--permission-prompt-tool",
+      "stdio"
+    ],
+    "resume_flag": "--resume",
+    "models": [
+      { "name": "Fable", "args": ["--model", "fable"] },
+      { "name": "Opus", "args": ["--model", "opus"] },
+      { "name": "Sonnet", "args": ["--model", "sonnet"] },
+      { "name": "Haiku", "args": ["--model", "haiku"] }
+    ],
+    "efforts": [
+      { "name": "Low", "args": ["--effort", "low"] },
+      { "name": "Medium", "args": ["--effort", "medium"] },
+      { "name": "High", "args": ["--effort", "high"] },
+      { "name": "Extra high", "args": ["--effort", "xhigh"] },
+      { "name": "Max", "args": ["--effort", "max"] }
+    ],
+    "account": {
+      "variable": "CLAUDE_CONFIG_DIR",
+      "login": ["auth", "login"],
+      "logout": ["auth", "logout"],
+      "status": ["auth", "status"]
+    },
+    "modes": [
+      { "name": "Ask", "args": ["--permission-mode", "manual"] },
+      { "name": "Auto", "args": ["--permission-mode", "auto"] },
+      { "name": "Accept edits", "args": ["--permission-mode", "acceptEdits"] },
+      { "name": "Plan", "args": ["--permission-mode", "plan"] },
+      { "name": "Full", "args": ["--permission-mode", "bypassPermissions"] }
+    ]
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "program": "codex",
+    "efforts": [
+      { "name": "Low", "args": ["-c", "model_reasoning_effort=low"] },
+      { "name": "Medium", "args": ["-c", "model_reasoning_effort=medium"] },
+      { "name": "High", "args": ["-c", "model_reasoning_effort=high"] },
+      { "name": "Extra high", "args": ["-c", "model_reasoning_effort=xhigh"] }
+    ],
+    "account": { "variable": "CODEX_HOME", "login": ["login"], "logout": ["logout"], "status": ["login", "status"] },
+    "modes": [
+      { "name": "Auto", "args": ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"] },
+      { "name": "Ask", "args": ["--sandbox", "read-only", "--ask-for-approval", "on-request"] },
+      { "name": "Full", "args": ["--dangerously-bypass-approvals-and-sandbox"] }
+    ]
+  },
+  { "id": "opencode", "name": "OpenCode", "program": "opencode", "prompt_flag": "--prompt", "modes": [{ "name": "Auto", "args": ["--auto"] }] }
+]

@@ -222,7 +222,7 @@ and never prompts. Git does not overwrite a submodule that has local changes.
 (`ws_git::graph`; `lay_out` places them and is tested alone). Only the rows in view are built. A star bookmarks a commit, also from the
 History menu, and **Bookmarked only** lists just those; bookmarks are `bookmarked_commits` of the project in `projects.json`.
 
-The line with the cursor is followed by who last changed it (an experiment: **Settings → Experimental → Inline blame** turns it on, and it is off by default), and the status bar
+The line with the cursor is followed by who last changed it (an experiment: **Settings → Experimental → Inline blame** turns it on, and it is off by default).
 names the commit. In the reflog, **Preview** lists the commits a branch at that entry would bring back (`ws_git::lost_commits`) before
 anything is made.
 

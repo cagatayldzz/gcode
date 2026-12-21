@@ -49,7 +49,6 @@ impl Workspace {
   /// The sparkle button of the commit box, with the generator's settings in its right-click menu.
   pub(super) fn commit_generate_control(&self, chosen: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
     let workspace = cx.entity();
-    let palette = colors(cx);
     // A running request shows a loader. The same button offers cancellation only once the request is slow.
     let generating = self.commit_generation.is_some();
     let cancellable = self.commit_generation.as_ref().is_some_and(|generation| generation.slow);
@@ -58,17 +57,17 @@ impl Workspace {
     } else if generating {
       "Writing the commit message…"
     } else {
-      "Generate the summary and description with AI"
+      "Generate the commit message with AI"
     };
     Some(
       div()
         .id("generate-message-area")
         .absolute()
         .right_1()
-        .bottom_1()
+        .top_1()
         .child(
           Button::new("generate-message")
-            .custom(ButtonCustomVariant::new(cx).color(palette.surface).foreground(cx.theme().primary).hover(palette.hover).active(palette.hover))
+            .ghost()
             .cursor_pointer()
             .small()
             .icon(Icon::empty().path(if cancellable { "icons/x.svg" } else { "icons/sparkles.svg" }))
@@ -200,8 +199,7 @@ impl Workspace {
         if this.projects.active.as_ref() == Some(&root) {
           match result {
             Ok(Written::Message(message, truncated)) => {
-              this.commit_summary.update(cx, |input, cx| input.set_value(message.summary, window, cx));
-              this.commit_description.update(cx, |input, cx| input.set_value(message.description, window, cx));
+              this.set_commit_message(&message.summary, &message.description, window, cx);
               // Explain when the generated message only reflects part of the patch.
               if truncated {
                 window.push_notification(Notification::info("Some changes were left out of the AI prompt. Review the generated message."), cx);

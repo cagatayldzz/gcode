@@ -153,6 +153,10 @@ pub enum Node {
     children: Vec<Node>,
   },
   Divider,
+  /// A bordered, rounded block as wide as its place that holds its children as rows, one under another with a line between them.
+  Card {
+    children: Vec<Node>,
+  },
 }
 
 /// What a panel shows: the sidebar, and a page for the main area when there is one.
@@ -187,6 +191,11 @@ impl Node {
   /// A small colored pill.
   pub fn badge(text: impl Into<String>) -> Node {
     Node::Badge { text: text.into(), tone: Tone::Normal }
+  }
+
+  /// A card of rows: each child is one row of it.
+  pub fn card(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Card { children: children.into_iter().collect() }
   }
 
   /// The heading of a group of rows; `count` is empty for none.
@@ -426,9 +435,11 @@ impl Node {
   pub fn walk(&self, visit: &mut impl FnMut(&Node)) {
     visit(self);
     match self {
-      Node::Column { children, .. } | Node::Row { children, .. } | Node::List { children } | Node::Scroll { children, .. } => {
-        children.iter().for_each(|child| child.walk(visit))
-      }
+      Node::Column { children, .. }
+      | Node::Row { children, .. }
+      | Node::List { children }
+      | Node::Scroll { children, .. }
+      | Node::Card { children } => children.iter().for_each(|child| child.walk(visit)),
       _ => {}
     }
   }

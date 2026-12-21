@@ -18,6 +18,7 @@ repository/
 │   │   └── benches/performance.rs    benchmark suite
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
+│   ├── devices/           ws-devices: the screen of an iOS simulator as pictures, its look, text size and power, through `simctl` (the window draws it)
 │   ├── terminal/          PTY + emulator
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
@@ -85,7 +86,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 
 | File | Owns |
 | --- | --- |
-| `workspace.rs` | `Workspace` (one per window): projects, the title bar, the sidebar, the status bar, the dock and the terminals of every project |
+| `workspace.rs` | `Workspace` (one per window): projects, the sidebar, the dock and the terminals of every project |
 | `workspace/projects.rs` | the project list, background refresh |
 | `workspace/lifecycle.rs`, `project_state.rs` | switching projects: what is kept on leaving and restored on entering |
 | `workspace/entries.rs` | explorer entries: new file/folder, name prompts (`ask_name`) |
@@ -100,12 +101,17 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/profiles.rs` | adding, renaming, deleting profiles from a window |
 | `workspace/quick_open.rs`, `command_palette.rs` | the Go to File and command palette entry points |
 | `workspace/render_panels.rs` | Explorer, sidebar, activity row and terminal panes |
-| `workspace/projects.rs`, `project_categories.rs`, `project_identity.rs`, `project_refresh.rs` | the project list and the window placement; categories, ordering and favorites; repository rename and appearance settings; background refresh and its gate |
-| `workspace/render_git.rs` | the Git toolbar and the changes list |
+| `workspace/projects.rs`, `project_categories.rs`, `project_refresh.rs` | the project list and the window placement; categories, ordering and favorites; background refresh and its gate |
+| `workspace/navigator.rs`, `activity.rs`, `composer.rs`, `composer_places.rs` | the column of projects and threads, the list of conversations, the window of a new one |
+| `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |
+| `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
+| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents, Accounts and Automations; the schedule's runs (stored values in `ws_storage::agents`) |
+| `workspace/git_panel.rs` | the Git tab: branch header and actions, commit box, changed files, graph |
+| `workspace/render_git.rs` | a row of the changes list, its menus and keyboard selection |
 | `workspace/render_history.rs` | the commit history list and the compare views |
-| `workspace/render_projects.rs` | the favorite projects in the title band and the project rail |
+| `workspace/render_projects.rs` | the project rail |
 | `editor/preview_types.rs`, `editor/line_highlighter.rs` | the kinds of preview file and the line-based highlighter, split out of `editor.rs` |
-| `workspace/render_menus.rs` | status bar and pickers: the branch and project menus |
+| `workspace/render_menus.rs` | the branch menu |
 | `workspace/helpers.rs` | free helpers shared by the workspace views |
 
 ### Views
@@ -131,7 +137,6 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `quick_open.rs`, `command_palette.rs` | the Go to File and command palette dialogs |
 | `mention_picker.rs` | the project list opened by `⇧⌘M` |
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
-| `project_settings.rs` | per-project settings: General (display name, folder rename, repository rename, Git remote), Appearance, Index, Remove; the workspace applies a save in `workspace/projects.rs` (`apply_project_settings`) |
 | `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle in plain text, or a bundle sealed under a password by `ws_hosting::secrets_vault`; every export is written with mode `0600`), rename, replace, bulk move and delete |
 | `disk_usage.rs` | the Disk usage section of the Projects folder page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `project_manager.rs` | the project list and categories on the Projects page of Settings (the folder setting is the Projects folder page) |
@@ -171,6 +176,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
 | **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
+| **`ws-conversation`** | `Process` and `Start` (an assistant that talks in JSON lines), `parse`, `Conversation`, `save` and `load_all` |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification. `redact` (`redact_text`, `scan_diff`, `redact_diff`, `is_sensitive_file`) finds likely credentials by shape and hides their values; every log line goes through it |
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in; macOS), `run_watcher` (Linux and Windows), `verify_signature`, `Release` |

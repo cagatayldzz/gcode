@@ -85,32 +85,6 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The steps behind "Get started": a few optional ones, each a button that runs the same action as its menu and key do. Every
-  /// button can be reached and pressed with the keyboard.
-  fn open_welcome_steps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    use crate::strings::{text, Locale};
-    let locale = Locale::from_tag(&self.settings.read(cx).preferences.locale);
-    let muted = cx.theme().muted_foreground;
-    window.open_dialog(cx, move |dialog, _, _| {
-      let step = |id: &'static str, label: &'static str, action: fn() -> Box<dyn Action>| {
-        Button::new(id).w_full().justify_start().label(text(locale, label)).on_click(move |_, window, cx| {
-          window.close_dialog(cx);
-          window.dispatch_action(action(), cx);
-        })
-      };
-      dialog.centered_modal().title(text(locale, "welcome.title")).width(px(460.)).p_5().child(
-        v_flex()
-          .gap_3()
-          .child(Label::new(text(locale, "welcome.intro")).text_color(muted))
-          .child(step("welcome-add-project", "welcome.add_project", || Box::new(crate::AddProject)))
-          .child(step("welcome-connect", "welcome.connect", || Box::new(crate::OpenSettings)))
-          .child(step("welcome-restore", "welcome.restore", || Box::new(crate::RestoreFromBackup)))
-          .child(step("welcome-shortcuts", "welcome.shortcuts", || Box::new(crate::ShowShortcuts)))
-          .child(Button::new("welcome-skip").ghost().label(text(locale, "welcome.skip")).on_click(|_, window, cx| window.close_dialog(cx))),
-      )
-    });
-  }
-
   /// The first-launch screen, drawn instead of the workspace: the app icon over a soft glow, a greeting and one button.
   pub(super) fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
     use crate::strings::{text, Locale};
@@ -143,7 +117,7 @@ impl Workspace {
               .gap_4()
               .px_6()
               .text_center()
-              .child(img(crate::assets::APP_ICON).size_32().rounded_3xl().shadow_lg())
+              .child(img(crate::assets::APP_ICON).size_40())
               .child(div().mt_4().text_3xl().font_bold().child(text(locale, "welcome.headline")))
               .child(
                 div()
@@ -154,10 +128,9 @@ impl Workspace {
               )
               .child(div().mt_2().child(
                 Button::new("welcome-start").primary().large().rounded_full().label(text(locale, "welcome.start")).on_click(cx.listener(
-                  |this, _, window, cx| {
+                  |this, _, _, cx| {
                     this.welcome_open = false;
                     cx.notify();
-                    this.open_welcome_steps(window, cx);
                   },
                 )),
               )),

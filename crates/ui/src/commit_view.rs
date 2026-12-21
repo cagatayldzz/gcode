@@ -1,11 +1,10 @@
-//! A commit of the History tab shown in the main area: its message, the files it changed and the diff of the chosen file.
+//! A commit of the History tab shown in the main area: its message and the diff of one of its files.
 
 use crate::{
   diff_table::{prepare, table_controls, DiffTable},
   settings::SettingsModel,
-  theme::{colors, row_divider, FONT_SIZE_SM},
+  theme::{colors, FONT_SIZE_SM},
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     avatar::Avatar,
@@ -13,52 +12,20 @@ use gpui_kit::{
     clipboard::Clipboard,
     h_flex,
     label::Label,
-    resizable::{h_resizable, resizable_panel},
-    scroll::Scrollbar,
+    menu::{DropdownMenu as _, PopupMenuItem},
     spinner::Spinner,
-    v_flex, v_virtual_list, ActiveTheme as _, Icon, Sizable as _, VirtualListScrollHandle,
+    v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
   *,
 };
-use std::{path::PathBuf, rc::Rc};
-use ws_git::{ChangeKind, CommitDetail};
+use std::path::PathBuf;
+use ws_git::CommitDetail;
 
 /// The size of the commit message in its box: one step below the small text of the interface.
 const MESSAGE_FONT_SIZE: Pixels = px(11.);
 
-/// The fixed height of a changed file's line: the virtualized list needs every row's height before it draws.
-const FILE_ROW_HEIGHT: Pixels = px(28.);
-
-/// The text size of the list of changed files: one step below the app's text size.
-const FILE_FONT_SIZE: Pixels = px(13.);
-
-/// The width of the list of changed files when a commit is opened, and how narrow and how wide it can be dragged.
-const FILES_WIDTH: Pixels = px(280.);
-const FILES_MIN_WIDTH: Pixels = px(200.);
-const FILES_MAX_WIDTH: Pixels = px(800.);
-
-/// What a changed file's line keeps for other things than the path: the padding, the status mark and the gap before the path.
-const PATH_MARGIN: f32 = 54.;
-
-/// An estimate of the width of one character of the path, from the font size.
-const CHAR_WIDTH: f32 = 0.54 * 13.;
-
-/// The folder of a changed file with a trailing slash, as much of it as fits next to `name`: when it does not all fit, the folders in the
-/// middle are replaced by `…` (`app/settings/users/…/`) and the first ones are kept, the way a path is shortened in a long file list.
-fn shortened_folder(folder: &str, name: &str, width: f32) -> String {
-  let room = ((width - PATH_MARGIN) / CHAR_WIDTH) as usize;
-  let fits = |text: &str| text.chars().count() + name.chars().count() <= room;
-  let whole = format!("{folder}/");
-  if fits(&whole) {
-    return whole;
-  }
-  let folders: Vec<&str> = folder.split('/').collect();
-  (1..folders.len())
-    .rev()
-    .map(|kept| format!("{}/…/", folders[..kept].join("/")))
-    .find(|shortened| fits(shortened))
-    .unwrap_or_else(|| "…/".to_string())
-}
+/// How tall the menu of a commit's files grows before it scrolls.
+const FILE_MENU_HEIGHT: Pixels = px(384.);
 
 /// The tallest the commit message grows to: a few lines when folded, most of the window when unfolded; longer messages scroll.
 const MESSAGE_FOLDED_HEIGHT: Rems = rems(6.5);
@@ -79,21 +46,17 @@ pub(crate) struct CommitView {
   id: String,
   detail: Load<CommitDetail>,
   selected: Option<PathBuf>,
+  /// The file asked for while the commit is still being read.
+  wanted: Option<PathBuf>,
   diff: Load<Entity<DiffTable>>,
   /// Which commit and file the answers being awaited belong to, so a late one for another is ignored.
   epoch: u64,
   /// The message box is unfolded to show more of the message, and the details of the commit are written out.
   message_unfolded: bool,
   message_scroll: ScrollHandle,
-  /// The scroll position and row sizes of the list of changed files, which only builds the lines in view.
-  files_scroll: VirtualListScrollHandle,
-  file_sizes: Rc<Vec<Size<Pixels>>>,
+  /// The subject and its fold button are drawn in the window's title band instead of above the details.
+  title_in_band: bool,
 }
-
-/// Sent when a changed file of the commit is double-clicked: open the file itself in the editor, as it is on the disk now.
-pub struct OpenFileRequested(pub PathBuf);
-
-impl EventEmitter<OpenFileRequested> for CommitView {}
 
 impl CommitView {
   /// Create the commit detail viewer with no commit or file selected.
@@ -104,13 +67,49 @@ impl CommitView {
       id: String::new(),
       detail: Load::Loading,
       selected: None,
+      wanted: None,
       diff: Load::Loading,
       epoch: 0,
       message_unfolded: false,
       message_scroll: ScrollHandle::new(),
-      files_scroll: VirtualListScrollHandle::new(),
-      file_sizes: Rc::new(Vec::new()),
+      title_in_band: false,
     }
+  }
+
+  /// Chooses whether the subject is drawn in the title band (the window then asks for it with `band_title`) or above the details.
+  pub fn set_title_in_band(&mut self, in_band: bool) {
+    self.title_in_band = in_band;
+  }
+
+  /// The subject of the commit with the button that folds its message, as one row for the title band. Nothing while it loads.
+  pub fn band_title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let Load::Ready(detail) = &self.detail else { return None };
+    Some(self.title_row(detail.info.summary.clone().into(), cx).h_full().items_center().into_any_element())
+  }
+
+  /// The subject and the button that folds the message: a long subject goes down onto further lines, and the button stays at the top right.
+  fn title_row(&self, summary: SharedString, cx: &mut Context<Self>) -> Div {
+    let unfolded = self.message_unfolded;
+    h_flex()
+      .w_full()
+      .gap_2()
+      .px_4()
+      .py_2()
+      .items_start()
+      .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).whitespace_normal().child(summary))
+      .child(
+        div().flex_none().child(
+          Button::new("commit-message-toggle")
+            .ghost()
+            .xsmall()
+            .icon(Icon::empty().path(if unfolded { "icons/fold-vertical.svg" } else { "icons/unfold-vertical.svg" }))
+            .tooltip(if unfolded { "Fold the message" } else { "Unfold the message" })
+            .on_click(cx.listener(|this, _, _, cx| {
+              this.message_unfolded = !this.message_unfolded;
+              cx.notify();
+            })),
+        ),
+      )
   }
 
   /// Shows another commit of the repository at `root`, the first of its files selected.
@@ -122,6 +121,7 @@ impl CommitView {
     self.id = id.clone();
     self.detail = Load::Loading;
     self.selected = None;
+    self.wanted = None;
     self.diff = Load::Loading;
     self.message_scroll.set_offset(point(px(0.), px(0.)));
     self.epoch += 1;
@@ -136,9 +136,7 @@ impl CommitView {
         }
         match result {
           Ok(detail) => {
-            let first = detail.files.first().map(|change| change.path.clone());
-            this.file_sizes = Rc::new(vec![size(px(0.), FILE_ROW_HEIGHT); detail.files.len()]);
-            this.files_scroll.set_offset(point(px(0.), px(0.)));
+            let first = this.wanted.take().or_else(|| detail.files.first().map(|change| change.path.clone()));
             this.detail = Load::Ready(detail);
             match first {
               Some(file) => this.select_file(file, cx),
@@ -151,6 +149,15 @@ impl CommitView {
       });
     })
     .detach();
+  }
+
+  /// Shows one file of a commit, as when it is chosen under the commit in the graph.
+  pub fn show_file(&mut self, root: PathBuf, id: String, file: PathBuf, cx: &mut Context<Self>) {
+    if self.root == root && self.id == id && matches!(self.detail, Load::Ready(_)) {
+      return self.select_file(file, cx);
+    }
+    self.show(root, id, cx);
+    self.wanted = Some(file);
   }
 
   /// Switch the detail pane to the selected path in the commit.
@@ -189,62 +196,27 @@ impl CommitView {
     .detach();
   }
 
-  /// Render a changed path with its status and selected state.
-  fn file_row(&self, change: &ws_git::Change, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let theme = cx.theme().clone();
-    let file = change.path.clone();
-    let selected = self.selected.as_deref() == Some(file.as_path());
-    let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let folder = file.parent().map(|parent| parent.display().to_string()).filter(|parent| !parent.is_empty());
-    let mark = match change.kind {
-      ChangeKind::New => palette.new,
-      ChangeKind::Deleted => palette.deleted,
-      ChangeKind::Renamed => palette.renamed,
-      ChangeKind::Conflicted => palette.conflicted,
-      ChangeKind::Modified => palette.modified,
-    };
-    h_flex()
-      .id(SharedString::from(format!("commit-file-{}", file.display())))
-      .when(width.is_zero(), |row| row.w_full())
-      .when(!width.is_zero(), |row| row.w(width))
-      .min_w_0()
-      .overflow_hidden()
-      .h(FILE_ROW_HEIGHT)
-      .gap_1p5()
-      .px_3()
-      .items_center()
-      .border_b_1()
-      .border_color(row_divider(&palette))
-      .cursor_pointer()
-      .when(selected, |row| row.bg(palette.selected))
-      .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-      .child(Label::new(change.kind.mark()).text_size(FILE_FONT_SIZE).w_4().flex_none().text_color(mark))
-      // One path: the folder dimmed, then the file name right after it with no gap. The middle of the folder gives way when the row is narrow.
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .overflow_hidden()
-          .when_some(
-            folder.map(|folder| shortened_folder(&folder, &name, if width.is_zero() { FILES_WIDTH.as_f32() } else { width.as_f32() })),
-            |path, folder| {
-              path.child(Label::new(folder).text_size(FILE_FONT_SIZE).text_color(theme.muted_foreground).flex_none().whitespace_nowrap())
-            },
-          )
-          .child(Label::new(name).text_size(FILE_FONT_SIZE).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis()),
-      )
-      .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-        this.select_file(file.clone(), cx);
-        if event.click_count() >= 2 {
-          cx.emit(OpenFileRequested(file.clone()));
-        }
-      }))
+  /// The menu of the commit's files, for moving between them from the diff.
+  fn file_menu(&self, detail: &CommitDetail, cx: &mut Context<Self>) -> impl IntoElement {
+    let view = cx.entity();
+    let selected = self.selected.clone();
+    let files: Vec<PathBuf> = detail.files.iter().map(|change| change.path.clone()).collect();
+    let label = if files.len() == 1 { "1 file".to_string() } else { format!("{} files", files.len()) };
+    Button::new("commit-files").ghost().xsmall().label(label).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
+      files.iter().fold(menu.scrollable(true).max_h(FILE_MENU_HEIGHT), |menu, file| {
+        let (view, chosen) = (view.clone(), file.clone());
+        menu.item(
+          PopupMenuItem::new(file.display().to_string())
+            .checked(selected.as_ref() == Some(file))
+            .on_click(move |_, _, cx| view.update(cx, |view, cx| view.select_file(chosen.clone(), cx))),
+        )
+      })
+    })
   }
 }
 
 impl Render for CommitView {
-  /// Show commit metadata above the changed-file list and its selected patch.
+  /// Show commit metadata above the patch of the selected file.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
@@ -274,27 +246,7 @@ impl Render for CommitView {
         .tooltip("Copy the full commit id")
     };
     let muted = theme.muted_foreground;
-    // A long subject goes down onto further lines; the button stays at the top right, so the message can always be folded.
-    let title = h_flex()
-      .w_full()
-      .gap_2()
-      .px_4()
-      .py_2()
-      .items_start()
-      .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).whitespace_normal().child(detail.info.summary.clone()))
-      .child(
-        div().flex_none().child(
-          Button::new("commit-message-toggle")
-            .ghost()
-            .xsmall()
-            .icon(Icon::empty().path(if unfolded { "icons/fold-vertical.svg" } else { "icons/unfold-vertical.svg" }))
-            .tooltip(if unfolded { "Fold the message" } else { "Unfold the message" })
-            .on_click(cx.listener(|this, _, _, cx| {
-              this.message_unfolded = !this.message_unfolded;
-              cx.notify();
-            })),
-        ),
-      );
+    let title = (!self.title_in_band).then(|| self.title_row(detail.info.summary.clone().into(), cx));
     // The message as it was written (a fixed-width font keeps lists and wrapped lines as typed), in a box that scrolls.
     let body_box = (!detail.body.is_empty()).then(|| {
       let height = if unfolded { MESSAGE_UNFOLDED_HEIGHT } else { MESSAGE_FOLDED_HEIGHT };
@@ -392,39 +344,9 @@ impl Render for CommitView {
       .overflow_hidden()
       .border_b_1()
       .border_color(palette.border)
-      .child(title)
+      .children(title)
       .children(body_box)
       .child(footer);
-    let count = detail.files.len();
-    // No border of its own on the right: the handle of the split draws the line between the list and the diff.
-    let files = v_flex()
-      .size_full()
-      .child(
-        Label::new(if count == 1 { "1 changed file".to_string() } else { format!("{count} changed files") })
-          .px_3()
-          .py_1p5()
-          .border_b_1()
-          .border_color(palette.border),
-      )
-      .child(
-        // The Kit's own scrollbar over the list: it shows on hover and while scrolling.
-        div()
-          .relative()
-          .flex_1()
-          .min_h_0()
-          .child(
-            v_virtual_list(cx.entity(), "commit-files", self.file_sizes.clone(), |this, range, _, cx| {
-              let Load::Ready(detail) = &this.detail else {
-                return Vec::new();
-              };
-              let files: Vec<ws_git::Change> = detail.files.get(range).map(<[ws_git::Change]>::to_vec).unwrap_or_default();
-              let width = this.files_scroll.bounds().size.width;
-              files.iter().map(|change| this.file_row(change, width, cx)).collect()
-            })
-            .track_scroll(&self.files_scroll),
-          )
-          .child(div().absolute().inset_0().child(Scrollbar::vertical(&self.files_scroll).id("commit-files-scrollbar").viewport_from_layout())),
-      );
     // The kind of change of the chosen file, for the mark at the end of the path.
     let selected_kind = self.selected.as_ref().and_then(|file| detail.files.iter().find(|change| &change.path == file)).map(|change| change.kind);
     let diff = match &self.diff {
@@ -450,18 +372,13 @@ impl Render for CommitView {
                 .min_w_0()
                 .children(self.selected.as_ref().map(|file| crate::components::file_path_bar("commit", &file.to_string_lossy(), None, cx))),
             )
+            .child(div().flex_none().child(self.file_menu(detail, cx)))
             .child(div().flex_none().child(table_controls(table)))
             .children(selected_kind.map(|kind| div().flex_none().child(crate::components::change_kind_mark(kind, cx)))),
         )
         .child(div().flex_1().min_h_0().min_w_0().child(table.clone()))
         .into_any_element(),
     };
-    v_flex().size_full().min_w_0().bg(theme.background).child(header).child(
-      div().flex_1().min_h_0().child(
-        h_resizable("commit-files-split")
-          .child(resizable_panel().size(FILES_WIDTH).size_range(FILES_MIN_WIDTH..FILES_MAX_WIDTH).fixed().child(files))
-          .child(resizable_panel().child(div().size_full().min_w_0().child(diff))),
-      ),
-    )
+    v_flex().size_full().min_w_0().bg(crate::theme::surface(theme.background, cx)).child(header).child(div().flex_1().min_h_0().min_w_0().child(diff))
   }
 }

@@ -40,36 +40,21 @@ pub(crate) struct SettingsModel {
 pub(crate) const SIDEBAR_WIDTH: Pixels = px(280.);
 
 /// How narrow the sidebar can be dragged.
-pub(crate) const SIDEBAR_MIN_WIDTH: Pixels = px(200.);
+pub(crate) const SIDEBAR_MIN_WIDTH: Pixels = px(260.);
 
 /// How wide the sidebar can be dragged.
 pub(crate) const SIDEBAR_MAX_WIDTH: Pixels = px(960.);
 
-/// The menu and the page of a settings view in the same resizable group the sidebar has (the same id, so both share the width): the
-/// Kit's divider is the grip, and dragging it saves the width like a drag of the sidebar does.
-pub(crate) fn settings_split(model: &Entity<SettingsModel>, menu: impl IntoElement, body: impl IntoElement, cx: &App) -> impl IntoElement {
-  let saved = model.clone();
-  gpui_kit::component::resizable::h_resizable("sidebar-split")
-    .on_resize(move |state, _, cx| {
-      let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
-      if saved.read(cx).preferences.sidebar_width != Some(width) {
-        saved.update(cx, |model, cx| {
-          model.preferences.sidebar_width = Some(width);
-          cx.notify();
-        });
-      }
-    })
-    .child(
-      gpui_kit::component::resizable::resizable_panel()
-        .size(sidebar_width(model, cx))
-        .size_range(SIDEBAR_MIN_WIDTH..SIDEBAR_MAX_WIDTH)
-        .fixed()
-        .child(menu),
-    )
-    .child(gpui_kit::component::resizable::resizable_panel().child(body))
+/// The menu and the page of a settings view. The menu has one width: there is nothing in it to widen.
+pub(crate) fn settings_split(menu: impl IntoElement, body: impl IntoElement, cx: &App) -> impl IntoElement {
+  h_flex()
+    .size_full()
+    .child(div().w(SIDEBAR_WIDTH).h_full().flex_none().border_r_1().border_color(crate::theme::colors(cx).border).child(menu))
+    .child(div().flex_1().min_w_0().h_full().child(body))
 }
 
-/// The width of the sidebar the user chose, kept inside the range the panel allows. The menus of the settings views and the activity
+/// The width of the sidebar the user chose, kept inside the range the panel allows. The left column has this one width in every view
+/// of the rail (files, Git, search, threads, the computer's terminals, extensions, notes): widening it in one widens it in the others. The menus of the settings views and the activity
 /// row over them have the same width, so the vertical lines stay in one place when the view changes.
 pub(crate) fn sidebar_width(model: &Entity<SettingsModel>, cx: &App) -> Pixels {
   model.read(cx).preferences.sidebar_width.map_or(SIDEBAR_WIDTH, |width| px(width as f32)).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
@@ -187,9 +172,20 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
   if let Err(error) = ws_storage::migrate_language_approvals(&profile.preferences_path(), &profile.trust_path()) {
     eprintln!("Could not move the language server approvals to the trusted projects: {error}");
   }
+  let mut preferences = Preferences::load(&profile.preferences_path());
+  // The appearance is the same in every profile: a profile other than the default takes it from the default one, which keeps it.
+  if !profile.is_default() {
+    let default = Profile::default_profile();
+    let shared = cx
+      .try_global::<SettingsRegistry>()
+      .and_then(|registry| registry.models.get(&default.id))
+      .map(|model| model.read(cx).preferences.clone())
+      .unwrap_or_else(|| Preferences::load(&default.preferences_path()));
+    preferences.adopt_appearance(&shared);
+  }
   let model = cx.new(|_| SettingsModel {
     profile: profile.clone(),
-    preferences: Preferences::load(&profile.preferences_path()),
+    preferences,
     commitgen: if simulated { Config::default() } else { Config::load_or_import(&ws_hosting::KeychainStore::new(None)) },
     accounts: Accounts::load_in(&profile.accounts_path(), keychain_namespace),
     trust: ws_storage::Trust::load(&profile.trust_path()),
@@ -211,6 +207,40 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
 // Git runs a repository's own programs and receives a stored login only in the projects this list names.
 fn publish_trust(profile_id: &str, trust: &ws_storage::Trust) {
   ws_git::set_trusted_projects(profile_id, trust.projects.clone());
+}
+
+/// Makes every other profile's settings show the appearance that `source` has: a change of theme, colors, fonts or opacity in one
+/// profile is a change in all. The profile that is not shown has its file written here, since no window will save it.
+pub(crate) fn share_appearance(source: &Entity<SettingsModel>, cx: &mut App) {
+  let (shown, source_id) = {
+    let model = source.read(cx);
+    (model.preferences.clone(), model.profile.id.clone())
+  };
+  let others: Vec<Entity<SettingsModel>> = cx
+    .try_global::<SettingsRegistry>()
+    .map(|registry| registry.models.iter().filter(|(id, _)| **id != source_id).map(|(_, model)| model.clone()).collect())
+    .unwrap_or_default();
+  for model in others {
+    if !model.read(cx).preferences.same_appearance(&shown) {
+      // The window of that profile saves and applies it, as it does for any change of its settings.
+      model.update(cx, |model, cx| {
+        model.preferences.adopt_appearance(&shown);
+        cx.notify();
+      });
+    }
+  }
+  // The default profile keeps the shared appearance for profiles that open later; when no window has it, its file is written here.
+  let default = Profile::default_profile();
+  let loaded = cx.try_global::<SettingsRegistry>().is_some_and(|registry| registry.models.contains_key(&default.id));
+  if source_id != default.id && !loaded {
+    let mut stored = Preferences::load(&default.preferences_path());
+    if !stored.same_appearance(&shown) {
+      stored.adopt_appearance(&shown);
+      if let Err(error) = stored.save(&default.preferences_path()) {
+        eprintln!("Could not save the shared appearance: {error}");
+      }
+    }
+  }
 }
 
 /// Forgets a profile's model, once no window shows the profile any more, so that it is read from disk again next time.

@@ -10,6 +10,8 @@ pub trait Backend: Send + Sync {
   fn ios_devices(&self) -> Result<Vec<IosDevice>, String>;
   /// Boots an iOS device and opens it in Apple's Simulator.
   fn open_ios(&self, id: &str) -> Result<(), String>;
+  /// Turns a running iOS device off.
+  fn stop_ios(&self, id: &str) -> Result<(), String>;
   /// Deletes a stopped iOS device.
   fn delete_ios(&self, id: &str) -> Result<(), String>;
   /// The names of the Android virtual devices.
@@ -32,6 +34,10 @@ impl Backend for System {
 
   fn open_ios(&self, id: &str) -> Result<(), String> {
     ios::open_simulator(id)
+  }
+
+  fn stop_ios(&self, id: &str) -> Result<(), String> {
+    ios::stop(id)
   }
 
   fn delete_ios(&self, id: &str) -> Result<(), String> {
@@ -61,6 +67,12 @@ impl Backend for System {
 
 /// The prefix that tells an Android row from an iOS row; Android devices are named, so their ids need it to avoid colliding with UDIDs.
 const ANDROID_PREFIX: &str = "android:";
+
+/// The prefix of the id of a button on the device page that starts the device of the row after it.
+const OPEN_PREFIX: &str = "open:";
+
+/// The prefix of the id of a button on the device page that turns the device of the row off.
+const STOP_PREFIX: &str = "stop:";
 
 /// The state of the picker.
 pub struct SimulatorPanel {
@@ -117,6 +129,32 @@ impl SimulatorPanel {
     }
   }
 
+  /// What a button of the device page does. An iOS device is shown in the app's own window, which boots it there; an Android one is
+  /// started in its emulator, as ever.
+  fn show(&mut self, id: &str) -> Vec<Effect> {
+    if id.starts_with(ANDROID_PREFIX) {
+      self.open(id);
+      return Vec::new();
+    }
+    match self.ios.iter().find(|device| device.id == id) {
+      Some(device) => {
+        self.selected = id.to_string();
+        vec![Effect::ShowDevice { id: device.id.clone(), name: device.name.clone(), detail: format!("This machine · {}", device.runtime_label()) }]
+      }
+      None => Vec::new(),
+    }
+  }
+
+  /// Turns a running iOS device off and reads the list again, so that its row says it is stopped.
+  fn stop(&mut self, id: &str) -> Vec<Effect> {
+    let result = self.backend.stop_ios(id);
+    self.load();
+    match result {
+      Ok(()) => vec![Effect::Notify("Device turned off.".into())],
+      Err(message) => vec![Effect::Error(message)],
+    }
+  }
+
   /// Deletes the device whose row's menu action was confirmed, and reads the list again.
   fn delete(&mut self, id: &str) -> Vec<Effect> {
     let (result, done) = match id.strip_prefix(ANDROID_PREFIX) {
@@ -135,6 +173,15 @@ impl SimulatorPanel {
     Node::heading(title, if ready { count.to_string() } else { String::new() })
   }
 
+  /// The heading of a platform on the page: its name with the number of devices in a pill.
+  fn page_section(title: &str, count: usize, ready: bool) -> Node {
+    let mut parts = vec![Node::text(title).style(TextStyle::Bold)];
+    if ready {
+      parts.push(Node::badge(count.to_string()));
+    }
+    Node::row(parts).gap(Gap::Small)
+  }
+
   /// An inline status with an optional setup action, instead of a large empty-state illustration.
   fn status(title: &str, description: &str, setup: bool) -> Node {
     let mut children = vec![Node::text(title).style(TextStyle::Bold), Node::text(description).style(TextStyle::Small).tone(Tone::Muted)];
@@ -145,6 +192,85 @@ impl SimulatorPanel {
         .tooltip("Install Android SDK tools without Android Studio")]));
     }
     Node::column(children).gap(Gap::Small).pad()
+  }
+
+  /// One device of the page as a compact row: its name with where it runs, its state, and the buttons that start it, or open and turn
+  /// off a running one. `stoppable` is for the devices that can be turned off from here.
+  fn page_row(id: &str, name: &str, detail: String, state: &str, running: bool, stoppable: bool) -> Node {
+    let mut buttons = vec![Node::Badge { text: state.to_string(), tone: if running { Tone::Success } else { Tone::Normal } }];
+    if running && stoppable {
+      buttons
+        .push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/square.svg").tooltip("Turn the device off").button_style(ButtonStyle::Ghost));
+    }
+    buttons.push(
+      Node::button(format!("{OPEN_PREFIX}{id}"))
+        .label(if running { "Open" } else { "Start" })
+        .icon(if running { "icons/external-link.svg" } else { "icons/play.svg" })
+        .button_style(ButtonStyle::Outline),
+    );
+    Node::row([
+      Node::column([Node::text(name).style(TextStyle::Bold), Node::text(detail).style(TextStyle::Small).tone(Tone::Muted)]).gap(Gap::None),
+      Node::row(buttons).gap(Gap::Small),
+    ])
+    .between()
+  }
+
+  /// The page of the main area: a title with the way to read the devices again, then each platform's devices as a grid of cards.
+  fn page(&self) -> Node {
+    let mut sections: Vec<Node> = vec![Node::row([
+      Node::column([
+        Node::text("Devices").style(TextStyle::Title),
+        Node::text("Choose a device to start it and show it in this panel.").style(TextStyle::Small).tone(Tone::Muted),
+      ])
+      .gap(Gap::None),
+      Node::button("refresh").label("Refresh").icon("icons/refresh-cw.svg").button_style(ButtonStyle::Ghost),
+    ])
+    .between()];
+    sections.push(Self::page_group(
+      Self::page_section("iOS Simulators", self.ios.len(), self.loaded && self.error.is_empty()),
+      if !self.error.is_empty() {
+        vec![Self::status("iOS Simulator unavailable", &self.error, false)]
+      } else if !self.loaded {
+        vec![Node::spinner("Loading devices…")]
+      } else {
+        self
+          .ios
+          .iter()
+          .map(|device| {
+            Self::page_row(
+              &device.id,
+              &device.name,
+              format!("{} · This machine", device.runtime_label()),
+              &device.state,
+              device.state == "Booted",
+              true,
+            )
+          })
+          .collect()
+      },
+    ));
+    sections.push(Self::page_group(
+      Self::page_section("Android Emulators", self.android.len(), self.loaded && self.android_error.is_empty()),
+      if !self.android_error.is_empty() {
+        vec![Self::status("Android Emulator unavailable", &self.android_error, true)]
+      } else if !self.loaded {
+        vec![Node::spinner("Loading devices…")]
+      } else {
+        self
+          .android
+          .iter()
+          .map(|name| {
+            Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, "Android virtual device · This machine".into(), "Stopped", false, false)
+          })
+          .collect()
+      },
+    ));
+    Node::scroll("device-page", [Node::column(sections).gap(Gap::Large).pad()])
+  }
+
+  /// A platform's heading over its devices: a card of rows, or what stands in their place (a message, a spinner).
+  fn page_group(heading: Node, rows: Vec<Node>) -> Node {
+    Node::column([heading, Node::card(rows)]).gap(Gap::Small)
   }
 
   /// The rows of the iOS devices.
@@ -200,6 +326,9 @@ impl Panel for SimulatorPanel {
         Err(message) => self.android_error = message,
       },
       Event::Select(id) => self.open(id),
+      // The device page's buttons: "open:<row id>" starts the device the row names, as choosing it in the sidebar does.
+      Event::Click(id) if id.starts_with(OPEN_PREFIX) => return self.show(&id[OPEN_PREFIX.len()..]),
+      Event::Click(id) if id.starts_with(STOP_PREFIX) => return self.stop(&id[STOP_PREFIX.len()..]),
       Event::Menu { item, action } if action == "delete" => return self.delete(item),
       _ => {}
     }
@@ -254,12 +383,15 @@ impl Panel for SimulatorPanel {
       ])
       .gap(Gap::None),
     )
+    .page(Some(self.page()))
   }
 
   /// Shows what is happening on the row of a device: its emulator booting, a simulator opening, or the device being deleted.
   fn pending(&self, event: &Event) -> Option<&'static str> {
     match event {
       Event::Select(id) if id.starts_with(ANDROID_PREFIX) => Some("Starting…"),
+      Event::Click(id) if id.starts_with(OPEN_PREFIX) => Some("Opening…"),
+      Event::Click(id) if id.starts_with(STOP_PREFIX) => Some("Turning off…"),
       Event::Select(_) => Some("Opening…"),
       Event::Menu { action, .. } if action == "delete" => Some("Deleting…"),
       _ => None,

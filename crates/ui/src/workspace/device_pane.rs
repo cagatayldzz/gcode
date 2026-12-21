@@ -1,0 +1,374 @@
+//! The device pane: the simulator's device list in the second editor group, and the one-time setup that comes before it.
+
+use super::*;
+use gpui_kit::component::dialog::DialogFooter;
+
+/// What a check of one platform found: still running, available (with a line to show), or missing (with the reason).
+#[derive(Clone, PartialEq)]
+enum Support {
+  Checking,
+  Ready(SharedString),
+  Missing(SharedString),
+}
+
+/// The steps of the setup, in order.
+const STEPS: [&str; 3] = ["Device hub", "Simulators", "Ready"];
+
+/// The setup of the devices, as a dialog of three steps: the hub is switched on, the platforms are checked, and the pane opens.
+struct DeviceSetup {
+  workspace: WeakEntity<Workspace>,
+  /// The step on screen, from 0.
+  step: usize,
+  /// Whether the device hub is switched on; the setup cannot go on while it is off.
+  hub: bool,
+  ios: Support,
+  android: Support,
+}
+
+impl DeviceSetup {
+  /// A setup at its first step, with the platforms not checked yet.
+  fn new(workspace: WeakEntity<Workspace>) -> Self {
+    Self { workspace, step: 0, hub: true, ios: Support::Checking, android: Support::Checking }
+  }
+
+  /// Looks for Xcode's simulator tool and the Android emulator off the interface thread, and shows what was found.
+  fn check(&mut self, cx: &mut Context<Self>) {
+    self.ios = Support::Checking;
+    self.android = Support::Checking;
+    cx.notify();
+    let work = cx.background_executor().spawn(async { (ios_support(), android_support()) });
+    cx.spawn(async move |this, cx| {
+      let (ios, android) = work.await;
+      let _ = this.update(cx, |this, cx| {
+        (this.ios, this.android) = (ios, android);
+        cx.notify();
+      });
+    })
+    .detach();
+  }
+
+  /// Moves to another step; the platforms are checked when their step comes up.
+  fn go(&mut self, step: usize, cx: &mut Context<Self>) {
+    self.step = step;
+    if step == 1 {
+      self.check(cx);
+    }
+    cx.notify();
+  }
+
+  /// One mark of the stepper: a number, or a check once its step is behind, and the name of the step.
+  fn stepper_item(&self, position: usize, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let done = position < self.step;
+    let current = position == self.step;
+    h_flex()
+      .flex_1()
+      .h_9()
+      .px_2()
+      .gap_2()
+      .items_center()
+      .rounded_lg()
+      .when(current, |item| item.bg(crate::theme::raised(colors(cx).surface_alt, cx)))
+      .child(
+        div()
+          .size_5()
+          .flex_none()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded_full()
+          .text_xs()
+          .bg(if done { theme.primary } else { theme.muted.opacity(0.5) })
+          .text_color(if done { theme.primary_foreground } else { theme.muted_foreground })
+          .child(if done {
+            Icon::new(IconName::Check).size_3().into_any_element()
+          } else {
+            SharedString::from((position + 1).to_string()).into_any_element()
+          }),
+      )
+      .child(Label::new(STEPS[position]).text_color(if current { theme.foreground } else { theme.muted_foreground }))
+  }
+
+  /// A platform's card: a mark for what the check found, its name and the line under it.
+  fn platform_card(&self, name: &'static str, support: &Support, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let (mark, line, tone) = match support {
+      Support::Checking => (Spinner::new().xsmall().into_any_element(), SharedString::from("Checking…"), theme.muted_foreground),
+      Support::Ready(line) => {
+        (Icon::new(IconName::Check).size_4().text_color(theme.success).into_any_element(), line.clone(), theme.muted_foreground)
+      }
+      Support::Missing(line) => {
+        (Icon::empty().path("icons/circle-alert.svg").size_4().text_color(theme.warning).into_any_element(), line.clone(), theme.muted_foreground)
+      }
+    };
+    h_flex()
+      .w_full()
+      .gap_3()
+      .p_3()
+      .items_start()
+      .rounded_lg()
+      .border_1()
+      .border_color(colors(cx).border)
+      .child(div().pt_0p5().flex_none().child(mark))
+      .child(v_flex().min_w_0().child(Label::new(name).font_weight(FontWeight::SEMIBOLD)).child(div().text_sm().text_color(tone).child(line)))
+  }
+}
+
+impl Render for DeviceSetup {
+  /// The dialog's whole body: heading, stepper, the step's content and the buttons.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let theme = cx.theme().clone();
+    let muted = theme.muted_foreground;
+    let this = cx.entity();
+    let body = match self.step {
+      0 => v_flex()
+        .gap_3()
+        .child(Label::new("Enable the device hub").font_weight(FontWeight::SEMIBOLD))
+        .child(
+          h_flex()
+            .gap_4()
+            .items_start()
+            .justify_between()
+            .child(
+              div()
+                .flex_1()
+                .text_color(muted)
+                .child("Open simulators and emulators in the second editor group, whether they run here or on another machine."),
+            )
+            .child(Switch::new("device-hub").checked(self.hub).on_change({
+              let this = this.clone();
+              move |value, _, cx| {
+                this.update(cx, |this, cx| {
+                  this.hub = *value;
+                  cx.notify();
+                })
+              }
+            })),
+        )
+        .when(self.hub, |body| {
+          body.child(
+            h_flex()
+              .gap_2()
+              .items_center()
+              .child(Icon::new(IconName::Check).size_4().text_color(theme.success))
+              .child(div().text_sm().text_color(muted).child("The device hub is ready.")),
+          )
+        })
+        .into_any_element(),
+      1 => v_flex()
+        .gap_3()
+        .child(Label::new("Check simulator support").font_weight(FontWeight::SEMIBOLD))
+        .child(self.platform_card("iOS", &self.ios, cx))
+        .child(self.platform_card("Android", &self.android, cx))
+        .child(div().text_sm().text_color(muted).child("You can use either platform. Fixing a missing one does not block the other."))
+        .child(Button::new("device-check-again").small().label("Check again").on_click({
+          let this = this.clone();
+          move |_, _, cx| this.update(cx, |this, cx| this.check(cx))
+        }))
+        .into_any_element(),
+      _ => v_flex()
+        .gap_3()
+        .child(Label::new("Everything is set up").font_weight(FontWeight::SEMIBOLD))
+        .child(div().text_color(muted).child("The devices open in the second editor group. Choose Done to see them."))
+        .into_any_element(),
+    };
+    let last = self.step + 1 == STEPS.len();
+    let workspace = self.workspace.clone();
+    let footer = DialogFooter::new()
+      .child(Button::new("device-setup-back").label(if self.step == 0 { "Cancel" } else { "Back" }).on_click({
+        let this = this.clone();
+        move |_, window, cx| {
+          let step = this.read(cx).step;
+          if step == 0 {
+            window.close_dialog(cx);
+          } else {
+            this.update(cx, |this, cx| this.go(step - 1, cx));
+          }
+        }
+      }))
+      .child(
+        Button::new("device-setup-next").primary().label(if last { "Done" } else { "Continue" }).disabled(self.step == 0 && !self.hub).on_click(
+          move |_, window, cx| {
+            if !last {
+              this.update(cx, |this, cx| {
+                let step = this.step + 1;
+                this.go(step, cx)
+              });
+              return;
+            }
+            window.close_dialog(cx);
+            // The setup is remembered, and the pane the user asked for opens.
+            let _ = workspace.update(cx, |workspace, cx| workspace.finish_device_setup(window, cx));
+          },
+        ),
+      );
+    v_flex()
+      .gap_4()
+      .child(div().text_color(muted).child("Review what runs on this machine before using simulators and emulators."))
+      .child(
+        h_flex()
+          .w_full()
+          .gap_1()
+          .p_1()
+          .rounded_xl()
+          .bg(crate::theme::raised(colors(cx).surface, cx))
+          .children((0..STEPS.len()).map(|position| self.stepper_item(position, cx))),
+      )
+      .child(body)
+      .child(footer)
+  }
+}
+
+/// Whether Xcode's simulator tool answers; the line says what was found.
+fn ios_support() -> Support {
+  if !cfg!(target_os = "macos") {
+    return Support::Missing("iOS simulators run on macOS only.".into());
+  }
+  let invocation = ws_process::Invocation::new("xcrun").args(["--find", "simctl"]).timeout(Duration::from_secs(20));
+  match ws_process::run(&invocation, None) {
+    Ok(output) if output.success => Support::Ready("Xcode and the iOS Simulator are available.".into()),
+    Ok(output) => Support::Missing(format!("Xcode's simulator tool was not found. {}", output.stderr.trim()).into()),
+    Err(failure) => Support::Missing(format!("Xcode's simulator tool could not be started: {}", failure.detail()).into()),
+  }
+}
+
+/// Whether the Android emulator is where the SDK keeps it: under `ANDROID_HOME`, `ANDROID_SDK_ROOT` or Android Studio's folder.
+fn android_support() -> Support {
+  let root = std::env::var_os("ANDROID_HOME")
+    .or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
+    .map(PathBuf::from)
+    .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Android/sdk")));
+  match root.filter(|root| root.join("emulator/emulator").is_file()) {
+    Some(_) => Support::Ready("The Android SDK is available.".into()),
+    None => Support::Missing("The Android emulator was not found. Set it up from the device list.".into()),
+  }
+}
+
+impl Workspace {
+  /// Whether the device list is in the place of the second editor: it was chosen from the plus button while two editors are shown.
+  pub(super) fn device_in_split(&self) -> bool {
+    self.device_pane && self.split_open && self.split_editor.is_some()
+  }
+
+  /// The simulator extension's page entity, when the extension is on.
+  fn device_page(&self) -> Option<Entity<crate::panel_view::PanelPage>> {
+    let id = self.simulator_view()?;
+    self.contributed.iter().find(|view| view.id == id).map(|view| view.page.clone())
+  }
+
+  /// Asks for the one-time setup of the devices, in a dialog.
+  pub(super) fn open_device_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = cx.weak_entity();
+    let setup = cx.new(|_| DeviceSetup::new(workspace));
+    let width = window.rem_size() * 36.;
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Set up devices").width(width).p_5().child(setup.clone()));
+  }
+
+  /// Remembers that the setup is done and opens the device pane the user asked for.
+  fn finish_device_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.settings.update(cx, |model, cx| {
+      model.preferences.devices_ready = true;
+      cx.notify();
+    });
+    self.show_simulator_pane(&crate::ShowSimulatorPane, window, cx);
+  }
+
+  /// Opens the devices in the second editor group, where the terminals open from the plus button; without two editors they stay in the
+  /// side panel.
+  pub(super) fn open_device_pane(&mut self, id: String, cx: &mut Context<Self>) -> bool {
+    if !(self.split_open && self.split_editor.is_some()) {
+      return false;
+    }
+    // The terminals stay as a tab beside the devices, which are the one on screen now.
+    self.contributed_tab = Some(id);
+    self.sync_contributed(cx);
+    self.device_pane = true;
+    self.second_device_active = true;
+    cx.notify();
+    true
+  }
+
+  /// Shows the screen of an iOS simulator in the place of the list of devices; the list comes back when the screen is left.
+  pub(super) fn show_device(&mut self, id: String, name: SharedString, detail: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.device_in_split() {
+      return;
+    }
+    let screen = cx.new(|cx| crate::device_screen::DeviceScreen::new(id, name, detail, window, cx));
+    // The screen says when the device was turned off or the pane closed; the window follows.
+    let subscription = cx.subscribe(&screen, |this, _, event: &crate::device_screen::DeviceScreenEvent, cx| {
+      if matches!(event, crate::device_screen::DeviceScreenEvent::Close) {
+        this.device_pane = false;
+      }
+      this.device_screen = None;
+      cx.notify();
+    });
+    self.device_screen = Some((screen, subscription));
+    cx.notify();
+  }
+
+  /// The tab of the devices chosen into the second group: the mark, the name and a cross. With a device on screen the tab carries its
+  /// name, and the cross leaves the device first and the pane after it.
+  pub(super) fn split_device_tab(&self, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    let muted = cx.theme().muted_foreground;
+    let label = self.device_screen.as_ref().map_or(SharedString::from("Device"), |(screen, _)| screen.read(cx).name());
+    let close =
+      Button::new("split-device-close").ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)).tooltip("Close the devices").on_click(
+        cx.listener(|this, _, _, cx| {
+          if this.device_screen.take().is_none() {
+            this.device_pane = false;
+          }
+          cx.notify();
+        }),
+      );
+    let palette = colors(cx);
+    h_flex()
+      .id("split-device-tab")
+      .h_7()
+      .px_2p5()
+      .gap_2()
+      .items_center()
+      .rounded_md()
+      .cursor_pointer()
+      .when(active, |tab| tab.bg(crate::theme::raised(palette.surface_alt, cx)))
+      .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
+      .on_click(cx.listener(|this, _, _, cx| {
+        this.second_device_active = true;
+        cx.notify();
+      }))
+      .child(Icon::empty().path("icons/smartphone.svg").size_4())
+      .child(Label::new(label).font_weight(FontWeight::SEMIBOLD))
+      .child(close)
+  }
+
+  /// The devices in the place of the second editor, under the strip of the title band that carries their tab.
+  pub(super) fn render_split_device(&self, in_band: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    // With the strip in the title band the tabs sit there, left of the plus button, and this group has no row of its own.
+    let tabs = if in_band { Vec::new() } else { self.second_surface_tabs(cx) };
+    v_flex()
+      .size_full()
+      .children(
+        (!tabs.is_empty())
+          .then(|| h_flex().flex_none().h_10().px_2().gap_1().items_center().border_b_1().border_color(palette.border).children(tabs)),
+      )
+      .child(div().flex_1().min_h_0().w_full().map(|content| match self.device_screen.as_ref() {
+        Some((screen, _)) => content.child(screen.clone()),
+        None => content.children(self.device_page()),
+      }))
+      .into_any_element()
+  }
+
+  /// The tabs of what fills the second group, in the order they were opened: the terminals, the devices, or both. The one on screen is
+  /// filled.
+  pub(super) fn second_surface_tabs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let devices_on_screen = self.second_device_active;
+    let mut tabs = Vec::new();
+    if self.terminal_in_split() {
+      tabs.push(self.split_terminal_tab(!(self.device_in_split() && devices_on_screen), cx).into_any_element());
+    }
+    if self.device_in_split() {
+      tabs.push(self.split_device_tab(devices_on_screen || !self.terminal_in_split(), cx).into_any_element());
+    }
+    tabs
+  }
+}

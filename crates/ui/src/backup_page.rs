@@ -45,6 +45,8 @@ pub(crate) struct BackupPage {
   /// The measuring and the credential lookup, kept on the page so closing it stops them.
   jobs: Vec<Task<()>>,
   _service_events: Option<Subscription>,
+  /// The copy of the newest backup in Cloudflare R2.
+  r2: Entity<crate::backup_r2::R2Section>,
 }
 
 impl BackupPage {
@@ -69,6 +71,7 @@ impl BackupPage {
       password_note: None,
       jobs: Vec::new(),
       _service_events: events,
+      r2: cx.new(|cx| crate::backup_r2::R2Section::new(window, cx)),
     };
     page.measure(cx);
     page.look_up_password(cx);
@@ -424,6 +427,7 @@ impl Render for BackupPage {
       .child(card(&palette, vec![div().child(actions)]))
       .child(v_flex().gap_2().child(Label::new("Automatic backups").font_weight(FontWeight::SEMIBOLD)).child(card(&palette, schedule)))
       .child(v_flex().gap_2().child(Label::new("What is included").font_weight(FontWeight::SEMIBOLD)).child(card(&palette, content)))
+      .child(self.r2.clone())
       .child(card(&palette, reminders))
   }
 }

@@ -26,155 +26,6 @@ pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Wo
     }))
 }
 
-/// A small terminal icon that blinks while a command runs in the project's terminal, shown on the project's tab.
-pub(super) fn terminal_activity_icon(cx: &App) -> impl IntoElement {
-  div().flex_none().child(Icon::empty().path("icons/terminal.svg").size_3p5().text_color(colors(cx).text_secondary)).with_animation(
-    "terminal-activity",
-    Animation::new(TERMINAL_BLINK).repeat().with_easing(pulsating_between(0.25, 1.)),
-    |icon, delta| icon.opacity(delta),
-  )
-}
-
-/// Build the shared button used for project tabs in the title bar.
-pub(super) fn project_bar_button(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
-  let palette = colors(cx);
-  // The same selected and hover colors as the rows of the settings menu.
-  let hover = if selected { palette.explorer_selected } else { palette.hover };
-  Button::new(id)
-    .custom(
-      ButtonCustomVariant::new(cx)
-        .color(palette.rail.opacity(0.))
-        .foreground(if selected { palette.explorer_selected_text } else { palette.text })
-        .hover(hover)
-        .active(hover),
-    )
-    .when(selected, |button| button.bg(palette.explorer_selected))
-    .cursor_pointer()
-    .border_0()
-    .h_8()
-    .max_w_56()
-    .rounded_md()
-}
-
-/// What is waiting in a project, for its row in the project menu and its tab in the title bar: commits to push (an arrow), and
-/// files with changes (a dot). `on_accent` draws them for the open project's tab, which is filled with the accent color.
-pub(super) fn project_status_marks(scope: &str, path: &Path, status: Option<&ProjectStatus>, on_accent: bool, cx: &App) -> Vec<AnyElement> {
-  let palette = colors(cx);
-  let (push, changed) = status.map_or((false, 0), |status| (status.push, status.changed));
-  let dot = if on_accent { palette.on_accent } else { cx.theme().primary };
-  let arrow = if on_accent { palette.on_accent } else { cx.theme().muted_foreground };
-  let mut marks = Vec::new();
-  if push {
-    marks.push(
-      div()
-        .id(SharedString::from(format!("{scope}-push-{}", path.display())))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        // The arrow sits in a soft pill in the lists and in the title bar; the tab of the title bar needs a tint that shows on its own fill.
-        .when(!on_accent, |mark| {
-          mark.px_2().rounded_full().bg(if scope == "favorite" { cx.theme().muted_foreground.opacity(0.25) } else { palette.hover })
-        })
-        .tooltip(|window, cx| Tooltip::new("Commits waiting to be pushed").build(window, cx))
-        .child(Icon::empty().path("icons/arrow-up.svg").size_3p5().text_color(arrow))
-        .into_any_element(),
-    );
-  }
-  if changed > 0 {
-    marks.push(
-      div()
-        .id(SharedString::from(format!("{scope}-changes-{}", path.display())))
-        .flex_none()
-        .size_2()
-        .rounded_full()
-        .bg(dot)
-        .tooltip(move |window, cx| {
-          Tooltip::new(if changed == 1 { "1 uncommitted change".to_string() } else { format!("{changed} uncommitted changes") }).build(window, cx)
-        })
-        .into_any_element(),
-    );
-  }
-  marks
-}
-
-/// One project in a list (a category's list, the repository menu): its avatar and name; a click opens it and closes the list,
-/// a right click opens the project's menu.
-pub(super) fn project_list_row(
-  workspace: &Entity<Workspace>,
-  project: &Project,
-  selected: bool,
-  status: Option<&ProjectStatus>,
-  cx: &App,
-) -> AnyElement {
-  let palette = colors(cx);
-  let look = avatar_look(project, selected, cx);
-  let (path, name) = (project.path.clone(), SharedString::from(project.name()));
-  let (favorite, star_workspace, star_path) = (project.favorite, workspace.clone(), project.path.clone());
-  let muted = cx.theme().muted_foreground;
-  h_flex()
-    .id(SharedString::from(format!("project-row-{}", path.display())))
-    .group("project-row")
-    .gap_2()
-    .px_3()
-    .py_1()
-    .items_center()
-    .cursor_pointer()
-    .when(selected, |row| row.bg(palette.selected))
-    .hover(|row| row.bg(palette.hover))
-    // The star, at the left: filled and always shown for a favorite, an outline that appears while the pointer is on the row otherwise.
-    .child(
-      div()
-        .id(SharedString::from(format!("project-star-{}", path.display())))
-        .size_6()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .cursor_pointer()
-        .hover(|star| star.bg(palette.hover))
-        .when(!favorite, |star| star.opacity(0.5))
-        .tooltip(move |window, cx| Tooltip::new(if favorite { "Remove from favorites" } else { "Add to favorites" }).build(window, cx))
-        .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_4().text_color(if favorite {
-          palette.modified
-        } else {
-          muted
-        }))
-        .on_click(move |_, window, cx| {
-          // The click must not also open the project.
-          cx.stop_propagation();
-          star_workspace.update(cx, |this, cx| this.toggle_favorite(&star_path, window, cx));
-        }),
-    )
-    .child(
-      div()
-        .size_6()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .text_sm()
-        .text_color(look.text)
-        .when_some(look.fill, |avatar, fill| avatar.bg(fill))
-        .when_some(look.icon.clone(), |avatar, icon| avatar.child(Icon::empty().path(icon).size_4()))
-        .when(look.icon.is_none(), |avatar| avatar.child(look.letter.clone())),
-    )
-    .child(Label::new(name).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-    .children(project_status_marks("list", &path, status, false, cx))
-    .on_click({
-      let workspace = workspace.clone();
-      move |_, window, cx| {
-        workspace.update(cx, |this, cx| {
-          this.projects_menu_open = false;
-          this.select_project(path.clone(), window, cx);
-        })
-      }
-    })
-    .into_any_element()
-}
-
 /// What a failed push, pull or fetch says about the account's token, if it says anything: the host turned the token down, or
 /// accepted it but refused commits that change workflow files.
 pub(super) fn refusal_kind(message: &str) -> Option<IssueKind> {
@@ -225,15 +76,6 @@ pub(super) fn ago_short(seconds_since_epoch: i64) -> String {
 
 pub(super) use crate::components::time_ago;
 
-/// What a category is called in a menu or a tooltip: its name, or its number while it has none.
-pub(super) fn category_label(index: usize, category: &Category) -> String {
-  if category.name.is_empty() {
-    format!("Category {}", index + 1)
-  } else {
-    category.name.clone()
-  }
-}
-
 /// A square icon button for the title bar, as tall as the repository switcher. The Kit's `Button` fixes its icon at a small
 /// size, so this draws the icon itself at `size_5`.
 /// A small gray rounded pill for a count (99+ above that), as the reference editor draws its counters: not a full circle.
@@ -274,41 +116,6 @@ pub(super) fn activity_corner_count(count: usize, cx: &App) -> Div {
     .child(if count > 99 { "99+".to_string() } else { count.to_string() })
 }
 
-/// Show a count using the compact badge shared by workspace controls.
-pub(super) fn count_badge(count: usize, cx: &App) -> Div {
-  status_badge(cx).px_1().text_size(BADGE_FONT_SIZE).child(if count > 99 { "99+".to_string() } else { count.to_string() })
-}
-
-/// Build a small button of the title band with the shared icon, selected state, and click target.
-pub(super) fn rail_button(
-  id: impl Into<ElementId>,
-  icon: Icon,
-  tooltip: impl Into<SharedString>,
-  selected: bool,
-  palette: &crate::theme::Colors,
-  on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-  let hover = palette.rail_hover;
-  let tooltip: SharedString = tooltip.into();
-  div()
-    .id(id)
-    .role(gpui_kit::accesskit::Role::Button)
-    .aria_label(tooltip.clone())
-    .size_8()
-    .flex()
-    .flex_none()
-    .items_center()
-    .justify_center()
-    .rounded_md()
-    .cursor_pointer()
-    .text_color(palette.rail_text)
-    .when(selected, |button| button.bg(hover))
-    .hover(move |button| button.bg(hover))
-    .child(icon.size_5())
-    .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-    .on_click(on_click)
-}
-
 /// Build a compact activity button with an icon and rounded hover and selected states.
 pub(super) fn activity_tab(
   id: impl Into<ElementId>,
@@ -318,11 +125,25 @@ pub(super) fn activity_tab(
   palette: &crate::theme::Colors,
   on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+  rail_tab(id, icon, tooltip, selected, true, palette, on_click)
+}
+
+/// The button behind `activity_tab`. Without `filled`, a chosen button is only brightened: the group around it draws the fill.
+pub(super) fn rail_tab(
+  id: impl Into<ElementId>,
+  icon: Icon,
+  tooltip: impl Into<SharedString>,
+  selected: bool,
+  filled: bool,
+  palette: &crate::theme::Colors,
+  on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
   // The same selected and hover colors as the rows of the settings menu.
   let (selected_fill, hover) = (palette.explorer_selected, palette.hover);
   let tooltip: SharedString = tooltip.into();
   div()
     .id(id)
+    .test_support()
     .role(gpui_kit::accesskit::Role::Button)
     .aria_label(tooltip.clone())
     // Both fills stay within the square around the icon, leaving space at the edges of the rail.
@@ -334,14 +155,14 @@ pub(super) fn activity_tab(
     .justify_center()
     .cursor_pointer()
     .text_color(if selected { palette.text } else { palette.rail_text })
-    .when(selected, |tab| tab.bg(selected_fill))
+    .when(selected && filled, |tab| tab.bg(selected_fill))
     .when(!selected, |tab| tab.hover(move |tab| tab.bg(hover)))
     .child(icon.size_5())
     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
     .on_click(on_click)
 }
 
-pub(super) use crate::components::{change_kind_icon, kind_color};
+pub(super) use crate::components::kind_color;
 
 /// A heading and the commands under it, each with the keys that run it as the keymap has them now; a command with no keys shows none.
 pub(super) fn shortcut_section(

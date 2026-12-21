@@ -129,13 +129,13 @@ impl Render for ThemeEditor {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let preferences = &self.settings.read(cx).preferences;
-    let weak: Vec<String> = contrast_of(self.dark, &preferences.theme_colors)
+    let weak: Vec<String> = contrast_of(preferences.palette, self.dark, &preferences.theme_colors)
       .into_iter()
       .filter(|(_, ratio, least)| ratio < least)
       .map(|(name, ratio, least)| format!("Hard to read: {name} ({ratio:.1}, needs {least:.1})."))
       .collect();
     let rows = self.fields.iter().zip(THEME_TOKENS).map(|(field, token)| {
-      let shown = default_color(self.dark, token, &preferences.theme_colors);
+      let shown = default_color(preferences.palette, self.dark, token, &preferences.theme_colors);
       h_flex()
         .gap_2()
         .child(div().size_4().flex_none().rounded_md().border_1().border_color(cx.theme().border).bg(shown))

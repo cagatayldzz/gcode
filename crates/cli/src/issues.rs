@@ -14,7 +14,7 @@ use ws_tracker::{Comment, Edit, Issue, Label, Milestone, NewIssue, Query, Reason
 const USAGE: &str = "Usage: issues COMMAND [ARGUMENTS] [--repo PATH] [--json]
 
 Issues of the repository of PATH (the current folder) on GitHub, GitLab or Azure Boards, through the account connected in the app
-(Settings → Accounts). It replaces `gh issue`; no other program or token is needed. Every command takes --repo and --json.
+(Settings → Git accounts). It replaces `gh issue`; no other program or token is needed. Every command takes --repo and --json.
 
 Read
   list [--state open|closed|all] [--assignee USER|none|@me] [--author USER] [--label NAME]... [--milestone TITLE|none]
@@ -481,7 +481,7 @@ fn connect(folder: &Path) -> Result<Remote, String> {
       return Ok(Remote::new(connection, repository));
     }
   }
-  Err(format!("No connected account (with a token) serves {url}: connect it in Settings → Accounts."))
+  Err(format!("No connected account (with a token) serves {url}: connect it in Settings → Git accounts."))
 }
 
 /// Runs the issues commands for `args` (without the word `issues`) and returns the exit status.

@@ -245,6 +245,7 @@ impl Workspace {
     let Some(tabs) = self.terminal_tabs.get_mut(&key.root) else { return };
     let Some(index) = tabs.tabs.iter().position(|tab| tab.contains(&terminal)) else { return };
     tabs.select(index);
+    self.system_terminal = false;
     if !self.terminal_open {
       self.terminal_place = TerminalPlace::Bottom;
     }

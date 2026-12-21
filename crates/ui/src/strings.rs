@@ -40,30 +40,16 @@ impl Locale {
 
 /// The English texts: the reference every other language is checked against.
 const ENGLISH: &[(&str, &str)] = &[
-  ("welcome.title", "Welcome"),
   ("welcome.headline", "Hi. Let's set up your workspace."),
   ("welcome.tagline", "{name} keeps your projects, terminals and coding agents in one window."),
   ("welcome.start", "Get started"),
-  ("welcome.intro", "A few optional steps to get going. You can come back to them from the command palette."),
-  ("welcome.add_project", "Add a project"),
-  ("welcome.connect", "Connect an account"),
-  ("welcome.shortcuts", "See the keyboard shortcuts"),
-  ("welcome.restore", "Restore from a backup"),
-  ("welcome.skip", "Not now"),
 ];
 
 /// The Turkish texts. A key missing here shows the English text.
 const TURKISH: &[(&str, &str)] = &[
-  ("welcome.title", "Hoş geldiniz"),
   ("welcome.headline", "Merhaba. Çalışma alanını hazırlayalım."),
   ("welcome.tagline", "{name} projelerini, terminallerini ve kodlama ajanlarını tek pencerede toplar."),
   ("welcome.start", "Başla"),
-  ("welcome.intro", "Başlamak için isteğe bağlı birkaç adım. Komut paletinden istediğiniz zaman geri dönebilirsiniz."),
-  ("welcome.add_project", "Proje ekle"),
-  ("welcome.connect", "Hesap bağla"),
-  ("welcome.shortcuts", "Klavye kısayollarına bak"),
-  ("welcome.restore", "Yedekten geri yükle"),
-  ("welcome.skip", "Şimdi değil"),
 ];
 
 /// Turkish titles of the command palette's commands, by their English title. A command without one keeps its English title, and the

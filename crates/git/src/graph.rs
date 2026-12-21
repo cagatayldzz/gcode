@@ -99,7 +99,7 @@ pub fn graph(path: &Path, limit: usize) -> Result<Vec<GraphRow>, String> {
   }
   for kind in [BranchType::Local, BranchType::Remote] {
     for (branch, _) in repository.branches(Some(kind)).map_err(message)?.flatten() {
-      let (Some(name), Ok(commit)) = (branch.name().ok().flatten(), branch.get().peel_to_commit()) else { continue };
+      let (Some(name), Ok(commit)) = (branch.name().ok(), branch.get().peel_to_commit()) else { continue };
       // A remote's HEAD only repeats its default branch.
       if name.ends_with("/HEAD") {
         continue;

@@ -1,20 +1,36 @@
 //! Checks preference round trips, missing values, and activity bar layout defaults.
 
 use std::path::PathBuf;
-use ws_storage::{ActivityBarLayout, FontChoice, Preferences, ThemeChoice};
+use ws_storage::{ActivityBarLayout, FontChoice, PaletteChoice, Preferences, ThemeChoice};
 
 #[test]
 fn preferences_survive_a_save_and_load() {
   let dir = std::env::temp_dir().join(format!("ws-preferences-{}", std::process::id()));
   let file = dir.join("preferences.json");
   let saved = Preferences {
+    agents: ws_storage::AgentPreferences {
+      default_agent: "codex".into(),
+      mode: "Auto".into(),
+      plan: true,
+      chat: false,
+      worktree: false,
+      providers: [("codex".to_string(), ws_storage::AgentProvider { disabled: true, label: "Mine".into(), ..Default::default() })].into(),
+      accounts: vec![ws_storage::AgentAccount { id: "7".into(), agent: "codex".into(), name: "Account 2".into() }],
+      selected: [("codex".to_string(), "7".to_string())].into(),
+      automations: vec![ws_storage::Automation { id: "1".into(), every: ws_storage::Every::Week, enabled: true, last_run: 5, ..Default::default() }],
+    },
     theme: ThemeChoice::Dark,
+    palette: PaletteChoice::Carbon,
     font: FontChoice::Inter,
+    code_font: "Menlo".into(),
+    window_opacity: 70,
     projects_dir: Some(PathBuf::from("/work")),
     code_font_size: 15,
     explorer_font_size: 18,
     auto_save: true,
     preview_editors: false,
+    hide_minimap: true,
+    devices_ready: true,
     commit_instructions: Some("Be brief.".into()),
     check_updates: false,
     worktrees: false,
@@ -226,4 +242,16 @@ fn language_servers_are_off_by_default_and_the_offer_is_remembered() {
     (vec!["rust".to_string()], vec!["rust".to_string(), "go".to_string()])
   );
   std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Adopting the appearance of other settings copies the theme, fonts and opacity and nothing else.
+#[test]
+fn adopting_an_appearance_leaves_the_other_settings_alone() {
+  let mut mine = Preferences { auto_save: true, ..Preferences::default() };
+  let theirs = Preferences { window_opacity: 80, code_font: "Menlo".into(), code_font_size: 15, ..Preferences::default() };
+  assert!(!mine.same_appearance(&theirs));
+  mine.adopt_appearance(&theirs);
+  assert!(mine.same_appearance(&theirs));
+  assert_eq!((mine.window_opacity, mine.code_font.as_str(), mine.code_font_size), (80, "Menlo", 15));
+  assert!(mine.auto_save, "settings outside Appearance are kept");
 }

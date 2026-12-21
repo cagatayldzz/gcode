@@ -52,6 +52,13 @@ unit gpui r2 dep-lib-gpui "$now"
 unit gpui r3 dep-lib-gpui "$now"
 output="$(bash scripts/build/prune-target.sh "$target" 2)"
 assert_eq "yes" "$([[ -d $target/debug/build/gpui/r1 && -d $target/debug/build/gpui/r2 && -d $target/debug/build/gpui/r3 ]] && echo yes || echo no)" "young builds beyond the newest two stay"
+# A cache changed a moment ago may belong to a build that is running, so it stays beyond the count too.
+now="$(date +%Y%m%d%H%M)"
+cache web-1 "$now"
+cache web-2 "$now"
+cache web-3 "$now"
+bash scripts/build/prune-target.sh "$target" 2 >/dev/null
+assert_eq "yes" "$([[ -d $target/debug/incremental/web-1 && -d $target/debug/incremental/web-2 && -d $target/debug/incremental/web-3 ]] && echo yes || echo no)" "a cache in use is not removed"
 assert_fails "refuses a keep below one" bash scripts/build/prune-target.sh "$target" 0
 
 finish

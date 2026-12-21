@@ -21,7 +21,7 @@ Behavior worth knowing:
   (see [Opening files quickly](../../../docs/editor.md#opening-files-quickly)).
 - Indent guides mark the folder you are pointing at.
 - Right-click a file or folder for its menu: open as a preview or in a read-only side preview, **Open With** the system's default app, **Reveal in Finder**, a file **Timeline** (the commits that touched it), **Cut / Copy / Paste**, **Copy Path** / **Copy Relative Path**, **Rename** and **Delete** (the file moves to the Trash).
-- Text size follows **Settings → Editor → Explorer font size** (14 px by default).
+- Text size follows **Settings → Appearance → Explorer font size** (14 px by default).
 
 ## The editor
 
@@ -47,13 +47,9 @@ With a project language server enabled, run **Format Document** from the Command
 formatting. **Quick Fix** in the Command Palette or **Control-.** offers fixes at the cursor from the language server. The menu
 offers fixes that directly edit the current file.
 
-Open **Project Settings → Editor** to set tab width, tabs or spaces, and line endings on save. **Preserve** keeps the buffer's
-line endings. **Format on save using the language server** runs formatting before an ordinary save. If the formatter is unavailable
-or reports an error, the app shows the error and saves the current text. Edits made while formatting cause the result to be rejected.
-
 ### Syntax highlighting
 
-Highlighting comes from tree-sitter grammars through GPUI Kit, plus a few line-based languages gCode colors itself. The dark theme uses GitHub's colors.
+Highlighting comes from tree-sitter grammars through GPUI Kit, plus a few line-based languages gCode colors itself. Highlight colors follow the theme chosen in **Settings → Appearance**.
 
 | Source | Languages |
 | --- | --- |
@@ -61,7 +57,6 @@ Highlighting comes from tree-sitter grammars through GPUI Kit, plus a few line-b
 | Line-based | `.env`, `.gitignore`, Dockerfile |
 | Anything else | Plain text |
 
-The status bar shows the language of the open file.
 
 Language servers are off until you turn them on: the first time you open a file of a language whose server is installed, a notice
 with a **Turn on** button stays on screen until you close it, and **Settings → Language servers** has a switch for each. Sticky scroll and inline
@@ -85,13 +80,10 @@ to scroll through the file.
 
 ### Zoom and font size
 
-The editor has a zoom button in its title bar (also **Zoom In** in the `…` menu). **Settings → Editor → Font size** sets the size of
+The editor has a zoom button in its title bar (also **Zoom In** in the `…` menu). **Settings → Appearance → Code font size** sets the size of
 code in the editor and in a file's changes, from 9 to 24 px (13 by default). The terminal keeps its own size.
 
-## Sidebar and status bar
+## Sidebar
 
 Drag the sidebar's edge to resize it (200–960 px). It keeps that width when the window is resized; only the main area changes.
 
-The thin **status bar** under the editor appears in the Explorer view only, not in the Git view or under the terminals:
-
-![The status bar shows the branch and changed files, project folder, cursor position, indentation, encoding, line endings and language.](../static/images/editor-status-bar.svg)

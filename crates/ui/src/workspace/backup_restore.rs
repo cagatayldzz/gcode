@@ -7,7 +7,8 @@ use gpui_kit::component::input::InputState;
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 use ws_hosting::{
   backup::{self, Environment, OnConflict, RestoreArgs, Restored},
-  secrets_backup::{points_store, secrets_store},
+  r2::{self, R2Config, SECRET_KEY},
+  secrets_backup::{points_store, schedule_store, secrets_store},
 };
 use ws_storage::{Archive, SECRETS_SECTION};
 
@@ -48,6 +49,41 @@ impl Workspace {
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(file) = paths.into_iter().next() else { return };
+      let _ = this.update_in(cx, |this, window, cx| this.open_backup(file, window, cx));
+    })
+    .detach();
+  }
+
+  /// Fetches the copy kept in R2 into the data folder and opens the review of it.
+  pub(super) fn restore_from_r2(&mut self, _: &crate::RestoreFromR2, window: &mut Window, cx: &mut Context<Self>) {
+    let data_dir = ws_storage::data_dir();
+    let Some(config) = R2Config::load(&data_dir) else {
+      window.push_notification(Notification::info("Set up Cloudflare R2 first."), cx);
+      self.open_settings_page("Backup", window, cx);
+      return;
+    };
+    window.push_notification(Notification::info("Downloading from R2…"), cx);
+    let fetched = cx.background_spawn(async move {
+      let secret = schedule_store().get(SECRET_KEY).ok_or("The secret access key is not in the credential store. Save it again.")?;
+      let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
+      let bytes = r2::download(&config, &secret, &config.endpoint(), now)?;
+      let file = data_dir.join("r2-download");
+      ws_storage::write_private(&file, &bytes).map_err(|error| format!("Could not keep the download: {error}"))?;
+      Ok::<_, String>(file)
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let result = fetched.await;
+      let _ = this.update_in(cx, |this, window, cx| match result {
+        Ok(file) => this.open_backup(file, window, cx),
+        Err(message) => window.push_notification(crate::failure(message), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// Reads a backup file in the background and opens the review of it.
+  fn open_backup(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    cx.spawn_in(window, async move |this, cx| {
       let path = file.clone();
       // The dry run is the report of the real run; it writes nothing.
       let reviewed = cx
@@ -207,7 +243,7 @@ impl Workspace {
         _ => {}
       }
       for account in report.sign_in.iter().take(LISTED) {
-        lines.push(format!("Sign in again: {account} (Settings → Accounts)."));
+        lines.push(format!("Sign in again: {account} (Settings → Git accounts)."));
       }
       if let Some(trust) = &report.trust {
         lines.push(format!(

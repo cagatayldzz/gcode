@@ -1,0 +1,222 @@
+//! What a conversation holds and how it is kept: one JSON file per conversation.
+
+use crate::{Event, Limits, Request};
+use serde::{Deserialize, Serialize};
+use std::{
+  path::{Path, PathBuf},
+  time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Seconds since the epoch.
+fn now() -> u64 {
+  SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+}
+
+/// Where a conversation stands in the user's own work, as on a project board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+  Draft,
+  Backlog,
+  Todo,
+  InProgress,
+  InReview,
+  Done,
+}
+
+// The statuses in their order and with their names.
+impl Status {
+  /// Every status, in the order of a board's columns.
+  pub const ALL: [Self; 6] = [Self::Draft, Self::Backlog, Self::Todo, Self::InProgress, Self::InReview, Self::Done];
+
+  /// The name shown to the user.
+  pub fn title(self) -> &'static str {
+    match self {
+      Self::Draft => "Draft",
+      Self::Backlog => "Backlog",
+      Self::Todo => "Todo",
+      Self::InProgress => "In progress",
+      Self::InReview => "In review",
+      Self::Done => "Done",
+    }
+  }
+}
+
+/// One entry of the transcript.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Item {
+  User { text: String, at: u64 },
+  Reply { text: String, at: u64 },
+  Tool { id: String, name: String, summary: String, output: Option<String>, failed: bool },
+  Worked { milliseconds: u64 },
+  Notice { text: String },
+}
+
+/// A conversation: what is saved, and what only lasts while its process runs.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Conversation {
+  pub id: String,
+  /// The project it is listed under.
+  pub project: PathBuf,
+  /// Where it works: the project's folder or a worktree of it.
+  pub folder: PathBuf,
+  pub title: String,
+  pub assistant: String,
+  /// The assistant's own id for it, to go on with later.
+  pub session: Option<String>,
+  /// The names of the chosen model and mode; `None` leaves them to the assistant.
+  pub model: Option<String>,
+  pub mode: Option<String>,
+  /// The effort asked for, and the added account it runs on (its sessions live in that account's folder).
+  #[serde(default)]
+  pub effort: Option<String>,
+  #[serde(default)]
+  pub account: Option<String>,
+  /// The model the assistant said it uses.
+  pub reported_model: String,
+  pub context_used: u64,
+  pub context_window: u64,
+  pub items: Vec<Item>,
+  pub updated: u64,
+  /// The status the user chose; `None` follows what the conversation is doing.
+  pub status: Option<Status>,
+  #[serde(skip)]
+  pub working: bool,
+  /// The reply as far as it has arrived.
+  #[serde(skip)]
+  pub writing: String,
+  #[serde(skip)]
+  pub waiting: Vec<Request>,
+  #[serde(skip)]
+  pub limits: Limits,
+  /// A turn ended and nobody has looked since.
+  #[serde(skip)]
+  pub unseen: bool,
+}
+
+impl Conversation {
+  /// An empty conversation in `folder` of `project`.
+  pub fn new(project: PathBuf, folder: PathBuf, assistant: &str) -> Self {
+    let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_string();
+    Self { id, project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
+  }
+
+  /// Adds what the user sent; the first message names the conversation.
+  pub fn said(&mut self, message: &str) {
+    if self.title.is_empty() {
+      self.title = message.lines().next().unwrap_or_default().chars().take(80).collect();
+    }
+    self.items.push(Item::User { text: message.to_string(), at: now() });
+    (self.working, self.unseen, self.updated) = (true, false, now());
+    // Going on with it takes it out of the column it was put in.
+    self.status = None;
+  }
+
+  /// The column of the conversation: the chosen one, else a draft without messages, in progress while the assistant works or asks,
+  /// and in review once it has answered.
+  pub fn board_status(&self) -> Status {
+    match self.status {
+      Some(status) => status,
+      None if self.working || !self.waiting.is_empty() => Status::InProgress,
+      None if self.items.is_empty() => Status::Draft,
+      None => Status::InReview,
+    }
+  }
+
+  /// Takes in one event of the assistant.
+  pub fn apply(&mut self, event: Event) {
+    match event {
+      Event::Started { session, model } => {
+        self.session = Some(session);
+        self.reported_model = model;
+      }
+      Event::Delta(text) => self.writing.push_str(&text),
+      Event::Reply(text) => {
+        self.writing.clear();
+        self.items.push(Item::Reply { text, at: now() });
+      }
+      Event::Tool { id, name, summary } => self.items.push(Item::Tool { id, name, summary, output: None, failed: false }),
+      Event::Output { id, text, failed: error } => {
+        for item in self.items.iter_mut().rev() {
+          if let Item::Tool { id: tool, output, failed, .. } = item {
+            if *tool == id {
+              (*output, *failed) = (Some(text), error);
+              break;
+            }
+          }
+        }
+      }
+      Event::Permission(request) => self.waiting.push(request),
+      Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
+      Event::Context(tokens) => self.context_used = tokens,
+      Event::Usage(limits) => self.limits = limits,
+      Event::Finished { milliseconds, window, error } => {
+        self.stopped();
+        self.context_window = window.unwrap_or(self.context_window);
+        self.items.push(Item::Worked { milliseconds });
+        if let Some(text) = error {
+          self.items.push(Item::Notice { text });
+        }
+        self.unseen = true;
+      }
+      Event::Closed(said) => {
+        // A process that ends between turns was closed on purpose or has nothing left to say.
+        if self.working {
+          let text = if said.is_empty() { "The assistant stopped before it answered.".to_string() } else { said };
+          self.items.push(Item::Notice { text });
+          self.unseen = true;
+        }
+        self.stopped();
+      }
+    }
+    self.updated = now();
+  }
+
+  /// Nothing is being written or waited for any more; text that arrived is kept.
+  fn stopped(&mut self) {
+    if !self.writing.is_empty() {
+      let text = std::mem::take(&mut self.writing);
+      self.items.push(Item::Reply { text, at: now() });
+    }
+    self.working = false;
+    self.waiting.clear();
+  }
+}
+
+/// Writes a conversation to its file in `folder`, readable by the user only, replacing it whole.
+pub fn save(folder: &Path, conversation: &Conversation) -> Result<(), String> {
+  let write = || -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let target = folder.join(format!("{}.json", conversation.id));
+    let partial = target.with_extension("partial");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(&partial)?, &serde_json::to_vec(conversation)?)?;
+    std::fs::rename(partial, target)
+  };
+  write().map_err(|error| error.to_string())
+}
+
+/// Every saved conversation of `folder`, the latest first. A file that cannot be read is left alone.
+pub fn load_all(folder: &Path) -> Vec<Conversation> {
+  let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+  let mut found: Vec<Conversation> = entries
+    .filter_map(Result::ok)
+    .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
+    .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
+    .collect();
+  found.sort_by_key(|conversation| std::cmp::Reverse(conversation.updated));
+  found
+}
+
+/// Deletes a conversation's file.
+pub fn remove(folder: &Path, id: &str) -> Result<(), String> {
+  match std::fs::remove_file(folder.join(format!("{id}.json"))) {
+    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+    _ => Ok(()),
+  }
+}

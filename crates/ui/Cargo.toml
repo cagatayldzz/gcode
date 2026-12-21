@@ -26,11 +26,13 @@ ws-terminal.workspace = true
 ws-git.workspace = true
 ws-disk.workspace = true
 ws-commitgen.workspace = true
+ws-conversation.workspace = true
 ws-language.workspace = true
 anyhow = "1.0.105"
 lsp-types = { version = "0.97.0", features = ["proposed"] }
 ws-hosting.workspace = true
 ws-updater.workspace = true
+ws-devices.workspace = true
 ws-extensions.workspace = true
 gpui-kit.workspace = true
 gpui-kit-assets.workspace = true
@@ -48,7 +50,7 @@ regex = "1.13.2"
 tempfile = "3.27.0"
 ec4rs = { version = "1.2.0", default-features = false }
 tree-sitter-agda = "1.3.3"
-tree-sitter-c-sharp = "0.24.0"
+tree-sitter-c-sharp = "0.25.0"
 tree-sitter-embedded-template = "0.25.0"
 tree-sitter-haskell = "0.24.1"
 tree-sitter-julia = "0.23.1"

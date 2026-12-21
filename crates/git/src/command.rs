@@ -339,7 +339,7 @@ pub(crate) fn with_login(
     (Err(first), Some(_)) if login_refused(&first) => command(None).map_err(|second| {
       if login_refused(&second) {
         format!(
-          "The server {TOKEN_REFUSED} ({}). Your own Git login could not be used either ({}). Give the token write access in Settings → Accounts (reconnect the account with a new token), or sign in once with `git push` in a terminal.",
+          "The server {TOKEN_REFUSED} ({}). Your own Git login could not be used either ({}). Give the token write access in Settings → Git accounts (reconnect the account with a new token), or sign in once with `git push` in a terminal.",
           first.trim_end_matches('.'),
           second.trim_end_matches('.')
         )
@@ -350,7 +350,7 @@ pub(crate) fn with_login(
     // Nothing to give git: no account serves the address, or its token is not in the Keychain. git's own words ("could not read
     // Username") do not say what to do about it.
     (Err(error), None) if login_refused(&error) => Err(format!(
-      "{} {NO_LOGIN} (no account is connected for this address, or the account's token is missing from the Keychain), and your own Git login has no saved password. Connect the account again in Settings → Accounts, or sign in once with `git push` in a terminal.",
+      "{} {NO_LOGIN} (no account is connected for this address, or the account's token is missing from the Keychain), and your own Git login has no saved password. Connect the account again in Settings → Git accounts, or sign in once with `git push` in a terminal.",
       error.trim_end()
     )),
     (result, _) => result,

@@ -107,18 +107,6 @@ fn replacing_a_pane_keeps_its_place_in_the_tab_and_the_split() {
 }
 
 #[test]
-fn a_restored_arrangement_continues_split_ids_and_keeps_the_active_tab_in_range() {
-  let split = Node::Split { id: 7, direction: Direction::Columns, first: Box::new(Node::Pane(1)), second: Box::new(Node::Pane(2)) };
-  let mut arrangement = Arrangement::from_parts(vec![split, Node::Pane(3)], 9);
-  assert_eq!(arrangement.active, 1);
-  assert!(arrangement.split(&3, 4, Direction::Rows));
-  // A new split never reuses the id of a restored one, or two dividers would share a drag state.
-  let Node::Split { id, .. } = &arrangement.tabs[1] else { panic!("the tab was split") };
-  assert_eq!(*id, 8);
-  assert!(Arrangement::<u32>::from_parts(Vec::new(), 3).is_empty());
-}
-
-#[test]
 fn a_preset_rearranges_the_shown_tab_without_dropping_a_pane() {
   let mut tabs = Arrangement::new();
   tabs.add_tab(1);

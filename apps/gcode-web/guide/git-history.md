@@ -1,10 +1,10 @@
 # Git: History
 
-Open **Git → History** to review the current branch’s commits. Select a commit to inspect its message and diff, or choose **Select Branch to Compare…** to compare with another branch. The newest commits come first. Select **Load 50 more commits** or scroll to the end to see the next page.
+Open **Git** and select **Graph** to review the current branch’s commits. Select a commit to unfold the files it changed, select a file to see its message and diff (double-click opens the file itself; the menu beside the path moves between the commit’s files), or choose **Branch** at the top of the panel to compare with another branch. The newest commits come first. Select **Load 50 more commits** or scroll to the end to see the next page.
 
 ![The History panel can compare branches. An up arrow marks an unpushed commit and tags appear on the right.](../static/images/history-panel.svg)
 
-Each row shows the subject, who made it and when, its tags, and an arrow while the remote does not have it.
+Each row is one commit on its lane, with the subject, the author and its tag. The commit that is checked out shows the branch name, and a cloud marks the newest commit the remote has. Hover a row for its id and time.
 
 ## A commit in the main area
 

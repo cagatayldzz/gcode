@@ -141,6 +141,8 @@ pub enum Effect {
   /// Sends the panel this event once the view it just returned is drawn: slow work (a request) is split off the event that caused it,
   /// so that the interface answers at once and shows a placeholder meanwhile.
   Queue(Event),
+  /// Asks the app to show the screen of an iOS simulator in its own window area, where the device can be looked at and controlled.
+  ShowDevice { id: String, name: String, detail: String },
 }
 
 /// A long job with its own dialog, such as installing a toolchain. The app asks the user to continue, runs it off the interface thread

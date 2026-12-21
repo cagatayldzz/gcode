@@ -20,7 +20,7 @@ fn commit(dir: &Path, file: &str, text: &str, message: &str, seconds: i64) {
 #[test]
 fn messages_and_changed_text_are_found_literally() {
   let directory = tempfile::tempdir().unwrap();
-  git2::Repository::init_opts(directory.path(), git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  git2::Repository::init_opts(directory.path(), git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   commit(directory.path(), "a.txt", "alpha\n", "Add the Parser", 1_000);
   commit(directory.path(), "a.txt", "alpha\nneedle_value()\n", "Wire it up", 2_000);
   commit(directory.path(), "a.txt", "alpha\n", "Remove the call", 3_000);

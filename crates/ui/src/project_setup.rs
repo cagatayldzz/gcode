@@ -35,46 +35,46 @@ impl EventEmitter<CloneRequested> for ProjectSetup {}
 
 /// Identifies whether the setup form adds, creates, or clones a project.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum SetupMode {
   New,
   Clone,
   Import,
 }
 
-const MODES: [Mode; 3] = [Mode::New, Mode::Clone, Mode::Import];
+const MODES: [SetupMode; 3] = [SetupMode::New, SetupMode::Clone, SetupMode::Import];
 
-impl Mode {
+impl SetupMode {
   /// Name the project setup option in the mode selector.
   fn label(self) -> &'static str {
     match self {
-      Mode::New => "New",
-      Mode::Clone => "Clone",
-      Mode::Import => "Import",
+      SetupMode::New => "New",
+      SetupMode::Clone => "Clone",
+      SetupMode::Import => "Import",
     }
   }
 
   /// Give each setup mode an icon matching its entry action.
   fn icon(self) -> Icon {
     Icon::empty().path(match self {
-      Mode::New => "icons/folder-plus.svg",
-      Mode::Clone => "icons/git-fork.svg",
-      Mode::Import => "icons/folder-input.svg",
+      SetupMode::New => "icons/folder-plus.svg",
+      SetupMode::Clone => "icons/git-fork.svg",
+      SetupMode::Import => "icons/folder-input.svg",
     })
   }
 
   /// A few words under the label on the mode's card.
   fn subtitle(self) -> &'static str {
     match self {
-      Mode::New => "Empty Git repository",
-      Mode::Clone => "From a Git address",
-      Mode::Import => "Existing folder",
+      SetupMode::New => "Empty Git repository",
+      SetupMode::Clone => "From a Git address",
+      SetupMode::Import => "Existing folder",
     }
   }
 }
 
 /// Owns the form and validation for opening a new project.
 pub(crate) struct ProjectSetup {
-  mode: Mode,
+  mode: SetupMode,
   /// The project name (New) or repository URL (Clone).
   input: Entity<InputState>,
   /// The folder a new or cloned project goes into.
@@ -105,24 +105,24 @@ impl ProjectSetup {
       }
       _ => {}
     });
-    Self { mode: Mode::New, input, location, busy: false, error: None, accounts, picker: None, _subscription: subscription }
+    Self { mode: SetupMode::New, input, location, busy: false, error: None, accounts, picker: None, _subscription: subscription }
   }
 
   /// Switch the form to the controls for the chosen setup mode.
-  fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+  pub(crate) fn set_mode(&mut self, mode: SetupMode, window: &mut Window, cx: &mut Context<Self>) {
     if self.busy {
       return;
     }
     self.mode = mode;
     self.error = None;
     // The list is fetched once and kept while the dialog is open, so going back to Clone does not ask the host again.
-    if mode == Mode::Clone && self.picker.is_none() && !self.accounts.items.is_empty() {
+    if mode == SetupMode::Clone && self.picker.is_none() && !self.accounts.items.is_empty() {
       self.open_picker(window, cx);
     }
     if let Some((picker, _)) = &self.picker {
       picker.update(cx, |picker, cx| picker.clear_choice(cx));
     }
-    let placeholder = if mode == Mode::Clone { "https://github.com/user/repository.git" } else { "Project name" };
+    let placeholder = if mode == SetupMode::Clone { "https://github.com/user/repository.git" } else { "Project name" };
     self.input.update(cx, |input, cx| {
       input.set_value("", window, cx);
       input.set_placeholder(placeholder, window, cx);
@@ -135,7 +135,7 @@ impl ProjectSetup {
     if self.busy {
       return;
     }
-    let importing = self.mode == Mode::Import;
+    let importing = self.mode == SetupMode::Import;
     let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
@@ -169,11 +169,11 @@ impl ProjectSetup {
 
   /// Collect the current setup fields and dispatch the matching project action.
   fn submit(&mut self, cx: &mut Context<Self>) {
-    if self.busy || self.mode == Mode::Import {
+    if self.busy || self.mode == SetupMode::Import {
       return;
     }
     let text = self.input.read(cx).value().to_string();
-    if self.mode == Mode::Clone {
+    if self.mode == SetupMode::Clone {
       // Use the editable URL for single clones and the picker selection for a batch.
       let urls = match self.selected_urls(cx) {
         selected @ [_, _, ..] => selected.to_vec(),
@@ -237,15 +237,15 @@ impl ProjectSetup {
   fn destination(&self, cx: &App) -> Option<PathBuf> {
     let text = self.input.read(cx).value();
     let name = match self.mode {
-      Mode::New => Some(text.trim().to_string()).filter(|name| !name.is_empty()),
-      Mode::Clone => ws_git::repository_name(&text),
-      Mode::Import => None,
+      SetupMode::New => Some(text.trim().to_string()).filter(|name| !name.is_empty()),
+      SetupMode::Clone => ws_git::repository_name(&text),
+      SetupMode::Import => None,
     }?;
     Some(self.location.join(name))
   }
 
   /// Render the option that switches project setup modes.
-  fn mode_card(&self, mode: Mode, cx: &mut Context<Self>) -> impl IntoElement {
+  fn mode_card(&self, mode: SetupMode, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     let chosen = mode == self.mode;
@@ -286,12 +286,12 @@ impl Render for ProjectSetup {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
-    let importing = self.mode == Mode::Import;
+    let importing = self.mode == SetupMode::Import;
     // A batch uses its selected URLs, so show its count in place of the single URL field.
     let count = self.selected_urls(cx).len();
-    let multiple = self.mode == Mode::Clone && count > 1;
+    let multiple = self.mode == SetupMode::Clone && count > 1;
     let (action, action_icon) = match self.mode {
-      Mode::Clone => (if multiple { format!("Clone {count} repositories") } else { "Clone".into() }, "icons/download.svg"),
+      SetupMode::Clone => (if multiple { format!("Clone {count} repositories") } else { "Clone".into() }, "icons/download.svg"),
       _ => ("Create project".into(), "icons/folder-plus.svg"),
     };
     let cards = h_flex().gap_2().children(MODES.map(|mode| self.mode_card(mode, cx)));
@@ -311,7 +311,7 @@ impl Render for ProjectSetup {
       Some(("icons/download.svg", format!("Clones into separate folders in {}", crate::components::display_path(&self.location))))
     } else {
       self.destination(cx).map(|path| {
-        if self.mode == Mode::Clone {
+        if self.mode == SetupMode::Clone {
           ("icons/download.svg", format!("Clones into {}", crate::components::display_path(&path)))
         } else {
           ("icons/git-branch.svg", format!("Creates {} with an empty Git repository on main", crate::components::display_path(&path)))
@@ -395,13 +395,13 @@ impl Render for ProjectSetup {
           .when(!importing, |form| {
             form
               .when(!multiple, |form| {
-                let caption = if self.mode == Mode::Clone { "Repository URL" } else { "Project name" };
+                let caption = if self.mode == SetupMode::Clone { "Repository URL" } else { "Project name" };
                 form.child(field(caption, theme.muted_foreground, Input::new(&self.input).border_color(palette.border)))
               })
               .child(field("Location", theme.muted_foreground, location))
           })
           .when_some(destination.filter(|_| !importing), |form, summary| form.child(summary))
-          .when(self.mode == Mode::Clone, |form| match &self.picker {
+          .when(self.mode == SetupMode::Clone, |form| match &self.picker {
             Some((picker, _)) => form.child(field("Your repositories", theme.muted_foreground, picker.clone())),
             None => form.child(
               h_flex()
@@ -409,7 +409,7 @@ impl Render for ProjectSetup {
                 .items_start()
                 .child(Icon::empty().path("icons/info.svg").size_4().flex_none().text_color(theme.muted_foreground))
                 .child(
-                  Label::new("Connect GitHub, GitLab or Azure DevOps in Settings → Accounts to browse your repositories and clone private ones.")
+                  Label::new("Connect GitHub, GitLab or Azure DevOps in Settings → Git accounts to browse your repositories and clone private ones.")
                     .flex_1()
                     .min_w_0()
                     .text_size(FONT_SIZE_SM)

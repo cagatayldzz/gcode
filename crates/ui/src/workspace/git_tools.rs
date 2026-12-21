@@ -298,40 +298,7 @@ impl Workspace {
 
   /// List the failures that were shown. Each can be dismissed, and all of them cleared; the list outlives restarts.
   pub(super) fn show_notifications(&mut self, _: &crate::ShowNotifications, window: &mut Window, cx: &mut Context<Self>) {
-    window.open_dialog(cx, move |dialog, _, cx| {
-      let muted = cx.theme().muted_foreground;
-      let notices = crate::notification_log::notices();
-      let empty = notices.is_empty();
-      let rows = notices.into_iter().enumerate().map(|(position, notice)| {
-        let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(notice.time));
-        h_flex()
-          .gap_3()
-          .py_1()
-          .items_start()
-          .child(v_flex().flex_1().min_w_0().child(Label::new(notice.message)).child(Label::new(when).text_size(FONT_SIZE_SM).text_color(muted)))
-          // The list is redrawn from the log on every change, so the place is the identity.
-          .child(Button::new(("dismiss-notice", position)).ghost().small().label("Dismiss").on_click(move |_, window, _| {
-            crate::notification_log::dismiss(Some(position));
-            window.refresh();
-          }))
-      });
-      dialog.centered_modal().title("Notifications").width(px(640.)).p_5().child(
-        v_flex()
-          .gap_3()
-          .child(
-            v_flex()
-              .id("notices")
-              .max_h_96()
-              .overflow_y_scroll()
-              .children(rows)
-              .when(empty, |list| list.child(Label::new("No notifications.").text_color(muted))),
-          )
-          .child(h_flex().justify_end().child(Button::new("clear-notices").small().label("Clear all").disabled(empty).on_click(|_, window, _| {
-            crate::notification_log::dismiss(None);
-            window.refresh();
-          }))),
-      )
-    });
+    window.open_dialog(cx, move |dialog, _, cx| dialog.centered_modal().title("Notifications").width(px(640.)).p_5().child(notifications_body(cx)));
   }
 
   /// Open the workflow runs of the repository, when a connected account serves it.
@@ -824,4 +791,82 @@ impl Workspace {
       },
     );
   }
+}
+
+/// The log of failures that were shown: each entry with its age and a way to dismiss it, and a button that clears them all. It is
+/// drawn again from the log on every change, so the place of an entry is its identity.
+pub(super) fn notifications_body(cx: &App) -> impl IntoElement {
+  let theme = cx.theme();
+  let muted = theme.muted_foreground;
+  let line = crate::theme::colors(cx).border;
+  let notices = crate::notification_log::notices();
+  let count = notices.len();
+  let empty = notices.is_empty();
+  // One entry: a mark, the message cut after two lines, its age, and a small cross that shows on hover to dismiss it.
+  let rows = notices.into_iter().enumerate().map(|(position, notice)| {
+    let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(notice.time));
+    h_flex()
+      .id(("notice", position))
+      .group("notice")
+      .gap_2()
+      .px_3()
+      .py_1p5()
+      .items_start()
+      .border_b_1()
+      .border_color(line)
+      .child(Icon::empty().path("icons/circle-alert.svg").size_3p5().flex_none().mt_0p5().text_color(muted))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_0p5()
+          .child(div().text_xs().line_clamp(2).child(notice.message))
+          .child(div().text_xs().text_color(muted.opacity(0.7)).child(when)),
+      )
+      .child(
+        Button::new(("dismiss-notice", position))
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path("icons/x.svg").text_color(muted))
+          .tooltip("Dismiss")
+          .on_click(move |_, window, _| {
+            crate::notification_log::dismiss(Some(position));
+            window.refresh();
+          }),
+      )
+  });
+  v_flex()
+    .w_full()
+    // The title with the number of entries, and the way to clear them all.
+    .child(
+      h_flex()
+        .px_3()
+        .py_2()
+        .items_center()
+        .justify_between()
+        .border_b_1()
+        .border_color(line)
+        .child(
+          h_flex()
+            .gap_2()
+            .items_center()
+            .child(Label::new("Notifications").font_weight(FontWeight::SEMIBOLD))
+            .when(!empty, |title| title.child(Label::new(count.to_string()).text_color(muted))),
+        )
+        .child(Button::new("clear-notices").ghost().xsmall().label("Clear all").disabled(empty).on_click(|_, window, _| {
+          crate::notification_log::dismiss(None);
+          window.refresh();
+        })),
+    )
+    .child(v_flex().id("notices").max_h(rems(22.)).overflow_y_scroll().children(rows))
+    .when(empty, |body| {
+      body.child(
+        v_flex()
+          .py_8()
+          .gap_2()
+          .items_center()
+          .child(Icon::empty().path("icons/inbox.svg").size_6().text_color(muted))
+          .child(Label::new("You are all caught up").text_color(muted)),
+      )
+    })
 }

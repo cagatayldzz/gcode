@@ -123,7 +123,7 @@ impl ProjectManager {
     let look = avatar_look(project, selected, cx);
     let path: PathBuf = project.path.clone();
     let key = path.display().to_string();
-    let (edit, up, down, remove) = (path.clone(), path.clone(), path.clone(), path.clone());
+    let (up, down, remove) = (path.clone(), path.clone(), path.clone());
     let current = project.category.clone();
     let current_label =
       categories.iter().find(|(id, _)| Some(id) == current.as_ref()).map_or_else(|| SharedString::from("No category"), |(_, label)| label.clone());
@@ -176,9 +176,6 @@ impl ProjectManager {
           .child(Label::new(name).whitespace_nowrap().overflow_hidden().text_ellipsis())
           .child(Label::new(folder).text_color(theme.muted_foreground).text_size(FONT_SIZE_SM).whitespace_nowrap().overflow_hidden().text_ellipsis()),
       )
-      .child(self.action(format!("project-edit-{key}"), "icons/sliders-horizontal.svg", "Name, icon and color", cx, move |workspace, window, cx| {
-        workspace.open_project_settings(&edit, window, cx)
-      }))
       .child(
         div().w_32().flex_none().child(
           Button::new(SharedString::from(format!("project-category-{key}")))

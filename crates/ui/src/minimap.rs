@@ -195,7 +195,7 @@ impl Render for Minimap {
       .flex_none()
       .border_l_1()
       .border_color(palette.border)
-      .bg(palette.background)
+      .bg(crate::theme::surface(palette.background, cx))
       .cursor_default()
       .on_mouse_down(MouseButton::Left, move |event, window, cx| {
         let Some(bounds) = hit_bounds.get().filter(|bounds| bounds.size.height > Pixels::ZERO) else { return };
