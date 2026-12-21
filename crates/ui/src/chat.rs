@@ -420,6 +420,12 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Sets the conversation aside, or brings it back to the active list.
+  pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
+    self.conversation.archived = archived;
+    self.changed(cx);
+  }
+
   /// Saves, and tells the lists that show the conversation.
   fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = save(&self.store, &self.conversation) {
@@ -473,6 +479,7 @@ impl Chat {
       mode: self.conversation.mode.clone(),
       reported: model_name(&self.conversation.reported_model),
       locked: self.conversation.working,
+      icon: assistant.icon,
     })
   }
 
@@ -1129,12 +1136,15 @@ impl Chat {
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
     let limits = self.conversation.limits;
     let name = self.assistant(cx).map_or_else(|| "Assistant".to_string(), |assistant| assistant.name);
-    let spark = || Icon::empty().path("icons/sparkles.svg").size_4().flex_none().text_color(cx.theme().warning);
+    // The assistant's own logo, in its accent color; a generic mark when it has none.
+    let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
+    let spark = || Icon::empty().path(logo.clone()).size_4().flex_none().text_color(cx.theme().warning);
     let branch = Self::branch(&self.conversation.folder).map(|branch| {
       let chip = div().min_w_0().px_2().rounded_md().bg(crate::theme::raised(palette.surface_alt, cx)).text_size(FONT_SIZE_SM);
       chip.font_family(mono.clone()).overflow_hidden().whitespace_nowrap().text_ellipsis().child(branch)
     });
-    let section = || v_flex().px_4().py_3().gap_2().border_color(palette.border);
+    // Compact: a thin padding and a small gap between the lines of a section.
+    let section = || v_flex().px_3().py_2().gap_1p5().border_color(palette.border);
     let head = section().gap_1().child(h_flex().justify_between().child(Label::new("Session").font_weight(FontWeight::SEMIBOLD))).child(
       h_flex()
         .gap_2()
@@ -1147,6 +1157,14 @@ impl Chat {
     let context = (window > 0).then(|| {
       let percent = (used.saturating_mul(100) / window).min(100);
       let model = self.conversation.reported_model.as_str();
+      // The figure warms up as the room runs out.
+      let fill = if percent >= 90 {
+        cx.theme().danger
+      } else if percent >= 70 {
+        cx.theme().warning
+      } else {
+        muted
+      };
       section()
         .border_t_1()
         .child(h_flex().justify_between().child("Context").child(div().font_family(mono.clone()).child(format!(
@@ -1160,7 +1178,7 @@ impl Chat {
             .justify_between()
             .text_size(FONT_SIZE_SM)
             .text_color(muted)
-            .child(format!("{percent}% used · {} left", thousands(window.saturating_sub(used))))
+            .child(div().text_color(fill).child(format!("{percent}% used · {} left", thousands(window.saturating_sub(used)))))
             .when(!model.is_empty(), |row| row.child(h_flex().gap_1p5().items_center().child(spark()).child(model_name(model)))),
         )
     });
@@ -1303,8 +1321,9 @@ impl Chat {
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
       .child(div().flex_1())
-      // While the details are open they hold the figure at their top, above their own column.
-      .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
+      // While the details are open they hold the figure at their top, above their own column. Closed, the figure is offset to the same
+      // place: the details' band is 3rem tall with a wider right inset, and the header is 2.5rem tall with a narrower one.
+      .children((!self.summary_open).then(|| self.render_session(cx)).flatten().map(|figure| div().mr_2().mt_3().child(figure)))
       .children(self.drawer_actions.as_ref().map(|actions| actions()))
   }
 

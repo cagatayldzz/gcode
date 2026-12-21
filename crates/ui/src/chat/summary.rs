@@ -59,9 +59,9 @@ impl Chat {
     let palette = colors(cx);
     h_flex()
       .id(id)
-      .gap_3()
+      .gap_2p5()
       .px_2()
-      .py_1()
+      .py_0p5()
       .items_center()
       .rounded_md()
       .cursor_pointer()
@@ -142,8 +142,8 @@ impl Chat {
       .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::ShowProjectScripts), cx)));
     let branch = Self::branch(&self.conversation.folder)
       .map(|branch| Self::summary_row("summary-branch".into(), "icons/git-branch.svg", branch.to_string(), cx));
-    let top = v_flex().p_2().child(add_script);
-    let middle = v_flex().p_2().border_t_1().border_color(palette.border).children(branch).child(
+    let top = v_flex().p_1p5().child(add_script);
+    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).children(branch).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
     );
@@ -153,8 +153,8 @@ impl Chat {
         .id("summary-body")
         .max_h(rems(20.))
         .overflow_y_scroll()
-        .p_2()
-        .gap_2()
+        .p_1p5()
+        .gap_1p5()
         .border_t_1()
         .border_color(palette.border)
         .child(outputs)

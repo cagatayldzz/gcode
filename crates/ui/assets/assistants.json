@@ -3,6 +3,7 @@
     "id": "claude",
     "name": "Claude Code",
     "program": "claude",
+    "icon": "assistants/claude.svg",
     "chat": [
       "-p",
       "--input-format",

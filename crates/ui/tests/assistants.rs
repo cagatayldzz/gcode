@@ -1,5 +1,7 @@
 //! The shell line that starts a conversation.
 
+// The module is shared with the library, which reads fields (the logo) that this test does not.
+#[allow(dead_code)]
 #[path = "../src/assistants.rs"]
 mod assistants;
 
@@ -15,6 +17,8 @@ fn a_conversation_is_started_by_one_shell_line() {
   assert!(all.iter().flat_map(|one| one.models.iter().chain(&one.modes)).all(|choice| !choice.name.is_empty() && !choice.args.is_empty()));
   // One that is shown as a conversation also says how to go on with a session.
   assert!(all.iter().all(|one| one.chat.is_empty() == one.resume_flag.is_none()));
+  // A logo is named by an asset path.
+  assert!(all.iter().filter_map(|one| one.icon.as_ref()).all(|icon| icon.starts_with("assistants/") && icon.ends_with(".svg")));
   assert_eq!(quoted("it's $HOME"), "'it'\\''s $HOME'");
   let mut assistant = all[0].clone();
   assistant.program = "helper".into();

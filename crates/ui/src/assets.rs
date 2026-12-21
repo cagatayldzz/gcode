@@ -13,7 +13,7 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../../../apps/gcode-desktop/resource
 /// The desktop asset source shared by all windows.
 pub struct Assets;
 
-/// The app's own icons: the marks of a conversation's status and the button of its summary.
+/// The app's own icons: the marks of a conversation's status, the button of its summary and the logos of the assistants.
 const STATUS_SVGS: &[(&str, &[u8])] = &[
   ("status/backlog.svg", include_bytes!("../assets/status/backlog.svg")),
   ("status/draft.svg", include_bytes!("../assets/status/draft.svg")),
@@ -21,6 +21,7 @@ const STATUS_SVGS: &[(&str, &[u8])] = &[
   ("status/in-progress.svg", include_bytes!("../assets/status/in-progress.svg")),
   ("status/in-review.svg", include_bytes!("../assets/status/in-review.svg")),
   ("status/done.svg", include_bytes!("../assets/status/done.svg")),
+  ("assistants/claude.svg", include_bytes!("../assets/assistants/claude.svg")),
   ("panel/summary.svg", include_bytes!("../assets/panel/summary.svg")),
 ];
 

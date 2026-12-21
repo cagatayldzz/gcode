@@ -480,6 +480,8 @@ pub struct Workspace {
   project_filter: Entity<InputState>,
   /// The project the sessions of that column are narrowed to; `None` lists every project.
   navigator_project_filter: Option<PathBuf>,
+  /// Whether the list of threads shows the archived conversations instead of the active ones.
+  navigator_archived: bool,
   activity_projects: HashSet<PathBuf>,
   activity_programs: HashSet<SharedString>,
   activity_folded: HashSet<ws_conversation::Status>,
@@ -814,6 +816,7 @@ impl Workspace {
       projects_menu_bounds: Rc::default(),
       project_filter: project_filter.clone(),
       navigator_project_filter: None,
+      navigator_archived: false,
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
       activity_folded: HashSet::new(),

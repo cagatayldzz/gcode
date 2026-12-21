@@ -5,8 +5,8 @@ use super::activity::{Session, Target};
 use super::*;
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
-  input::Input,
   menu::{PopupMenu, PopupMenuItem},
+  tab::{Tab, TabBar},
 };
 
 impl Workspace {
@@ -33,7 +33,20 @@ impl Workspace {
       .px_3()
       .items_center()
       .justify_between()
-      .child(Label::new("Threads").font_weight(FontWeight::SEMIBOLD).text_color(muted))
+      // The same segmented control as the Git panel's: the active conversations or the archived ones.
+      .child(
+        TabBar::new("threads-archive-switch")
+          .segmented()
+          .xsmall()
+          .flex_none()
+          .bg(crate::theme::raised(colors(cx).surface_alt, cx))
+          .selected_index(usize::from(self.navigator_archived))
+          .on_click(cx.listener(|this, index: &usize, _, cx| {
+            this.navigator_archived = *index == 1;
+            cx.notify();
+          }))
+          .children([Tab::new().cursor_pointer().label("Threads"), Tab::new().cursor_pointer().label("Archived")]),
+      )
       .child(
         Button::new("threads-add")
           .ghost()
@@ -47,20 +60,12 @@ impl Workspace {
 
   /// The search field, with the project filter under it.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    // The field is one soft filled box of its own, with the magnifier inside it and no line, instead of the kit's strong focus ring.
-    let search = h_flex()
+    // The shared soft field, with the magnifier inside it.
+    let search = div()
       .flex_1()
       .min_w_0()
-      .h_8()
-      .px_2()
-      .gap_2()
-      .items_center()
-      .rounded_lg()
-      .bg(crate::theme::raised(palette.surface_alt, cx))
-      .child(Icon::new(IconName::Search).size_3p5().text_color(muted).flex_none())
-      .child(div().flex_1().min_w_0().child(Input::new(&self.navigator_search).appearance(false).bordered(false).small()));
+      .child(crate::components::soft_input(&self.navigator_search, cx).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted)));
     // The search row, and under it the project the cards are limited to.
     v_flex().flex_none().gap_2().child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
   }
@@ -116,7 +121,10 @@ impl Workspace {
     let mut sessions = self.sessions(cx);
     sessions.retain(|session| {
       let in_project = self.navigator_project_filter.as_ref().is_none_or(|project| self.shown_as(&session.root) == project.as_path());
-      in_project && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
+      // The tab chosen above the list: archived or active conversations.
+      in_project
+        && session.archived == self.navigator_archived
+        && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
     });
     sessions.sort_by_key(|session| session.idle);
     sessions.into_iter().map(|session| self.render_session_card(session, cx)).collect()
@@ -146,7 +154,7 @@ impl Workspace {
       Target::Chat(chat) => self.shown_chat.as_ref() == Some(chat),
       Target::Terminal { .. } => false,
     };
-    let Session { root, target, project: project_name, title, program, state, age, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, age, archived, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "Thread".into() } else { project_name };
     // What the assistant is doing: at work, asking for the user, or the mark of the program.
     // A finished or resting session has no mark: the program's star says nothing the card does not already.
@@ -227,11 +235,20 @@ impl Workspace {
         match chat.clone() {
           Some(chat) => {
             let workspace = workspace.clone();
-            menu.separator().item(
-              PopupMenuItem::new("Delete conversation")
-                .icon(Icon::empty().path("icons/trash-2.svg"))
-                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_chat(chat.clone(), window, cx))),
-            )
+            let archive_chat = chat.clone();
+            // Archiving sets the conversation aside without deleting it; an archived one can be brought back.
+            menu
+              .item(
+                PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
+                  .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
+                  .on_click(move |_, _, cx| archive_chat.update(cx, |chat, cx| chat.set_archived(!archived, cx))),
+              )
+              .separator()
+              .item(
+                PopupMenuItem::new("Delete conversation")
+                  .icon(Icon::empty().path("icons/trash-2.svg"))
+                  .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_chat(chat.clone(), window, cx))),
+              )
           }
           None => menu,
         }

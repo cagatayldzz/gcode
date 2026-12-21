@@ -27,6 +27,8 @@ pub(super) struct Session {
   pub(super) program: SharedString,
   pub(super) state: SessionState,
   pub(super) status: Status,
+  /// Set aside by the user; terminals are never archived.
+  pub(super) archived: bool,
   pub(super) age: String,
   /// Seconds since the last change, to put the newest first.
   pub(super) idle: u64,
@@ -93,6 +95,7 @@ impl Workspace {
               SessionState::Done => Status::InReview,
               SessionState::Idle => Status::Backlog,
             },
+            archived: false,
             age: age(terminal.idle_for()),
             idle: terminal.idle_for().as_secs(),
           });
@@ -112,6 +115,7 @@ impl Workspace {
         program: shown.assistant(cx).map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program).into(),
         state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
         status: conversation.board_status(),
+        archived: conversation.archived,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),
         idle: since.saturating_sub(conversation.updated),
       });
@@ -122,10 +126,15 @@ impl Workspace {
   /// The rail button, with the number of terminals that ask for the user.
   pub(super) fn render_sessions_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let waiting = self.sessions(cx).iter().filter(|session| session.state == SessionState::NeedsYou).count();
+    let waiting = self.sessions(cx).iter().filter(|session| !session.archived && session.state == SessionState::NeedsYou).count();
     let workspace = cx.entity();
-    let button =
-      activity_tab("activity-toggle", Icon::empty().path("icons/radar.svg"), "Activity", self.activity_open, &palette, move |_, window, cx| {
+    let button = activity_tab(
+      "activity-toggle",
+      Icon::empty().path("icons/radar.svg"),
+      "Activity",
+      self.activity_open || self.shown_chat.is_some() || self.composer.is_some(),
+      &palette,
+      move |_, window, cx| {
         workspace.update(cx, |this, cx| {
           let open = !this.activity_open;
           // Also leaves the app's Settings.
@@ -137,7 +146,8 @@ impl Workspace {
           }
           cx.notify();
         })
-      });
+      },
+    );
     div().relative().size_9().flex_none().child(button).children((waiting > 0).then(|| activity_corner_count(waiting, cx)))
   }
 
@@ -221,6 +231,7 @@ impl Workspace {
     };
     let changes = self.worktree_changes.get(&folder).copied().filter(|&(added, removed)| added + removed > 0);
     let id = Self::session_id(&session.target);
+    let row_id = SharedString::from(format!("{id}-row"));
     let Session { target, project, title, program, state, status, age, .. } = session;
     let mark = self.status_mark(&target, status, cx);
     // What is happening right now, after the title.
@@ -241,9 +252,8 @@ impl Workspace {
       .gap_3()
       .items_center()
       .cursor_pointer()
-      // At rest a row has no fill; it is lit only under the pointer.
+      // A row has no fill at rest or under the pointer; the whole row is paler at rest (see below) and clears under the pointer.
       .rounded_md()
-      .hover(|row| row.bg(crate::theme::raised(palette.hover, cx)))
       // The title keeps a readable width; what it is doing and the columns give way to it in a narrow list.
       .child(
         h_flex()
@@ -293,6 +303,7 @@ impl Workspace {
       .on_click(cx.listener(move |this, _, window, cx| this.open_activity_drawer(id.clone(), &target, window, cx)));
     // One row of the status's card: its mark at the left, the columns after it, a faint line above it.
     h_flex()
+      .id(row_id)
       .w_full()
       .h_10()
       .flex_none()
@@ -301,6 +312,9 @@ impl Workspace {
       .items_center()
       .border_t_1()
       .border_color(palette.border.opacity(0.5))
+      // Slightly faded at rest, in full color while the pointer is on the row.
+      .opacity(0.72)
+      .hover(|row| row.opacity(1.))
       .child(mark)
       .child(body)
       .into_any_element()
@@ -489,7 +503,9 @@ impl Workspace {
   pub(super) fn render_activity(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let sessions = self.sessions(cx);
+    // Archived conversations stay off the board; the list of threads shows them under its Archived tab.
+    let mut sessions = self.sessions(cx);
+    sessions.retain(|session| !session.archived);
     let total = sessions.len();
     let waiting = sessions.iter().filter(|session| session.state == SessionState::NeedsYou).count();
     let mut projects: Vec<(PathBuf, SharedString, usize)> = Vec::new();
@@ -610,22 +626,10 @@ impl Workspace {
           .items_center()
           // One soft filled field with the magnifier inside it, without a line, like the field of the column of threads.
           .child(
-            h_flex()
+            div()
               .flex_1()
               .min_w_0()
-              .h_8()
-              .px_2()
-              .gap_2()
-              .items_center()
-              .rounded_lg()
-              .bg(crate::theme::raised(palette.surface_alt, cx))
-              .child(Icon::new(IconName::Search).size_3p5().text_color(muted).flex_none())
-              .child(
-                div()
-                  .flex_1()
-                  .min_w_0()
-                  .child(gpui_kit::component::input::Input::new(&self.activity_search).appearance(false).bordered(false).small()),
-              ),
+              .child(crate::components::soft_input(&self.activity_search, cx).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted))),
           )
           .child(filters),
       )

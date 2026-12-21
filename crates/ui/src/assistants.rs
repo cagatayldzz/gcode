@@ -11,6 +11,9 @@ pub(crate) struct Assistant {
   pub name: String,
   /// The program on the user's path.
   pub program: String,
+  /// The logo shown beside its model, as an asset path; without one a generic mark stands in.
+  #[serde(default)]
+  pub icon: Option<String>,
   /// The option the first message is given with; without one it is the program's argument.
   #[serde(default)]
   pub prompt_flag: Option<String>,
