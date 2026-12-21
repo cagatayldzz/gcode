@@ -41,6 +41,8 @@ use ws_storage::{
 };
 
 mod appearance;
+mod general;
+mod shortcuts;
 
 /// The pages of Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,6 +50,7 @@ pub(crate) enum Page {
   General,
   Appearance,
   Editor,
+  Shortcuts,
   LanguageServers,
   ActivityBar,
   Agents,
@@ -66,7 +69,7 @@ pub(crate) enum Page {
 
 /// The headings of the list on the left and the pages under each.
 const SECTIONS: [(&str, &[Page]); 6] = [
-  ("Application", &[Page::General, Page::Appearance, Page::Editor, Page::LanguageServers, Page::ActivityBar]),
+  ("Application", &[Page::General, Page::Appearance, Page::Editor, Page::Shortcuts, Page::LanguageServers, Page::ActivityBar]),
   ("Agents", &[Page::Agents, Page::AgentAccounts, Page::Automations]),
   ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
   ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust, Page::Backup]),
@@ -86,6 +89,7 @@ impl Page {
       Self::General => "General",
       Self::Appearance => "Appearance",
       Self::Editor => "Editor",
+      Self::Shortcuts => "Keyboard shortcuts",
       Self::LanguageServers => "Language servers",
       Self::ActivityBar => "Activity bar",
       Self::ProjectsFolder => "Projects folder",
@@ -109,6 +113,7 @@ impl Page {
       Self::General => "icons/sliders-horizontal.svg",
       Self::Appearance => "icons/palette.svg",
       Self::Editor => "icons/code.svg",
+      Self::Shortcuts => "icons/keyboard.svg",
       Self::LanguageServers => "icons/server.svg",
       Self::ActivityBar => "icons/panel-left.svg",
       Self::ProjectsFolder => "icons/folder-cog.svg",
@@ -129,7 +134,8 @@ impl Page {
   /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
-      Self::General => "The language of the app.".into(),
+      Self::General => "Language, worktrees and terminals.".into(),
+      Self::Shortcuts => "Every command with a key, as the keymap has it now.".into(),
       Self::Appearance => "Theme, colors and fonts of the app.".into(),
       Self::Editor => "How files are saved and shown, and how commits are written.".into(),
       Self::LanguageServers => "The programs that find errors, complete and navigate code. Each is off until you turn it on, here or from the notice that offers it when you first open a file of that language. A server runs code of its project, so it starts only in a trusted project. Nothing is installed for you.".into(),
@@ -149,7 +155,7 @@ impl Page {
       Self::Secrets => "Passwords and keys shared by every project. A program gets one as an environment variable only in a trusted project and with access from the secret's menu. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.".into(),
       Self::Trust => "The projects you trust to run their own scripts, language servers and agent instructions, and the secrets each may receive. Everything is denied until you trust a project. Take trust or a secret back here.".into(),
       Self::Backup => "Back up your settings, projects, accounts and (sealed under a password) your secrets to a folder you choose, on a schedule or on demand. Restore them here, on this machine or a new one.".into(),
-      Self::Experimental => "New features that are not settled yet, each off until you turn it on, and below them settings for worktrees and terminals.".into(),
+      Self::Experimental => "New features that are not settled yet, each off until you turn it on.".into(),
       Self::About => format!("The version of {}, its updates, where it keeps its files and where to find the project.", ws_product::NAME),
     }
   }
@@ -157,7 +163,8 @@ impl Page {
   /// Words that find the page in the search besides its name.
   fn keywords(self) -> &'static str {
     match self {
-      Self::General => "language",
+      Self::General => "language worktrees shell integration terminal history command notice",
+      Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
       Self::Editor => "auto save minimap conventional commits",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
@@ -174,7 +181,7 @@ impl Page {
       }
       Self::Trust => "trust trusted project revoke permission access secret grant language server script agent extension security",
       Self::Backup => "backup restore export import archive schedule automatic destination icloud dropbox sync retention recovery key password secrets migrate new machine",
-      Self::Experimental => "experiment experimental beta labs preview feature flag new opt in toggle worktrees shell integration terminal history command notice",
+      Self::Experimental => "experiment experimental beta labs preview feature flag new opt in toggle",
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
   }
@@ -205,6 +212,8 @@ pub(crate) struct SettingsWindow {
   agents: Option<Entity<AgentSettings>>,
   agent_accounts: Option<Entity<AgentAccountsPage>>,
   automations: Entity<AutomationsPage>,
+  /// Made when first shown: it needs a window for its search field.
+  shortcuts: Option<Entity<shortcuts::ShortcutList>>,
   search: Entity<InputState>,
   /// The window opacity slider.
   opacity: Entity<SliderState>,
@@ -276,6 +285,7 @@ impl SettingsWindow {
       agents: None,
       agent_accounts: None,
       automations,
+      shortcuts: None,
       search: {
         // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
         search.update(cx, |search, cx| search.focus(window, cx));
@@ -403,27 +413,27 @@ impl SettingsWindow {
       )
   }
 
+  /// One of a row of choices: filled with the accent while chosen, outlined otherwise.
+  fn choice(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, cx: &App) -> Button {
+    let palette = colors(cx);
+    let button = Button::new(id).label(label.into()).small();
+    if chosen {
+      button
+        .custom(
+          ButtonCustomVariant::new(cx).color(palette.accent).foreground(palette.on_accent).hover(palette.accent_hover).active(palette.accent_hover),
+        )
+        .bg(palette.accent)
+    } else {
+      button.outline()
+    }
+  }
+
   /// The choice of interface language.
   fn language_control(&self, cx: &App) -> impl IntoElement {
     let current = crate::strings::Locale::from_tag(&self.store.0.read(cx).preferences.locale);
-    let palette = colors(cx);
     h_flex().gap_1().children(crate::strings::Locale::ALL.map(|locale| {
       let store = self.store.clone();
-      Button::new(SharedString::from(format!("language-{}", locale.tag())))
-        .label(locale.name())
-        .small()
-        .when(current == locale, |button| {
-          button
-            .custom(
-              ButtonCustomVariant::new(cx)
-                .color(palette.accent)
-                .foreground(palette.on_accent)
-                .hover(palette.accent_hover)
-                .active(palette.accent_hover),
-            )
-            .bg(palette.accent)
-        })
-        .when(current != locale, |button| button.outline())
+      Self::choice(SharedString::from(format!("language-{}", locale.tag())), locale.name(), current == locale, cx)
         .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.locale = locale.tag().to_owned()))
     }))
   }
@@ -433,11 +443,7 @@ impl SettingsWindow {
     let current = self.store.0.read(cx).preferences.terminal_scrollback;
     h_flex().gap_1().children([1_000, DEFAULT_TERMINAL_SCROLLBACK, 50_000, *TERMINAL_SCROLLBACK.end()].map(|lines| {
       let store = self.store.clone();
-      Button::new(("scrollback", lines))
-        .label(format!("{}k", lines / 1_000))
-        .small()
-        .when(current == lines, |button| button.primary())
-        .when(current != lines, |button| button.outline())
+      Self::choice(("scrollback", lines), format!("{}k", lines / 1_000), current == lines, cx)
         .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.terminal_scrollback = lines))
     }))
   }
@@ -478,22 +484,7 @@ impl SettingsWindow {
       })
   }
 
-  /// Build the profile's general preferences controls.
-  fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    card(
-      &palette,
-      vec![row(
-        "Language",
-        "The language of the welcome dialog; more of the interface follows as it is translated. Texts without a translation stay English.",
-        self.language_control(cx),
-        &palette,
-      )],
-    )
-  }
-
-  /// Build the page of experimental features: one switch for each, all off until the user turns them on, and under them the terminal
-  /// and worktree settings, which keep their own defaults.
+  /// Build the page of experimental features: one switch for each, all off until the user turns them on.
   fn experimental(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let rows = Experiment::ALL
@@ -511,39 +502,7 @@ impl SettingsWindow {
         )
       })
       .collect();
-    let worktrees = self.store.0.read(cx).preferences.worktrees;
-    let store = self.store.clone();
-    let others = card(
-      &palette,
-      vec![
-        row(
-          "Worktrees",
-          "Shows the Worktrees button in the branch menu and the Git: Manage Worktrees command, to work on several branches side by side.",
-          Switch::new("worktrees").checked(worktrees).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.worktrees = *value)),
-          &palette,
-        ),
-        row(
-          "Shell integration",
-          "Record where commands start and how they end in new zsh and bash terminals.",
-          Switch::new("shell-integration").checked(self.store.0.read(cx).preferences.shell_integration).on_click({
-            let store = self.store.clone();
-            move |value, _, cx| store.update(cx, |preferences| preferences.shell_integration = *value)
-          }),
-          &palette,
-        ),
-        row(
-          "Command finished notice",
-          "Show a notification when a command that ran for more than 10 seconds finishes while you are looking elsewhere.",
-          Switch::new("command-finished-notice").checked(self.store.0.read(cx).preferences.command_finished_notice).on_click({
-            let store = self.store.clone();
-            move |value, _, cx| store.update(cx, |preferences| preferences.command_finished_notice = *value)
-          }),
-          &palette,
-        ),
-        row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
-      ],
-    );
-    v_flex().gap_6().child(card(&palette, rows)).child(others)
+    card(&palette, rows)
   }
 
   /// The slider of the window's opacity with its percentage in a small box before it.
@@ -628,42 +587,6 @@ impl SettingsWindow {
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(size as f32))
         .children(lines),
-    )
-  }
-
-  /// Build the saving, minimap and committing settings of the editor.
-  fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let preferences = self.store.preferences(cx);
-    let (store, commit_store, minimap_store) = (self.store.clone(), self.store.clone(), self.store.clone());
-    card(
-      &palette,
-      vec![
-        row(
-          "Auto Save",
-          "Save edited files after a short pause in typing.",
-          Switch::new("auto-save")
-            .checked(preferences.auto_save)
-            .on_change(move |value, _, cx| store.update(cx, |preferences| preferences.auto_save = *value)),
-          &palette,
-        ),
-        row(
-          "Minimap",
-          "Show the overview of the file at the right edge of the editor.",
-          Switch::new("minimap")
-            .checked(!preferences.hide_minimap)
-            .on_change(move |value, _, cx| minimap_store.update(cx, |preferences| preferences.hide_minimap = !*value)),
-          &palette,
-        ),
-        row(
-          "Conventional Commits",
-          "Refuse a commit whose subject is not type(scope): description.",
-          Switch::new("conventional-commits")
-            .checked(preferences.conventional_commits)
-            .on_change(move |value, _, cx| commit_store.update(cx, |preferences| preferences.conventional_commits = *value)),
-          &palette,
-        ),
-      ],
     )
   }
 
@@ -783,9 +706,14 @@ impl SettingsWindow {
   }
 }
 
+/// A heading of a page with, under it, what belongs to it.
+pub(crate) fn section(title: &'static str, content: impl IntoElement) -> Div {
+  v_flex().gap_3().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title)).child(content)
+}
+
 /// A card under its heading.
 pub(crate) fn group(title: &'static str, card: Div) -> Div {
-  v_flex().gap_2().child(Label::new(title).font_weight(FontWeight::SEMIBOLD)).child(card)
+  section(title, card)
 }
 
 /// The widest the column of a settings page gets.
@@ -820,17 +748,55 @@ pub(crate) fn card(palette: &Colors, rows: Vec<Div>) -> Div {
   let last = rows.len().saturating_sub(1);
   v_flex()
     .w_full()
-    .rounded_md()
+    .rounded_xl()
     .border_1()
     .border_color(palette.border)
+    .bg(palette.surface)
     .overflow_hidden()
     .children(rows.into_iter().enumerate().map(|(index, row)| row.when(index < last, |row| row.border_b_1().border_color(palette.border))))
 }
 
 impl SettingsWindow {
+  /// The button that puts the settings of a page back as they shipped, while any of them differs.
+  fn restore_defaults(&self, page: Page, cx: &App) -> Option<Button> {
+    let restore: fn(&mut Preferences) = match page {
+      Page::General => |preferences| {
+        let defaults = Preferences::default();
+        preferences.locale = defaults.locale;
+        preferences.worktrees = defaults.worktrees;
+        preferences.shell_integration = defaults.shell_integration;
+        preferences.command_finished_notice = defaults.command_finished_notice;
+        preferences.terminal_scrollback = defaults.terminal_scrollback;
+      },
+      Page::Appearance => |preferences| {
+        let defaults = Preferences::default();
+        preferences.theme = defaults.theme;
+        preferences.palette = defaults.palette;
+        preferences.window_opacity = defaults.window_opacity;
+        preferences.font = defaults.font;
+        preferences.code_font = defaults.code_font;
+        preferences.code_font_size = defaults.code_font_size;
+        preferences.explorer_font_size = defaults.explorer_font_size;
+      },
+      Page::Editor => |preferences| {
+        let defaults = Preferences::default();
+        preferences.auto_save = defaults.auto_save;
+        preferences.hide_minimap = defaults.hide_minimap;
+        preferences.conventional_commits = defaults.conventional_commits;
+      },
+      _ => return None,
+    };
+    let current = self.store.preferences(cx);
+    let mut restored = current.clone();
+    restore(&mut restored);
+    let store = self.store.clone();
+    (restored != current)
+      .then(|| Button::new("settings-restore").small().outline().label("Restore defaults").on_click(move |_, _, cx| store.update(cx, restore)))
+  }
+
   /// The settings navigation and the page matching the current selection. The workspace puts them in the resizable group it shares
   /// with the sidebar (see `settings::settings_split`), with the activity row over the menu.
-  pub(crate) fn parts(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
+  pub(crate) fn parts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
     let palette = colors(cx);
     let content = match self.page {
       Page::Agents => {
@@ -842,6 +808,7 @@ impl SettingsWindow {
         self.agent_accounts.get_or_insert_with(|| cx.new(|cx| AgentAccountsPage::new(model, workspace, cx))).clone().into_any_element()
       }
       Page::Automations => self.automations.clone().into_any_element(),
+      Page::Shortcuts => self.shortcuts.get_or_insert_with(|| cx.new(|cx| shortcuts::ShortcutList::new(window, cx))).clone().into_any_element(),
       Page::General => self.general(cx).into_any_element(),
       Page::Appearance => self.appearance(cx).into_any_element(),
       Page::Editor => self.editor(cx).into_any_element(),
@@ -858,16 +825,26 @@ impl SettingsWindow {
       Page::About => self.about(cx).into_any_element(),
     };
     let page = self.page;
-    // The title stays in a bar over the page; the scrollbar runs the whole height under it.
-    let header = v_flex()
-      .flex_none()
-      .gap_0p5()
-      .px_6()
-      .py_3()
-      .border_b_1()
-      .border_color(palette.border)
-      .child(div().font_semibold().child(page.label()))
-      .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary));
+    // The title stays over the page; the scrollbar runs the whole height under it.
+    let restore = self.restore_defaults(page, cx);
+    let header = v_flex().flex_none().w_full().items_center().child(
+      h_flex()
+        .w_full()
+        .max_w(PAGE_WIDTH)
+        .px_6()
+        .pt_4()
+        .gap_4()
+        .items_start()
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(div().text_xl().font_semibold().child(page.label()))
+            .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+        )
+        .children(restore),
+    );
     let scrolling = div()
       .relative()
       .flex_1()
@@ -879,7 +856,7 @@ impl SettingsWindow {
           .overflow_y_scroll()
           .track_scroll(&self.scroll)
           // A centered column: rows stay easy to read in a wide window.
-          .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().py_6().child(content))),
+          .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().py_4().child(content))),
       )
       .child(div().absolute().inset_0().child(
         Scrollbar::new(&self.scroll).id("settings-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout(),

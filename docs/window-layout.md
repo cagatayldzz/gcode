@@ -76,6 +76,10 @@ buttons: Home and Rotate (the Device menu of the Simulator application, through 
 permission), light or dark look, text size, a screenshot and a menu with *Close device panel* and *Power off device*. Touches are not
 forwarded, since `simctl` cannot send them.
 
+**Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
+rows. *General* holds the language, worktrees and terminals; *Editor* saving, the minimap and commits; *Keyboard shortcuts* every
+command with its key as the keymap has it. General, Appearance and Editor offer **Restore defaults** while something differs.
+
 **Agents in Settings.** *Agents*, *Accounts* and *Automations* are pages under their own heading; the hosting accounts are *Git
 accounts*. Their values are the `agents` object of `preferences.json`; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Every window looks at the automations once a minute.

@@ -1497,7 +1497,7 @@ impl Render for Workspace {
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
     // The menu and the page of the settings view that is open, taken from its entity; they are drawn in a modal over the window.
     let settings_parts =
-      if let Some(settings) = self.app_settings.clone() { Some(settings.update(cx, |settings, cx| settings.parts(cx))) } else { None };
+      if let Some(settings) = self.app_settings.clone() { Some(settings.update(cx, |settings, cx| settings.parts(window, cx))) } else { None };
     let content = h_flex()
       .flex_1()
       .min_h_0()
