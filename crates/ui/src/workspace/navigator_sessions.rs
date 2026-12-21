@@ -132,6 +132,7 @@ impl Workspace {
     let open = self.projects_menu_open;
     let slot = self.projects_menu_bounds.clone();
     let button = Button::new("navigator-projects-filter")
+      .cursor_pointer()
       .ghost()
       .h_7()
       .w_8()

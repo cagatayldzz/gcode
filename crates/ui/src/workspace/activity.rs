@@ -241,7 +241,9 @@ impl Workspace {
       .gap_3()
       .items_center()
       .cursor_pointer()
-      // A row has no fill of its own, at rest or under the pointer: only the status cards are filled.
+      // At rest a row has no fill; it is lit only under the pointer.
+      .rounded_md()
+      .hover(|row| row.bg(crate::theme::raised(palette.hover, cx)))
       // The title keeps a readable width; what it is doing and the columns give way to it in a narrow list.
       .child(
         h_flex()
@@ -558,7 +560,18 @@ impl Workspace {
           cx.notify();
         }));
       let rows: Vec<AnyElement> = if open { rows.into_iter().map(|session| self.render_session(session.clone(), cx)).collect() } else { Vec::new() };
-      groups.push(v_flex().w_full().flex_none().rounded_lg().overflow_hidden().child(heading).children(rows).into_any_element());
+      groups.push(
+        v_flex()
+          .w_full()
+          .flex_none()
+          .rounded_lg()
+          .overflow_hidden()
+          .border_1()
+          .border_color(palette.border)
+          .child(heading)
+          .children(rows)
+          .into_any_element(),
+      );
     }
     if total == 0 {
       groups.push(

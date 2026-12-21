@@ -2152,7 +2152,7 @@ fn a_saved_conversation_opens_from_the_activity_list(cx: &mut TestAppContext) {
     assert!(window.try_find("chat-send").is_some(), "the box for the next message");
     // The conversation's title bar has no button for a new one: the list of threads has it.
     assert!(window.try_find("chat-new").is_none());
-    assert!(window.try_find("chat-summary-button").is_some());
+    assert!(window.try_find("chat-context-button").is_some());
   })
   .unwrap();
 }
