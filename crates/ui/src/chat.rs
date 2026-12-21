@@ -141,6 +141,9 @@ struct Completion {
   active: usize,
 }
 
+/// The width, in rems, of the block that shows the pictures of a sent message.
+const GALLERY_WIDTH: f32 = 20.;
+
 /// One round of the dots that say the assistant is busy.
 const DOTS_CYCLE: Duration = Duration::from_millis(900);
 
@@ -561,28 +564,7 @@ impl Chat {
           let edited = text.clone();
           // The pictures of the message show above its text instead of as `@path` words.
           let (pictures, words) = split_pictures(text, &self.conversation.folder);
-          let thumbs: Vec<AnyElement> = pictures
-            .into_iter()
-            .map(|path| {
-              let shown = path.clone();
-              div()
-                .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
-                .size_24()
-                .flex_none()
-                .rounded_lg()
-                .overflow_hidden()
-                .border_1()
-                .border_color(palette.border)
-                .cursor_pointer()
-                .child(img(path).size_full().object_fit(ObjectFit::Cover))
-                // A click shows the picture large, as it does in the box.
-                .on_click(cx.listener(move |this, _, _, cx| {
-                  this.preview = Some(shown.clone());
-                  cx.notify();
-                }))
-                .into_any_element()
-            })
-            .collect();
+          let gallery = self.render_gallery(at, pictures, cx);
           let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
             .ghost()
             .xsmall()
@@ -597,18 +579,21 @@ impl Chat {
               .group(group.clone())
               .items_end()
               .gap_1()
-              .child(
-                div()
-                  .max_w(rems(32.))
-                  .px_4()
-                  .py_2()
-                  .rounded_xl()
-                  .border_1()
-                  .border_color(palette.border)
-                  .bg(crate::theme::raised(palette.surface_alt, cx))
-                  .when(!thumbs.is_empty(), |bubble| bubble.child(h_flex().gap_2().flex_wrap().justify_end().pb_1().children(thumbs)))
-                  .when(!words.is_empty(), |bubble| bubble.child(words)),
-              )
+              // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
+              .children(gallery)
+              .when(!words.is_empty(), |column| {
+                column.child(
+                  div()
+                    .max_w(rems(32.))
+                    .px_4()
+                    .py_2()
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(palette.border)
+                    .bg(crate::theme::raised(palette.surface_alt, cx))
+                    .child(words),
+                )
+              })
               .child(
                 h_flex()
                   .gap_1()
@@ -902,6 +887,52 @@ impl Chat {
           ),
         )
         .into_any_element(),
+    )
+  }
+
+  /// The pictures of a sent message as one rounded block: a single picture is large, several sit side by side in rows of two or three.
+  /// A click on one shows it large.
+  fn render_gallery(&self, at: usize, pictures: Vec<PathBuf>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if pictures.is_empty() {
+      return None;
+    }
+    let palette = colors(cx);
+    // The tile size follows the count, so that the block keeps a similar width however many pictures were sent.
+    let columns = match pictures.len() {
+      1 => 1,
+      2..=4 => 2,
+      _ => 3,
+    };
+    let (width, height) = match columns {
+      1 => (GALLERY_WIDTH, GALLERY_WIDTH * 0.7),
+      2 => (GALLERY_WIDTH / 2., GALLERY_WIDTH * 0.35),
+      _ => (GALLERY_WIDTH / 3., GALLERY_WIDTH * 0.3),
+    };
+    let rows: Vec<AnyElement> = pictures
+      .chunks(columns)
+      .enumerate()
+      .map(|(row, chunk)| {
+        let tiles = chunk.iter().map(|path| {
+          let shown = path.clone();
+          div()
+            .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
+            .w(rems(width))
+            .h(rems(height))
+            .flex_none()
+            .overflow_hidden()
+            .cursor_pointer()
+            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+              this.preview = Some(shown.clone());
+              cx.notify();
+            }))
+        });
+        h_flex().id(SharedString::from(format!("chat-sent-{at}-row-{row}"))).gap_px().bg(palette.border).children(tiles).into_any_element()
+      })
+      .collect();
+    // The hairlines between the tiles are the block's own border color showing through the gaps.
+    Some(
+      v_flex().gap_px().rounded_xl().overflow_hidden().border_1().border_color(palette.border).bg(palette.border).children(rows).into_any_element(),
     )
   }
 
