@@ -1480,7 +1480,7 @@ impl Render for Workspace {
                   .flex_1()
                   .min_w_0()
                   .h_full()
-                  .child(div().flex_1().min_h_0().w_full().child(chat))
+                  .child(div().flex_1().min_h_0().w_full().child(self.render_chat_with_side(chat, cx)))
                   .when(drawer, |column| {
                     column.child(div().flex_none().w_full().h(rems(18.)).border_t_1().border_color(line).child(self.render_terminal_area(cx)))
                   })
@@ -1784,6 +1784,7 @@ impl Render for Workspace {
         root
           .children(self.render_branch_menu(window, cx))
           .children(self.render_projects_menu(window, cx))
+          .children(self.render_image_preview(cx))
           .child(
             TitleBar::new()
               .h(TOOLBAR_HEIGHT)
@@ -1919,6 +1920,55 @@ impl Workspace {
       .child(Icon::empty().path("icons/terminal.svg").size_4())
       .child(Label::new("Terminal").font_weight(FontWeight::SEMIBOLD))
       .child(close)
+  }
+
+  /// A picture of the open conversation shown large over the whole window, which is dimmed; a click anywhere or the cross puts it away.
+  fn render_image_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let chat = self.shown_chat.clone()?;
+    let path = chat.read(cx).preview.clone()?;
+    let close = move |chat: &Entity<crate::chat::Chat>, cx: &mut App| {
+      chat.update(cx, |chat, cx| {
+        chat.preview = None;
+        cx.notify();
+      })
+    };
+    let (backdrop, button) = (chat.clone(), chat);
+    Some(
+      deferred(
+        div()
+          .id("image-preview")
+          .absolute()
+          .inset_0()
+          .occlude()
+          .flex()
+          .items_center()
+          .justify_center()
+          .p_12()
+          .bg(gpui_kit::black().opacity(0.8))
+          .cursor_pointer()
+          // The picture is the middle of the window and as large as the room allows.
+          .child(img(path).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
+          .child(
+            div().absolute().top_4().right_4().child(
+              Button::new("image-preview-close")
+                .ghost()
+                .rounded_full()
+                .size_9()
+                .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
+                .tooltip("Close")
+                .on_click(move |_, _, cx| close(&button, cx)),
+            ),
+          )
+          .on_click(move |_, _, cx| {
+            backdrop.update(cx, |chat, cx| {
+              chat.preview = None;
+              cx.notify();
+            })
+          }),
+      )
+      .with_priority(4)
+      .into_any_element(),
+    )
   }
 
   /// Settings in a window of their own over the dimmed workspace: the menu at the left, the page at the right and a button that closes

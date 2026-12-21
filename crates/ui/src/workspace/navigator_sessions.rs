@@ -85,7 +85,8 @@ impl Workspace {
     Button::new("navigator-project-picker")
       .ghost()
       .max_w_full()
-      .h_7()
+      // As tall as the search field above it.
+      .h_8()
       .px_2p5()
       .rounded_md()
       .bg(crate::theme::raised(palette.surface_alt, cx))
@@ -125,8 +126,7 @@ impl Workspace {
       })
   }
 
-  /// The button of the title band, right of the window buttons: it opens the project menu, and is lit while it is open or while no project
-  /// limits the cards.
+  /// The button of the title band, right of the window buttons: it opens the project menu, and is filled while the menu is open.
   pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let open = self.projects_menu_open;
@@ -139,7 +139,8 @@ impl Workspace {
       .cursor_pointer()
       // Plain at rest, lit under the pointer by the Kit; filled like a chosen button of the rail while its menu is open.
       .when(open, |button| button.bg(palette.explorer_selected))
-      .child(Icon::empty().path("icons/folders.svg").size_4().text_color(cx.theme().foreground))
+      // The icon goes through the Kit's own icon slot, like the buttons beside it, so that it is sized and centered the same way.
+      .icon(Icon::empty().path("icons/folder-open.svg").text_color(cx.theme().foreground))
       .tooltip("Projects")
       .accessibility_label("Projects")
       .on_click(cx.listener(move |this, _, window, cx| this.set_projects_menu(!open, window, cx)));
@@ -151,7 +152,7 @@ impl Workspace {
     })
   }
 
-  /// The projects as small buttons beside the all-projects button, the starred ones first: one press limits the cards to the project and
+  /// The starred projects as small buttons beside the projects button: one press limits the cards to the project and
   /// opens it, and a press on the chosen one lifts the limit again. The context menu stars a project or takes its star away.
   pub(super) fn render_favorite_projects(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let workspace = cx.entity();
@@ -159,6 +160,8 @@ impl Workspace {
     let chips: Vec<_> = self
       .navigator_projects()
       .into_iter()
+      // Only the starred projects stand in the band; the menu of the button beside them lists all.
+      .filter(|project| project.favorite)
       .map(|project| {
         let path = project.path.clone();
         let selected = chosen.as_ref() == Some(&path);

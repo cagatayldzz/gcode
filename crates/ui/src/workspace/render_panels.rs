@@ -378,6 +378,15 @@ impl Workspace {
       window.push_notification(Notification::info("Open a project to show its terminal."), cx);
       return;
     }
+    // In a conversation the terminal opens under it, in the drawer, and the conversation stays on screen.
+    if let Some(chat) = self.shown_chat.clone() {
+      chat.update(cx, |chat, cx| {
+        chat.terminal_open = true;
+        cx.emit(crate::chat::ChatEvent::TerminalToggled);
+        cx.notify();
+      });
+      return;
+    }
     // The view shown now stays as a tab next to the terminal.
     self.pin_pane_tab();
     self.open_terminal_tab(window, cx);
@@ -403,13 +412,13 @@ impl Workspace {
           return;
         }
         // With two editors shown the devices take the second one's place, as the terminals do; otherwise they are in the side panel.
+        // The devices open in the second editor group, or in the panel of an open conversation.
         if self.open_device_pane(id.clone(), cx) {
           return;
         }
-        self.leave_settings();
-        self.pin_pane_tab();
-        self.open_contributed(id, window, cx);
-        self.pin_pane_tab();
+        // With one editor, the second group is made first, so the devices always open beside the code.
+        self.toggle_editor_split(&crate::ToggleEditorSplit, window, cx);
+        self.open_device_pane(id, cx);
       }
       None => window.push_notification(Notification::info("Turn on the Simulator extension first."), cx),
     }
@@ -923,7 +932,7 @@ pub(super) fn pane_add_button(id: &'static str, menu: PaneMenu) -> impl IntoElem
       ));
       // The simulator comes with an extension, which can be switched off.
       if has_simulator {
-        menu.item(entry("Simulator", "icons/smartphone.svg", simulating, Box::new(crate::ShowSimulatorPane)))
+        menu.item(entry("Device", "icons/smartphone.svg", simulating, Box::new(crate::ShowSimulatorPane)))
       } else {
         menu
       }

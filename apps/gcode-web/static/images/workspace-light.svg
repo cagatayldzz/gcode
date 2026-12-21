@@ -13,39 +13,36 @@
 <circle cx="62" cy="51" r="6.2" fill="#ff5f57"/>
 <circle cx="82" cy="51" r="6.2" fill="#febc2e"/>
 <circle cx="102" cy="51" r="6.2" fill="#28c840"/>
-<g transform="translate(142.0 42.0) scale(0.750)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<g transform="translate(164.0 45.0) scale(0.500)" fill="none" stroke="#656d76" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
-<rect x="196" y="39" width="1" height="24" fill="#d0d7de"/>
+<g transform="translate(142.0 42.0) scale(0.750)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></g>
 <rect x="204" y="36" width="108" height="30" rx="8" fill="#dce2e8" />
 <text x="212" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start" >workspace</text>
 <circle cx="299" cy="51" r="3.6" fill="#0969da"/>
 <text x="326" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#1f2328" text-anchor="start" >api</text>
-<text x="343.20000000000005" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#1f2328" text-anchor="start" >site</text>
-<circle cx="386.00000000000006" cy="51" r="3.6" fill="#0969da"/>
-<g transform="translate(422.0 43.0) scale(0.667)" fill="none" stroke="#656d76" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14 M5 12h14"/></g>
-<rect x="1145" y="45" width="4" height="11" rx="0" fill="#656d76"/>
-<path transform="translate(1142 42) scale(0.75)" d="M3 4h18v16H3z M9 4v16" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="362" y="56" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="500" fill="#1f2328" text-anchor="start" >site</text>
+<circle cx="404" cy="51" r="3.6" fill="#0969da"/>
 <rect x="1174" y="53" width="12" height="4" rx="0" fill="#656d76"/>
 <path transform="translate(1171 42) scale(0.75)" d="M3 4h18v16H3z M3 14h18" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 <path transform="translate(1200 42) scale(0.75)" d="M3 4h18v16H3z M15 4v16" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="40" y="74" width="52" height="706" rx="0" fill="#ffffff" />
 <rect x="91" y="74" width="1" height="706" fill="#d0d7de"/>
-<rect x="48" y="82" width="36" height="36" rx="8" fill="#dce2e8" />
-<g transform="translate(56.0 90.0) scale(0.833)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
-<g transform="translate(56.0 134.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M16 16l5 5"/></g>
+<rect x="48" y="126" width="36" height="36" rx="8" fill="#dce2e8" />
+<g transform="translate(56.0 90.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9 M12 7a5 5 0 1 0 5 5 M12 11a1 1 0 1 0 1 1 M13 11l6-6"/></g>
+<g transform="translate(56.0 134.0) scale(0.833)" fill="none" stroke="#1f2328" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z"/></g>
 <g transform="translate(56.0 178.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12 M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 8a9 9 0 0 1-9 9"/></g>
 <circle cx="77" cy="180" r="3.5" fill="#0969da"/>
 <g transform="translate(56.0 222.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5 M12 18h8"/></g>
-<g transform="translate(56.0 266.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M16.5 13v7 M13 16.5h7"/></g>
+<g transform="translate(56.0 258.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M16.5 13v7 M13 16.5h7"/></g>
+<rect x="54" y="246" width="24" height="1" fill="#d0d7de"/>
+<g transform="translate(56.0 302.0) scale(0.833)" fill="none" stroke="#656d76" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7 M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></g>
 <circle cx="66" cy="756" r="13" fill="#0969da"/>
 <text x="66" y="760" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#fff" text-anchor="middle">D</text>
 <rect x="92" y="74" width="250" height="706" rx="0" fill="#f6f8fa" />
 <rect x="341" y="74" width="1" height="706" fill="#d0d7de"/>
 <text x="108" y="105" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start" >workspace</text>
-<g transform="translate(238.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M12 11v6 M9 14h6"/></g>
-<g transform="translate(262.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 10v6 M9 13h6"/></g>
+<g transform="translate(238.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M16 16l5 5"/></g>
+<g transform="translate(262.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14 M5 12h14"/></g>
 <g transform="translate(286.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7 M20 4v4h-4"/></g>
-<g transform="translate(310.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z M4 10h16 M9 10v9"/></g>
+<g transform="translate(310.0 91.0) scale(0.625)" fill="none" stroke="#656d76" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h18v18H3z M8 12h8"/></g>
 <g transform="translate(106.0 126) scale(0.583)" fill="none" stroke="#656d76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></g>
 <g transform="translate(124.0 126) scale(0.667)" fill="none" stroke="#54aeff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>
 <text x="146" y="138" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#1f2328" text-anchor="start" >apps</text>

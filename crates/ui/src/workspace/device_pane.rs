@@ -250,6 +250,16 @@ impl Workspace {
     self.device_pane && self.split_open && self.split_editor.is_some()
   }
 
+  /// Whether the panel at the right of the open conversation is open: the devices can fill it, as they fill the second editor group.
+  pub(super) fn chat_side_open(&self, cx: &App) -> bool {
+    self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).side_open)
+  }
+
+  /// Whether the devices are on screen, in the second editor group or in the panel of the conversation.
+  pub(super) fn device_hosted(&self, cx: &App) -> bool {
+    self.device_in_split() || (self.device_pane && self.chat_side_open(cx))
+  }
+
   /// The simulator extension's page entity, when the extension is on.
   fn device_page(&self) -> Option<Entity<crate::panel_view::PanelPage>> {
     let id = self.simulator_view()?;
@@ -276,7 +286,7 @@ impl Workspace {
   /// Opens the devices in the second editor group, where the terminals open from the plus button; without two editors they stay in the
   /// side panel.
   pub(super) fn open_device_pane(&mut self, id: String, cx: &mut Context<Self>) -> bool {
-    if !(self.split_open && self.split_editor.is_some()) {
+    if !(self.split_open && self.split_editor.is_some()) && !self.chat_side_open(cx) {
       return false;
     }
     // The terminals stay as a tab beside the devices, which are the one on screen now.
@@ -290,7 +300,7 @@ impl Workspace {
 
   /// Shows the screen of an iOS simulator in the place of the list of devices; the list comes back when the screen is left.
   pub(super) fn show_device(&mut self, id: String, name: SharedString, detail: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-    if !self.device_in_split() {
+    if !self.device_hosted(cx) {
       return;
     }
     let screen = cx.new(|cx| crate::device_screen::DeviceScreen::new(id, name, detail, window, cx));
@@ -340,6 +350,56 @@ impl Workspace {
       .child(close)
   }
 
+  /// The open conversation, and at its right, when its panel is open, the devices under a row of their tabs, as in the second editor
+  /// group, or the list of what can open.
+  pub(super) fn render_chat_with_side(&self, chat: Entity<crate::chat::Chat>, cx: &mut Context<Self>) -> AnyElement {
+    let (side_open, maximized) = {
+      let chat = chat.read(cx);
+      (chat.side_open, chat.side_maximized)
+    };
+    if !side_open {
+      return chat.into_any_element();
+    }
+    // The panel shows the devices once they are chosen, and otherwise the conversation's list of what can open.
+    let content = if self.device_pane { self.render_split_device(cx) } else { chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element()) };
+    let palette = colors(cx);
+    let toggle = chat.clone();
+    let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
+    h_flex()
+      .size_full()
+      // Maximized, the panel takes the place of the messages.
+      .when(!maximized, |row| row.child(div().flex_1().min_w_0().h_full().child(chat)))
+      .child(
+        div()
+          .relative()
+          .flex_none()
+          .h_full()
+          .border_l_1()
+          .border_color(palette.border)
+          .when(!maximized, |panel| panel.w(rems(22.)))
+          .when(maximized, |panel| panel.flex_1().min_w_0())
+          .child(content)
+          .child(
+            div().absolute().top_1().right_2().child(
+              Button::new("chat-side-maximize")
+                .ghost()
+                .small()
+                .size_7()
+                .rounded_md()
+                .icon(Icon::empty().path(icon))
+                .tooltip(if maximized { "Restore Panel" } else { "Maximize Panel" })
+                .on_click(move |_, _, cx| {
+                  toggle.update(cx, |chat, cx| {
+                    chat.side_maximized = !chat.side_maximized;
+                    cx.notify();
+                  })
+                }),
+            ),
+          ),
+      )
+      .into_any_element()
+  }
+
   /// The devices in the place of the second editor, under a row that carries their tab.
   pub(super) fn render_split_device(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
@@ -362,18 +422,19 @@ impl Workspace {
   /// filled.
   pub(super) fn second_surface_tabs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let devices_on_screen = self.second_device_active;
+    let device = self.device_hosted(cx);
     let mut tabs = Vec::new();
     if self.terminal_in_split() {
-      tabs.push(self.split_terminal_tab(!(self.device_in_split() && devices_on_screen), cx).into_any_element());
+      tabs.push(self.split_terminal_tab(!(device && devices_on_screen), cx).into_any_element());
     }
-    if self.device_in_split() {
+    if device {
       tabs.push(self.split_device_tab(devices_on_screen || !self.terminal_in_split(), cx).into_any_element());
     }
     // The plus button ends the tabs, as in the strip of an editor group: another surface opens in a tab of its own.
     if !tabs.is_empty() {
       let simulator = self.simulator_view();
       let menu = super::render_panels::PaneMenu {
-        simulating: self.device_in_split() && simulator.is_some(),
+        simulating: device && simulator.is_some(),
         has_simulator: simulator.is_some(),
         focus: self.focus_handle.clone(),
       };

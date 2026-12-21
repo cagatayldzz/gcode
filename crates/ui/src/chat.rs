@@ -1,12 +1,13 @@
 //! The screen of one conversation: the messages, the requests waiting for an answer, and the box the next message is written in.
 
+mod completion;
 mod summary;
 
 use crate::{
   activity_state::age,
   assistants::{configured, Assistant},
   components::header_bar,
-  message_box::{attach_button, message_card, options_button, options_card, OnPick, Options, Pick},
+  message_box::{attach_button, message_card_with, options_button, options_card, OnPick, Options, Pick},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
 };
@@ -15,10 +16,12 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{InputEvent, TextareaState},
+    input::{Enter, Escape, InputEvent, MoveDown, MoveUp, TextareaState},
     label::Label,
+    menu::{DropdownMenu as _, PopupMenuItem},
     popover::Popover,
     progress::Progress,
+    scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     text::TextView,
     tooltip::Tooltip,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
@@ -69,11 +72,29 @@ pub(crate) struct Chat {
   replying: Option<String>,
   /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
   summary_open: bool,
+  /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.
+  copied: Option<SharedString>,
+  copied_reset: Option<Task<()>>,
+  /// The pictures dropped on the conversation, which go with the next message, and the one shown large.
+  images: Vec<PathBuf>,
+  /// The files and folders attached to the next message, each with whether it is a folder; they show as chips above the text.
+  attachments: Vec<(PathBuf, bool)>,
+  /// The list open above the box while a marker is being typed.
+  completion: Option<Completion>,
+  /// The files of the project, for the list after `@`; empty until the scan ends.
+  files: Vec<PathBuf>,
+  /// The skills on disk, read when the list after `$` first opens.
+  skills: Option<Vec<completion::Skill>>,
+  _scan: Option<Task<()>>,
+  /// The picture shown large; the window draws it over everything, so it is read there.
+  pub(crate) preview: Option<PathBuf>,
   /// The terminal drawer under the conversation, which the workspace fills, and the panel at the right edge.
   pub(crate) terminal_open: bool,
   /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
   pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
-  side_open: bool,
+  pub(crate) side_open: bool,
+  /// The panel at the right takes the whole width of the conversation's place.
+  pub(crate) side_maximized: bool,
   outputs_open: bool,
   sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
@@ -90,18 +111,7 @@ pub(crate) fn mention_files(input: Entity<TextareaState>, folder: PathBuf, direc
   window
     .spawn(cx, async move |cx| {
       let Ok(Ok(Some(paths))) = chosen.await else { return };
-      let mentions: Vec<String> = paths
-        .iter()
-        .map(|path| {
-          let path = path.strip_prefix(&folder).unwrap_or(path).display().to_string();
-          // Spaces would end the mention, so such a path is quoted.
-          if path.contains(char::is_whitespace) {
-            format!("@\"{path}\"")
-          } else {
-            format!("@{path}")
-          }
-        })
-        .collect();
+      let mentions: Vec<String> = paths.iter().map(|path| mention_of(path, &folder)).collect();
       let _ = input.update_in(cx, |input, window, cx| {
         let mut text = input.value().trim_end().to_string();
         if !text.is_empty() {
@@ -112,6 +122,58 @@ pub(crate) fn mention_files(input: Entity<TextareaState>, folder: PathBuf, direc
       });
     })
     .detach();
+}
+
+/// The `@` mention of a file, relative to the project when it is inside it. Spaces would end the mention, so such a path is quoted.
+fn mention_of(path: &Path, folder: &Path) -> String {
+  let path = path.strip_prefix(folder).unwrap_or(path).display().to_string();
+  if path.contains(char::is_whitespace) {
+    format!("@\"{path}\"")
+  } else {
+    format!("@{path}")
+  }
+}
+
+/// Whether a dropped file is a picture the conversation shows as a thumbnail.
+fn is_picture(path: &Path) -> bool {
+  let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+  matches!(extension.as_deref(), Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
+}
+
+/// The list open above the box and the row the keys are on.
+struct Completion {
+  trigger: completion::Trigger,
+  entries: Vec<completion::Entry>,
+  active: usize,
+}
+
+/// The card that opens beside a line of the prompt rail: the message and the start of its answer.
+struct PromptCard {
+  title: SharedString,
+  preview: SharedString,
+}
+
+impl Render for PromptCard {
+  /// A rounded card with the message in bold over up to three lines of the answer.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    // Narrow and tight: the message in the text color, and two lines of the answer in a readable gray.
+    v_flex()
+      .w(rems(18.))
+      .gap_0p5()
+      .px_2p5()
+      .py_1p5()
+      .rounded_lg()
+      .border_1()
+      .border_color(palette.border)
+      .bg(cx.theme().popover)
+      .shadow_md()
+      .text_sm()
+      .child(div().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground).line_clamp(1).child(self.title.clone()))
+      .when(!self.preview.is_empty(), |card| {
+        card.child(div().text_xs().text_color(cx.theme().foreground.opacity(0.7)).line_clamp(2).child(self.preview.clone()))
+      })
+  }
 }
 
 /// One round of the dots that say the assistant is busy.
@@ -132,9 +194,51 @@ fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
   })
 }
 
-/// How long ago something was said.
-fn said(at: u64) -> Label {
-  Label::new(age(Duration::from_secs(now().saturating_sub(at))))
+/// When something was said, as a person would say it: "today at 9:47 PM", "yesterday at 9:47 PM", or the date and the time.
+/// The second text is the full date, for a tooltip. The times are the computer's local time.
+fn said_at(at: u64) -> (String, String) {
+  let zone = jiff::tz::TimeZone::system();
+  let Some(moment) = jiff::Timestamp::from_second(at as i64).ok().map(|stamp| stamp.to_zoned_datetime(zone.clone())) else {
+    return (age(Duration::from_secs(now().saturating_sub(at))), String::new());
+  };
+  let today = jiff::Timestamp::now().to_zoned_datetime(zone).date();
+  let time = moment.strftime("%-I:%M %p").to_string();
+  let text = match today.since(moment.date()).map(|span| span.get_days()) {
+    Ok(0) => format!("today at {time}"),
+    Ok(1) => format!("yesterday at {time}"),
+    _ if moment.year() == today.year() => format!("{} at {time}", moment.strftime("%-d %b")),
+    _ => format!("{} at {time}", moment.strftime("%-d %b %Y")),
+  };
+  (text, moment.strftime("%-I:%M %p, %-d %B %Y").to_string())
+}
+
+/// The time of a message at the end of its actions: a clock, the words, and the full date as a tooltip.
+fn said(id: String, at: u64, cx: &App) -> Stateful<Div> {
+  let (text, full) = said_at(at);
+  let muted = cx.theme().muted_foreground;
+  h_flex()
+    .id(SharedString::from(id))
+    .gap_1()
+    .items_center()
+    .text_xs()
+    .text_color(muted)
+    .child(Icon::empty().path("icons/clock.svg").size_3().flex_none())
+    .child(text)
+    .when(!full.is_empty(), |row| row.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)))
+}
+
+/// How long the assistant worked, as a timer and the seconds.
+fn took_for(id: String, seconds: u64, cx: &App) -> Stateful<Div> {
+  let muted = cx.theme().muted_foreground;
+  h_flex()
+    .id(SharedString::from(id))
+    .gap_1()
+    .items_center()
+    .text_xs()
+    .text_color(muted)
+    .child(Icon::empty().path("icons/timer.svg").size_3().flex_none())
+    .child(format!("{seconds}s"))
+    .tooltip(move |window, cx| Tooltip::new(format!("Worked for {seconds} seconds")).build(window, cx))
 }
 
 /// Seconds since the epoch.
@@ -181,7 +285,8 @@ impl Chat {
       if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
         this.submit(window, cx);
       } else if matches!(event, InputEvent::Change) {
-        cx.notify();
+        // Typing a marker opens the list; anything else closes it.
+        this.refresh_completion(cx);
       }
     });
     let scroll = ScrollHandle::new();
@@ -199,9 +304,19 @@ impl Chat {
       options_open: false,
       replying: None,
       summary_open: false,
+      copied: None,
+      copied_reset: None,
+      images: Vec::new(),
+      attachments: Vec::new(),
+      completion: None,
+      files: Vec::new(),
+      skills: None,
+      _scan: None,
+      preview: None,
       terminal_open: false,
       drawer_actions: None,
       side_open: false,
+      side_maximized: false,
       outputs_open: false,
       sources_all: false,
       generation: 0,
@@ -222,9 +337,22 @@ impl Chat {
 
   /// Sends what is written in the box.
   fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let message = self.input.read(cx).value().trim().to_string();
-    if message.is_empty() || self.conversation.working {
+    let mut message = self.input.read(cx).value().trim().to_string();
+    if (message.is_empty() && self.images.is_empty() && self.attachments.is_empty()) || self.conversation.working {
       return;
+    }
+    // The pictures go as mentions of their files, after the text.
+    for (path, _) in std::mem::take(&mut self.attachments) {
+      if !message.is_empty() {
+        message.push(' ');
+      }
+      message.push_str(&mention_of(&path, &self.conversation.folder));
+    }
+    for image in std::mem::take(&mut self.images) {
+      if !message.is_empty() {
+        message.push(' ');
+      }
+      message.push_str(&mention_of(&image, &self.conversation.folder));
     }
     self.input.update(cx, |input, cx| input.set_value("", window, cx));
     // A reply quotes the answer it is about, so that the assistant knows which one is meant.
@@ -403,14 +531,29 @@ impl Chat {
     )
   }
 
-  /// A button that copies a message.
-  fn copy_button(id: String, text: String) -> Button {
-    Button::new(SharedString::from(id))
+  /// A button that copies a message; a check stands in its place for a moment, as in the Git panel.
+  fn copy_button(&self, id: String, text: String, cx: &mut Context<Self>) -> Button {
+    let id = SharedString::from(id);
+    let copied = self.copied.as_ref() == Some(&id);
+    let pressed = id.clone();
+    Button::new(id)
       .ghost()
       .xsmall()
-      .icon(Icon::empty().path("icons/copy.svg"))
-      .tooltip("Copy")
-      .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+      .icon(Icon::empty().path(if copied { "icons/check.svg" } else { "icons/copy.svg" }))
+      .tooltip(if copied { "Copied" } else { "Copy" })
+      .on_click(cx.listener(move |this, _, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        this.copied = Some(pressed.clone());
+        // The copy icon comes back after a moment; the task is the chat's own, so a newer press replaces it.
+        this.copied_reset = Some(cx.spawn(async move |this, cx| {
+          cx.background_executor().timer(Duration::from_millis(1500)).await;
+          let _ = this.update(cx, |this, cx| {
+            this.copied = None;
+            cx.notify();
+          });
+        }));
+        cx.notify();
+      }))
   }
 
   /// Text of the assistant. Pictures are not fetched: a reply must not make the app contact an address.
@@ -430,6 +573,8 @@ impl Chat {
       _ => None,
     });
     let mut shown: Vec<AnyElement> = Vec::new();
+    // The answer's text and its actions form one block, so that the actions show while the pointer is over the answer.
+    let mut answer: Vec<AnyElement> = Vec::new();
     let mut replies = String::new();
     let mut answered = 0;
     let mut replied = 0;
@@ -446,8 +591,12 @@ impl Chat {
             .icon(Icon::empty().path("icons/pencil.svg"))
             .tooltip("Edit and send again")
             .on_click(cx.listener(move |this, _, window, cx| this.rewrite(edited.clone(), window, cx)));
+          // The actions under a message show while the pointer is over it.
+          let group = SharedString::from(format!("chat-message-{at}"));
           shown.push(
             v_flex()
+              .id(group.clone())
+              .group(group.clone())
               .items_end()
               .gap_1()
               .child(
@@ -466,9 +615,11 @@ impl Chat {
                   .gap_1()
                   .items_center()
                   .text_color(muted)
-                  .child(Self::copy_button(format!("chat-copy-{at}"), text.clone()))
+                  .opacity(0.)
+                  .group_hover(group, |row| row.opacity(1.))
+                  .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
                   .child(edit)
-                  .child(said(*when).text_xs().text_color(muted)),
+                  .child(said(format!("chat-said-{at}"), *when, cx)),
               )
               .into_any_element(),
           );
@@ -482,14 +633,14 @@ impl Chat {
           replies.push_str(text);
           replies.push_str("\n\n");
           answered = at;
-          shown.push(Self::markdown(format!("chat-reply-{at}"), text.clone()).into_any_element());
+          answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone()).into_any_element());
         }
-        Item::Notice { text } => shown.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
+        Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
         Item::Tool { .. } | Item::Worked { .. } => {}
       }
     }
     if working && !self.conversation.writing.is_empty() {
-      shown.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone()).into_any_element());
+      answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone()).into_any_element());
     }
     if !working && !replies.is_empty() {
       let retry = asked.map(|message| {
@@ -513,22 +664,336 @@ impl Chat {
           this.focus(window, cx);
           cx.notify();
         }));
-      let dot = || Label::new("•").text_xs().text_color(muted);
-      shown.push(
+      let group = SharedString::from(format!("chat-answer-{start}"));
+      answer.push(
         h_flex()
           .gap_2()
           .items_center()
           .text_color(muted)
-          .child(Self::copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string()))
+          .opacity(0.)
+          .group_hover(group.clone(), |row| row.opacity(1.))
+          .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
           .children(retry)
           .child(reply)
-          .children(took.map(|seconds| h_flex().gap_2().child(dot()).child(Label::new(format!("{seconds}s")).text_xs())))
-          .child(dot())
-          .child(said(replied).text_xs())
+          .children(took.map(|seconds| took_for(format!("chat-took-{answered}"), seconds, cx)))
+          .child(said(format!("chat-said-{answered}"), replied, cx))
           .into_any_element(),
       );
+      shown.push(v_flex().id(group.clone()).group(group).gap_3().children(std::mem::take(&mut answer)).into_any_element());
     }
+    shown.extend(answer);
     shown
+  }
+
+  /// Opens the terminal under the conversation, as the header's button does.
+  fn open_terminal_drawer(&mut self, cx: &mut Context<Self>) {
+    if !self.terminal_open {
+      self.terminal_open = true;
+      cx.emit(ChatEvent::TerminalToggled);
+      cx.notify();
+    }
+  }
+
+  /// What fills the panel at the right while nothing is open in it, built like the second editor group: a strip with the plus button
+  /// that opens a surface, and under it the list of what can open. The window draws the panel around it and its maximize button.
+  pub(crate) fn render_side(&self, cx: &mut Context<Self>) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let chat = cx.entity();
+    let add = Button::new("chat-side-add")
+      .ghost()
+      .small()
+      .size_7()
+      .rounded_md()
+      .icon(IconName::Plus)
+      .tooltip("Open in this pane")
+      .accessibility_label("Open in this pane")
+      .dropdown_menu(move |menu, _, _| {
+        let terminal = chat.clone();
+        menu
+          .item(
+            PopupMenuItem::new("Terminal")
+              .icon(Icon::empty().path("icons/terminal.svg"))
+              .on_click(move |_, _, cx| terminal.update(cx, |this, cx| this.open_terminal_drawer(cx))),
+          )
+          .item(PopupMenuItem::new("Device").icon(Icon::empty().path("icons/smartphone.svg")).action(Box::new(crate::ShowSimulatorPane)))
+      });
+    let entry = |id: &'static str, label: &'static str, icon: &'static str| {
+      Button::new(id).ghost().w_full().justify_start().icon(Icon::empty().path(icon).text_color(muted)).label(label)
+    };
+    v_flex().size_full().child(h_flex().flex_none().h_10().px_2().items_center().child(add)).child(
+      v_flex().flex_1().min_h_0().items_center().justify_center().child(
+        v_flex()
+          .w(rems(16.))
+          .gap_1()
+          .child(Label::new("Open a surface").font_weight(FontWeight::SEMIBOLD).text_center().pb_2())
+          .child(
+            entry("chat-surface-terminal", "Terminal", "icons/terminal.svg").on_click(cx.listener(|this, _, _, cx| this.open_terminal_drawer(cx))),
+          )
+          .child(
+            entry("chat-surface-device", "Device", "icons/smartphone.svg")
+              .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ShowSimulatorPane), cx)),
+          ),
+      ),
+    )
+  }
+
+  /// Takes what was dropped on the conversation: pictures wait as thumbnails, other files and folders become chips.
+  fn dropped(&mut self, paths: &[PathBuf], _window: &mut Window, cx: &mut Context<Self>) {
+    for path in paths {
+      if is_picture(path) {
+        if !self.images.contains(path) {
+          self.images.push(path.clone());
+        }
+      } else {
+        self.attach(path.clone());
+      }
+    }
+    cx.notify();
+  }
+
+  /// Adds a file or folder to the chips above the text, once.
+  fn attach(&mut self, path: PathBuf) {
+    if self.attachments.iter().all(|(known, _)| known != &path) {
+      let directory = path.is_dir();
+      self.attachments.push((path, directory));
+    }
+  }
+
+  /// Asks for files or a folder and attaches what is chosen.
+  fn pick_attachments(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
+    cx.spawn_in(window, async move |this, cx| {
+      let Ok(Ok(Some(paths))) = chosen.await else { return };
+      let _ = this.update(cx, |this, cx| {
+        for path in paths {
+          this.attach(path);
+        }
+        cx.notify();
+      });
+    })
+    .detach();
+  }
+
+  /// Opens or closes the list for the word under the cursor, and starts the scan of the project the first time `@` is typed.
+  fn refresh_completion(&mut self, cx: &mut Context<Self>) {
+    let (text, cursor) = {
+      let input = self.input.read(cx);
+      (input.value(), input.cursor())
+    };
+    let Some(trigger) = completion::trigger(&text, cursor) else {
+      self.completion = None;
+      cx.notify();
+      return;
+    };
+    if trigger.kind == completion::Kind::File && self.files.is_empty() && self._scan.is_none() {
+      // The scan reads the disk, so it runs off the interface thread.
+      let root = self.conversation.folder.clone();
+      self._scan = Some(cx.spawn(async move |this, cx| {
+        let files = cx.background_spawn(async move { completion::scan_files(&root) }).await;
+        let _ = this.update(cx, |this, cx| {
+          this.files = files;
+          this.refresh_completion(cx);
+        });
+      }));
+    }
+    if trigger.kind == completion::Kind::Skill && self.skills.is_none() {
+      self.skills = Some(completion::load_skills(&self.conversation.folder));
+    }
+    let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]));
+    self.completion = (!entries.is_empty()).then_some(Completion { trigger, entries, active: 0 });
+    cx.notify();
+  }
+
+  /// Moves the row the keys are on, stopping at the ends.
+  fn move_completion(&mut self, step: isize, cx: &mut Context<Self>) {
+    if let Some(menu) = &mut self.completion {
+      menu.active = menu.active.saturating_add_signed(step).min(menu.entries.len() - 1);
+      cx.notify();
+    }
+  }
+
+  /// Takes a row of the list: a file becomes a chip, a skill or command replaces the word typed.
+  fn choose_completion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(menu) = self.completion.take() else { return };
+    let Some(entry) = menu.entries.get(index).cloned() else { return };
+    let (text, cursor) = {
+      let input = self.input.read(cx);
+      (input.value().to_string(), input.cursor().min(input.value().len()))
+    };
+    let (before, after) = (&text[..menu.trigger.start.min(cursor)], &text[cursor..]);
+    let replacement = match &entry.path {
+      Some(path) => {
+        self.attach(self.conversation.folder.join(path));
+        String::new()
+      }
+      None => entry.insert.clone(),
+    };
+    let text = format!("{before}{replacement}{after}");
+    self.input.update(cx, |input, cx| input.set_value(text, window, cx));
+    cx.notify();
+  }
+
+  /// The list above the box: files with their icon and folder, skills with what they do, commands with their name.
+  fn render_completion(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let menu = self.completion.as_ref()?;
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let rows = menu.entries.iter().enumerate().map(|(index, entry)| {
+      let selected = index == menu.active;
+      let lead = match (&entry.path, menu.trigger.kind) {
+        (Some(path), _) => Some(crate::file_icons::render(path, cx).into_any_element()),
+        _ => None,
+      };
+      let full = entry.detail.clone();
+      let skill = menu.trigger.kind == completion::Kind::Skill;
+      h_flex()
+        .id(("chat-completion", index))
+        .flex_none()
+        .h_8()
+        .px_2()
+        .gap_2()
+        .items_center()
+        .rounded_md()
+        .cursor_pointer()
+        .when(selected, |row| row.bg(palette.hover))
+        .hover(|row| row.bg(palette.hover))
+        .children(lead)
+        .child(Label::new(entry.label.clone()).text_sm().font_weight(FontWeight::MEDIUM).flex_none())
+        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(entry.detail.clone()))
+        .when(skill, |row| {
+          row
+            .child(
+              h_flex()
+                .flex_none()
+                .gap_1()
+                .items_center()
+                .text_xs()
+                .text_color(muted)
+                .child(Icon::empty().path("icons/user.svg").size_3())
+                .child(entry.group),
+            )
+            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+        })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| this.choose_completion(index, window, cx)))
+    });
+    Some(
+      v_flex()
+        .id("chat-completion-list")
+        .absolute()
+        .bottom(relative(1.))
+        // Like the strip of a reply: it sits on the top edge of the box, narrower than it, with no line where they meet.
+        .mx_3()
+        .max_h(rems(18.))
+        .overflow_y_scroll()
+        .p_1()
+        .rounded_t_xl()
+        .border_1()
+        .border_b_0()
+        .border_color(palette.border)
+        .bg(cx.theme().background)
+        .children(rows)
+        .into_any_element(),
+    )
+  }
+
+  /// The thumbnails above the text: a cross takes one away, and a click shows it large.
+  fn render_images(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if self.images.is_empty() && self.attachments.is_empty() {
+      return None;
+    }
+    let palette = colors(cx);
+    let link = cx.theme().link;
+    // A file or folder is a chip with its name as a link; the whole path shows when the pointer rests on it.
+    let chips: Vec<AnyElement> = self
+      .attachments
+      .iter()
+      .map(|(path, directory)| {
+        let removed = path.clone();
+        let full = SharedString::from(path.display().to_string());
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let lead = if *directory {
+          Icon::empty().path("icons/folder.svg").size_4().text_color(cx.theme().muted_foreground).into_any_element()
+        } else {
+          crate::file_icons::render(path, cx).into_any_element()
+        };
+        h_flex()
+          .id(SharedString::from(format!("chat-attachment-{}", path.display())))
+          .h_8()
+          .pl_2()
+          .pr_1()
+          .gap_1p5()
+          .items_center()
+          .rounded_md()
+          .border_1()
+          .border_color(palette.border)
+          .child(lead)
+          .child(div().text_sm().text_color(link).underline().child(name))
+          .child(
+            Button::new(SharedString::from(format!("chat-attachment-remove-{}", removed.display())))
+              .ghost()
+              .xsmall()
+              .rounded_full()
+              .icon(IconName::Close)
+              .tooltip("Remove")
+              .on_click(cx.listener(move |this, _, _, cx| {
+                this.attachments.retain(|(path, _)| path != &removed);
+                cx.notify();
+              })),
+          )
+          .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+          .into_any_element()
+      })
+      .collect();
+    let thumbs = self.images.iter().map(|path| {
+      let (shown, removed) = (path.clone(), path.clone());
+      let id = SharedString::from(format!("chat-image-{}", path.display()));
+      let group = id.clone();
+      div()
+        .id(id)
+        .group(group.clone())
+        .relative()
+        .size_16()
+        .flex_none()
+        .rounded_lg()
+        .overflow_hidden()
+        .border_1()
+        .border_color(palette.border)
+        .cursor_pointer()
+        .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+        // A magnifier shows over the picture under the pointer: a click opens it large.
+        .child(
+          div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::black().opacity(0.4))
+            .opacity(0.)
+            .group_hover(group, |cover| cover.opacity(1.))
+            .child(Icon::empty().path("icons/zoom-in.svg").size_5().text_color(gpui_kit::white())),
+        )
+        .child(
+          div().absolute().top_1().right_1().child(
+            Button::new(SharedString::from(format!("chat-image-remove-{}", removed.display())))
+              .xsmall()
+              .rounded_full()
+              .icon(IconName::Close)
+              .tooltip("Remove")
+              .on_click(cx.listener(move |this, _, _, cx| {
+                this.images.retain(|image| image != &removed);
+                cx.stop_propagation();
+                cx.notify();
+              })),
+          ),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+          this.preview = Some(shown.clone());
+          cx.notify();
+        }))
+    });
+    Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(thumbs).children(chips).into_any_element())
   }
 
   /// Puts an earlier message back into the box, to be changed and sent as a new one.
@@ -539,31 +1004,33 @@ impl Chat {
   }
 
   /// Short lines at the right edge, one for each message of the user: hovering shows it and a click scrolls to its turn.
-  fn render_prompts(&self, prompts: &[(usize, SharedString)], cx: &mut Context<Self>) -> Div {
+  fn render_prompts(&self, prompts: &[(usize, SharedString, SharedString)], cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     // At the end of the transcript the last one is current, however much of the one before is still in sight.
     let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(1.).to_pixels(FONT_SIZE);
     let top = if at_end { usize::MAX } else { self.scroll.top_item() };
-    let current = prompts.iter().rev().find(|(turn, _)| *turn <= top).map(|(turn, _)| *turn);
-    let lines = prompts.iter().map(|(turn, message)| {
-      let (turn, message) = (*turn, message.clone());
+    let current = prompts.iter().rev().find(|(turn, ..)| *turn <= top).map(|(turn, ..)| *turn);
+    let lines = prompts.iter().map(|(turn, message, answer)| {
+      let (turn, message, answer) = (*turn, message.clone(), answer.clone());
       let shown = current == Some(turn);
       h_flex()
         .id(SharedString::from(format!("chat-prompt-{turn}")))
         .w_6()
         .h_2()
-        .justify_end()
+        .justify_start()
         .items_center()
         .cursor_pointer()
         .child(div().h_0p5().rounded_full().map(|line| if shown { line.w_5().bg(palette.text) } else { line.w_3().bg(muted.opacity(0.5)) }))
-        .tooltip(move |window, cx| Tooltip::new(message.clone()).build(window, cx))
+        // A card with the message and the start of its answer opens beside the line.
+        .tooltip(move |_, cx| cx.new(|_| PromptCard { title: message.clone(), preview: answer.clone() }).into())
         .on_click(cx.listener(move |this, _, _, cx| {
           this.scroll.scroll_to_top_of_item(turn);
           cx.notify();
         }))
     });
-    div().absolute().top_0().bottom_0().right_3().flex().items_center().child(v_flex().items_end().gap_0p5().children(lines))
+    // At the left edge, where the card has room to open to the right.
+    div().absolute().top_0().bottom_0().left_3().flex().items_center().child(v_flex().items_start().gap_0p5().children(lines))
   }
 
   /// The line that says how long the assistant worked, opening to the tools it used.
@@ -786,7 +1253,7 @@ impl Chat {
   fn render_box(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let written = !self.input.read(cx).value().trim().is_empty();
+    let written = !self.input.read(cx).value().trim().is_empty() || !self.images.is_empty() || !self.attachments.is_empty();
     // Gray while there is nothing to send, filled once there is.
     let send = if self.conversation.working {
       Button::new("chat-stop")
@@ -798,9 +1265,15 @@ impl Chat {
     } else {
       crate::message_box::send_button("chat-send", written, "Send", cx.listener(|this, _, window, cx| this.submit(window, cx)), cx)
     };
-    let (folder, input) = (self.conversation.folder.clone(), self.input.clone());
-    let attach =
-      attach_button("chat-attach", move |directories, window, cx| mention_files(input.clone(), folder.clone(), directories, window, cx), cx);
+    // The chat is told what to attach through its handle, so that the files become chips and not text.
+    let chat = cx.entity().downgrade();
+    let attach = attach_button(
+      "chat-attach",
+      move |directories, window, cx| {
+        let _ = chat.update(cx, |chat, cx| chat.pick_attachments(directories, window, cx));
+      },
+      cx,
+    );
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
     let reply = self.replying.clone().map(|text| {
       let preview: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -828,19 +1301,58 @@ impl Chat {
         )))
     });
     let send = h_flex().gap_1().items_center().child(send);
-    v_flex().w_full().children(reply).child(message_card(
-      &self.input,
-      attach,
-      h_flex().gap_1().items_center().children(self.model_button(cx)).child(send),
-      cx,
-    ))
+    // See-through, so that the messages show under it.
+    v_flex()
+      .relative()
+      .w_full()
+      // While the list is open, the keys move in it and a row is taken with Enter; otherwise they reach the field as always.
+      .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
+        if this.completion.is_some() {
+          this.move_completion(-1, cx);
+          cx.stop_propagation();
+        }
+      }))
+      .capture_action(cx.listener(|this, _: &MoveDown, _, cx| {
+        if this.completion.is_some() {
+          this.move_completion(1, cx);
+          cx.stop_propagation();
+        }
+      }))
+      .capture_action(cx.listener(|this, _: &Enter, window, cx| {
+        if let Some(active) = this.completion.as_ref().map(|menu| menu.active) {
+          this.choose_completion(active, window, cx);
+          cx.stop_propagation();
+        }
+      }))
+      .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+        if this.completion.take().is_some() {
+          cx.notify();
+          cx.stop_propagation();
+        }
+      }))
+      .children(self.render_completion(cx))
+      .children(reply)
+      .child(
+        message_card_with(
+          self.render_images(cx),
+          &self.input,
+          attach,
+          h_flex().gap_1().items_center().children(self.model_button(cx)).child(send),
+          cx,
+        )
+        // The theme's own background is see-through, so the box is filled with the same color made solid: the messages must not show
+        // through it.
+        .bg(Hsla { a: 1., ..cx.theme().background }),
+      )
   }
 
   /// The title bar of the conversation.
   fn render_header(&self, cx: &mut Context<Self>) -> Div {
     let project = self.conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { self.conversation.title.clone() };
+    // No line under the header: the messages start right below it.
     header_bar(cx)
+      .border_b_0()
       // The project and the conversation, as a path.
       .child(
         h_flex()
@@ -902,11 +1414,19 @@ impl Render for Chat {
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     // Each turn is one child of the scrolled column, so that a prompt line can scroll to it.
     let mut turns: Vec<AnyElement> = Vec::new();
-    let mut prompts: Vec<(usize, SharedString)> = Vec::new();
+    let mut prompts: Vec<(usize, SharedString, SharedString)> = Vec::new();
     for (number, &start) in starts.iter().enumerate() {
       let end = starts.get(number + 1).copied().unwrap_or(items.len());
       if let Item::User { text, .. } = &items[start] {
-        prompts.push((turns.len(), text.chars().take(120).collect::<String>().into()));
+        let answer = items[start..end].iter().find_map(|item| match item {
+          Item::Reply { text, .. } => Some(text.split_whitespace().collect::<Vec<_>>().join(" ")),
+          _ => None,
+        });
+        prompts.push((
+          turns.len(),
+          text.chars().take(120).collect::<String>().into(),
+          answer.unwrap_or_default().chars().take(240).collect::<String>().into(),
+        ));
       }
       let shown = self.render_turn(start, &items[start..end], number + 1 == starts.len(), cx);
       turns.push(column().py_2().gap_3().children(shown).into_any_element());
@@ -917,38 +1437,58 @@ impl Render for Chat {
     }
     let prompts = (prompts.len() > 1).then(|| self.render_prompts(&prompts, cx));
     let summary = self.summary_open.then(|| self.render_summary(cx));
-    let conversation = v_flex()
-      .flex_1()
-      .min_w_0()
-      .h_full()
-      .child(self.render_header(cx))
-      .child(
-        div()
-          .relative()
-          .flex_1()
-          .min_h_0()
-          .child(v_flex().id("chat-messages").size_full().items_center().py_2().overflow_y_scroll().track_scroll(&self.scroll).children(turns))
-          .children(prompts),
-      )
-      .child(v_flex().w_full().flex_none().items_center().pb_3().child(column().child(self.render_box(cx))));
-    // The details are a card over the messages, under the header's button; the panel at the right edge has its own column.
-    let side = self.side_open.then(|| {
-      v_flex()
-        .id("chat-side-panel")
-        .flex_none()
-        .w(rems(22.))
-        .h_full()
-        .items_center()
-        .justify_center()
-        .border_l_1()
-        .border_color(crate::theme::colors(cx).border)
-        .child(Label::new("Nothing is open here yet.").text_color(cx.theme().muted_foreground))
+    // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
+    // last one can be read.
+    let room = rems(if self.images.is_empty() { 11. } else { 16. });
+    let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(2.).to_pixels(FONT_SIZE);
+    let to_end = (!at_end).then(|| {
+      Button::new("chat-scroll-end")
+        .small()
+        .rounded_full()
+        .outline()
+        .bg(cx.theme().background)
+        .icon(Icon::empty().path("icons/chevron-down.svg"))
+        .label("Scroll to end")
+        .on_click(cx.listener(|this, _, _, cx| {
+          this.scroll.scroll_to_bottom();
+          cx.notify();
+        }))
     });
+    let conversation = v_flex().flex_1().min_w_0().h_full().child(self.render_header(cx)).child(
+      div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .child(
+          v_flex()
+            .id("chat-messages")
+            .size_full()
+            .items_center()
+            .pt_2()
+            .pb(room)
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            // The button and the rail follow the scroll.
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .children(turns),
+        )
+        .children(prompts)
+        // The scrollbar over the right edge: shown while the messages scroll, faded out when they rest.
+        .child(div().absolute().inset_0().child(
+          Scrollbar::new(&self.scroll).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
+        ))
+        .child(
+          v_flex().absolute().bottom_0().left_0().right_0().items_center().gap_2().pb_6().children(to_end).child(column().child(self.render_box(cx))),
+        ),
+    );
+    // The details are a card over the messages, under the header's button; the panel at the right edge has its own column.
     h_flex()
       .id("chat-view")
+      .relative()
       .size_full()
       .bg(crate::theme::surface(cx.theme().background, cx))
+      // Pictures dropped on the conversation wait above the text; other files become mentions.
+      .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths.paths(), window, cx)))
       .child(h_flex().relative().flex_1().min_w_0().h_full().child(conversation).children(summary))
-      .children(side)
   }
 }

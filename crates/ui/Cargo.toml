@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 ws-activity.workspace = true
+jiff.workspace = true
 ws-simulations.workspace = true
 ws-product.workspace = true
 ws-process.workspace = true

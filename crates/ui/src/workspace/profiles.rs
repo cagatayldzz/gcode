@@ -33,7 +33,7 @@ impl Workspace {
       // The letter sits in the middle of the ring: a flex box with a line as tall as the text, not the Kit's avatar text box.
       .child(
         div()
-          .size_7()
+          .size_6()
           .flex()
           .items_center()
           .justify_center()

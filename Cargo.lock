@@ -9782,6 +9782,7 @@ dependencies = [
  "gpui-kit-assets",
  "ignore",
  "image",
+ "jiff 1.1.1",
  "lsp-types",
  "objc2-foundation 0.3.2",
  "proptest",

@@ -199,21 +199,16 @@ impl Chat {
     });
     div()
       .id("chat-summary")
-      .absolute()
-      .top(rems(0.75))
-      .right_3()
-      .w(rems(19.))
+      // A column at the right of the conversation, which gives up that width; under the header (as tall as `header_bar`), so that
+      // the card never covers its buttons.
+      .flex_none()
+      .h_full()
+      .pt(rems(3.))
+      .pr_3()
+      .pl_1()
+      .w(rems(20.))
       .child(
-        v_flex()
-          .w_full()
-          .rounded_xl()
-          .border_1()
-          .border_color(palette.border)
-          .bg(cx.theme().background)
-          .shadow_md()
-          .child(top)
-          .child(middle)
-          .children(files),
+        v_flex().w_full().rounded_xl().border_1().border_color(palette.border).bg(cx.theme().background).child(top).child(middle).children(files),
       )
       .into_any_element()
   }
