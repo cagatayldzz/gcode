@@ -274,13 +274,17 @@ impl EditorPanel {
       let install = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == server.family).map(|adapter| adapter.install).unwrap_or_default();
       // The server's own sentence often ends with a full stop already, and the message adds its own.
       let reason = if detail.is_empty() { "it stopped right after it was started".to_string() } else { detail.trim_end_matches('.').to_string() };
-      window.push_notification(
-        crate::failure(format!(
+      // A program that is simply not installed gets a short sentence with the fix, not the toolchain's own long error.
+      let missing = ["Unknown binary", "not found", "No such file"].iter().any(|marker| reason.contains(marker));
+      let message = if missing && !install.is_empty() {
+        format!("The {} language server is not installed. Install it with `{install}`, then disable and enable language servers.", server.family)
+      } else {
+        format!(
           "The {} language server could not start: {reason}. Install it with `{install}`, then disable and enable language servers.",
           server.family
-        )),
-        cx,
-      );
+        )
+      };
+      window.push_notification(crate::failure(message), cx);
       return None;
     }
     let wait = self.language_restarts.entry(server.key()).or_default().next(std::time::Instant::now());

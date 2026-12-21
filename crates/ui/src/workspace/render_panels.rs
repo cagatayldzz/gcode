@@ -206,7 +206,11 @@ impl Workspace {
   }
 
   /// Render the visible rows of the active project's Explorer and their actions.
-  pub(super) fn render_explorer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn render_explorer(&self, cx: &mut Context<Self>) -> AnyElement {
+    // Without a project there is nothing to list: no header and no actions, the main area offers the way to choose one.
+    if self.projects.active.is_none() {
+      return div().size_full().into_any_element();
+    }
     // Only the lines in view are built, laid out and drawn: a project can have thousands of entries.
     let marks = self.explorer_changed_folders();
     let list = uniform_list(

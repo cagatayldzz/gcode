@@ -5,6 +5,12 @@ use super::*;
 /// What the window shows for a project that is not open at the moment.
 #[derive(Default)]
 pub(super) struct ProjectView {
+  /// The page of the left panel (files, search, Git, extensions) this project was left on.
+  pub(super) sidebar_tab: SidebarTab,
+  /// The extension view shown when `sidebar_tab` is an extension's page.
+  pub(super) contributed_tab: Option<String>,
+  /// The page of the Git panel this project was left on.
+  pub(super) git_view: GitView,
   pub(super) terminal_open: bool,
   pub(super) terminal_place: TerminalPlace,
   pub(super) split_open: bool,
@@ -63,6 +69,9 @@ impl Workspace {
   /// Keep what the window shows for `root`, the project being left.
   fn leave_project(&mut self, root: &Path, cx: &mut Context<Self>) {
     let view = ProjectView {
+      sidebar_tab: self.sidebar_tab,
+      contributed_tab: self.contributed_tab.clone(),
+      git_view: self.git_view,
       terminal_open: self.terminal_open,
       terminal_place: self.terminal_place,
       split_open: self.split_open,
@@ -94,8 +103,11 @@ impl Workspace {
     let terminal_dock = self.settings.read(cx).preferences.terminal_dock;
     let (view, draft) = after.as_ref().map(|root| self.retained.enter(root)).unwrap_or_default();
     let view = view.unwrap_or_else(|| ProjectView { terminal_place: terminal_dock, ..ProjectView::default() });
-    // The left panel is not the project's: whatever it shows (the files, Git, search) stays when another project is opened, and so
-    // does the Git panel's page, so the work goes on in the same view.
+    // The left panel belongs to the project: it opens on the page (files, Git, search, an extension) and the Git view that this
+    // project was left on, and a project opened for the first time starts on the files.
+    self.sidebar_tab = view.sidebar_tab;
+    self.contributed_tab = view.contributed_tab;
+    self.git_view = view.git_view;
     self.system_terminal = false;
     self.terminal_open = view.terminal_open;
     self.terminal_place = view.terminal_place;
