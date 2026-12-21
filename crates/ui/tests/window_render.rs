@@ -1691,6 +1691,9 @@ fn settings_open_in_a_modal_over_the_window_and_close_returns_to_it(cx: &mut Tes
     window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
     window.render_frame(cx);
     assert!(window.try_find("custom-colors").is_some(), "the theme settings are on the Appearance page");
+    for id in ["scheme-system", "scheme-light", "scheme-dark", "theme-own", "theme-github", "theme-carbon"] {
+      assert!(window.try_find(id).is_some(), "{id} is a card of the Appearance page");
+    }
     window.click("settings-close", cx);
   })
   .unwrap();

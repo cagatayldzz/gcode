@@ -12,9 +12,21 @@ const PLACES: [(&str, &str, &str, bool); 2] = [
   ("Local", "The project's folder: files and branch are shared", "icons/laptop.svg", false),
 ];
 
-/// A quiet button with a caret, a little larger than the Kit's small size, so that the choices under the box are easy to hit.
+/// A soft pill with a caret, larger than the Kit's small size, so that the choices under the box are easy to hit: a faint fill and
+/// edge, and the Kit's own hover.
 fn chip(id: &'static str, cx: &App) -> Button {
-  Button::new(id).ghost().h_8().px_2p5().rounded_md().text_color(cx.theme().muted_foreground).dropdown_caret(true)
+  let palette = colors(cx);
+  Button::new(id)
+    .ghost()
+    .h_9()
+    .px_3()
+    .rounded_lg()
+    .border_1()
+    .border_color(palette.border)
+    // Drawn the way it looks under the pointer, so that it reads as a control before it is touched.
+    .bg(palette.hover)
+    .text_color(palette.text)
+    .dropdown_caret(true)
 }
 
 impl Workspace {
@@ -76,11 +88,10 @@ impl Workspace {
     h_flex()
       .w_full()
       .max_w(rems(40.))
-      .px_1()
       .gap_2()
       .items_center()
       .justify_between()
-      .child(h_flex().gap_1().items_center().child(project).child(place))
+      .child(h_flex().gap_2().items_center().child(project).child(place))
       .children(self.render_branch_choice(composer, cx))
       .into_any_element()
   }

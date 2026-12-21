@@ -37,9 +37,10 @@ use gpui_kit::{
 };
 use std::path::PathBuf;
 use ws_storage::{
-  Experiment, FontChoice, PaletteChoice, Preferences, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE, DEFAULT_TERMINAL_SCROLLBACK,
-  FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK,
+  Experiment, FontChoice, Preferences, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK,
 };
+
+mod appearance;
 
 /// The pages of Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -402,38 +403,6 @@ impl SettingsWindow {
       )
   }
 
-  /// Options side by side, the chosen one filled: a press stores the pressed one.
-  fn choices<T: Copy + PartialEq + 'static>(
-    &self,
-    id: &'static str,
-    options: &[(&'static str, T)],
-    current: T,
-    set: fn(&mut Preferences, T),
-    cx: &App,
-  ) -> impl IntoElement {
-    let palette = colors(cx);
-    h_flex().gap_1().children(options.iter().map(|&(label, choice)| {
-      let store = self.store.clone();
-      Button::new(SharedString::from(format!("{id}-{label}")))
-        .label(label)
-        .small()
-        .when(current == choice, |button| {
-          // The kit paints a custom button's own background at a fifth of its strength, so the fill is set apart.
-          button
-            .custom(
-              ButtonCustomVariant::new(cx)
-                .color(palette.accent)
-                .foreground(palette.on_accent)
-                .hover(palette.accent_hover)
-                .active(palette.accent_hover),
-            )
-            .bg(palette.accent)
-        })
-        .when(current != choice, |button| button.outline())
-        .on_click(move |_, _, cx| store.update(cx, |preferences| set(preferences, choice)))
-    }))
-  }
-
   /// The choice of interface language.
   fn language_control(&self, cx: &App) -> impl IntoElement {
     let current = crate::strings::Locale::from_tag(&self.store.0.read(cx).preferences.locale);
@@ -577,70 +546,27 @@ impl SettingsWindow {
     v_flex().gap_6().child(card(&palette, rows)).child(others)
   }
 
-  /// Build the theme and font settings.
-  fn appearance(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let preferences = self.store.preferences(cx);
-    let family = self.choices(
-      "palette",
-      &[("GitHub", PaletteChoice::GitHub), ("Carbon", PaletteChoice::Carbon)],
-      preferences.palette,
-      |preferences, choice| preferences.palette = choice,
-      cx,
-    );
-    let mode = self.choices(
-      "theme",
-      &[("System", ThemeChoice::System), ("Light", ThemeChoice::Light), ("Dark", ThemeChoice::Dark)],
-      preferences.theme,
-      |preferences, choice| preferences.theme = choice,
-      cx,
-    );
-    let custom = Button::new("custom-colors")
-      .label("Edit…")
-      .small()
-      .outline()
-      .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::EditThemeColors), cx));
-    let themes = card(
-      &palette,
-      vec![
-        row("Theme", "The colors of the app, each with a light and a dark look.", family, &palette),
-        row("Appearance", "System follows the macOS appearance.", mode, &palette),
-        row("Custom colors", "Change single colors on top of the theme.", custom, &palette),
-        row("Window opacity", "Lower lets more of the desktop show through the glass. Dark appearance only.", self.opacity_control(cx), &palette),
-      ],
-    );
-    let fonts = card(
-      &palette,
-      vec![
-        row("Interface font", "Menus, lists and text.", self.font_picker(cx), &palette),
-        row("Code font", "Diffs, the editor, file previews and terminals.", self.code_font_picker(cx), &palette),
-        row(
-          "Code size",
-          "The size of code in the editor and in a file's changes.",
-          self.size_control("code-size", DEFAULT_CODE_FONT_SIZE, |preferences| &mut preferences.code_font_size, cx),
-          &palette,
-        ),
-        row(
-          "Explorer size",
-          "The size of file and folder names in Explorer.",
-          self.size_control("explorer-size", DEFAULT_EXPLORER_FONT_SIZE, |preferences| &mut preferences.explorer_font_size, cx),
-          &palette,
-        ),
-        self.font_preview(cx),
-      ],
-    );
-    v_flex().gap_6().child(group("Theme", themes)).child(group("Fonts", fonts))
-  }
-
-  /// The slider of the window's opacity with its percentage.
+  /// The slider of the window's opacity with its percentage in a small box before it.
   fn opacity_control(&self, cx: &App) -> impl IntoElement {
     let percent = self.store.0.read(cx).preferences.window_opacity;
+    let palette = colors(cx);
     h_flex()
       .gap_3()
       .items_center()
-      .child(div().w_48().child(Slider::new(&self.opacity)))
       // A fixed width: a label that grew and shrank with the digits would move the slider under the pointer while it is dragged.
-      .child(div().w_10().flex_none().text_right().child(Label::new(format!("{percent}%")).text_color(colors(cx).text_secondary)))
+      .child(
+        div()
+          .w_12()
+          .flex_none()
+          .py_0p5()
+          .text_center()
+          .rounded_md()
+          .bg(palette.surface_alt)
+          .font_family(cx.theme().mono_font_family.clone())
+          .text_size(FONT_SIZE_SM)
+          .child(format!("{percent}%")),
+      )
+      .child(div().w_48().child(Slider::new(&self.opacity)))
   }
 
   /// The menu of the interface fonts.

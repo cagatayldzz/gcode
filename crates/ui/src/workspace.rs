@@ -480,6 +480,10 @@ pub struct Workspace {
   projects_menu_open: bool,
   /// Where the button of the project menu was last laid out, which the menu is placed under.
   projects_menu_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// The same for the funnel of the thread column, which opens the same menu under itself.
+  projects_menu_column_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// Whether the open menu belongs to the funnel of the thread column rather than the button of the title band.
+  projects_menu_from_column: bool,
   /// The search field of the project menu.
   project_filter: Entity<InputState>,
   /// The projects the sessions of that column are narrowed to, in the order they were chosen; empty lists every project.
@@ -827,6 +831,8 @@ impl Workspace {
       navigator_search: navigator_search.clone(),
       projects_menu_open: false,
       projects_menu_bounds: Rc::default(),
+      projects_menu_column_bounds: Rc::default(),
+      projects_menu_from_column: false,
       project_filter: project_filter.clone(),
       navigator_project_filter: Vec::new(),
       navigator_archived: false,
@@ -977,7 +983,8 @@ impl Workspace {
           }
         }),
         cx.subscribe_in(&composer_input, window, |this, _, event: &InputEvent, window, cx| {
-          if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+          // Enter starts the conversation, as it sends a message in one; Shift+Enter only adds a line break.
+          if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
             this.start_conversation(window, cx);
           }
         }),
@@ -1846,6 +1853,7 @@ impl Render for Workspace {
                   .size_full()
                   .relative()
                   .items_center()
+                  .child(self.render_project_switcher(self.side_shown().then(|| self.sidebar_edge.get().max(TITLE_BAR_INSET) - TITLE_BAR_INSET), cx))
                   .children(layout.map(|layout| div().absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
@@ -2055,6 +2063,13 @@ impl Workspace {
   /// The row over the editor: its tabs when they are here.
   fn render_tab_row(&self, with_tabs: bool, reviewing: bool, cx: &mut Context<Self>) -> AnyElement {
     h_flex().flex_none().w_full().child(self.render_tab_row_rest(with_tabs, reviewing, cx)).into_any_element()
+  }
+
+  /// Whether the left side is one sidebar from the top of the window down: the side panel of the code views, or the column of
+  /// threads of the activity views. The title band then stops at its edge.
+  fn side_shown(&self) -> bool {
+    let in_activity = self.activity_open || self.shown_chat.is_some() || self.composer.is_some();
+    !self.zen && ((self.sidebar_visible && !self.full_area_open()) || in_activity || self.system_terminal)
   }
 
   /// Measures the left edge of the element it is placed over into `cell`, and draws again when it moves.

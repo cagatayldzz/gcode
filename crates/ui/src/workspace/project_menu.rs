@@ -2,6 +2,7 @@
 //! each and a way to add a project. It floats under the button like the branch menu.
 
 use super::*;
+use gpui_kit::component::checkbox::Checkbox;
 
 /// The star of a project row: it stars the project or takes its star away without choosing the row.
 fn project_favorite_button(path: &Path, favorite: bool, cx: &Context<Workspace>) -> Button {
@@ -31,7 +32,8 @@ impl Workspace {
   /// Opens or closes the project menu; opening starts from an empty search field.
   pub(super) fn set_projects_menu(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
     self.projects_menu_open = open;
-    if open {
+    // Only the title band's menu has a search field to start in; the activity list's is boxes to tick.
+    if open && !self.projects_menu_from_column {
       self.project_filter.update(cx, |input, cx| input.set_value("", window, cx));
       // The search field is made on the next frame, so the focus is asked for after it.
       let filter = self.project_filter.clone();
@@ -46,15 +48,22 @@ impl Workspace {
       return None;
     }
     let workspace = cx.entity();
-    let slot = self.projects_menu_bounds.get();
+    // The menu opens under the button that was pressed.
+    let slot = if self.projects_menu_from_column { self.projects_menu_column_bounds.get() } else { self.projects_menu_bounds.get() };
     let theme = cx.theme().clone();
     let palette = colors(cx);
     let query = self.project_filter.read(cx).value().trim().to_lowercase();
-    let chosen = self.navigator_project_filter.clone();
+    // The two buttons are independent. The funnel of the thread column chooses which projects the activity list shows (several, "All
+    // projects", "No project"); the button of the title band chooses the one project that the code and Git views show.
+    let from_column = self.projects_menu_from_column;
+    let chosen = if from_column { self.navigator_project_filter.clone() } else { self.projects.active.iter().cloned().collect() };
     let none_chosen = chosen.is_empty();
     let threads = super::navigator::threads_dir();
     let without_project = chosen.contains(&threads);
-    let menu_height = (window.viewport_size().height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.).max(MENU_LIST_MAX_HEIGHT);
+    let viewport = window.viewport_size();
+    // The column's button is at the bottom of the window, so its menu opens upward and has the room above it.
+    let room = if from_column { slot.top() - MENU_GAP * 2. } else { viewport.height - slot.bottom() - BAR_BORDER - MENU_GAP * 2. };
+    let menu_height = room.max(MENU_LIST_MAX_HEIGHT);
     let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
     let visible: Vec<&Project> =
       self.navigator_projects().into_iter().filter(|project| query.is_empty() || project.name().to_lowercase().contains(&query)).collect();
@@ -80,42 +89,30 @@ impl Workspace {
         .cursor_pointer()
         .when(selected, |row| row.bg(palette.selected))
         .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-        .child(project_favorite_button(&project.path, project.favorite, cx))
-        // The project's avatar; a chosen project has a blue check over its corner.
+        // The activity list's menu has a box to tick where the title band's has the star.
+        .child(if from_column {
+          Checkbox::new(SharedString::from(format!("project-menu-check-{}", path.display()))).checked(selected).into_any_element()
+        } else {
+          project_favorite_button(&project.path, project.favorite, cx).into_any_element()
+        })
+        // The project's avatar.
         .child(
           div()
-            .relative()
             .size_5()
+            .flex()
             .flex_none()
-            .child(
-              div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_sm()
-                .text_xs()
-                .bg(crate::theme::raised(palette.surface_alt, cx))
-                .text_color(look.text)
-                .when_some(look.fill, |avatar, fill| avatar.bg(fill))
-                .child(look.letter),
-            )
-            .children(selected.then(|| {
-              div()
-                .absolute()
-                .bottom_neg_0p5()
-                .right_neg_0p5()
-                .size_3p5()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(theme.primary)
-                .child(Icon::empty().path("icons/check.svg").size_2p5().text_color(palette.on_accent))
-            })),
+            .items_center()
+            .justify_center()
+            .rounded_sm()
+            .text_xs()
+            .bg(crate::theme::raised(palette.surface_alt, cx))
+            .text_color(look.text)
+            .when_some(look.fill, |avatar, fill| avatar.bg(fill))
+            .child(look.letter),
         )
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-        .child(
+        // The folder and the settings are the title band's menu only; the activity list's rows are a box, an avatar and a name.
+        .children((!from_column).then(|| {
           Label::new(folder)
             .max_w_40()
             .text_size(FONT_SIZE_SM)
@@ -123,10 +120,10 @@ impl Workspace {
             .flex_none()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_ellipsis(),
-        )
+            .text_ellipsis()
+        }))
         // The project's settings, shown while the pointer is on the row.
-        .child(
+        .children((!from_column).then(|| {
           div().flex_none().invisible().group_hover("project-menu-row", |gear| gear.visible()).child(
             Button::new(SharedString::from(format!("project-menu-settings-{}", settings_path.display())))
               .ghost()
@@ -142,13 +139,13 @@ impl Workspace {
                   this.open_project_modal(path, window, cx);
                 })
               }),
-          ),
-        )
-        .on_click(move |event, window, cx| {
-          let many = event.modifiers().shift;
+          )
+        }))
+        .on_click(move |_, window, cx| {
           workspace.update(cx, |this, cx| {
-            // Shift adds the project to the chosen ones, or takes it away, and leaves the menu open for the next.
-            if many {
+            if from_column {
+              // The row is the box's label: it ticks or clears the project in the activity list's choice and leaves the menu open for the
+              // next one. The open project stays.
               match this.navigator_project_filter.iter().position(|chosen| chosen == &path) {
                 Some(at) => {
                   this.navigator_project_filter.remove(at);
@@ -159,8 +156,7 @@ impl Workspace {
               return;
             }
             this.projects_menu_open = false;
-            this.navigator_project_filter = vec![path.clone()];
-            // The project is opened too (the folder tree, the Git panel and the editor follow the choice), on the page that was showing.
+            // The project is opened: the folder tree, the Git panel and the editor follow the choice, on the page that was showing.
             this.select_project_keeping_view(path.clone(), window, cx);
             cx.notify();
           })
@@ -169,7 +165,7 @@ impl Workspace {
     };
     let mut rows: Vec<AnyElement> = Vec::new();
     // "All projects" lifts the limit of the cards without opening a project; it stays first and is shown while the search is empty or matches it.
-    if query.is_empty() || "all projects".contains(&query) {
+    if from_column && (query.is_empty() || "all projects".contains(&query)) {
       let workspace = workspace.clone();
       let selected = none_chosen;
       rows.push(
@@ -184,11 +180,10 @@ impl Workspace {
           .cursor_pointer()
           .when(selected, |row| row.bg(palette.selected))
           .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+          .child(Checkbox::new("project-menu-all-check").checked(selected))
           .child(Label::new("All projects").flex_1().min_w_0())
-          .children(selected.then(|| Icon::empty().path("icons/check.svg").size_4().text_color(theme.muted_foreground).flex_none()))
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
-              this.projects_menu_open = false;
               this.navigator_project_filter.clear();
               cx.notify();
             })
@@ -197,7 +192,7 @@ impl Workspace {
       );
     }
     // "No project" lists the conversations that belong to none; it is chosen like a project, but opens none.
-    if query.is_empty() || "no project".contains(&query) {
+    if from_column && (query.is_empty() || "no project".contains(&query)) {
       let workspace = workspace.clone();
       let selected = without_project;
       rows.push(
@@ -212,13 +207,19 @@ impl Workspace {
           .cursor_pointer()
           .when(selected, |row| row.bg(palette.selected))
           .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+          .child(Checkbox::new("project-menu-none-check").checked(selected))
           .child(Icon::empty().path("icons/square-dashed.svg").size_4().text_color(theme.muted_foreground).flex_none())
           .child(Label::new("No project").flex_1().min_w_0())
-          .children(selected.then(|| Icon::empty().path("icons/check.svg").size_4().text_color(theme.muted_foreground).flex_none()))
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
-              this.projects_menu_open = false;
-              this.navigator_project_filter = vec![super::navigator::threads_dir()];
+              // Like a project it is ticked or cleared, next to the others.
+              let threads = super::navigator::threads_dir();
+              match this.navigator_project_filter.iter().position(|chosen| chosen == &threads) {
+                Some(at) => {
+                  this.navigator_project_filter.remove(at);
+                }
+                None => this.navigator_project_filter.push(threads),
+              }
               cx.notify();
             })
           })
@@ -251,17 +252,19 @@ impl Workspace {
       })
     };
     let panel = v_flex()
-      .w(MENU_WIDTH)
+      // Without the folders the activity list's menu needs less room.
+      .w(if from_column { px(240.) } else { MENU_WIDTH })
       .max_h(menu_height)
-      .child(
+      // The search and the way to add a project belong to the title band's menu; the activity list's is only boxes to tick.
+      .children((!from_column).then(|| {
         h_flex()
           .flex_none()
           .gap_2()
           .items_center()
           .p_3()
           .child(div().flex_1().child(crate::components::soft_input(&self.project_filter, cx)))
-          .child(add),
-      )
+          .child(add)
+      }))
       // The Kit draws the scrollbar inside the list when the rows overflow.
       .child(
         div().id("project-menu-list").max_h(list_height).overflow_y_scrollbar().child(
@@ -270,16 +273,6 @@ impl Workspace {
             .when(rows.is_empty(), |list| list.child(Label::new("No matching projects").px_3().py_1().text_color(theme.muted_foreground)))
             .children(rows),
         ),
-      )
-      // A line under the list tells how to choose several projects.
-      .child(
-        div()
-          .flex_none()
-          .px_3()
-          .py_2()
-          .border_t_1()
-          .border_color(theme.border)
-          .child(Label::new("Hold Shift to choose several projects").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
       );
     Some(
       deferred(
@@ -294,7 +287,8 @@ impl Workspace {
               .occlude()
               .absolute()
               .left(slot.left())
-              .top(slot.bottom() + BAR_BORDER + MENU_GAP)
+              .when(from_column, |menu| menu.bottom(viewport.height - slot.top() + MENU_GAP))
+              .when(!from_column, |menu| menu.top(slot.bottom() + BAR_BORDER + MENU_GAP))
               .bg(colors(cx).background)
               .border_1()
               .border_color(theme.border)

@@ -255,3 +255,15 @@ fn adopting_an_appearance_leaves_the_other_settings_alone() {
   assert_eq!((mine.window_opacity, mine.code_font.as_str(), mine.code_font_size), (80, "Menlo", 15));
   assert!(mine.auto_save, "settings outside Appearance are kept");
 }
+
+/// The product's own palette is saved and read back, and an unknown palette name still gives the default.
+#[test]
+fn the_own_palette_round_trips_and_unknown_names_use_the_default() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("preferences.json");
+  let own = Preferences { palette: PaletteChoice::Own, ..Preferences::default() };
+  own.save(&file).unwrap();
+  assert_eq!(Preferences::load(&file).palette, PaletteChoice::Own);
+  std::fs::write(&file, r#"{"palette":"nothing-like-it"}"#).unwrap();
+  assert_eq!(Preferences::load(&file).palette, PaletteChoice::default());
+}
