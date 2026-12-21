@@ -70,7 +70,7 @@ mod operation;
 mod staging;
 mod worktrees;
 pub use staging::{change_index, change_index_hunks, staging_diff, HunkSpan, StageDiff, StageSide};
-pub use worktrees::{add_worktree, add_worktree_at_commit, head_commit_id, remove_worktree, worktrees, Worktree};
+pub use worktrees::{add_worktree, add_worktree_at_commit, branch_commit_id, head_commit_id, remove_worktree, worktree_parent, worktrees, Worktree};
 
 pub use history_edit::{
   commit_sequence, history_head, rebase_onto, reset_to_commit, rewrite_commit_sequence, CommitSequence, HistoryHead, ResetMode, RewriteCommit,
@@ -87,7 +87,7 @@ pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchR
 
 // The working tree's state: what changed, what waits to be synchronized and what is ignored.
 mod status;
-pub use status::{quick_status, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
+pub use status::{line_counts, quick_status, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
 
 // Patches and file versions of the working tree.
 mod diff;
@@ -111,7 +111,9 @@ pub(crate) use command::{describe_git, describe_output, finish, last_line, overw
 
 // Operations with a remote, and the address of it.
 mod remote;
-pub use remote::{clone, clone_with_progress, fetch, pull, pull_over_local_changes, push, remote_url, repository_name, set_remote_url, undo_commit};
+pub use remote::{
+  clone, clone_with_progress, fetch, pull, pull_over_local_changes, push, remote_count, remote_url, repository_name, set_remote_url, undo_commit,
+};
 // Shared with the other modules of the crate.
 pub(crate) use remote::on_remote;
 

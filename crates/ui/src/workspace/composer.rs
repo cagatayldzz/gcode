@@ -1,0 +1,492 @@
+//! The window a new conversation starts in: what to build, with which assistant, in which project, and in the project's folder or
+//! a new worktree of it. Sending opens a terminal there and runs the assistant with the message.
+
+use super::*;
+use crate::message_box::{attach_button, message_card, options_button, options_card, OnPick, Options, Pick};
+use crate::{
+  assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
+  backdrop::backdrop,
+  branch_name::branch_name,
+};
+use gpui_kit::component::menu::PopupMenuItem;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use ws_conversation::Conversation;
+use ws_git::BranchEntry;
+
+/// The choices of the conversation being written.
+pub(super) struct Composer {
+  pub project: PathBuf,
+  /// The id of the chosen assistant.
+  pub assistant: String,
+  /// Start in a new worktree instead of the project's folder.
+  pub worktree: bool,
+  /// The chosen model and mode of the assistant; `None` leaves them to it.
+  pub model: Option<usize>,
+  pub mode: Option<usize>,
+  /// How hard the model may think; `None` is the user's setting for the assistant.
+  pub effort: Option<usize>,
+  /// The card of the model, its reasoning and its permissions is open.
+  pub options_open: bool,
+  /// The branch a new worktree starts from; `None` is what is checked out.
+  pub base: Option<String>,
+  /// The local branches of the project, once they are read.
+  pub branches: Vec<BranchEntry>,
+  /// The list of branches is open.
+  pub branch_open: bool,
+  /// The new worktree being made, from sending until the conversation starts.
+  pub progress: Option<Progress>,
+}
+
+/// The steps of making a worktree and how long each finished one took.
+pub(super) struct Progress {
+  pub branch: String,
+  pub from: String,
+  pub started: Instant,
+  pub done: Vec<Duration>,
+}
+
+/// The steps shown while a worktree is made, in their order.
+const STEPS: [&str; 3] = ["Preparing", "Checking branch name", "Creating git worktree"];
+
+/// The size of the field of characters: enough to fill a large display.
+const BACKDROP: (usize, usize) = (220, 90);
+
+impl Workspace {
+  /// The assistants the project has not switched off.
+  fn enabled_assistants(&self, project: &Path, cx: &App) -> Vec<Assistant> {
+    let off = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.disabled_assistants.clone()).unwrap_or_default();
+    enabled(&self.settings.read(cx).preferences.agents).into_iter().filter(|assistant| !off.contains(&assistant.id)).collect()
+  }
+
+  /// Opens the window for a new conversation in `project`.
+  pub(super) fn open_composer(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
+    let agents = self.settings.read(cx).preferences.agents.clone();
+    let offered = self.enabled_assistants(&project, cx);
+    let found = |id: &String| offered.iter().find(|assistant| &assistant.id == id);
+    let assistant = previous.as_ref().and_then(found).or_else(|| found(&agents.default_agent)).or_else(|| offered.first()).cloned();
+    let (model, mode) = assistant
+      .as_ref()
+      .map_or((None, None), |assistant| (named(&assistant.models, &agents.provider(&assistant.id).model), default_mode(assistant, &agents)));
+    let assistant = assistant.map(|assistant| assistant.id).unwrap_or_default();
+    self.leave_settings();
+    // Every conversation gets a branch of its own where the project can have one; a folder without a commit cannot.
+    let worktree = agents.worktree && ws_git::head_commit_id(&project).is_ok();
+    let root = project.clone();
+    self.composer = Some(Composer {
+      project,
+      assistant,
+      worktree,
+      model,
+      mode,
+      effort: None,
+      options_open: false,
+      base: None,
+      branches: Vec::new(),
+      branch_open: false,
+      progress: None,
+    });
+    self.composer_branch_search.update(cx, |search, cx| search.set_value("", window, cx));
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move {
+        // Only local branches can start a worktree here.
+        let mut entries = ws_git::branch_entries(&root).unwrap_or_default();
+        entries.retain(|entry| entry.remote.is_none());
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.time));
+        entries
+      }
+    });
+    cx.spawn(async move |this, cx| {
+      let branches = work.await;
+      let _ = this.update(cx, |this, cx| {
+        if let Some(composer) = this.composer.as_mut().filter(|composer| composer.project == root) {
+          composer.branches = branches;
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+    let input = self.composer_input.clone();
+    window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
+    cx.notify();
+  }
+
+  /// Starts the conversation that was written: in a new worktree first when that was asked for.
+  pub(super) fn start_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(composer) = self.composer.as_ref().filter(|composer| composer.progress.is_none()) else { return };
+    let (project, chosen, worktree) = (composer.project.clone(), composer.assistant.clone(), composer.worktree);
+    let Some(assistant) = self.enabled_assistants(&project, cx).into_iter().find(|assistant| assistant.id == chosen) else {
+      window.push_notification(crate::failure("Every assistant is switched off for this project. Turn one on in Project settings."), cx);
+      return;
+    };
+    let agents = self.settings.read(cx).preferences.agents.clone();
+    // The choice made in the box wins over the one in the settings.
+    let effort =
+      composer.effort.or_else(|| named(&assistant.efforts, &agents.provider(&assistant.id).effort)).and_then(|at| assistant.efforts.get(at));
+    let account = agents.selected_account(&assistant.id).cloned();
+    let options: Vec<Choice> = [composer.model.and_then(|at| assistant.models.get(at)), composer.mode.and_then(|at| assistant.modes.get(at)), effort]
+      .into_iter()
+      .flatten()
+      .cloned()
+      .collect();
+    let base = composer.base.clone();
+    let message = self.composer_input.read(cx).value().to_string();
+    // A terminal gets the chosen account as a variable in front of the program.
+    let prefix = account
+      .as_ref()
+      .zip(assistant.account.as_ref())
+      .map(|(account, commands)| format!("{}={} ", commands.variable, quoted(&account.folder().to_string_lossy())));
+    let line = |setup: &str| {
+      let mut command = assistant.clone();
+      command.program = format!("{}{}", prefix.as_deref().unwrap_or_default(), assistant.program);
+      command_line(&command, &options.iter().collect::<Vec<_>>(), &message, setup)
+    };
+    // An assistant that talks in JSON lines is shown as a conversation; the others run in a terminal.
+    let conversation = (agents.chat && !assistant.chat.is_empty()).then(|| {
+      let mut conversation = Conversation::new(project.clone(), project.clone(), &assistant.id);
+      conversation.model = composer.model.and_then(|at| assistant.models.get(at)).map(|choice| choice.name.clone());
+      conversation.mode = composer.mode.and_then(|at| assistant.modes.get(at)).map(|choice| choice.name.clone());
+      conversation.effort = effort.map(|choice| choice.name.clone());
+      conversation.account = account.as_ref().map(|account| account.id.clone());
+      conversation
+    });
+    if conversation.is_some() && message.trim().is_empty() {
+      window.push_notification(crate::failure("Write the first message."), cx);
+      return;
+    }
+    if !worktree {
+      if let Some(conversation) = conversation {
+        self.clear_composer(window, cx);
+        self.begin_chat(conversation, message, window, cx);
+        return;
+      }
+      self.run_conversation(project, line(""), window, cx);
+      return;
+    }
+    let setup = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.worktree_setup.clone()).unwrap_or_default();
+    let folder = project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let parent = ws_storage::data_dir().join("worktrees").join(folder);
+    let wanted = branch_name(&message);
+    let line = line(&setup);
+    let chat_setup = conversation.is_some().then(|| setup.clone());
+    let from = base.clone().or_else(|| self.current_branch(&project)).unwrap_or_else(|| "HEAD".into());
+    if let Some(composer) = &mut self.composer {
+      composer.progress = Some(Progress { branch: wanted.clone(), from, started: Instant::now(), done: Vec::new() });
+    }
+    cx.notify();
+    cx.spawn_in(window, async move |this, cx| {
+      let prepare = {
+        let parent = parent.clone();
+        cx.background_executor().spawn(async move { std::fs::create_dir_all(parent).map_err(|error| error.to_string()) })
+      };
+      // The name from the message, numbered when a branch or a folder has it already.
+      let made = match step(&this, cx, prepare).await {
+        Ok(()) => {
+          let (project, parent) = (project.clone(), parent.clone());
+          let work = cx.background_executor().spawn(async move { free_name(&project, &parent, &wanted) });
+          step(&this, cx, work).await
+        }
+        Err(error) => Err(error),
+      };
+      let made = match made {
+        Ok(branch) => {
+          let target = parent.join(&branch);
+          let _ = this.update(cx, |this, cx| {
+            if let Some(progress) = this.composer.as_mut().and_then(|composer| composer.progress.as_mut()) {
+              progress.branch = branch.clone();
+              cx.notify();
+            }
+          });
+          let work = cx.background_executor().spawn(async move {
+            let head = match &base {
+              Some(base) => ws_git::branch_commit_id(&project, base)?,
+              None => ws_git::head_commit_id(&project)?,
+            };
+            let path = ws_git::add_worktree_at_commit(&project, &target, &branch, &head)?;
+            // A terminal runs the setup itself; a conversation has none, so it runs here. A failure is reported and the work goes on.
+            let problem = chat_setup.and_then(|command| super::worktrees::run_worktree_command(&command, &path).err());
+            Ok((path, problem))
+          });
+          step(&this, cx, work).await
+        }
+        Err(error) => Err(error),
+      };
+      let _ = this.update_in(cx, |this, window, cx| match made {
+        Ok((path, problem)) => {
+          if let Some(problem) = problem {
+            window.push_notification(crate::failure(format!("The worktree's setup command failed: {problem}")), cx);
+          }
+          match conversation {
+            Some(mut conversation) => {
+              conversation.folder = path;
+              this.clear_composer(window, cx);
+              this.refresh_worktree_parents();
+              this.load_project_status(cx);
+              this.begin_chat(conversation, message, window, cx);
+            }
+            None => this.run_conversation(path, line, window, cx),
+          }
+        }
+        Err(error) => {
+          // The message is still there to send again.
+          if let Some(composer) = &mut this.composer {
+            composer.progress = None;
+          }
+          window.push_notification(crate::failure(format!("Could not create the worktree: {error}")), cx);
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+  }
+
+  /// The branch checked out in a project, as far as it has been read.
+  fn current_branch(&self, project: &Path) -> Option<String> {
+    match &self.git {
+      Some(git) if self.projects.active.as_deref() == Some(project) => Some(git.branch.clone()),
+      _ => self.project_branches.get(project).cloned(),
+    }
+  }
+
+  /// Opens `folder`, starts a terminal in it and types the line that begins the conversation.
+  fn run_conversation(&mut self, folder: PathBuf, line: String, window: &mut Window, cx: &mut Context<Self>) {
+    self.clear_composer(window, cx);
+    if self.projects.active.as_ref() != Some(&folder) {
+      self.focus_handle.focus(window, cx);
+      let chosen = folder.clone();
+      self.switch_project(window, cx, move |projects| projects.add(chosen));
+    }
+    self.refresh_worktree_parents();
+    // A project opened for the first time gets its first shell from `show_terminal`; otherwise a new tab is made.
+    let had_terminal = self.terminal_tabs.get(&folder).is_some_and(|tabs| !tabs.is_empty());
+    if had_terminal {
+      self.new_terminal(&crate::NewTerminal, window, cx);
+    }
+    self.show_terminal(window, cx);
+    let Some(terminal) = self.terminal_tabs.get(&folder).and_then(|tabs| tabs.tabs.get(tabs.active)).and_then(|node| node.panes().last().cloned())
+    else {
+      return;
+    };
+    terminal.update(cx, |terminal, cx| terminal.run_line(&line, cx));
+  }
+
+  /// Leaves the window of a new conversation and empties its message.
+  fn clear_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.composer = None;
+    self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
+  }
+
+  /// The lists of the chosen assistant and what the box has chosen in them.
+  fn composer_options(&self, assistant: &Assistant, composer: &Composer) -> Options {
+    let name = |choices: &[Choice], at: Option<usize>| at.and_then(|at| choices.get(at)).map(|choice| choice.name.clone());
+    Options {
+      models: assistant.models.clone(),
+      efforts: assistant.efforts.clone(),
+      modes: assistant.modes.clone(),
+      model: name(&assistant.models, composer.model),
+      effort: name(&assistant.efforts, composer.effort),
+      mode: name(&assistant.modes, composer.mode),
+      reported: String::new(),
+      locked: false,
+    }
+  }
+
+  /// Applies a pick of the card to the composer.
+  fn pick_option(&mut self, pick: Pick, name: Option<String>, cx: &mut Context<Self>) {
+    let Some(composer) = self.composer.as_mut() else { return };
+    let Some(assistant) = enabled(&self.settings.read(cx).preferences.agents).into_iter().find(|assistant| assistant.id == composer.assistant) else {
+      return;
+    };
+    let at = |choices: &[Choice]| name.as_ref().and_then(|name| choices.iter().position(|choice| &choice.name == name));
+    match pick {
+      Pick::Model => composer.model = at(&assistant.models),
+      Pick::Effort => composer.effort = at(&assistant.efforts),
+      Pick::Mode => composer.mode = at(&assistant.modes),
+    }
+    cx.notify();
+  }
+
+  /// The whole window of a new conversation: the question, the message box with the assistant and its options, and where it starts.
+  pub(super) fn render_composer(&self, cx: &mut Context<Self>) -> AnyElement {
+    let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
+    if let Some(progress) = &composer.progress {
+      return render_progress(progress, cx);
+    }
+    let muted = cx.theme().muted_foreground;
+    let workspace = cx.entity();
+    let enabled = self.enabled_assistants(&composer.project, cx);
+    let assistant = enabled.iter().find(|assistant| assistant.id == composer.assistant).cloned();
+    let chosen = assistant.as_ref().map_or_else(|| "No assistant".to_string(), |assistant| assistant.name.clone());
+    let options = assistant.as_ref().map(|assistant| self.composer_options(assistant, composer));
+    let assistant_picker =
+      Button::new("composer-assistant").ghost().small().icon(Icon::empty().path("icons/bot.svg")).label(chosen).dropdown_caret(true).dropdown_menu({
+        let (workspace, current) = (workspace.clone(), composer.assistant.clone());
+        move |mut menu, _, _| {
+          for assistant in &enabled {
+            let (workspace, id) = (workspace.clone(), assistant.id.clone());
+            menu = menu.item(PopupMenuItem::new(assistant.name.clone()).checked(current == assistant.id).on_click(move |_, _, cx| {
+              workspace.update(cx, |this, cx| {
+                // Models and modes belong to one assistant.
+                if let Some(composer) = &mut this.composer {
+                  composer.assistant = id.clone();
+                  (composer.model, composer.mode, composer.effort) = (None, None, None);
+                }
+                cx.notify();
+              })
+            }));
+          }
+          menu
+        }
+      });
+    let written = !self.composer_input.read(cx).value().trim().is_empty();
+    let field = v_flex()
+      .absolute()
+      .inset_0()
+      .overflow_hidden()
+      .font_family(cx.theme().mono_font_family.clone())
+      .text_xs()
+      .text_color(muted.opacity(0.3))
+      .children(backdrop(BACKDROP.0, BACKDROP.1).into_iter().map(|line| div().flex_none().whitespace_nowrap().child(line)));
+    // The model button with its card, then the send button; the paperclip and the assistant are at the left.
+    let model = options.and_then(|options| {
+      let (opened, content) = (workspace.downgrade(), workspace.clone());
+      options_button(
+        "composer-model",
+        options,
+        composer.options_open,
+        move |open, _, cx| {
+          let _ = opened.update(cx, |this, cx| {
+            if let Some(composer) = &mut this.composer {
+              composer.options_open = open;
+            }
+            cx.notify();
+          });
+        },
+        move |_, cx| {
+          let on_pick: OnPick = {
+            let workspace = content.clone();
+            Rc::new(move |pick, value, _, cx| workspace.update(cx, |this, cx| this.pick_option(pick, value, cx)))
+          };
+          content.update(cx, |this, cx| {
+            let options = this.composer.as_ref().and_then(|composer| {
+              let assistant = this.enabled_assistants(&composer.project, cx).into_iter().find(|assistant| assistant.id == composer.assistant)?;
+              Some(this.composer_options(&assistant, composer))
+            });
+            options.map_or_else(div, |options| options_card(&options, on_pick, cx))
+          })
+        },
+        cx,
+      )
+    });
+    let folder = composer.project.clone();
+    let input = self.composer_input.clone();
+    let attach = attach_button(
+      "composer-attach",
+      move |directories, window, cx| crate::chat::mention_files(input.clone(), folder.clone(), directories, window, cx),
+      cx,
+    );
+    let send = crate::message_box::send_button(
+      "composer-send",
+      written,
+      "Start the conversation",
+      cx.listener(|this, _, window, cx| this.start_conversation(window, cx)),
+      cx,
+    );
+    let message = div().w_full().max_w(rems(40.)).child(message_card(
+      &self.composer_input,
+      h_flex().gap_1().items_center().child(attach).child(assistant_picker),
+      h_flex().gap_1().items_center().children(model).child(send),
+      cx,
+    ));
+    div()
+      .relative()
+      .size_full()
+      .overflow_hidden()
+      .bg(crate::theme::surface(cx.theme().background, cx))
+      .child(field)
+      .child(
+        v_flex()
+          .relative()
+          .size_full()
+          .items_center()
+          .justify_center()
+          .gap_4()
+          .px_6()
+          .child(Label::new("What should we build next?").text_xl().font_weight(FontWeight::SEMIBOLD))
+          .child(message)
+          .child(self.render_places(composer, cx)),
+      )
+      .into_any_element()
+  }
+}
+
+/// The wanted branch name, or the first numbered one that neither a branch nor a folder has.
+pub(super) fn free_name(project: &Path, parent: &Path, wanted: &str) -> Result<String, String> {
+  let mut problem = String::new();
+  for number in 1..100 {
+    let name = if number == 1 { wanted.to_string() } else { format!("{wanted}-{number}") };
+    match ws_git::check_new_branch(project, &name) {
+      Ok(_) if !parent.join(&name).exists() => return Ok(name),
+      Ok(_) => {}
+      Err(error) => problem = error,
+    }
+  }
+  Err(if problem.is_empty() { format!("No free name for a branch like {wanted}.") } else { problem })
+}
+
+/// Waits for one step of making a worktree and records how long it took.
+async fn step<T: 'static>(this: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext, work: Task<Result<T, String>>) -> Result<T, String> {
+  let began = Instant::now();
+  let result = work.await?;
+  let _ = this.update(cx, |this, cx| {
+    if let Some(progress) = this.composer.as_mut().and_then(|composer| composer.progress.as_mut()) {
+      progress.done.push(began.elapsed());
+      cx.notify();
+    }
+  });
+  Ok(result)
+}
+
+/// The screen of a worktree being made: what is created, from where, and the steps.
+fn render_progress(progress: &Progress, cx: &App) -> AnyElement {
+  let palette = colors(cx);
+  let muted = cx.theme().muted_foreground;
+  let rows = STEPS.iter().enumerate().map(|(at, label)| {
+    let took = progress.done.get(at);
+    let mark = match (took, at == progress.done.len()) {
+      (Some(_), _) => Icon::new(IconName::CircleCheck).size_4().text_color(cx.theme().success).into_any_element(),
+      (None, true) => Spinner::new().small().into_any_element(),
+      (None, false) => div().size_4().into_any_element(),
+    };
+    h_flex()
+      .gap_3()
+      .items_center()
+      .child(mark)
+      .child(Label::new(*label).flex_1())
+      .children(took.map(|took| Label::new(format!("{:.1}s", took.as_secs_f32())).text_xs().text_color(muted)))
+  });
+  let seconds = progress.started.elapsed().as_secs();
+  v_flex()
+    .size_full()
+    .items_center()
+    .justify_center()
+    .bg(crate::theme::surface(cx.theme().background, cx))
+    .child(
+      v_flex()
+        .w_full()
+        .max_w(rems(30.))
+        .gap_3()
+        .px_6()
+        .child(
+          h_flex()
+            .justify_between()
+            .child(Label::new("Creating worktree").text_lg().font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(format!("{}:{:02}", seconds / 60, seconds % 60)).text_color(muted)),
+        )
+        .child(Label::new(format!("{} from {}", progress.branch, progress.from)).text_color(muted))
+        .child(v_flex().p_4().gap_3().rounded_lg().border_1().border_color(palette.border).children(rows)),
+    )
+    .into_any_element()
+}

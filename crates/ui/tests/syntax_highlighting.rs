@@ -183,3 +183,19 @@ fn github_themes_match_the_reference_colors() {
     }
   }
 }
+
+/// Carbon replaces the colors its themes name and leaves the rest of the palette as it was.
+#[test]
+fn carbon_recolors_keywords_functions_strings_and_comments() {
+  for (dark, keyword) in [(true, 0xd19dff), (false, 0x8e4ec6)] {
+    let mut theme = if dark { HighlightTheme::default_dark() } else { HighlightTheme::default_light() };
+    let style = &mut Arc::make_mut(&mut theme).style.syntax;
+    syntax::apply_palette(style, gpui_kit::rgb(0).into(), dark);
+    let github = format!("{:?}", (&style.keyword, &style.type_));
+    syntax::apply_carbon(style, dark);
+    let carbon = format!("{:?}", (&style.keyword, &style.type_));
+    assert_ne!(github, carbon);
+    assert!(carbon.contains(&format!("{:?}", gpui_kit::Hsla::from(gpui_kit::rgb(keyword)))), "{carbon}");
+    assert_eq!(style.comment_doc, style.comment);
+  }
+}

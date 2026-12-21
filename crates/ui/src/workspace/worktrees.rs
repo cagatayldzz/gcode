@@ -213,12 +213,20 @@ impl Workspace {
       WorktreeAction::Remove(tree) => Some(tree.path.clone()),
       _ => None,
     };
+    let project = self.projects.projects.iter().find(|project| project.path == root);
+    let (setup, teardown) = project.map(|project| (project.worktree_setup.clone(), project.worktree_teardown.clone())).unwrap_or_default();
     let work = cx.background_executor().spawn({
       let root = root.clone();
       async move {
         let changed = match operation {
-          WorktreeAction::Add { path, branch } => ws_git::add_worktree(&root, &path, &branch).map(|path| format!("Created {}.", path.display())),
-          WorktreeAction::Remove(tree) => ws_git::remove_worktree(&root, &tree).map(|()| format!("Removed {}.", tree.path.display())),
+          WorktreeAction::Add { path, branch } => ws_git::add_worktree(&root, &path, &branch).and_then(|path| {
+            run_worktree_command(&setup, &path).map_err(|error| format!("Created {}, but its command failed: {error}", path.display()))?;
+            Ok(format!("Created {}.", path.display()))
+          }),
+          // A command that fails keeps the worktree, so that what it should have cleaned up is not lost.
+          WorktreeAction::Remove(tree) => run_worktree_command(&teardown, &tree.path)
+            .and_then(|()| ws_git::remove_worktree(&root, &tree))
+            .map(|()| format!("Removed {}.", tree.path.display())),
           WorktreeAction::Open(_) => return (Err("Choose Add Worktree or Remove.".into()), None),
         };
         // A checkout hook can fail after Git has already registered the worktree.
@@ -259,4 +267,17 @@ impl Workspace {
     cx.notify();
     window.refresh();
   }
+}
+
+/// How long a project's worktree command may run.
+const WORKTREE_COMMAND_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Runs a project's own command in a worktree with the user's login shell; an empty one does nothing.
+pub(super) fn run_worktree_command(command: &str, folder: &std::path::Path) -> Result<(), String> {
+  if command.trim().is_empty() {
+    return Ok(());
+  }
+  let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+  let invocation = ws_process::Invocation::new(shell).args(["-lc", command]).current_dir(folder).timeout(WORKTREE_COMMAND_LIMIT);
+  ws_process::run(&invocation, None).map(|_| ()).map_err(|failure| failure.detail())
 }

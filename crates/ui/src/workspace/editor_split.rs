@@ -71,9 +71,28 @@ impl Workspace {
     target_editor.update(cx, |editor, cx| editor.focus_document(window, cx));
   }
 
+  /// Widens the first editable group while two are shown, so the second one narrows; a second use brings them back.
+  pub(super) fn toggle_split_expand(&mut self, _: &crate::ToggleSplitExpand, _: &mut Window, cx: &mut Context<Self>) {
+    if self.split_open {
+      self.split_expanded = !self.split_expanded;
+      cx.notify();
+    }
+  }
+
+  /// Gives the whole area to the second group while two are shown, so the first one's column closes; a second use brings it back.
+  pub(super) fn toggle_split_maximize(&mut self, _: &crate::ToggleSplitMaximize, _: &mut Window, cx: &mut Context<Self>) {
+    if self.split_open && self.split_editor.is_some() {
+      self.split_maximized = !self.split_maximized;
+      cx.notify();
+    }
+  }
+
   /// Show or hide the second editable group and hand focus to the visible destination.
   pub(super) fn toggle_editor_split(&mut self, _: &crate::ToggleEditorSplit, window: &mut Window, cx: &mut Context<Self>) {
     self.split_open = !self.split_open;
+    // Closing the split also ends the widened state.
+    self.split_expanded = false;
+    self.split_maximized = false;
     self.split_focused = self.split_open;
     if self.split_open {
       self.reveal_editor_groups(window, cx);
@@ -87,10 +106,10 @@ impl Workspace {
   /// Return from full-area panels to the Explorer and its editable groups.
   fn reveal_editor_groups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.sidebar_tab = SidebarTab::Explorer;
-    self.leave_project_settings();
+    self.leave_settings();
     self.app_settings = None;
     // Only terminals that fill the area are in the way of the editor groups.
-    if self.terminal_place == TerminalPlace::Full {
+    if self.shown_terminal_place() == TerminalPlace::Full {
       self.hide_terminal(window, cx);
     }
   }
@@ -106,6 +125,8 @@ impl Workspace {
     editor.update(cx, |editor, cx| {
       editor.share_recovery(&self.editor_panel, window, cx);
       editor.set_tab_preferences(self.settings.clone());
+      // The second group keeps its strip while it is empty, so its line is level with the first group's row.
+      editor.set_empty_strip(true);
       editor.set_root(root.clone(), cx);
       editor.set_file_status(self.file_status.clone(), cx);
       for project in &self.projects.projects {

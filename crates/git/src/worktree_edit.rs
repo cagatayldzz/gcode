@@ -30,7 +30,8 @@ pub fn discard_many(path: &Path, files: &[PathBuf]) -> Result<Vec<(PathBuf, Stri
     let mut checkout = CheckoutBuilder::new();
     checkout.force();
     for file in &committed {
-      checkout.path(file);
+      // A path libgit2 refuses (one with a NUL byte) matches nothing, so the result is ignored.
+      let _ = checkout.path(file);
     }
     if let Err(error) = repository.checkout_head(Some(&mut checkout)) {
       let message = error.message().to_string();
@@ -89,7 +90,7 @@ pub fn branches(path: &Path) -> Result<Vec<String>, String> {
     .branches(Some(git2::BranchType::Local))
     .map_err(|error| error.message().to_string())?
     .filter_map(Result::ok)
-    .filter_map(|(branch, _)| branch.name().ok().flatten().map(str::to_string))
+    .filter_map(|(branch, _)| branch.name().ok().map(str::to_string))
     .collect();
   names.sort_by_key(|name| name.to_lowercase());
   Ok(names)

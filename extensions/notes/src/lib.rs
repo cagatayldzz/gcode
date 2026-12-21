@@ -307,15 +307,14 @@ impl NotesPanel {
       Node::list(rows)
     };
     Node::column([
+      // The tab above names the view, so the search field and the button for a new note take the top.
       Node::column([Node::row([
-        Node::text("Notes").style(TextStyle::Bold),
+        Node::input("query").placeholder("Search notes").live(),
         Node::button("new").icon("icons/square-pen.svg").tooltip("New note").button_style(ButtonStyle::Ghost),
       ])
       .between()])
       .gap(Gap::Small)
       .pad(),
-      Node::column([Node::input("query").placeholder("Search notes").live()]).gap(Gap::Small).pad(),
-      Node::divider(),
       Node::scroll("notes", [body]),
     ])
     .gap(Gap::None)

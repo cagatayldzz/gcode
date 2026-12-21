@@ -145,8 +145,11 @@ editor as an unsaved edit.
   "projects_dir": null,
   "code_font_size": 13,
   "explorer_font_size": 14,
+  "code_font": "",
+  "window_opacity": 100,
   "auto_save": false,
   "preview_editors": true,
+  "hide_minimap": false,
   "commit_instructions": null,
   "check_updates": true,
   "worktrees": true,
@@ -324,9 +327,7 @@ a damaged file is cleaned on read, and removing a project forgets its profiles.
 
 ## Terminal layouts
 
-`terminal_layouts.json` keeps, per project, the tabs and splits of its terminals with the folder each shell was in (bounded: 12 tabs,
-24 panes, 4 levels of splits; damaged entries are skipped). The live arrangement keeps to the same bounds: a new tab or split beyond them
-is refused with a notification, so everything that is shown comes back. An older file with splits nested deeper merges the innermost
-splits into one pane and keeps the tab. It is written when the app quits. When a project is opened with no terminal,
-the saved arrangement is rebuilt as **new shells** in those folders (the project folder for a folder that is gone) and a notification says
-that programs which were running were not reattached. Layout presets and live reattachment are not done.
+Terminals are not restored: a project opens with one new shell. Earlier versions kept tabs and splits in `terminal_layouts.json`
+(`ws_storage::TerminalLayouts`); the file is no longer read or written, and a backup still carries an existing one when the terminals
+section is chosen. The live arrangement is bounded (12 tabs, 24 panes, 4 levels of splits): a new tab or split beyond that is refused
+with a notification.

@@ -61,7 +61,7 @@ Stored secrets (Settings → Secrets) are **denied by default**. A process recei
 nothing can be granted. Taking trust back (*Revoke Trust for This Project*) removes the project's own grants; deleting or renaming a secret removes or moves
 its grants. Untrusted projects cannot run project tasks or manifest scripts, and the agent instructions of their config folder are not sent to agents.
 Trust also covers the project's language servers and formatters and the capabilities extensions need (see extensions). Where to see and change it:
-the status bar shows **Trusted** or **Restricted** for the open project (a click opens Settings → Trust, or the trust dialog), and **Settings → Trust** lists the
+**Settings → Trust** lists the
 trusted projects with the secrets each may receive, a button to take a project's trust back and one to remove the grants made for that project alone. The access
 menu of a secret (Settings → Secrets) uses checked menu items for its grants. Grants for every project stay in the Secrets menu. Terminals keep the inherited
 environment, but agent sessions start without credential-like variables (see terminal).
@@ -123,7 +123,7 @@ organization. `Credentials` redacts the token from `Debug` output.
  pull request refused  (PullRequestEvent::Refused)      ├─►  Account.issue = "what is wrong"
  connecting finds a permission missing                  ┘         │
                                                                     ▼
-                    warning badge on the Settings button  ──► Settings → Accounts
+                    warning badge on the Settings button  ──► Settings → Git accounts
                                                                     │ "Check again"
                     Workspace::recheck_account ─► verify_permissions (background)
                        asks info/refs?service=git-receive-pack  and creates an EMPTY pull request —
@@ -194,13 +194,7 @@ takes a personal access token. A token that comes out of the flow is stored in t
 
 `rename_repository` uses `PATCH /repos/{owner}/{repo}` (GitHub), `PUT /projects/{id}` with a name and a path (GitLab) and `PATCH …/_apis/git/repositories/{repo}`
 (Azure DevOps), and returns the name the service ended up with. `renamed_url` then rewrites the project's remote address in whatever form it
-has (`https`, `ssh://`, `git@host:…`, with or without `.git`). The interface renames the repository **before** touching anything local, and asks
-first: see [Projects → Renaming the repository with the project](../apps/gcode-web/guide/projects.md#renaming-the-repository-with-the-project).
-
-A repository renamed on the service itself (in the browser) is found by `current_name`: `Workspace::check_remote_rename` asks for the open project
-when it starts, when the project changes and when its settings open. A different answer is kept in `renamed_remotes`, puts a warning badge on the
-**Project settings** button and a notice with **Sync changes** at the top of General. Syncing sets the remote with `renamed_url` and renames the
-display name when it was the old repository name; the folder on disk is left alone.
+has (`https`, `ssh://`, `git@host:…`, with or without `.git`). The interface does not offer renaming at present.
 
 ## Pull requests in the interface
 
@@ -216,6 +210,8 @@ open repository's API path (`/repos/{owner}/{name}` on GitHub, `/projects/{path}
 and the request goes through the same cache, rate-limit handling and activity log as the app's own.
 
 ## Issues for GitHub, GitLab and Azure Boards (`ws-tracker`)
+
+The Issues extension (`extensions/issues`) is not registered in the app at present; the command line uses the tracker.
 
 `ws-tracker` does with issues what `gh issue` does, for the three services, and knows nothing of the interface or the Keychain. A `Tracker` is made from a
 `Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). The Issues panel implements the
@@ -238,10 +234,10 @@ decodes to a dot, a slash, a backslash, a percent sign or a control character.
 
 ## Issues from the command line
 
-`ws-cli issues COMMAND` is what an agent or a script uses **instead of the `gh` program**; no other tool or token is involved, only the account connected in Settings → Accounts.
+`ws-cli issues COMMAND` is what an agent or a script uses **instead of the `gh` program**; no other tool or token is involved, only the account connected in Settings → Git accounts.
 `list`, `view [--comments]`, `create`, `edit`, `close [--reason] [--comment]`, `reopen`, `comment [--edit ID | --delete ID]`, `lock`, `unlock`, `delete --yes`, `assignees`,
 `label list|create|delete` and `milestone list|create|edit|delete` all take `--repo PATH` and `--json`; `ws-cli issues help` lists the flags. The text of an issue or comment comes
 from `--body` or `--body-file FILE` (`-` is the standard input). Deleting asks for `--yes`. The logic is `ws_cli::issues`: the remote of the folder (`ws_git::remote_url`)
 picks the account of the last used profile that serves its host, with its token from the Keychain, and every request goes through `repository_request`. The command line tool
 does not ask for workspace trust: running it is the user's own deliberate act, like `secrets run`. Without a connected account, or with a token that lacks the permission, the
-error says what to fix in Settings → Accounts. Lists are cut at `--limit` (100 by default).
+error says what to fix in Settings → Git accounts. Lists are cut at `--limit` (100 by default).

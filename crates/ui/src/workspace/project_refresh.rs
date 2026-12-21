@@ -242,16 +242,15 @@ impl Workspace {
           let history_changed = this.history_stamp != stamp;
           this.history_stamp = stamp;
           // Retry a failed read even when the refs stay the same.
-          if (history_changed || this.history_error.is_some()) && this.sidebar_tab == SidebarTab::Git && this.git_view == GitView::History {
+          if (history_changed || this.history_error.is_some()) && this.sidebar_tab == SidebarTab::Git && this.git_view != GitView::Changes {
             this.refresh_history(cx);
           }
         }
         this.sync_menus(false, cx);
-        // While the project menu is open, what each project holds is kept up to date; otherwise the favorites' tabs are, less often.
-        if this.projects_menu_open {
-          this.load_project_status(true, cx);
-        } else if this.project_status_read.is_none_or(|read| read.elapsed() >= FAVORITE_STATUS_INTERVAL) {
-          this.load_project_status(false, cx);
+        this.refresh_line_counts(cx);
+        // The navigator shows what is waiting in every project.
+        if this.project_status_read.is_none_or(|read| read.elapsed() >= PROJECT_STATUS_INTERVAL) {
+          this.load_project_status(cx);
         }
         if this.all_changes_open
           && this.sidebar_tab == SidebarTab::Git

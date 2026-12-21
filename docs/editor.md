@@ -22,7 +22,7 @@ highlighter draws a text** — up to ~0.1 s for a few tens of KB. So the work is
 | **Hover prefetch** | After 120 ms on a file (`HOVER_PREPARE_DELAY`), `prefetch` reads it and draws its editor out of sight for half a second. Files over **100 KB are skipped**: drawing them would stall the window, so they open on click and finish highlighting in the background. |
 | **Language warm-up** | Shortly after launch the panel draws a few lines of each common language out of sight, one every 250 ms (`WARMUP_SAMPLES`), so the Kit's syntax definitions are loaded before the first real file. |
 | **Optimized dependencies** | `Cargo.toml` sets `opt-level = 3` for dependencies in the dev profile; without it the highlighter is about ten times slower. |
-| **Light debug information** | The dev profile keeps line tables only and 16 code units for the workspace crates. With full debug information and 256 units the `ws-ui` library was 430 MB and every rebuild left about 256 object files in `target` (hundreds of GB over weeks). `scripts/build/prune-target.sh` runs after every build of `scripts/build/app.sh` and keeps the newest two copies of each crate's build and incremental cache in `target`. **Settings → Projects folder → Disk usage** measures and cleans such build folders. |
+| **Light debug information** | The dev profile keeps line tables only and 16 code units for the workspace crates. With full debug information and 256 units the `ws-ui` library was 430 MB and every rebuild left about 256 object files in `target` (hundreds of GB over weeks). A running development app runs `scripts/build/prune-target.sh` in the background, at most once a day, which keeps the newest two copies of each crate's build and incremental cache in `target`. **Settings → Projects folder → Disk usage** measures and cleans such build folders. |
 | **`ActiveTab`** | The panel sends `ActiveTab` whenever the shown tab changes; the workspace selects the same file or change in the sidebar. |
 
 ## Highlighting
@@ -48,7 +48,7 @@ Two systems cover all languages:
   [a8e1262](https://github.com/tree-sitter/tree-sitter-julia/tree/a8e1262997d5a45520a06cbe1b86c0737d507054) under its MIT license.
   The upstream Verilog crate supplies syntax trees without highlight captures.
 - **Line-based languages** are classified by `ws-index` with no interface dependency, which is why they are unit-tested alone.
-- A **language label** for the status bar comes from `language_label` (for example `"kotlin" → "Kotlin"`).
+- A **language label** comes from `language_label` (for example `"kotlin" → "Kotlin"`).
 
 ### Adding a language
 
@@ -96,12 +96,12 @@ disconnect clears that server's diagnostics and triggers one delayed restart whi
   diagnostics for older text are dropped;
 - the server answers a `textDocument/diagnostic` request (or pushes `publishDiagnostics`) and the result arrives through a channel;
 - servers that advertise full semantic tokens supply symbol colors after opening a file and after the edit debounce. The editor layers these colors over Tree-sitter and discards stale replies, keeping syntax coloring available when the server has no semantic-token support;
-- errors and warnings become the editor's own diagnostics (underlines and hover text) and fill the counts in the status bar and the
-  Problems panel, which the counts open. A row in the panel opens the file at the problem.
+- errors and warnings become the editor's own diagnostics (underlines and hover text) and fill the
+  Problems panel, which the **Problems** command opens. A row in the panel opens the file at the problem.
 
 ## Formatting and Quick Fix
 
-The project settings select indentation, line endings on save, and optional format on save. **Format Document** (⇧⌥F) picks the
+A project's entry in `projects.json` selects indentation, line endings on save, and optional format on save. **Format Document** (⇧⌥F) picks the
 formatter by the file (`ws_language::find_formatter`, `crates/language/src/formatter.rs`):
 
 1. The project's own formatter, when it configures one and has it installed: Biome (`biome.json`) or Prettier (a `.prettierrc*`,
@@ -197,7 +197,7 @@ restarts the running servers. The choices are `enabled_language_servers`, `offer
 change restarts the servers of the open files.
 
 Every server is off until the user turns it on. The first time a file of a language is opened in a trusted project whose server is installed, a notice that stays until it is closed offers it, with a **Turn on** button (`offer_language_server`; each family is offered once, remembered in `offered_language_servers`). Settings → Language servers has the same switches.
-Servers start only for a folder the user trusted (project settings → language servers), because a server runs project code: Cargo build
+Servers start only for a folder the user trusted (the **Trust Project** command), because a server runs project code: Cargo build
 scripts and procedural macros for rust-analyzer, the project's environment for Python. A server that stops is restarted after 0.75 s,
 then 1.5 s, 3 s… (at most 30 s), and after five stops within five minutes it is left stopped with a notification (`ws_language::Backoff`).
 A server that stops before it answers the initialization (`Session::started` is false: a rustup shim whose component is not installed, a program of the wrong
@@ -216,7 +216,7 @@ References** lists every use of the symbol under the cursor.
 ## Large files
 
 A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built, sticky
-scroll is off and the file is not sent to a language server; the status bar says **Large file mode**. Everything else keeps working.
+scroll is off and the file is not sent to a language server; Everything else keeps working.
 
 ## Sticky scroll
 

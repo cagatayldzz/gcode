@@ -89,7 +89,7 @@ pub(crate) fn sync_status(repository: &Repository) -> Option<Sync> {
     .and_then(|remote| remote.as_str().ok().map(str::to_string));
   let remote = match followed {
     Some(remote) => remote,
-    None => remotes.iter().flatten().flatten().find(|remote| *remote == "origin").or_else(|| remotes.iter().flatten().flatten().next())?.to_string(),
+    None => remotes.iter().flatten().find(|remote| *remote == "origin").or_else(|| remotes.iter().flatten().next())?.to_string(),
   };
   // A branch without an upstream has nothing to count; only a failed count is an error, and it must not look like "in sync".
   let (ahead, behind, counts_error) =
@@ -229,4 +229,22 @@ pub fn summary(path: &Path) -> Option<Summary> {
 pub fn quick_status(path: &Path) -> Option<(usize, bool)> {
   let summary = summary(path)?;
   summary.is_known().then(|| summary.status())
+}
+
+/// Lines added and removed in each file that differs from the last commit, untracked files included. Binary files count as zero.
+pub fn line_counts(root: &Path) -> std::collections::HashMap<PathBuf, (usize, usize)> {
+  let mut counts = std::collections::HashMap::new();
+  let Ok(repository) = Repository::open(root) else { return counts };
+  // Before the first commit there is no tree: everything counts as added.
+  let head = repository.head().ok().and_then(|head| head.peel_to_tree().ok());
+  let mut options = git2::DiffOptions::new();
+  options.include_untracked(true).recurse_untracked_dirs(true).show_untracked_content(true);
+  let Ok(diff) = repository.diff_tree_to_workdir_with_index(head.as_ref(), Some(&mut options)) else { return counts };
+  for index in 0..diff.deltas().len() {
+    let Ok(Some(patch)) = git2::Patch::from_diff(&diff, index) else { continue };
+    let Some(path) = patch.delta().new_file().path().map(Path::to_path_buf) else { continue };
+    let Ok((_, added, removed)) = patch.line_stats() else { continue };
+    counts.insert(path, (added, removed));
+  }
+  counts
 }

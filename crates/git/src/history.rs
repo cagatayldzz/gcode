@@ -18,6 +18,8 @@ pub struct CommitInfo {
   pub short: String,
   /// The first line of the message.
   pub summary: String,
+  /// The full ids of its parents, the first parent first.
+  pub parents: Vec<String>,
   pub author: String,
   /// The people named in `Co-authored-by:` lines of the message, as `(name, email)`; the author is left out.
   pub co_authors: Vec<(String, String)>,
@@ -76,6 +78,7 @@ pub(crate) fn commit_info(
   CommitInfo {
     short: id.chars().take(7).collect(),
     id,
+    parents: commit.parent_ids().map(|parent| parent.to_string()).collect(),
     summary: commit.summary().ok().flatten().unwrap_or("").to_string(),
     author: commit.author().name().unwrap_or("").to_string(),
     co_authors: co_authors(commit.message().unwrap_or(""), commit.author().email().unwrap_or("")),
@@ -183,7 +186,10 @@ fn commit_diff<'a>(repository: &'a Repository, commit: &git2::Commit, file: Opti
   let parent = commit.parent(0).ok().and_then(|parent| parent.tree().ok());
   let mut options = DiffOptions::new();
   if let Some(file) = file {
-    options.pathspec(file).context_lines(WHOLE_FILE);
+    // `pathspec` can fail in libgit2 0.22 (a path with a NUL byte); such a file then shows no diff.
+    if options.pathspec(file).is_ok() {
+      options.context_lines(WHOLE_FILE);
+    }
   }
   repository.diff_tree_to_tree(parent.as_ref(), Some(&tree), Some(&mut options)).map_err(|error| error.message().to_string())
 }

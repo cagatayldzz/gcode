@@ -59,7 +59,7 @@ pub fn compare_choices(path: &Path) -> Result<BranchChoices, String> {
   let mut locals = HashSet::new();
   let mut found: Vec<(String, git2::Oid)> = Vec::new();
   for (branch, kind) in repository.branches(None).map_err(message)?.filter_map(Result::ok) {
-    let Some(name) = branch.name().ok().flatten().map(str::to_string) else { continue };
+    let Some(name) = branch.name().ok().map(str::to_string) else { continue };
     let Ok(commit) = branch.get().peel_to_commit() else { continue };
     if kind == BranchType::Local {
       locals.insert(name.clone());

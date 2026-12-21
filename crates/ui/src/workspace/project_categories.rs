@@ -90,67 +90,6 @@ impl Workspace {
     }
   }
 
-  /// Swaps two projects in the project bar while one is dragged over the other.
-  /// Swaps two project tabs, and has every tab that moved slide from where it was to its new place.
-  pub(crate) fn swap_projects(&mut self, first: &Path, second: &Path, gap: Pixels, cx: &mut Context<Self>) {
-    let favorites = |this: &Self| this.projects.favorites().map(|project| project.path.clone()).collect::<Vec<_>>();
-    if self.tab_swapped_at.is_some_and(|at| at.elapsed() < render_projects::TAB_SLIDE) {
-      return;
-    }
-    let before = favorites(self);
-    if self.projects.swap_projects(first, second) {
-      self.tab_swapped_at = Some(Instant::now());
-      let after = favorites(self);
-      let bounds = self.tab_bounds.borrow();
-      if let Some(origin) = before.first().and_then(|path| bounds.get(path)).map(|bounds| bounds.left()) {
-        // Lay the new order out from the same starting point, one tab after the other.
-        let mut left = origin;
-        let mut arrived = HashMap::new();
-        for path in &after {
-          let Some(tab) = bounds.get(path) else { break };
-          arrived.insert(path.clone(), left);
-          left += tab.size.width + gap;
-        }
-        self.tab_swaps += 1;
-        for (path, to) in arrived {
-          if let Some(from) = bounds.get(&path).map(|bounds| bounds.left()) {
-            let shift = f32::from(from - to);
-            if shift.abs() > 0.5 {
-              self.tab_slides.insert(path, (shift, self.tab_swaps));
-            }
-          }
-        }
-      }
-      drop(bounds);
-      self.persist_projects();
-      cx.notify();
-    }
-  }
-
-  /// Toggle the project star and close its running sessions when it leaves favorites. An open project that leaves favorites hands the
-  /// window to the first remaining favorite, or to no project when none is left, so no tab stays in the title bar for an unstarred project.
-  pub(crate) fn toggle_favorite(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    let favorite = self.projects.projects.iter().find(|project| project.path == path).is_some_and(|project| project.favorite);
-    self.projects.set_favorite(path, !favorite);
-    if favorite {
-      self.close_project_sessions(path, cx);
-      if self.projects.active.as_deref() == Some(path) && self.terminal_open {
-        self.hide_terminal(window, cx);
-      }
-      // The title bar lists favorites only; the project being unstarred must not stay behind as a lead tab.
-      if self.projects.active.as_deref() == Some(path) {
-        let next = self.projects.favorites().next().map(|project| project.path.clone());
-        match next {
-          Some(next) => self.select_project(next, window, cx),
-          // With no favorite left, no project stays open; the window shows that no project is selected.
-          None => self.switch_project(window, cx, |projects| projects.active = None),
-        }
-      }
-    }
-    self.persist_projects();
-    cx.notify();
-  }
-
   /// Release the project's shells and script jobs, and clear saved session visibility.
   pub(super) fn close_project_sessions(&mut self, path: &Path, cx: &mut Context<Self>) {
     self.clear_project_scripts(path, cx);

@@ -278,6 +278,22 @@ pub(crate) struct EditorPanel {
   tabs: Tabs,
   /// Profile settings for the main and split tab strips.
   tab_preferences: Option<crate::settings::Store>,
+  /// The window shows the tabs in a row of its own over the side panel and the editor, so the panel leaves them out.
+  tabs_above: bool,
+  /// The strip of tabs stays drawn, with its line and its controls, while no file is open: the second group of a split has it, so
+  /// its top edge lines up with the row of the first.
+  empty_strip: bool,
+  /// The second group of a split: whether it has the whole area; `None` when the group has no such button.
+  maximizing: Option<bool>,
+  /// Whether the terminal is shown in the lower dock, which lights the button that toggles it.
+  bottom_terminal: bool,
+  /// Whether a line is drawn under the strip of tabs.
+  strip_line: bool,
+  /// For the second group of a split: instead of "No file open", a list of the surfaces that can fill it (the simulator only when
+  /// there is one).
+  surfaces: Option<bool>,
+  /// Builds the plus button of the second group's strip; set by the window, which knows what the menu offers.
+  group_add: Option<Rc<dyn Fn() -> AnyElement>>,
   /// The active project's working-tree status for labels on file tabs.
   file_status: Rc<HashMap<PathBuf, ws_git::ChangeKind>>,
   read_only: bool,
@@ -467,6 +483,13 @@ impl EditorPanel {
     Self {
       tabs: Tabs::default(),
       tab_preferences: None,
+      tabs_above: false,
+      empty_strip: false,
+      maximizing: None,
+      bottom_terminal: false,
+      strip_line: true,
+      surfaces: None,
+      group_add: None,
       file_status: Rc::default(),
       read_only,
       files: HashMap::new(),
@@ -574,25 +597,6 @@ impl EditorPanel {
   /// Whether a file inside `root` has unsaved changes.
   pub fn has_unsaved_under(&self, root: &Path) -> bool {
     self.files.iter().any(|(path, file)| file.dirty && path.starts_with(root))
-  }
-
-  /// Forgets every editor and tab of the project in `root`, which is moving: its paths are about to change.
-  pub fn close_project(&mut self, root: &Path, active: bool, cx: &mut Context<Self>) {
-    if active {
-      self.set_root(None, cx);
-      self.tabs = Tabs::default();
-      self.search_report = None;
-      self.report_active = false;
-    }
-    self.saved.remove(root);
-    self.files.retain(|path, _| !path.starts_with(root));
-    self.images.retain(|path, _| !path.starts_with(root));
-    self.svg_source.retain(|path| !path.starts_with(root));
-    self.markdown_preview.retain(|path| !path.starts_with(root));
-    self.structured_preview.retain(|path, _| !path.starts_with(root));
-    self.replacement_files.retain(|path| !path.starts_with(root));
-    self.recent.retain(|path| !path.starts_with(root));
-    self.announce(cx);
   }
 
   /// Return the current file unless a non-file view is active.
@@ -713,11 +717,18 @@ impl EditorPanel {
         0 => {
           // Save through the shared command (it handles formatting and conflicts), then close: the buffer stays in memory until the write ends.
           window.focus(&this.focus_handle, cx);
-          this.focus_handle.dispatch_action(&crate::SaveFile, window, cx);
-          if let Some(index) = this.tabs.items.iter().position(|open| *open == path) {
-            this.remove_tab(index);
-            this.announce(cx);
-          }
+          // The command reads and updates this editor, so it runs once this update has ended: inside it the app would abort. The tab
+          // goes after the command, which takes the text it writes.
+          let (editor, focus) = (cx.entity(), this.focus_handle.clone());
+          window.defer(cx, move |window, cx| {
+            focus.dispatch_action(&crate::SaveFile, window, cx);
+            editor.update(cx, |this, cx| {
+              if let Some(index) = this.tabs.items.iter().position(|open| *open == path) {
+                this.remove_tab(index);
+                this.announce(cx);
+              }
+            });
+          });
         }
         // Throw the unsaved text away together with the tab.
         1 => this.forget(&path, cx),
@@ -1426,47 +1437,6 @@ impl EditorPanel {
     }
     self.forget(path, cx);
   }
-
-  /// What the status bar says about the open file, left to right: the cursor, the indentation, the encoding, the line
-  /// ending and the language.
-  pub fn status(&self, cx: &App) -> Vec<String> {
-    match self.tabs.current().filter(|_| !self.report_active) {
-      None => Vec::new(),
-      Some(path) => {
-        if let Some(format) = PreviewFormat::for_path(path).filter(|_| !self.svg_source.contains(path)) {
-          return vec![match format {
-            PreviewFormat::Raster(ImageFormat::Png) => "PNG preview",
-            PreviewFormat::Raster(ImageFormat::Jpeg) => "JPEG preview",
-            PreviewFormat::Raster(ImageFormat::Ico) => "ICO preview",
-            PreviewFormat::Raster(_) => "Image preview",
-            PreviewFormat::Svg => "SVG preview",
-            PreviewFormat::Icns => "ICNS preview",
-            PreviewFormat::Glb => "3D model preview",
-          }
-          .into()];
-        }
-        if matches!(self.images.get(path), Some(ImagePreview::Hex(_))) {
-          return vec!["Binary (read-only)".into()];
-        }
-        let Some(file) = self.files.get(path) else { return Vec::new() };
-        let cursor = file.state.read(cx).cursor_position();
-        let preferences = file.indentation.apply(self.editor_preferences(path));
-        let limited = crate::large_file::features_for(file.bytes as u64).limited();
-        let mut items = vec![
-          format!("Ln {}, Col {}", cursor.line + 1, cursor.character + 1),
-          format!("{}: {}", if preferences.hard_tabs { "Tabs" } else { "Spaces" }, preferences.tab_size),
-          "UTF-8".into(),
-          if preferences.line_endings.crlf(file.crlf) { "CRLF" } else { "LF" }.into(),
-          language_label(path).into(),
-        ];
-        if limited {
-          // Says why the minimap, language server and sticky scroll are missing.
-          items.insert(0, "Large file mode".into());
-        }
-        items
-      }
-    }
-  }
 }
 
 /// Convert project indentation settings to GPUI Kit's tab size.
@@ -1562,6 +1532,54 @@ impl BasePanel for EditorPanel {
 }
 
 impl EditorPanel {
+  /// The tab strip on its own, for a view that does not draw the panel. It answers the tabs' commands as the panel does.
+  pub(crate) fn detached_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+    div().track_focus(&self.focus_handle).on_action(cx.listener(Self::run_tab_action)).child(self.render_tabs(cx)).into_any_element()
+  }
+
+  /// The tab strip for the window's own row while the panel is drawn: the panel keeps the focus and answers the tabs' commands.
+  pub(crate) fn lifted_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+    self.render_tabs(cx).into_any_element()
+  }
+
+  /// Sets how the plus button of the second group's strip is built.
+  pub(crate) fn set_group_add(&mut self, add: Option<Rc<dyn Fn() -> AnyElement>>) {
+    self.group_add = add;
+  }
+
+  /// Shows the button that gives this group the whole area: `Some(maximized)`, or none with `None`.
+  pub(crate) fn set_maximizing(&mut self, maximizing: Option<bool>) {
+    self.maximizing = maximizing;
+  }
+
+  /// Tells the strip whether the lower terminal is shown.
+  pub(crate) fn set_bottom_terminal(&mut self, shown: bool) {
+    self.bottom_terminal = shown;
+  }
+
+  /// Makes the empty group offer surfaces: `Some(has_simulator)`, or `None` for the plain message.
+  pub(crate) fn set_surfaces(&mut self, surfaces: Option<bool>) {
+    self.surfaces = surfaces;
+  }
+
+  /// Chooses whether a line is drawn under the strip of tabs.
+  pub(crate) fn set_strip_line(&mut self, line: bool) {
+    self.strip_line = line;
+  }
+
+  /// Keeps the tab strip drawn while no file is open.
+  pub(crate) fn set_empty_strip(&mut self, keep: bool) {
+    self.empty_strip = keep;
+  }
+
+  /// Moves the tabs between the panel and the window's row.
+  pub(crate) fn set_tabs_above(&mut self, above: bool, cx: &mut Context<Self>) {
+    if self.tabs_above != above {
+      self.tabs_above = above;
+      cx.notify();
+    }
+  }
+
   /// The tab bar, drawn by the panel itself so the first tab sits at the edge of the pane.
   fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = crate::theme::colors(cx);
@@ -1652,9 +1670,22 @@ impl EditorPanel {
     });
     // Scroll only the tab list so group controls remain available when many files are open.
     strip(cx)
-      .h_9()
-      .child(gpui_kit::component::h_flex().id("editor-tab-list").flex_1().min_w_0().h_full().overflow_x_scroll().children(tabs).children(report))
-      .when(self.tab_preferences.is_some(), |bar| bar.child(self.tab_strip_actions(cx)))
+      .when(!self.strip_line || self.tabs.items.is_empty(), |row| row.border_b_0())
+      .child(
+        gpui_kit::component::h_flex()
+          .id("editor-tab-list")
+          .flex_1()
+          .min_w_0()
+          .h_full()
+          .gap_1()
+          .items_center()
+          .overflow_x_scroll()
+          .children(tabs)
+          .children(report)
+          // The plus button of the pane ends the list of open files.
+          .children(self.group_add.as_ref().map(|add| add())),
+      )
+      .when(self.tab_preferences.is_some(), |bar| bar.child(self.tab_strip_actions()))
   }
 }
 
@@ -1683,8 +1714,8 @@ fn is_markdown(path: &Path) -> bool {
 
 // The Markdown preview beside the source.
 impl EditorPanel {
-  /// Put the Preview switch above a Markdown editor and, while it is on, the formatted text beside the source.
-  fn with_markdown_preview(&self, path: PathBuf, source: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+  /// The Markdown editor with the formatted text beside the source while the Preview switch is on. The switch itself goes on the breadcrumb row.
+  fn with_markdown_preview(&self, path: PathBuf, source: AnyElement, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
     let shown = self.markdown_preview.contains(&path);
     let preview = self.files.get(&path).filter(|_| shown).map(|file| {
       let text = file.state.read(cx).text();
@@ -1716,18 +1747,14 @@ impl EditorPanel {
         cx.notify();
       },
     ));
-    v_flex()
+    let body = div()
+      .flex()
       .size_full()
-      .child(div().flex().justify_end().px_2().py_1().border_b_1().border_color(cx.theme().border).child(toggle))
-      .child(
-        div()
-          .flex()
-          .flex_1()
-          .min_h_0()
-          .child(div().flex_1().min_w_0().h_full().child(source))
-          .children(preview.map(|preview| div().flex_1().min_w_0().h_full().border_l_1().border_color(cx.theme().border).p_3().child(preview))),
-      )
-      .into_any_element()
+      .min_h_0()
+      .child(div().flex_1().min_w_0().h_full().child(source))
+      .children(preview.map(|preview| div().flex_1().min_w_0().h_full().border_l_1().border_color(cx.theme().border).p_3().child(preview)))
+      .into_any_element();
+    (body, toggle.into_any_element())
   }
 }
 
@@ -1738,10 +1765,13 @@ impl Render for EditorPanel {
     if let Some(path) = self.tabs.current().filter(|path| self.evicted.contains_key(*path)).cloned() {
       cx.defer_in(window, move |this, window, cx| this.restore_evicted(path, window, cx));
     }
+    // The switch of a preview (Markdown, SVG, tree or table) sits at the end of the breadcrumb row, not on a row of its own.
+    let mut toggle: Option<AnyElement> = None;
     let content = if let Some((_, editor)) = self.search_report.as_ref().filter(|_| self.report_active) {
       Editor::new(editor).readonly(true).appearance(false).bordered(false).size_full().into_any_element()
     } else {
       match self.tabs.current() {
+        None if self.surfaces.is_some() => self.render_surfaces(cx).into_any_element(),
         None => Empty::new()
           .size_full()
           .header(
@@ -1831,34 +1861,38 @@ impl Render for EditorPanel {
                       .children(self.inline_blame_annotation(path, cx))
                       .children(file.find.as_ref().map(|(bar, _)| bar.clone())),
                   )
-                  // Large-file mode: a big file gets no minimap (see `large_file`).
-                  .children(crate::large_file::features_for(file.bytes as u64).minimap.then(|| file.minimap.clone()))
+                  // Large-file mode: a big file gets no minimap (see `large_file`); the profile can hide it for every file.
+                  .children((!self.minimap_hidden(cx) && crate::large_file::features_for(file.bytes as u64).minimap).then(|| file.minimap.clone()))
                   .into_any_element()
               },
             ),
           };
           if PreviewFormat::for_path(path) == Some(PreviewFormat::Svg) {
             let path = path.clone();
-            v_flex()
-              .size_full()
-              .child(div().flex().justify_end().px_2().py_1().border_b_1().border_color(cx.theme().border).child(
-                Button::new("toggle-svg-preview").ghost().small().label(if show_source { "Preview" } else { "Source" }).on_click(cx.listener(
-                  move |this, _, window, cx| {
-                    if this.svg_source.remove(&path) {
-                      this.load_image(path.clone(), PreviewFormat::Svg, cx);
-                      cx.notify();
-                    } else {
-                      this.show_svg_source(&path, window, cx);
-                    }
-                  },
-                )),
-              ))
-              .child(div().relative().flex_1().min_h_0().child(body))
-              .into_any_element()
+            toggle = Some(
+              Button::new("toggle-svg-preview")
+                .ghost()
+                .small()
+                .label(if show_source { "Preview" } else { "Source" })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                  if this.svg_source.remove(&path) {
+                    this.load_image(path.clone(), PreviewFormat::Svg, cx);
+                    cx.notify();
+                  } else {
+                    this.show_svg_source(&path, window, cx);
+                  }
+                }))
+                .into_any_element(),
+            );
+            div().relative().size_full().child(body).into_any_element()
           } else if is_markdown(path) && self.files.contains_key(path) {
-            self.with_markdown_preview(path.clone(), body, cx)
+            let (view, switch) = self.with_markdown_preview(path.clone(), body, cx);
+            toggle = Some(switch);
+            view
           } else if let Some(format) = ws_index::structured::Format::for_path(path).filter(|_| self.files.contains_key(path)) {
-            self.with_structured_preview(path.clone(), format, body, cx)
+            let (view, switch) = self.with_structured_preview(path.clone(), format, body, cx);
+            toggle = Some(switch);
+            view
           } else {
             body
           }
@@ -1869,10 +1903,14 @@ impl Render for EditorPanel {
     let hidden = self.preview.clone().filter(|state| Some(state) != active_editor).or_else(|| self.warmup.clone());
     let breadcrumb = self.tabs.current().filter(|_| !self.report_active).cloned().map(|path| {
       let controls = self.review_controls(&path, cx);
-      gpui_kit::component::h_flex().child(div().flex_1().min_w_0().child(self.render_breadcrumb(&path, cx))).children(controls)
+      gpui_kit::component::h_flex()
+        .items_center()
+        .child(div().flex_1().min_w_0().child(self.render_breadcrumb(&path, cx)))
+        .children(toggle.take().map(|switch| div().flex_none().px_2().child(switch)))
+        .children(controls)
     });
     let git_preview = self.active_file().map(Path::to_owned).and_then(|path| self.render_git_preview(&path, cx));
-    let tabs = (!self.tabs.items.is_empty() || self.search_report.is_some()).then(|| self.render_tabs(cx));
+    let tabs = (!self.tabs_above && (self.empty_strip || !self.tabs.items.is_empty() || self.search_report.is_some())).then(|| self.render_tabs(cx));
     v_flex()
       .track_focus(&self.focus_handle)
       .key_context("EditorGroup")
@@ -1906,8 +1944,14 @@ impl Render for EditorPanel {
 
 // The tree and table views beside the source.
 impl EditorPanel {
-  /// Put the view's switch above a JSON, CSV or TSV editor and, while it is on, the tree or table beside the source.
-  fn with_structured_preview(&self, path: PathBuf, format: ws_index::structured::Format, source: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+  /// The JSON, CSV or TSV editor with the tree or table beside the source while the view is on. The switch goes on the breadcrumb row.
+  fn with_structured_preview(
+    &self,
+    path: PathBuf,
+    format: ws_index::structured::Format,
+    source: AnyElement,
+    cx: &mut Context<Self>,
+  ) -> (AnyElement, AnyElement) {
     let view = self.structured_preview.get(&path).cloned();
     let name = if format == ws_index::structured::Format::Json { "Tree" } else { "Table" };
     let label = if view.is_some() { format!("Hide {name}") } else { name.to_string() };
@@ -1919,17 +1963,13 @@ impl EditorPanel {
       }
       cx.notify();
     }));
-    v_flex()
+    let body = gpui_kit::component::h_flex()
       .size_full()
-      .child(div().flex().justify_end().px_2().py_1().border_b_1().border_color(cx.theme().border).child(toggle))
-      .child(
-        gpui_kit::component::h_flex()
-          .flex_1()
-          .min_h_0()
-          .items_stretch()
-          .child(div().flex_1().min_w_0().relative().child(source))
-          .children(view.map(|view| div().flex_1().min_w_0().border_l_1().border_color(cx.theme().border).child(view))),
-      )
-      .into_any_element()
+      .min_h_0()
+      .items_stretch()
+      .child(div().flex_1().min_w_0().relative().child(source))
+      .children(view.map(|view| div().flex_1().min_w_0().border_l_1().border_color(cx.theme().border).child(view)))
+      .into_any_element();
+    (body, toggle.into_any_element())
   }
 }

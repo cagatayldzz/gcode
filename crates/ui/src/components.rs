@@ -1,9 +1,6 @@
 //! Interface pieces used in more than one place.
 
-use crate::{
-  project_settings::icon_path,
-  theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM},
-};
+use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
@@ -75,7 +72,12 @@ pub(crate) trait CenteredModal {
 impl CenteredModal for Dialog {
   /// Center the dialog and fade it in and out.
   fn centered_modal(self) -> Self {
-    self.centered().entrance(DialogEntrance::Fade)
+    let dialog = self.centered().entrance(DialogEntrance::Fade);
+    // Solid over the glass too (see `theme::modal_fill`).
+    match crate::theme::modal_fill() {
+      Some(fill) => dialog.bg(fill),
+      None => dialog,
+    }
   }
 }
 
@@ -83,7 +85,11 @@ impl CenteredModal for Dialog {
 impl CenteredModal for AlertDialog {
   /// Center the alert and fade it in and out.
   fn centered_modal(self) -> Self {
-    self.centered().entrance(DialogEntrance::Fade)
+    let alert = self.centered().entrance(DialogEntrance::Fade);
+    match crate::theme::modal_fill() {
+      Some(fill) => alert.bg(fill),
+      None => alert,
+    }
   }
 }
 
@@ -117,6 +123,7 @@ pub(crate) fn display_path(path: &std::path::Path) -> String {
 pub(crate) use crate::labels::{size_label, time_ago};
 
 /// How a project's avatar is drawn: the repository menu and the project list in Settings share it.
+#[derive(Clone)]
 pub(crate) struct AvatarLook {
   pub fill: Option<Hsla>,
   pub text: Hsla,
@@ -145,25 +152,29 @@ pub(crate) fn avatar_look(project: &Project, selected: bool, cx: &App) -> Avatar
   }
 }
 
-/// One tab of a tab strip (editor files, terminals): a divider on its right; the shown tab uses the editor background, without any accent color.
+/// The bar over a view that names it or chooses between views: one height and one line under it wherever it is used.
+pub(crate) fn header_bar(cx: &App) -> Div {
+  h_flex().flex_none().h_10().px_2().gap_1().items_center().border_b_1().border_color(colors(cx).border)
+}
+
+/// One tab of a tab strip (editor files, terminals): a rounded pill, filled and bold while shown.
 /// The tab is the `strip-tab` group that `tab_close` reacts to. The caller adds the click handler.
 pub(crate) fn strip_tab(id: SharedString, label: impl IntoElement, shown: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {
   let c = colors(cx);
+  let hover = crate::theme::raised(c.hover, cx);
   h_flex()
     .id(id)
     .relative()
-    .h_full()
-    .px_3()
+    .h_7()
+    .px_2()
     .gap_2()
     .items_center()
-    .border_r_1()
-    .border_color(c.border)
+    .rounded_md()
     .text_size(FONT_SIZE)
     .cursor_pointer()
     .group("strip-tab")
-    .when(shown, |tab| tab.bg(c.background).text_color(c.text))
-    // A hovered inactive tab takes the editor surface, consistent with the reference tab strip.
-    .when(!shown, |tab| tab.text_color(c.text_secondary).hover(|tab| tab.bg(c.background)))
+    .when(shown, |tab| tab.bg(crate::theme::raised(c.surface_alt, cx)).text_color(c.text).font_weight(FontWeight::SEMIBOLD))
+    .when(!shown, |tab| tab.text_color(c.text_secondary).hover(move |tab| tab.bg(hover)))
     .child(label)
     .child(close)
 }
@@ -214,10 +225,10 @@ pub(crate) fn tab_close(
     })
 }
 
-/// The strip that holds the tabs: gray, with a line under it.
+/// The strip that holds the tabs, with a line under it.
 pub(crate) fn strip(cx: &App) -> Div {
-  let c = colors(cx);
-  h_flex().h_9().flex_none().bg(c.surface).border_b_1().border_color(c.border)
+  // As tall as the title band, so that the strip fits in it.
+  h_flex().h(crate::workspace::TOOLBAR_HEIGHT).flex_none().px_2().gap_1().items_center().border_b_1().border_color(colors(cx).border)
 }
 
 /// A bar of a skeleton: a quiet placeholder for text that is being read. `width` is a share of the line, in percent.
@@ -335,11 +346,6 @@ pub(crate) fn scrollbar_strip<H: ScrollbarHandle + Clone>(handle: &H, id: impl I
   scrollbar_strip_on_axis(handle, id, ScrollbarAxis::Vertical, cx)
 }
 
-/// Reserve a horizontal strip below scrollable content with the same appearance as the vertical strip.
-pub(crate) fn horizontal_scrollbar_strip<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into<ElementId>, cx: &App) -> Div {
-  scrollbar_strip_on_axis(handle, id, ScrollbarAxis::Horizontal, cx)
-}
-
 /// Keep the track and thumb styling identical on both axes.
 fn scrollbar_strip_on_axis<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into<ElementId>, axis: ScrollbarAxis, cx: &App) -> Div {
   let palette = colors(cx);
@@ -369,30 +375,27 @@ pub(crate) fn sidebar_list_row(palette: &Colors) -> Div {
   h_flex().px_3().border_b_1().border_color(row_divider(palette)).cursor_pointer()
 }
 
-/// A list with the strip of [`scrollbar_strip`] beside it only while its rows are taller than the box, so a short list has no empty column.
-/// The strip comes and goes with the content: when that changes after a frame was laid out, `owner` is drawn again.
-pub(crate) fn scrolling_row<V: 'static, H: ScrollbarHandle + Clone>(
+/// A list with the Kit's scrollbar over its right edge, the one the explorer has: it shows while the list scrolls and fades out when it is
+/// idle, so it takes no column of its own and a short list has nothing to show.
+pub(crate) fn scrolling_row<H: ScrollbarHandle + Clone>(body: impl IntoElement, handle: &H, id: impl Into<ElementId>, cx: &App) -> Div {
+  scrolling_row_in_mode(body, handle, id, ScrollbarMode::Scrolling, cx)
+}
+
+/// [`scrolling_row`] with the scrollbar shown in the given mode: `Always` keeps it on screen, for a list the eye should find it in.
+pub(crate) fn scrolling_row_in_mode<H: ScrollbarHandle + Clone>(
   body: impl IntoElement,
   handle: &H,
   id: impl Into<ElementId>,
-  owner: &Entity<V>,
+  mode: ScrollbarMode,
   cx: &App,
 ) -> Div {
-  let overflows = |handle: &H| handle.content_size().height > handle.viewport_bounds().size.height;
-  let shown = overflows(handle);
-  let (handle_now, owner) = (handle.clone(), owner.clone());
-  h_flex()
+  div()
+    .relative()
     .flex_1()
     .min_h_0()
-    .items_stretch()
-    .bg(colors(cx).background)
-    .child(div().flex_1().min_w_0().h_full().child(body).on_children_prepainted(move |_, window, cx| {
-      if shown != overflows(&handle_now) {
-        let owner = owner.clone();
-        window.defer(cx, move |_, cx| owner.update(cx, |_, cx| cx.notify()));
-      }
-    }))
-    .when(shown, |row| row.child(scrollbar_strip(handle, id, cx)))
+    .bg(crate::theme::surface(colors(cx).background, cx))
+    .child(div().size_full().child(body))
+    .child(div().absolute().inset_0().child(Scrollbar::new(handle).id(id).axis(ScrollbarAxis::Vertical).mode(mode).viewport_from_layout()))
 }
 
 /// The strip of [`scrollbar_strip`], and the thumb in it: a little narrower than the Kit's 16 pixels.
@@ -427,4 +430,33 @@ pub(crate) fn feedback(kind: Feedback, text: impl Into<SharedString>, cx: &App) 
   // A loading line ends in an ellipsis so it reads as unfinished.
   let text = if kind == Feedback::Loading && !text.ends_with('…') { SharedString::from(format!("{text}…")) } else { text };
   Label::new(text).text_size(crate::theme::FONT_SIZE_SM).text_color(color)
+}
+
+/// The icons a project can take instead of its first letter.
+pub(crate) const PROJECT_ICONS: [&str; 20] = [
+  "rocket",
+  "code",
+  "terminal",
+  "globe",
+  "database",
+  "server",
+  "package",
+  "zap",
+  "flame",
+  "leaf",
+  "bug",
+  "cpu",
+  "gamepad-2",
+  "music",
+  "camera",
+  "book-open",
+  "heart",
+  "star",
+  "cloud",
+  "shield",
+];
+
+/// The asset path of a project icon, if `name` is one of [`PROJECT_ICONS`].
+pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
+  PROJECT_ICONS.contains(&name).then(|| SharedString::from(format!("icons/{name}.svg")))
 }

@@ -1,0 +1,77 @@
+//! A conversation with a stand-in assistant, from the first message to the saved file.
+
+use futures::{executor::block_on, StreamExt as _};
+use std::path::PathBuf;
+use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Start, Status};
+
+/// The message is answered, the tool waits for permission and runs, and the transcript says all of it.
+#[test]
+fn a_turn_with_a_permission_is_followed_to_its_end() {
+  let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assistant.sh");
+  let folder = tempfile::tempdir().unwrap();
+  let start = Start { program: ("/bin/sh".into(), vec![script.display().to_string()]), folder: folder.path().into(), environment: Vec::new() };
+  let (mut process, mut events) = Process::start(&start).unwrap();
+  let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
+  conversation.said("list the files\nplease");
+  process.send(&user_line("list the files")).unwrap();
+  block_on(async {
+    while let Some(event) = events.next().await {
+      if let Event::Permission(request) = &event {
+        process.send(&allow_line(request)).unwrap();
+      }
+      let end = matches!(event, Event::Closed(_));
+      conversation.apply(event);
+      if end {
+        break;
+      }
+    }
+  });
+  assert_eq!(conversation.title, "list the files");
+  assert_eq!(conversation.session.as_deref(), Some("s1"));
+  assert_eq!((conversation.context_used, conversation.context_window), (5, 1000));
+  assert_eq!(conversation.limits.five_hours.map(|limit| limit.used), Some(0.5));
+  assert!(!conversation.working && conversation.waiting.is_empty() && conversation.writing.is_empty());
+  assert!(matches!(&conversation.items[1], Item::Reply { text, .. } if text == "Hello"));
+  assert!(matches!(&conversation.items[2], Item::Tool { output: Some(output), failed: false, .. } if output == "a.txt"));
+  assert_eq!(conversation.items[3], Item::Worked { milliseconds: 1200 });
+}
+
+/// A conversation comes back from its file as it was, without what only lasts while it runs, and can be deleted.
+#[test]
+fn a_saved_conversation_is_read_again() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut conversation = Conversation::new("/p".into(), "/p".into(), "helper");
+  conversation.said("hello");
+  save(folder.path(), &conversation).unwrap();
+  let loaded = load_all(folder.path());
+  assert_eq!(loaded.len(), 1);
+  assert_eq!(loaded[0].items, conversation.items);
+  assert!(!loaded[0].working);
+  remove(folder.path(), &conversation.id).unwrap();
+  assert!(load_all(folder.path()).is_empty());
+}
+
+/// A process that dies during a turn says why.
+#[test]
+fn an_early_end_is_explained() {
+  let mut conversation = Conversation::default();
+  conversation.said("hello");
+  conversation.apply(Event::Closed("not found".into()));
+  assert!(matches!(conversation.items.last(), Some(Item::Notice { text }) if text == "not found"));
+  assert!(!conversation.working);
+}
+
+/// The status follows the conversation until the user chooses one, and a new message takes the choice away.
+#[test]
+fn a_status_follows_the_conversation_until_chosen() {
+  let mut conversation = Conversation::new(PathBuf::from("project"), PathBuf::from("project"), "assistant");
+  assert_eq!(conversation.board_status(), Status::Draft);
+  conversation.said("Fix the build");
+  assert_eq!(conversation.board_status(), Status::InProgress);
+  conversation.working = false;
+  assert_eq!(conversation.board_status(), Status::InReview);
+  conversation.status = Some(Status::Done);
+  assert_eq!(conversation.board_status(), Status::Done);
+  conversation.said("One more thing");
+  assert_eq!(conversation.board_status(), Status::InProgress);
+}

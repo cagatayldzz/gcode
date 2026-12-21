@@ -4,13 +4,8 @@ use super::*;
 use crate::profiles::{other_open_profiles, profile_list, show_profile, update_profiles};
 use crate::settings::release_settings;
 use crate::SwitchProfile;
-use gpui_kit::component::avatar::Avatar;
 use ws_hosting::Accounts;
 use ws_storage::delete_profile_files;
-
-/// The avatar of the profile in the activity bar: between the Kit's small (24 px) and medium (48 px, wider than the button). It is the
-/// small avatar stretched to this size: a custom `Size` makes the Kit put the letter in a box half that size, off the center.
-const PROFILE_AVATAR_SIZE: Pixels = px(28.);
 
 impl Workspace {
   /// The profile this window shows.
@@ -23,44 +18,22 @@ impl Workspace {
     &self.focus_handle
   }
 
-  /// The current profile's avatar and the actions from the Profiles menu.
-  pub(super) fn render_profile_picker(&self, cx: &App) -> impl IntoElement {
-    let palette = crate::theme::colors(cx);
+  /// The profile's round mark at the bottom of the rail, over Settings: the profiles to switch to, how to manage them, Settings and the
+  /// way out. The menu opens over the button.
+  pub(super) fn render_profile_avatar(&self) -> impl IntoElement {
     let current = self.profile.id.clone();
     let focus = self.focus_handle.clone();
-    let label = SharedString::from(format!("Profile: {}", self.profile.name));
-    // Only the first letter: the avatar takes two letters from a single word.
     let initial: SharedString = self.profile.name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
-    Button::new("profile-picker")
-      .custom(
-        ButtonCustomVariant::new(cx)
-          .color(gpui_kit::transparent_black())
-          .foreground(palette.rail_text)
-          .hover(palette.rail_hover)
-          .active(palette.rail_hover),
-      )
-      // Match the size of the activity buttons' hover and selected backgrounds.
+    Button::new("rail-profile")
+      .ghost()
+      // The size of the other buttons of the rail.
       .size_9()
       .p_0()
       .rounded_md()
-      .accessibility_label(label.clone())
-      .tooltip(label)
-      .child(Avatar::new().name(initial).small().size(PROFILE_AVATAR_SIZE))
-      // Open above the trigger and align the menu's left edge with the avatar near the window edge.
-      .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, _, cx| {
-        menu = menu.action_context(focus.clone());
-        for profile in profile_list(cx).profiles {
-          let checked = current == profile.id;
-          menu = menu.menu_with_check(profile.name, checked, Box::new(SwitchProfile { id: profile.id }));
-        }
-        menu
-          .separator()
-          .menu("Edit…", Box::new(EditProfiles))
-          .menu("Add Profile…", Box::new(AddProfile))
-          .separator()
-          .menu_with_icon("Settings", Icon::empty().path("icons/settings.svg"), Box::new(OpenSettings))
-          .menu_with_icon("Log out", Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile))
-      })
+      .child(gpui_kit::component::avatar::Avatar::new().name(initial).small())
+      .tooltip(self.profile.name.clone())
+      .accessibility_label(SharedString::from(format!("Profile: {}", self.profile.name)))
+      .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
   }
 
   /// Leaves the current profile by closing its window after preserving unsaved edits.
@@ -168,4 +141,28 @@ impl Workspace {
     })
     .detach();
   }
+}
+
+/// The entries of the profile menu: the profiles with the current one checked, then the way to manage them and logging out.
+fn profile_menu(
+  mut menu: gpui_kit::component::menu::PopupMenu,
+  current: &str,
+  focus: &FocusHandle,
+  with_settings: bool,
+  cx: &mut App,
+) -> gpui_kit::component::menu::PopupMenu {
+  menu = menu.action_context(focus.clone());
+  for profile in profile_list(cx).profiles {
+    let checked = current == profile.id;
+    menu = menu.menu_with_check(profile.name, checked, Box::new(SwitchProfile { id: profile.id }));
+  }
+  menu = menu
+    .separator()
+    // Editing, adding and removing profiles are on the Profiles page of Settings.
+    .menu("Manage Profiles…", Box::new(EditProfiles))
+    .separator();
+  if with_settings {
+    menu = menu.menu_with_icon("Settings", Icon::empty().path("icons/settings.svg"), Box::new(crate::OpenSettings));
+  }
+  menu.menu_with_icon("Log out", Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile))
 }

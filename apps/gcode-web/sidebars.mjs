@@ -13,7 +13,7 @@ export default {
     {
       type: 'category',
       label: 'Terminals',
-      items: ['guide/terminals', 'guide/issues']
+      items: ['guide/terminals']
     },
     {
       type: 'category',

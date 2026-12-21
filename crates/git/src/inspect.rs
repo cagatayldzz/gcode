@@ -14,7 +14,10 @@ pub fn create_project(parent: &Path, name: &str) -> Result<std::path::PathBuf, S
     return Err(format!("{} already exists.", path.display()));
   }
   std::fs::create_dir_all(&path).map_err(|error| format!("Could not create {}: {error}", path.display()))?;
-  Repository::init_opts(&path, git2::RepositoryInitOptions::new().initial_head("main")).map_err(|error| error.message().to_string())?;
+  // libgit2 0.22 checks the branch name while the option is set, so a refused name is reported here.
+  let mut options = git2::RepositoryInitOptions::new();
+  options.initial_head("main").map_err(|error| error.message().to_string())?;
+  Repository::init_opts(&path, &options).map_err(|error| error.message().to_string())?;
   Ok(path)
 }
 

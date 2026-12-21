@@ -6,8 +6,7 @@ use crate::{
   AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp, EditProfiles,
   EnableProjectLanguageServers, FindInFile, FindReferences, GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewTerminal, OpenCommandPalette,
   OpenSettings, Quit, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence, ShowOutline,
-  ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject,
-  ViewOnHost,
+  ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use gpui_kit::*;
 
@@ -79,6 +78,9 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
     spec("Add Project", &["open folder", "clone", "new"], AddProject).menu("File", "Add Project…", 0),
     spec("Save File", &["write"], SaveFile).menu("File", "Save", 2).key("cmd-s", None),
     spec("Toggle Split Editor", &["editor", "side"], crate::ToggleEditorSplit),
+    spec("New Thread", &["conversation", "chat", "session", "assistant"], crate::NewThread).key("cmd-shift-o", None),
+    spec("Maximize Panel", &["split", "second", "side", "restore", "full"], crate::ToggleSplitMaximize).key("cmd-alt-e", None),
+    spec("Expand Editor Group", &["split", "widen", "maximize", "narrow"], crate::ToggleSplitExpand).key("cmd-alt-enter", None),
     spec("Git: Manage Worktrees", &["worktree", "branch", "project"], crate::ShowWorktrees),
     spec("Git: Search Commit Messages", &["log", "history", "find", "grep"], crate::SearchCommitMessages),
     spec("Git: Search Commit Changes", &["pickaxe", "history", "who added", "removed", "grep"], crate::SearchCommitChanges),
@@ -127,8 +129,17 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
     spec("Terminal: Command History…", &["shell", "search", "exit status", "rerun"], crate::ShowCommandHistory),
     spec("Terminal: Export Output…", &["save", "log", "redact"], crate::ExportTerminalOutput),
     spec("New Terminal", &["shell", "console"], NewTerminal).key("cmd-t", None),
+    spec("Toggle Activity Log", &["git", "requests", "debug", "commands", "log"], crate::ToggleActivityLog).menu("View", "Toggle Activity Log", 3),
+    spec("Toggle Side Panel", &["explorer", "files", "changes", "show", "hide"], crate::ToggleSidePanel)
+      .menu("View", "Toggle Side Panel", 1)
+      .key("cmd-alt-b", None),
+    spec("Toggle Bottom Terminal", &["panel", "shell", "show", "hide"], crate::ToggleBottomTerminal).menu("View", "Toggle Bottom Terminal", 1),
     spec("Toggle Terminal", &["shell", "console", "show", "hide"], ToggleTerminal).menu("View", "Toggle Terminal", 1).key("cmd-j", None),
-    spec("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest),
+    spec("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest).key("cmd-alt-4", None),
+    spec("View: Files Pane", &["explorer", "tree", "side panel"], crate::ShowFilesPane).key("cmd-alt-2", None),
+    spec("View: Changes Pane", &["git", "diff", "side panel"], crate::ShowChangesPane).key("cmd-alt-3", None),
+    spec("View: Terminal Pane", &["shell", "console"], crate::ShowTerminalPane).key("cmd-alt-5", None),
+    spec("View: Simulator Pane", &["ios", "android", "device"], crate::ShowSimulatorPane).key("cmd-alt-6", None),
     spec("Terminal: New SSH Session", &["ssh", "remote", "server", "connect"], crate::NewSshTerminal),
     spec("Workspace: Export Projects", &["snapshot", "backup", "share", "portable"], crate::ExportWorkspace),
     spec("Workspace: Import Projects", &["snapshot", "restore", "load", "portable"], crate::ImportWorkspace),
@@ -139,6 +150,7 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
       .key("cmd-shift-alt-b", None),
     spec("Backup: Verify…", &["backup", "check", "hash", "integrity"], crate::VerifyBackup),
     spec("Backup: Settings", &["backup", "schedule", "destination", "retention"], crate::ShowBackupSettings),
+    spec("Backup: Restore from R2…", &["restore", "cloudflare", "r2", "download"], crate::RestoreFromR2),
     spec("Backup: Restore…", &["restore", "backup", "import", "settings", "secrets", "new machine"], crate::RestoreFromBackup).menu(
       "File",
       "Restore from a Backup…",
@@ -151,13 +163,13 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
     spec("Go to Package", &["monorepo", "workspace", "crate", "module", "folder"], crate::ShowPackages),
     spec("Keyboard Shortcuts: Edit", &["keybindings", "rebind", "remap", "customize"], crate::EditShortcuts),
     spec("Keyboard Shortcuts", &["keys", "keymap", "hotkeys", "help"], ShowShortcuts),
+    spec("Problems", &["errors", "warnings", "diagnostics"], crate::ToggleProblems),
     spec("Split Terminal Right", &["pane", "side by side"], SplitRight).key("cmd-d", Some("Terminal")),
     spec("Split Terminal Down", &["pane", "below"], SplitDown).key("cmd-shift-d", None),
   ];
   commands.extend([
     spec("Toggle All Changes", &["git", "diff", "review"], ToggleAllChanges),
     spec("Show Branch Stashes", &["git", "restore", "stash"], crate::ShowBranchStashes),
-    spec("Toggle Project Settings", &["index", "project"], ToggleProjectSettings),
     spec("Enable Language Servers for This Project", &["trust", "lsp", "typescript", "format"], EnableProjectLanguageServers),
     spec("Trust This Project", &["trust", "workspace", "tasks", "scripts", "credentials"], TrustProject),
     spec("Revoke Trust for This Project", &["revoke", "trust", "workspace", "credentials"], RevokeProjectTrust),

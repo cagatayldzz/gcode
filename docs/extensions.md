@@ -39,7 +39,7 @@ a focus handle or a file: it asks the `Host`.
 The Extensions view lists **Enabled** and **Available** extensions. Choosing a row opens its page: **Enable** / **Disable**, the status,
 when the change applies, and what the extension contributes.
 
-- An extension with a panel (Notes, Issues, Simulator) applies **at once**: its activity-bar button, sidebar and page appear or go.
+- An extension with a panel (Notes, Simulator) applies **at once**: its activity-bar button, sidebar and page appear or go.
 - An extension that registers things only at startup (commands, menu items, key bindings) is marked with `.restart()`.
   Changing it shows a notification and a **Restart** button; the extension keeps its old state until gcode restarts
   (`Enablement::is_active` follows what was running at startup, `restart_due` tells the view that the choice differs).

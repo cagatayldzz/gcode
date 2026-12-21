@@ -1,11 +1,11 @@
 //! The app's light and dark colors and fonts, switched with the system appearance.
-//! The palettes follow the GitHub Default editor themes (https://github.com/primer/github-vscode-theme).
+//! The GitHub palettes follow the GitHub Default editor themes (https://github.com/primer/github-vscode-theme).
 
 use gpui_kit::{
   component::{ActiveTheme as _, Theme, ThemeMode},
-  *,
+  Global, WindowBackgroundAppearance, *,
 };
-use ws_storage::{FontChoice, ThemeChoice, ThemeColors};
+use ws_storage::{PaletteChoice, Preferences, ThemeChoice, ThemeColors};
 
 /// The size of the text the interface draws itself. The kit's own parts (icons, dock tabs) are sized in `rem`,
 /// which stays at the theme's 16 px.
@@ -118,18 +118,6 @@ pub(crate) fn row_divider(palette: &Colors) -> Hsla {
 fn hex(value: u32) -> Hsla {
   rgb(value).into()
 }
-
-/// The colors a project's avatar can take, as `(name, #rrggbb)`.
-pub(crate) const PROJECT_COLORS: [(&str, &str); 8] = [
-  ("Blue", "#4d8dff"),
-  ("Purple", "#8b7bff"),
-  ("Pink", "#f066b0"),
-  ("Red", "#ee5a5a"),
-  ("Orange", "#f0883e"),
-  ("Yellow", "#d9a62e"),
-  ("Green", "#3fb68b"),
-  ("Teal", "#2fb5c9"),
-];
 
 /// Convert a GitHub theme entry with alpha into the app's color representation.
 fn hex_alpha(value: u32) -> Hsla {
@@ -266,6 +254,129 @@ impl Colors {
   }
 }
 
+// The Carbon palettes.
+impl Colors {
+  /// Build the Carbon palette for dark appearance.
+  fn carbon_dark() -> Self {
+    Self {
+      background: hex(0x121212),
+      text: hex(0xebebeb),
+      text_secondary: hex(0x9b9b9b),
+      surface: hex(0x0e0e0e),
+      surface_alt: hex(0x1c1c1c),
+      widget: hex(0x232323),
+      secondary_button: hex(0x262626),
+      secondary_button_hover: hex(0x2e2e2e),
+      secondary_button_text: hex(0xebebeb),
+      scrollbar_thumb: hex_alpha(0xebebeb33),
+      scrollbar_thumb_hover: hex_alpha(0xebebeb4d),
+      editor_selection: hex_alpha(0xebebeb33),
+      editor_whitespace: hex(0x414141),
+      editor_fold: hex_alpha(0xebebeb0d),
+      editor_line_number: hex(0x616161),
+      ignored: hex(0x6c6c6c),
+      gutter_added: hex_alpha(0x30a46c66),
+      gutter_deleted: hex_alpha(0xe5484d66),
+      border: hex_alpha(0xebebeb14),
+      control_border: hex_alpha(0xebebeb24),
+      selected: hex_alpha(0xebebeb14),
+      selected_hover: hex(0x2e2e2e),
+      explorer_guide: hex_alpha(0xebebeb12),
+      explorer_selected: hex_alpha(0xebebeb1a),
+      explorer_selected_text: hex(0xebebeb),
+      activity_accent: hex(0xf76b15),
+      hover: hex_alpha(0xebebeb0d),
+      rail: hex(0x0e0e0e),
+      rail_hover: hex(0x1c1c1c),
+      rail_item_hover: hex(0x2a2a2a),
+      rail_text: hex(0x9b9b9b),
+      accent: hex(0xebebeb),
+      accent_hover: hex(0xd4d4d4),
+      on_accent: hex(0x171717),
+      primary_button: hex(0xebebeb),
+      primary_button_hover: hex(0xd4d4d4),
+      primary_button_active: hex(0xbcbcbc),
+      link: hex(0xebebeb),
+      link_hover: hex(0xffffff),
+      new: hex(0x3dd68c),
+      deleted: hex(0xff9592),
+      modified: hex(0xffca16),
+      gutter_modified: hex_alpha(0xffca1666),
+      renamed: hex(0x70b8ff),
+      conflicted: hex(0xf76b15),
+      diff_added: hex_alpha(0x30a46c1c),
+      diff_removed: hex_alpha(0xe5484d17),
+      diff_added_gutter: hex_alpha(0x30a46c1c),
+      diff_removed_gutter: hex_alpha(0xe5484d17),
+      diff_added_word: hex_alpha(0x30a46c40),
+      diff_removed_word: hex_alpha(0xe5484d38),
+      diff_band: hex_alpha(0xebebeb0d),
+      diff_band_button: hex_alpha(0xebebeb1a),
+      diff_band_text: hex(0xadadad),
+    }
+  }
+
+  /// Build the Carbon palette for light appearance.
+  fn carbon_light() -> Self {
+    Self {
+      background: hex(0xffffff),
+      text: hex(0x111113),
+      text_secondary: hex(0x65656d),
+      surface: hex(0xfafafa),
+      surface_alt: hex(0xf4f4f5),
+      widget: hex(0xffffff),
+      secondary_button: hex(0xf0f0f1),
+      secondary_button_hover: hex(0xe9e9ea),
+      secondary_button_text: hex(0x3f3f46),
+      scrollbar_thumb: hex_alpha(0x11111324),
+      scrollbar_thumb_hover: hex_alpha(0x11111333),
+      editor_selection: hex_alpha(0x11111324),
+      editor_whitespace: hex(0xd4d4d8),
+      editor_fold: hex_alpha(0x11111308),
+      editor_line_number: hex(0xa1a1aa),
+      ignored: hex(0x8b8b93),
+      gutter_added: hex_alpha(0x30a46c66),
+      gutter_deleted: hex_alpha(0xe5484d66),
+      border: hex_alpha(0x11111317),
+      control_border: hex_alpha(0x1111131f),
+      selected: hex_alpha(0x1111130e),
+      selected_hover: hex(0xe4e4e5),
+      explorer_guide: hex_alpha(0x11111312),
+      explorer_selected: hex_alpha(0x11111311),
+      explorer_selected_text: hex(0x111113),
+      activity_accent: hex(0xcc4e00),
+      hover: hex_alpha(0x11111308),
+      rail: hex(0xfafafa),
+      rail_hover: hex(0xf0f0f1),
+      rail_item_hover: hex(0xe4e4e7),
+      rail_text: hex(0x65656d),
+      accent: hex(0x111113),
+      accent_hover: hex(0x3f3f46),
+      on_accent: hex(0xffffff),
+      primary_button: hex(0x111113),
+      primary_button_hover: hex(0x3f3f46),
+      primary_button_active: hex(0x5d5d66),
+      link: hex(0x111113),
+      link_hover: hex(0x3f3f46),
+      new: hex(0x136b44),
+      deleted: hex(0xcd2b31),
+      modified: hex(0xad5700),
+      gutter_modified: hex_alpha(0xad570066),
+      renamed: hex(0x0b5fb5),
+      conflicted: hex(0xcc4e00),
+      diff_added: hex_alpha(0x30a46c1c),
+      diff_removed: hex_alpha(0xe5484d17),
+      diff_added_gutter: hex_alpha(0x30a46c1c),
+      diff_removed_gutter: hex_alpha(0xe5484d17),
+      diff_added_word: hex_alpha(0x30a46c40),
+      diff_removed_word: hex_alpha(0xe5484d38),
+      diff_band: hex_alpha(0x11111308),
+      diff_band_button: hex_alpha(0x11111311),
+      diff_band_text: hex(0x5d5d66),
+    }
+  }
+}
+
 /// The luminance of a color as WCAG defines it, from its sRGB channels.
 fn luminance(color: Hsla) -> f32 {
   let rgb = color.to_rgb();
@@ -280,13 +391,13 @@ pub fn contrast_ratio(a: Hsla, b: Hsla) -> f32 {
 }
 
 /// The text pairs of one appearance that are read often, each with its contrast ratio and the least it should have.
-pub fn palette_contrast(dark: bool) -> Vec<(&'static str, f32, f32)> {
-  contrast_of(dark, &ThemeColors::new())
+pub fn palette_contrast(family: PaletteChoice, dark: bool) -> Vec<(&'static str, f32, f32)> {
+  contrast_of(family, dark, &ThemeColors::new())
 }
 
 /// [`palette_contrast`] with a user's changes, to warn where they make text hard to read.
-pub fn contrast_of(dark: bool, changes: &ThemeColors) -> Vec<(&'static str, f32, f32)> {
-  let c = palette(dark, Some(changes));
+pub fn contrast_of(family: PaletteChoice, dark: bool, changes: &ThemeColors) -> Vec<(&'static str, f32, f32)> {
+  let c = palette(family, dark, Some(changes));
   vec![
     ("text on the window", contrast_ratio(c.text, c.background), 7.0),
     ("text on a panel", contrast_ratio(c.text, c.surface), 7.0),
@@ -297,14 +408,19 @@ pub fn contrast_of(dark: bool, changes: &ThemeColors) -> Vec<(&'static str, f32,
   ]
 }
 
-/// The user's color changes, kept where drawing code can reach them.
-struct CustomColors(ThemeColors);
+/// The chosen palette and the user's color changes, kept where drawing code can reach them.
+struct CustomColors(PaletteChoice, ThemeColors);
 
 impl Global for CustomColors {}
 
 /// The built-in colors of one appearance with the user's changes.
-fn palette(dark: bool, changes: Option<&ThemeColors>) -> Colors {
-  let mut colors = if dark { Colors::dark() } else { Colors::light() };
+fn palette(family: PaletteChoice, dark: bool, changes: Option<&ThemeColors>) -> Colors {
+  let mut colors = match (family, dark) {
+    (PaletteChoice::GitHub, true) => Colors::dark(),
+    (PaletteChoice::GitHub, false) => Colors::light(),
+    (PaletteChoice::Carbon, true) => Colors::carbon_dark(),
+    (PaletteChoice::Carbon, false) => Colors::carbon_light(),
+  };
   let mode = if dark { "dark." } else { "light." };
   for (key, value) in changes.into_iter().flatten() {
     let (Some(token), Some(color)) = (key.strip_prefix(mode), project_color(value)) else { continue };
@@ -337,29 +453,84 @@ impl Colors {
 }
 
 /// The color a token has in one appearance with the changes applied, for the editor's swatch.
-pub(crate) fn default_color(dark: bool, token: &str, changes: &ThemeColors) -> Hsla {
-  let mut colors = palette(dark, Some(changes));
+pub(crate) fn default_color(family: PaletteChoice, dark: bool, token: &str, changes: &ThemeColors) -> Hsla {
+  let mut colors = palette(family, dark, Some(changes));
   colors.slot(token).map(|color| *color).unwrap_or_default()
 }
 
 /// The colors for the appearance that is showing.
 pub(crate) fn colors(cx: &App) -> Colors {
-  palette(cx.theme().is_dark(), cx.try_global::<CustomColors>().map(|custom| &custom.0))
+  let custom = cx.try_global::<CustomColors>();
+  palette(custom.map(|custom| custom.0).unwrap_or_default(), cx.theme().is_dark(), custom.map(|custom| &custom.1))
 }
 
+/// Whether the window is see-through: only in the dark appearance, where text stays readable over the blurred desktop.
+pub(crate) fn glass(cx: &App) -> bool {
+  cx.try_global::<WindowOpacity>().is_some_and(|opacity| opacity.0 < 100) && cx.theme().is_dark()
+}
+
+/// The fill of a small raised part: a selected row, a chip, a field. An opaque color would sit on a see-through window as a patch
+/// that does not take the tint behind it, so there it is a faint veil of the text color.
+pub(crate) fn raised(color: Hsla, cx: &App) -> Hsla {
+  match glass(cx) {
+    true => colors(cx).text.opacity(0.07),
+    false => color,
+  }
+}
+
+/// The fill of a large surface of the window. In a see-through window it is left empty, so that the one translucent layer behind
+/// everything shows: surfaces painted over each other would add up to a solid one.
+pub(crate) fn surface(color: Hsla, cx: &App) -> Hsla {
+  if glass(cx) {
+    gpui_kit::transparent_black()
+  } else {
+    color
+  }
+}
+
+/// The solid background of dialogs. The Kit paints a dialog with the window's layer, which is see-through over the glass; a dialog
+/// is not a part of the window's surface, so it keeps a solid fill whatever the opacity. Set whenever the theme is applied.
+static MODAL_FILL: std::sync::Mutex<Option<Hsla>> = std::sync::Mutex::new(None);
+
+/// The solid background a dialog is drawn with, once a theme has been applied.
+pub(crate) fn modal_fill() -> Option<Hsla> {
+  *MODAL_FILL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The chosen opacity of the window, in percent.
+struct WindowOpacity(u32);
+
+impl Global for WindowOpacity {}
+
+/// Whether each window was last set to show the desktop through it.
+#[derive(Default)]
+struct SeeThroughWindows(std::collections::HashMap<gpui_kit::WindowId, bool>);
+
+impl Global for SeeThroughWindows {}
+
 /// Applies the chosen appearance (the system's, unless the user picked one) with the app's colors and fonts.
-pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size: u32, changes: &ThemeColors, window: &mut Window, cx: &mut App) {
-  cx.set_global(CustomColors(changes.clone()));
-  match choice {
+pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &mut App) {
+  let (font, code_font_size, family) = (preferences.font, preferences.code_font_size, preferences.palette);
+  cx.set_global(CustomColors(family, preferences.theme_colors.clone()));
+  match preferences.theme {
     ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
     ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),
     ThemeChoice::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
   }
   let c = colors(cx);
   let dark = cx.theme().is_dark();
+  *MODAL_FILL.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(c.background);
+  cx.set_global(WindowOpacity(preferences.window_opacity));
+  let see_through = glass(cx);
+  // Setting it again makes the system rebuild the window's backing, which flickers while the opacity is dragged.
+  let window_id = window.window_handle().window_id();
+  if cx.default_global::<SeeThroughWindows>().0.insert(window_id, see_through) != Some(see_through) {
+    window.set_background_appearance(if see_through { WindowBackgroundAppearance::Blurred } else { WindowBackgroundAppearance::Opaque });
+  }
+  let code_font = preferences.code_font.clone();
   Theme::update(cx, |theme| {
     theme.font_family = font.sans_family().into();
-    theme.mono_font_family = font.mono_family().into();
+    theme.mono_font_family = if code_font.is_empty() { font.mono_family().into() } else { code_font.clone().into() };
     theme.mono_font_size = px(code_font_size as f32);
     // Dialogs and notifications are rounded with `radius_lg`; fields, buttons and menu items with `radius`.
     theme.radius = px(6.);
@@ -368,9 +539,11 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     theme.focus_ring = false;
     theme.notification.width = px(360.);
     let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
-    style.editor_background = Some(c.background);
+    // Over the glass the editor paints no fill of its own; its text is clipped beside the line numbers, not hidden under them.
+    let editor_fill = if see_through { gpui_kit::transparent_black() } else { c.background };
+    style.editor_background = Some(editor_fill);
+    style.editor_gutter_background = Some(editor_fill);
     style.editor_foreground = Some(c.text);
-    style.editor_gutter_background = Some(c.background);
     style.editor_active_line = Some(c.hover);
     // The editor paints visible whitespace and inactive line numbers through the syntax theme.
     style.editor_line_number = Some(c.editor_line_number);
@@ -387,6 +560,10 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
       }
     }
     crate::syntax::apply_palette(&mut style.syntax, c.text, dark);
+    // Carbon has its own colors for the four tokens its themes name.
+    if family == PaletteChoice::Carbon {
+      crate::syntax::apply_carbon(&mut style.syntax, dark);
+    }
 
     let colors = &mut theme.colors;
     colors.background = c.background;
@@ -436,7 +613,8 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     colors.button_secondary_hover = c.secondary_button_hover;
     colors.button_secondary_active = c.selected;
     colors.button_secondary_foreground = c.secondary_button_text;
-    colors.ring = c.accent;
+    // A black or white accent would draw a stark outline round a focused field: those themes use a calm grey tint of the text instead.
+    colors.ring = if c.accent.l > 0.8 || c.accent.l < 0.15 { c.text_secondary.opacity(0.55) } else { c.accent };
     colors.caret = c.link;
     colors.link = c.link;
     colors.link_hover = c.link_hover;
@@ -463,5 +641,16 @@ pub(crate) fn apply_theme(choice: ThemeChoice, font: FontChoice, code_font_size:
     colors.info = c.link;
     colors.selection = c.editor_selection;
   });
+  if see_through {
+    // The window's one layer of color, painted by its root.
+    let layer = c.background.opacity(preferences.window_opacity as f32 / 100.);
+    Theme::update(cx, |theme| {
+      theme.tokens.background = layer.into();
+      // The strip of editor tabs lies on the same layer.
+      theme.tokens.tab_bar = gpui_kit::transparent_black().into();
+    });
+  } else {
+    Theme::update(cx, |theme| theme.tokens.background = c.background.into());
+  }
   window.refresh();
 }

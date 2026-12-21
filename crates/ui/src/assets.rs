@@ -13,6 +13,17 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../../../apps/gcode-desktop/resource
 /// The desktop asset source shared by all windows.
 pub struct Assets;
 
+/// The app's own icons: the marks of a conversation's status and the button of its summary.
+const STATUS_SVGS: &[(&str, &[u8])] = &[
+  ("status/backlog.svg", include_bytes!("../assets/status/backlog.svg")),
+  ("status/draft.svg", include_bytes!("../assets/status/draft.svg")),
+  ("status/todo.svg", include_bytes!("../assets/status/todo.svg")),
+  ("status/in-progress.svg", include_bytes!("../assets/status/in-progress.svg")),
+  ("status/in-review.svg", include_bytes!("../assets/status/in-review.svg")),
+  ("status/done.svg", include_bytes!("../assets/status/done.svg")),
+  ("panel/summary.svg", include_bytes!("../assets/panel/summary.svg")),
+];
+
 /// Sorted virtual paths and SVG bytes, used for lookup and asset enumeration.
 const FILE_SVGS: &[(&str, &[u8])] = &[
   ("file-icons/astro.svg", include_bytes!("../assets/seti/svg/astro.svg")),
@@ -85,6 +96,9 @@ impl AssetSource for Assets {
     if path.starts_with("file-icons/") {
       return Ok(FILE_SVGS.binary_search_by_key(&path, |&(name, _)| name).ok().map(|index| Cow::Borrowed(FILE_SVGS[index].1)));
     }
+    if let Some(&(_, bytes)) = STATUS_SVGS.iter().find(|&&(name, _)| name == path) {
+      return Ok(Some(Cow::Borrowed(bytes)));
+    }
     // The app icon is not part of the Kit catalog either.
     if path == APP_ICON {
       return Ok(Some(Cow::Borrowed(APP_ICON_PNG)));
@@ -96,6 +110,7 @@ impl AssetSource for Assets {
   fn list(&self, prefix: &str) -> Result<Vec<SharedString>> {
     let mut paths = AllAssets.list(prefix)?;
     paths.extend(FILE_SVGS.iter().filter(|(path, _)| path.starts_with(prefix)).map(|&(path, _)| path.into()));
+    paths.extend(STATUS_SVGS.iter().filter(|(path, _)| path.starts_with(prefix)).map(|&(path, _)| path.into()));
     Ok(paths)
   }
 }

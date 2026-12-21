@@ -3,7 +3,7 @@
 use crate::{
   selection::{extend_selection, move_endpoint, word_range},
   theme::colors,
-  ClearBuffer, ClosePane, CopySelection, NewTerminal, PasteClipboard, SplitDown, SplitRight,
+  ClearBuffer, ClosePane, CopySelection, NewTerminal, PasteClipboard, RestartPane, SplitDown, SplitRight,
 };
 use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -59,6 +59,8 @@ pub(crate) struct Started {
   queued: Arc<std::sync::atomic::AtomicUsize>,
   /// The newest title waiting to be read.
   title: Arc<Mutex<Option<String>>>,
+  /// The bell rang since it was last looked at.
+  rang: Arc<AtomicBool>,
   directory: PathBuf,
   is_shell: bool,
 }
@@ -72,6 +74,16 @@ pub(crate) struct Terminal {
   title: SharedString,
   /// Report whether the shell has handed control to a foreground job.
   has_foreground_job: bool,
+  /// The program that holds the terminal, whether it works or waits; `None` at the shell's prompt.
+  program: Option<SharedString>,
+  /// The program holds a conversation with the user, as an assistant does.
+  conversation: bool,
+  /// When work last started or ended, or the terminal was opened.
+  since: std::time::Instant,
+  /// Work ended and the pane has not been looked at since.
+  done: bool,
+  /// The program rang the bell and the pane has not been looked at since.
+  attention: bool,
   /// When the command in the foreground started, while there is one.
   job_started: Option<std::time::Instant>,
   directory: Option<PathBuf>,
@@ -162,6 +174,8 @@ impl Terminal {
     let notify_queued = queued.clone();
     // A program can change its title as fast as it can write: only the newest one waits to be read.
     let title = Arc::new(Mutex::new(None::<String>));
+    let rang = Arc::new(AtomicBool::new(false));
+    let notify_rang = rang.clone();
     let notify_title = title.clone();
     let is_shell = program.is_none();
     let options = SessionOptions {
@@ -188,6 +202,8 @@ impl Terminal {
       // dropped too; the exit is never dropped, because the tab has to close.
       let counted = !matches!(event, SessionEvent::Wakeup | SessionEvent::Title(_) | SessionEvent::Exit(_));
       if event == SessionEvent::Bell {
+        // Kept as a flag, read by the activity watcher, so that a program ringing in a loop queues nothing.
+        notify_rang.store(true, Ordering::Release);
         return;
       }
       if counted && notify_queued.fetch_add(1, Ordering::AcqRel) >= MAX_QUEUED_EVENTS {
@@ -196,12 +212,12 @@ impl Terminal {
       }
       let _ = sender.unbounded_send(event);
     })?;
-    Ok(Started { session, receiver, pending, queued, title, directory, is_shell })
+    Ok(Started { session, receiver, pending, queued, title, rang, directory, is_shell })
   }
 
   /// Attach a terminal view to an already-started session and subscribe to its events.
   pub fn new(started: Started, cx: &mut Context<Self>) -> Self {
-    let Started { session, mut receiver, pending, queued, title: newest_title, directory, is_shell } = started;
+    let Started { session, mut receiver, pending, queued, title: newest_title, rang, directory, is_shell } = started;
     let title = std::env::var("SHELL").ok().and_then(|path| path.rsplit('/').next().map(|name| name.to_string())).unwrap_or_else(|| "shell".into());
     let events_task = cx.spawn(async move |this, cx| {
       while let Some(event) = receiver.next().await {
@@ -224,31 +240,65 @@ impl Terminal {
         }
       }
     });
-    let activity_task = is_shell.then(|| session.foreground_job_probe()).flatten().map(|probe| {
+    let probes = is_shell.then(|| session.foreground_job_probe().zip(session.foreground_group_probe()).zip(session.conversation_probe())).flatten();
+    let activity_task = probes.map(|((working, group), talking)| {
       cx.spawn(async move |this, cx| {
         let executor = cx.background_executor().clone();
-        let mut previous = false;
+        let (mut previous, mut leader, mut talked) = (false, None, false);
         loop {
           executor.timer(Duration::from_millis(250)).await;
-          let probe = probe.clone();
-          let active = executor.spawn(async move { probe() }).await;
-          if active != previous {
-            previous = active;
-            if this
-              .update(cx, |terminal, cx| {
+          let (working, group, talking) = (working.clone(), group.clone(), talking.clone());
+          let (active, current, conversation) = executor
+            .spawn(async move {
+              let current = group();
+              (working(), current, current.is_some_and(talking))
+            })
+            .await;
+          // The name is asked for only when another program takes the terminal.
+          let program = if current == leader {
+            None
+          } else {
+            leader = current;
+            Some(executor.spawn(async move { current.and_then(ws_terminal::program_name) }).await)
+          };
+          let bell = rang.swap(false, Ordering::AcqRel);
+          if active == previous && program.is_none() && !bell && conversation == talked {
+            if this.upgrade().is_none() {
+              break;
+            }
+            continue;
+          }
+          let changed = active != previous;
+          previous = active;
+          talked = conversation;
+          if this
+            .update(cx, |terminal, cx| {
+              if let Some(program) = program {
+                terminal.program = program.map(SharedString::from);
+              }
+              terminal.attention |= bell;
+              terminal.conversation = conversation;
+              if changed {
                 terminal.has_foreground_job = active;
+                terminal.since = std::time::Instant::now();
+                // New work replaces what was waiting to be seen.
+                if active {
+                  terminal.done = false;
+                  terminal.attention = false;
+                }
                 // The start is kept while the command runs, so its end can say how long it took.
                 match (active, terminal.job_started.take()) {
                   (true, _) => terminal.job_started = Some(std::time::Instant::now()),
                   (false, Some(started)) => cx.emit(TerminalJobFinished(started.elapsed())),
                   (false, None) => {}
                 }
-                cx.emit(TerminalActivityChanged);
-              })
-              .is_err()
-            {
-              break;
-            }
+              }
+              cx.emit(TerminalActivityChanged);
+              cx.notify();
+            })
+            .is_err()
+          {
+            break;
           }
         }
       })
@@ -257,6 +307,11 @@ impl Terminal {
       session: Rc::new(session),
       title: title.into(),
       has_foreground_job: false,
+      program: None,
+      conversation: false,
+      since: std::time::Instant::now(),
+      done: false,
+      attention: false,
       job_started: None,
       directory: Some(directory),
       focus_handle: cx.focus_handle(),
@@ -314,6 +369,12 @@ impl Terminal {
     }
   }
 
+  /// Types a line into the shell and presses Return. Only for what the user asked the app to run.
+  pub(crate) fn run_line(&mut self, line: &str, cx: &mut Context<Self>) {
+    self.insert_text(line, cx);
+    self.session.write(vec![b'\r']);
+  }
+
   /// Types `text` into the program as if it was pasted.
   pub fn insert_text(&mut self, text: &str, cx: &mut Context<Self>) {
     self.session.write(paste_bytes(text, self.session.modes().bracketed_paste));
@@ -334,6 +395,47 @@ impl Terminal {
   /// Report whether the shell has handed control to a foreground job.
   pub fn has_foreground_job(&self) -> bool {
     self.has_foreground_job
+  }
+
+  /// The program that holds the terminal.
+  pub fn program(&self) -> Option<SharedString> {
+    self.program.clone()
+  }
+
+  /// Whether an assistant in the terminal holds a conversation.
+  pub fn in_conversation(&self) -> bool {
+    self.conversation
+  }
+
+  /// How long ago work last started or ended.
+  pub fn idle_for(&self) -> Duration {
+    self.since.elapsed()
+  }
+
+  /// Whether the program asks for the user: it rang the bell, or says so in its title.
+  pub fn needs_attention(&self) -> bool {
+    self.attention || self.title.contains("Action Required")
+  }
+
+  /// Whether work ended without the user having seen it.
+  pub fn is_done(&self) -> bool {
+    self.done
+  }
+
+  /// Remember that work ended out of the user's sight.
+  pub fn mark_done(&mut self, cx: &mut Context<Self>) {
+    self.done = true;
+    cx.notify();
+  }
+
+  /// The user looked at the pane: nothing in it waits to be seen.
+  pub fn mark_seen(&mut self, cx: &mut Context<Self>) {
+    if self.done || self.attention {
+      self.done = false;
+      self.attention = false;
+      cx.emit(TerminalActivityChanged);
+      cx.notify();
+    }
   }
 
   /// Apply visible session changes and emit lifecycle events to the owning workspace.
@@ -620,7 +722,7 @@ impl Render for Terminal {
       .relative()
       .size_full()
       .overflow_hidden()
-      .bg(color(palette.background))
+      .bg(crate::theme::surface(color(palette.background), cx))
       .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
       .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
         this.hovered = *hovered;
@@ -836,6 +938,7 @@ impl Render for Terminal {
           .item(PopupMenuItem::new("Paste").action(Box::new(PasteClipboard)))
           .item(PopupMenuItem::new("Clear Buffer").action(Box::new(ClearBuffer)))
           .separator()
+          .item(PopupMenuItem::new("Restart Session").action(Box::new(RestartPane)))
           .item(PopupMenuItem::new("Close").action(Box::new(ClosePane)))
       })
   }

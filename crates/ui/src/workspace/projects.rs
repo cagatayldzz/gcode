@@ -122,12 +122,20 @@ impl Workspace {
 
   /// Opens the dialog that creates, clones or imports a project.
   pub fn add_project(&mut self, _: &AddProject, window: &mut Window, cx: &mut Context<Self>) {
+    self.show_project_setup(None, window, cx);
+  }
+
+  /// Opens the dialog that adds a project, on `mode` when one was asked for.
+  pub(super) fn show_project_setup(&mut self, mode: Option<crate::project_setup::SetupMode>, window: &mut Window, cx: &mut Context<Self>) {
     // Adding a project leaves the welcome screen, so the new project is what shows behind the dialog.
     self.welcome_open = false;
     cx.notify();
     let location = self.new_project_dir(cx);
     let accounts = self.settings.read(cx).accounts.clone();
     let setup = cx.new(|cx| ProjectSetup::new(location, accounts, window, cx));
+    if let Some(mode) = mode {
+      setup.update(cx, |setup, cx| setup.set_mode(mode, window, cx));
+    }
     self._setup_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &ProjectReady, window, cx| {
       window.close_all_dialogs(cx);
       let path = event.0.clone();
@@ -260,11 +268,31 @@ impl Workspace {
     });
   }
 
+  /// Shows the settings of a project in a dialog.
+  pub(super) fn open_project_modal(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(project) = self.projects.projects.iter().find(|project| project.path == path).cloned() else { return };
+    let workspace = cx.weak_entity();
+    let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, workspace, window, cx));
+    // The content has its own close button beside its heading.
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().close_button(false).p_0().width(px(480.)).child(modal.clone()));
+  }
+
+  /// Keeps what was chosen in the project's settings dialog.
+  pub(crate) fn save_project(&mut self, edited: Project, cx: &mut Context<Self>) {
+    if let Some(project) = self.projects.projects.iter_mut().find(|project| project.path == edited.path) {
+      project.name = edited.name;
+      project.icon = edited.icon;
+      project.color = edited.color;
+      project.disabled_assistants = edited.disabled_assistants;
+      project.worktree_setup = edited.worktree_setup;
+      project.worktree_teardown = edited.worktree_teardown;
+    }
+    self.persist_projects();
+    cx.notify();
+  }
+
   /// Takes a project out of the list. If it is the open one, another project opens.
   pub(super) fn remove_project(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    if self.project_settings.is_some() {
-      self.hide_terminal(window, cx);
-    }
     if self.projects.active.as_deref() == Some(path) {
       let removed = path.to_path_buf();
       self.switch_project(window, cx, move |projects| projects.remove(&removed));
@@ -285,6 +313,7 @@ impl Workspace {
       ws_activity::error("environment", || format!("Could not save the environments: {error}"));
     }
     crate::recent::forget_project(&self.profile.id, path, cx);
+    self.refresh_worktree_parents();
     cx.notify();
   }
 
@@ -308,101 +337,15 @@ impl Workspace {
     }
   }
 
-  /// The activity bar's project settings button: the settings of the open project take the main area, or give it back.
-  pub fn toggle_project_settings(&mut self, _: &ToggleProjectSettings, window: &mut Window, cx: &mut Context<Self>) {
-    if self.project_settings.is_some() {
-      self.hide_terminal(window, cx);
-    } else if let Some(path) = self.projects.active.clone() {
-      self.open_project_settings(&path, window, cx);
-    }
-  }
-
-  /// Shows the settings of a project (name, icon, color, Git remote) in the main area.
-  pub(crate) fn open_project_settings(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(project) = self.projects.projects.iter().find(|project| project.path == path).cloned() else { return };
-    // The project list dialog may be what asked.
-    window.close_all_dialogs(cx);
-    let hosted = self.hosted_repository(&project.path, cx);
-    let settings = cx.new(|cx| ProjectSettings::new(&project, hosted, self.renamed_remotes.get(&project.path).cloned(), window, cx));
-    // The workspace draws the settings view itself, so it draws again when the view changes.
-    self._settings_view_observer = Some(cx.observe(&settings, |_, _, cx| cx.notify()));
-    self._project_settings_subscription = Some(cx.subscribe_in(&settings, window, |this, _, event: &ProjectSettingsEvent, window, cx| {
-      let chosen = match event {
-        ProjectSettingsEvent::RemoveRequested(path) => {
-          this.confirm_remove_project(path.clone(), window, cx);
-          return;
-        }
-        ProjectSettingsEvent::SyncRenamed(path) => {
-          this.sync_renamed_remote(path.clone(), window, cx);
-          return;
-        }
-        ProjectSettingsEvent::EditorChanged(root, preferences) => {
-          if let Some(project) = this.projects.projects.iter_mut().find(|project| &project.path == root) {
-            project.editor = *preferences;
-            for panel in this.editor_panels() {
-              panel.update(cx, |editor, cx| editor.set_editor_preferences(root.clone(), *preferences, cx));
-            }
-            if let Err(error) = this.projects.save(&this.profile.projects_path()) {
-              window.push_notification(crate::failure(format!("Could not save editor settings: {error}")), cx);
-            }
-          }
-          return;
-        }
-        ProjectSettingsEvent::Save(chosen) => chosen.clone(),
-      };
-      if chosen.rename_repository {
-        this.confirm_repository_rename(chosen, window, cx);
-      } else {
-        this.apply_project_settings(chosen, None, window, cx);
-      }
-    }));
-    self.terminal_open = false;
-    // Only one settings view shows at a time: the app's Settings give way, and their button stops looking chosen.
-    self.app_settings = None;
-    self.project_settings = Some(settings);
-    self.check_remote_rename(cx);
-    cx.notify();
-  }
-
-  /// Takes the project settings view off the main area (the caller decides what is shown instead and where the keyboard goes).
-  pub(super) fn leave_project_settings(&mut self) {
-    self.project_settings = None;
-    self._project_settings_subscription = None;
+  /// Takes the app's Settings off the main area (the caller decides what is shown instead and where the keyboard goes).
+  pub(super) fn leave_settings(&mut self) {
     self._settings_view_observer = None;
     self.app_settings = None;
-  }
-
-  /// Renames a project's folder on disk and points the project at it. Returns the new path. Nothing changes when the
-  /// name is not a plain folder name, the target exists, a file has unsaved changes, or the move fails.
-  pub(super) fn rename_project_folder(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) -> Result<PathBuf, String> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
-      return Err("the name cannot be used as a folder name".into());
-    }
-    let target = path.with_file_name(name);
-    if target == path {
-      return Ok(target);
-    }
-    if target.exists() {
-      return Err(format!("{} already exists", display_path(&target)));
-    }
-    if self.editor_panels().any(|panel| panel.read(cx).has_unsaved_under(path)) || self.editor_saves.keys().any(|open| open.starts_with(path)) {
-      return Err("save or discard the open files first".into());
-    }
-    std::fs::rename(path, &target).map_err(|error| error.to_string())?;
-    let active = self.projects.active.as_deref() == Some(path);
-    for panel in self.editor_panels() {
-      panel.update(cx, |editor, cx| editor.close_project(path, active, cx));
-    }
-    self.projects.relocate(path, &target);
-    for panel in self.editor_panels() {
-      panel.update(cx, |editor, cx| editor.clear_editor_preferences(path, cx));
-    }
-    if let Some(project) = self.projects.projects.iter().find(|project| project.path == target) {
-      for panel in self.editor_panels() {
-        panel.update(cx, |editor, cx| editor.set_editor_preferences(target.clone(), project.editor, cx));
-      }
-    }
-    Ok(target)
+    // The activity list and the window of a new conversation give way the same way.
+    self.activity_open = false;
+    self.activity_drawer = None;
+    self.composer = None;
+    self.shown_chat = None;
   }
 
   /// Switch the window to the selected project and restore its view state.

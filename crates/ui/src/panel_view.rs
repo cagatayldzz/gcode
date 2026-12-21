@@ -150,7 +150,7 @@ impl Host for WorkspaceHost {
     let url = remote.ok_or("This project has no repository on a connected account.")?;
     let (connection, repository) = accounts
       .for_remote(&url, &accounts.keychain())
-      .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Accounts.")?;
+      .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.")?;
     // The kind of the failure is kept for the panel, which asks for it instead of reading the text.
     let result = ws_hosting::repository_request(&connection, &repository, method, path, body);
     self.refused.store(result.as_ref().is_err_and(ws_hosting::HostingError::is_credential_problem), std::sync::atomic::Ordering::Relaxed);
@@ -262,6 +262,8 @@ pub(crate) enum PanelViewEvent {
   OpenAccounts,
   /// The panel was refused a capability and asks the user to trust the project.
   AskTrust,
+  /// The panel asks the window to show an iOS simulator's screen.
+  ShowDevice { id: String, name: String, detail: String },
 }
 
 impl EventEmitter<PanelViewEvent> for PanelView {}
@@ -434,6 +436,8 @@ impl PanelView {
         // The view does not own the Settings window, so it tells the workspace that holds it.
         Effect::OpenAccounts => cx.emit(PanelViewEvent::OpenAccounts),
         Effect::AskTrust => cx.emit(PanelViewEvent::AskTrust),
+        // The screen of a device is the window's to draw: the view only passes the request on.
+        Effect::ShowDevice { id, name, detail } => cx.emit(PanelViewEvent::ShowDevice { id, name, detail }),
         // Follow-up work only makes sense for the project that is shown; the view it asked for is already applied above.
         Effect::Queue(event) => {
           if current {
@@ -678,6 +682,18 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         .children(items.iter().map(|(_, label)| Tab::new().cursor_pointer().flex_1().justify_center().label(label.clone())))
         .into_any_element()
     }
+    // A card of rows: each child in a compact row of its own, divided from the one above by a line.
+    Node::Card { children } => v_flex()
+      .w_full()
+      .rounded_lg()
+      .border_1()
+      .border_color(palette.border)
+      .bg(palette.surface_alt)
+      .overflow_hidden()
+      .children(children.iter().enumerate().map(|(index, child)| {
+        div().w_full().px_3().py_1p5().when(index > 0, |row| row.border_t_1().border_color(palette.border)).child(draw(child, view, data, cx))
+      }))
+      .into_any_element(),
     Node::List { children } => v_flex().w_full().children(children.iter().map(|child| draw(child, view, data, cx))).into_any_element(),
     Node::Item { id, title, subtitle, icon, tone, selected, menu } => {
       // The row the panel is working on shows its own text and a spinner in place of the subtitle.
@@ -780,7 +796,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       .w_full()
       .flex_1()
       .min_h_0()
-      .bg(palette.background)
+      .bg(crate::theme::surface(palette.background, cx))
       .children(children.iter().map(|child| draw(child, view, data, cx)))
       .overflow_y_scrollbar()
       .id(SharedString::from(format!("{}-scroll-{id}", data.key)))
@@ -836,6 +852,6 @@ impl Render for PanelPage {
       Some(page) => draw(page, &self.view, data, cx),
       None => Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child("Nothing selected"))).into_any_element(),
     };
-    v_flex().size_full().bg(palette.background).text_size(FONT_SIZE).child(content)
+    v_flex().size_full().bg(crate::theme::surface(palette.background, cx)).text_size(FONT_SIZE).child(content)
   }
 }

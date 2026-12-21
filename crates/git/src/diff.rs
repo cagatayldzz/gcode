@@ -41,10 +41,14 @@ pub(crate) fn working_tree_patch(path: &Path, file: Option<&Path>, from: Option<
   let mut options = DiffOptions::new();
   options.include_untracked(true).show_untracked_content(true).recurse_untracked_dirs(true);
   if let Some(file) = file {
-    options.pathspec(file).context_lines(WHOLE_FILE);
+    // `pathspec` can fail in libgit2 0.22 (a path with a NUL byte); such a file then shows no diff.
+    if options.pathspec(file).is_ok() {
+      options.context_lines(WHOLE_FILE);
+    }
   }
   if let Some(from) = from {
-    options.pathspec(from);
+    // A path libgit2 refuses (one with a NUL byte) matches nothing, so the result is ignored.
+    let _ = options.pathspec(from);
   }
   // With conflicts in the index, the index-aware diff has no content for a conflicted file; against the files on disk it shows the
   // conflict markers as added lines, which is what the user has to resolve.
@@ -141,7 +145,8 @@ pub fn diff_files(path: &Path, files: &[PathBuf]) -> Result<String, String> {
   let mut options = DiffOptions::new();
   options.include_untracked(true).show_untracked_content(true).recurse_untracked_dirs(true).disable_pathspec_match(true);
   for file in files {
-    options.pathspec(file);
+    // A path libgit2 refuses (one with a NUL byte) matches nothing, so the result is ignored.
+    let _ = options.pathspec(file);
   }
   let diff = repository.diff_tree_to_workdir_with_index(head.as_ref(), Some(&mut options)).map_err(|error| error.message().to_string())?;
   patch_text(&diff)

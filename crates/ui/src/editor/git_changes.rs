@@ -177,13 +177,6 @@ impl EditorPanel {
     Some(crate::inline_blame::annotation(file.state.clone(), *row, note.into()))
   }
 
-  /// Show the attribution only for the current cursor line.
-  pub(crate) fn active_line_blame(&self, cx: &App) -> Option<&ws_git::LineBlame> {
-    let file = self.files.get(self.active_file()?)?;
-    let (row, blame) = file.git.blame.as_ref()?;
-    (*row == file.state.read(cx).cursor_position().line).then_some(blame)
-  }
-
   /// Show conflict navigation and staged review when the open file has either.
   pub(super) fn review_controls(&self, path: &Path, cx: &mut Context<Self>) -> Option<impl IntoElement> {
     let file = self.files.get(path)?;

@@ -8,7 +8,7 @@ use crate::{
 use gpui_kit::{component::WindowExt as _, *};
 
 /// The width of the command palette dialog.
-const DIALOG_WIDTH: Pixels = px(560.);
+const DIALOG_WIDTH: Pixels = px(640.);
 
 impl Workspace {
   /// Attach the command and project list to the active workspace when opening the palette.
@@ -24,11 +24,14 @@ impl Workspace {
       let command = chosen.0.clone();
       // The dialog has gone and the focus is back in the window when the command runs, as if its key had been pressed.
       let workspace = cx.entity();
-      window.defer(cx, move |window, cx| {
-        workspace.update(cx, |this, cx| match command {
-          PaletteCommand::Action(action) => this.focus_handle.dispatch_action(action.as_ref(), window, cx),
-          PaletteCommand::Project(path) => this.select_project(path, window, cx),
-        });
+      window.defer(cx, move |window, cx| match command {
+        // An action runs at once and its handler updates the workspace, so it is dispatched outside any update of the workspace:
+        // inside one the app would abort.
+        PaletteCommand::Action(action) => {
+          let focus = workspace.read(cx).focus_handle.clone();
+          focus.dispatch_action(action.as_ref(), window, cx);
+        }
+        PaletteCommand::Project(path) => workspace.update(cx, |this, cx| this.open_listed_project(path, window, cx)),
       });
     }));
     self._favorite_subscription = Some(cx.subscribe(&palette, |this, _, toggled: &FavoriteToggled, cx| {
@@ -41,7 +44,7 @@ impl Workspace {
       });
     }));
     let shown = palette.clone();
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("Command palette").width(DIALOG_WIDTH).p_3().child(shown.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.close_button(false).width(DIALOG_WIDTH).p_0().overflow_hidden().child(shown.clone()));
     window.defer(cx, move |window, cx| palette.update(cx, |palette, cx| palette.focus(window, cx)));
   }
 }

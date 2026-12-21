@@ -7,7 +7,7 @@ fn repository(name: &str) -> PathBuf {
   let dir = std::env::temp_dir().join(format!("ws-git-versions-{name}-{}", std::process::id()));
   let _ = fs::remove_dir_all(&dir);
   fs::create_dir_all(&dir).unwrap();
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let mut config = repository.config().unwrap();
   config.set_str("user.name", "Ada").unwrap();
   config.set_str("user.email", "ada@example.com").unwrap();
