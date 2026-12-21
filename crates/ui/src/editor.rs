@@ -1467,6 +1467,34 @@ fn display_name(path: &Path) -> String {
   path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
+/// What the status bar says about the file in front; line and column count from 1.
+pub(crate) struct FileFacts {
+  pub line: u32,
+  pub column: u32,
+  pub tab_size: usize,
+  pub hard_tabs: bool,
+  pub crlf: bool,
+  pub language: &'static str,
+}
+
+impl EditorPanel {
+  /// The facts of the file in front; `None` when the tab is not a text file.
+  pub(crate) fn file_facts(&self, cx: &App) -> Option<FileFacts> {
+    let path = self.active_file()?;
+    let file = self.files.get(path)?;
+    let cursor = file.state.read(cx).cursor_position();
+    let settings = self.editor_preferences(path);
+    Some(FileFacts {
+      line: cursor.line + 1,
+      column: cursor.character + 1,
+      tab_size: settings.tab_size,
+      hard_tabs: settings.hard_tabs,
+      crlf: settings.line_endings.crlf(file.crlf),
+      language: language_label(path),
+    })
+  }
+}
+
 /// The name of a file's language as the status bar shows it.
 fn language_label(path: &Path) -> &'static str {
   if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jsonc")) {

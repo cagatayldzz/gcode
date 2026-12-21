@@ -131,6 +131,7 @@ mod render_projects;
 mod safe_start;
 mod search;
 mod snippets;
+mod status_bar;
 mod terminals;
 mod trust;
 mod worktrees;
@@ -1675,6 +1676,8 @@ impl Render for Workspace {
         ),
       )
       .into_any_element();
+    // The status bar runs under all of it.
+    let content = v_flex().flex_1().min_h_0().w_full().child(content).children(self.render_status_bar(cx));
     v_flex()
       .id("workspace")
       .key_context("Workspace")
@@ -1908,7 +1911,7 @@ impl Render for Workspace {
                       ),
                   )
                   .into_any_element(),
-                None => content,
+                None => content.into_any_element(),
               })
               .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx))),
           )

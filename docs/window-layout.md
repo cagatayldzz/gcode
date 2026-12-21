@@ -91,6 +91,11 @@ In the Git panel, **Graph** is one of three views (**Uncommitted**, **Branch**, 
 main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
 Explorer's title names the project; the search is opened with its key or from the menu.
 
+**Status bar** (`workspace/status_bar.rs`). Under the whole window while code is on screen: the branch (opens Changes), how far it is
+behind and ahead (synchronizes) and the problem counts (opens the list) at the left; the cursor (opens *Go to Line*), indentation,
+encoding, line endings and language of the file in front at the right. It is not drawn on the Activity page, in a conversation, in Zen
+mode or over the full-width terminals.
+
 **Side panel** (`render_sidebar`). Right of the rail's buttons; extension
 views show here too. `Preferences.activity_bar` stores which tabs are shown and the order of the extension shortcuts. It is *plain
 workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Settings and Zen
