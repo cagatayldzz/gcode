@@ -226,7 +226,7 @@ fn now() -> u64 {
 }
 
 /// The time left until a usage window starts over.
-fn remaining(resets_at: u64) -> String {
+pub(crate) fn remaining(resets_at: u64) -> String {
   let minutes = resets_at.saturating_sub(now()) / 60;
   match minutes {
     0..60 => format!("Resets in {minutes}m"),
@@ -323,6 +323,11 @@ impl Chat {
   /// The assistant this conversation is with.
   pub fn assistant(&self, cx: &App) -> Option<Assistant> {
     configured(&self.settings.read(cx).preferences.agents).into_iter().find(|assistant| assistant.id == self.conversation.assistant)
+  }
+
+  /// The name of an added account, while it is still set up.
+  fn account_name(&self, id: &str, cx: &App) -> Option<String> {
+    self.settings.read(cx).preferences.agents.account(id).map(|account| account.name.clone())
   }
 
   /// Sends what is written in the box.
@@ -1412,7 +1417,11 @@ impl Chat {
     let muted = cx.theme().muted_foreground;
     let project = self.conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { self.conversation.title.clone() };
-    let assistant = self.assistant(cx).map_or_else(|| self.conversation.assistant.clone(), |assistant| assistant.name);
+    let mut assistant = self.assistant(cx).map_or_else(|| self.conversation.assistant.clone(), |assistant| assistant.name);
+    // A conversation on an added account says which one.
+    if let Some(account) = self.conversation.account.as_deref().and_then(|id| self.account_name(id, cx)) {
+      assistant = format!("{assistant} · {account}");
+    }
     let fact = |icon: &'static str, text: SharedString| {
       h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3p5().flex_none()).child(div().min_w_0().truncate().child(text))
     };

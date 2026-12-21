@@ -71,8 +71,8 @@ impl Workspace {
     }
     let setup = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.worktree_setup.clone()).unwrap_or_default();
     let folder = project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let parent = ws_storage::data_dir().join("worktrees").join(folder);
-    let wanted = crate::branch_name::branch_name(&automation.name);
+    let parent = ws_storage::data_dir().join("worktrees").join(&folder);
+    let wanted = crate::branch_name::project_code(&folder);
     let work = cx.background_executor().spawn(async move {
       std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
       let branch = super::composer::free_name(&project, &parent, &wanted)?;

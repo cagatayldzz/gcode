@@ -2282,9 +2282,9 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   assert_eq!(kept["status"], serde_json::json!("done"));
 }
 
-/// With the message box left empty the main button commits with the line the panel suggests.
+/// With the message box left empty the main button commits nothing.
 #[gpui_kit::test]
-fn the_git_panel_commits_without_a_written_message(cx: &mut TestAppContext) {
+fn the_git_panel_does_not_commit_without_a_message(cx: &mut TestAppContext) {
   let (data, handle) = open_window_with_project(cx);
   let root = data.path().join("project");
   let git = |args: &[&str]| {
@@ -2313,7 +2313,9 @@ fn the_git_panel_commits_without_a_written_message(cx: &mut TestAppContext) {
   .unwrap();
   draw_every_window(cx);
   draw_every_window(cx);
-  assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "Add example.txt");
+  // The repository still has no commit, and the file is still waiting.
+  assert!(git(&["status", "--porcelain"]).contains("example.txt"));
+  assert!(git(&["rev-list", "--all"]).is_empty());
 }
 
 /// The Keyboard shortcuts page draws from the keymap, and a changed preference page offers its defaults back.

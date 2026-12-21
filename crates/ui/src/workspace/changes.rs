@@ -251,19 +251,6 @@ impl Workspace {
       .collect()
   }
 
-  /// The summary a commit gets when the box is left empty, in the form the user's commit rule asks for.
-  pub(super) fn suggested_commit_summary(&self, staged: bool, cx: &App) -> String {
-    let Some(git) = self.git.as_ref() else { return String::new() };
-    let chosen: Vec<&ws_git::Change> =
-      git.changes.iter().filter(|change| if staged { change.staged } else { !self.excluded.contains(&change.path) }).collect();
-    let summary = ws_git::suggested_summary(&chosen);
-    if summary.is_empty() || !self.settings.read(cx).preferences.conventional_commits {
-      summary
-    } else {
-      format!("chore: {}", summary.to_lowercase())
-    }
-  }
-
   /// Apply the selected staging or unstaging request and refresh the Git view.
   pub(super) fn stage_change(&mut self, request: &crate::change_view::StageRequest, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&request.root)
@@ -323,10 +310,11 @@ impl Workspace {
       return;
     }
     let files = if staged { Vec::new() } else { self.selected_commit_files(git) };
-    let (mut summary, description) = self.commit_parts(cx);
-    // An empty box does not stop the commit: the line the panel shows under it is used.
+    let (summary, description) = self.commit_parts(cx);
+    // Nothing is committed without a message of the user's own; the key reaches this also while the button is disabled.
     if summary.is_empty() {
-      summary = self.suggested_commit_summary(staged, cx);
+      window.push_notification(crate::failure("Write a commit message first."), cx);
+      return;
     }
     // The rule is the user's own, so it is checked before anything is staged or any hook runs.
     if self.settings.read(cx).preferences.conventional_commits {
