@@ -3,14 +3,22 @@
 #[path = "../src/branch_name.rs"]
 mod branch_name;
 
-use branch_name::branch_name;
+use branch_name::{next_number, project_code};
 
-/// Words of the message make the name; signs and accents do not end up in it.
+/// The code is made of the project's name.
 #[test]
-fn a_name_is_made_of_the_first_words() {
-  assert_eq!(branch_name("Fix the login page, please! And more"), "fix-the-login-page-please");
-  assert_eq!(branch_name("Şu görünümü düzelt"), "su-gorunumu-duzelt");
-  assert_eq!(branch_name("../.. --force"), "force");
-  assert_eq!(branch_name("🙂"), "session");
-  assert!(branch_name(&"a".repeat(100)).len() <= 40);
+fn a_project_has_a_short_code() {
+  assert_eq!(project_code("gcode"), "gc");
+  assert_eq!(project_code("wfhub"), "wfh");
+  assert_eq!(project_code("gCode"), "gc");
+  assert_eq!(project_code("my-web-app"), "mwa");
+  assert_eq!(project_code("notes"), "nts");
+  assert_eq!(project_code("../.."), "session");
+}
+
+/// Numbers go on after the highest one in use, whatever else is listed.
+#[test]
+fn a_number_is_not_used_again_while_a_higher_one_exists() {
+  assert_eq!(next_number("gc", []), 1);
+  assert_eq!(next_number("gc", ["main", "gc-1", "gc-7", "gcx-20", "gc-old"]), 8);
 }

@@ -38,27 +38,6 @@ pub struct Change {
   pub from: Option<PathBuf>,
 }
 
-/// A summary line for a commit of these changes, for when the user writes none: the verb their kind asks for and what they touch.
-pub fn suggested_summary(changes: &[&Change]) -> String {
-  let all = |kind: ChangeKind| changes.iter().all(|change| change.kind == kind);
-  let verb = if all(ChangeKind::New) {
-    "Add"
-  } else if all(ChangeKind::Deleted) {
-    "Delete"
-  } else if all(ChangeKind::Renamed) {
-    "Rename"
-  } else {
-    "Update"
-  };
-  let name = |change: &Change| change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-  match changes {
-    [] => String::new(),
-    [one] => format!("{verb} {}", name(one)),
-    [first, second] => format!("{verb} {} and {}", name(first), name(second)),
-    many => format!("{verb} {} files", many.len()),
-  }
-}
-
 /// What the sidebar shows about a project's repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {

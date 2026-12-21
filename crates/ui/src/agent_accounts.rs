@@ -27,7 +27,7 @@ use std::{
   process::Command,
   time::{SystemTime, UNIX_EPOCH},
 };
-use ws_conversation::Start;
+use ws_conversation::{Start, Usage};
 use ws_storage::{AgentAccount, AgentPreferences};
 
 /// What an agent says about one sign-in.
@@ -41,18 +41,44 @@ struct Status {
 /// An account is an agent's id and, for an added one, its own id.
 type Key = (String, Option<String>);
 
+/// Asks an agent how much of its limits one account has used; only the built-in agents that can say it are asked.
+fn read_usage(agent: &str, program: &str, variable: &str, folder: Option<std::path::PathBuf>) -> Option<Usage> {
+  let arguments: Vec<String> = match agent {
+    "claude" => ws_conversation::CLAUDE_ARGUMENTS.map(str::to_owned).to_vec(),
+    "codex" => vec!["app-server".to_owned()],
+    _ => return None,
+  };
+  let (shell, words) = Start::login_shell(program, &arguments);
+  let mut command = Command::new(shell);
+  command.args(words);
+  // The home folder, so that no project's own settings or hooks take part in the question.
+  if let Some(home) = std::env::home_dir() {
+    command.current_dir(home);
+  }
+  if let Some(folder) = folder {
+    command.env(variable, folder);
+  }
+  if agent == "claude" {
+    ws_conversation::read_claude(command)
+  } else {
+    ws_conversation::read_codex(command)
+  }
+}
+
 /// The content of the page.
 pub(crate) struct AgentAccountsPage {
   store: Store,
   workspace: Entity<Workspace>,
   statuses: HashMap<Key, Status>,
+  /// What each account has used, once its agent has said; `None` when it could not.
+  usage: HashMap<Key, Option<Usage>>,
   checks: Vec<Task<()>>,
 }
 
 impl AgentAccountsPage {
   /// Makes the page and asks every agent who is signed in.
   pub(crate) fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), checks: Vec::new() };
+    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), usage: HashMap::new(), checks: Vec::new() };
     this.check(cx);
     this
   }
@@ -69,14 +95,24 @@ impl AgentAccountsPage {
       .collect()
   }
 
-  /// Asks for the state of each account, off the interface thread.
+  /// Asks for the state and the usage of each account, off the interface thread.
   fn check(&mut self, cx: &mut Context<Self>) {
     self.checks.clear();
     for (assistant, account) in Self::accounts(&self.store.preferences(cx).agents) {
       let Some(commands) = assistant.account.clone() else { continue };
       let (shell, words) = Start::login_shell(&assistant.program, &commands.status);
       let folder = account.as_ref().map(AgentAccount::folder);
-      let key: Key = (assistant.id, account.map(|account| account.id));
+      let key: Key = (assistant.id.clone(), account.map(|account| account.id));
+      let (agent, program, variable, at) = (assistant.id, assistant.program, commands.variable.clone(), folder.clone());
+      let used = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, at) });
+      let used_key = key.clone();
+      self.checks.push(cx.spawn(async move |this, cx| {
+        let usage = used.await;
+        let _ = this.update(cx, |this, cx| {
+          this.usage.insert(used_key, usage);
+          cx.notify();
+        });
+      }));
       let work = cx.background_executor().spawn(async move {
         let mut command = Command::new(shell);
         command.args(words);
@@ -93,12 +129,28 @@ impl AgentAccountsPage {
       self.checks.push(cx.spawn(async move |this, cx| {
         let status = work.await.unwrap_or_default();
         let _ = this.update(cx, |this, cx| {
+          this.name_after_email(&key, &status, cx);
           this.statuses.insert(key, status);
           cx.notify();
         });
       }));
     }
     cx.notify();
+  }
+
+  /// Gives an added account that still has its numbered name the email it signed in with, so that accounts can be told apart
+  /// where only the name is shown.
+  fn name_after_email(&mut self, key: &Key, status: &Status, cx: &mut Context<Self>) {
+    let Some(id) = key.1.clone().filter(|_| !status.email.is_empty()) else { return };
+    let unnamed = self.store.preferences(cx).agents.account(&id).is_some_and(|account| account.name.starts_with("Account "));
+    if unnamed {
+      let email = status.email.clone();
+      update_agents(&self.store, cx, |agents| {
+        if let Some(account) = agents.accounts.iter_mut().find(|account| account.id == id) {
+          account.name = email;
+        }
+      });
+    }
   }
 
   /// Adds an account of an agent and starts its sign-in.
@@ -178,18 +230,37 @@ impl AgentAccountsPage {
     let kind = account.as_ref().map_or_else(|| "Built-in".to_string(), |account| account.name.clone());
     let plan = status.map(|status| status.plan.clone()).filter(|plan| !plan.is_empty());
     let detail = [Some(assistant.name.clone()), Some(kind), plan].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    let limits = self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx);
-    let bars = [("5h", limits.five_hours), ("Week", limits.week)].into_iter().filter_map(|(title, limit)| {
-      let used = (limit?.used * 100.).round();
-      Some(
-        h_flex()
-          .gap_2()
-          .text_size(FONT_SIZE_SM)
-          .child(div().w_10().child(title))
-          .child(div().w_24().child(Progress::new(SharedString::from(format!("account-{}-{title}", assistant.id))).value(used as f32)))
-          .child(div().w_10().child(format!("{used}%"))),
-      )
-    });
+    // What the agent said when asked; until then, what the latest conversation on the account was told.
+    let asked = self.usage.get(&key);
+    let usage = asked
+      .cloned()
+      .flatten()
+      .unwrap_or_else(|| Usage { limits: self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx), ..Usage::default() });
+    let windows = [("5-hour", usage.limits.five_hours, usage.five_hours_resets), ("Weekly", usage.limits.week, usage.week_resets)];
+    let bars: Vec<Div> = windows
+      .into_iter()
+      .filter_map(|(title, limit, resets)| {
+        let limit = limit?;
+        let used = (limit.used * 100.).round();
+        let resets = resets.map(|at| format!("resets {at}")).or_else(|| (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at)));
+        let id = SharedString::from(format!("account-{}-{}-{title}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
+        Some(
+          v_flex()
+            .gap_1()
+            .child(
+              h_flex()
+                .gap_2()
+                .text_size(FONT_SIZE_SM)
+                .child(div().flex_none().child(title))
+                .child(div().flex_1().min_w_0().truncate().text_color(palette.text_secondary).children(resets))
+                .child(div().flex_none().child(format!("{used}% used"))),
+            )
+            .child(Progress::new(id).value(used as f32)),
+        )
+      })
+      .collect();
+    // A line in place of the bars while the answer is awaited, so that the row does not look finished without them.
+    let waiting = bars.is_empty() && asked.is_none() && matches!(assistant.id.as_str(), "claude" | "codex");
     let page = cx.entity();
     let signed_in = status.is_some_and(|status| status.signed_in);
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
@@ -223,10 +294,8 @@ impl AgentAccountsPage {
       })
     };
     let mark = if chosen { "icons/circle-check.svg" } else { "icons/circle.svg" };
-    h_flex()
+    let head = h_flex()
       .gap_3()
-      .px_4()
-      .py_3()
       .items_center()
       .child(Icon::empty().path(mark).size_4().when(chosen, |icon| icon.text_color(palette.accent)))
       .child(
@@ -236,8 +305,15 @@ impl AgentAccountsPage {
           .child(Label::new(who).font_weight(FontWeight::MEDIUM))
           .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
-      .child(v_flex().flex_none().gap_1().children(bars))
-      .child(menu)
+      .child(menu);
+    // The bars take the width of the row, under the name.
+    v_flex()
+      .gap_3()
+      .px_4()
+      .py_3()
+      .child(head)
+      .children((!bars.is_empty()).then(|| v_flex().pl_7().gap_2().children(bars)))
+      .children(waiting.then(|| div().pl_7().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child("Reading usage…")))
   }
 }
 
@@ -268,10 +344,10 @@ impl Render for AgentAccountsPage {
     } else {
       card(&palette, rows)
     };
-    v_flex().gap_3().child(toolbar).child(list).child(
-      Label::new("New conversations start on the marked account. Usage appears once a conversation has run on it.")
-        .text_size(FONT_SIZE_SM)
-        .text_color(palette.text_secondary),
-    )
+    v_flex()
+      .gap_3()
+      .child(toolbar)
+      .child(list)
+      .child(Label::new("New conversations start on the marked account.").text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
   }
 }

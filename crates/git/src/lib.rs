@@ -87,7 +87,7 @@ pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchR
 
 // The working tree's state: what changed, what waits to be synchronized and what is ignored.
 mod status;
-pub use status::{line_counts, quick_status, suggested_summary, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
+pub use status::{line_counts, quick_status, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
 
 // Patches and file versions of the working tree.
 mod diff;

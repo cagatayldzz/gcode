@@ -9,7 +9,7 @@ use crate::model_card::{
 use crate::{
   agent_settings::update_agents,
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
-  branch_name::branch_name,
+  branch_name::{next_number, project_code},
   project_setup::SetupMode,
 };
 use gpui_kit::component::{menu::PopupMenuItem, popover::Popover};
@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use ws_conversation::Conversation;
 use ws_git::BranchEntry;
+use ws_storage::{AgentAccount, AgentPreferences};
 
 /// The choices of the conversation being written.
 pub(super) struct Composer {
@@ -35,6 +36,9 @@ pub(super) struct Composer {
   pub card: CardView,
   /// The permissions under the box are open.
   pub permissions_open: bool,
+  /// The sign-in picked for this conversation, by the id of an added account (`Some(None)` is the agent's own); `None` follows
+  /// the one marked in Settings.
+  pub account: Option<Option<String>>,
   /// The branch a new worktree starts from; `None` is what is checked out.
   pub base: Option<String>,
   /// The local branches of the project, once they are read.
@@ -96,6 +100,7 @@ impl Workspace {
       options_open: false,
       card: CardView::default(),
       permissions_open: false,
+      account: None,
       base: None,
       branches: Vec::new(),
       branch_open: false,
@@ -139,7 +144,7 @@ impl Workspace {
     // The choice made in the box wins over the one in the settings.
     let effort =
       composer.effort.or_else(|| named(&assistant.efforts, &agents.provider(&assistant.id).effort)).and_then(|at| assistant.efforts.get(at));
-    let account = agents.selected_account(&assistant.id).cloned();
+    let account = composer_account(composer, &agents, &assistant.id).cloned();
     let options: Vec<Choice> = [composer.model.and_then(|at| assistant.models.get(at)), composer.mode.and_then(|at| assistant.modes.get(at)), effort]
       .into_iter()
       .flatten()
@@ -188,8 +193,8 @@ impl Workspace {
     }
     let setup = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.worktree_setup.clone()).unwrap_or_default();
     let folder = project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let parent = ws_storage::data_dir().join("worktrees").join(folder);
-    let wanted = branch_name(&message);
+    let parent = ws_storage::data_dir().join("worktrees").join(&folder);
+    let wanted = project_code(&folder);
     let line = line(&setup);
     let chat_setup = conversation.is_some().then(|| setup.clone());
     let from = base.clone().or_else(|| self.current_branch(&project)).unwrap_or_else(|| "HEAD".into());
@@ -202,7 +207,7 @@ impl Workspace {
         let parent = parent.clone();
         cx.background_executor().spawn(async move { std::fs::create_dir_all(parent).map_err(|error| error.to_string()) })
       };
-      // The name from the message, numbered when a branch or a folder has it already.
+      // The project's code with the next number that no branch or folder has.
       let made = match step(&this, cx, prepare).await {
         Ok(()) => {
           let (project, parent) = (project.clone(), parent.clone());
@@ -512,6 +517,48 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// The choice of sign-in beside the model, offered once the assistant has a second account.
+  fn account_picker(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let agents = &self.settings.read(cx).preferences.agents;
+    let added: Vec<(Option<String>, String)> = agents
+      .accounts
+      .iter()
+      .filter(|account| account.agent == composer.assistant)
+      .map(|account| (Some(account.id.clone()), account.name.clone()))
+      .collect();
+    if added.is_empty() {
+      return None;
+    }
+    let chosen = composer_account(composer, agents, &composer.assistant).map(|account| account.id.clone());
+    let choices: Vec<(Option<String>, String)> = std::iter::once((None, "Built-in".to_string())).chain(added).collect();
+    let label = choices.iter().find(|(id, _)| *id == chosen).map_or_else(String::new, |(_, name)| name.clone());
+    let workspace = cx.entity();
+    Some(
+      Button::new("composer-account")
+        .ghost()
+        .small()
+        .cursor_pointer()
+        .label(label)
+        .dropdown_caret(true)
+        .tooltip("Account")
+        .dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
+          for (id, name) in &choices {
+            let (workspace, id, picked) = (workspace.clone(), id.clone(), *id == chosen);
+            menu = menu.item(PopupMenuItem::new(name.clone()).checked(picked).on_click(move |_, _, cx| {
+              workspace.update(cx, |this, cx| {
+                if let Some(composer) = &mut this.composer {
+                  composer.account = Some(id.clone());
+                }
+                cx.notify();
+              })
+            }));
+          }
+          menu
+        })
+        .into_any_element(),
+    )
+  }
+
   /// The whole window of a new conversation: the question, the message box with the model and its options, and where it starts.
   pub(super) fn render_composer(&self, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
@@ -581,7 +628,7 @@ impl Workspace {
       pictures,
       &self.composer_input,
       attach,
-      h_flex().gap_1().items_center().children(model).child(send),
+      h_flex().gap_1().items_center().children(self.account_picker(composer, cx)).children(model).child(send),
       cx,
     ));
     div()
@@ -606,18 +653,32 @@ impl Workspace {
   }
 }
 
-/// The wanted branch name, or the first numbered one that neither a branch nor a folder has.
-pub(super) fn free_name(project: &Path, parent: &Path, wanted: &str) -> Result<String, String> {
+/// The added account a conversation written in the box starts on; `None` is the agent's own sign-in.
+fn composer_account<'a>(composer: &Composer, agents: &'a AgentPreferences, assistant: &str) -> Option<&'a AgentAccount> {
+  match &composer.account {
+    None => agents.selected_account(assistant),
+    // An account picked before the assistant was changed does not belong to it.
+    Some(picked) => picked.as_deref().and_then(|id| agents.account(id)).filter(|account| account.agent == assistant),
+  }
+}
+
+/// The next branch of a project's code (`gc-3`), counting the branches it has and the worktree folders beside them.
+pub(super) fn free_name(project: &Path, parent: &Path, code: &str) -> Result<String, String> {
+  let branches = ws_git::branch_entries(project)?;
+  let folders: Vec<String> =
+    std::fs::read_dir(parent).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect();
+  let taken = branches.iter().map(|branch| branch.name.rsplit('/').next().unwrap_or_default()).chain(folders.iter().map(String::as_str));
+  let first = next_number(code, taken);
   let mut problem = String::new();
-  for number in 1..100 {
-    let name = if number == 1 { wanted.to_string() } else { format!("{wanted}-{number}") };
+  for number in first..first.saturating_add(100) {
+    let name = format!("{code}-{number}");
     match ws_git::check_new_branch(project, &name) {
       Ok(_) if !parent.join(&name).exists() => return Ok(name),
       Ok(_) => {}
       Err(error) => problem = error,
     }
   }
-  Err(if problem.is_empty() { format!("No free name for a branch like {wanted}.") } else { problem })
+  Err(if problem.is_empty() { format!("No free name for a branch like {code}.") } else { problem })
 }
 
 /// Waits for one step of making a worktree and records how long it took.

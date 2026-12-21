@@ -111,9 +111,8 @@ mode leave it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
-removed lines, each with a box, and keeps the message and one main button at its foot: **Commit & Push** (**Commit** without a remote)
-for the ticked files, with the other ways to commit in the menu beside it. An empty message commits with the line shown under the box
-(`ws_git::suggested_summary`). With a clean tree the button is the branch's next step: publish, pull, push or create a pull request.
+removed lines, each with a box, under the message and one main button: **Commit & Push** (**Commit** without a remote)
+for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull, push or create a pull request.
 **History** lists the
 commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
 scrollbar. Commits not pushed yet come first under their own heading, tinted and marked with an arrow. A commit unfolds into its files;

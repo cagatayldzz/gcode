@@ -349,21 +349,25 @@ impl Workspace {
     )
   }
 
-  /// The foot of the changes: the message and the one main button, which commits (and pushes, where there is a remote), with the
+  /// Over the changed files: the message and the one main button, which commits (and pushes, where there is a remote), with the
   /// other ways to commit behind its arrow. With nothing to commit it is the next step of the branch instead.
   fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    let foot = v_flex().flex_none().p_3().gap_2().border_t_1().border_color(palette.border);
+    let head = v_flex().flex_none().px_3().pb_3().gap_2().border_b_1().border_color(palette.border);
     if git.changed() == 0 {
-      return foot.children(self.render_next_step(git, cx)).into_any_element();
+      return match self.render_next_step(git, cx) {
+        Some(button) => head.child(button).into_any_element(),
+        None => div().into_any_element(),
+      };
     }
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let staged = git.changes.iter().filter(|change| change.staged).count();
     let partial = git.changes.iter().any(|change| change.staged && change.unstaged);
     let busy =
       self.stage_task.is_some() || self.committing || self.discarding || git.operation != ws_git::Operation::Idle || self.merge_task.is_some();
-    let ready = chosen > 0 && !busy;
+    // The message is the user's to write: nothing commits while the box is empty.
+    let written = !self.commit_parts(cx).0.is_empty();
+    let ready = chosen > 0 && !busy && written;
     let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
     let files = format!("{chosen} {}", if chosen == 1 { "file" } else { "files" });
     let label = if can_push { format!("Commit & Push {files}") } else { format!("Commit {files}") };
@@ -373,7 +377,7 @@ impl Workspace {
       .cursor_pointer()
       .icon(IconName::Check)
       .label(label)
-      .tooltip(format!("Commit {files} to {}", git.branch))
+      .tooltip(if written { format!("Commit {files} to {}", git.branch) } else { "Write a commit message first".to_string() })
       .loading(self.committing)
       .disabled(!ready)
       .on_click(cx.listener(move |this, _, window, cx| this.commit_then(if can_push { AfterCommit::Push } else { AfterCommit::Stay }, window, cx)));
@@ -384,7 +388,7 @@ impl Workspace {
       .primary()
       .dropdown_caret(true)
       .accessibility_label("Other ways to commit")
-      .dropdown_menu_with_anchor(Anchor::BottomRight, move |menu: PopupMenu, window, cx| {
+      .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label)
@@ -406,7 +410,7 @@ impl Workspace {
               item(format!("Commit staged ({staged})"), "icons/check.svg", |_, window, cx| {
                 window.dispatch_action(Box::new(crate::CommitStagedChanges), cx)
               })
-              .disabled(busy),
+              .disabled(busy || !written),
             )
           })
           .separator()
@@ -426,9 +430,7 @@ impl Workspace {
             })
           })
       });
-    // What an empty box commits with, said before the button is pressed.
-    let suggestion = self.commit_parts(cx).0.is_empty().then(|| self.suggested_commit_summary(false, cx)).filter(|line| !line.is_empty());
-    foot
+    head
       .child(
         div()
           .relative()
@@ -439,7 +441,6 @@ impl Workspace {
           .child(gpui_kit::component::input::Textarea::new(&self.commit_message).appearance(false).pr_8())
           .children(self.commit_generate_control(chosen, cx)),
       )
-      .children(suggestion.map(|line| div().truncate().text_xs().text_color(muted).child(format!("Left empty: “{line}”"))))
       .child(h_flex().w_full().gap_1().child(commit).child(caret))
       .into_any_element()
   }
@@ -654,7 +655,7 @@ impl Workspace {
       );
     let body = match view {
       GitView::Changes => {
-        v_flex().flex_1().min_h_0().child(self.render_changed_files(git, window, cx)).child(self.render_commit_box(git, cx)).into_any_element()
+        v_flex().flex_1().min_h_0().child(self.render_commit_box(git, cx)).child(self.render_changed_files(git, window, cx)).into_any_element()
       }
       GitView::History => self.render_branch_comparison(cx),
       GitView::Graph => self.render_graph(cx),
