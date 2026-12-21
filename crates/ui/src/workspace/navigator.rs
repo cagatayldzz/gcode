@@ -46,8 +46,18 @@ impl Workspace {
     self.navigator_search.read(cx).value().trim().to_lowercase()
   }
 
-  /// Opens the window for a new conversation that belongs to no project.
+  /// Opens the window for a new conversation in the project chosen in the project menu, else in the open project. With no project at
+  /// all it belongs to none.
   pub(super) fn new_thread(&mut self, _: &crate::NewThread, window: &mut Window, cx: &mut Context<Self>) {
+    // A single chosen project is the one; with several chosen, or none, the open project is.
+    let chosen = match self.navigator_project_filter.as_slice() {
+      [only] => Some(only.clone()),
+      _ => None,
+    };
+    if let Some(project) = chosen.or_else(|| self.projects.active.clone()) {
+      self.open_composer(project, window, cx);
+      return;
+    }
     let folder = threads_dir();
     if let Err(error) = std::fs::create_dir_all(&folder) {
       window.push_notification(crate::failure(format!("Could not create the folder for threads: {error}")), cx);

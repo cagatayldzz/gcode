@@ -46,7 +46,6 @@ pub(super) fn status_look(status: Status, cx: &App) -> (&'static str, Hsla) {
   let theme = cx.theme();
   match status {
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
-    Status::Backlog => ("status/backlog.svg", theme.success),
     Status::Todo => ("status/todo.svg", theme.success),
     Status::InProgress => ("status/in-progress.svg", theme.warning),
     Status::InReview => ("status/in-review.svg", theme.success),
@@ -58,7 +57,6 @@ pub(super) fn status_look(status: Status, cx: &App) -> (&'static str, Hsla) {
 fn status_meaning(status: Status) -> &'static str {
   match status {
     Status::Draft => "Started, nothing sent yet",
-    Status::Backlog => "Set aside for later",
     Status::Todo => "Up next",
     Status::InProgress => "The assistant is at work, or you are",
     Status::InReview => "Answered and waiting for you",
@@ -93,7 +91,7 @@ impl Workspace {
             status: match state {
               SessionState::NeedsYou | SessionState::Working => Status::InProgress,
               SessionState::Done => Status::InReview,
-              SessionState::Idle => Status::Backlog,
+              SessionState::Idle => Status::Todo,
             },
             archived: false,
             age: age(terminal.idle_for()),
@@ -324,23 +322,28 @@ impl Workspace {
   fn status_mark(&self, target: &Target, status: Status, cx: &mut Context<Self>) -> AnyElement {
     let (icon, tint) = status_look(status, cx);
     let Target::Chat(chat) = target else {
+      // Kept as wide as a conversation's mark (which has a caret) so that the marks of all rows stay on one line.
       return div()
-        .size_6()
+        .w_9()
+        .h_6()
         .flex_none()
         .flex()
         .items_center()
-        .justify_center()
-        .child(Icon::empty().path(icon).size_4().text_color(tint))
+        .justify_start()
+        .child(div().size_6().flex().items_center().justify_center().child(Icon::empty().path(icon).size_4().text_color(tint)))
         .into_any_element();
     };
     let chat = chat.clone();
     let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
     let id = SharedString::from(format!("activity-status-{}", chat.entity_id()));
-    div()
+    h_flex()
       .id(SharedString::from(format!("activity-status-area-{}", chat.entity_id())))
+      .w_9()
       .flex_none()
+      .items_center()
       // Choosing a status must not also open the drawer.
       .on_click(|_, _, cx| cx.stop_propagation())
+      // The caret after the mark tells that it opens the list of statuses.
       .child(Button::new(id).ghost().xsmall().size_6().icon(Icon::empty().path(icon).text_color(tint)).tooltip(status.title()).dropdown_menu(
         move |mut menu, _, _| {
           menu = menu.label("Status");
@@ -356,6 +359,7 @@ impl Workspace {
           menu
         },
       ))
+      .child(Icon::new(IconName::ChevronDown).size_2p5().text_color(cx.theme().muted_foreground))
       .into_any_element()
   }
 
@@ -535,10 +539,13 @@ impl Workspace {
       Some(self.render_activity_drawer(id, session, cx))
     });
     let mut groups: Vec<AnyElement> = Vec::new();
-    // Every column shows while there is anything to show, so that the empty ones are known too.
-    for status in Status::ALL.into_iter().filter(|_| total > 0) {
+    // Only the columns that hold a conversation show, so that empty ones do not take room.
+    for status in Status::ALL {
       let (rows, rest): (Vec<&Session>, Vec<&Session>) = shown.into_iter().partition(|session| session.status == status);
       shown = rest;
+      if rows.is_empty() {
+        continue;
+      }
       let open = !self.activity_folded.contains(&status);
       let (icon, tint) = status_look(status, cx);
       // One card per status: the heading with the status's icon, then the conversations of that status under it.
@@ -586,6 +593,19 @@ impl Workspace {
           .border_color(palette.border)
           .child(heading)
           .children(rows)
+          .into_any_element(),
+      );
+    }
+    // Conversations exist but the search or the filters hide every one of them.
+    if total > 0 && groups.is_empty() {
+      groups.push(
+        div()
+          .id("activity-no-match")
+          .px_4()
+          .py_8()
+          .text_center()
+          .text_color(muted)
+          .child(Label::new("No conversation matches the search or the filters."))
           .into_any_element(),
       );
     }

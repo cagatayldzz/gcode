@@ -2173,7 +2173,8 @@ fn the_computer_terminal_leaves_the_project_terminals_alone(cx: &mut TestAppCont
   }
 }
 
-// The column beside the rail has a search field, the project filter and a button that starts a conversation of its own.
+// The column beside the rail has a search field, the project filter and a button that starts a conversation in the open project; with
+// no thread yet it says so and offers the same button.
 #[gpui_kit::test]
 fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppContext) {
   let (data, handle) = open_window_with_project_trust(cx, true);
@@ -2183,9 +2184,16 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
+    assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
     window.click("threads-add", cx);
   })
   .unwrap();
   draw_every_window(cx);
-  assert!(data.path().join("threads").is_dir());
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some(), "the window of a new conversation opens");
+  })
+  .unwrap();
+  // The conversation belongs to the open project, so no folder for project-less threads is made.
+  assert!(!data.path().join("threads").exists());
 }

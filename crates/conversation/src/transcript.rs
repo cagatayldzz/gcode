@@ -17,7 +17,8 @@ fn now() -> u64 {
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
   Draft,
-  Backlog,
+  // Conversations saved while "backlog" still existed are read as todo.
+  #[serde(alias = "backlog")]
   Todo,
   InProgress,
   InReview,
@@ -27,13 +28,12 @@ pub enum Status {
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order of a board's columns.
-  pub const ALL: [Self; 6] = [Self::Draft, Self::Backlog, Self::Todo, Self::InProgress, Self::InReview, Self::Done];
+  pub const ALL: [Self; 5] = [Self::Draft, Self::Todo, Self::InProgress, Self::InReview, Self::Done];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
     match self {
       Self::Draft => "Draft",
-      Self::Backlog => "Backlog",
       Self::Todo => "Todo",
       Self::InProgress => "In progress",
       Self::InReview => "In review",

@@ -15,7 +15,6 @@ pub struct Assets;
 
 /// The app's own icons: the marks of a conversation's status, the button of its summary and the logos of the assistants.
 const STATUS_SVGS: &[(&str, &[u8])] = &[
-  ("status/backlog.svg", include_bytes!("../assets/status/backlog.svg")),
   ("status/draft.svg", include_bytes!("../assets/status/draft.svg")),
   ("status/todo.svg", include_bytes!("../assets/status/todo.svg")),
   ("status/in-progress.svg", include_bytes!("../assets/status/in-progress.svg")),

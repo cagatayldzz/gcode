@@ -30,9 +30,11 @@ group's tabs. Dragging an empty part moves the window. A page that fills the win
 new conversation) is drawn over the band through `terminal_overlay`, opaque, so that nothing of the band shows through.
 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
-field and a new-thread button; the project filter in the band limits the list and selects that project. A click on a card opens the
+field and a new-thread button; the project filter in the band limits the list (Shift-click chooses several projects, shown as overlapping avatars) and a plain click selects that project without changing the page the rail shows (a window of a new
+conversation follows the choice). An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation. The main area shows a timeline of every conversation with an assistant (a terminal whose program reports its work in the
-title) grouped by status as on a project board: **Draft**, **Backlog**, **Todo**, **In progress**, **In review** and **Done**, each heading
+title) grouped by status as on a project board: **Draft**, **Todo**, **In progress**, **In review** and **Done**, each heading (shown only while the status holds a conversation)
 a filled band on one vertical line of status marks. A row's mark sets a conversation's status, saved with it; a new message makes it follow
 what the conversation does again. A row also shows its project, assistant, branch, changed lines and age in columns.
 

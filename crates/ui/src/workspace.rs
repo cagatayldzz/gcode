@@ -456,7 +456,11 @@ pub struct Workspace {
   /// The window of a new conversation has the main area, with the message typed into it.
   composer: Option<composer::Composer>,
   composer_input: Entity<TextareaState>,
+  /// The pictures dropped on the window of a new conversation, shown above its text until the conversation starts.
+  composer_images: Vec<PathBuf>,
   composer_branch_search: Entity<InputState>,
+  /// The field that filters the models in the card of the model button of the new conversation.
+  composer_model_search: Entity<InputState>,
   /// The conversations with assistants, the latest saved first, and the one on screen.
   chats: Vec<Entity<crate::chat::Chat>>,
   shown_chat: Option<Entity<crate::chat::Chat>>,
@@ -478,8 +482,8 @@ pub struct Workspace {
   projects_menu_bounds: Rc<Cell<Bounds<Pixels>>>,
   /// The search field of the project menu.
   project_filter: Entity<InputState>,
-  /// The project the sessions of that column are narrowed to; `None` lists every project.
-  navigator_project_filter: Option<PathBuf>,
+  /// The projects the sessions of that column are narrowed to, in the order they were chosen; empty lists every project.
+  navigator_project_filter: Vec<PathBuf>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
   activity_projects: HashSet<PathBuf>,
@@ -731,6 +735,7 @@ impl Workspace {
       |_| ChangeView::new(settings)
     });
     let composer_branch_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
+    let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
     let composer_input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands"));
     let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
@@ -801,7 +806,9 @@ impl Workspace {
       choice_anchor: None,
       composer: None,
       composer_input: composer_input.clone(),
+      composer_images: Vec::new(),
       composer_branch_search: composer_branch_search.clone(),
+      composer_model_search: composer_model_search.clone(),
       chats: Vec::new(),
       shown_chat: None,
       _chat_subscriptions: Vec::new(),
@@ -815,7 +822,7 @@ impl Workspace {
       projects_menu_open: false,
       projects_menu_bounds: Rc::default(),
       project_filter: project_filter.clone(),
-      navigator_project_filter: None,
+      navigator_project_filter: Vec::new(),
       navigator_archived: false,
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
@@ -949,6 +956,12 @@ impl Workspace {
         // ⌘↩ in the message of a new conversation sends it.
         // Typing in the branch search filters the list as it is written.
         cx.subscribe(&composer_branch_search, |_, _, event: &InputEvent, cx| {
+          if matches!(event, InputEvent::Change) {
+            cx.notify();
+          }
+        }),
+        // Typing in the model search narrows the models of the card.
+        cx.subscribe(&composer_model_search, |_, _, event: &InputEvent, cx| {
           if matches!(event, InputEvent::Change) {
             cx.notify();
           }

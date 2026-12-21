@@ -2,7 +2,7 @@
 //! a new worktree of it. Sending opens a terminal there and runs the assistant with the message.
 
 use super::*;
-use crate::message_box::{attach_button, message_card, options_button, options_card, OnPick, Options, Pick};
+use crate::message_box::{attach_button, message_card_with, options_button, options_card, OnPick, Options, Pick};
 use crate::{
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   backdrop::backdrop,
@@ -132,7 +132,14 @@ impl Workspace {
       .cloned()
       .collect();
     let base = composer.base.clone();
-    let message = self.composer_input.read(cx).value().to_string();
+    // The pictures go as mentions of their files, after the text, as in a conversation.
+    let mut message = self.composer_input.read(cx).value().trim_end().to_string();
+    for image in &self.composer_images {
+      if !message.is_empty() {
+        message.push(' ');
+      }
+      message.push_str(&crate::chat::mention_of(image, &project));
+    }
     // A terminal gets the chosen account as a variable in front of the program.
     let prefix = account
       .as_ref()
@@ -272,9 +279,36 @@ impl Workspace {
     terminal.update(cx, |terminal, cx| terminal.run_line(&line, cx));
   }
 
+  /// Takes what was dropped on the window of a new conversation: pictures become thumbnails, other paths become mentions in the text.
+  fn drop_on_composer(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+    let Some(folder) = self.composer.as_ref().map(|composer| composer.project.clone()) else { return };
+    let mut mentions: Vec<String> = Vec::new();
+    for path in paths {
+      if crate::mentions::is_picture(path) {
+        if !self.composer_images.contains(path) {
+          self.composer_images.push(path.clone());
+        }
+      } else {
+        mentions.push(crate::chat::mention_of(path, &folder));
+      }
+    }
+    if !mentions.is_empty() {
+      self.composer_input.update(cx, |input, cx| {
+        let mut text = input.value().trim_end().to_string();
+        if !text.is_empty() {
+          text.push(' ');
+        }
+        text.push_str(&mentions.join(" "));
+        input.set_value(text, window, cx);
+      });
+    }
+    cx.notify();
+  }
+
   /// Leaves the window of a new conversation and empties its message.
   fn clear_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.composer = None;
+    self.composer_images.clear();
     self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
   }
 
@@ -291,6 +325,7 @@ impl Workspace {
       reported: String::new(),
       locked: false,
       icon: assistant.icon.clone(),
+      search: self.composer_model_search.clone(),
     }
   }
 
@@ -341,7 +376,7 @@ impl Workspace {
           menu
         }
       });
-    let written = !self.composer_input.read(cx).value().trim().is_empty();
+    let written = !self.composer_input.read(cx).value().trim().is_empty() || !self.composer_images.is_empty();
     let field = v_flex()
       .absolute()
       .inset_0()
@@ -396,17 +431,38 @@ impl Workspace {
       cx,
     );
     let project_name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
-    let message = div().w_full().max_w(rems(40.)).child(message_card(
+    // The dropped pictures wait above the text as thumbnails, each with a cross.
+    let pictures = (!self.composer_images.is_empty()).then(|| {
+      let tiles = self.composer_images.iter().map(|path| {
+        let removed = path.clone();
+        crate::message_box::picture_tile(
+          "composer",
+          path,
+          cx.listener(move |this, _, _, cx| {
+            this.composer_images.retain(|image| image != &removed);
+            cx.notify();
+          }),
+          None,
+          cx,
+        )
+      });
+      h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()
+    });
+    let message = div().w_full().max_w(rems(40.)).child(message_card_with(
+      pictures,
       &self.composer_input,
       h_flex().gap_1().items_center().child(attach).child(assistant_picker),
       h_flex().gap_1().items_center().children(model).child(send),
       cx,
     ));
     div()
+      .id("composer-view")
       .relative()
       .size_full()
       .overflow_hidden()
       .bg(crate::theme::surface(cx.theme().background, cx))
+      // Pictures dropped on the window wait above the text; other files and folders become mentions in it.
+      .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.drop_on_composer(paths.paths(), window, cx)))
       .child(field)
       .child(
         v_flex()
