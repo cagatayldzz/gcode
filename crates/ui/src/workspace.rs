@@ -1420,13 +1420,17 @@ impl Render for Workspace {
     } else if self.projects.active.is_none() && !self.editor_panels().any(|panel| panel.read(cx).has_tabs()) {
       // No project is open (every favorite was removed): say so instead of showing an empty editor. Files that are open, such as
       // recovered edits, keep the editor.
-      Empty::new()
+      // One button, which opens the same project menu as the folder button of the title band.
+      v_flex()
         .size_full()
+        .items_center()
+        .justify_center()
         .child(
-          EmptyHeader::new()
-            .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::new(IconName::FolderClosed)))
-            .title(EmptyTitle::new().child("No project selected"))
-            .description(EmptyDescription::new().child("Choose a project in the sidebar, or add one.")),
+          Button::new("no-project-choose")
+            .primary()
+            .icon(Icon::empty().path("icons/folder-open.svg"))
+            .label("Choose a project")
+            .on_click(cx.listener(|this, _, window, cx| this.set_projects_menu(true, window, cx))),
         )
         .into_any_element()
     } else {

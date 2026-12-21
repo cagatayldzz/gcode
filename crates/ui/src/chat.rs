@@ -29,7 +29,7 @@ use gpui_kit::{
   *,
 };
 use std::{
-  collections::HashSet,
+  collections::HashMap,
   path::{Path, PathBuf},
   rc::Rc,
   time::{Duration, SystemTime, UNIX_EPOCH},
@@ -62,8 +62,8 @@ pub(crate) struct Chat {
   queued: Vec<String>,
   input: Entity<TextareaState>,
   scroll: ScrollHandle,
-  /// The turns whose tool calls are shown, by the position of their first entry.
-  open_turns: HashSet<usize>,
+  /// Whether the tool calls of a turn are shown, by the position of its first entry, once the user chose; unset follows the turn.
+  open_turns: HashMap<usize, bool>,
   options_open: bool,
   /// The text of the answer the next message replies to.
   replying: Option<String>,
@@ -298,7 +298,7 @@ impl Chat {
       queued: Vec::new(),
       input,
       scroll,
-      open_turns: HashSet::new(),
+      open_turns: HashMap::new(),
       options_open: false,
       replying: None,
       summary_open: false,
@@ -1045,8 +1045,8 @@ impl Chat {
   fn render_work(&self, turn: usize, name: &str, tools: &[&Item], took: Option<u64>, working: bool, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    // While it works the tools are shown as they happen.
-    let open = working || self.open_turns.contains(&turn);
+    // While it works the tools are shown as they happen, unless the user closed the list; a choice made by the user wins either way.
+    let open = self.open_turns.get(&turn).copied().unwrap_or(working);
     // Nothing has come of the turn yet: it is being thought about.
     let thinking = working && tools.is_empty() && self.conversation.writing.is_empty();
     let title = match took {
@@ -1068,9 +1068,8 @@ impl Chat {
       .child(Label::new(title))
       .when(!tools.is_empty(), |row| row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5()))
       .on_click(cx.listener(move |this, _, _, cx| {
-        if !this.open_turns.remove(&turn) {
-          this.open_turns.insert(turn);
-        }
+        // Remember the opposite of what is on screen now, so the click works while the assistant is still working too.
+        this.open_turns.insert(turn, !open);
         cx.notify();
       }));
     let rows = tools.iter().filter_map(|item| match item {

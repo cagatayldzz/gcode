@@ -31,7 +31,7 @@ stays in step with the disk.
    5. ensure_terminal(new)  – a project with no shell gets one
 ```
 
-The view of the left panel (Explorer, Git, Activity…) and the Git view are not kept per project: the window carries them from one project to the next.
+The view of the left panel (Explorer, Git, Activity…), the extension view and the Git view are kept per project: each project opens on the page it was left on, and a project opened for the first time starts on the files.
 
 Editors other projects have open are **never evicted** from the cache, and each project's terminal entities stay alive in
 `terminal_tabs`, so their shells keep running.
