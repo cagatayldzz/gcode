@@ -10,7 +10,8 @@ case "$1" in
   *) echo "Expected core or full workspace coverage." >&2; exit 2 ;;
 esac
 selection=(--workspace)
-for name in "${excluded[@]}"; do selection+=(--exclude "$name"); done
+# An empty array is unbound in the Bash 3.2 that macOS ships, so expand it only when it has elements.
+for name in ${excluded[@]+"${excluded[@]}"}; do selection+=(--exclude "$name"); done
 
 # An optional shard such as 1/2 keeps every n-th package of the selection, so parallel jobs together cover each package once. The
 # list comes from the workspace itself, so new members are assigned to a shard without editing this file.
