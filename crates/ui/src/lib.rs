@@ -161,6 +161,7 @@ actions!(
     PreviousApproval,
     ApproveConversation,
     OpenApproval,
+    CloseDrawer,
     // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
     // Shows or hides the left sidebar without changing its selected view.

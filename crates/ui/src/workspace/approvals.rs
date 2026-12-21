@@ -2,9 +2,14 @@
 //! and under them the conversations at work, the drafts and the approved ones. The arrows or J and K move through the queue, A
 //! approves and Enter opens.
 
-use super::activity::{status_look, Session, Target};
+use super::activity::{Session, Target};
 use super::*;
-use crate::{activity_state::SessionState, chat::Chat, components::avatar_look, theme::FONT_SIZE_SM};
+use crate::{
+  activity_state::SessionState,
+  chat::Chat,
+  components::{avatar_look, status_look},
+  theme::FONT_SIZE_SM,
+};
 use ws_conversation::Status;
 
 /// How much of an answer a waiting card quotes, in characters.
@@ -83,6 +88,37 @@ impl Workspace {
     let next = queue.get(at + 1).or_else(|| at.checked_sub(1).and_then(|before| queue.get(before)));
     self.activity_selected = next.map(|session| Self::session_id(&session.target));
     self.set_chat_status(chat.clone(), Status::Done, cx);
+  }
+
+  /// Applies the status chosen in a conversation. Approving the one in the drawer goes on to the next that waits, so that a queue is
+  /// worked off without going back to the list.
+  pub(super) fn judge_chat(&mut self, chat: Entity<Chat>, status: Status, window: &mut Window, cx: &mut Context<Self>) {
+    let shown = Self::session_id(&Target::Chat(chat.clone()));
+    let queue = self.approval_queue(cx);
+    self.set_chat_status(chat, status, cx);
+    if status != Status::Done || self.activity_drawer.as_ref() != Some(&shown) {
+      return;
+    }
+    let at = queue.iter().position(|session| Self::session_id(&session.target) == shown);
+    let next = at.and_then(|at| queue.get(at + 1).or_else(|| queue.first()));
+    match next.filter(|session| Self::session_id(&session.target) != shown) {
+      Some(session) => {
+        let id = Self::session_id(&session.target);
+        self.clear_drawer_actions(cx);
+        self.activity_selected = Some(id.clone());
+        self.open_activity_drawer(id, &session.target, window, cx);
+      }
+      None => self.close_activity_drawer(window, cx),
+    }
+  }
+
+  /// Puts the drawer away with its key.
+  pub(super) fn dismiss_drawer(&mut self, _: &crate::CloseDrawer, window: &mut Window, cx: &mut Context<Self>) {
+    if self.activity_drawer.is_some() {
+      self.close_activity_drawer(window, cx);
+    } else {
+      cx.propagate();
+    }
   }
 
   /// Opens the chosen card's conversation beside the list.
@@ -419,6 +455,7 @@ impl Workspace {
       .on_action(cx.listener(Self::previous_approval))
       .on_action(cx.listener(Self::approve_selected))
       .on_action(cx.listener(Self::open_selected_approval))
+      .on_action(cx.listener(Self::dismiss_drawer))
       .relative()
       .overflow_hidden()
       .size_full()

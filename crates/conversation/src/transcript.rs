@@ -48,6 +48,19 @@ impl Status {
 /// The tools that write a file; their one-line summary is the file's path.
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 
+/// The files written by the tool calls among these items, each once; `folder` is where the conversation works.
+pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
+  let mut found: Vec<PathBuf> = Vec::new();
+  for item in items {
+    let Item::Tool { name, summary, output: Some(_), failed: false, .. } = item else { continue };
+    let path = folder.join(summary);
+    if WRITERS.contains(&name.as_str()) && !found.contains(&path) {
+      found.push(path);
+    }
+  }
+  found
+}
+
 /// One entry of the transcript.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -140,15 +153,7 @@ impl Conversation {
 
   /// The files the assistant wrote, each once, in the order they were first written.
   pub fn written_files(&self) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = Vec::new();
-    for item in &self.items {
-      let Item::Tool { name, summary, output: Some(_), failed: false, .. } = item else { continue };
-      let path = self.folder.join(summary);
-      if WRITERS.contains(&name.as_str()) && !found.contains(&path) {
-        found.push(path);
-      }
-    }
-    found
+    written_in(&self.items, &self.folder)
   }
 
   /// The last thing the assistant said.

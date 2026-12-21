@@ -9,8 +9,8 @@ pub use shortcuts::platform_binding;
 use std::sync::Arc;
 use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
-  ApproveConversation, Assets, ClearBuffer, CopySelection, CutEditorText, MentionProjects, NextApproval, OpenApproval, OpenSearchResults,
-  PasteClipboard, PreviousApproval, Quit, SelectNextRow, SelectPreviousRow,
+  ApproveConversation, Assets, ClearBuffer, CloseDrawer, CopySelection, CutEditorText, MentionProjects, NextApproval, OpenApproval,
+  OpenSearchResults, PasteClipboard, PreviousApproval, Quit, SelectNextRow, SelectPreviousRow,
 };
 
 /// How long a window must stay up before the launch counts as finished.
@@ -97,6 +97,7 @@ pub fn run() {
       bind("up", PreviousApproval, Some("Activity && !Input")),
       bind("a", ApproveConversation, Some("Activity && !Input")),
       bind("enter", OpenApproval, Some("Activity && !Input")),
+      bind("escape", CloseDrawer, Some("Activity")),
       bind("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
       bind("cmd-x", CutEditorText, Some("Input && mode == editor")),
       bind("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),

@@ -7,7 +7,7 @@ use crate::mentions::{is_picture, split_pictures};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
-  components::header_bar,
+  components::{header_bar, status_look},
   message_box::{attach_button, message_card_with},
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
@@ -36,7 +36,7 @@ use std::{
   rc::Rc,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use ws_conversation::{allow_line, deny_line, interrupt_line, save, user_line, Conversation, Event, Item, Limit, Process, Start};
+use ws_conversation::{allow_line, deny_line, interrupt_line, save, user_line, written_in, Conversation, Event, Item, Limit, Process, Start, Status};
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
@@ -729,6 +729,11 @@ impl Chat {
       shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(std::mem::take(&mut answer)).into_any_element());
     }
     shown.extend(answer);
+    // What the turn changed, once it is over.
+    let written = written_in(items, &self.conversation.folder);
+    if !working && !written.is_empty() {
+      shown.push(self.render_written(start, written, cx));
+    }
     shown
   }
 
@@ -1402,64 +1407,142 @@ impl Chat {
       )
   }
 
-  /// The title bar of the conversation.
+  /// The header: the title with where it works under it, then the status, the context figure and, in the drawer, its buttons.
   fn render_header(&self, cx: &mut Context<Self>) -> Div {
+    let muted = cx.theme().muted_foreground;
     let project = self.conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { self.conversation.title.clone() };
+    let assistant = self.assistant(cx).map_or_else(|| self.conversation.assistant.clone(), |assistant| assistant.name);
+    let fact = |icon: &'static str, text: SharedString| {
+      h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3p5().flex_none()).child(div().min_w_0().truncate().child(text))
+    };
     // No line under the header: the messages start right below it.
     header_bar(cx)
       .border_b_0()
-      // The project and the conversation, as a path.
+      .h_12()
+      .px_4()
+      .gap_2()
       .child(
-        h_flex()
+        v_flex()
+          .flex_1()
           .min_w_0()
-          .gap_2()
-          .items_center()
-          // The project is a filled chip with a folder icon in the normal text color, so that in the "All projects" view it is clear at a
-          // glance which project this conversation belongs to.
           .child(
             h_flex()
-              .flex_none()
-              .gap_1()
+              .gap_2()
               .items_center()
-              .px_2()
-              .py_0p5()
-              .rounded_md()
-              .bg(crate::theme::raised(crate::theme::colors(cx).surface_alt, cx))
-              .child(Icon::empty().path("icons/folder.svg").size_4().text_color(cx.theme().muted_foreground))
-              .child(Label::new(project).text_color(cx.theme().foreground).font_weight(FontWeight::MEDIUM)),
+              .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+              .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
           )
-          .child(Label::new("/").text_color(cx.theme().muted_foreground).flex_none())
-          .child(Label::new(title).font_weight(FontWeight::SEMIBOLD).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-          .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
+          .child(
+            h_flex()
+              .min_w_0()
+              .gap_3()
+              .items_center()
+              .text_xs()
+              .text_color(muted)
+              .child(fact("icons/folder.svg", project.into()))
+              .children(Self::branch(&self.conversation.folder).map(|branch| fact("icons/git-branch.svg", branch)))
+              .child(fact("icons/bot.svg", assistant.into())),
+          ),
       )
-      .child(div().flex_1())
       // The verdict on the work is given where it is read.
       .children(self.render_approval(cx))
-      // While the details are open they hold the figure at their top, above their own column. Closed, the figure is offset to the same
-      // place: the details' band is 3rem tall with a wider right inset, and the header is 2.5rem tall with a narrower one.
-      .children((!self.summary_open).then(|| self.render_session(cx)).flatten().map(|figure| div().mr_2().mt_3().child(figure)))
+      .child(self.status_button(cx))
+      // While the details are open they hold the figure at their top, above their own column.
+      .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
       .children(self.drawer_actions.as_ref().map(|actions| actions()))
   }
 
-  /// The button that approves an answered conversation, or the mark of an approved one with the way back.
+  /// The button that approves an answered conversation.
   fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    use ws_conversation::Status;
-    let button = match self.conversation.board_status() {
-      Status::Approval if self.conversation.waiting.is_empty() => Button::new("chat-approve")
+    let approvable = self.conversation.board_status() == Status::Approval && self.conversation.waiting.is_empty();
+    approvable.then(|| {
+      Button::new("chat-approve")
         .primary()
+        .small()
+        .cursor_pointer()
         .icon(Icon::empty().path("icons/check.svg"))
         .label("Approve")
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Done)))),
-      Status::Done => Button::new("chat-reopen")
-        .ghost()
-        .icon(Icon::empty().path("status/done.svg").text_color(cx.theme().success))
-        .label("Approved")
-        .tooltip("Send back to Needs approval")
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Approval)))),
-      _ => return None,
-    };
-    Some(button.small().cursor_pointer().into_any_element())
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Done))))
+        .into_any_element()
+    })
+  }
+
+  /// The status, as a button with the list that changes it.
+  fn status_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let status = self.conversation.board_status();
+    let (icon, tint) = status_look(status, cx);
+    let chat = cx.entity();
+    let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
+    Button::new("chat-status")
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .icon(Icon::empty().path(icon).text_color(tint))
+      .label(status.title())
+      .dropdown_caret(true)
+      .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+        menu = menu.label("Status");
+        // Working is what the assistant does, not something to pick.
+        for (choice, (icon, tint)) in looks.into_iter().filter(|(choice, _)| *choice != Status::Working) {
+          let chat = chat.clone();
+          menu = menu.item(
+            PopupMenuItem::new(choice.title())
+              .icon(Icon::empty().path(icon).text_color(tint))
+              .checked(choice == status)
+              .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice)))),
+          );
+        }
+        menu
+      })
+  }
+
+  /// The files a turn wrote, under its answer: each opens, and the changes of the folder can be reviewed.
+  fn render_written(&self, turn: usize, files: Vec<PathBuf>, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let heading = format!("{} {} changed", files.len(), if files.len() == 1 { "file" } else { "files" });
+    let rows = files.into_iter().map(|path| {
+      let shown = path.strip_prefix(&self.conversation.folder).unwrap_or(&path).display().to_string();
+      h_flex()
+        .id(SharedString::from(format!("chat-written-{turn}-{}", path.display())))
+        .h_7()
+        .px_3()
+        .gap_2()
+        .items_center()
+        .cursor_pointer()
+        .hover(|row| row.bg(palette.hover))
+        .child(Icon::empty().path("icons/file.svg").size_3p5().flex_none().text_color(muted))
+        .child(div().min_w_0().truncate().child(shown))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(path.clone()))))
+    });
+    let rows: Vec<_> = rows.collect();
+    v_flex()
+      .rounded_lg()
+      .border_1()
+      .border_color(palette.border)
+      .overflow_hidden()
+      .text_size(FONT_SIZE_SM)
+      .child(
+        h_flex()
+          .h_8()
+          .pl_3()
+          .pr_1()
+          .items_center()
+          .justify_between()
+          .bg(crate::theme::raised(palette.surface_alt, cx))
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+          .child(
+            Button::new(SharedString::from(format!("chat-review-{turn}")))
+              .ghost()
+              .xsmall()
+              .cursor_pointer()
+              .label("Review changes")
+              .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
+          ),
+      )
+      .child(v_flex().py_1().children(rows))
+      .into_any_element()
   }
 
   /// The two switches of the terminal drawer and of the panel at the right, which the window shows at the end of its title band.
