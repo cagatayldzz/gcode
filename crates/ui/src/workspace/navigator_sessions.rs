@@ -3,6 +3,7 @@
 
 use super::activity::{Session, Target};
 use super::*;
+use crate::components::status_look;
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
@@ -287,17 +288,18 @@ impl Workspace {
     };
     let Session { root, target, project: project_name, title, program, state, status, age, archived, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
-    // What the assistant is doing: at work, asking for the user, or the mark of the program.
-    // A finished or resting session has no mark: the program's star says nothing the card does not already.
+    // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
+    // icons as the Activity page and the conversation's header.
     let mark = match state {
-      SessionState::Working => Some(Spinner::new().xsmall().into_any_element()),
-      SessionState::NeedsYou => Some(Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element()),
+      SessionState::Working => Spinner::new().xsmall().into_any_element(),
+      SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => {
-        (status == Status::Done).then(|| Icon::empty().path("status/done.svg").size_3p5().text_color(cx.theme().success).into_any_element())
+        let (icon, tint) = status_look(status, cx);
+        Icon::empty().path(icon).size_4().text_color(tint).into_any_element()
       }
     };
     // The corner of the card: that it waits for the user, or else how long ago it last did anything. While the assistant works its
-    // spinner says so by itself; an approved one carries a check.
+    // spinner says so by itself.
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       Status::Working => (None, muted),
       Status::Approval => (Some("Review".into()), cx.theme().primary),
@@ -410,18 +412,20 @@ impl Workspace {
       // No frame: the open conversation is filled, and the pointer fills the one it is on.
       .when(here, |card| card.bg(hover))
       .hover(|card| card.bg(hover))
-      // The title first, with the mark of what the assistant is doing and the age after it.
+      // The mark and the title first, with the age after them.
       .child(
         h_flex()
           .gap_2()
           .items_center()
-          .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-          .children(mark.map(|mark| div().flex_none().child(mark)))
+          .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
+          .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
           .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
       )
       // Under it the project with its letter, then the branch, so that it is clear which project a thread belongs to.
       .child(
         h_flex()
+          // Indented to start under the title.
+          .pl_6()
           .gap_2()
           .items_center()
           .text_xs()
