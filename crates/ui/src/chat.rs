@@ -3,6 +3,7 @@
 mod completion;
 mod summary;
 
+use crate::mentions::{is_picture, split_pictures};
 use crate::{
   activity_state::age,
   assistants::{configured, Assistant},
@@ -133,12 +134,6 @@ fn mention_of(path: &Path, folder: &Path) -> String {
   }
 }
 
-/// Whether a dropped file is a picture the conversation shows as a thumbnail.
-fn is_picture(path: &Path) -> bool {
-  let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
-  matches!(extension.as_deref(), Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
-}
-
 /// The list open above the box and the row the keys are on.
 struct Completion {
   trigger: completion::Trigger,
@@ -250,9 +245,11 @@ fn model_name(reported: &str) -> String {
 impl Chat {
   /// Shows `conversation`, saved under `store`.
   pub fn new(conversation: Conversation, store: PathBuf, settings: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands"));
+    // Enter sends the message and Shift+Enter starts a new line, as in other chats.
+    let input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands").submit_on_enter(true));
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
-      if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+      // Shift+Enter only adds a line break, so it must not send. While the completion list is open, Enter takes a row instead.
+      if matches!(event, InputEvent::PressEnter { shift: false, .. }) && this.completion.is_none() {
         this.submit(window, cx);
       } else if matches!(event, InputEvent::Change) {
         // Typing a marker opens the list; anything else closes it.
@@ -562,6 +559,30 @@ impl Chat {
         Item::User { text, at: when } => {
           asked = Some(text.clone());
           let edited = text.clone();
+          // The pictures of the message show above its text instead of as `@path` words.
+          let (pictures, words) = split_pictures(text, &self.conversation.folder);
+          let thumbs: Vec<AnyElement> = pictures
+            .into_iter()
+            .map(|path| {
+              let shown = path.clone();
+              div()
+                .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
+                .size_24()
+                .flex_none()
+                .rounded_lg()
+                .overflow_hidden()
+                .border_1()
+                .border_color(palette.border)
+                .cursor_pointer()
+                .child(img(path).size_full().object_fit(ObjectFit::Cover))
+                // A click shows the picture large, as it does in the box.
+                .on_click(cx.listener(move |this, _, _, cx| {
+                  this.preview = Some(shown.clone());
+                  cx.notify();
+                }))
+                .into_any_element()
+            })
+            .collect();
           let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
             .ghost()
             .xsmall()
@@ -585,7 +606,8 @@ impl Chat {
                   .border_1()
                   .border_color(palette.border)
                   .bg(crate::theme::raised(palette.surface_alt, cx))
-                  .child(text.clone()),
+                  .when(!thumbs.is_empty(), |bubble| bubble.child(h_flex().gap_2().flex_wrap().justify_end().pb_1().children(thumbs)))
+                  .when(!words.is_empty(), |bubble| bubble.child(words)),
               )
               .child(
                 h_flex()

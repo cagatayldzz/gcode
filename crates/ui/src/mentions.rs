@@ -26,3 +26,27 @@ pub(crate) fn mentions(text: &str) -> Vec<String> {
   }
   found
 }
+
+/// Whether a file is a picture the conversation shows as a thumbnail.
+pub(crate) fn is_picture(path: &std::path::Path) -> bool {
+  let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+  matches!(extension.as_deref(), Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"))
+}
+
+/// Splits a sent message into the pictures it mentions and the text without those mentions. Relative paths are read from `folder`.
+pub(crate) fn split_pictures(text: &str, folder: &std::path::Path) -> (Vec<std::path::PathBuf>, String) {
+  let mut pictures = Vec::new();
+  let mut rest = text.to_string();
+  for mention in mentions(text) {
+    let path = folder.join(&mention);
+    if !is_picture(&path) || pictures.contains(&path) {
+      continue;
+    }
+    // Both spellings of a mention are removed, so that the text keeps only what the user typed.
+    rest = rest.replace(&format!("@\"{mention}\""), "").replace(&format!("@{mention}"), "");
+    pictures.push(path);
+  }
+  // Removing a mention leaves its spaces behind; lines are kept and the gaps inside them are closed.
+  let rest = rest.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
+  (pictures, rest.trim().to_string())
+}
