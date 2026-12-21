@@ -97,8 +97,11 @@ workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` sho
 mode leave it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
-**Uncommitted**, **Branch** (a comparison with another branch) or **Graph**. Uncommitted has one message box (first line the summary, `⌘↩`
-commits), **Commit** with a menu of the other ways to commit, and the changed files with their added and removed lines. **Graph** lists the
+**Uncommitted**, **Branch** (a comparison with another branch) or **Graph**. Uncommitted lists the changed files with their added and
+removed lines, each with a box, and keeps the message and one main button at its foot: **Commit & Push** (**Commit** without a remote)
+for the ticked files, with the other ways to commit in the menu beside it. An empty message commits with the line shown under the box
+(`ws_git::suggested_summary`). With a clean tree the button is the branch's next step: publish, pull, push or create a pull request.
+**Graph** lists the
 commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
 scrollbar; a commit unfolds into its files. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
 there fills the editor's place.
