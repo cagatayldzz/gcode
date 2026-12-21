@@ -66,7 +66,7 @@ use std::{
   path::{Path, PathBuf},
   rc::Rc,
   sync::{
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicU32, Ordering},
     Arc, Mutex,
   },
   time::{Duration, Instant},
@@ -116,6 +116,7 @@ mod navigator_sessions;
 mod profiles;
 mod project_categories;
 mod project_config;
+mod project_menu;
 mod project_refresh;
 mod project_scripts;
 mod projects;
@@ -286,7 +287,6 @@ struct RemoteWork {
   /// How far the work is, in thousandths, from the percentages git reports; it never goes back.
   fraction: Arc<AtomicU32>,
   started: std::time::Instant,
-  fetching_after_push: Arc<AtomicBool>,
   /// Stops the `git` program the work is running.
   cancel: ws_git::CancelToken,
   /// The work on the job board, which tracks its progress and how it ended.
@@ -352,17 +352,11 @@ struct CompareView {
   found: Option<Comparison>,
 }
 
-/// How many commits the History view loads at first, and loads more of each time the list is scrolled to its end.
+/// How many commits the History view loads at first, and loads more of each time the button at the end of the list is pressed.
 const HISTORY_PAGE: usize = 50;
 
 /// How long the window must rest before its place is written.
 const WINDOW_SAVE_DELAY: Duration = Duration::from_millis(500);
-
-/// How long after a scroll the History list is checked for its end.
-const HISTORY_SCROLL_SETTLE: Duration = Duration::from_millis(80);
-
-/// How close to the end of the History list counts as its end.
-const HISTORY_END_MARGIN: Pixels = px(80.);
 
 /// The two tabs of the branch menu.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -431,6 +425,8 @@ pub struct Workspace {
   /// The scroll position of the folder tree.
   explorer_scroll: UniformListScrollHandle,
   search_open: bool,
+  /// The Explorer shows the project search, with its replace and filter fields, in place of the file tree.
+  explorer_search: bool,
   search_state: Entity<InputState>,
   search_subscriptions: Vec<Subscription>,
   search_replace: Entity<InputState>,
@@ -476,6 +472,12 @@ pub struct Workspace {
   activity_search: Entity<InputState>,
   /// The search field over the column of projects and threads.
   navigator_search: Entity<InputState>,
+  /// The project menu under the folders button of the title band is open.
+  projects_menu_open: bool,
+  /// Where the button of the project menu was last laid out, which the menu is placed under.
+  projects_menu_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// The search field of the project menu.
+  project_filter: Entity<InputState>,
   /// The project the sessions of that column are narrowed to; `None` lists every project.
   navigator_project_filter: Option<PathBuf>,
   activity_projects: HashSet<PathBuf>,
@@ -590,6 +592,8 @@ pub struct Workspace {
   split_expanded: bool,
   /// The second group has the whole area and the first one's column is closed.
   split_maximized: bool,
+  /// The first editor group has the whole area, and the second one is put away while it lasts.
+  first_maximized: bool,
   /// When the terminals and the devices are both in the second group: whether the devices are the one on screen.
   second_device_active: bool,
   /// The search field over the commits of the Graph view.
@@ -617,10 +621,6 @@ pub struct Workspace {
   sidebar_edge: Rc<Cell<Pixels>>,
   /// The left edge of the second editor group, measured while two are shown, where its strip starts in the title band.
   split_edge: Rc<Cell<Pixels>>,
-  /// What the page in the window leaves for the title band to draw (the header of the activity page), taken at every frame.
-  band_slot: std::cell::RefCell<Option<AnyElement>>,
-  /// The computer's terminal, drawn over the right side of the window from its very top, so it fills the title band too.
-  terminal_overlay: std::cell::RefCell<Option<AnyElement>>,
   branches: Vec<ws_git::BranchEntry>,
   branch_filter: Entity<InputState>,
   /// Narrows the list of changed files by name.
@@ -732,6 +732,7 @@ impl Workspace {
     let composer_input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands"));
     let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
+    let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project"));
     let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(COMMIT_PLACEHOLDER));
     let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find or create a branch"));
     let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
@@ -773,6 +774,7 @@ impl Workspace {
       app_settings: None,
       explorer_scroll: UniformListScrollHandle::default(),
       search_open: false,
+      explorer_search: false,
       search_state: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
       search_subscriptions: Vec::new(),
       search_replace: cx.new(|cx| InputState::new(window, cx).placeholder("Replace")),
@@ -808,6 +810,9 @@ impl Workspace {
       activity_open: false,
       activity_search: activity_search.clone(),
       navigator_search: navigator_search.clone(),
+      projects_menu_open: false,
+      projects_menu_bounds: Rc::default(),
+      project_filter: project_filter.clone(),
       navigator_project_filter: None,
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
@@ -880,6 +885,7 @@ impl Workspace {
       split_open: false,
       split_expanded: false,
       split_maximized: false,
+      first_maximized: false,
       second_device_active: false,
       project_status: HashMap::new(),
       project_worktrees: HashMap::new(),
@@ -893,8 +899,6 @@ impl Workspace {
       branch_trigger_bounds: Rc::default(),
       sidebar_edge: Rc::default(),
       split_edge: Rc::default(),
-      band_slot: std::cell::RefCell::new(None),
-      terminal_overlay: std::cell::RefCell::new(None),
       branches: Vec::new(),
       branch_filter: branch_filter.clone(),
       changes_filter: changes_filter.clone(),
@@ -938,6 +942,7 @@ impl Workspace {
         cx.observe(&commit_message, |_, _, cx| cx.notify()),
         cx.observe(&activity_search, |_, _, cx| cx.notify()),
         cx.observe(&navigator_search, |_, _, cx| cx.notify()),
+        cx.observe(&project_filter, |_, _, cx| cx.notify()),
         // ⌘↩ in the message of a new conversation sends it.
         // Typing in the branch search filters the list as it is written.
         cx.subscribe(&composer_branch_search, |_, _, event: &InputEvent, cx| {
@@ -1299,34 +1304,18 @@ impl Render for Workspace {
       // The commit or change on screen belongs to the branch being left.
       crate::components::skeleton_page()
     } else if commit_shown {
-      // With the sidebar's edge known, the subject rises into the title band like the other pages' headers; the band's slot is read below.
-      let in_band = self.side_shown() && self.sidebar_edge.get() > px(0.);
-      let title = self.commit_view.update(cx, |view, cx| {
-        view.set_title_in_band(in_band);
-        in_band.then(|| view.band_title(cx)).flatten()
-      });
-      if title.is_some() {
-        *self.band_slot.borrow_mut() = title;
-      }
+      // The subject is drawn above the details: the title band holds nothing but the window buttons and the project switcher.
       self.commit_view.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Extensions && self.extensions_panel.read(cx).has_selection() {
-      self.lift_into_band(self.extension_page.clone().into_any_element())
+      self.extension_page.clone().into_any_element()
     } else if let Some(page) =
       self.active_contributed().filter(|view| self.sidebar_tab == SidebarTab::Contributed && view.view.read(cx).page().is_some())
     {
-      self.lift_into_band(page.page.clone().into_any_element())
+      page.page.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes && self.all_changes_open {
       self.all_changes.clone().into_any_element()
     } else if change_shown {
-      // With the sidebar's edge known, the diff's header rises into the title band, like the commit's subject; the band's slot is read below.
-      let in_band = self.side_shown() && self.sidebar_edge.get() > px(0.);
-      let header = self.change_view.update(cx, |view, cx| {
-        view.set_header_in_band(in_band);
-        in_band.then(|| view.band_header(cx))
-      });
-      if header.is_some() {
-        *self.band_slot.borrow_mut() = header;
-      }
+      // The header stays above the diff: the title band holds nothing but the window buttons and the project switcher.
       self.change_view.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes {
       let changed = self.git.as_ref().map_or(0, Summary::changed);
@@ -1371,7 +1360,10 @@ impl Render for Workspace {
     // One row runs over the side panel and the editor: what the panel shows, then the editor's tabs. With two editors side by side the
     // row is the first one's; the second has a strip of its own.
     let tab_row = !self.zen && !self.full_area_open();
+    // The editor draws no strip of its own: the row under the title band carries its tabs.
     let tabs_above = tab_row;
+    // The pages of the extensions, of the contributed views and of Git have no editor tabs: no empty row is left over them.
+    let pages_with_tabs = !matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Contributed | SidebarTab::Git);
     self.editor_panel.update(cx, |panel, cx| panel.set_tabs_above(tabs_above, cx));
     // The button of the strip that shows the lower terminal is lit while that terminal is there.
     let bottom_terminal = self.terminal_open && !self.system_terminal && self.terminal_place == TerminalPlace::Bottom;
@@ -1392,13 +1384,18 @@ impl Render for Workspace {
     };
     // Only the rightmost group of a split has the plus button; the first editor has none.
     self.editor_panel.update(cx, |panel, _| panel.set_group_add(None));
-    // Two editors: the second one's strip rises into the title band, over its column, like the first one's over its own.
-    let split_in_band = self.split_open && tab_row && !reviewing && self.split_editor.is_some() && self.sidebar_visible;
+    // Two editors: each group keeps its own tab strip under the title band, which holds nothing of the pages.
     let maximized = self.split_maximized;
+    // The first group has its own maximize button while two groups are shown.
+    let split_shown = self.split_open && self.split_editor.is_some() && tab_row && !reviewing;
+    self.editor_panel.update(cx, |panel, _| {
+      panel.set_maximizing(split_shown.then_some(self.first_maximized));
+      panel.set_maximizes_first(true);
+    });
     if let Some(split) = self.split_editor.clone() {
       split.update(cx, |panel, cx| {
         panel.set_group_add(add("group-pane-open"));
-        panel.set_tabs_above(split_in_band, cx);
+        panel.set_tabs_above(false, cx);
         // Empty, the second group offers the surfaces that can fill it.
         panel.set_surfaces(Some(simulator.is_some()));
         // The second group has the button that gives it the whole area.
@@ -1478,12 +1475,6 @@ impl Render for Workspace {
               if let Some(chat) = self.shown_chat.clone() {
                 // The terminal drawer is under the conversation, with a line between them.
                 let drawer = chat.read(cx).terminal_open;
-                // The conversation's title bar rises into the window's title band, beside the list of threads.
-                let header = chat.update(cx, |chat, cx| {
-                  chat.set_header_in_band(true);
-                  chat.band_header(cx)
-                });
-                *self.band_slot.borrow_mut() = Some(header);
                 let line = palette.border;
                 v_flex()
                   .flex_1()
@@ -1496,14 +1487,7 @@ impl Render for Workspace {
                   .into_any_element()
               } else if self.composer.is_some() {
                 let composer = self.render_composer(cx);
-                if self.side_shown() {
-                  // With the side panel shown, the window of a new conversation starts at the top of the window, over the band's right
-                  // side, like the computer's terminal: the band has nothing of its own to show for it.
-                  *self.terminal_overlay.borrow_mut() = Some(composer);
-                  div().flex_1().min_w_0().h_full().into_any_element()
-                } else {
-                  div().flex_1().min_w_0().h_full().child(composer).into_any_element()
-                }
+                div().flex_1().min_w_0().h_full().child(composer).into_any_element()
               } else if self.activity_open {
                 div().flex_1().min_w_0().h_full().child(self.render_activity(cx)).into_any_element()
               } else {
@@ -1567,7 +1551,8 @@ impl Render for Workspace {
                       .child(resizable_panel().child(if tab_row {
                         v_flex()
                           .size_full()
-                          // The editor's tabs are in the title band, over this.
+                          // The editor's tabs are the row over its area, under the title band.
+                          .children(pages_with_tabs.then(|| self.render_tab_row(tabs_above, reviewing, cx)))
                           .child(div().flex_1().min_h_0().w_full().child(main_column))
                           .into_any_element()
                       } else {
@@ -1587,13 +1572,13 @@ impl Render for Workspace {
                 .into_any_element();
               // Two editors split the whole area under the title band, the tab row included: the first with the side panel and its
               // row, the second with a strip of its own from the top edge down.
-              match self.split_editor.as_ref().filter(|_| self.split_open && tab_row && !reviewing) {
+              match self.split_editor.as_ref().filter(|_| self.split_open && tab_row && !reviewing && !self.first_maximized) {
                 Some(side) => {
                   // The terminals chosen from the plus button take this group's place, under a row of their own.
                   let second = if self.terminal_in_split() && self.terminal_visible() && !(self.device_in_split() && self.second_device_active) {
-                    self.render_split_terminal(split_in_band, cx)
+                    self.render_split_terminal(cx)
                   } else if self.device_in_split() {
-                    self.render_split_device(split_in_band, cx)
+                    self.render_split_device(cx)
                   } else {
                     side.clone().into_any_element()
                   };
@@ -1699,6 +1684,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::toggle_editor_split))
       .on_action(cx.listener(Self::toggle_split_expand))
       .on_action(cx.listener(Self::toggle_split_maximize))
+      .on_action(cx.listener(Self::toggle_first_maximize))
       .on_action(cx.listener(Self::toggle_activity_log_action))
       .on_action(cx.listener(Self::new_thread))
       .on_action(cx.listener(Self::toggle_terminal_dock))
@@ -1797,15 +1783,15 @@ impl Render for Workspace {
         }
         root
           .children(self.render_branch_menu(window, cx))
+          .children(self.render_projects_menu(window, cx))
           .child(
             TitleBar::new()
               .h(TOOLBAR_HEIGHT)
               .pl(TITLE_BAR_INSET)
               .bg(crate::theme::surface(palette.rail, cx))
-              // With the side panel shown, the left side is one sidebar from the top of the window down: the line under the band
-              // starts at the sidebar's edge instead of crossing it.
-              // The bar draws a line of its own under itself unless told otherwise.
-              .map(|bar| if self.side_shown() { bar.border_b_0() } else { bar.border_b_1().border_color(palette.border) })
+              // The line under the band runs the whole width of the window on every screen, across the sidebar too.
+              .border_b_1()
+              .border_color(palette.border)
               .child(if self.zen {
                 // Nothing but the way out: the band stays for the window buttons and to move the window.
                 let focus = self.focus_handle.clone();
@@ -1817,67 +1803,20 @@ impl Render for Workspace {
                     .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
                 )
               } else {
-                // The window buttons and the project switcher; the rest of the band moves the window.
-                // The band's content starts after the window buttons, so the sidebar's edge is measured from there.
-                // The line between the side panel and the editor starts here, at the top of the band, and runs down the window.
-                let edge = self.side_shown().then(|| self.sidebar_edge.get() - TITLE_BAR_INSET);
-                // A page drawn over the band's right side (the computer's terminal, the window of a new conversation) has no use for the
-                // band's parts there: they are not drawn under it, so nothing shows through.
-                let covered = self.terminal_overlay.borrow().is_some();
-                let side = edge.map(|edge| div().absolute().top_0().bottom_0().left(edge).w_px().bg(cx.theme().border));
-                // The pages of the extensions and of the contributed views have no editor strip: the band stays quiet there.
-                let extensions_page = self.sidebar_visible
-                  && !self.full_area_open()
-                  && matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Contributed | SidebarTab::Git);
-                let has_tabs = self.sidebar_visible && !self.full_area_open() && !extensions_page;
-                // The editor's tabs, with the split and menu buttons, take the band at the right of the sidebar: there is no row under it.
-                let page_header = self.band_slot.take();
-                // The part of the band right of the side panel: the page's own header (a diff's, Activity's).
-                let page = edge.filter(|_| !covered && page_header.is_some()).map(|edge| {
-                  div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(edge + px(1.))
-                    .right_0()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .children(page_header.map(|header| div().flex_1().min_w_0().h_full().flex().items_center().child(header)))
-                });
-                // While two editors are shown, the band is cut where their columns meet: a strip over each.
-                let split_edge = self.split_edge.get();
-                let split_in_band = self.split_open && self.split_editor.is_some() && self.sidebar_visible && split_edge > px(0.);
-                let tabs = edge.filter(|_| has_tabs && !covered).map(|edge| {
-                  let strip = div().absolute().top_0().bottom_0().left(edge + px(1.)).flex().items_end();
-                  let strip = if split_in_band { strip.w((split_edge - TITLE_BAR_INSET - edge - px(1.)).max(px(0.))) } else { strip.right_0() };
-                  strip.child(self.render_tab_row_rest(true, reviewing, cx))
-                });
-                let surface_tabs = if split_in_band { self.second_surface_tabs(cx) } else { Vec::new() };
-                let second_tabs = edge.filter(|_| has_tabs && split_in_band && !covered).zip(self.split_editor.clone()).map(|(_, side)| {
-                  div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(split_edge - TITLE_BAR_INSET)
-                    .right_0()
-                    .flex()
-                    .items_end()
-                    .border_l_1()
-                    .border_color(palette.border)
-                    // The tabs of the terminals and the devices, when they fill this group, come first: the plus button stays at their right.
-                    .children(surface_tabs.into_iter().map(|tab| div().flex_none().pb_1p5().pl_2().child(tab)))
-                    .child(div().flex_1().min_w_0().child(side.update(cx, |panel, cx| panel.lifted_tabs(cx))))
-                });
+                // The window buttons and the project switcher on the left; at the right, the editor's layout buttons (bottom terminal and
+                // split) while the Code view is chosen. The rest of the band moves the window and stays empty.
+                // A conversation on screen brings its own two switches (terminal drawer, right panel) to the same place.
+                let layout = match self.shown_chat.clone() {
+                  Some(chat) => Some(chat.update(cx, |chat, cx| chat.layout_buttons(cx).into_any_element())),
+                  None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
+                    .then(|| self.editor_panel.read(cx).layout_buttons().into_any_element()),
+                };
                 h_flex()
                   .size_full()
                   .relative()
                   .items_center()
-                  .child(self.render_project_switcher(edge.map(|edge| edge.max(px(0.))), cx))
-                  .children(side)
-                  .children(tabs)
-                  .children(second_tabs)
-                  .children(page)
+                  .child(self.render_project_switcher(self.side_shown().then(|| self.sidebar_edge.get().max(TITLE_BAR_INSET) - TITLE_BAR_INSET), cx))
+                  .children(layout.map(|layout| div().absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
           .child(
@@ -1932,28 +1871,16 @@ impl Render for Workspace {
               })
               .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx))),
           )
-          // The terminal of the computer starts at the top of the window, beside the list of shells, covering the band's right side.
-          .children(self.terminal_overlay.take().map(|terminal| {
-            div()
-              .absolute()
-              .top_0()
-              .bottom_0()
-              .left(self.sidebar_edge.get() + px(1.))
-              .right_0()
-              .pt_2()
-              .bg(crate::theme::surface(theme.background, cx))
-              .child(terminal)
-          }))
       })
   }
 }
 
 impl Workspace {
   /// The terminals in the place of the second editor: a row with their tab and its close button, and the terminals under it.
-  fn render_split_terminal(&self, in_band: bool, cx: &mut Context<Self>) -> AnyElement {
+  fn render_split_terminal(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    // With the strip in the title band the tabs sit there, left of the plus button, and this group has no row of its own.
-    let tabs = if in_band { Vec::new() } else { self.second_surface_tabs(cx) };
+    // The group has a row of its own for the tabs of its surfaces.
+    let tabs = self.second_surface_tabs(cx);
     v_flex()
       .size_full()
       .children(
@@ -2005,41 +1932,45 @@ impl Workspace {
       .tooltip("Close")
       .accessibility_label("Close settings")
       .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)));
-    div()
-      .id("settings-modal")
-      .absolute()
-      .inset_0()
-      .flex()
-      .items_center()
-      .justify_center()
-      // The shade is a sibling of the window, so that a click in the window does not reach it.
-      .child(
-        div()
-          .id("settings-shade")
-          .absolute()
-          .inset_0()
-          .occlude()
-          .bg(gpui_kit::black().opacity(0.45))
-          .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))),
-      )
-      .child(
-        div()
-          .relative()
-          .w(relative(0.82))
-          .max_w(rems(72.))
-          .h(relative(0.86))
-          .rounded_xl()
-          .border_1()
-          .border_color(palette.border)
-          // Solid whatever the window's opacity: a window over the window must not show the desktop through it.
-          .bg(palette.background)
-          .shadow_xl()
-          .overflow_hidden()
-          .occlude()
-          .child(crate::settings::settings_split(menu, body, cx))
-          .child(div().absolute().top_2().right_3().child(close)),
-      )
-      .into_any_element()
+    // Drawn after everything else in the window, so that a terminal or a device under it cannot show through or over the window.
+    deferred(
+      div()
+        .id("settings-modal")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        // The shade is a sibling of the window, so that a click in the window does not reach it.
+        .child(
+          div()
+            .id("settings-shade")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(gpui_kit::black().opacity(0.45))
+            .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))),
+        )
+        .child(
+          div()
+            .relative()
+            .w(relative(0.82))
+            .max_w(rems(72.))
+            .h(relative(0.86))
+            .rounded_xl()
+            .border_1()
+            .border_color(palette.border)
+            // Solid whatever the window's opacity: a window over the window must not show the desktop through it.
+            .bg(palette.background)
+            .shadow_xl()
+            .overflow_hidden()
+            .occlude()
+            .child(crate::settings::settings_split(menu, body, cx))
+            .child(div().absolute().top_2().right_3().child(close)),
+        ),
+    )
+    .with_priority(3)
+    .into_any_element()
   }
 
   /// The row over the editor: its tabs when they are here.
@@ -2052,21 +1983,6 @@ impl Workspace {
   fn side_shown(&self) -> bool {
     let in_activity = self.activity_open || self.shown_chat.is_some() || self.composer.is_some();
     !self.zen && ((self.sidebar_visible && !self.full_area_open()) || in_activity || self.system_terminal)
-  }
-
-  /// A page of the main area that has no strip above it: it is drawn from the top of the window, over the title band, once the edge of
-  /// the sidebar is measured; until then (and without a sidebar) it stays where it is.
-  fn lift_into_band(&self, page: AnyElement) -> AnyElement {
-    // Only a page that is on screen is lifted: the activity, a conversation and the terminals take the main area themselves, and a page
-    // of the side panel that is built behind them must not be drawn over them.
-    let behind = self.activity_open || self.shown_chat.is_some() || self.composer.is_some() || self.full_area_open();
-    if self.side_shown() && !behind && self.sidebar_edge.get() > px(0.) {
-      // The page takes the pointer from the title band under it, so the window is not dragged by a click on the page.
-      *self.terminal_overlay.borrow_mut() = Some(div().size_full().occlude().child(page).into_any_element());
-      div().into_any_element()
-    } else {
-      page
-    }
   }
 
   /// Measures the left edge of the element it is placed over into `cell`, and draws again when it moves.

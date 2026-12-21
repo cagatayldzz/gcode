@@ -173,7 +173,12 @@ impl Simctl {
   /// Turns the device off.
   pub fn shutdown(&self, id: &str) -> Result<(), String> {
     check_id(id)?;
-    self.run(&["shutdown", id], LONG, "Could not turn the device off").map(|_| ())
+    match self.run(&["shutdown", id], LONG, "Could not turn the device off") {
+      Ok(_) => Ok(()),
+      // A device that is already off is what was asked for: `simctl` answers that with an error that says nothing more.
+      Err(message) if message.contains("current state: Shutdown") => Ok(()),
+      Err(message) => Err(message),
+    }
   }
 }
 

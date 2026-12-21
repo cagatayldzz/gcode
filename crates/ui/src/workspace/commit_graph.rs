@@ -8,10 +8,10 @@ use ws_git::GraphRow;
 
 /// The height of a row and the width of one lane.
 pub(super) const ROW_HEIGHT: Pixels = px(28.);
-const LANE_WIDTH: Pixels = px(12.);
+const LANE_WIDTH: Pixels = px(8.);
 
 /// Lanes beyond this are drawn over the last one, so a wide history still leaves room for the text.
-const SHOWN_LANES: usize = 12;
+const SHOWN_LANES: usize = 6;
 
 /// The content of the dialog.
 pub(crate) struct CommitGraph {
@@ -98,9 +98,15 @@ fn lane_x(bounds: Bounds<Pixels>, lane: usize) -> Pixels {
   bounds.origin.x + LANE_WIDTH * (lane.min(SHOWN_LANES - 1) as f32 + 0.5)
 }
 
-/// Draws one straight piece of a lane's line.
+/// Draws one piece of a lane's line. A vertical piece, which is nearly all of them, is a thin filled box: far cheaper to draw than a
+/// stroked path, which is built and tessellated again at every frame. Only a piece that changes lane is a path.
 fn line(window: &mut Window, from: Point<Pixels>, to: Point<Pixels>, color: Hsla) {
-  let mut path = PathBuilder::stroke(px(1.5));
+  if from.x == to.x {
+    let thickness = px(1.);
+    window.paint_quad(fill(Bounds::new(point(from.x - thickness / 2., from.y.min(to.y)), size(thickness, (to.y - from.y).abs())), color));
+    return;
+  }
+  let mut path = PathBuilder::stroke(px(1.));
   path.move_to(from);
   path.line_to(to);
   if let Ok(path) = path.build() {
@@ -127,11 +133,11 @@ pub(super) fn lane_drawing(
         let color = lane_color(if edge.upper { edge.from } else { edge.to }, palette);
         line(window, point(lane_x(bounds, edge.from), from_y), point(lane_x(bounds, edge.to), to_y), color);
       }
-      let dot = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(8.), px(8.)));
-      window.paint_quad(fill(dot, lane_color(lane, palette)).corner_radii(px(4.)));
+      let dot = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(6.), px(6.)));
+      window.paint_quad(fill(dot, lane_color(lane, palette)).corner_radii(px(3.)));
       if head {
-        let hole = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(4.), px(4.)));
-        window.paint_quad(fill(hole, palette.background).corner_radii(px(2.)));
+        let hole = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(2.), px(2.)));
+        window.paint_quad(fill(hole, palette.background).corner_radii(px(1.)));
       }
     },
   )

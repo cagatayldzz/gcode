@@ -79,6 +79,8 @@ impl Workspace {
 
   /// Shows a conversation, with its project as the open one.
   pub(super) fn show_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    // The drawer's buttons belong to the drawer only.
+    self.clear_drawer_actions(cx);
     let project = chat.read(cx).conversation.project.clone();
     // A thread belongs to no project: the open one stays.
     if self.projects.active.as_ref() != Some(&project) && project != super::navigator::threads_dir() && project.is_dir() {

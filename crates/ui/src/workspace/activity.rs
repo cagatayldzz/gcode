@@ -225,7 +225,6 @@ impl Workspace {
     };
     let changes = self.worktree_changes.get(&folder).copied().filter(|&(added, removed)| added + removed > 0);
     let id = Self::session_id(&session.target);
-    let shown = self.activity_drawer.as_ref() == Some(&id);
     // A faint wash of the text color, so a row under the pointer is not mistaken for a heading's filled band.
     let fill = cx.theme().foreground.opacity(0.05);
     let Session { target, project, title, program, state, status, age, .. } = session;
@@ -254,7 +253,7 @@ impl Workspace {
       .items_center()
       .rounded_md()
       .cursor_pointer()
-      .when(shown, |row| row.bg(fill))
+      // The rows under a heading are not filled while shown: only the headings are cards; a row is lit under the pointer.
       .hover(|row| row.bg(fill))
       // The title keeps a readable width; what it is doing and the columns give way to it in a narrow list.
       .child(
@@ -367,9 +366,39 @@ impl Workspace {
       }
       Target::Chat(chat) => {
         let chat = chat.clone();
+        // The drawer has no row of its own over a conversation: its two buttons join the conversation's header.
+        let workspace = cx.entity();
+        let actions: std::rc::Rc<dyn Fn() -> AnyElement> = {
+          let (workspace, chat) = (workspace.clone(), chat.clone());
+          std::rc::Rc::new(move || {
+            let (open_workspace, open_chat, close_workspace) = (workspace.clone(), chat.clone(), workspace.clone());
+            h_flex()
+              .gap_1()
+              .items_center()
+              .child(Button::new("activity-drawer-open").ghost().small().label("Open").tooltip("Open in its project").on_click(
+                move |_, window, cx| {
+                  open_workspace.update(cx, |this, cx| {
+                    this.activity_drawer = None;
+                    this.clear_drawer_actions(cx);
+                    this.show_chat(&open_chat, window, cx);
+                  })
+                },
+              ))
+              .child(
+                Button::new("activity-drawer-close")
+                  .ghost()
+                  .small()
+                  .icon(IconName::Close)
+                  .tooltip("Close")
+                  .on_click(move |_, window, cx| close_workspace.update(cx, |this, cx| this.close_activity_drawer(window, cx))),
+              )
+              .into_any_element()
+          })
+        };
         // Read now: it is no longer news.
         chat.update(cx, |chat, cx| {
           chat.conversation.unseen = false;
+          chat.drawer_actions = Some(actions);
           cx.notify();
         });
         window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
@@ -378,9 +407,17 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Takes the drawer's buttons off every conversation, so that none shows them once it is on the main screen.
+  pub(super) fn clear_drawer_actions(&mut self, cx: &mut Context<Self>) {
+    for chat in &self.chats {
+      chat.update(cx, |chat, _| chat.drawer_actions = None);
+    }
+  }
+
   /// Puts the drawer away.
   fn close_activity_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.activity_drawer = None;
+    self.clear_drawer_actions(cx);
     self.focus_handle.focus(window, cx);
     cx.notify();
   }
@@ -408,7 +445,8 @@ impl Workspace {
       .border_color(palette.border)
       .shadow_xl()
       .occlude()
-      .child(
+      // A conversation carries the drawer's buttons in its own header; the other views get a row for them.
+      .children((!matches!(session.target, Target::Chat(_))).then(|| {
         h_flex()
           .flex_none()
           .h_10()
@@ -421,6 +459,7 @@ impl Workspace {
           .child(Button::new("activity-drawer-open").ghost().small().label("Open").tooltip("Open in its project").on_click(cx.listener(
             move |this, _, window, cx| {
               this.activity_drawer = None;
+              this.clear_drawer_actions(cx);
               match &target {
                 Target::Terminal { tab, pane } => this.open_listed_terminal(root.clone(), *tab, pane, window, cx),
                 Target::Chat(chat) => this.show_chat(chat, window, cx),
@@ -434,8 +473,8 @@ impl Workspace {
               .icon(IconName::Close)
               .tooltip("Close")
               .on_click(cx.listener(|this, _, window, cx| this.close_activity_drawer(window, cx))),
-          ),
-      )
+          )
+      }))
       .child(div().flex_1().min_h_0().child(body))
       // Named after the conversation, so that each one slides in.
       .with_animation(id, Animation::new(DRAWER_SLIDE).with_easing(ease_out_quint()), |panel, progress| {
@@ -551,12 +590,13 @@ impl Workspace {
       );
     }
     let summary = format!("{total} {} · {waiting} need you", if total == 1 { "conversation" } else { "conversations" });
-    // With the sidebar shown the title band is the page's top: the header goes there and the page starts with its groups.
-    let in_band = self.side_shown();
     let header = h_flex()
       .flex_none()
-      .when(!in_band, |header| header.flex_wrap().min_h_12().py_2().border_b_1().border_color(palette.border))
-      .when(in_band, |header| header.size_full())
+      .flex_wrap()
+      .min_h_12()
+      .py_2()
+      .border_b_1()
+      .border_color(palette.border)
       .px_4()
       .gap_2()
       .items_center()
@@ -594,12 +634,7 @@ impl Workspace {
           .child(filters),
       )
       .into_any_element();
-    let header = if in_band {
-      *self.band_slot.borrow_mut() = Some(header);
-      None
-    } else {
-      Some(header)
-    };
+    let header = Some(header);
     v_flex()
       .id("activity-view")
       .relative()

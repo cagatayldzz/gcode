@@ -1,0 +1,180 @@
+//! The project menu of the title band: every project in sections (favorites, others), filtered by typing, with a star on
+//! each and a way to add a project. It floats under the button like the branch menu.
+
+use super::*;
+
+/// The star of a project row: it stars the project or takes its star away without choosing the row.
+fn project_favorite_button(path: &Path, favorite: bool, cx: &Context<Workspace>) -> Button {
+  let label = if favorite { "Remove from favorites" } else { "Add to favorites" };
+  let palette = colors(cx);
+  let path = path.to_path_buf();
+  Button::new(SharedString::from(format!("project-menu-star-{}", path.display())))
+    .ghost()
+    .xsmall()
+    .size_6()
+    .flex_none()
+    .accessibility_label(label)
+    .tooltip(label)
+    .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_3().text_color(if favorite {
+      palette.modified
+    } else {
+      // An empty star is only an offer; it stays paler than the name.
+      palette.text_secondary.opacity(0.7)
+    }))
+    .on_click(cx.listener(move |this, _, _, cx| {
+      cx.stop_propagation();
+      this.toggle_favorite_project(&path, cx);
+    }))
+}
+
+impl Workspace {
+  /// Opens or closes the project menu; opening starts from an empty search field.
+  pub(super) fn set_projects_menu(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    self.projects_menu_open = open;
+    if open {
+      self.project_filter.update(cx, |input, cx| input.set_value("", window, cx));
+      // The search field is made on the next frame, so the focus is asked for after it.
+      let filter = self.project_filter.clone();
+      window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
+    }
+    cx.notify();
+  }
+
+  /// The menu: the starred projects first, then the others. A click outside it, or Escape, closes it.
+  pub(super) fn render_projects_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if !self.projects_menu_open {
+      return None;
+    }
+    let workspace = cx.entity();
+    let slot = self.projects_menu_bounds.get();
+    let theme = cx.theme().clone();
+    let palette = colors(cx);
+    let query = self.project_filter.read(cx).value().trim().to_lowercase();
+    let chosen = self.navigator_project_filter.clone();
+    let menu_height = (window.viewport_size().height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.).max(MENU_LIST_MAX_HEIGHT);
+    let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
+    let visible: Vec<&Project> =
+      self.navigator_projects().into_iter().filter(|project| query.is_empty() || project.name().to_lowercase().contains(&query)).collect();
+    let (favorites, others): (Vec<&Project>, Vec<&Project>) = visible.into_iter().partition(|project| project.favorite);
+    // One row: the star, the name and, at the right, the folder the project is in.
+    let make_row = |project: &Project| -> AnyElement {
+      let path = project.path.clone();
+      let selected = chosen.as_ref() == Some(&path);
+      let workspace = workspace.clone();
+      let folder = project.path.parent().map(crate::components::display_path).unwrap_or_default();
+      h_flex()
+        .id(SharedString::from(format!("project-menu-{}", path.display())))
+        .test_support()
+        .min_h_8()
+        .gap_2()
+        .px_3()
+        .py_0p5()
+        .items_center()
+        .cursor_pointer()
+        .when(selected, |row| row.bg(palette.selected))
+        .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+        .child(project_favorite_button(&project.path, project.favorite, cx))
+        .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+        .child(
+          Label::new(folder)
+            .max_w_40()
+            .text_size(FONT_SIZE_SM)
+            .text_color(theme.muted_foreground)
+            .flex_none()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis(),
+        )
+        .on_click(move |_, window, cx| {
+          workspace.update(cx, |this, cx| {
+            this.projects_menu_open = false;
+            this.navigator_project_filter = Some(path.clone());
+            // The project is opened too: the folder tree, the Git panel and the editor follow the choice.
+            this.select_project(path.clone(), window, cx);
+            cx.notify();
+          })
+        })
+        .into_any_element()
+    };
+    let mut rows: Vec<AnyElement> = Vec::new();
+    for (label, projects) in [("Favorites", favorites), ("Other Projects", others)] {
+      if projects.is_empty() {
+        continue;
+      }
+      rows.push(
+        Label::new(label)
+          .px_3()
+          .pt_2()
+          .text_size(FONT_SIZE_SM)
+          .font_weight(FontWeight::SEMIBOLD)
+          .text_color(theme.muted_foreground)
+          .into_any_element(),
+      );
+      rows.extend(projects.into_iter().map(&make_row));
+    }
+    let add = {
+      let workspace = workspace.clone();
+      Button::new("project-menu-add").outline().label("Add").on_click(move |_, window, cx| {
+        workspace.update(cx, |this, cx| {
+          this.projects_menu_open = false;
+          cx.notify();
+        });
+        window.dispatch_action(Box::new(AddProject), cx);
+      })
+    };
+    let panel = v_flex()
+      .w(MENU_WIDTH)
+      .max_h(menu_height)
+      .child(
+        h_flex()
+          .flex_none()
+          .gap_2()
+          .items_center()
+          .p_3()
+          .child(div().flex_1().child(crate::components::soft_input(&self.project_filter, cx)))
+          .child(add),
+      )
+      // The Kit draws the scrollbar inside the list when the rows overflow.
+      .child(
+        div().id("project-menu-list").max_h(list_height).overflow_y_scrollbar().child(
+          v_flex()
+            .py_2()
+            .when(rows.is_empty(), |list| list.child(Label::new("No matching projects").px_3().py_1().text_color(theme.muted_foreground)))
+            .children(rows),
+        ),
+      );
+    Some(
+      deferred(
+        div()
+          .absolute()
+          .inset_0()
+          .occlude()
+          .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.set_projects_menu(false, window, cx)))
+          .child(
+            div()
+              .id("projects-menu")
+              .occlude()
+              .absolute()
+              .left(slot.left())
+              .top(slot.bottom() + BAR_BORDER + MENU_GAP)
+              .bg(colors(cx).background)
+              .border_1()
+              .border_color(theme.border)
+              .rounded_lg()
+              .shadow_lg()
+              .overflow_hidden()
+              .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+              .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                  this.set_projects_menu(false, window, cx);
+                  cx.stop_propagation();
+                }
+              }))
+              .child(panel),
+          ),
+      )
+      .with_priority(1)
+      .into_any_element(),
+    )
+  }
+}

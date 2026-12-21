@@ -1,4 +1,4 @@
-//! The row under the message box: the machine, the project, its folder or a new worktree, and the branch.
+//! The row under the message box: the project and its folder or a new worktree at the left, and the branch at the right.
 
 use super::{composer::Composer, *};
 use crate::{activity_state::age, project_setup::SetupMode};
@@ -12,21 +12,15 @@ const PLACES: [(&str, &str, &str, bool); 2] = [
   ("Local", "The project's folder: files and branch are shared", "icons/laptop.svg", false),
 ];
 
-/// A filled button with a caret, so that the choices under the box read as places rather than text.
+/// A quiet button with a caret, a little larger than the Kit's small size, so that the choices under the box are easy to hit.
 fn chip(id: &'static str, cx: &App) -> Button {
-  Button::new(id).ghost().small().bg(colors(cx).surface_alt).dropdown_caret(true)
+  Button::new(id).ghost().h_8().px_2p5().rounded_md().text_color(cx.theme().muted_foreground).dropdown_caret(true)
 }
 
 impl Workspace {
-  /// The four choices about where the conversation runs.
+  /// The choices about where the conversation runs.
   pub(super) fn render_places(&self, composer: &Composer, cx: &mut Context<Self>) -> AnyElement {
     let workspace = cx.entity();
-    let machine = if cfg!(target_os = "macos") { "This Mac" } else { "This computer" };
-    // Conversations run on this computer; the menu says so.
-    let machines = chip("composer-machine", cx).icon(Icon::empty().path("icons/laptop.svg")).label(machine).dropdown_menu(move |menu, _, _| {
-      menu.label("Run on").item(PopupMenuItem::new(machine).icon(Icon::empty().path("icons/laptop.svg")).checked(true))
-    });
-
     let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
     let name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
     let project = chip("composer-project", cx).icon(Icon::new(IconName::Folder)).label(name).dropdown_menu({
@@ -78,14 +72,15 @@ impl Workspace {
       }
     });
 
+    // The project and the place at the left, the branch at the right, in the width of the message box.
     h_flex()
+      .w_full()
+      .max_w(rems(40.))
+      .px_1()
       .gap_2()
       .items_center()
-      .flex_wrap()
-      .justify_center()
-      .child(machines)
-      .child(project)
-      .child(place)
+      .justify_between()
+      .child(h_flex().gap_1().items_center().child(project).child(place))
       .children(self.render_branch_choice(composer, cx))
       .into_any_element()
   }

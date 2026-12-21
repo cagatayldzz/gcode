@@ -200,12 +200,14 @@ impl SimulatorPanel {
     let mut buttons = vec![Node::Badge { text: state.to_string(), tone: if running { Tone::Success } else { Tone::Normal } }];
     if running && stoppable {
       buttons
-        .push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/square.svg").tooltip("Turn the device off").button_style(ButtonStyle::Ghost));
+        .push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/power.svg").tooltip("Turn the device off").button_style(ButtonStyle::Ghost));
     }
     buttons.push(
       Node::button(format!("{OPEN_PREFIX}{id}"))
-        .label(if running { "Open" } else { "Start" })
-        .icon(if running { "icons/external-link.svg" } else { "icons/play.svg" })
+        // A running device is shown in this panel, not in a window of its own: the icon says that, not "opens elsewhere".
+        .label(if running { "Show" } else { "Start" })
+        .tooltip(if running { "Show the device in this panel" } else { "Start the device and show it in this panel" })
+        .icon(if running { "icons/panel-right-open.svg" } else { "icons/play.svg" })
         .button_style(ButtonStyle::Outline),
     );
     Node::row([
@@ -233,9 +235,11 @@ impl SimulatorPanel {
       } else if !self.loaded {
         vec![Node::spinner("Loading devices…")]
       } else {
-        self
-          .ios
-          .iter()
+        // The running devices come first: they are the ones to go back to.
+        let mut ios: Vec<_> = self.ios.iter().collect();
+        ios.sort_by_key(|device| device.state != "Booted");
+        ios
+          .into_iter()
           .map(|device| {
             Self::page_row(
               &device.id,

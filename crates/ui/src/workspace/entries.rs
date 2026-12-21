@@ -3,8 +3,9 @@
 use super::*;
 
 impl Workspace {
-  /// Asks for the name of a new file or folder inside the selected folder, next to the selected file, or in the project folder.
-  pub(super) fn new_entry(&mut self, is_dir: bool, window: &mut Window, cx: &mut Context<Self>) {
+  /// The one button of the Explorer for a new entry: a dialog with a choice between a file and a folder, and the name field. The place is
+  /// the same as for [`Self::new_entry`].
+  pub(super) fn new_entry_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let parent = self
       .selected_entry
@@ -12,13 +13,51 @@ impl Workspace {
       .map(|entry| if entry.is_dir() { entry } else { entry.parent().unwrap_or(entry) })
       .filter(|folder| folder.starts_with(&root))
       .map_or_else(|| root.clone(), Path::to_path_buf);
-    let (kind, placeholder) = if is_dir { ("folder", "Folder name") } else { ("file", "File name") };
     let place = parent.file_name().map_or_else(|| "project".into(), |name| name.to_string_lossy().into_owned());
-    self.ask_name(format!("New {kind} in {place}"), placeholder, "Press Enter to create it.", "", window, cx, move |this, name, window, cx| {
-      let path = explorer::create(&parent, name, is_dir)?;
-      this.entry_created(path, is_dir, window, cx);
-      Ok(())
-    });
+    // What the choice says now: shared by the dialog's buttons and by Enter.
+    let folder = Rc::new(Cell::new(false));
+    let chosen = folder.clone();
+    // Two large options side by side: the chosen one is filled with the accent color, the other is an outline.
+    let extra = move |_: &mut Window, cx: &mut App| -> Option<AnyElement> {
+      let option = |id: &'static str, label: &'static str, icon: &'static str, is_folder: bool| {
+        let chosen_now = chosen.get() == is_folder;
+        let cell = chosen.clone();
+        Button::new(id)
+          .flex_1()
+          .h_9()
+          .icon(Icon::empty().path(icon).size_4())
+          .label(label)
+          .when(chosen_now, |button| button.custom(crate::components::selected_style(cx)).bg(cx.theme().primary))
+          .when(!chosen_now, |button| button.outline())
+          .on_click(move |_, window, _| {
+            cell.set(is_folder);
+            // The dialog is drawn again so that the chosen option is lit.
+            window.refresh();
+          })
+      };
+      Some(
+        h_flex()
+          .gap_2()
+          .child(option("new-entry-file", "File", "icons/file.svg", false))
+          .child(option("new-entry-folder", "Folder", "icons/folder.svg", true))
+          .into_any_element(),
+      )
+    };
+    self.ask_name_with(
+      format!("New in {place}"),
+      "Name",
+      "Choose File or Folder, then press Enter to create it.",
+      "",
+      extra,
+      window,
+      cx,
+      move |this, name, window, cx| {
+        let is_dir = folder.get();
+        let path = explorer::create(&parent, name, is_dir)?;
+        this.entry_created(path, is_dir, window, cx);
+        Ok(())
+      },
+    );
   }
 
   /// Opens a dialog with one text field. Enter hands the text to `submit`; when that succeeds the dialog closes,

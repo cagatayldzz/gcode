@@ -331,7 +331,7 @@ fn a_commit_in_the_graph_unfolds_into_its_files(cx: &mut TestAppContext) {
   cx.dispatch_action(handle, ws_ui::ShowChangesPane);
   draw_every_window(cx);
   // The graph is the third segment of the Git view switch, at the right end of its header row.
-  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(190.), gpui_kit::px(16.)), cx)).unwrap();
+  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(225.), gpui_kit::px(16.)), cx)).unwrap();
   draw_every_window(cx);
   let row = SharedString::from(format!("commit-{commit}"));
   cx.update_window(handle, |_, window, cx| window.click(row, cx)).unwrap();

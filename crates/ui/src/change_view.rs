@@ -180,8 +180,6 @@ pub(crate) struct ChangeView {
   spans: Vec<Spans>,
   task: Option<Task<()>>,
   show_preview: bool,
-  /// Whether the header is drawn in the title band instead of above the diff.
-  header_in_band: bool,
   svg_preview: Option<Load<ImageChanges>>,
   preview_task: Option<Task<()>>,
   /// The patch the shown diff was made from, to leave the diff (and its scroll position) alone while nothing changed.
@@ -221,7 +219,6 @@ impl ChangeView {
       spans: Vec::new(),
       task: None,
       show_preview: false,
-      header_in_band: false,
       svg_preview: None,
       preview_task: None,
       patch: String::new(),
@@ -397,18 +394,8 @@ impl ChangeView {
 }
 
 impl ChangeView {
-  /// Whether the header is drawn in the title band, which the window asks for with [`Self::band_header`].
-  pub fn set_header_in_band(&mut self, in_band: bool) {
-    self.header_in_band = in_band;
-  }
-
-  /// The header (the file, its line counts, the layout switch, the controls and the close button) as one row for the title band.
-  pub fn band_header(&self, cx: &mut Context<Self>) -> AnyElement {
-    self.header(true, cx).into_any_element()
-  }
-
-  /// The header of the diff: what it shows and the controls; `in_band` leaves out the padding and the line of the header above a page.
-  fn header(&self, in_band: bool, cx: &mut Context<Self>) -> Div {
+  /// The header of the diff: what it shows and the controls.
+  fn header(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let can_preview =
       self.file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("svg")) && matches!(self.diff, Load::Ready(ChangeDiff::Text(_)));
@@ -417,9 +404,10 @@ impl ChangeView {
       .gap_3()
       .px_4()
       .items_center()
-      // Over the page the header has a line under it; in the title band it is part of the band, which has its own.
-      .when(!in_band, |header| header.py_1p5().border_b_1().border_color(palette.border))
-      .when(in_band, |header| header.size_full())
+      // Over the page the header has a line under it.
+      .py_1p5()
+      .border_b_1()
+      .border_color(palette.border)
       .child(crate::components::file_path_bar(
         "change",
         &self.file.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join(" / "),
@@ -493,7 +481,7 @@ impl Render for ChangeView {
   /// Choose the text diff or file preview and present the actions available for the selection.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
-    let header = (!self.header_in_band).then(|| self.header(false, cx));
+    let header = Some(self.header(cx));
     let loading = || {
       h_flex()
         .gap_2()
