@@ -1,8 +1,6 @@
 # Git: Branches, sync & merging
 
-Open **Git** to find the current branch and sync controls above the editor. Use the branch menu to switch branches or create a worktree. The sync button chooses an action based on how the current branch compares with its remote.
-
-![The toolbar shows the current branch and the last fetch from origin. Resolve merge appears during merges.](../static/images/branch-toolbar.svg)
+Open **Git** to find the current branch, the sync button and the **…** menu at the top of the panel. Use the branch menu to switch branches or create a worktree. The sync button chooses an action based on how the current branch compares with its remote.
 
 ## The sync button
 
@@ -15,7 +13,7 @@ One button does whatever the branch needs, in this order:
 | is **ahead** of its remote | **Push origin** (↑ n) | `git push` (then a fetch) |
 | is in step | **Fetch origin** | `git fetch` |
 
-- While it works the button shows Git's own progress text ("Writing objects: 45% …") and fills like a progress bar.
+- While it works a line under the branch shows Git's own progress text ("Writing objects: 45% …") and fills like a progress bar.
 - **Pull merges.** A branch that only fell behind moves forward; one that has commits of its own gets a **merge commit**. If your Git
   setting `pull.rebase` is set, it is honored instead. A pull that conflicts leaves the merge **in progress** and shows
   **Resolve merge** (see below).
@@ -71,12 +69,12 @@ Right-click the branch to use as the base and select **Rebase Current Branch ont
 locally and preserves merge structure. Changes to tracked files must be committed or set aside first. Rebasing can change commit
 IDs, including IDs that have already been shared.
 
-If the rebase stops on a conflict, resolve and stage the files, then use **Continue** in the Git toolbar. **Skip** leaves out
+If the rebase stops on a conflict, resolve and stage the files, then use **Continue** in the Git panel. **Skip** leaves out
 the current commit. **Abort** restores the pre-rebase branch and discards the conflict resolutions.
 
 ### Worktrees
 
-Turn the feature on or off in **Settings → General → Worktrees** (on by default). Off hides the button and the command.
+Turn the feature on or off in **Settings → Experimental → Worktrees** (on by default). Off hides the button and the command.
 
 Choose **Worktrees** in the branch menu or **Git: Manage Worktrees** in the Command Palette. A worktree has its own working files
 and staging area and shares the repository's history and branches. If a branch is checked out in another worktree, open that

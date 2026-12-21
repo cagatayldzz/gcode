@@ -12,6 +12,9 @@ pub(crate) struct Launch {
   pub kind: ProcessKind,
 }
 
+/// The program to run, `None` for the login shell, and the variables it starts with.
+pub(super) type LaunchParts = (Option<(String, Vec<String>)>, Vec<(String, String)>);
+
 impl Workspace {
   /// The folder trust and grants are recorded under: the canonical path, so a link or a changed spelling never reads as another project.
   pub(crate) fn trust_key(root: &Path) -> PathBuf {
@@ -35,9 +38,38 @@ impl Workspace {
       .collect()
   }
 
-  /// The tabs of the open project's shells.
+  /// The folder whose terminals are in use: the home folder for the computer's own terminal, else the open project.
+  pub(super) fn terminal_root(&self) -> Option<PathBuf> {
+    if self.system_terminal {
+      std::env::home_dir()
+    } else {
+      self.projects.active.clone()
+    }
+  }
+
+  /// Terminals are on screen: the computer's own, or the project's.
+  pub(super) fn terminal_visible(&self) -> bool {
+    self.system_terminal || self.terminal_open
+  }
+
+  /// Where the terminals on screen are: the computer's own always fill the window.
+  pub(super) fn shown_terminal_place(&self) -> TerminalPlace {
+    // A terminal chosen from the plus button fills the area under the row, unless two editors are shown: then it takes the second one's place.
+    if self.system_terminal || (self.terminal_pane_tab && !self.terminal_in_split()) {
+      TerminalPlace::Full
+    } else {
+      self.terminal_place
+    }
+  }
+
+  /// Whether the terminals are in the place of the second editor: they were chosen from the plus button while two editors are shown.
+  pub(super) fn terminal_in_split(&self) -> bool {
+    self.terminal_pane_tab && !self.system_terminal && self.split_open && self.split_editor.is_some()
+  }
+
+  /// The tabs of the shells in use.
   pub(super) fn arrangement(&self) -> Option<&Arrangement<Entity<Terminal>>> {
-    self.projects.active.as_ref().and_then(|root| self.terminal_tabs.get(root))
+    self.terminal_root().and_then(|root| self.terminal_tabs.get(&root))
   }
 
   /// Check whether a terminal in the project has foreground work.
@@ -53,15 +85,6 @@ impl Workspace {
       return;
     }
     if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
-      // The arrangement the project had when it was last open comes back first, as new shells in the same folders.
-      let restored = self.restore_terminals(&root, window, cx);
-      if restored > 0 {
-        window.push_notification(
-          Notification::info(format!("Restored {restored} terminal pane(s) in their folders. Programs that were running were not reattached.")),
-          cx,
-        );
-        return;
-      }
       if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
         self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
       }
@@ -74,18 +97,9 @@ impl Workspace {
     self.start_program(root, None, launch, "a shell", window, cx)
   }
 
-  /// Starts `program` in `root` (the login shell for `None`); `launch` says which project and kind of process the credentials are
-  /// granted for, and `what` names the program in the notification when it cannot start.
-  pub(crate) fn start_program(
-    &mut self,
-    root: PathBuf,
-    program: Option<(String, Vec<String>)>,
-    launch: Launch,
-    what: &str,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-  ) -> Option<Entity<Terminal>> {
-    let mut environment = self.credential_environment(&launch, cx);
+  /// The program and variables a process of this project and kind starts with.
+  pub(super) fn launch_parts(&self, program: Option<(String, Vec<String>)>, launch: &Launch, cx: &App) -> LaunchParts {
+    let mut environment = self.credential_environment(launch, cx);
     // The project's active environment profile adds plain variables; a secret never comes from here (see `set_environment_variable`).
     let profile = ws_storage::Environments::load(&ws_storage::Environments::default_path()).active_variables(&Self::trust_key(&launch.project));
     // A granted secret of the same name wins over a plain variable.
@@ -101,6 +115,21 @@ impl Workspace {
       }
       (_, program) => program,
     };
+    (program, environment)
+  }
+
+  /// Starts `program` in `root` (the login shell for `None`); `launch` says which project and kind of process the credentials are
+  /// granted for, and `what` names the program in the notification when it cannot start.
+  pub(crate) fn start_program(
+    &mut self,
+    root: PathBuf,
+    program: Option<(String, Vec<String>)>,
+    launch: Launch,
+    what: &str,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Option<Entity<Terminal>> {
+    let (program, environment) = self.launch_parts(program, &launch, cx);
     let preferences = &self.settings.read(cx).preferences;
     let scrollback = preferences.terminal_scrollback as usize;
     // Command marks are for shells the user types in; scripts and agents run as they are.
@@ -120,21 +149,44 @@ impl Workspace {
         this.close_pane(terminal.clone(), window, cx);
       }
     }));
-    self._terminal_subscriptions.push(cx.subscribe(&terminal, |_, _, _: &TerminalActivityChanged, cx| cx.notify()));
+    // A bell rung in the pane the user is in asks for nothing.
+    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, _: &TerminalActivityChanged, window, cx| {
+      if this.watches(terminal, window, cx) && terminal.read(cx).needs_attention() {
+        terminal.update(cx, |terminal, cx| terminal.mark_seen(cx));
+      }
+      cx.notify();
+    }));
+    let focus = terminal.read(cx).focus_handle(cx);
+    let seen = terminal.downgrade();
+    self._terminal_subscriptions.push(cx.on_focus(&focus, window, move |_, _, cx| {
+      let _ = seen.update(cx, |terminal, cx| terminal.mark_seen(cx));
+    }));
     // A long command that ends while the user is looking at something else is announced; one in the focused terminal is not.
     let project = root.clone();
     self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, move |this, terminal, finished: &TerminalJobFinished, window, cx| {
+      let watching = this.watches(terminal, window, cx);
+      if !watching {
+        terminal.update(cx, |terminal, cx| terminal.mark_done(cx));
+      }
       // The user can turn the announcement off in Settings; the preference is read at the moment a command ends.
       if !this.settings.read(cx).preferences.command_finished_notice {
         return;
       }
-      let watching = this.window_active && terminal.read(cx).focus_handle(cx).contains_focused(window, cx);
       let place = project.file_name().map_or_else(|| project.display().to_string(), |name| name.to_string_lossy().into_owned());
       if let Some(message) = crate::job_report::finished_message(&place, finished.0).filter(|_| !watching) {
         window.push_notification(Notification::info(message), cx);
       }
     }));
     Some(terminal)
+  }
+
+  /// Whether the user is looking at this pane.
+  fn watches(&self, terminal: &Entity<Terminal>, window: &Window, cx: &App) -> bool {
+    self.window_active
+      && !self.activity_open
+      && self.composer.is_none()
+      && self.shown_chat.is_none()
+      && terminal.read(cx).focus_handle(cx).contains_focused(window, cx)
   }
 
   /// Sends Control+C to the command running in the focused terminal. It is the polite way to stop: the program can clean up, and
@@ -218,9 +270,12 @@ impl Workspace {
     }
   }
 
-  /// Shows the terminals in the main area and puts the keyboard in the shell.
+  /// Shows the project's terminals in the main area and puts the keyboard in the shell.
   pub(super) fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.leave_project_settings();
+    self.leave_settings();
+    // Any other way of showing the terminals puts them where they were placed, not in the tab row.
+    self.terminal_pane_tab = false;
+    self.system_terminal = false;
     self.terminal_open = true;
     self.ensure_terminal(window, cx);
     self.focus_terminal(window, cx);
@@ -230,7 +285,9 @@ impl Workspace {
   /// The Terminal command and its shortcut open terminals where they were last placed (at the right at first), or
   /// close again. The shells keep running.
   pub fn toggle_terminal(&mut self, _: &ToggleTerminal, window: &mut Window, cx: &mut Context<Self>) {
-    if self.terminal_open {
+    if self.system_terminal {
+      self.hide_terminal(window, cx);
+    } else if self.terminal_open {
       // Leave the right panel open when the bottom terminal is hidden.
       self.terminal_open = false;
       self.focus_handle.focus(window, cx);
@@ -245,9 +302,29 @@ impl Workspace {
     self.toggle_terminal_at(TerminalPlace::Bottom, window, cx);
   }
 
-  /// Toggles the rail's full-area terminal without changing the bottom panel command.
+  /// The rail's terminal: the computer's own, filling the window and starting in the home folder, whatever project is open. It leaves
+  /// the project's terminals as they are.
   pub(super) fn toggle_full_terminal(&mut self, _: &ToggleFullTerminal, window: &mut Window, cx: &mut Context<Self>) {
-    self.toggle_terminal_at(TerminalPlace::Full, window, cx);
+    let covered = self.app_settings.is_some() || self.activity_open || self.composer.is_some() || self.shown_chat.is_some();
+    if self.system_terminal && !covered {
+      self.hide_terminal(window, cx);
+      return;
+    }
+    self.leave_settings();
+    self.app_settings = None;
+    self.system_terminal = true;
+    let Some(root) = self.terminal_root() else {
+      self.system_terminal = false;
+      window.push_notification(crate::failure("Could not find your home folder."), cx);
+      return;
+    };
+    if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
+      if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
+        self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
+      }
+    }
+    self.focus_terminal(window, cx);
+    cx.notify();
   }
 
   /// Hides a visible terminal in the requested place or moves the existing shells there.
@@ -257,7 +334,7 @@ impl Workspace {
       return;
     }
     // Settings can cover the terminal; reveal the requested placement in that case.
-    let settings_open = self.project_settings.is_some() || self.app_settings.is_some();
+    let settings_open = self.app_settings.is_some() || self.activity_open || self.composer.is_some() || self.shown_chat.is_some();
     if self.terminal_open && self.terminal_place == place && !settings_open {
       self.toggle_terminal(&ToggleTerminal, window, cx);
     } else {
@@ -274,7 +351,7 @@ impl Workspace {
       window.push_notification(Notification::info("Open a project to show its terminal."), cx);
       return;
     }
-    self.terminal_place = if !self.terminal_open {
+    self.terminal_place = if !self.terminal_open || self.system_terminal {
       TerminalPlace::Bottom
     } else {
       match self.terminal_place {
@@ -306,15 +383,15 @@ impl Workspace {
 
   /// ⌘T: opens a shell in a tab of its own in the open project and shows the terminals.
   pub fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+    let Some(root) = self.terminal_root() else { return };
     if let Err(reason) = self.tab_room(&root) {
       window.push_notification(crate::failure(reason), cx);
       return;
     }
     let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-    self.leave_project_settings();
-    self.terminal_open = true;
+    self.leave_settings();
+    self.terminal_open |= !self.system_terminal;
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }
@@ -322,7 +399,7 @@ impl Workspace {
   /// Opens a tab connected over SSH. The text is `user@host[:port]` or the name of a saved connection; a new one is saved for next time.
   /// Authentication and the host key check are the user's own `ssh`, so no password or key is handled here.
   pub fn new_ssh_terminal(&mut self, _: &crate::NewSshTerminal, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+    let Some(root) = self.terminal_root() else { return };
     let saved = ws_storage::SshProfiles::load(&ws_storage::SshProfiles::default_path());
     let names: Vec<String> = saved.profiles.iter().map(|profile| profile.name.clone()).collect();
     let muted = cx.theme().muted_foreground;
@@ -359,8 +436,8 @@ impl Workspace {
         let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
         let Some(terminal) = this.start_program(root.clone(), Some(command), launch, "ssh", window, cx) else { return Ok(()) };
         this.terminal_tabs.entry(root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-        this.leave_project_settings();
-        this.terminal_open = true;
+        this.leave_settings();
+        this.terminal_open |= !this.system_terminal;
         this.focus_pane(&terminal, window, cx);
         cx.notify();
         Ok(())
@@ -370,7 +447,7 @@ impl Workspace {
 
   /// Splits a pane in two: a new shell beside it or below it, and it gets the keyboard.
   pub(crate) fn split_pane(&mut self, target: Entity<Terminal>, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+    let Some(root) = self.terminal_root() else { return };
     // The live arrangement keeps to the bounds of a saved layout; a split beyond them would be lost at the next launch.
     let room = self.terminal_tabs.get(&root).map_or(Ok(()), |tabs| tabs.room_to_split(&target, ws_storage::MAX_LAYOUT_DEPTH, ws_storage::MAX_PANES));
     if let Err(full) = room {
@@ -388,7 +465,7 @@ impl Workspace {
 
   /// Replace the pane’s shell in the same place and folder.
   pub(crate) fn restart_pane(&mut self, target: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+    let Some(root) = self.terminal_root() else { return };
     let directory = target.read(cx).directory().filter(|directory| directory.is_dir()).unwrap_or_else(|| root.clone());
     let Some(terminal) = self.start_terminal(directory, window, cx) else { return };
     let replaced = self.terminal_tabs.get_mut(&root).is_some_and(|tabs| tabs.replace(&target, terminal.clone()));
@@ -402,21 +479,21 @@ impl Workspace {
 
   /// ⌘D: splits the shell that has the keyboard, side by side.
   pub fn split_right(&mut self, _: &SplitRight, window: &mut Window, cx: &mut Context<Self>) {
-    if let (true, Some(terminal)) = (self.terminal_open, self.focused_terminal(window, cx)) {
+    if let (true, Some(terminal)) = (self.terminal_visible(), self.focused_terminal(window, cx)) {
       self.split_pane(terminal, Direction::Columns, window, cx);
     }
   }
 
   /// ⇧⌘D: splits the shell that has the keyboard, one above the other.
   pub fn split_down(&mut self, _: &SplitDown, window: &mut Window, cx: &mut Context<Self>) {
-    if let (true, Some(terminal)) = (self.terminal_open, self.focused_terminal(window, cx)) {
+    if let (true, Some(terminal)) = (self.terminal_visible(), self.focused_terminal(window, cx)) {
       self.split_pane(terminal, Direction::Rows, window, cx);
     }
   }
 
   /// Lay the shown tab out as a preset, starting the shells it lacks; running shells stay.
   fn apply_terminal_preset(&mut self, preset: Preset, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone().filter(|root| root.is_dir()) else { return };
+    let Some(root) = self.terminal_root().filter(|root| root.is_dir()) else { return };
     let shown = self.arrangement().and_then(Arrangement::current).map_or(0, |tab| tab.panes().len());
     let mut fresh = Vec::new();
     for _ in shown..preset.panes() {
@@ -424,7 +501,7 @@ impl Workspace {
       fresh.push(terminal);
     }
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).arrange(preset, fresh);
-    self.terminal_open = true;
+    self.terminal_open |= !self.system_terminal;
     self.focus_terminal(window, cx);
     cx.notify();
   }
@@ -500,7 +577,7 @@ impl Workspace {
 
   /// Shows another tab of the terminals.
   pub(crate) fn select_terminal_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-    if let Some(root) = self.projects.active.clone() {
+    if let Some(root) = self.terminal_root() {
       if let Some(tabs) = self.terminal_tabs.get_mut(&root) {
         tabs.select(index);
       }
@@ -521,8 +598,14 @@ impl Workspace {
 
   /// Hides the terminals; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
   pub(crate) fn hide_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.leave_project_settings();
-    self.terminal_open = false;
+    self.leave_settings();
+    self.terminal_pane_tab = false;
+    // The computer's own terminal gives way to what the project had on screen, its own terminals included.
+    if self.system_terminal {
+      self.system_terminal = false;
+    } else {
+      self.terminal_open = false;
+    }
     self.focus_handle.focus(window, cx);
     cx.notify();
   }
@@ -552,7 +635,7 @@ impl Workspace {
           .bottom_0()
           .w(self.right_panel_width)
           .max_w_full()
-          .bg(palette.background)
+          .bg(crate::theme::surface(palette.background, cx))
           .border_l_1()
           .border_color(palette.border)
           .occlude()
@@ -576,12 +659,13 @@ impl Workspace {
   /// A full-width view is showing: the maximized terminals or the project settings. The sidebar, the editor and the status bar
   /// are hidden then.
   pub(super) fn full_area_open(&self) -> bool {
-    (self.terminal_open && self.terminal_place == TerminalPlace::Full) || self.project_settings.is_some() || self.app_settings.is_some()
+    let covering = self.activity_open || self.composer.is_some() || self.shown_chat.is_some();
+    (self.terminal_visible() && self.shown_terminal_place() == TerminalPlace::Full) || covering
   }
 
   /// `⇧⌘M` in the terminals: opens the project list for the focused pane.
   pub fn mention_projects(&mut self, _: &MentionProjects, window: &mut Window, cx: &mut Context<Self>) {
-    let target = if self.terminal_open { self.focused_terminal(window, cx) } else { None };
+    let target = if self.terminal_visible() { self.focused_terminal(window, cx) } else { None };
     if let Some(terminal) = target {
       self.pick_projects_to_mention(terminal, window, cx);
     }
@@ -656,7 +740,7 @@ impl Workspace {
       tabs.remove(&terminal);
     }
     self.terminal_tabs.retain(|_, tabs| !tabs.is_empty());
-    if self.terminal_open && closing_terminal {
+    if self.terminal_visible() && closing_terminal {
       if self.arrangement().is_some() {
         self.focus_terminal(window, cx);
       } else {
@@ -689,11 +773,12 @@ impl Workspace {
       window.push_notification(crate::failure(reason), cx);
       return;
     }
+    self.system_terminal = false;
     let program = Some(("node".into(), vec!["inspect".into(), file.to_string_lossy().into_owned()]));
     let launch = Launch { project: root.clone(), kind: ProcessKind::Script };
     let Some(terminal) = self.start_program(root.clone(), program, launch, "the Node debugger", window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-    self.leave_project_settings();
+    self.leave_settings();
     self.terminal_open = true;
     self.focus_pane(&terminal, window, cx);
     cx.notify();

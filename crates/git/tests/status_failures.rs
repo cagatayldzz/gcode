@@ -5,7 +5,7 @@ use ws_git::summary;
 
 /// A repository with one commit on `main`.
 fn committed(dir: &Path) -> git2::Repository {
-  let repository = git2::Repository::init_opts(dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   fs::write(dir.join("a.txt"), "a").unwrap();
   let signature = git2::Signature::now("Test", "test@example.com").unwrap();
   let mut index = repository.index().unwrap();

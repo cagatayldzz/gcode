@@ -76,7 +76,7 @@ pub fn branch_entries(path: &Path) -> Result<Vec<BranchEntry>, String> {
   let mut locals: Vec<(String, Option<i64>)> = Vec::new();
   let mut remotes: Vec<(String, String, Option<i64>)> = Vec::new();
   for (branch, kind) in repository.branches(None).map_err(message)?.filter_map(Result::ok) {
-    let Some(name) = branch.name().ok().flatten().map(str::to_string) else { continue };
+    let Some(name) = branch.name().ok().map(str::to_string) else { continue };
     let time = branch.get().peel_to_commit().ok().map(|commit| commit.time().seconds());
     if kind == BranchType::Local {
       locals.push((name, time));
@@ -103,7 +103,7 @@ pub fn branch_entries(path: &Path) -> Result<Vec<BranchEntry>, String> {
 
 /// The name of the default branch: where `origin/HEAD` points, else the first of `main`, `master`, `develop` the list has.
 fn default_branch_name(repository: &Repository, entries: &[BranchEntry]) -> Option<String> {
-  let pointed = repository.remotes().ok()?.iter().flatten().flatten().find_map(|remote| {
+  let pointed = repository.remotes().ok()?.iter().flatten().find_map(|remote| {
     let reference = repository.find_reference(&format!("refs/remotes/{remote}/HEAD")).ok()?;
     let target = reference.symbolic_target().ok()??;
     target.strip_prefix(&format!("refs/remotes/{remote}/")).map(str::to_string)
@@ -119,7 +119,6 @@ pub(crate) fn track_remote_branch(repository: &Repository, name: &str) -> Result
     .remotes()
     .map_err(message)?
     .iter()
-    .flatten()
     .flatten()
     .map(str::to_string)
     .filter(|remote| repository.find_branch(&format!("{remote}/{name}"), BranchType::Remote).is_ok())

@@ -1,5 +1,6 @@
 //! Checks that the text of both appearances stays readable, so a palette edit that makes it faint fails here.
 
+use ws_storage::PaletteChoice;
 use ws_ui::{contrast_ratio, palette_contrast};
 
 #[test]
@@ -12,9 +13,11 @@ fn contrast_follows_the_wcag_definition() {
 
 #[test]
 fn both_appearances_keep_their_text_readable() {
-  for dark in [true, false] {
-    for (name, ratio, least) in palette_contrast(dark) {
-      assert!(ratio >= least, "{name} has contrast {ratio:.2} in the {} appearance; it needs {least}", if dark { "dark" } else { "light" });
+  for family in [PaletteChoice::GitHub, PaletteChoice::Carbon] {
+    for dark in [true, false] {
+      for (name, ratio, least) in palette_contrast(family, dark) {
+        assert!(ratio >= least, "{name} has contrast {ratio:.2} in {family:?}, {}; it needs {least}", if dark { "dark" } else { "light" });
+      }
     }
   }
 }
@@ -22,6 +25,9 @@ fn both_appearances_keep_their_text_readable() {
 #[test]
 fn a_custom_color_that_makes_text_faint_is_reported() {
   let changes = [("light.text".to_string(), "#f0f0f0".to_string())].into();
-  assert!(ws_ui::contrast_of(false, &changes).iter().any(|(_, ratio, least)| ratio < least));
-  assert!(ws_ui::contrast_of(true, &changes).iter().all(|(_, ratio, least)| ratio >= least), "only the light appearance changed");
+  assert!(ws_ui::contrast_of(PaletteChoice::GitHub, false, &changes).iter().any(|(_, ratio, least)| ratio < least));
+  assert!(
+    ws_ui::contrast_of(PaletteChoice::GitHub, true, &changes).iter().all(|(_, ratio, least)| ratio >= least),
+    "only the light appearance changed"
+  );
 }

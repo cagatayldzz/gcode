@@ -118,6 +118,24 @@ pub fn is_device_id(id: &str) -> bool {
     && id.bytes().enumerate().all(|(index, byte)| if matches!(index, 8 | 13 | 18 | 23) { byte == b'-' } else { byte.is_ascii_hexdigit() })
 }
 
+/// Turn a running iOS simulator off through the same Xcode tool that lists it.
+pub fn stop(id: &str) -> Result<(), String> {
+  #[cfg(target_os = "macos")]
+  {
+    // Only the id of a device is passed on, as one argument.
+    if !is_device_id(id) {
+      return Err("This iOS simulator is no longer available. Refresh the device list.".into());
+    }
+    tool("xcrun", &["simctl", "shutdown", id], LONG, "Could not turn the simulator off")?;
+    Ok(())
+  }
+  #[cfg(not(target_os = "macos"))]
+  {
+    let _ = id;
+    Err("iOS Simulator requires macOS and Xcode.".into())
+  }
+}
+
 /// Delete a stopped iOS simulator through the same Xcode tool that lists it.
 pub fn delete(id: &str) -> Result<(), String> {
   #[cfg(target_os = "macos")]

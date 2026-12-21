@@ -18,23 +18,25 @@ The release is signed and notarized. To build from source, follow the [developme
 
 ## Your first five minutes
 
-1. Click **+** in the title bar. Choose **Import** to open an existing folder, **Clone** to download a repository, or **New** to create a project. See [adding a project](./projects.md#adding-a-project) for clone credentials and folder options.
+1. Press the folder button above the projects. Choose **Import** to open an existing folder, **Clone** to download a repository, or **New** to create a project. See [adding a project](./projects.md#adding-a-project) for clone credentials and folder options.
 2. Double-click a file in **Explorer** to keep its tab open, or press `⌘P` to find it by name. Edit the file and press `⌘S` to save.
 3. Press `⌘J` to open the terminal in the project folder. To keep the terminal and editor visible together, press `⌥⌘J` to dock the terminal below the editor.
-4. Open **Git → Changes** in the activity bar. Click the edited file to review its diff. Select the files you want in the commit, enter a summary, and click **Commit**. See [committing changes](./git-changes.md#committing) for partial staging and other options.
+4. Open **Git → Changes** in the side panel. Click the edited file to review its diff. Select the files you want in the commit, enter a summary, and click **Commit**. See [committing changes](./git-changes.md#committing) for partial staging and other options.
 5. Press `⇧⌘P` whenever you need to find a command by name.
 
 ## The window at a glance
 
-![The title bar switches projects, the activity bar selects the sidebar view, the editor occupies the main area, and the status bar shows Git, folder and cursor details.](../static/images/window-layout.svg)
+![The editor occupies the main area.](../static/images/window-layout.svg)
 
 | Area | What you can do there |
 | --- | --- |
-| **Title bar** | Switch projects from the project menu or a favorite tab. Click **+** to add a project. |
-| **Activity bar** | Open Explorer, Search, Git, Terminals, or project settings. Your profile avatar sits at the bottom. |
-| **Sidebar** | Browse the selected view, such as Explorer or Git. Drag the divider to resize it. |
+| **Title band** (top) | A button to add a project, and your favorite projects with the open one. A project's button lists its conversations; right-click it for its actions. |
+| **Profile avatar** (over Settings) | Switch profiles. |
+| **Activity bar** | **Activity** lists the conversations with assistants in every project by status (Draft to Done), which you can set from a card. Also open the terminals and extensions. **Settings** sits at the bottom. |
+| **Projects** (left) | Your projects with their conversations, and **Threads**, conversations that belong to no project. |
+| **Side panel** (left) | **Code** and **Changes** on the rail switch between the files and the repository. Drag the divider to resize it; `⌥⌘B` hides it. |
+| **Command palette** (`⇧⌘P`) | Find a project or run any command. |
 | **Main area** | Edit a file, review a diff, or work in a terminal. |
-| **Status bar** | Check the branch, changed-file count, project folder, cursor position, and file settings. |
 
 ## Where to go next
 
@@ -44,6 +46,6 @@ The release is signed and notarized. To build from source, follow the [developme
 | Edit side by side, format a file, or search across a repository | [Explorer & editor](./editor.md) and [Search & navigation](./search.md) |
 | Run a project script | [Terminals](./terminals.md) |
 | Review, commit, or sync my changes | [Changes & commits](./git-changes.md), [History](./git-history.md), and [Branches, sync & merging](./git-branches.md) |
-| Connect a hosting account or manage work items | [Accounts](./accounts.md) and [Issues](./issues.md) |
+| Connect a hosting account | [Accounts](./accounts.md) |
 | Share editor settings and tasks with my team | [The project folder](./project-folder.md) |
 | Customize the workspace or look up a key binding | [Settings](./settings.md) and [Keyboard shortcuts](./shortcuts.md) |

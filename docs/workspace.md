@@ -7,7 +7,7 @@ stays in step with the disk.
 
 ```text
  Workspace  (one per window; one profile per window)
- ├─ projects: ProjectList            the list shown in the title bar; `active` decides everything below
+ ├─ projects: ProjectList            the projects the palette lists; `active` decides everything below
  ├─ git: Option<Summary>             branch, changed files, Sync  (None outside a repository)
  ├─ rows: Vec<explorer::Row>         the Explorer tree
  ├─ editor_panel: Entity<EditorPanel>
@@ -30,6 +30,8 @@ stays in step with the disk.
    4. restore the new project's views
    5. ensure_terminal(new)  – a project with no shell gets one
 ```
+
+The view of the left panel (Explorer, Git, Activity…) and the Git view are not kept per project: the window carries them from one project to the next.
 
 Editors other projects have open are **never evicted** from the cache, and each project's terminal entities stay alive in
 `terminal_tabs`, so their shells keep running.
@@ -117,12 +119,10 @@ the refresh gate and per-request epochs.
 ## Welcome and language
 
 A window with no project that has never shown it draws a full-window **welcome** screen once, instead of the workspace: the app
-icon, a greeting and **Get started**. The button opens a dialog with optional steps (add a project, connect an account, restore from
-a backup, see the shortcuts), each running the same action as its menu and key, all reachable with the keyboard. **Add Project** and
-**Settings** also leave the screen. `welcome_shown` in
+icon, a greeting and **Get started**, which leads into the workspace. **Add Project** and **Settings** also leave the screen. `welcome_shown` in
 `preferences.json` remembers it; **Show Welcome** in the command palette opens it again. Interface texts are looked up by key in
 `ws_ui::strings` (English, Turkish) with a fallback to English for a missing language or key, and a test checks that no language
-misses a key. The language is chosen in Settings → General (`locale`). Only the welcome screen and dialog use the table so far: extracting the
+misses a key. The language is chosen in Settings → General (`locale`). Only the welcome screen uses the table so far: extracting the
 remaining texts, and locale-aware dates and numbers, are not done. Provider connections stay optional and are made in Settings →
 Accounts.
 
@@ -137,7 +137,7 @@ still draw their own; they move over as they are touched. Palette text contrast 
 
 The command palette shows its commands in the interface language (`strings::command_title`, Turkish table `TURKISH_COMMANDS`); the English
 title stays a search keyword, so typing either finds the command. A command without a translation keeps its English title, and a test checks
-that every translated title still names a palette command. Menus, settings pages and dialogs other than the welcome screen and dialog are still English.
+that every translated title still names a palette command. Menus, settings pages and dialogs other than the welcome screen are still English.
 
 ## Package dependencies
 

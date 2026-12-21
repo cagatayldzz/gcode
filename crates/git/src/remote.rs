@@ -148,8 +148,8 @@ pub(crate) fn main_remote_name(repository: &Repository) -> Option<String> {
     .and_then(|name| repository.branch_upstream_remote(&name).ok())
     .and_then(|remote| remote.as_str().ok().map(str::to_string));
   followed
-    .or_else(|| remotes.iter().flatten().flatten().find(|name| *name == "origin").map(str::to_string))
-    .or_else(|| remotes.iter().flatten().flatten().next().map(str::to_string))
+    .or_else(|| remotes.iter().flatten().find(|name| *name == "origin").map(str::to_string))
+    .or_else(|| remotes.iter().flatten().next().map(str::to_string))
 }
 
 /// The URL of the remote the current branch follows, else `origin`, else the first remote; `None` without remotes.
@@ -173,4 +173,9 @@ pub fn set_remote_url(path: &Path, url: &str) -> Result<(), String> {
     None => repository.remote("origin", url).map(|_| ()),
   }
   .map_err(|error| error.message().to_string())
+}
+
+/// How many remotes the repository has; none outside a repository.
+pub fn remote_count(path: &Path) -> usize {
+  Repository::discover(path).ok().and_then(|repository| repository.remotes().ok().map(|remotes| remotes.len())).unwrap_or(0)
 }

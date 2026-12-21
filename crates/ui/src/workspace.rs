@@ -7,7 +7,7 @@ use crate::{
   change_view::ChangeView,
   commit_settings::{CommitSettings, CommitSettingsSaved},
   commit_view::CommitView,
-  components::{avatar_look, display_path, strip, strip_tab, tab_close, CenteredModal as _},
+  components::{display_path, strip, strip_tab, tab_close, CenteredModal as _},
   connect_account::{AccountConnected, ConnectAccount},
   connections::{credentials_for_repository, describe, AccountsList},
   editor::{ActiveTab, BreadcrumbClicked, BufferEdited, EditorPanel, FileLocation, FileLocationCommand, LanguageHint, OpenLocation},
@@ -17,10 +17,9 @@ use crate::{
   profiles::ProfileManager,
   project_manager::ProjectManager,
   project_search,
-  project_settings::{AppearanceChosen, HostedRepository, ProjectSettings, ProjectSettingsEvent, RenamedRemote},
   project_setup::{CloneRequested, ProjectReady, ProjectSetup},
   pull_request::{PullRequestEvent, PullRequestForm, PullRequestTarget},
-  settings::{extension_activity_ids, settings_for, SettingsModel, PRIMARY_ACTIVITY_ITEMS},
+  settings::{extension_activity_ids, settings_for, SettingsModel},
   settings_window::SettingsWindow,
   terminal::{Terminal, TerminalActivityChanged, TerminalExited, TerminalJobFinished},
   terminal_layout::{Arrangement, Direction, Node},
@@ -28,32 +27,30 @@ use crate::{
   updates::{AppUpdate, UpdatePanel},
   AddLineComment, AddProfile, AddProject, CheckForUpdates, ClearBuffer, ClosePane, CloseTab, CutEditorText, DeleteLine, DuplicateLineDown,
   DuplicateLineUp, EditProfiles, EnableProjectLanguageServers, FindInFile, LogOutProfile, MentionProjects, MoveLineDown, MoveLineUp, NewTerminal,
-  OpenSettings, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SearchProject, SelectNextOccurrence, SplitDown, SplitRight, ToggleAllChanges,
-  ToggleBlockComment, ToggleLineComment, ToggleProjectSettings, ToggleTerminal, TrustProject, ViewOnHost,
+  OpenSettings, RemoveLineComment, ReplaceInFile, RestartPane, RevokeProjectTrust, SelectNextOccurrence, SplitDown, SplitRight, ToggleAllChanges,
+  ToggleBlockComment, ToggleLineComment, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use crate::{
   job_scope::{self, Draft},
   project_state::Retained,
 };
-use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidebar};
+use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidePanel};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
   component::{
-    button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants as _},
+    button::{Button, ButtonVariant, ButtonVariants as _},
     checkbox::Checkbox,
-    dock::{panel_handle, DockArea, DockLayout, DockSkin},
+    dock::{panel_handle, DockArea, DockLayout},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
-    input::{Input, InputEvent, InputState, TextareaState},
+    input::{InputEvent, InputState, TextareaState},
     kbd::Kbd,
     label::Label,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
     notification::Notification,
-    popover::Popover,
     resizable::{h_resizable, resizable_panel, v_resizable},
     scroll::{ScrollableElement as _, Scrollbar, ScrollbarAxis, ScrollbarMode},
     spinner::Spinner,
-    status_bar::StatusBar,
     switch::Switch,
     tab::{Tab, TabBar},
     tooltip::Tooltip,
@@ -77,16 +74,22 @@ use std::{
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
 use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
 use ws_storage::TerminalDock as TerminalPlace;
-use ws_storage::{Category, ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
+use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod accounts;
+mod activity;
+mod automations;
 mod branches;
 mod changes;
+mod chats;
 mod command_palette;
 mod commit;
 /// The commit box's AI message generation.
 mod commit_box;
 mod commit_graph;
+mod composer;
+mod composer_places;
+mod device_pane;
 mod editor_save;
 mod editor_split;
 mod entries;
@@ -94,6 +97,8 @@ mod extension_views;
 mod file_actions;
 mod git;
 mod git_maintenance;
+mod git_panel;
+mod graph_section;
 mod patches;
 mod templates;
 // The reflog and the signing dialog.
@@ -106,10 +111,11 @@ mod layout;
 mod lifecycle;
 mod missing_project;
 mod navigation;
+mod navigator;
+mod navigator_sessions;
 mod profiles;
 mod project_categories;
 mod project_config;
-mod project_identity;
 mod project_refresh;
 mod project_scripts;
 mod projects;
@@ -123,7 +129,6 @@ mod render_projects;
 mod safe_start;
 mod search;
 mod snippets;
-mod terminal_restore;
 mod terminals;
 mod trust;
 mod worktrees;
@@ -133,7 +138,10 @@ use helpers::*;
 use terminals::Launch;
 
 /// Height of the top band: the traffic lights and the title.
-pub const TOOLBAR_HEIGHT: Pixels = px(40.);
+pub const TOOLBAR_HEIGHT: Pixels = px(48.);
+
+/// The space the title band leaves at its left for the window buttons; what is placed in the band starts after it.
+const TITLE_BAR_INSET: Pixels = px(96.);
 
 /// The count on the Git button: how small its digits are.
 const BADGE_FONT_SIZE: Pixels = px(10.);
@@ -149,9 +157,6 @@ struct DraggedPanelEdge;
 
 /// The width of the branch menu.
 const MENU_WIDTH: Pixels = px(380.);
-
-/// The width of the project menu: wider, as each project also shows what is waiting in it.
-const PROJECT_MENU_WIDTH: Pixels = px(380.);
 
 /// How tall the lists of the project menu and of the branch menu get before they scroll.
 const MENU_LIST_MAX_HEIGHT: Pixels = px(320.);
@@ -187,8 +192,12 @@ const REMOTE_FINISH: Duration = Duration::from_millis(300);
 const TERMINAL_PULSE_INTERVAL: Duration = Duration::from_secs(10);
 const TERMINAL_PULSE: Duration = Duration::from_millis(1200);
 
-/// One blink of the terminal icon on a project's tab.
-const TERMINAL_BLINK: Duration = Duration::from_millis(1400);
+/// What the empty commit box says.
+const COMMIT_PLACEHOLDER: &str = if cfg!(target_os = "macos") { "Message (⌘↩ to commit)" } else { "Message (Ctrl+Enter to commit)" };
+
+/// How often what each project of the navigator holds is read again.
+const PROJECT_STATUS_INTERVAL: Duration = Duration::from_secs(10);
+
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 
 /// How long the pointer must rest on a file in the Explorer before it is prepared for opening, so that moving past
@@ -207,9 +216,6 @@ const PANEL_REFRESH_EVERY: u32 = 30;
 
 /// A routine refresh that takes at least this long (milliseconds) is written to the activity log; faster ones are not.
 pub(crate) const REFRESH_NOTABLE_MS: u128 = 150;
-
-/// How often the changes of the favorite projects are read for their tabs in the title bar.
-const FAVORITE_STATUS_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Width of the sidebar when the window opens.
 /// The activity log panel at the bottom: its height when opened and the range the user can drag it through.
@@ -239,19 +245,6 @@ enum SidebarTab {
 }
 
 impl SidebarTab {
-  /// The id the activity bar layout in the preferences knows the button by.
-  fn id(self) -> &'static str {
-    match self {
-      SidebarTab::Explorer => "explorer",
-      SidebarTab::Search => "search",
-      SidebarTab::Git => "git",
-      SidebarTab::Extensions => "extensions",
-      SidebarTab::Contributed => "contributed",
-    }
-  }
-
-  const ALL: [SidebarTab; 4] = [SidebarTab::Explorer, SidebarTab::Search, SidebarTab::Git, SidebarTab::Extensions];
-
   /// Choose the default icon for the sidebar tab in the activity rail.
   fn icon(self) -> Icon {
     match self {
@@ -275,7 +268,7 @@ impl SidebarTab {
   }
 }
 
-/// What the project menu shows beside a project.
+/// What the navigator shows beside a project.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ProjectStatus {
   /// Files with uncommitted changes.
@@ -333,12 +326,13 @@ enum IssueKind {
   Workflows,
 }
 
-/// The two views of the Git tab: the files to commit, and the commits already made.
+/// The views of the Git tab: the files to commit, a comparison with another branch, and the graph of commits.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum GitView {
   #[default]
   Changes,
   History,
+  Graph,
 }
 
 /// Which side of a comparison the History list shows.
@@ -406,6 +400,14 @@ pub struct Workspace {
   /// The terminal panel is being dragged to another side.
   dragging_terminal: bool,
   sidebar_tab: SidebarTab,
+  /// The views the user added to the tab row of the side panel with the plus button, in the order they were opened.
+  pane_tabs: Vec<render_panels::PaneTab>,
+  /// The terminals were chosen as a tab of the side panel's row: they fill the area under that row, which stays on screen.
+  terminal_pane_tab: bool,
+  /// The simulator's device list was chosen from the plus button: with two editors shown it takes the second one's place.
+  device_pane: bool,
+  /// The screen of the iOS simulator that was chosen in the device list, while it is shown.
+  device_screen: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
   /// The file in the Explorer the pointer is on.
   hovered_file: Option<PathBuf>,
   hovered_folder: Option<(PathBuf, usize)>,
@@ -422,15 +424,10 @@ pub struct Workspace {
   _favorite_subscription: Option<Subscription>,
   /// Retains the active reference query until it returns or is replaced.
   references_task: Option<Task<()>>,
-  /// The project settings view, which takes the main area like the terminals do while it is open.
-  project_settings: Option<Entity<ProjectSettings>>,
-  _project_settings_subscription: Option<Subscription>,
   /// Makes the workspace draw again when the open settings view changes: the workspace draws the view's parts itself.
   _settings_view_observer: Option<Subscription>,
   /// The application's Settings, which take the main area the same way while they are open.
   app_settings: Option<Entity<SettingsWindow>>,
-  /// Projects whose repository was renamed on its service, found by asking it, with what the remote should say now.
-  renamed_remotes: HashMap<PathBuf, RenamedRemote>,
   /// The scroll position of the folder tree.
   explorer_scroll: UniformListScrollHandle,
   search_open: bool,
@@ -441,7 +438,6 @@ pub struct Workspace {
   search_exclude: Entity<InputState>,
   search_options: project_search::Options,
   search_show_replace: bool,
-  search_show_filters: bool,
   search_preserve_case: bool,
   search_occurrences: usize,
   search_files: usize,
@@ -461,8 +457,43 @@ pub struct Workspace {
   /// The changed files chosen together in the Changes list (⌘-click, ⇧-click), and where a ⇧-click range starts.
   chosen_changes: HashSet<PathBuf>,
   choice_anchor: Option<PathBuf>,
-  commit_summary: Entity<InputState>,
-  commit_description: Entity<TextareaState>,
+  /// The window of a new conversation has the main area, with the message typed into it.
+  composer: Option<composer::Composer>,
+  composer_input: Entity<TextareaState>,
+  composer_branch_search: Entity<InputState>,
+  /// The conversations with assistants, the latest saved first, and the one on screen.
+  chats: Vec<Entity<crate::chat::Chat>>,
+  shown_chat: Option<Entity<crate::chat::Chat>>,
+  _chat_subscriptions: Vec<Subscription>,
+  /// Looks at the schedule of the automations once a minute.
+  _automations: Option<Task<()>>,
+  /// Lines added and removed in each linked worktree, for the rows of the conversations running there.
+  worktree_changes: HashMap<PathBuf, (usize, usize)>,
+  /// Listed projects that are linked worktrees, with the repository each belongs to.
+  worktree_parents: HashMap<PathBuf, PathBuf>,
+  /// The activity list has the main area, with what it is narrowed to.
+  activity_open: bool,
+  activity_search: Entity<InputState>,
+  /// The search field over the column of projects and threads.
+  navigator_search: Entity<InputState>,
+  /// The project the sessions of that column are narrowed to; `None` lists every project.
+  navigator_project_filter: Option<PathBuf>,
+  activity_projects: HashSet<PathBuf>,
+  activity_programs: HashSet<SharedString>,
+  activity_folded: HashSet<ws_conversation::Status>,
+  /// The row whose conversation is shown in the drawer of the activity list.
+  activity_drawer: Option<SharedString>,
+  /// The branch of each open project that is not the one shown.
+  project_branches: HashMap<PathBuf, String>,
+  /// The commit box: the first line is the summary, the rest the description.
+  commit_message: Entity<TextareaState>,
+  /// The changed files are grouped under their folders.
+  git_tree: bool,
+  /// The commits whose files were opened in the graph.
+  commit_files: HashMap<String, graph_section::CommitFiles>,
+  /// Lines added and removed per changed file, and when they were counted.
+  line_counts: HashMap<PathBuf, (usize, usize)>,
+  line_counts_read: Option<Instant>,
   /// A commit is being made.
   committing: bool,
   /// What the config folder of the open project says.
@@ -550,28 +581,27 @@ pub struct Workspace {
   activity_log_height: Pixels,
   terminal_open: bool,
   terminal_place: TerminalPlace,
+  /// The computer's own terminal (in the home folder, not the project's) is on screen.
+  system_terminal: bool,
   /// How wide the panel over the right of the editor is, as the user dragged it.
   right_panel_width: Pixels,
   split_open: bool,
-  /// The project tab that was last picked up; it counts as held while the pointer still drags something.
-  dragged_tab: Option<PathBuf>,
-  /// Where each project tab was last drawn, to slide the tabs along the bar when two of them swap.
-  tab_bounds: Rc<RefCell<HashMap<PathBuf, Bounds<Pixels>>>>,
-  /// How far each tab has to travel back to where it was before a swap (in pixels), and the swap's number, which restarts its animation.
-  tab_slides: HashMap<PathBuf, (f32, u64)>,
-  tab_swaps: u64,
-  /// When the tabs last swapped: they do not swap again while they glide, which would send them back and forth.
-  tab_swapped_at: Option<Instant>,
+  /// The first group is widened while two are shown, so the second one is narrow.
+  split_expanded: bool,
+  /// The second group has the whole area and the first one's column is closed.
+  split_maximized: bool,
+  /// When the terminals and the devices are both in the second group: whether the devices are the one on screen.
+  second_device_active: bool,
+  /// The search field over the commits of the Graph view.
+  history_filter: Entity<InputState>,
+  /// What each project holds, read in the background for the navigator.
+  project_status: HashMap<PathBuf, ProjectStatus>,
+  /// The linked worktrees of each project, read with the status.
+  project_worktrees: HashMap<PathBuf, Vec<ws_git::Worktree>>,
+  /// When they were last read.
+  project_status_read: Option<Instant>,
   /// Own the active commit message job so closing the workspace cancels it.
   commit_generation: Option<commit_box::CommitGeneration>,
-  /// What each project holds, read when the project menu opens and while it is open.
-  project_status: HashMap<PathBuf, ProjectStatus>,
-  /// Preview changed files, outgoing commits, and terminal activity on the active simulated project.
-  simulation_project_marks: [bool; 3],
-  /// Keep the simulator controls open independently of the workspace panels.
-  simulation_panel_open: bool,
-  /// When the project status was last read in the background.
-  project_status_read: Option<Instant>,
   /// The push, pull or fetch that is running.
   remote_work: Option<RemoteWork>,
   /// Owns the active remote operation and its progress ticker.
@@ -583,6 +613,14 @@ pub struct Workspace {
   branch_menu_open: bool,
   /// Where the branch button is in the window, so that its menu can reach from the button's bottom to the window's.
   branch_trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// The right edge of the side panel as it was last laid out, which the line in the title band follows.
+  sidebar_edge: Rc<Cell<Pixels>>,
+  /// The left edge of the second editor group, measured while two are shown, where its strip starts in the title band.
+  split_edge: Rc<Cell<Pixels>>,
+  /// What the page in the window leaves for the title band to draw (the header of the activity page), taken at every frame.
+  band_slot: std::cell::RefCell<Option<AnyElement>>,
+  /// The computer's terminal, drawn over the right side of the window from its very top, so it fills the title band too.
+  terminal_overlay: std::cell::RefCell<Option<AnyElement>>,
   branches: Vec<ws_git::BranchEntry>,
   branch_filter: Entity<InputState>,
   /// Narrows the list of changed files by name.
@@ -594,10 +632,6 @@ pub struct Workspace {
   /// The views that switched-on extensions with their own code add, and which one the sidebar shows.
   contributed: Vec<extension_views::ContributedView>,
   contributed_tab: Option<String>,
-  /// The repository menu of the title bar is open.
-  projects_menu_open: bool,
-  project_filter: Entity<InputState>,
-  projects_menu_scroll: ScrollHandle,
   /// Writes where the window is once it has stopped moving or resizing; a newer change replaces (cancels) the pending write.
   window_save: Task<()>,
   /// The latest placement, written at once when the window closes or the app quits, so that a move right before a restart is not lost.
@@ -657,16 +691,17 @@ impl Workspace {
   /// Initialize and wire the editor, panels, and persisted state for a profile window.
   pub fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
     // The first window of a profile loads its settings; later windows of it share them.
+    let history_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search commits"));
     let settings = settings_for(&profile, cx);
     // Label the simulated workspace in the system window title and the visible title band.
     let title_suffix = if ws_simulations::is_active(cx) { " — Simulation" } else { "" };
     window.set_window_title(&format!("{} — {}{title_suffix}", ws_product::NAME, profile.name));
     {
       let preferences = settings.read(cx).preferences.clone();
-      apply_theme(preferences.theme, preferences.font, preferences.code_font_size, &preferences.theme_colors, window, cx);
+      apply_theme(&preferences, window, cx);
     }
     let placement = Rc::new(Cell::new(None));
-    let (dock, _skin) = DockSkin::dock_area("workspace-dock", Some(1), window, cx);
+    let dock = crate::dock_skin::dock_area("workspace-dock", window, cx);
     let editor_panel = cx.new(|cx| EditorPanel::new(window, cx));
     editor_panel.update(cx, |editor, _| editor.set_tab_preferences(settings.clone()));
     let mut projects = ProjectList::load(&profile.projects_path());
@@ -693,13 +728,15 @@ impl Workspace {
       let settings = settings.clone();
       |_| ChangeView::new(settings)
     });
-    let commit_summary = cx.new(|cx| InputState::new(window, cx).placeholder("Summary (required)"));
-    let commit_description = cx.new(|cx| TextareaState::new(window, cx).placeholder("Description"));
+    let composer_branch_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
+    let composer_input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands"));
+    let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
+    let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
+    let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(COMMIT_PLACEHOLDER));
     let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find or create a branch"));
     let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
-    let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project"));
     let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Select Branch to Compare…"));
     let mut this = Self {
       projects,
@@ -717,6 +754,10 @@ impl Workspace {
       zen: false,
       dragging_terminal: false,
       sidebar_tab: SidebarTab::default(),
+      pane_tabs: Vec::new(),
+      terminal_pane_tab: false,
+      device_pane: false,
+      device_screen: None,
       hovered_file: None,
       hovered_folder: None,
       retained: Retained::default(),
@@ -728,21 +769,17 @@ impl Workspace {
       _dialog_subscription: None,
       _favorite_subscription: None,
       references_task: None,
-      project_settings: None,
-      _project_settings_subscription: None,
       _settings_view_observer: None,
       app_settings: None,
-      renamed_remotes: HashMap::new(),
       explorer_scroll: UniformListScrollHandle::default(),
       search_open: false,
-      search_state: cx.new(|cx| InputState::new(window, cx).placeholder("Search project files")),
+      search_state: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
       search_subscriptions: Vec::new(),
-      search_replace: cx.new(|cx| InputState::new(window, cx).placeholder("Replace with")),
-      search_include: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. src/**, *.rs")),
-      search_exclude: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. tests/**")),
+      search_replace: cx.new(|cx| InputState::new(window, cx).placeholder("Replace")),
+      search_include: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. *.rs, src")),
+      search_exclude: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. *.lock, vendor")),
       search_options: Default::default(),
       search_show_replace: false,
-      search_show_filters: false,
       search_preserve_case: false,
       search_occurrences: 0,
       search_files: 0,
@@ -758,8 +795,30 @@ impl Workspace {
       excluded: HashSet::new(),
       chosen_changes: HashSet::new(),
       choice_anchor: None,
-      commit_summary: commit_summary.clone(),
-      commit_description: commit_description.clone(),
+      composer: None,
+      composer_input: composer_input.clone(),
+      composer_branch_search: composer_branch_search.clone(),
+      chats: Vec::new(),
+      shown_chat: None,
+      _chat_subscriptions: Vec::new(),
+      _automations: None,
+      worktree_changes: HashMap::new(),
+      history_filter: history_filter.clone(),
+      worktree_parents: HashMap::new(),
+      activity_open: false,
+      activity_search: activity_search.clone(),
+      navigator_search: navigator_search.clone(),
+      navigator_project_filter: None,
+      activity_projects: HashSet::new(),
+      activity_programs: HashSet::new(),
+      activity_folded: HashSet::new(),
+      activity_drawer: None,
+      project_branches: HashMap::new(),
+      commit_message: commit_message.clone(),
+      git_tree: false,
+      commit_files: HashMap::new(),
+      line_counts: HashMap::new(),
+      line_counts_read: None,
       committing: false,
       project_config: ws_storage::ProjectConfig::default(),
       refresh_started: 0,
@@ -815,25 +874,27 @@ impl Workspace {
       activity_log: None,
       activity_log_height: ACTIVITY_LOG_HEIGHT,
       terminal_open: false,
+      system_terminal: false,
       terminal_place: settings.read(cx).preferences.terminal_dock,
       right_panel_width: RIGHT_PANEL_WIDTH,
       split_open: false,
-      dragged_tab: None,
-      tab_bounds: Rc::default(),
-      tab_slides: HashMap::new(),
-      tab_swaps: 0,
-      tab_swapped_at: None,
-      commit_generation: None,
+      split_expanded: false,
+      split_maximized: false,
+      second_device_active: false,
       project_status: HashMap::new(),
-      simulation_project_marks: [false; 3],
-      simulation_panel_open: false,
+      project_worktrees: HashMap::new(),
       project_status_read: None,
+      commit_generation: None,
       remote_work: None,
       remote_task: None,
       remote_finish: None,
       remote_runs: 0,
       branch_menu_open: false,
       branch_trigger_bounds: Rc::default(),
+      sidebar_edge: Rc::default(),
+      split_edge: Rc::default(),
+      band_slot: std::cell::RefCell::new(None),
+      terminal_overlay: std::cell::RefCell::new(None),
       branches: Vec::new(),
       branch_filter: branch_filter.clone(),
       changes_filter: changes_filter.clone(),
@@ -841,9 +902,6 @@ impl Workspace {
       extension_page,
       contributed: Vec::new(),
       contributed_tab: None,
-      projects_menu_open: false,
-      project_filter: project_filter.clone(),
-      projects_menu_scroll: ScrollHandle::new(),
       window_save: Task::ready(()),
       placement: placement.clone(),
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),
@@ -852,8 +910,6 @@ impl Workspace {
         this.save_placement_now();
         // Searches and other board jobs stop with the app.
         this.jobs.shutdown();
-        // The terminal arrangement is kept so the next launch can restore tabs, splits and folders.
-        this.save_terminal_layouts(cx);
         for editor in this.editor_panels() {
           if let Err(error) = editor.update(cx, |editor, cx| editor.flush_recovery(cx)) {
             eprintln!("Could not checkpoint unsaved edits: {error}");
@@ -870,15 +926,36 @@ impl Workspace {
         })
       },
       _commit_subscriptions: vec![
-        // A double click on a file of a commit opens the file in the editor with the Explorer.
-        cx.subscribe_in(&commit_view, window, |this, _, event: &crate::commit_view::OpenFileRequested, window, cx| {
-          this.open_change_in_editor(&event.0, window, cx);
+        cx.subscribe_in(&change_view, window, |this, _, _: &crate::change_view::CloseChange, _, cx| {
+          this.selected_change = None;
+          cx.notify();
         }),
         cx.subscribe_in(&change_view, window, |this, _, request: &crate::change_view::StageRequest, window, cx| {
           this.stage_change(request, window, cx);
         }),
         // Refresh commit readiness when the summary changes, including programmatic edits that do not emit InputEvent.
-        cx.observe(&commit_summary, |_, _, cx| cx.notify()),
+        cx.observe(&history_filter, |_, _, cx| cx.notify()),
+        cx.observe(&commit_message, |_, _, cx| cx.notify()),
+        cx.observe(&activity_search, |_, _, cx| cx.notify()),
+        cx.observe(&navigator_search, |_, _, cx| cx.notify()),
+        // ⌘↩ in the message of a new conversation sends it.
+        // Typing in the branch search filters the list as it is written.
+        cx.subscribe(&composer_branch_search, |_, _, event: &InputEvent, cx| {
+          if matches!(event, InputEvent::Change) {
+            cx.notify();
+          }
+        }),
+        cx.subscribe_in(&composer_input, window, |this, _, event: &InputEvent, window, cx| {
+          if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+            this.start_conversation(window, cx);
+          }
+        }),
+        // ⌘↩ in the message commits.
+        cx.subscribe_in(&commit_message, window, |this, _, event: &InputEvent, window, cx| {
+          if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+            this.commit_changes(window, cx);
+          }
+        }),
         // The menus list what the filter field matches.
         cx.subscribe(&branch_filter, |_, _, _: &InputEvent, cx| cx.notify()),
         cx.subscribe(&changes_filter, |_, _, _: &InputEvent, cx| cx.notify()),
@@ -888,7 +965,6 @@ impl Workspace {
         cx.observe_global_in::<extensions::ExtensionState>(window, |this, window, cx| this.reconcile_extension_views(window, cx)),
         // Choosing an extension shows its page in the main area.
         cx.subscribe(&extensions_panel, |_, _, _: &extensions::ExtensionSelected, cx| cx.notify()),
-        cx.subscribe(&project_filter, |_, _, _: &InputEvent, cx| cx.notify()),
         // Choosing the field lists the branches; typing narrows them; Enter takes the first one.
         cx.subscribe_in(&compare_filter, window, |this, _, event: &InputEvent, window, cx| match event {
           InputEvent::Focus => this.open_compare_list(window, cx),
@@ -915,7 +991,9 @@ impl Workspace {
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
             eprintln!("Could not save the settings: {error}");
           }
-          apply_theme(preferences.theme, preferences.font, preferences.code_font_size, &preferences.theme_colors, window, cx);
+          // The theme, colors, fonts and opacity are the same in every profile.
+          crate::settings::share_appearance(&settings, cx);
+          apply_theme(&preferences, window, cx);
           // A changed choice of language servers applies to the open files at once.
           for editor in this.editor_panels() {
             editor.update(cx, |editor, cx| editor.refresh_language_servers(window, cx));
@@ -943,7 +1021,7 @@ impl Workspace {
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
         let preferences = this.settings.read(cx).preferences.clone();
-        apply_theme(preferences.theme, preferences.font, preferences.code_font_size, &preferences.theme_colors, window, cx)
+        apply_theme(&preferences, window, cx)
       }),
       // Changes made in another app (an editor, another Git client, a terminal) show up as soon as the window is back.
       _editor: cx.observe(&editor_panel, |_, _, cx| cx.notify()),
@@ -1043,7 +1121,10 @@ impl Workspace {
     this.apply_language_approval(window, cx);
     this.reload_project_config(window, cx);
     this.sync_projects(window, cx);
-    this.check_remote_rename(cx);
+    // Worktrees among the projects are not rows of their own in the navigator.
+    this.refresh_worktree_parents();
+    this.load_chats(window, cx);
+    this._automations = Some(Self::watch_automations(window, cx));
     this.refresh_after_change(cx);
     this.warm_index(cx);
     // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.
@@ -1071,6 +1152,13 @@ impl Workspace {
   pub fn close_focused_pane(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(terminal) = self.focused_terminal(window, cx) {
       self.close_pane(terminal, window, cx);
+    }
+  }
+
+  /// Restart Session (terminal menu): starts the shell that has the keyboard again.
+  pub fn restart_focused_pane(&mut self, _: &RestartPane, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(terminal) = self.focused_terminal(window, cx) {
+      self.restart_pane(terminal, window, cx);
     }
   }
 
@@ -1190,7 +1278,7 @@ impl Render for Workspace {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
-    let commit_shown = self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::History && self.selected_commit.is_some();
+    let commit_shown = self.sidebar_tab == SidebarTab::Git && self.selected_commit.is_some() && self.git_view != GitView::Changes;
     let change_shown = self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes && self.selected_change.is_some();
     let switching = self.switching_branch.is_some()
       && self.sidebar_tab == SidebarTab::Git
@@ -1211,16 +1299,34 @@ impl Render for Workspace {
       // The commit or change on screen belongs to the branch being left.
       crate::components::skeleton_page()
     } else if commit_shown {
+      // With the sidebar's edge known, the subject rises into the title band like the other pages' headers; the band's slot is read below.
+      let in_band = self.side_shown() && self.sidebar_edge.get() > px(0.);
+      let title = self.commit_view.update(cx, |view, cx| {
+        view.set_title_in_band(in_band);
+        in_band.then(|| view.band_title(cx)).flatten()
+      });
+      if title.is_some() {
+        *self.band_slot.borrow_mut() = title;
+      }
       self.commit_view.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Extensions && self.extensions_panel.read(cx).has_selection() {
-      self.extension_page.clone().into_any_element()
+      self.lift_into_band(self.extension_page.clone().into_any_element())
     } else if let Some(page) =
       self.active_contributed().filter(|view| self.sidebar_tab == SidebarTab::Contributed && view.view.read(cx).page().is_some())
     {
-      page.page.clone().into_any_element()
+      self.lift_into_band(page.page.clone().into_any_element())
     } else if self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes && self.all_changes_open {
       self.all_changes.clone().into_any_element()
     } else if change_shown {
+      // With the sidebar's edge known, the diff's header rises into the title band, like the commit's subject; the band's slot is read below.
+      let in_band = self.side_shown() && self.sidebar_edge.get() > px(0.);
+      let header = self.change_view.update(cx, |view, cx| {
+        view.set_header_in_band(in_band);
+        in_band.then(|| view.band_header(cx))
+      });
+      if header.is_some() {
+        *self.band_slot.borrow_mut() = header;
+      }
       self.change_view.clone().into_any_element()
     } else if self.sidebar_tab == SidebarTab::Git && self.git_view == GitView::Changes {
       let changed = self.git.as_ref().map_or(0, Summary::changed);
@@ -1247,22 +1353,73 @@ impl Render for Workspace {
             .description(EmptyDescription::new().child(description)),
         )
         .into_any_element()
-    } else if let Some(side) = self.split_editor.as_ref().filter(|_| self.split_open) {
-      h_resizable("editable-editor-split")
-        .child(resizable_panel().child(self.dock.clone()))
-        .child(resizable_panel().child(side.clone()))
+    } else if self.sidebar_tab == SidebarTab::Git && self.sidebar_visible && !self.zen && self.git.is_some() {
+      Empty::new()
+        .size_full()
+        .child(
+          EmptyHeader::new()
+            .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path("icons/git-compare.svg")))
+            .title(EmptyTitle::new().child("Select a change to see its diff")),
+        )
         .into_any_element()
     } else if let Some(side) = self.file_actions.visible_side(cx) {
       h_resizable("editor-side-split").child(resizable_panel().child(self.dock.clone())).child(resizable_panel().child(side)).into_any_element()
     } else {
       self.dock.clone().into_any_element()
     };
+    let reviewing = self.sidebar_tab == SidebarTab::Git && self.sidebar_visible && !self.zen && self.git.is_some();
+    // One row runs over the side panel and the editor: what the panel shows, then the editor's tabs. With two editors side by side the
+    // row is the first one's; the second has a strip of its own.
+    let tab_row = !self.zen && !self.full_area_open();
+    let tabs_above = tab_row;
+    self.editor_panel.update(cx, |panel, cx| panel.set_tabs_above(tabs_above, cx));
+    // The button of the strip that shows the lower terminal is lit while that terminal is there.
+    let bottom_terminal = self.terminal_open && !self.system_terminal && self.terminal_place == TerminalPlace::Bottom;
+    self.editor_panel.update(cx, |panel, _| panel.set_bottom_terminal(bottom_terminal));
+    // The pages of the extensions have no line under the strip: the side panel and the page beside it are one surface.
+    let strip_line = !(self.sidebar_visible && matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Contributed | SidebarTab::Git));
+    self.editor_panel.update(cx, |panel, _| panel.set_strip_line(strip_line));
+    // The plus button that opens a view in the pane ends the list of open files, in each group's strip.
+    let simulator = self.simulator_view();
+    let menu = render_panels::PaneMenu {
+      simulating: self.sidebar_tab == SidebarTab::Contributed && simulator.is_some() && self.contributed_tab == simulator,
+      has_simulator: simulator.is_some(),
+      focus: self.focus_handle.clone(),
+    };
+    let add = |id: &'static str| {
+      let menu = menu.clone();
+      Some(std::rc::Rc::new(move || render_panels::pane_add_button(id, menu.clone()).into_any_element()) as std::rc::Rc<dyn Fn() -> AnyElement>)
+    };
+    // Only the rightmost group of a split has the plus button; the first editor has none.
+    self.editor_panel.update(cx, |panel, _| panel.set_group_add(None));
+    // Two editors: the second one's strip rises into the title band, over its column, like the first one's over its own.
+    let split_in_band = self.split_open && tab_row && !reviewing && self.split_editor.is_some() && self.sidebar_visible;
+    let maximized = self.split_maximized;
+    if let Some(split) = self.split_editor.clone() {
+      split.update(cx, |panel, cx| {
+        panel.set_group_add(add("group-pane-open"));
+        panel.set_tabs_above(split_in_band, cx);
+        // Empty, the second group offers the surfaces that can fill it.
+        panel.set_surfaces(Some(simulator.is_some()));
+        // The second group has the button that gives it the whole area.
+        panel.set_maximizing(Some(maximized));
+      });
+    }
+    // Under Changes the dock is not drawn, so tabs that have no row of their own are put over the diff; choosing one goes back to the files.
+    let editor_area = match !tabs_above && self.editor_panel.read(cx).has_tabs() && reviewing {
+      true => {
+        let tabs = self.editor_panel.update(cx, |panel, cx| panel.detached_tabs(cx));
+        v_flex()
+          .size_full()
+          .child(div().id("changes-tabs").flex_none().child(tabs).on_click(cx.listener(|this, _, window, cx| this.show_code(window, cx))))
+          .child(div().flex_1().min_h_0().w_full().child(editor_area))
+          .into_any_element()
+      }
+      false => editor_area,
+    };
     // Choose the editor surface before attaching the independently visible panels.
     let editor_area = if !cloning && self.active_project_missing() && !self.editor_panels().any(|panel| panel.read(cx).has_unsaved_tabs()) {
       self.render_missing_project(cx)
-    } else if self.project_settings.is_some() || self.app_settings.is_some() {
-      // The settings views are drawn in their own group below (`settings_parts`), not here.
-      div().into_any_element()
     } else if self.projects.active.is_none() && !self.editor_panels().any(|panel| panel.read(cx).has_tabs()) {
       // No project is open (every favorite was removed): say so instead of showing an empty editor. Files that are open, such as
       // recovered edits, keep the editor.
@@ -1272,19 +1429,20 @@ impl Render for Workspace {
           EmptyHeader::new()
             .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::new(IconName::FolderClosed)))
             .title(EmptyTitle::new().child("No project selected"))
-            .description(EmptyDescription::new().child("Choose a project from the project menu in the title bar.")),
+            .description(EmptyDescription::new().child("Choose a project in the sidebar, or add one.")),
         )
         .into_any_element()
     } else {
       editor_area
     };
-    let terminal_shown = self.project_settings.is_none() && self.app_settings.is_none() && self.terminal_open;
-    let main_area = if terminal_shown && self.terminal_place == TerminalPlace::Bottom {
+    // In the second editor's place the terminals are drawn with that group, below.
+    let terminal_shown = self.terminal_visible() && !self.terminal_in_split();
+    let main_area = if terminal_shown && self.shown_terminal_place() == TerminalPlace::Bottom {
       v_resizable("bottom-terminal-split")
         .child(resizable_panel().child(editor_area))
         .child(resizable_panel().size(window.rem_size() * 15.).child(self.render_terminal_area(cx)))
         .into_any_element()
-    } else if terminal_shown && self.terminal_place == TerminalPlace::Right {
+    } else if terminal_shown && self.shown_terminal_place() == TerminalPlace::Right {
       // The terminals open over the right of the editor instead of squeezing it; the sidebar and the status bar stay.
       self.over_editor(editor_area, self.render_terminal_area(cx).into_any_element(), &palette, cx)
     } else if terminal_shown {
@@ -1299,93 +1457,204 @@ impl Render for Workspace {
     };
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
-    // The menu and the page of the settings view that is open, taken from its entity.
-    let settings_parts = if let Some(settings) = self.project_settings.clone() {
-      Some(settings.update(cx, |settings, cx| settings.parts(cx)))
-    } else if let Some(settings) = self.app_settings.clone() {
-      Some(settings.update(cx, |settings, cx| settings.parts(cx)))
-    } else {
-      None
-    };
+    // The menu and the page of the settings view that is open, taken from its entity; they are drawn in a modal over the window.
+    let settings_parts =
+      if let Some(settings) = self.app_settings.clone() { Some(settings.update(cx, |settings, cx| settings.parts(cx))) } else { None };
     let content = h_flex()
       .flex_1()
       .min_h_0()
       // The project rail runs down the left edge, under the title band.
       .when(!self.zen, |row| row.child(self.render_project_rail(cx)))
-      .child(if self.full_area_open() {
-        // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
-        // stays above them, so every view can still be chosen. The status bar stays under the
-        // terminals; the other full-width views have none.
-        if let Some((menu, body)) = settings_parts {
-          // The settings views sit in the same resizable group as the sidebar, with the activity row over the menu, so the row and the
-          // menu always have the width of the panel while it is dragged.
-          let menu = v_flex().size_full().child(div().flex_1().min_h_0().w_full().child(menu));
-          div().flex_1().min_w_0().h_full().child(crate::settings::settings_split(&self.settings, menu, body, cx)).into_any_element()
-        } else {
-          v_flex()
+      .child(
+        self.beside_navigator(
+          h_flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(div().flex_1().min_h_0().w_full().child(main_area))
-            .when(!self.zen && terminal_shown, |column| column.child(self.render_status_bar(window, cx)))
-            .into_any_element()
-        }
-      } else {
-        // Keep the editor and status layout identical when the left panel is hidden.
-        let main_column = v_flex()
-          .size_full()
-          .min_w_0()
-          .overflow_hidden()
-          .when(self.sidebar_tab == SidebarTab::Git, |column| column.children(self.render_git_toolbar(cx)))
-          .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(main_area))
-          .when(!self.zen && self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| column.children(self.render_problems_panel(cx)))
-          // The Git view has the branch in its own bar: no status bar there.
-          .when(!self.zen && self.sidebar_tab != SidebarTab::Git, |column| column.child(self.render_status_bar(window, cx)));
-        if !self.sidebar_visible || self.zen {
-          div().flex_1().min_w_0().h_full().child(main_column).into_any_element()
-        } else {
-          // The group's content (the all-changes toolbar, for one) has a minimum width; `min_w_0` keeps it from pushing the group past
-          // the window edge when the window is made narrow.
-          div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_hidden()
-            .child(
-              h_resizable("sidebar-split")
-                // The width the user dragged the sidebar to is saved when the drag ends, so that it comes back at the next start.
-                .on_resize({
-                  let settings = self.settings.clone();
-                  move |state, _, cx| {
-                    let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
-                    if settings.read(cx).preferences.sidebar_width != Some(width) {
-                      settings.update(cx, |model, cx| {
-                        model.preferences.sidebar_width = Some(width);
-                        cx.notify();
-                      });
-                    }
+            .child(if self.full_area_open() {
+              // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
+              // stays above them, so every view can still be chosen. The status bar stays under the
+              // terminals; the other full-width views have none.
+              if let Some(chat) = self.shown_chat.clone() {
+                // The terminal drawer is under the conversation, with a line between them.
+                let drawer = chat.read(cx).terminal_open;
+                // The conversation's title bar rises into the window's title band, beside the list of threads.
+                let header = chat.update(cx, |chat, cx| {
+                  chat.set_header_in_band(true);
+                  chat.band_header(cx)
+                });
+                *self.band_slot.borrow_mut() = Some(header);
+                let line = palette.border;
+                v_flex()
+                  .flex_1()
+                  .min_w_0()
+                  .h_full()
+                  .child(div().flex_1().min_h_0().w_full().child(chat))
+                  .when(drawer, |column| {
+                    column.child(div().flex_none().w_full().h(rems(18.)).border_t_1().border_color(line).child(self.render_terminal_area(cx)))
+                  })
+                  .into_any_element()
+              } else if self.composer.is_some() {
+                let composer = self.render_composer(cx);
+                if self.side_shown() {
+                  // With the side panel shown, the window of a new conversation starts at the top of the window, over the band's right
+                  // side, like the computer's terminal: the band has nothing of its own to show for it.
+                  *self.terminal_overlay.borrow_mut() = Some(composer);
+                  div().flex_1().min_w_0().h_full().into_any_element()
+                } else {
+                  div().flex_1().min_w_0().h_full().child(composer).into_any_element()
+                }
+              } else if self.activity_open {
+                div().flex_1().min_w_0().h_full().child(self.render_activity(cx)).into_any_element()
+              } else {
+                // Chosen from the plus button, the terminals sit under the tab row like the other views and the row stays to switch back.
+                let tab_row = self.terminal_pane_tab.then(|| self.render_tab_row(false, false, cx));
+                v_flex().flex_1().min_w_0().h_full().children(tab_row).child(div().flex_1().min_h_0().w_full().child(main_area)).into_any_element()
+              }
+            } else {
+              // Keep the editor layout identical when the left panel is hidden.
+              let main_column = v_flex()
+                .size_full()
+                .min_w_0()
+                .overflow_hidden()
+                .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(main_area))
+                .when(!self.zen && self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| {
+                  column.children(self.render_problems_panel(cx))
+                });
+              let below = if !self.sidebar_visible || self.zen {
+                div().flex_1().min_w_0().h_full().child(main_column).into_any_element()
+              } else {
+                // The group's content (the all-changes toolbar, for one) has a minimum width; `min_w_0` keeps it from pushing the group past
+                // the window edge when the window is made narrow.
+                div()
+                  .flex_1()
+                  .min_w_0()
+                  .h_full()
+                  .overflow_hidden()
+                  .child(
+                    h_resizable("side-panel-split")
+                      // The width the user dragged the sidebar to is saved when the drag ends, so that it comes back at the next start.
+                      .on_resize({
+                        let settings = self.settings.clone();
+                        move |state, _, cx| {
+                          let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
+                          if settings.read(cx).preferences.sidebar_width != Some(width) {
+                            settings.update(cx, |model, cx| {
+                              model.preferences.sidebar_width = Some(width);
+                              cx.notify();
+                            });
+                          }
+                        }
+                      })
+                      // `fixed`: the panel keeps the width the user gave it when the window is resized; only the main area changes.
+                      .child(
+                        resizable_panel()
+                          .size(sidebar_width)
+                          .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
+                          .fixed()
+                          .child(if tab_row {
+                            // The row is cut at the panel's edge, so the line between the panel and the editor runs up through it.
+                            v_flex()
+                              .size_full()
+                              .child(div().flex_1().min_h_0().w_full().child(self.render_sidebar(window, cx)))
+                              .child(self.edge_probe(cx))
+                              .into_any_element()
+                          } else {
+                            self.render_sidebar(window, cx).into_any_element()
+                          }),
+                      )
+                      // The status bar belongs to the editor: the panel runs down to the bottom of the window.
+                      .child(resizable_panel().child(if tab_row {
+                        v_flex()
+                          .size_full()
+                          // The editor's tabs are in the title band, over this.
+                          .child(div().flex_1().min_h_0().w_full().child(main_column))
+                          .into_any_element()
+                      } else {
+                        main_column.into_any_element()
+                      })),
+                  )
+                  .into_any_element()
+              };
+              let column = v_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                // With the side panel shown the row is cut into its two parts, one over the panel and one over the editor.
+                .children((tab_row && !self.sidebar_visible).then(|| self.render_tab_row(tabs_above, reviewing, cx)))
+                .child(h_flex().flex_1().min_h_0().w_full().child(below))
+                .into_any_element();
+              // Two editors split the whole area under the title band, the tab row included: the first with the side panel and its
+              // row, the second with a strip of its own from the top edge down.
+              match self.split_editor.as_ref().filter(|_| self.split_open && tab_row && !reviewing) {
+                Some(side) => {
+                  // The terminals chosen from the plus button take this group's place, under a row of their own.
+                  let second = if self.terminal_in_split() && self.terminal_visible() && !(self.device_in_split() && self.second_device_active) {
+                    self.render_split_terminal(split_in_band, cx)
+                  } else if self.device_in_split() {
+                    self.render_split_device(split_in_band, cx)
+                  } else {
+                    side.clone().into_any_element()
+                  };
+                  // The left edge of the second group is measured, so its strip in the title band starts there.
+                  let second = div().relative().size_full().child(second).child(self.edge_probe_left(&self.split_edge, cx)).into_any_element();
+                  // Maximized, the second group takes the editor's whole area: the first group's column is not drawn, but the side panel,
+                  // which that column carries, stays at its width and the second group fills the rest.
+                  if self.split_maximized {
+                    let side_panel = (self.sidebar_visible && !self.zen).then(|| {
+                      v_flex()
+                        .flex_none()
+                        .w(sidebar_width)
+                        .h_full()
+                        .overflow_hidden()
+                        .border_r_1()
+                        .border_color(palette.border)
+                        .child(div().flex_1().min_h_0().w_full().child(self.render_sidebar(window, cx)))
+                        // The panel's edge is measured here, so the title band's parts line up with it as they do with the column.
+                        .child(self.edge_probe(cx))
+                    });
+                    h_flex()
+                      .flex_1()
+                      .min_w_0()
+                      .h_full()
+                      .overflow_hidden()
+                      .children(side_panel)
+                      .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(second))
+                      .into_any_element()
+                  } else {
+                    div()
+                      .flex_1()
+                      .min_w_0()
+                      .h_full()
+                      .overflow_hidden()
+                      .child(
+                        // The group's id changes with the state, so the widths start again from the sizes of that state.
+                        h_resizable(if self.split_expanded { "editable-editor-split-expanded" } else { "editable-editor-split" })
+                          .child(resizable_panel().child(column))
+                          .child(if self.split_expanded {
+                            resizable_panel().size(window.rem_size() * 16.).child(second)
+                          } else {
+                            // The second group takes about a third of the width at first; the handle moves it from there.
+                            resizable_panel().size(window.viewport_size().width * 0.3).child(second)
+                          }),
+                      )
+                      .into_any_element()
                   }
-                })
-                // `fixed`: the sidebar keeps the width the user gave it when the window is resized; only the main area changes.
-                .child(
-                  resizable_panel()
-                    .size(sidebar_width)
-                    .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
-                    .fixed()
-                    .child(self.render_sidebar(window, cx)),
-                )
-                // The status bar belongs to the editor: the sidebar runs down to the bottom of the window.
-                .child(resizable_panel().child(main_column)),
-            )
-            .into_any_element()
-        }
-      })
+                }
+                None => column,
+              }
+            })
+            .into_any_element(),
+          cx,
+        ),
+      )
       .into_any_element();
     v_flex()
       .id("workspace")
       .key_context("Workspace")
       .track_focus(&self.focus_handle)
-      .when(self.full_area_open() || self.terminal_open, |this| {
+      .when(self.full_area_open() || self.terminal_visible(), |this| {
         let command_held = window.modifiers().secondary(cx);
         this.on_modifiers_changed(move |event, window, cx| {
           if event.modifiers.secondary(cx) != command_held {
@@ -1395,6 +1664,7 @@ impl Render for Workspace {
       })
       .on_action(cx.listener(Self::add_project))
       .on_action(cx.listener(Self::open_settings))
+      .on_action(cx.listener(Self::focus_settings_search))
       .on_action(cx.listener(Self::add_profile))
       .on_action(cx.listener(Self::edit_profiles))
       .on_action(cx.listener(Self::log_out_profile))
@@ -1414,11 +1684,10 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::revoke_project_trust))
       .on_action(cx.listener(Self::open_search_results))
       .on_action(cx.listener(Self::new_terminal))
-      .on_action(cx.listener(Self::toggle_sidebar))
+      .on_action(cx.listener(Self::toggle_side_panel))
       .on_action(cx.listener(Self::toggle_bottom_terminal))
       .on_action(cx.listener(Self::toggle_full_terminal))
       .on_action(cx.listener(Self::toggle_terminal))
-      .on_action(cx.listener(Self::toggle_project_settings))
       .on_action(cx.listener(Self::toggle_all_changes))
       .on_action(cx.listener(Self::open_changed_file))
       .on_action(cx.listener(Self::run_file_command))
@@ -1428,6 +1697,10 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::split_down))
       .on_action(cx.listener(Self::save_file))
       .on_action(cx.listener(Self::toggle_editor_split))
+      .on_action(cx.listener(Self::toggle_split_expand))
+      .on_action(cx.listener(Self::toggle_split_maximize))
+      .on_action(cx.listener(Self::toggle_activity_log_action))
+      .on_action(cx.listener(Self::new_thread))
       .on_action(cx.listener(Self::toggle_terminal_dock))
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_worktrees))
@@ -1467,11 +1740,16 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::export_workspace))
       .on_action(cx.listener(Self::import_workspace))
       .on_action(cx.listener(Self::restore_from_backup))
+      .on_action(cx.listener(Self::restore_from_r2))
       .on_action(cx.listener(Self::back_up_now))
       .on_action(cx.listener(Self::verify_backup))
       .on_action(cx.listener(Self::show_backup_settings))
       .on_action(cx.listener(Self::new_ssh_terminal))
       .on_action(cx.listener(Self::review_pull_request))
+      .on_action(cx.listener(Self::show_files_pane))
+      .on_action(cx.listener(Self::show_changes_pane))
+      .on_action(cx.listener(Self::show_terminal_pane))
+      .on_action(cx.listener(Self::show_simulator_pane))
       .on_action(cx.listener(Self::stop_terminal_command))
       .on_action(cx.listener(Self::show_running_commands))
       .on_action(cx.listener(Self::show_git_policy))
@@ -1501,12 +1779,15 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::cut_editor_text))
       .on_action(cx.listener(Self::close_tab))
       .on_action(cx.listener(Self::close_focused_pane))
+      .on_action(cx.listener(Self::restart_focused_pane))
       .on_action(cx.listener(Self::mention_projects))
       .on_action(cx.listener(Self::show_shortcuts))
+      .on_action(cx.listener(Self::toggle_problems))
       .on_action(cx.listener(Self::select_previous_row))
       .on_action(cx.listener(Self::select_next_row))
+      .relative()
       .size_full()
-      .bg(theme.background)
+      .bg(crate::theme::surface(theme.background, cx))
       .text_color(theme.foreground)
       .text_size(FONT_SIZE)
       // The welcome screen stands in for everything under the root, which keeps handling the commands.
@@ -1516,41 +1797,89 @@ impl Render for Workspace {
         }
         root
           .children(self.render_branch_menu(window, cx))
-          .child(TitleBar::new().h(TOOLBAR_HEIGHT).pl(px(96.)).bg(palette.rail).border_b_1().border_color(palette.border).child(if self.zen {
-            // Nothing but the way out: the band stays for the window buttons and to move the window.
-            let focus = self.focus_handle.clone();
-            h_flex().size_full().items_center().justify_end().pr_3().child(
-              Button::new("leave-zen")
-                .ghost()
-                .xsmall()
-                .label("Leave Zen Mode")
-                .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
-            )
-          } else {
-            h_flex()
-              .size_full()
-              .items_center()
-              .gap_2()
-              .pr_3()
-              // The project menu, the favorite projects and the Add button sit right of the window buttons.
-              .child(self.render_repository_switcher(cx))
-              .child(gpui_kit::component::separator::Separator::vertical().w_px().h_5().flex_none().color(palette.border))
-              // The project tabs touch each other: no gap between them.
-              .child(h_flex().h_full().items_center().children(self.render_favorite_projects(cx)))
-              .child(rail_button("title-add", Icon::new(IconName::Plus), "Add project", false, &palette, |_, window, cx| {
-                window.dispatch_action(Box::new(AddProject), cx)
-              }))
-              .child(div().flex_1())
-              .when(ws_simulations::is_active(cx), |row| {
-                row.child(Button::new("simulation-panel-toggle").ghost().xsmall().label("Simulation").selected(self.simulation_panel_open).on_click(
-                  cx.listener(|this, _, _, cx| {
-                    this.simulation_panel_open = !this.simulation_panel_open;
-                    cx.notify();
-                  }),
-                ))
-              })
-              .child(self.render_panel_controls(cx))
-          }))
+          .child(
+            TitleBar::new()
+              .h(TOOLBAR_HEIGHT)
+              .pl(TITLE_BAR_INSET)
+              .bg(crate::theme::surface(palette.rail, cx))
+              // With the side panel shown, the left side is one sidebar from the top of the window down: the line under the band
+              // starts at the sidebar's edge instead of crossing it.
+              // The bar draws a line of its own under itself unless told otherwise.
+              .map(|bar| if self.side_shown() { bar.border_b_0() } else { bar.border_b_1().border_color(palette.border) })
+              .child(if self.zen {
+                // Nothing but the way out: the band stays for the window buttons and to move the window.
+                let focus = self.focus_handle.clone();
+                h_flex().size_full().items_center().justify_end().pr_3().child(
+                  Button::new("leave-zen")
+                    .ghost()
+                    .xsmall()
+                    .label("Leave Zen Mode")
+                    .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
+                )
+              } else {
+                // The window buttons and the project switcher; the rest of the band moves the window.
+                // The band's content starts after the window buttons, so the sidebar's edge is measured from there.
+                // The line between the side panel and the editor starts here, at the top of the band, and runs down the window.
+                let edge = self.side_shown().then(|| self.sidebar_edge.get() - TITLE_BAR_INSET);
+                // A page drawn over the band's right side (the computer's terminal, the window of a new conversation) has no use for the
+                // band's parts there: they are not drawn under it, so nothing shows through.
+                let covered = self.terminal_overlay.borrow().is_some();
+                let side = edge.map(|edge| div().absolute().top_0().bottom_0().left(edge).w_px().bg(cx.theme().border));
+                // The pages of the extensions and of the contributed views have no editor strip: the band stays quiet there.
+                let extensions_page = self.sidebar_visible
+                  && !self.full_area_open()
+                  && matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Contributed | SidebarTab::Git);
+                let has_tabs = self.sidebar_visible && !self.full_area_open() && !extensions_page;
+                // The editor's tabs, with the split and menu buttons, take the band at the right of the sidebar: there is no row under it.
+                let page_header = self.band_slot.take();
+                // The part of the band right of the side panel: the page's own header (a diff's, Activity's).
+                let page = edge.filter(|_| !covered && page_header.is_some()).map(|edge| {
+                  div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(edge + px(1.))
+                    .right_0()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .children(page_header.map(|header| div().flex_1().min_w_0().h_full().flex().items_center().child(header)))
+                });
+                // While two editors are shown, the band is cut where their columns meet: a strip over each.
+                let split_edge = self.split_edge.get();
+                let split_in_band = self.split_open && self.split_editor.is_some() && self.sidebar_visible && split_edge > px(0.);
+                let tabs = edge.filter(|_| has_tabs && !covered).map(|edge| {
+                  let strip = div().absolute().top_0().bottom_0().left(edge + px(1.)).flex().items_end();
+                  let strip = if split_in_band { strip.w((split_edge - TITLE_BAR_INSET - edge - px(1.)).max(px(0.))) } else { strip.right_0() };
+                  strip.child(self.render_tab_row_rest(true, reviewing, cx))
+                });
+                let surface_tabs = if split_in_band { self.second_surface_tabs(cx) } else { Vec::new() };
+                let second_tabs = edge.filter(|_| has_tabs && split_in_band && !covered).zip(self.split_editor.clone()).map(|(_, side)| {
+                  div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(split_edge - TITLE_BAR_INSET)
+                    .right_0()
+                    .flex()
+                    .items_end()
+                    .border_l_1()
+                    .border_color(palette.border)
+                    // The tabs of the terminals and the devices, when they fill this group, come first: the plus button stays at their right.
+                    .children(surface_tabs.into_iter().map(|tab| div().flex_none().pb_1p5().pl_2().child(tab)))
+                    .child(div().flex_1().min_w_0().child(side.update(cx, |panel, cx| panel.lifted_tabs(cx))))
+                });
+                h_flex()
+                  .size_full()
+                  .relative()
+                  .items_center()
+                  .child(self.render_project_switcher(edge.map(|edge| edge.max(px(0.))), cx))
+                  .children(side)
+                  .children(tabs)
+                  .children(second_tabs)
+                  .children(page)
+              }),
+          )
           .child(
             div()
               .relative()
@@ -1559,7 +1888,7 @@ impl Render for Workspace {
               .flex_1()
               .min_h_0()
               .child(match &self.activity_log {
-                // Overlay the workspace content while keeping the left rail and its log toggle accessible.
+                // Overlay the workspace content; the log button stays in the rail.
                 // The content keeps its size, and the grip on the top edge resizes the panel.
                 Some((log, _)) => div()
                   .relative()
@@ -1601,15 +1930,204 @@ impl Render for Workspace {
                   .into_any_element(),
                 None => content,
               })
-              .when(ws_simulations::is_active(cx) && self.simulation_panel_open, |content| content.child(self.render_simulation_panel(cx))),
+              .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx))),
           )
+          // The terminal of the computer starts at the top of the window, beside the list of shells, covering the band's right side.
+          .children(self.terminal_overlay.take().map(|terminal| {
+            div()
+              .absolute()
+              .top_0()
+              .bottom_0()
+              .left(self.sidebar_edge.get() + px(1.))
+              .right_0()
+              .pt_2()
+              .bg(crate::theme::surface(theme.background, cx))
+              .child(terminal)
+          }))
       })
   }
 }
 
-/// A tab of the project bar being dragged.
-#[derive(Clone)]
-struct DraggedProjectTab(PathBuf);
+impl Workspace {
+  /// The terminals in the place of the second editor: a row with their tab and its close button, and the terminals under it.
+  fn render_split_terminal(&self, in_band: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    // With the strip in the title band the tabs sit there, left of the plus button, and this group has no row of its own.
+    let tabs = if in_band { Vec::new() } else { self.second_surface_tabs(cx) };
+    v_flex()
+      .size_full()
+      .children(
+        (!tabs.is_empty())
+          .then(|| h_flex().flex_none().h_10().px_2().gap_1().items_center().border_b_1().border_color(palette.border).children(tabs)),
+      )
+      .child(div().flex_1().min_h_0().w_full().child(self.render_terminal_area(cx)))
+      .into_any_element()
+  }
+
+  /// The tab of the terminals chosen into the second group: the mark, the name and a cross that closes them. The chosen tab is filled;
+  /// the other is chosen by a click.
+  pub(super) fn split_terminal_tab(&self, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let close = Button::new("split-terminal-close")
+      .ghost()
+      .xsmall()
+      .icon(Icon::new(IconName::Close).text_color(muted))
+      .tooltip("Close the terminal")
+      .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx)));
+    h_flex()
+      .id("split-terminal-tab")
+      .h_7()
+      .px_2p5()
+      .gap_2()
+      .items_center()
+      .rounded_md()
+      .cursor_pointer()
+      .when(active, |tab| tab.bg(crate::theme::raised(palette.surface_alt, cx)))
+      .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
+      .on_click(cx.listener(|this, _, _, cx| {
+        this.second_device_active = false;
+        cx.notify();
+      }))
+      .child(Icon::empty().path("icons/terminal.svg").size_4())
+      .child(Label::new("Terminal").font_weight(FontWeight::SEMIBOLD))
+      .child(close)
+  }
+
+  /// Settings in a window of their own over the dimmed workspace: the menu at the left, the page at the right and a button that closes
+  /// them. A click on the dimmed area closes them too. The workspace under it keeps its place.
+  fn render_settings_modal(&self, menu: AnyElement, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let close = Button::new("settings-close")
+      .ghost()
+      .small()
+      .icon(IconName::Close)
+      .tooltip("Close")
+      .accessibility_label("Close settings")
+      .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)));
+    div()
+      .id("settings-modal")
+      .absolute()
+      .inset_0()
+      .flex()
+      .items_center()
+      .justify_center()
+      // The shade is a sibling of the window, so that a click in the window does not reach it.
+      .child(
+        div()
+          .id("settings-shade")
+          .absolute()
+          .inset_0()
+          .occlude()
+          .bg(gpui_kit::black().opacity(0.45))
+          .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))),
+      )
+      .child(
+        div()
+          .relative()
+          .w(relative(0.82))
+          .max_w(rems(72.))
+          .h(relative(0.86))
+          .rounded_xl()
+          .border_1()
+          .border_color(palette.border)
+          // Solid whatever the window's opacity: a window over the window must not show the desktop through it.
+          .bg(palette.background)
+          .shadow_xl()
+          .overflow_hidden()
+          .occlude()
+          .child(crate::settings::settings_split(menu, body, cx))
+          .child(div().absolute().top_2().right_3().child(close)),
+      )
+      .into_any_element()
+  }
+
+  /// The row over the editor: its tabs when they are here.
+  fn render_tab_row(&self, with_tabs: bool, reviewing: bool, cx: &mut Context<Self>) -> AnyElement {
+    h_flex().flex_none().w_full().child(self.render_tab_row_rest(with_tabs, reviewing, cx)).into_any_element()
+  }
+
+  /// Whether the left side is one sidebar from the top of the window down: the side panel of the code views, or the column of
+  /// threads of the activity views. The title band then stops at its edge.
+  fn side_shown(&self) -> bool {
+    let in_activity = self.activity_open || self.shown_chat.is_some() || self.composer.is_some();
+    !self.zen && ((self.sidebar_visible && !self.full_area_open()) || in_activity || self.system_terminal)
+  }
+
+  /// A page of the main area that has no strip above it: it is drawn from the top of the window, over the title band, once the edge of
+  /// the sidebar is measured; until then (and without a sidebar) it stays where it is.
+  fn lift_into_band(&self, page: AnyElement) -> AnyElement {
+    // Only a page that is on screen is lifted: the activity, a conversation and the terminals take the main area themselves, and a page
+    // of the side panel that is built behind them must not be drawn over them.
+    let behind = self.activity_open || self.shown_chat.is_some() || self.composer.is_some() || self.full_area_open();
+    if self.side_shown() && !behind && self.sidebar_edge.get() > px(0.) {
+      // The page takes the pointer from the title band under it, so the window is not dragged by a click on the page.
+      *self.terminal_overlay.borrow_mut() = Some(div().size_full().occlude().child(page).into_any_element());
+      div().into_any_element()
+    } else {
+      page
+    }
+  }
+
+  /// Measures the left edge of the element it is placed over into `cell`, and draws again when it moves.
+  fn edge_probe_left(&self, cell: &Rc<Cell<Pixels>>, cx: &mut Context<Self>) -> impl IntoElement {
+    let edge = cell.clone();
+    let workspace = cx.entity();
+    canvas(
+      move |bounds, window, _| {
+        if edge.get() != bounds.left() {
+          edge.set(bounds.left());
+          let workspace = workspace.clone();
+          window.on_next_frame(move |_, cx| workspace.update(cx, |_, cx| cx.notify()));
+        }
+      },
+      |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+  }
+
+  /// Measures the right edge of the element it is placed over, so the line in the title band lands on the sidebar's real edge.
+  pub(super) fn edge_probe(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let edge = self.sidebar_edge.clone();
+    let workspace = cx.entity();
+    canvas(
+      move |bounds, window, _| {
+        if edge.get() != bounds.right() {
+          edge.set(bounds.right());
+          // The band was already drawn with the old edge: draw once more with the new one.
+          let workspace = workspace.clone();
+          window.on_next_frame(move |_, cx| workspace.update(cx, |_, cx| cx.notify()));
+        }
+      },
+      |_, _, _, _| {},
+    )
+    // From the corner of the box, whatever padding the box has: the edge measured is the box's own.
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+  }
+
+  /// The rest of the row: the editor's tabs, or a plain stretch with a line under it when they are not here.
+  fn render_tab_row_rest(&self, with_tabs: bool, reviewing: bool, cx: &mut Context<Self>) -> AnyElement {
+    let tabs = with_tabs.then(|| self.editor_panel.update(cx, |panel, cx| if reviewing { panel.detached_tabs(cx) } else { panel.lifted_tabs(cx) }));
+    let border = colors(cx).border;
+    match tabs {
+      Some(tabs) => div()
+        .id("tab-row")
+        .flex_1()
+        .min_w_0()
+        .child(tabs)
+        // Under Changes, choosing a tab goes back to the files.
+        .when(reviewing, |row| row.on_click(cx.listener(|this, _, window, cx| this.show_code(window, cx))))
+        .into_any_element(),
+      None => div().flex_1().h(TOOLBAR_HEIGHT).border_b_1().border_color(border).into_any_element(),
+    }
+  }
+}
 
 /// The drag of a project tab shows nothing of its own.
 struct NoDragPreview;

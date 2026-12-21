@@ -64,6 +64,13 @@ pub fn head_commit_id(root: &Path) -> Result<String, String> {
   repository.head().and_then(|head| head.peel_to_commit()).map(|commit| commit.id().to_string()).map_err(|error| error.to_string())
 }
 
+/// The commit a local branch points at, to start a new worktree from it.
+pub fn branch_commit_id(root: &Path, branch: &str) -> Result<String, String> {
+  let repository = Repository::discover(root).map_err(|error| error.to_string())?;
+  let found = repository.find_branch(branch, git2::BranchType::Local).map_err(|error| error.to_string())?;
+  found.get().peel_to_commit().map(|commit| commit.id().to_string()).map_err(|error| error.to_string())
+}
+
 /// Create the checkout for an existing branch at the requested path.
 pub fn add_worktree(root: &Path, path: &Path, branch: &str) -> Result<PathBuf, String> {
   create_worktree(root, path, branch, None)
@@ -140,4 +147,11 @@ pub fn remove_worktree(root: &Path, expected: &Worktree) -> Result<(), String> {
     return Err(failure(&output, "Git could not remove the worktree."));
   }
   Ok(())
+}
+
+/// The repository folder a linked worktree belongs to; `None` for anything else. Reads one small file, so it is cheap to ask.
+pub fn worktree_parent(path: &Path) -> Option<PathBuf> {
+  let link = std::fs::read_to_string(path.join(".git")).ok()?;
+  let (root, _) = link.strip_prefix("gitdir:")?.trim().split_once("/.git/worktrees/")?;
+  Some(PathBuf::from(root))
 }

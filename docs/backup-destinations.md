@@ -3,6 +3,9 @@
 **Question.** Should the app push sealed backups to a remote itself (a private Git repository, S3-compatible storage or WebDAV), beyond writing
 to a folder?
 
+**Changed since.** A copy of the newest backup to a Cloudflare R2 bucket is built in (see [backup.md](backup.md#cloudflare-r2)). The folder
+stays the destination; R2 only mirrors what was written there, keeps one object, and follows the rules under "If a remote is added later".
+
 **Decision.** No remote is built in for now. The destination is a folder, and a folder the person already syncs (iCloud Drive, Dropbox, OneDrive, a NAS
 share, an external disk) reaches any remote through the client that person already trusts. The archive needs no change if a remote is added
 later: it is a sealed file, so any transport can carry it.
@@ -30,5 +33,5 @@ later: it is a sealed file, so any transport can carry it.
 ## If a remote is added later
 
 - Credentials for it are stored like other secrets in the credential store, never in the archive or in `backup_settings.json`.
-- The upload is a step after `write_atomically`, so a failed upload leaves the local backup intact and shows in the status bar like any failed backup.
+- The upload is a step after `write_atomically`, so a failed upload leaves the local backup intact and is reported like any failed backup.
 - The archive format stays as it is: the same sealed file goes to the remote.

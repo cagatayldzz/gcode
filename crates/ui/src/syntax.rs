@@ -232,6 +232,16 @@ fn github_syntax(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
   }
 }
 
+/// The keyword, function, string and comment colors of the Carbon themes, over [`apply_palette`].
+pub(crate) fn apply_carbon(syntax: &mut SyntaxColors, dark: bool) {
+  let (keyword, function, string, comment) = if dark { (0xd19dff, 0x9eb1ff, 0x3dd68c, 0x818181) } else { (0x8e4ec6, 0x3e63dd, 0x18794e, 0xa1a1aa) };
+  syntax.keyword = syntax_color(hex(keyword));
+  syntax.function = syntax_color(hex(function));
+  syntax.string = syntax_color(hex(string));
+  syntax.comment = syntax_color(hex(comment));
+  syntax.comment_doc = syntax.comment;
+}
+
 /// Applies the editor palette to the Kit's syntax roles.
 pub(crate) fn apply_palette(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
   let (label, string, literal, keyword, type_name, function, tag) = if dark {

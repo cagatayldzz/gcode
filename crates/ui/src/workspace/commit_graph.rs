@@ -7,7 +7,7 @@ use std::ops::Range;
 use ws_git::GraphRow;
 
 /// The height of a row and the width of one lane.
-const ROW_HEIGHT: Pixels = px(28.);
+pub(super) const ROW_HEIGHT: Pixels = px(28.);
 const LANE_WIDTH: Pixels = px(12.);
 
 /// Lanes beyond this are drawn over the last one, so a wide history still leaves room for the text.
@@ -53,7 +53,7 @@ impl CommitGraph {
           .items_center()
           .cursor_pointer()
           .hover(|line| line.bg(palette.hover))
-          .when(!self.bookmarks_only, |line| line.child(lane_drawing(row.lane, row.edges.clone(), lanes, palette)))
+          .when(!self.bookmarks_only, |line| line.child(lane_drawing(row.lane, row.edges.clone(), lanes, false, ROW_HEIGHT, palette)))
           .children(row.refs.iter().map(|name| div().flex_none().px_1p5().rounded_md().bg(palette.hover).text_size(FONT_SIZE_SM).child(name.clone())))
           .child(Label::new(row.info.summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
           .child(Label::new(format!("{} · {} · {when}", row.info.short, row.info.author)).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
@@ -72,7 +72,13 @@ impl CommitGraph {
           )
           .on_click(cx.listener(move |this, _, window, cx| {
             let id = select.clone();
-            let _ = this.workspace.update(cx, |workspace, cx| workspace.select_commit(id, cx));
+            let _ = this.workspace.update(cx, |workspace, cx| {
+              // The files view shows no commits.
+              if workspace.git_view == GitView::Changes {
+                workspace.set_git_view(GitView::Graph, cx);
+              }
+              workspace.select_commit(id, cx);
+            });
             window.close_dialog(cx);
           }))
           .into_any_element()
@@ -81,30 +87,71 @@ impl CommitGraph {
   }
 }
 
-/// The lanes of one row: the lines through it and the commit's dot.
-fn lane_drawing(lane: usize, edges: Vec<ws_git::Edge>, lanes: usize, palette: crate::theme::Colors) -> impl IntoElement {
+/// The color of a lane; a line keeps it along its way.
+fn lane_color(lane: usize, palette: crate::theme::Colors) -> Hsla {
+  let colored = [palette.accent, palette.new, palette.modified, palette.renamed, palette.conflicted, palette.deleted];
+  colored[lane % colored.len()]
+}
+
+/// The horizontal middle of a lane inside its drawing.
+fn lane_x(bounds: Bounds<Pixels>, lane: usize) -> Pixels {
+  bounds.origin.x + LANE_WIDTH * (lane.min(SHOWN_LANES - 1) as f32 + 0.5)
+}
+
+/// Draws one straight piece of a lane's line.
+fn line(window: &mut Window, from: Point<Pixels>, to: Point<Pixels>, color: Hsla) {
+  let mut path = PathBuilder::stroke(px(1.5));
+  path.move_to(from);
+  path.line_to(to);
+  if let Ok(path) = path.build() {
+    window.paint_path(path, color);
+  }
+}
+
+/// The lanes of one row: the lines through it and the commit's dot, hollow for the commit that is checked out.
+pub(super) fn lane_drawing(
+  lane: usize,
+  edges: Vec<ws_git::Edge>,
+  lanes: usize,
+  head: bool,
+  height: Pixels,
+  palette: crate::theme::Colors,
+) -> impl IntoElement {
   canvas(
     |_, _, _| {},
     move |bounds, _, window, _| {
-      let x = |lane: usize| bounds.origin.x + LANE_WIDTH * (lane.min(SHOWN_LANES - 1) as f32 + 0.5);
       let (top, middle, bottom) = (bounds.origin.y, bounds.origin.y + bounds.size.height / 2., bounds.origin.y + bounds.size.height);
-      let colored = [palette.new, palette.modified, palette.renamed, palette.conflicted, palette.deleted];
       for edge in &edges {
         let (from_y, to_y) = if edge.upper { (top, middle) } else { (middle, bottom) };
-        // A line takes the color of the lane it runs towards or came from, so it keeps one color along its way.
-        let color = colored[if edge.upper { edge.from } else { edge.to } % colored.len()];
-        let mut path = PathBuilder::stroke(px(1.5));
-        path.move_to(point(x(edge.from), from_y));
-        path.line_to(point(x(edge.to), to_y));
-        if let Ok(path) = path.build() {
-          window.paint_path(path, color);
-        }
+        // A line takes the color of the lane it runs towards or came from.
+        let color = lane_color(if edge.upper { edge.from } else { edge.to }, palette);
+        line(window, point(lane_x(bounds, edge.from), from_y), point(lane_x(bounds, edge.to), to_y), color);
       }
-      let dot = Bounds::centered_at(point(x(lane), middle), size(px(7.), px(7.)));
-      window.paint_quad(fill(dot, colored[lane % colored.len()]).corner_radii(px(3.5)));
+      let dot = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(8.), px(8.)));
+      window.paint_quad(fill(dot, lane_color(lane, palette)).corner_radii(px(4.)));
+      if head {
+        let hole = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(4.), px(4.)));
+        window.paint_quad(fill(hole, palette.background).corner_radii(px(2.)));
+      }
     },
   )
-  .w(LANE_WIDTH * lanes as f32)
+  .w(LANE_WIDTH * lanes.min(SHOWN_LANES) as f32)
+  .h(height)
+  .flex_none()
+}
+
+/// The lines that pass a row without a commit of its own.
+pub(super) fn lane_lines(passing: Vec<usize>, lanes: usize, palette: crate::theme::Colors) -> impl IntoElement {
+  canvas(
+    |_, _, _| {},
+    move |bounds, _, window, _| {
+      for &lane in &passing {
+        let x = lane_x(bounds, lane);
+        line(window, point(x, bounds.origin.y), point(x, bounds.origin.y + bounds.size.height), lane_color(lane, palette));
+      }
+    },
+  )
+  .w(LANE_WIDTH * lanes.min(SHOWN_LANES) as f32)
   .h(ROW_HEIGHT)
   .flex_none()
 }

@@ -1,9 +1,13 @@
 //! The interface: projects, editor, terminal and Git in one window, built with GPUI Kit.
 
 mod activity_panel;
+mod agent_accounts;
+mod agent_settings;
 mod all_changes;
 mod assets;
+mod automations_page;
 mod backup_page;
+mod backup_r2;
 mod backup_service;
 mod change_view;
 mod close_order;
@@ -16,16 +20,23 @@ mod command_ranking;
 pub fn palette_command_titles() -> Vec<&'static str> {
   command_palette::command_english_titles()
 }
+mod activity_state;
+mod assistants;
+mod backdrop;
+mod branch_name;
+mod chat;
 /// The commit message settings dialog.
 mod commit_settings;
 mod commit_view;
 mod components;
 mod connect_account;
 mod connections;
+mod device_screen;
 mod diff_model;
 mod diff_table;
 mod diff_view;
 mod disk_usage;
+mod dock_skin;
 mod editor;
 mod explorer;
 mod extensions;
@@ -38,6 +49,7 @@ mod labels;
 mod language_servers;
 mod line_comments;
 mod line_edits;
+mod project_modal;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
 pub mod job_board;
@@ -58,9 +70,11 @@ mod notification_log;
 mod workflow_runs;
 // Folds bursts of repository reads into one follow-up.
 mod mention_picker;
+mod mentions;
 mod menus;
 mod merge_compare;
 mod merge_dialog;
+mod message_box;
 mod minimap;
 mod model_preview;
 mod model_viewer;
@@ -69,7 +83,6 @@ mod panel_view;
 mod profiles;
 mod project_manager;
 mod project_search;
-mod project_settings;
 mod project_setup;
 mod project_state;
 mod pull_request;
@@ -111,6 +124,8 @@ actions!(
     AddProject,
     // Shows the current profile's application preferences.
     OpenSettings,
+    // Puts the keyboard in the search field of Settings.
+    FocusSettingsSearch,
     // Requests a release lookup and shows update status.
     CheckForUpdates,
     // Opens the active project's text search controls.
@@ -129,10 +144,19 @@ actions!(
     FormatDocument,
     // Shows or hides the second editable file group.
     ToggleEditorSplit,
+    // Widens the first editable group while two are shown, so the second one narrows; the same command brings them back.
+    ToggleSplitExpand,
+    // Gives the whole area to the second editable group, closing the first one's column; the same command brings it back.
+    ToggleSplitMaximize,
+    // Shows or hides the log of Git commands and requests.
+    ToggleActivityLog,
+    // Opens the window of a new conversation that belongs to no project.
+    NewThread,
     // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
     // Shows or hides the left sidebar without changing its selected view.
-    ToggleSidebar,
+    // Shows or hides the panel of files and changes at the right of the editor.
+    ToggleSidePanel,
     // Shows or hides the terminal specifically in the bottom dock.
     ToggleBottomTerminal,
     // Shows or hides the terminal across the workspace.
@@ -179,6 +203,8 @@ actions!(
     ShowWelcome,
     // Picks a backup file, shows what restoring it would change and restores it after confirmation.
     RestoreFromBackup,
+    // Fetches the backup kept in Cloudflare R2 and opens the restore review.
+    RestoreFromR2,
     // Makes a backup now, into the destination folder chosen in Settings → Backup.
     BackUpNow,
     // Picks a backup file and checks its manifest and hashes without changing any data.
@@ -197,6 +223,10 @@ actions!(
     NewSshTerminal,
     // Asks for a pull request number and opens its review.
     ReviewPullRequest,
+    ShowFilesPane,
+    ShowChangesPane,
+    ShowTerminalPane,
+    ShowSimulatorPane,
     // Sends Control+C to the command running in the focused terminal.
     StopTerminalCommand,
     // Lists the terminals that are running a command, in every project, with ways to stop each.
@@ -247,17 +277,19 @@ actions!(
     ShowOpenedEditors,
     // In a terminal: close the pane that has the keyboard. Only from menus: ⌘W never closes a terminal.
     ClosePane,
+    // In a terminal: start the shell that has the keyboard again, in the same place.
+    RestartPane,
     // Inserts paths selected from the project mention picker into the terminal.
     MentionProjects,
     // In the Changes and History lists: ↑ and ↓ choose the row above or below the chosen one.
     SelectPreviousRow,
     SelectNextRow,
-    // The status bar's keyboard button: the shortcuts, in a dialog.
+    // The keyboard shortcuts, in a dialog.
     ShowShortcuts,
+    // Shows or hides the Problems panel.
+    ToggleProblems,
     // Toggles the terminal area for the active project.
     ToggleTerminal,
-    // The activity bar's project settings button: the settings of the open project take the main area, or give it back.
-    ToggleProjectSettings,
     // Opens the saved changes associated with the current branch.
     ShowBranchStashes,
     // Commits what is already staged in Git's index.

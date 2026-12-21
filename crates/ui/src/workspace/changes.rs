@@ -287,16 +287,21 @@ impl Workspace {
 
   /// Start a commit using the contents already in Git's index.
   pub(super) fn commit_staged_changes(&mut self, _: &crate::CommitStagedChanges, window: &mut Window, cx: &mut Context<Self>) {
-    self.run_commit(true, window, cx);
+    self.run_commit(true, git_panel::AfterCommit::Stay, window, cx);
   }
 
   /// Commits the changed files that are ticked, with the summary and description typed below the list.
   pub(super) fn commit_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.run_commit(false, window, cx);
+    self.run_commit(false, git_panel::AfterCommit::Stay, window, cx);
+  }
+
+  /// Commits the chosen files and goes on with what was asked for.
+  pub(super) fn commit_then(&mut self, after: git_panel::AfterCommit, window: &mut Window, cx: &mut Context<Self>) {
+    self.run_commit(false, after, window, cx);
   }
 
   /// Run the commit operation for this project and apply its result when it completes.
-  fn run_commit(&mut self, staged: bool, window: &mut Window, cx: &mut Context<Self>) {
+  fn run_commit(&mut self, staged: bool, after: git_panel::AfterCommit, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.committing || self.discarding || self.stage_task.is_some() || git.operation != ws_git::Operation::Idle || self.merge_task.is_some() {
       return;
@@ -305,8 +310,7 @@ impl Workspace {
       return;
     }
     let files = if staged { Vec::new() } else { self.selected_commit_files(git) };
-    let summary = self.commit_summary.read(cx).value().to_string();
-    let description = self.commit_description.read(cx).value().to_string();
+    let (summary, description) = self.commit_parts(cx);
     // The rule is the user's own, so it is checked before anything is staged or any hook runs.
     if self.settings.read(cx).preferences.conventional_commits {
       if let Err(message) = ws_git::check_conventional(&summary) {
@@ -318,7 +322,7 @@ impl Workspace {
     cx.notify();
     let (push, accounts) = {
       let model = self.settings.read(cx);
-      (model.commitgen.git_push, model.accounts.clone())
+      (model.commitgen.git_push || after != git_panel::AfterCommit::Stay, model.accounts.clone())
     };
     let remote_url = self.git.as_ref().and_then(|git| git.sync.as_ref()).map(|sync| sync.url.clone()).unwrap_or_default();
     let work = cx.background_executor().spawn({
@@ -354,6 +358,9 @@ impl Workspace {
               window.push_notification(crate::failure(this.say_where(&root, warning)), cx);
             }
             match pushed {
+              Some(Ok(_)) if after == git_panel::AfterCommit::PullRequest && job_scope::lands_here(this.projects.active.as_deref(), &root) => {
+                this.open_pull_request_form(window, cx)
+              }
               None | Some(Ok(_)) => {}
               Some(Err(message)) => {
                 if let Some(kind) = refusal_kind(&message) {

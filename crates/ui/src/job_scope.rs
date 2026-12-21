@@ -23,7 +23,12 @@ pub(crate) fn name_the_place(message: &str, place: Option<&str>) -> String {
   }
 }
 
-/// Keeps `status` for `root` in what the tabs show. Returns whether anything changed; `None` (the status could not be read) changes nothing.
+/// Whether a piece of work that belongs to `owner` is shown in the window that shows `active`.
+pub(crate) fn shown_in(owner: &Path, active: Option<&Path>) -> bool {
+  lands_here(active, owner)
+}
+
+/// Records what was last read about the project `root`; returns whether it changed. A failed read keeps what was known.
 pub(crate) fn remember_status<T: PartialEq>(known: &mut HashMap<PathBuf, T>, root: &Path, status: Option<T>) -> bool {
   let Some(status) = status else { return false };
   if known.get(root) == Some(&status) {
@@ -31,11 +36,6 @@ pub(crate) fn remember_status<T: PartialEq>(known: &mut HashMap<PathBuf, T>, roo
   }
   known.insert(root.to_path_buf(), status);
   true
-}
-
-/// Whether a piece of work that belongs to `owner` is shown in the window that shows `active`.
-pub(crate) fn shown_in(owner: &Path, active: Option<&Path>) -> bool {
-  lands_here(active, owner)
 }
 
 /// The commit message typed for one project, put away while another project is open.

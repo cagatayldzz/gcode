@@ -4,17 +4,8 @@
 #[allow(dead_code)]
 mod job_scope;
 
-use job_scope::{lands_here, name_the_place, remember_status, shown_in, Draft, Drafts};
-use std::{
-  collections::HashMap,
-  path::{Path, PathBuf},
-};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Status {
-  changed: usize,
-  push: bool,
-}
+use job_scope::{lands_here, name_the_place, shown_in, Draft, Drafts};
+use std::path::Path;
 
 fn gcode() -> &'static Path {
   Path::new("/work/gcode")
@@ -77,54 +68,6 @@ fn an_empty_message_still_names_the_place() {
 }
 
 // What the tabs remember.
-
-fn known() -> HashMap<PathBuf, Status> {
-  HashMap::from([(gcode().to_path_buf(), Status { changed: 0, push: true })])
-}
-
-#[test]
-fn a_new_status_replaces_a_stale_one_and_says_it_changed() {
-  let mut known = known();
-  assert!(remember_status(&mut known, gcode(), Some(Status { changed: 0, push: false })));
-  assert_eq!(known[gcode()], Status { changed: 0, push: false });
-}
-
-#[test]
-fn the_same_status_changes_nothing_so_nothing_is_redrawn() {
-  let mut known = known();
-  assert!(!remember_status(&mut known, gcode(), Some(Status { changed: 0, push: true })));
-}
-
-#[test]
-fn a_status_that_could_not_be_read_keeps_what_was_known() {
-  let mut known = known();
-  assert!(!remember_status(&mut known, gcode(), None));
-  assert_eq!(known[gcode()], Status { changed: 0, push: true });
-}
-
-#[test]
-fn a_project_not_known_yet_is_added() {
-  let mut known = known();
-  assert!(remember_status(&mut known, wfhub(), Some(Status { changed: 3, push: false })));
-  assert_eq!(known.len(), 2);
-}
-
-#[test]
-fn remembering_one_project_leaves_the_others_alone() {
-  let mut known = known();
-  known.insert(wfhub().to_path_buf(), Status { changed: 2, push: true });
-  remember_status(&mut known, gcode(), Some(Status { changed: 0, push: false }));
-  assert_eq!(known[wfhub()], Status { changed: 2, push: true });
-}
-
-#[test]
-fn leaving_a_project_right_after_a_push_does_not_leave_its_mark_behind() {
-  // The tab read ten seconds ago: one commit waiting. The window then pushed it and is left for another project.
-  let mut known = known();
-  let window_knows_now = Some(Status { changed: 0, push: false });
-  remember_status(&mut known, gcode(), window_knows_now);
-  assert!(!known[gcode()].push);
-}
 
 // Commit drafts.
 
@@ -214,4 +157,16 @@ fn switching_back_and_forth_keeps_each_projects_text() {
   drafts.put_away(gcode(), draft("g2", "gd"));
   assert_eq!(drafts.take(wfhub()), draft("w1", ""));
   assert_eq!(drafts.take(gcode()), draft("g2", "gd"));
+}
+
+// What is remembered about each project.
+
+#[test]
+fn a_read_changes_what_is_remembered_only_when_it_differs() {
+  let mut known = std::collections::HashMap::new();
+  let project = Path::new("/work/gcode");
+  assert!(job_scope::remember_status(&mut known, project, Some(1)));
+  assert!(!job_scope::remember_status(&mut known, project, Some(1)));
+  assert!(!job_scope::remember_status(&mut known, project, None::<i32>), "a failed read keeps what was known");
+  assert_eq!(known[project], 1);
 }

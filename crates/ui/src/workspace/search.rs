@@ -95,10 +95,10 @@ impl Workspace {
   /// Create or attach the search controls for this workspace.
   pub(super) fn ensure_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if !self.search_open {
-      self.search_state = cx.new(|cx| InputState::new(window, cx).placeholder("Search project files"));
-      self.search_include = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. src/**, *.rs"));
-      self.search_exclude = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. tests/**"));
-      self.search_replace = cx.new(|cx| InputState::new(window, cx).placeholder("Replace with"));
+      self.search_state = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+      self.search_include = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. *.rs, src"));
+      self.search_exclude = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. *.lock, vendor"));
+      self.search_replace = cx.new(|cx| InputState::new(window, cx).placeholder("Replace"));
       self.search_subscriptions = [&self.search_state, &self.search_include, &self.search_exclude]
         .into_iter()
         .map(|input| {
@@ -329,7 +329,7 @@ impl Workspace {
     } else if count == 0 {
       "No matches found".into()
     } else {
-      let result_word = if count == 1 { "match" } else { "matches" };
+      let result_word = if count == 1 { "result" } else { "results" };
       let file_word = if files == 1 { "file" } else { "files" };
       let limit = if self.search_results.len() < count { format!(" · showing {}", self.search_results.len()) } else { String::new() };
       format!("{count} {result_word} in {files} {file_word}{limit}")
@@ -357,97 +357,88 @@ impl Workspace {
         this.run_project_search(window, cx);
       })));
     let action = |id, icon, tooltip| Button::new(id).ghost().xsmall().icon(Icon::empty().path(icon)).tooltip(tooltip);
-    // Keep the controls inset so list dividers and the scrollbar can reach the sidebar edges.
-    let controls = v_flex()
-      .flex_none()
-      .gap_2()
-      .p_3()
-      .child(
-        h_flex().justify_between().gap_2().child(Label::new("Search").font_weight(FontWeight::SEMIBOLD)).child(
-          h_flex()
-            .gap_1()
-            .child(
-              action("search-refresh", "icons/refresh-cw.svg", "Refresh results")
-                .on_click(cx.listener(|this, _, window, cx| this.run_project_search(window, cx))),
-            )
-            .child(action("search-collapse", "icons/list-chevrons-down-up.svg", "Collapse or expand results").on_click(cx.listener(
-              |this, _, _, cx| {
-                if this.search_collapsed.is_empty() {
-                  this.search_collapsed.extend(this.search_results.iter().map(|found| found.path.clone()));
-                } else {
-                  this.search_collapsed.clear();
-                }
-                cx.notify();
-              },
-            ))),
-        ),
-      )
-      .child(
-        h_flex()
-          .gap_1()
-          .child(
-            Button::new("toggle-search-replace")
-              .ghost()
-              .xsmall()
-              .icon(if self.search_show_replace { IconName::ChevronDown } else { IconName::ChevronRight })
-              .accessibility_label("Toggle replace")
-              .tooltip("Toggle replace")
-              .on_click(cx.listener(|this, _, _, cx| {
-                this.search_show_replace = !this.search_show_replace;
-                cx.notify();
-              })),
-          )
-          .child(crate::components::soft_input(&self.search_state, cx).w_full().disabled(self.projects.active.is_none()).suffix(flags)),
-      )
-      .when(self.search_show_replace, |panel| {
-        panel.child(
-          h_flex()
-            .gap_1()
-            .child(crate::components::soft_input(&self.search_replace, cx).w_full().disabled(self.projects.active.is_none()).suffix(
-              option("AB", "Preserve case", self.search_preserve_case).on_click(cx.listener(|this, _, _, cx| {
-                this.search_preserve_case = !this.search_preserve_case;
-                cx.notify();
-              })),
-            ))
-            .child(
-              action("search-replace-all", "icons/replace-all.svg", "Replace all matches")
-                .accessibility_label("Replace all matches")
-                .disabled(self.search_occurrences == 0 || loading || self.replacement_task.is_some())
-                .loading(self.replacement_task.is_some())
-                .on_click(cx.listener(|this, _, window, cx| this.prepare_search_replacement(window, cx))),
-            ),
-        )
-      })
-      .child(
-        h_flex().justify_end().child(
-          action("search-filters", "icons/list-filter.svg", "Toggle file filters")
-            .selected(self.search_show_filters)
-            .accessibility_label("Toggle file filters")
-            .on_click(cx.listener(|this, _, _, cx| {
-              this.search_show_filters = !this.search_show_filters;
-              cx.notify();
-            })),
-        ),
-      )
-      .when(self.search_show_filters, |panel| {
-        panel.child(
-          v_flex()
-            .gap_2()
-            .child(v_flex().gap_1().child(Label::new("Files to include").text_xs()).child(crate::components::soft_input(&self.search_include, cx)))
-            .child(v_flex().gap_1().child(Label::new("Files to exclude").text_xs()).child(crate::components::soft_input(&self.search_exclude, cx))),
-        )
-      })
-      .when(!status.is_empty(), |panel| {
-        panel.child(h_flex().gap_2().when(loading, |row| row.child(Spinner::new().small())).flex_wrap().child(
-          Label::new(status).text_size(FONT_SIZE_SM).text_color(if self.search_error.is_some() { theme.danger } else { theme.muted_foreground }),
+    let caption = |text| Label::new(text).text_xs().text_color(theme.muted_foreground);
+    let replace = self.search_show_replace.then(|| {
+      h_flex()
+        .gap_1()
+        .child(crate::components::soft_input(&self.search_replace, cx).w_full().disabled(self.projects.active.is_none()).suffix(
+          option("AB", "Preserve case", self.search_preserve_case).on_click(cx.listener(|this, _, _, cx| {
+            this.search_preserve_case = !this.search_preserve_case;
+            cx.notify();
+          })),
         ))
-      });
+        .child(
+          action("search-replace-all", "icons/replace-all.svg", "Replace all matches")
+            .accessibility_label("Replace all matches")
+            .disabled(self.search_occurrences == 0 || loading || self.replacement_task.is_some())
+            .loading(self.replacement_task.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.prepare_search_replacement(window, cx))),
+        )
+    });
+    let fields = v_flex()
+      .flex_1()
+      .min_w_0()
+      .gap_1p5()
+      .child(crate::components::soft_input(&self.search_state, cx).w_full().disabled(self.projects.active.is_none()).suffix(flags))
+      .children(replace)
+      .child(caption("files to include"))
+      .child(crate::components::soft_input(&self.search_include, cx))
+      .child(caption("files to exclude"))
+      .child(crate::components::soft_input(&self.search_exclude, cx));
+    // The arrow beside the fields brings the replacement field.
+    let controls = h_flex().flex_none().items_start().gap_1().pl_1().pr_3().py_2().child(
+      Button::new("toggle-search-replace")
+        .ghost()
+        .xsmall()
+        .mt_1()
+        .icon(if self.search_show_replace { IconName::ChevronDown } else { IconName::ChevronRight })
+        .accessibility_label("Toggle replace")
+        .tooltip("Toggle replace")
+        .on_click(cx.listener(|this, _, _, cx| {
+          this.search_show_replace = !this.search_show_replace;
+          cx.notify();
+        })),
+    );
+    let controls = controls.child(fields);
+    // What was found, with folding all files and clearing the search.
+    let summary = (!status.is_empty()).then(|| {
+      let folded = !self.search_collapsed.is_empty();
+      h_flex()
+        .flex_none()
+        .gap_2()
+        .px_3()
+        .py_1()
+        .items_center()
+        .when(loading, |row| row.child(Spinner::new().small()))
+        .child(div().flex_1().min_w_0().child(Label::new(status).text_size(FONT_SIZE_SM).text_color(if self.search_error.is_some() {
+          theme.danger
+        } else {
+          theme.muted_foreground
+        })))
+        .when(!self.search_results.is_empty(), |row| {
+          let icon = if folded { "icons/chevrons-up-down.svg" } else { "icons/chevrons-down-up.svg" };
+          row.child(action("search-collapse", icon, "Collapse or expand results").on_click(cx.listener(|this, _, _, cx| {
+            if this.search_collapsed.is_empty() {
+              this.search_collapsed.extend(this.search_results.iter().map(|found| found.path.clone()));
+            } else {
+              this.search_collapsed.clear();
+            }
+            cx.notify();
+          })))
+        })
+        .child(action("search-clear", "icons/x.svg", "Clear search").on_click(cx.listener(|this, _, window, cx| {
+          this.search_state.update(cx, |input, cx| input.set_value("", window, cx));
+          this.search_options.query.clear();
+          this.run_project_search(window, cx);
+        })))
+    });
     v_flex()
       .id("project-search")
       .key_context("ProjectSearch")
       .flex_1()
       .min_h_0()
       .child(controls)
+      .children(summary)
       .child(self.render_search_results(cx))
       .into_any_element()
   }
@@ -490,14 +481,7 @@ impl Workspace {
     .track_scroll(&self.search_scroll)
     .size_full();
     // Use History's scrollbar strip to keep the thumb clear of filenames and previews.
-    let palette = colors(cx);
-    div().flex_1().min_h_0().border_t_1().border_color(palette.border).child(v_flex().size_full().child(crate::components::scrolling_row(
-      list,
-      &self.search_scroll,
-      "search-scrollbar",
-      &cx.entity(),
-      cx,
-    )))
+    div().flex_1().min_h_0().child(v_flex().size_full().child(crate::components::scrolling_row(list, &self.search_scroll, "search-scrollbar", cx)))
   }
 
   /// Build a collapsible result heading for a matching file.
@@ -512,14 +496,18 @@ impl Workspace {
     let palette = colors(cx);
     // Fill the viewport and let the folder shrink first, keeping the disclosure control and count visible.
     let id_prefix = if pinned { "search-pinned-file" } else { "search-file" };
-    crate::components::sidebar_list_row(&palette)
+    h_flex()
+      .px_2()
+      .items_center()
+      .cursor_pointer()
       .id(SharedString::from(format!("{id_prefix}-{}", path.display())))
       .w_full()
       .h_7()
-      .gap_1()
-      .bg(palette.surface)
+      .gap_1p5()
+      .bg(palette.background)
       .hover(|row| row.bg(palette.hover))
       .child(Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).xsmall().flex_none())
+      .child(crate::file_icons::render(&path, cx))
       .child(
         h_flex()
           .flex_1()
@@ -548,19 +536,22 @@ impl Workspace {
     let palette = colors(cx);
     let preview = SharedString::from(found.preview.clone());
     let tooltip = preview.clone();
-    // Fill the row and clip only the preview, leaving the line number and divider intact.
-    crate::components::sidebar_list_row(&palette)
+    // Fill the row and clip only the preview, leaving the line number at its end.
+    h_flex()
       .id(SharedString::from(format!("search-match-{}-{}-{}", found.path.display(), found.line, found.column)))
       .w_full()
       .h_7()
       .gap_2()
-      .pl_7()
+      .pl_8()
+      .pr_3()
+      .items_center()
+      .cursor_pointer()
       .hover(|row| row.bg(palette.hover))
-      .child(Label::new((found.line + 1).to_string()).flex_none().text_xs().text_color(palette.text_secondary))
       .child(div().flex_1().min_w_0().truncate().child(StyledText::new(preview).with_highlights([(
         found.highlight.clone(),
-        HighlightStyle { background_color: Some(cx.theme().primary.opacity(0.28)), ..Default::default() },
+        HighlightStyle { background_color: Some(cx.theme().primary.opacity(0.28)), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() },
       )])))
+      .child(Label::new((found.line + 1).to_string()).flex_none().text_xs().text_color(palette.text_secondary))
       .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
       .test_support()
       .on_click(cx.listener(move |this, _, window, cx| this.open_search_result(&found, window, cx)))

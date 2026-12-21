@@ -1,0 +1,22 @@
+# The controls of an iOS simulator that the window draws itself: its screen as pictures, its look, its text size and its power.
+
+[package]
+name = "ws-devices"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Screen and settings of iOS simulators through simctl"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ws-process.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

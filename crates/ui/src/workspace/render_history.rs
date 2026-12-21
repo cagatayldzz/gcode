@@ -2,79 +2,22 @@
 
 use super::*;
 use gpui_kit::component::avatar::Avatar;
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 /// How far an avatar of a commit's co-author reaches over the one before it.
 const AVATAR_OVERLAP: Rems = rems(-0.4);
 
 impl Workspace {
-  /// The commits of the open project, newest first: the subject, who made it and when, the tags on it, and an arrow while the
-  /// remote does not have it yet. Choosing one shows it in the main area.
-  pub(super) fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let body = if self.compare_open {
-      self.render_compare_choices(cx)
-    } else if let Some(view) = &self.compare {
-      self.render_compare(view, cx)
-    } else if self.switching_branch.is_some() {
-      // What the list holds belongs to the branch that is being left: a skeleton stands in until the new branch's commits are read.
-      crate::components::skeleton_list(10)
-    } else if self.history_loading {
-      let muted = cx.theme().muted_foreground;
-      h_flex()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .items_center()
-        .child(Spinner::new().small())
-        .child(Label::new("Loading commits…").text_color(muted))
-        .into_any_element()
-    } else if let (Some(error), true) = (&self.history_error, self.history.is_empty()) {
-      let muted = cx.theme().muted_foreground;
-      v_flex()
-        .gap_1()
-        .px_3()
-        .py_2()
-        .child(Label::new("The commits could not be read").text_color(muted))
-        .child(Label::new(error.clone()).text_xs().text_color(muted))
-        .child(
-          Button::new("history-reload")
-            .ghost()
-            .small()
-            .icon(Icon::new(IconName::Redo))
-            .label("Reload")
-            .on_click(cx.listener(|this, _, _, cx| this.load_history(cx))),
-        )
-        .into_any_element()
-    } else {
-      self.commit_list(&self.history, true, cx)
-    };
-    v_flex()
-      .flex_1()
-      .min_h_0()
-      .child(div().flex_none().px_3().pb_2().border_b_1().border_color(colors(cx).border).child(self.render_compare_field(cx)))
-      .child(v_flex().flex_1().min_h_0().child(body))
-  }
-
   /// A list of commits: the subject, who made it and when, the tags on it, and an arrow while the remote does not have it yet.
-  /// With `paged` the next page of the History view is loaded when the list is scrolled to its end.
-  pub(super) fn commit_list(&self, commits: &[CommitInfo], paged: bool, cx: &mut Context<Self>) -> AnyElement {
+  pub(super) fn commit_list(&self, commits: &[CommitInfo], cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     if commits.is_empty() {
-      return Label::new(if paged { "No commits yet" } else { "No commits" }).px_2().py_2().text_color(theme.muted_foreground).into_any_element();
+      return Label::new("No commits").px_2().py_2().text_color(theme.muted_foreground).into_any_element();
     }
-    let workspace = cx.entity();
-    let tip = self.history.first().map(|commit| commit.id.clone());
-    let git_branch = self.git.as_ref().map(|git| git.branch.clone()).unwrap_or_default();
     let rows = commits.iter().map(|commit| {
       let id = commit.id.clone();
       let selected = self.selected_commit.as_deref() == Some(commit.id.as_str());
-      // Only the last commit, and only while the remote does not have it, can be undone.
-      let undoable = tip.as_deref() == Some(commit.id.as_str()) && commit.unpushed;
-      let (menu_workspace, menu_id) = (workspace.clone(), commit.id.clone());
-      let menu_tags = commit.tags.clone();
-      let bookmarked = self.projects.active.as_ref().is_some_and(|root| self.projects.bookmarks(root).contains(&commit.id));
-      let (menu_root, menu_current) = (self.projects.active.clone().unwrap_or_default(), git_branch.clone());
       // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
       let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
       // The avatars overlap, each one ringed in the color of the row, as in GitHub Desktop.
@@ -141,114 +84,104 @@ impl Workspace {
           )
         })
         .on_click(cx.listener(move |this, _, _, cx| this.select_commit(id.clone(), cx)))
-        .context_menu(move |menu, window, cx| {
-          let (reset_id, reset_root) = (menu_id.clone(), menu_root.clone());
-          let sequence = history_edit::EditCommitSequence { root: menu_root.clone(), selected: menu_id.clone() };
-          let sequence_focus = menu_workspace.read(cx).focus_handle.clone();
-          let reset_focus = menu_workspace.read(cx).focus_handle.clone();
-          let (undo_workspace, undo_id) = (menu_workspace.clone(), menu_id.clone());
-          let (tag_workspace, tag_id) = (menu_workspace.clone(), menu_id.clone());
-          let copy_id = menu_id.clone();
-          let (patch_workspace, patch_id) = (menu_workspace.clone(), menu_id.clone());
-          let (bookmark_workspace, bookmark_id, bookmark_root) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone());
-          let (tags_workspace, tags) = (menu_workspace.clone(), menu_tags.clone());
-          let (revert_workspace, revert_id) = (menu_workspace.clone(), menu_id.clone());
-          let (branch_workspace, branch_id) = (menu_workspace.clone(), menu_id.clone());
-          let (pick_workspace, pick_id, pick_root, pick_current) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone(), menu_current.clone());
-          menu
-            .item(
-              PopupMenuItem::new("Revert Changes in Commit…")
-                .icon(Icon::empty().path("icons/undo-2.svg"))
-                .on_click(move |_, window, cx| revert_workspace.update(cx, |this, cx| this.confirm_revert_commit(revert_id.clone(), window, cx))),
-            )
-            .item(
-              PopupMenuItem::new("Create Branch from Commit…")
-                .icon(Icon::empty().path("icons/git-branch.svg"))
-                .on_click(move |_, window, cx| branch_workspace.update(cx, |this, cx| this.branch_from_commit(branch_id.clone(), window, cx))),
-            )
-            .submenu("Cherry-pick Commit to", window, cx, move |submenu, _, _| {
-              let branches = ws_git::branch_entries(&pick_root).unwrap_or_default();
-              branches.into_iter().filter(|entry| entry.remote.is_none() && entry.name != pick_current).fold(submenu, |submenu, entry| {
-                let (workspace, id, branch) = (pick_workspace.clone(), pick_id.clone(), entry.name.clone());
-                submenu.item(
-                  PopupMenuItem::new(entry.name)
-                    .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.cherry_pick_commit(id.clone(), branch.clone(), window, cx))),
-                )
-              })
-            })
-            .item(PopupMenuItem::new("Reorder or Squash Commits from Here…").on_click(move |_, window, cx| {
-              sequence_focus.dispatch_action(&sequence, window, cx);
-            }))
-            .submenu("Reset to This Commit", window, cx, move |submenu, _, _| {
-              use ws_git::ResetMode::{Hard, Mixed, Soft};
-              [("Soft Reset…", Soft), ("Mixed Reset…", Mixed), ("Hard Reset…", Hard)].into_iter().fold(submenu, |submenu, (label, mode)| {
-                let focus = reset_focus.clone();
-                let action =
-                  history_edit::RewriteHistory { root: reset_root.clone(), rewrite: history_edit::Rewrite::Reset { id: reset_id.clone(), mode } };
-                submenu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| focus.dispatch_action(&action, window, cx)))
-              })
-            })
-            .separator()
-            .item(
-              PopupMenuItem::new("Undo Commit…")
-                .disabled(!undoable)
-                .on_click(move |_, window, cx| undo_workspace.update(cx, |this, cx| this.undo_commit(undo_id.clone(), window, cx))),
-            )
-            .separator()
-            .item(
-              PopupMenuItem::new("Create Tag…")
-                .on_click(move |_, window, cx| tag_workspace.update(cx, |this, cx| this.create_tag(tag_id.clone(), window, cx))),
-            )
-            .map(|menu| {
-              tags.iter().fold(menu, |menu, tag| {
-                let (workspace, tag) = (tags_workspace.clone(), tag.clone());
-                menu.item(
-                  PopupMenuItem::new(format!("Delete Tag {tag}…"))
-                    .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.delete_tag(tag.clone(), window, cx))),
-                )
-              })
-            })
-            .separator()
-            .item(
-              PopupMenuItem::new(if bookmarked { "Remove Bookmark" } else { "Bookmark Commit" })
-                .on_click(move |_, _, cx| bookmark_workspace.update(cx, |this, cx| this.set_bookmark(&bookmark_root, &bookmark_id, !bookmarked, cx))),
-            )
-            .item(PopupMenuItem::new("Export Patch…").on_click(move |_, window, cx| {
-              let id = patch_id.clone();
-              patch_workspace.update(cx, |this, cx| this.export_patch("commit.patch", move |root| ws_git::commit_patch(root, &id), window, cx))
-            }))
-            .item(PopupMenuItem::new("Copy SHA").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))))
-        })
+        .context_menu(self.commit_menu(commit, cx))
     });
-    // The next page of commits is loaded when the list is scrolled to its end (after the wheel stops), or with the button there.
-    let more = (paged && self.history.len() >= self.history_limit).then(|| {
-      Button::new("history-more")
-        .ghost()
-        .small()
-        .label(format!("Load {HISTORY_PAGE} more commits"))
-        .on_click(cx.listener(|this, _, _, cx| this.load_more_history(false, cx)))
-    });
-    // The scrollbar has a strip of its own beside the list, so that it never covers the rows; it is there only while the rows overflow.
-    let list = div().relative().size_full().key_context("HistoryList").track_focus(&self.history_focus).child(
-      v_flex()
-        .id("history-list")
-        .size_full()
-        .overflow_y_scroll()
-        .track_scroll(&self.history_scroll)
-        .on_scroll(cx.listener(move |_, _: &ScrollEvent, _, cx| {
-          if !paged {
-            return;
-          }
-          cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HISTORY_SCROLL_SETTLE).await;
-            let _ = this.update(cx, |this, cx| this.load_more_history(true, cx));
+    let list = v_flex().id("compare-commits").size_full().overflow_y_scroll().track_scroll(&self.history_scroll).children(rows.collect::<Vec<_>>());
+    crate::components::scrolling_row(list, &self.history_scroll, "compare-scrollbar", cx).into_any_element()
+  }
+
+  /// The right-click menu of a commit: reverting, branching, rewriting, tagging and copying.
+  pub(super) fn commit_menu(
+    &self,
+    commit: &CommitInfo,
+    cx: &mut Context<Self>,
+  ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let workspace = cx.entity();
+    // Only the last commit, and only while the remote does not have it, can be undone.
+    let undoable = self.history.first().is_some_and(|tip| tip.id == commit.id) && commit.unpushed;
+    let (menu_workspace, menu_id) = (workspace.clone(), commit.id.clone());
+    let menu_tags = commit.tags.clone();
+    let bookmarked = self.projects.active.as_ref().is_some_and(|root| self.projects.bookmarks(root).contains(&commit.id));
+    let menu_root = self.projects.active.clone().unwrap_or_default();
+    let menu_current = self.git.as_ref().map(|git| git.branch.clone()).unwrap_or_default();
+    move |menu, window, cx| {
+      let (reset_id, reset_root) = (menu_id.clone(), menu_root.clone());
+      let sequence = history_edit::EditCommitSequence { root: menu_root.clone(), selected: menu_id.clone() };
+      let sequence_focus = menu_workspace.read(cx).focus_handle.clone();
+      let reset_focus = menu_workspace.read(cx).focus_handle.clone();
+      let (undo_workspace, undo_id) = (menu_workspace.clone(), menu_id.clone());
+      let (tag_workspace, tag_id) = (menu_workspace.clone(), menu_id.clone());
+      let copy_id = menu_id.clone();
+      let (patch_workspace, patch_id) = (menu_workspace.clone(), menu_id.clone());
+      let (bookmark_workspace, bookmark_id, bookmark_root) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone());
+      let (tags_workspace, tags) = (menu_workspace.clone(), menu_tags.clone());
+      let (revert_workspace, revert_id) = (menu_workspace.clone(), menu_id.clone());
+      let (branch_workspace, branch_id) = (menu_workspace.clone(), menu_id.clone());
+      let (pick_workspace, pick_id, pick_root, pick_current) = (menu_workspace.clone(), menu_id.clone(), menu_root.clone(), menu_current.clone());
+      menu
+        .item(
+          PopupMenuItem::new("Revert Changes in Commit…")
+            .icon(Icon::empty().path("icons/undo-2.svg"))
+            .on_click(move |_, window, cx| revert_workspace.update(cx, |this, cx| this.confirm_revert_commit(revert_id.clone(), window, cx))),
+        )
+        .item(
+          PopupMenuItem::new("Create Branch from Commit…")
+            .icon(Icon::empty().path("icons/git-branch.svg"))
+            .on_click(move |_, window, cx| branch_workspace.update(cx, |this, cx| this.branch_from_commit(branch_id.clone(), window, cx))),
+        )
+        .submenu("Cherry-pick Commit to", window, cx, move |submenu, _, _| {
+          let branches = ws_git::branch_entries(&pick_root).unwrap_or_default();
+          branches.into_iter().filter(|entry| entry.remote.is_none() && entry.name != pick_current).fold(submenu, |submenu, entry| {
+            let (workspace, id, branch) = (pick_workspace.clone(), pick_id.clone(), entry.name.clone());
+            submenu.item(
+              PopupMenuItem::new(entry.name)
+                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.cherry_pick_commit(id.clone(), branch.clone(), window, cx))),
+            )
           })
-          .detach();
+        })
+        .item(PopupMenuItem::new("Reorder or Squash Commits from Here…").on_click(move |_, window, cx| {
+          sequence_focus.dispatch_action(&sequence, window, cx);
         }))
-        .children(rows)
-        .children(more),
-    );
-    crate::components::scrolling_row(list, &self.history_scroll, "history-scrollbar", &cx.entity(), cx).into_any_element()
+        .submenu("Reset to This Commit", window, cx, move |submenu, _, _| {
+          use ws_git::ResetMode::{Hard, Mixed, Soft};
+          [("Soft Reset…", Soft), ("Mixed Reset…", Mixed), ("Hard Reset…", Hard)].into_iter().fold(submenu, |submenu, (label, mode)| {
+            let focus = reset_focus.clone();
+            let action =
+              history_edit::RewriteHistory { root: reset_root.clone(), rewrite: history_edit::Rewrite::Reset { id: reset_id.clone(), mode } };
+            submenu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| focus.dispatch_action(&action, window, cx)))
+          })
+        })
+        .separator()
+        .item(
+          PopupMenuItem::new("Undo Commit…")
+            .disabled(!undoable)
+            .on_click(move |_, window, cx| undo_workspace.update(cx, |this, cx| this.undo_commit(undo_id.clone(), window, cx))),
+        )
+        .separator()
+        .item(
+          PopupMenuItem::new("Create Tag…")
+            .on_click(move |_, window, cx| tag_workspace.update(cx, |this, cx| this.create_tag(tag_id.clone(), window, cx))),
+        )
+        .map(|menu| {
+          tags.iter().fold(menu, |menu, tag| {
+            let (workspace, tag) = (tags_workspace.clone(), tag.clone());
+            menu.item(
+              PopupMenuItem::new(format!("Delete Tag {tag}…"))
+                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.delete_tag(tag.clone(), window, cx))),
+            )
+          })
+        })
+        .separator()
+        .item(
+          PopupMenuItem::new(if bookmarked { "Remove Bookmark" } else { "Bookmark Commit" })
+            .on_click(move |_, _, cx| bookmark_workspace.update(cx, |this, cx| this.set_bookmark(&bookmark_root, &bookmark_id, !bookmarked, cx))),
+        )
+        .item(PopupMenuItem::new("Export Patch…").on_click(move |_, window, cx| {
+          let id = patch_id.clone();
+          patch_workspace.update(cx, |this, cx| this.export_patch("commit.patch", move |root| ws_git::commit_patch(root, &id), window, cx))
+        }))
+        .item(PopupMenuItem::new("Copy SHA").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))))
+    }
   }
 
   /// The field above the History list: choose a branch to compare with, or the branch chosen, with a button to stop comparing.
@@ -354,7 +287,7 @@ impl Workspace {
       }
     }
     // The scrollbar has a strip of its own beside the list, as in History, there only while the rows are taller than the list.
-    crate::components::scrolling_row(list, &self.compare_scroll, "compare-scrollbar", &cx.entity(), cx).into_any_element()
+    crate::components::scrolling_row(list, &self.compare_scroll, "compare-scrollbar", cx).into_any_element()
   }
 
   /// The comparison with the chosen branch: its two sides as tabs, the commits of the shown side, and what merging would do.
@@ -387,7 +320,7 @@ impl Workspace {
           CompareSide::Behind => &found.behind,
           CompareSide::Ahead => &found.ahead,
         };
-        div().flex_1().min_h_0().flex().flex_col().child(self.commit_list(commits, false, cx)).into_any_element()
+        div().flex_1().min_h_0().flex().flex_col().child(self.commit_list(commits, cx)).into_any_element()
       }
     };
     let bold = |text: String| Label::new(text).font_weight(FontWeight::SEMIBOLD);
@@ -448,7 +381,7 @@ impl Workspace {
       .min_h_0()
       .gap_2()
       .child(div().px_3().child(tabs))
-      .child(v_flex().flex_1().min_h_0().gap_2().bg(palette.background).child(list).children(footer))
+      .child(v_flex().flex_1().min_h_0().gap_2().bg(crate::theme::surface(palette.background, cx)).child(list).children(footer))
       .into_any_element()
   }
 }

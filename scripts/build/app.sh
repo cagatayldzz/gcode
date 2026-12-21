@@ -71,6 +71,8 @@ make_icon() {
     sips -z "$((size * 2))" "$((size * 2))" "$work/icon.svg.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
   done
   iconutil -c icns "$iconset" -o "$resources/AppIcon.icns"
+  # The picture the welcome screens show: the same icon, with its rounded corners and shadow on a clear background.
+  cp "$iconset/icon_256x256@2x.png" "$resources/icon.png"
   # Draw the development ribbon over the same rendered icon without a Swift toolchain.
   {
     printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><image width="1024" height="1024" href="data:image/png;base64,'
@@ -92,14 +94,12 @@ SVG
   echo "Ready: $resources/AppIcon.icns and $resources/DevIcon.icns"
 }
 
-# Build the binary and prune the old build output.
+# Build the binary. The running development app removes the old build output, so a build does not wait for it.
 compile() {
   local profile_flags=()
   [[ "$configuration" == release ]] && profile_flags=(--release)
 
   cargo build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
-  # Keep only the newest two builds of each crate in target; the rest is never used again and fills the disk.
-  bash "$project_dir/scripts/build/prune-target.sh" || true
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.

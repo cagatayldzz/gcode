@@ -201,6 +201,7 @@ fn a_claude_code_title_reports_idle_and_working_states() {
 printf done"#,
   );
   let probe = session.foreground_job_probe().unwrap();
+  let (group, conversation) = (session.foreground_group_probe().unwrap(), session.conversation_probe().unwrap());
   for (title, busy) in [("✳ Claude Code", false), ("⠂ Claude Code", true), ("✳ Claude Code", false)] {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -210,6 +211,8 @@ printf done"#,
       }
     }
     assert_eq!(probe(), busy, "wrong activity for {title}");
+    // Working or waiting, the program holds a conversation.
+    assert!(group().is_some_and(&conversation), "no conversation for {title}");
     session.write(&b"next\n"[..]);
   }
   wait_for_exit(&receiver);

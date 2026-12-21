@@ -19,6 +19,10 @@ impl Workspace {
         ),
         Err(message) => this.backup_failed(message.clone(), window, cx),
       },
+      BackupEvent::Uploaded(result) if window.is_window_active() => match result {
+        Ok(()) => window.push_notification(Notification::success("The backup was copied to R2."), cx),
+        Err(message) => window.push_notification(crate::failure(format!("The copy to R2 failed: {message}")), cx),
+      },
       BackupEvent::Remind(text) if window.is_window_active() => this.remind_to_back_up(text.clone(), window, cx),
       BackupEvent::Changed => cx.notify(),
       _ => {}
@@ -87,16 +91,5 @@ impl Workspace {
       });
     })
     .detach();
-  }
-
-  /// The status bar button that shows a failed, missing or stale backup; `None` while all is well.
-  pub(super) fn backup_status_button(&self, cx: &App) -> Option<(&'static str, String)> {
-    let service = BackupService::global(cx)?;
-    match service.read(cx).health() {
-      ws_storage::Health::Fine => None,
-      ws_storage::Health::Failed(reason) => Some(("Backup failed", format!("The last backup failed: {reason} Click to open the backup settings."))),
-      ws_storage::Health::Missing => Some(("No backup", "You store secrets and have no backup. Click to set one up.".to_owned())),
-      ws_storage::Health::Stale(days) => Some(("Backup is old", format!("The last backup is {days} day(s) old. Click to open the backup settings."))),
-    }
   }
 }

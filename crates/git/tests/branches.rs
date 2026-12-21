@@ -9,7 +9,7 @@ fn repository(name: &str) -> PathBuf {
   let dir = std::env::temp_dir().join(format!("ws-git-branches-{name}-{}", std::process::id()));
   let _ = fs::remove_dir_all(&dir);
   fs::create_dir_all(&dir).unwrap();
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let mut config = repository.config().unwrap();
   config.set_str("user.name", "Test").unwrap();
   config.set_str("user.email", "test@example.com").unwrap();
@@ -166,7 +166,7 @@ fn pushing_without_a_remote_reports_git_s_message() {
 fn remote_pair(name: &str) -> (PathBuf, PathBuf) {
   let remote = std::env::temp_dir().join(format!("ws-git-sync-{name}-remote-{}", std::process::id()));
   let _ = fs::remove_dir_all(&remote);
-  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main")).unwrap();
+  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main").unwrap()).unwrap();
   let dir = repository(&format!("sync-{name}"));
   fs::write(dir.join("a.txt"), "a").unwrap();
   commit_all(&dir, "first");
@@ -349,7 +349,7 @@ fn a_refused_token_is_followed_by_the_users_own_login_and_the_message_says_both_
   // Without a connected account there is only one attempt and the plain message.
   let error = ws_git::push(&dir, None, |_| {}).unwrap_err();
   assert!(error.contains("403") && !error.contains("connected account"), "{error}");
-  assert!(error.contains("no login to give Git") && error.contains("Settings → Accounts"), "the message says what to do: {error}");
+  assert!(error.contains("no login to give Git") && error.contains("Settings → Git accounts"), "the message says what to do: {error}");
   assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 3);
   fs::remove_dir_all(dir).unwrap();
 }
@@ -358,7 +358,7 @@ fn a_refused_token_is_followed_by_the_users_own_login_and_the_message_says_both_
 fn refusing_remote(name: &str, output: &str) -> PathBuf {
   let remote = std::env::temp_dir().join(format!("ws-git-hook-{name}-{}", std::process::id()));
   let _ = fs::remove_dir_all(&remote);
-  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main")).unwrap();
+  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main").unwrap()).unwrap();
   let hook = remote.join("hooks/pre-receive");
   fs::create_dir_all(remote.join("hooks")).unwrap();
   // The hook's first lines are progress reports, like a host's: they must not end up in the message.
@@ -542,7 +542,7 @@ fn renamed_previews_read_the_original_path_and_binary_patches_track_edits() {
 fn a_push_behind_the_remote_says_to_fetch_first_and_a_fetch_then_shows_the_commits() {
   let remote = std::env::temp_dir().join(format!("ws-git-fetch-first-remote-{}", std::process::id()));
   let _ = fs::remove_dir_all(&remote);
-  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main")).unwrap();
+  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main").unwrap()).unwrap();
   let (first, second) = (repository("fetch-first-a"), repository("fetch-first-b"));
   fs::write(first.join("a.txt"), "a").unwrap();
   commit_all(&first, "first");

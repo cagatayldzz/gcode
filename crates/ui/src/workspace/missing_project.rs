@@ -100,7 +100,7 @@ impl Workspace {
       .items_center()
       .justify_center()
       .gap_4()
-      .bg(palette.background)
+      .bg(crate::theme::surface(palette.background, cx))
       .child(div().text_2xl().child(format!("Can't find \"{name}\"")))
       .child(
         h_flex()

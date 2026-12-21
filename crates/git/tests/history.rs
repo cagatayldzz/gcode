@@ -7,7 +7,7 @@ fn repository(name: &str) -> PathBuf {
   let dir = std::env::temp_dir().join(format!("ws-git-history-{name}-{}", std::process::id()));
   let _ = fs::remove_dir_all(&dir);
   fs::create_dir_all(&dir).unwrap();
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let mut config = repository.config().unwrap();
   config.set_str("user.name", "Ada").unwrap();
   config.set_str("user.email", "ada@example.com").unwrap();
@@ -53,7 +53,7 @@ fn an_empty_repository_has_no_history() {
 fn commits_the_remote_does_not_have_are_marked_and_tags_are_listed() {
   let remote = std::env::temp_dir().join(format!("ws-git-history-remote-{}", std::process::id()));
   let _ = fs::remove_dir_all(&remote);
-  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main")).unwrap();
+  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main").unwrap()).unwrap();
   let dir = repository("unpushed");
   fs::write(dir.join("a.txt"), "one\n").unwrap();
   let first = commit_all(&dir, "first", 1_000);
@@ -140,7 +140,7 @@ fn undoing_the_last_commit_keeps_its_changes_and_returns_its_message() {
 fn only_a_last_unpushed_commit_that_has_a_parent_can_be_undone() {
   let remote = std::env::temp_dir().join(format!("ws-git-history-undo-remote-{}", std::process::id()));
   let _ = fs::remove_dir_all(&remote);
-  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main")).unwrap();
+  git2::Repository::init_opts(&remote, git2::RepositoryInitOptions::new().bare(true).initial_head("main").unwrap()).unwrap();
   let dir = repository("undo-refused");
   fs::write(dir.join("a.txt"), "one\n").unwrap();
   let first = commit_all(&dir, "first", 1_000);

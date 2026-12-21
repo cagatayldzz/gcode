@@ -1,0 +1,626 @@
+//! The Git tab of the side panel: the branch with its actions, the choice between what is uncommitted and a comparison with another
+//! branch, the commit box, the changed files; the comparison and the graph of commits are its other views.
+
+use super::*;
+use gpui_kit::component::{
+  button::DropdownButton,
+  menu::{PopupMenu, PopupMenuItem},
+};
+
+/// One row of the changed files: in the tree view a folder heads the files in it.
+pub(super) enum ChangeRow<'a> {
+  Folder(String),
+  File(&'a ws_git::Change),
+}
+
+/// What follows a commit that succeeded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AfterCommit {
+  Stay,
+  Push,
+  PullRequest,
+}
+
+/// How old the line counts may get while the Git tab is shown.
+const LINE_COUNTS_INTERVAL: Duration = Duration::from_secs(3);
+
+/// With more changed files than this the lines are not counted: reading every file would cost more than the numbers help.
+const LINE_COUNTS_LIMIT: usize = 500;
+
+/// The filter field appears once there are more changed files than fit at a glance.
+const FILTER_AFTER: usize = 10;
+
+impl Workspace {
+  /// The changed files that match the filter, as the list shows them: by path, or grouped under their folders.
+  pub(super) fn change_rows(&self, query: &str) -> Vec<ChangeRow<'_>> {
+    let Some(git) = self.git.as_ref() else { return Vec::new() };
+    let mut files: Vec<&ws_git::Change> =
+      git.changes.iter().filter(|change| query.is_empty() || change.path.to_string_lossy().to_lowercase().contains(query)).collect();
+    if !self.git_tree {
+      return files.into_iter().map(ChangeRow::File).collect();
+    }
+    files.sort_by_key(|change| (change.path.parent().map(Path::to_path_buf), change.path.file_name().map(|name| name.to_owned())));
+    let mut rows = Vec::new();
+    let mut folder = String::new();
+    for change in files {
+      let parent = change.path.parent().map(|parent| parent.display().to_string()).unwrap_or_default();
+      if parent != folder {
+        folder.clone_from(&parent);
+        rows.push(ChangeRow::Folder(parent));
+      }
+      rows.push(ChangeRow::File(change));
+    }
+    rows
+  }
+
+  /// The message of the commit box as Git takes it: the first line is the summary, the rest the description.
+  pub(super) fn commit_parts(&self, cx: &App) -> (String, String) {
+    let message = self.commit_message.read(cx).value().to_string();
+    let (summary, description) = message.split_once('\n').unwrap_or((&message, ""));
+    (summary.trim().to_string(), description.trim().to_string())
+  }
+
+  /// Puts a summary and a description in the commit box, with the empty line between them that Git expects.
+  pub(super) fn set_commit_message(&mut self, summary: &str, description: &str, window: &mut Window, cx: &mut Context<Self>) {
+    let message = if description.trim().is_empty() { summary.to_string() } else { format!("{summary}\n\n{description}") };
+    self.commit_message.update(cx, |input, cx| input.set_value(message, window, cx));
+  }
+
+  /// Counts the changed lines again when the Git tab is shown and what is known is old.
+  pub(super) fn refresh_line_counts(&mut self, cx: &mut Context<Self>) {
+    let shown = self.sidebar_visible && self.sidebar_tab == SidebarTab::Git;
+    let few = self.git.as_ref().is_some_and(|git| git.changes.len() <= LINE_COUNTS_LIMIT);
+    if !shown || !few || self.line_counts_read.is_some_and(|read| read.elapsed() < LINE_COUNTS_INTERVAL) {
+      return;
+    }
+    let Some(root) = self.projects.active.clone() else { return };
+    self.line_counts_read = Some(Instant::now());
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::line_counts(&root) }
+    });
+    cx.spawn(async move |this, cx| {
+      let counts = work.await;
+      let _ = this.update(cx, |this, cx| {
+        if this.projects.active.as_ref() == Some(&root) && this.line_counts != counts {
+          this.line_counts = counts;
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+  }
+
+  /// Reads the commits for the graph when it is open and what it holds is not of this state of the repository.
+  pub(super) fn ensure_graph(&mut self, cx: &mut Context<Self>) {
+    if self.git_view == GitView::Graph && self.sidebar_tab == SidebarTab::Git && !self.history_is_current() {
+      self.load_history(cx);
+    }
+  }
+
+  /// The branch name, which opens the branch menu, then the sync button, the list and tree switch and the other actions.
+  /// The branch name with its menu and, after it, the sync, layout and more buttons. With the buttons in the title band (`in_band`) the
+  /// row in the panel has the branch name alone and the band's row has the buttons alone, as tall as the band.
+  pub(super) fn render_git_header(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let switching = self.switching_branch.clone();
+    let branch = SharedString::from(switching.clone().map_or_else(|| git.branch.clone(), |target| format!("Switching to {target}")));
+    let slot = self.branch_trigger_bounds.clone();
+    let open = self.branch_menu_open;
+    let trigger = Button::new("branch-trigger")
+      .ghost()
+      .small()
+      .selected(open)
+      .disabled(switching.is_some())
+      .tooltip("Current branch")
+      .child(
+        h_flex()
+          .min_w_0()
+          .gap_1p5()
+          .items_center()
+          .child(Icon::empty().path("icons/git-branch.svg").size_4().text_color(muted))
+          .child(Label::new(branch).font_weight(FontWeight::SEMIBOLD).overflow_hidden().whitespace_nowrap().text_ellipsis())
+          .child(Icon::empty().path("icons/chevron-down.svg").size_3p5().text_color(muted)),
+      )
+      .on_click(cx.listener(move |this, _, window, cx| this.set_branch_menu(!open, window, cx)));
+    // The one button that keeps the branch in step with its remote: publish, pull, push or fetch, whichever it needs.
+    let sync = git.sync.as_ref().filter(|_| git.operation == ws_git::Operation::Idle).map(|sync| {
+      let (icon, title, count) = if !sync.upstream {
+        ("icons/upload.svg", "Publish branch".to_string(), 0)
+      } else if sync.behind > 0 {
+        ("icons/arrow-down.svg", format!("Pull {}", sync.remote), sync.behind)
+      } else if sync.ahead > 0 {
+        ("icons/arrow-up.svg", format!("Push {}", sync.remote), sync.ahead)
+      } else {
+        ("icons/refresh-cw.svg", format!("Fetch {}", sync.remote), 0)
+      };
+      let tooltip = match self.remote_work_here() {
+        Some(work) => work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
+        None => title,
+      };
+      Button::new("sync-remote")
+        .ghost()
+        .small()
+        .disabled(!sync.has_commits || !self.remote_sync_ready())
+        .tooltip(tooltip)
+        .child(
+          h_flex()
+            .gap_1()
+            .items_center()
+            .child(match self.remote_work_here() {
+              Some(_) => Spinner::new().small().into_any_element(),
+              None => Icon::empty().path(icon).size_4().text_color(muted).into_any_element(),
+            })
+            .when(count > 0, |row| row.child(Label::new(count.to_string()).text_size(FONT_SIZE_SM))),
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.sync_remote(window, cx)))
+    });
+    let cancel = self.remote_work_here().map(|work| {
+      let cancel = work.cancel.clone();
+      Button::new("cancel-sync")
+        .ghost()
+        .small()
+        .icon(IconName::Close)
+        .tooltip("Cancel")
+        .accessibility_label("Cancel the transfer")
+        .on_click(move |_, _, _| cancel.cancel())
+    });
+    let tree = self.git_tree;
+    let layout = Button::new("changes-layout")
+      .ghost()
+      .small()
+      .selected(tree)
+      .icon(Icon::empty().path("icons/layout-list.svg").size_4())
+      .tooltip(if tree { "Show as a list" } else { "Show as a tree" })
+      .on_click(cx.listener(|this, _, _, cx| {
+        this.git_tree = !this.git_tree;
+        cx.notify();
+      }));
+    let more = self.git_more_button(git, cx);
+    // The branch, and the sync, layout and more buttons at its right.
+    h_flex()
+      .flex_none()
+      .h_10()
+      .px_2()
+      .gap_1()
+      .items_center()
+      .child(div().min_w_0().child(trigger).on_children_prepainted(move |bounds, _, _| {
+        if let Some(bounds) = bounds.first() {
+          slot.set(*bounds)
+        }
+      }))
+      .child(div().flex_1())
+      .children(cancel)
+      .children(sync)
+      .child(layout)
+      .child(more)
+  }
+
+  /// The "⋯" menu: the remote actions, a pull request, the other views of the changes, and where the branch stands.
+  fn git_more_button(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
+    let workspace = cx.entity().downgrade();
+    let sync = git.sync.clone().filter(|sync| sync.has_commits);
+    let ready = self.remote_sync_ready();
+    let hosted = self.hosted_remote(cx).is_some();
+    let branch = git.branch.clone();
+    let (changed, all_changes) = (git.changed(), self.all_changes_open);
+    let busy = self.committing || self.discarding;
+    Button::new("git-more").ghost().small().icon(IconName::Ellipsis).tooltip("More Git actions").dropdown_menu_with_anchor(
+      Anchor::TopRight,
+      move |mut menu: PopupMenu, _, _| {
+        let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+          let workspace = workspace.clone();
+          PopupMenuItem::new(label).icon(Icon::empty().path(icon)).on_click(move |_, window, cx| {
+            let _ = workspace.update(cx, |this, cx| run(this, window, cx));
+          })
+        };
+        if let Some(sync) = &sync {
+          let remote = &sync.remote;
+          let publish = if sync.upstream { format!("Push {remote}") } else { "Publish branch".to_string() };
+          menu = menu.item(item(publish, "icons/arrow-up.svg", |this, window, cx| this.sync_remote(window, cx)).disabled(!ready));
+          if sync.upstream {
+            menu = menu
+              .item(item(format!("Pull {remote}"), "icons/arrow-down.svg", |this, window, cx| this.pull_remote(window, cx)).disabled(!ready))
+              .item(item(format!("Fetch {remote}"), "icons/refresh-cw.svg", |this, window, cx| this.fetch_remote(window, cx)).disabled(!ready));
+          }
+        }
+        if hosted {
+          menu = menu.item(item("Create pull request".into(), "icons/plus.svg", |this, window, cx| this.open_pull_request_form(window, cx)));
+        }
+        let all = if all_changes { "Close all changes" } else { "Show all changes" };
+        menu = menu
+          .separator()
+          .item(
+            item(all.into(), "icons/layout-list.svg", |_, window, cx| window.dispatch_action(Box::new(ToggleAllChanges), cx))
+              .disabled(changed == 0 && !all_changes),
+          )
+          .item(
+            item("Discard all changes…".into(), "icons/trash.svg", |this, window, cx| {
+              if let Some(git) = &this.git {
+                let files = git.changes.iter().map(|change| change.path.clone()).collect();
+                this.confirm_discard_changes(files, window, cx);
+              }
+            })
+            .disabled(changed == 0 || busy),
+          );
+        if let Some(sync) = sync.as_ref().filter(|sync| sync.upstream) {
+          menu = menu
+            .separator()
+            .item(PopupMenuItem::new(format!("{branch} → {}", sync.remote)).disabled(true))
+            .item(PopupMenuItem::new(format!("{} ahead · {} behind", sync.ahead, sync.behind)).disabled(true));
+        }
+        menu
+      },
+    )
+  }
+
+  /// The buttons of a merge, rebase or cherry-pick that is waiting.
+  fn render_git_operation(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let operation = git.operation;
+    if operation == ws_git::Operation::Idle {
+      return None;
+    }
+    let busy = self.merge_task.is_some();
+    let button = |id: &'static str, label: &'static str| Button::new(id).small().disabled(busy).label(label);
+    Some(
+      h_flex()
+        .flex_none()
+        .flex_wrap()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .items_center()
+        .child(Label::new(format!("{} in progress", operation.label())))
+        .when(operation == ws_git::Operation::Merge || operation.can_resume(), |row| {
+          let label = if operation == ws_git::Operation::Merge { "Resolve" } else { "Continue" };
+          row.child(
+            button("continue-git-operation", label).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ContinueGitOperation), cx)),
+          )
+        })
+        .when(operation.can_resume(), |row| {
+          row
+            .child(button("skip-git-operation", "Skip").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::SkipGitOperation), cx)))
+            .child(button("abort-git-operation", "Abort").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AbortGitOperation), cx)))
+        })
+        .when(!operation.can_resume() && operation != ws_git::Operation::Merge, |row| {
+          row.child(Label::new("Finish in the terminal").text_color(cx.theme().muted_foreground))
+        })
+        .into_any_element(),
+    )
+  }
+
+  /// A running push, pull, fetch or clone: what it is doing, its step, and how far it is.
+  fn render_git_progress(&self, cx: &App) -> Option<AnyElement> {
+    let step = |text: &Mutex<String>| text.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let (title, detail, fraction) = match self.clone_work.as_ref().filter(|work| self.projects.active.as_ref() == Some(&work.root)) {
+      Some(work) => (SharedString::from("Cloning repository"), step(&work.progress), &work.fraction),
+      None => {
+        let work = self.remote_work_here()?;
+        // After a push the branch is fetched again, which the title says.
+        let title = if work.fetching_after_push.load(Ordering::Relaxed) { "Fetching".into() } else { work.title.clone() };
+        (title, step(&work.progress), &work.fraction)
+      }
+    };
+    let palette = colors(cx);
+    let done = fraction.load(Ordering::Relaxed) as f32 / 1000.;
+    Some(
+      div()
+        .relative()
+        .flex_none()
+        .overflow_hidden()
+        .child(div().absolute().left_0().top_0().bottom_0().w(relative(done)).bg(cx.theme().primary.opacity(0.15)))
+        .child(
+          v_flex()
+            .px_3()
+            .py_1()
+            .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).overflow_hidden().text_ellipsis()),
+        )
+        .into_any_element(),
+    )
+  }
+
+  /// The message field and the Commit button, whose arrow holds the other ways to commit.
+  fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
+    let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
+    let staged = git.changes.iter().filter(|change| change.staged).count();
+    let partial = git.changes.iter().any(|change| change.staged && change.unstaged);
+    let busy =
+      self.stage_task.is_some() || self.committing || self.discarding || git.operation != ws_git::Operation::Idle || self.merge_task.is_some();
+    let blocked = busy || self.commit_parts(cx).0.is_empty();
+    let ready = chosen > 0 && !blocked;
+    let tooltip = match chosen {
+      1 => format!("Commit 1 file to {}", git.branch),
+      count => format!("Commit {count} files to {}", git.branch),
+    };
+    let commit = Button::new("commit")
+      .flex_1()
+      .icon(IconName::Check)
+      .label("Commit")
+      .tooltip(tooltip)
+      .loading(self.committing)
+      .disabled(!ready)
+      .on_click(cx.listener(|this, _, window, cx| this.commit_changes(window, cx)));
+    let workspace = cx.entity();
+    let root = self.projects.active.clone().unwrap_or_default();
+    let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
+    let undoable = git.status().1;
+    // One control in two halves: committing, and the other ways to commit behind the arrow.
+    let split = DropdownButton::new("commit-split")
+      .button(commit)
+      // With nothing to commit only the Commit half is off, and the Kit would outline the two halves differently: both go
+      // without an outline then, and the frame around them draws one.
+      .map(|split| if ready { split.primary() } else { split.ghost() })
+      .menu_accessibility_label("Other ways to commit")
+      .w_full()
+      .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, window, cx| {
+        let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+          let workspace = workspace.clone();
+          PopupMenuItem::new(label)
+            .icon(Icon::empty().path(icon))
+            .on_click(move |_, window, cx| workspace.update(cx, |this, cx| run(this, window, cx)))
+        };
+        let author_workspace = workspace.clone();
+        let author_root = root.clone();
+        menu
+          .item(
+            item("Commit & Push".into(), "icons/arrow-up.svg", |this, window, cx| this.commit_then(AfterCommit::Push, window, cx))
+              .disabled(!ready || !can_push),
+          )
+          .item(
+            item("Commit, push and create pull request".into(), "icons/git-pull-request.svg", |this, window, cx| {
+              this.commit_then(AfterCommit::PullRequest, window, cx)
+            })
+            .disabled(!ready || !can_request),
+          )
+          .when(partial, |menu| {
+            menu.item(
+              item(format!("Commit staged ({staged})"), "icons/check.svg", |_, window, cx| {
+                window.dispatch_action(Box::new(crate::CommitStagedChanges), cx)
+              })
+              .disabled(blocked),
+            )
+          })
+          .separator()
+          .item(item("Amend Last Commit".into(), "icons/file-pen-line.svg", |this, window, cx| this.amend_commit(window, cx)).disabled(busy))
+          .item(item("Undo Last Commit".into(), "icons/undo-2.svg", |this, window, cx| this.undo_last_commit(window, cx)).disabled(busy || !undoable))
+          .submenu("Add Co-author", window, cx, move |submenu, _, _| {
+            let people = ws_git::recent_authors(&author_root, 500, 12);
+            if people.is_empty() {
+              return submenu.item(PopupMenuItem::new("No other authors in this repository").disabled(true));
+            }
+            people.into_iter().fold(submenu, |submenu, (name, email)| {
+              let (workspace, label) = (author_workspace.clone(), format!("{name} <{email}>"));
+              submenu.item(
+                PopupMenuItem::new(label)
+                  .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.add_co_author(&name, &email, window, cx))),
+              )
+            })
+          })
+      });
+    // The field and the button are one box: a single frame, with a line between the two parts.
+    let palette = colors(cx);
+    v_flex().flex_none().px_3().pb_2().child(
+      v_flex()
+        .w_full()
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(palette.border)
+        .overflow_hidden()
+        .child(
+          div()
+            .relative()
+            // One line until the message has more; the room on the right is the generator's.
+            .child(gpui_kit::component::input::Textarea::new(&self.commit_message).appearance(false).pr_8())
+            .children(self.commit_generate_control(chosen, cx)),
+        )
+        .child(div().w_full().border_t_1().border_color(palette.border).child(split)),
+    )
+  }
+
+  /// The heading of the files with the box that includes them all, then the filter and the rows.
+  fn render_changed_files(&self, git: &Summary, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    if git.changed() == 0 && self.switching_branch.is_none() {
+      let (icon, text) = match &git.status_error {
+        Some(error) => (IconName::TriangleAlert, SharedString::from(error.clone())),
+        None => (IconName::Check, SharedString::from("Working tree clean")),
+      };
+      return v_flex()
+        .flex_1()
+        .min_h_0()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .p_3()
+        .child(Icon::new(icon).text_color(muted))
+        .child(Label::new(text).font_weight(FontWeight::SEMIBOLD))
+        .into_any_element();
+    }
+    let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
+    let title = match (git.changed(), git.status_error.is_some()) {
+      (count, true) => format!("{count} changed files (last known)"),
+      (1, false) => "1 changed file".to_string(),
+      (count, false) => format!("{count} changed files"),
+    };
+    // Only the rows in view are built: a project can have thousands of changed files.
+    let query = self.changes_filter.read(cx).value().trim().to_lowercase();
+    let shown = self.change_rows(&query).len();
+    let height = self.change_row_height(window.rem_size());
+    // Keep rows visible during discard and commit so the current changes stay readable until status is refreshed.
+    let waiting = self.switching_branch.is_some() || self.settling.is_some();
+    let list = v_virtual_list(cx.entity(), "git-changes", self.change_sizes(shown, height), move |this, range, _, cx| {
+      let query = this.changes_filter.read(cx).value().trim().to_lowercase();
+      let all = this.change_rows(&query);
+      let total = all.len();
+      let first = range.start;
+      // The rows are copied so that building them may borrow the workspace again.
+      let rows: Vec<Result<ws_git::Change, String>> = all
+        .get(range)
+        .map(|rows| {
+          rows
+            .iter()
+            .map(|row| match row {
+              ChangeRow::File(change) => Ok((*change).clone()),
+              ChangeRow::Folder(folder) => Err(folder.clone()),
+            })
+            .collect()
+        })
+        .unwrap_or_default();
+      let width = this.changes_scroll.bounds().size.width;
+      rows
+        .into_iter()
+        .enumerate()
+        .map(|(offset, row)| match row {
+          Ok(change) => this.change_row(&change, width, height, first + offset + 1 == total, cx).into_any_element(),
+          Err(folder) => h_flex()
+            .w(width)
+            .h(height)
+            .px_3()
+            .gap_2()
+            .items_center()
+            .child(Icon::new(IconName::FolderOpen).size_4().text_color(cx.theme().muted_foreground))
+            .child(Label::new(folder).text_size(FONT_SIZE_SM).overflow_hidden().whitespace_nowrap().text_ellipsis())
+            .into_any_element(),
+        })
+        .collect()
+    })
+    .track_scroll(&self.changes_scroll);
+    v_flex()
+      .flex_1()
+      .min_h_0()
+      .when(git.changed() > FILTER_AFTER, |files| {
+        files.child(div().flex_none().px_3().pb_1().child(crate::components::soft_input(&self.changes_filter, cx).small()))
+      })
+      .child(
+        h_flex().id("changes-header").flex_none().h_7().px_3().child(
+          Checkbox::new("include-all-changes")
+            .label(title)
+            .checked(chosen == git.changed())
+            .indeterminate(chosen > 0 && chosen < git.changed())
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+              if let Some(git) = &this.git {
+                for change in &git.changes {
+                  if *checked {
+                    this.excluded.remove(&change.path);
+                  } else {
+                    this.excluded.insert(change.path.clone());
+                  }
+                }
+                cx.notify();
+              }
+            })),
+        ),
+      )
+      .child(
+        div()
+          .relative()
+          .flex_1()
+          .min_h_0()
+          .key_context("ChangesList")
+          .track_focus(&self.changes_focus)
+          .when(waiting, |area| area.child(crate::components::skeleton_list(8)))
+          .when(!waiting, |area| {
+            area.child(v_flex().size_full().child(crate::components::scrolling_row(list, &self.changes_scroll, "changes-scrollbar", cx)))
+          }),
+      )
+      .into_any_element()
+  }
+
+  /// The graph of the branch's commits, which fills the tab.
+  fn render_graph(&self, cx: &mut Context<Self>) -> AnyElement {
+    let body = if self.history_loading {
+      crate::components::skeleton_list(6)
+    } else if let Some(error) = self.history_error.clone().filter(|_| self.history.is_empty()) {
+      Label::new(error).px_3().text_color(cx.theme().muted_foreground).into_any_element()
+    } else {
+      self.graph_list(cx)
+    };
+    v_flex().flex_1().min_h_0().child(body).into_any_element()
+  }
+
+  /// The comparison with another branch: the field that chooses it, then the branches to choose from or the commits of both sides.
+  fn render_branch_comparison(&self, cx: &mut Context<Self>) -> AnyElement {
+    let body = if self.compare_open {
+      self.render_compare_choices(cx)
+    } else if let Some(view) = &self.compare {
+      self.render_compare(view, cx)
+    } else {
+      Label::new("Choose a branch to compare with.").px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element()
+    };
+    v_flex()
+      .flex_1()
+      .min_h_0()
+      .child(div().flex_none().px_3().pb_2().child(self.render_compare_field(cx)))
+      .child(v_flex().flex_1().min_h_0().child(body))
+      .into_any_element()
+  }
+
+  /// The whole Git tab; `None` without a repository.
+  pub(super) fn render_git(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    self.projects.active.as_ref()?;
+    // A pending clone has no branch or summary yet: only its progress is shown.
+    let Some(git) = self.git.as_ref() else {
+      return self.render_git_progress(cx).map(|progress| v_flex().size_full().child(progress));
+    };
+    let view = self.git_view;
+    let switch = h_flex()
+      .id("git-view-header")
+      .test_support()
+      .flex_none()
+      .px_3()
+      .py_2()
+      // The same segmented control as the diff's Unified and Split.
+      .child(
+        TabBar::new("git-view-switch")
+          .segmented()
+          .xsmall()
+          .flex_none()
+          .bg(crate::theme::raised(colors(cx).surface_alt, cx))
+          .selected_index(match view {
+            GitView::Changes => 0,
+            GitView::History => 1,
+            GitView::Graph => 2,
+          })
+          .on_click(cx.listener(|this, index: &usize, window, cx| {
+            if *index == 0 {
+              this.set_git_view(GitView::Changes, cx);
+              this.ensure_graph(cx);
+            } else if *index == 2 {
+              // The commits are read when the view opens, not before.
+              this.set_git_view(GitView::Graph, cx);
+              this.ensure_graph(cx);
+            } else {
+              this.set_git_view(GitView::History, cx);
+              // Nothing chosen yet: offer the branches at once.
+              if this.compare.is_none() {
+                this.open_compare_list(window, cx);
+              }
+            }
+          }))
+          .children([
+            Tab::new().cursor_pointer().label("Uncommitted"),
+            Tab::new().cursor_pointer().label("Branch"),
+            Tab::new().cursor_pointer().label("Graph"),
+          ]),
+      );
+    let body = match view {
+      GitView::Changes => {
+        v_flex().flex_1().min_h_0().child(self.render_commit_box(git, cx)).child(self.render_changed_files(git, window, cx)).into_any_element()
+      }
+      GitView::History => self.render_branch_comparison(cx),
+      GitView::Graph => self.render_graph(cx),
+    };
+    Some(
+      v_flex()
+        .size_full()
+        // The branch name stays here; the buttons after it are in the title band once the sidebar's edge is known.
+        .child(self.render_git_header(git, cx))
+        .children(self.render_git_progress(cx))
+        .children(self.render_git_operation(git, cx))
+        // The three views are one segmented control under the header; the graph is no longer a row at the bottom.
+        .child(switch)
+        .child(body),
+    )
+  }
+}

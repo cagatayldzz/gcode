@@ -18,7 +18,7 @@ fn commit(repository: &Repository, message: &str, time: i64, parents: &[Oid], re
 /// A repository whose HEAD is `main`.
 fn repository() -> (tempfile::TempDir, Repository) {
   let dir = tempfile::tempdir().unwrap();
-  let repository = Repository::init_opts(dir.path(), git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = Repository::init_opts(dir.path(), git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   (dir, repository)
 }
 

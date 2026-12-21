@@ -130,7 +130,6 @@ switch them off: their button leaves the activity bar and their settings disappe
 
 | Extension | What it adds |
 | --- | --- |
-| **Issues** | Issues on GitHub and GitLab, work items on Azure Boards: browse, create, edit, comment and close them without leaving the app. |
 | **Notes** | Notes about the open project, kept on your computer, with pinning and search. |
 | **Simulator** | Browse and launch iOS simulators and Android virtual devices, with Android Emulator set up without Android Studio. |
 

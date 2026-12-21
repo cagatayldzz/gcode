@@ -52,8 +52,9 @@ const SECRETS_FILE: &str = "secrets.json";
 
 /// Entries of the data folder that a backup leaves out on purpose, with the reason. A new file must be listed here or be carried by
 /// a section, which a test checks.
-pub const EXCLUDED: [(&str, &str); 14] = [
+pub const EXCLUDED: [(&str, &str); 17] = [
   ("index", "a cache that is rebuilt"),
+  ("agent-accounts", "sign-ins of coding agents on this machine"),
   ("logs", "crash reports of this machine"),
   ("launching", "state of a launch in progress"),
   ("launching-dev", "state of a launch in progress"),
@@ -67,6 +68,8 @@ pub const EXCLUDED: [(&str, &str); 14] = [
   ("terminal_layouts.json", "optional: saved terminal layouts, carried only when chosen (`terminals` section)"),
   ("backup_state.json", "facts about the backups of this machine"),
   ("backup_settings.json", "the destination and schedule of this machine"),
+  ("r2.json", "the bucket this machine copies its backups to"),
+  ("r2-download", "a backup fetched from the bucket to be restored"),
 ];
 
 /// Whether a file of the data folder is a copy the app made while saving, never a document.

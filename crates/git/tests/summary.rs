@@ -20,7 +20,7 @@ fn a_folder_outside_a_repository_has_no_summary() {
 #[test]
 fn a_new_repository_names_its_branch_and_counts_untracked_files() {
   let dir = temp_dir("fresh");
-  git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   fs::write(dir.join("a.txt"), "a").unwrap();
   fs::write(dir.join("b.txt"), "b").unwrap();
   let found = summary(&dir).unwrap();
@@ -86,7 +86,7 @@ fn cloning_reports_progress_and_checks_out_the_repository() {
 fn changes_list_new_modified_and_deleted_files_with_a_diff_for_each() {
   use ws_git::{file_diff, ChangeKind};
   let dir = temp_dir("changes");
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   fs::write(dir.join("kept.txt"), "one\n").unwrap();
   fs::write(dir.join("gone.txt"), "bye\n").unwrap();
   let mut index = repository.index().unwrap();
@@ -127,7 +127,7 @@ fn repositories_directly_inside_a_folder_are_found_by_name() {
 
 fn committed_repository(name: &str) -> PathBuf {
   let dir = temp_dir(name);
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   fs::write(dir.join("kept.txt"), "original").unwrap();
   fs::write(dir.join("other.txt"), "other").unwrap();
   let mut index = repository.index().unwrap();
@@ -246,7 +246,7 @@ fn committing_handles_deleted_files_the_first_commit_and_bad_input() {
   assert!(commit(&dir, &[PathBuf::from("kept.txt")], "Nothing changed", "").is_err());
 
   let fresh = temp_dir("commit-first");
-  git2::Repository::init_opts(&fresh, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  git2::Repository::init_opts(&fresh, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   configure_author(&fresh);
   fs::write(fresh.join("a.txt"), "a").unwrap();
   commit(&fresh, &[PathBuf::from("a.txt")], "First", "").unwrap();
@@ -260,7 +260,7 @@ fn changing_the_remote_address_keeps_the_remote_and_adds_origin_when_missing() {
   use ws_git::{remote_url, set_remote_url};
   let dir = temp_dir("set-remote");
   assert!(set_remote_url(&dir, "https://github.com/a/b.git").is_err());
-  git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   assert_eq!(remote_url(&dir), None);
   set_remote_url(&dir, "https://github.com/cagatayldzz/relvo.git").unwrap();
   assert_eq!(remote_url(&dir).as_deref(), Some("https://github.com/cagatayldzz/relvo.git"));
@@ -277,7 +277,7 @@ fn a_staged_rename_is_one_change_at_the_new_path_and_its_diff_shows_only_the_edi
   use ws_git::{renamed_file_diff, ChangeKind};
 
   let dir = temp_dir("rename");
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let body: String = (0..30).map(|line| format!("line {line}\n")).collect();
   fs::write(dir.join("old.txt"), &body).unwrap();
   let mut index = repository.index().unwrap();
@@ -308,7 +308,7 @@ fn a_conflicted_file_shows_its_conflict_markers_in_the_diff() {
   use ws_git::{file_diff, ChangeKind};
 
   let dir = temp_dir("conflict");
-  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main")).unwrap();
+  let repository = git2::Repository::init_opts(&dir, git2::RepositoryInitOptions::new().initial_head("main").unwrap()).unwrap();
   let signature = git2::Signature::now("Test", "test@example.com").unwrap();
   let commit = |message: &str, parents: &[&git2::Commit]| {
     let mut index = repository.index().unwrap();
