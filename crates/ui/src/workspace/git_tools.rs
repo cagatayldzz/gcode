@@ -448,7 +448,7 @@ impl Workspace {
               this.projects.projects.push(project);
             }
           }
-          this.persist_projects();
+          this.persist_projects(cx);
           let added = this.projects.projects.len() - before;
           let note =
             if imported.missing.is_empty() { String::new() } else { format!(" {} of the folders are not on this machine.", imported.missing.len()) };

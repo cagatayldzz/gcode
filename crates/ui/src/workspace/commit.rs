@@ -125,7 +125,7 @@ impl Workspace {
       this.settings.update(cx, |model, cx| {
         model.accounts.add(account);
         if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-          eprintln!("Could not save the accounts: {error}");
+          crate::failures::save_failed("the accounts", error, cx);
         }
         cx.notify();
       });
@@ -152,7 +152,7 @@ impl Workspace {
     self.settings.update(cx, |model, cx| {
       model.accounts.items.retain(|account| account.key() != key);
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-        eprintln!("Could not save the accounts: {error}");
+        crate::failures::save_failed("the accounts", error, cx);
       }
       cx.notify();
     });

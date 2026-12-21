@@ -79,7 +79,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     if simulated { Some(format!("simulator:{}:{}", ws_storage::data_dir().display(), profile.id)) } else { profile.keychain_namespace() };
   // Approvals of language servers given before workspace trust existed become trust, so that nobody is asked again.
   if let Err(error) = ws_storage::migrate_language_approvals(&profile.preferences_path(), &profile.trust_path()) {
-    eprintln!("Could not move the language server approvals to the trusted projects: {error}");
+    crate::failures::report(format!("Could not move the language server approvals to the trusted projects: {error}"), cx);
   }
   let mut preferences = Preferences::load(&profile.preferences_path());
   // The appearance is the same in every profile: a profile other than the default takes it from the default one, which keeps it.
@@ -146,7 +146,7 @@ pub(crate) fn share_appearance(source: &Entity<SettingsModel>, cx: &mut App) {
     if !stored.same_appearance(&shown) {
       stored.adopt_appearance(&shown);
       if let Err(error) = stored.save(&default.preferences_path()) {
-        eprintln!("Could not save the shared appearance: {error}");
+        crate::failures::save_failed("the shared appearance", error, cx);
       }
     }
   }

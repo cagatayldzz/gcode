@@ -2282,6 +2282,31 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   assert_eq!(kept["status"], serde_json::json!("done"));
 }
 
+/// A file of the user's that cannot be written while the app starts is told in the first window.
+#[gpui_kit::test]
+fn a_failed_save_is_shown_in_the_window(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  // An approval from an older version has to move into the trust file, and a folder stands where that file goes.
+  fs::write(data.path().join("preferences.json"), serde_json::json!({ "language_projects": [data.path()] }).to_string())
+    .expect("write the preferences");
+  fs::create_dir(data.path().join("trust.json")).expect("block the trust file");
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  cx.run_until_parked();
+  let handle = cx.windows()[0];
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    assert!(!window.notifications(cx).is_empty());
+  })
+  .unwrap();
+}
+
 /// With the message box left empty the main button commits nothing.
 #[gpui_kit::test]
 fn the_git_panel_does_not_commit_without_a_message(cx: &mut TestAppContext) {

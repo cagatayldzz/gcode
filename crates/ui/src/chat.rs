@@ -465,7 +465,7 @@ impl Chat {
   /// Saves, and tells the lists that show the conversation.
   fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = save(&self.store, &self.conversation) {
-      ws_activity::record("conversation", || format!("could not save: {error}"));
+      crate::failures::save_failed("the conversation", error, cx);
     }
     self.scroll.scroll_to_bottom();
     cx.emit(ChatEvent::Changed);

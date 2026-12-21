@@ -91,7 +91,7 @@ impl BackupPage {
   /// Saves the settings after a change and redraws.
   fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = self.settings.save(&data_dir()) {
-      eprintln!("Could not save the backup settings: {error}");
+      crate::failures::save_failed("the backup settings", error, cx);
     }
     cx.notify();
   }

@@ -17,7 +17,7 @@ impl Workspace {
   pub(crate) fn toggle_favorite_project(&mut self, path: &Path, cx: &mut Context<Self>) {
     let favorite = self.projects.projects.iter().any(|project| project.path == path && project.favorite);
     self.projects.set_favorite(path, !favorite);
-    self.persist_projects();
+    self.persist_projects(cx);
     cx.notify();
   }
 
@@ -26,7 +26,7 @@ impl Workspace {
     let Some(path) = self.projects.active.clone() else { return };
     let favorite = self.projects.favorite_branches(&path).iter().any(|name| name == branch);
     self.projects.set_favorite_branch(&path, branch, !favorite);
-    self.persist_projects();
+    self.persist_projects(cx);
     cx.notify();
   }
 

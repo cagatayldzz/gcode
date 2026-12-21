@@ -947,7 +947,7 @@ impl Workspace {
         this.jobs.shutdown();
         for editor in this.editor_panels() {
           if let Err(error) = editor.update(cx, |editor, cx| editor.flush_recovery(cx)) {
-            eprintln!("Could not checkpoint unsaved edits: {error}");
+            crate::failures::report(format!("Could not checkpoint unsaved edits: {error}"), cx);
           }
         }
         async {}
@@ -1032,7 +1032,7 @@ impl Workspace {
             }
           }
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
-            eprintln!("Could not save the settings: {error}");
+            crate::failures::save_failed("the settings", error, cx);
           }
           // The theme, colors, fonts and opacity are the same in every profile.
           crate::settings::share_appearance(&settings, cx);
@@ -1173,6 +1173,7 @@ impl Workspace {
     // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.
     cx.defer_in(window, |this, window, cx| {
       this.ensure_terminal(window, cx);
+      crate::failures::show_waiting(window, cx);
       cx.notify();
     });
     this

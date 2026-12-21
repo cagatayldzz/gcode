@@ -17,7 +17,7 @@ fn ensure_loaded(cx: &mut App) {
   }
 }
 
-/// Applies `change`; when it changed the list, saves it (a failed save is logged and the change stays for this run) and rebuilds the Dock menu.
+/// Applies `change`; when it changed the list, saves it (a failed save is shown and the change stays for this run) and rebuilds the Dock menu.
 fn update(cx: &mut App, change: impl FnOnce(&mut RecentList)) {
   ensure_loaded(cx);
   let list = &mut cx.global_mut::<RecentGlobal>().0;
@@ -26,8 +26,8 @@ fn update(cx: &mut App, change: impl FnOnce(&mut RecentList)) {
   if *list == before {
     return;
   }
-  if let Err(error) = list.save(&RecentList::default_path()) {
-    eprintln!("Could not save the recent files and projects: {error}");
+  if let Err(error) = list.clone().save(&RecentList::default_path()) {
+    crate::failures::save_failed("the recent files and projects", error, cx);
   }
   refresh_dock_menu(cx);
 }

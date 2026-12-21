@@ -100,7 +100,7 @@ impl Workspace {
         match result {
           Ok(name) if favorite => {
             this.projects.set_favorite_branch(&root, &name, true);
-            this.persist_projects();
+            this.persist_projects(cx);
           }
           Ok(_) => {}
           Err(message) => window.push_notification(crate::failure(message), cx),

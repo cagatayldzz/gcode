@@ -107,10 +107,13 @@ impl R2Section {
     }
     self.config = None;
     self.note = Some("Removed. The copy in the bucket stays.".into());
-    self.job = Some(cx.background_spawn(async {
+    let work = cx.background_spawn(async {
       schedule_store().delete(SECRET_KEY);
-      if let Err(error) = R2Config::remove(&data_dir()) {
-        eprintln!("Could not remove the R2 settings: {error}");
+      R2Config::remove(&data_dir())
+    });
+    self.job = Some(cx.spawn(async move |_, cx| {
+      if let Err(error) = work.await {
+        cx.update(|cx| crate::failures::report(format!("Could not remove the R2 settings: {error}"), cx));
       }
     }));
     cx.notify();

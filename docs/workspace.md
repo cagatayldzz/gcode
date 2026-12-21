@@ -84,7 +84,10 @@ Changing a setting in one window updates the others at once.
 ## Notifications
 
 Anything that can fail for the user shows an **actionable message in the interface** (a notification), not only in a log: Git errors, a
-refused token, a failed save, a failed update.
+refused token, a failed save, a failed update. Where no window is at hand, such as a save inside a model, `ws-ui`'s `failures` module
+does it: `save_failed` and `report` log the failure, add it to the notification history and show it in the window in front (or in the
+first window, for one that happens while the app starts). What the user cannot act on, such as the window's size not being remembered,
+goes to the activity log only.
 
 ## Refresh and memory
 

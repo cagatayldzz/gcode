@@ -427,7 +427,7 @@ impl Workspace {
             profiles.upsert(profile.clone());
             // Not being able to remember the connection must not stop it from opening.
             if let Err(error) = profiles.save(&ws_storage::SshProfiles::default_path()) {
-              ws_activity::error("ssh", || format!("Could not save the connection: {error}"));
+              crate::failures::save_failed("the connection", error, cx);
             }
             profile
           }
