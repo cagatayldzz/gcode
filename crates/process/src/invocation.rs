@@ -26,6 +26,8 @@ pub struct Invocation {
   limit: usize,
   /// What the activity log says about it; never the arguments, which may hold a credential.
   label: Option<String>,
+  /// What the program reads from its standard input, which is then closed.
+  input: Option<String>,
 }
 
 // Building.
@@ -40,6 +42,7 @@ impl Invocation {
       timeout: None,
       limit: DEFAULT_LIMIT,
       label: None,
+      input: None,
     }
   }
 
@@ -80,6 +83,12 @@ impl Invocation {
   /// The words the activity log uses for this run. Without it the log names only the program.
   pub fn label(mut self, label: impl Into<String>) -> Self {
     self.label = Some(label.into());
+    self
+  }
+
+  /// Give the program `text` on its standard input and close it.
+  pub fn input(mut self, text: impl Into<String>) -> Self {
+    self.input = Some(text.into());
     self
   }
 
@@ -196,7 +205,8 @@ fn run_untimed(invocation: &Invocation, cancel: Option<&CancelToken>) -> Result<
     return Err(Failure::Cancelled);
   }
   let mut command = Command::new(&invocation.program);
-  command.args(&invocation.arguments).envs(invocation.environment.iter().map(|(name, value)| (name, value))).stdin(Stdio::null());
+  command.args(&invocation.arguments).envs(invocation.environment.iter().map(|(name, value)| (name, value)));
+  command.stdin(if invocation.input.is_some() { Stdio::piped() } else { Stdio::null() });
   command.stdout(Stdio::piped()).stderr(Stdio::piped());
   if let Some(directory) = &invocation.directory {
     command.current_dir(directory);
@@ -205,6 +215,13 @@ fn run_untimed(invocation: &Invocation, cancel: Option<&CancelToken>) -> Result<
   own_group(&mut command);
   let mut child = command.spawn().map_err(|error| Failure::NotStarted(error.to_string()))?;
   let id = child.id();
+  // Written on a thread of its own, so that a program that does not read cannot hold up the time limit.
+  if let Some((mut channel, text)) = child.stdin.take().zip(invocation.input.clone()) {
+    thread::spawn(move || {
+      // A program that ended without reading says why itself.
+      let _ = std::io::Write::write_all(&mut channel, text.as_bytes());
+    });
+  }
   let readers =
     (child.stdout.take().map(|channel| drain(channel, invocation.limit)), child.stderr.take().map(|channel| drain(channel, invocation.limit)));
   let started = Instant::now();

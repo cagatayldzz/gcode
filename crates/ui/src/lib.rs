@@ -22,7 +22,6 @@ pub fn palette_command_titles() -> Vec<&'static str> {
 }
 mod activity_state;
 mod assistants;
-mod backdrop;
 mod branch_name;
 mod chat;
 /// The commit message settings dialog.
@@ -76,6 +75,10 @@ mod merge_compare;
 mod merge_dialog;
 mod message_box;
 mod minimap;
+mod model_card;
+mod model_catalog;
+mod model_discovery;
+pub use model_discovery::enable_model_discovery;
 mod model_preview;
 mod model_viewer;
 mod occurrences;

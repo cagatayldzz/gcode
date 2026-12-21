@@ -61,8 +61,8 @@ impl Workspace {
     let threads = super::navigator::threads_dir();
     let without_project = chosen.contains(&threads);
     let viewport = window.viewport_size();
-    // The column's button is at the bottom of the window, so its menu opens upward and has the room above it.
-    let room = if from_column { slot.top() - MENU_GAP * 2. } else { viewport.height - slot.bottom() - BAR_BORDER - MENU_GAP * 2. };
+    // Both buttons are near the top of the window, so the menu opens downward and has the room below them.
+    let room = viewport.height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.;
     let menu_height = room.max(MENU_LIST_MAX_HEIGHT);
     let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
     let visible: Vec<&Project> =
@@ -287,8 +287,8 @@ impl Workspace {
               .occlude()
               .absolute()
               .left(slot.left())
-              .when(from_column, |menu| menu.bottom(viewport.height - slot.top() + MENU_GAP))
-              .when(!from_column, |menu| menu.top(slot.bottom() + BAR_BORDER + MENU_GAP))
+              // The title band's button has the band's border under it; the column's button does not.
+              .top(slot.bottom() + if from_column { MENU_GAP } else { BAR_BORDER + MENU_GAP })
               .bg(colors(cx).background)
               .border_1()
               .border_color(theme.border)

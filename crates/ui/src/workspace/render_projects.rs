@@ -3,7 +3,7 @@
 use super::*;
 
 impl Workspace {
-  /// The left rail keeps the activity buttons at the top and the update and Settings controls at the bottom.
+  /// The left rail keeps the activity buttons at the top, and the update and the profile (whose menu holds Settings) at the bottom.
   pub(super) fn render_project_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     v_flex()
@@ -14,9 +14,9 @@ impl Workspace {
       .bg(crate::theme::surface(palette.rail, cx))
       .pb_2()
       .gap_2()
-      // A long list of extension buttons scrolls independently so the settings button stays reachable.
+      // A long list of extension buttons scrolls independently so the profile button stays reachable.
       .child(div().id("activity-buttons").flex_1().min_h_0().w_full().overflow_y_scroll().child(self.render_activity_row(cx)))
-      // Keep the update visible below the scrollable activities and above Settings.
+      // Keep the update visible below the scrollable activities and above the profile.
       .child(
         v_flex()
           .flex_none()
@@ -24,16 +24,13 @@ impl Workspace {
           .gap_1()
           .children(self.render_update_button(cx))
           .child(self.render_profile_avatar(cx))
-          .child(activity_tab("rail-settings", Icon::empty().path("icons/settings.svg"), "Settings", false, &palette, |_, window, cx| {
-            window.dispatch_action(Box::new(crate::OpenSettings), cx)
-          }))
           // An account that lost a permission is told at the button that leads to it.
           .children(self.account_badge(cx)),
       )
   }
 
   /// The title band beside the window buttons: the project selector. The profile's mark is at the bottom of
-  /// the rail, over Settings.
+  /// the rail.
   pub(super) fn render_project_switcher(&self, width: Option<Pixels>, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
       .h_full()

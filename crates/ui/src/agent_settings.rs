@@ -2,7 +2,7 @@
 //! command line.
 
 use crate::{
-  assistants::{assistants, configured, named, Assistant, Choice},
+  assistants::{assistants, configured, Assistant, Choice},
   components::soft_input,
   settings::{SettingsModel, Store},
   settings_window::{card, group, row},
@@ -144,8 +144,14 @@ impl AgentSettings {
   /// A menu button that picks one of a few names; the empty name is the agent's own choice.
   fn pick(&self, id: &'static str, choices: &[Choice], current: &str, set: impl Fn(&mut AgentPreferences, String) + Clone + 'static) -> AnyElement {
     let names: Vec<String> = std::iter::once(String::new()).chain(choices.iter().map(|choice| choice.name.clone())).collect();
-    let shown = |name: &str| if name.is_empty() { "Agent default".to_string() } else { name.to_string() };
-    let label = shown(if named(choices, current).is_some() { current } else { "" });
+    // A choice is listed by what it is called, and kept by its name.
+    let titles: Vec<(String, String)> =
+      choices.iter().map(|choice| (choice.name.clone(), choice.title.clone().unwrap_or_else(|| choice.name.clone()))).collect();
+    let shown = move |name: &str| {
+      let title = titles.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, title)| title.clone());
+      title.unwrap_or_else(|| "Agent default".to_string())
+    };
+    let label = shown(current);
     let (current, store) = (current.to_string(), self.store.clone());
     Button::new(id)
       .small()
@@ -338,7 +344,8 @@ impl AgentSettings {
         row(
           "Runs in",
           "A new worktree keeps the agent's edits off your branch.",
-          self.segments("agent-runs", &[("Local", false), ("Worktree", true)], agents.worktree, |agents, value| agents.worktree = value),
+          self
+            .segments("agent-runs", &[("Current checkout", false), ("New worktree", true)], agents.worktree, |agents, value| agents.worktree = value),
           &palette,
         ),
       ],

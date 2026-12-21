@@ -490,12 +490,9 @@ pub struct Workspace {
   navigator_project_filter: Vec<PathBuf>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
-  /// Whether the groups of working and of settled conversations at the foot of the column are open.
-  navigator_working_open: bool,
   /// The last change of a conversation's place, offered at the foot of the thread column to be taken back for a few seconds.
   navigator_undo: Option<navigator::Undo>,
   _navigator_undo_expiry: Option<Task<()>>,
-  navigator_settled_open: bool,
   activity_projects: HashSet<PathBuf>,
   activity_programs: HashSet<SharedString>,
   activity_folded: HashSet<ws_conversation::Status>,
@@ -836,10 +833,8 @@ impl Workspace {
       project_filter: project_filter.clone(),
       navigator_project_filter: Vec::new(),
       navigator_archived: false,
-      navigator_working_open: true,
       navigator_undo: None,
       _navigator_undo_expiry: None,
-      navigator_settled_open: false,
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
       activity_folded: HashSet::new(),

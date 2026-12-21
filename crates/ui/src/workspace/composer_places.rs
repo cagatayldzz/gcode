@@ -1,77 +1,32 @@
-//! The row under the message box: the project and its folder or a new worktree at the left, and the branch at the right.
+//! The row under the message box: the project's folder or a new worktree at the left, the branch and the permissions at the right.
 
 use super::{composer::Composer, *};
-use crate::{activity_state::age, project_setup::SetupMode};
+use crate::activity_state::age;
 use gpui_kit::component::input::Input;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ws_git::BranchEntry;
 
-/// The two places a conversation can work in: a label, what it means, an icon and whether it is a new worktree.
-const PLACES: [(&str, &str, &str, bool); 2] = [
-  ("Worktree", "Its own branch and copy of the files", "icons/git-fork.svg", true),
-  ("Local", "The project's folder: files and branch are shared", "icons/laptop.svg", false),
-];
+/// The two places a conversation can work in: a label, an icon and whether it is a new worktree.
+const PLACES: [(&str, &str, bool); 2] = [("Current checkout", "icons/folder.svg", false), ("New worktree", "icons/folder-git-2.svg", true)];
 
-/// A soft pill with a caret, larger than the Kit's small size, so that the choices under the box are easy to hit: a faint fill and
-/// edge, and the Kit's own hover.
+/// A quiet button of the row under the box: an icon and a name, filled only under the pointer.
 fn chip(id: &'static str, cx: &App) -> Button {
-  let palette = colors(cx);
-  Button::new(id)
-    .ghost()
-    .h_9()
-    .px_3()
-    .rounded_lg()
-    .border_1()
-    .border_color(palette.border)
-    // Drawn the way it looks under the pointer, so that it reads as a control before it is touched.
-    .bg(palette.hover)
-    .text_color(palette.text)
-    .dropdown_caret(true)
+  Button::new(id).ghost().small().cursor_pointer().text_color(cx.theme().muted_foreground)
 }
 
 impl Workspace {
-  /// The choices about where the conversation runs.
+  /// The row about where the conversation runs: the folder or a new worktree at the left, the branch and the permissions at the right.
   pub(super) fn render_places(&self, composer: &Composer, cx: &mut Context<Self>) -> AnyElement {
     let workspace = cx.entity();
-    let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
-    let name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
-    let project = chip("composer-project", cx).icon(Icon::new(IconName::Folder)).label(name).dropdown_menu({
-      let (workspace, current) = (workspace.clone(), composer.project.clone());
-      move |mut menu, _, _| {
-        for (path, name) in &projects {
-          let (workspace, path) = (workspace.clone(), path.clone());
-          menu = menu.item(
-            PopupMenuItem::new(name.clone())
-              .checked(current == path)
-              .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.open_composer(path.clone(), window, cx))),
-          );
-        }
-        let entry = |label: &'static str, icon: &'static str, mode: SetupMode| {
-          let workspace = workspace.clone();
-          PopupMenuItem::new(label)
-            .icon(Icon::empty().path(icon))
-            .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.show_project_setup(Some(mode), window, cx)))
-        };
-        menu.separator().item(entry("Open folder…", "icons/folder-input.svg", SetupMode::Import)).item(entry(
-          "Clone from URL…",
-          "icons/git-fork.svg",
-          SetupMode::Clone,
-        ))
-      }
-    });
-
     let worktree = composer.worktree;
-    let (label, icon) = if worktree { ("Worktree", "icons/git-fork.svg") } else { ("Local", "icons/laptop.svg") };
-    let place = chip("composer-place", cx).icon(Icon::empty().path(icon)).label(label).dropdown_menu({
-      let workspace = workspace.clone();
-      move |mut menu, _, _| {
-        for (label, meaning, icon, choice) in PLACES {
+    let (label, icon, _) = PLACES[usize::from(worktree)];
+    // The folder of project-less threads is no repository, so there is no place to choose.
+    let place = (composer.project != super::navigator::threads_dir()).then(|| {
+      chip("composer-place", cx).icon(Icon::empty().path(icon)).label(label).dropdown_menu(move |mut menu, _, _| {
+        menu = menu.label("Workspace");
+        for (label, icon, choice) in PLACES {
           let workspace = workspace.clone();
-          let item = PopupMenuItem::element(move |_, cx| {
-            let muted = cx.theme().muted_foreground;
-            v_flex().w_64().py_1().child(label).child(div().text_xs().text_color(muted).child(meaning))
-          });
-          menu = menu.item(item.icon(Icon::empty().path(icon)).checked(worktree == choice).on_click(move |_, _, cx| {
+          menu = menu.item(PopupMenuItem::new(label).icon(Icon::empty().path(icon)).checked(worktree == choice).on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               if let Some(composer) = &mut this.composer {
                 composer.worktree = choice;
@@ -81,18 +36,19 @@ impl Workspace {
           }));
         }
         menu
-      }
+      })
     });
 
-    // The project and the place at the left, the branch at the right, in the width of the message box.
+    // As wide as the message box, inset so that the icons line up with those inside it.
     h_flex()
       .w_full()
-      .max_w(rems(40.))
+      .max_w(rems(46.))
+      .px_2()
       .gap_2()
       .items_center()
       .justify_between()
-      .child(h_flex().gap_2().items_center().child(project).child(place))
-      .children(self.render_branch_choice(composer, cx))
+      .child(div().children(place))
+      .child(h_flex().gap_2().items_center().children(self.render_branch_choice(composer, cx)).children(self.render_permissions(composer, cx)))
       .into_any_element()
   }
 
@@ -128,7 +84,7 @@ impl Workspace {
         let muted = cx.theme().muted_foreground;
         // Another branch is only a starting point for a new worktree: the project's folder is never switched from here.
         if !worktree {
-          return v_flex().w_72().child(Label::new("Choose Worktree to start from another branch").text_color(muted)).into_any_element();
+          return v_flex().w_72().child(Label::new("Choose New worktree to start from another branch").text_color(muted)).into_any_element();
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
         let row = |entry: &BranchEntry| {

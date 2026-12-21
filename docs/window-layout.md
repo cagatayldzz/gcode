@@ -20,7 +20,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
 The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
-at the bottom the update badge, the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*) and Settings, with a
+at the bottom the update badge, the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
@@ -32,17 +32,19 @@ new conversation) is drawn over the band through `terminal_overlay`, opaque, so 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (both at the bottom left of the column, the funnel's menu opening upward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Conversations at work and ones set as Done sit in two folding groups (Working, Settled) at the foot of the column. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel at the left and the new-thread button at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first; one at work shows a spinner. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation. The main area shows a timeline of every conversation with an assistant (a terminal whose program reports its work in the
 title) grouped by status as on a project board: **Draft**, **Todo**, **In progress**, **In review** and **Done**, each heading (shown only while the status holds a conversation)
 a filled band on one vertical line of status marks. A row's mark sets a conversation's status, saved with it; a new message makes it follow
 what the conversation does again. A row also shows its project, assistant, branch, changed lines and age in columns.
 
-**New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area over a still field of characters
-(`backdrop.rs`): a message box with the assistant, its model and mode (`assets/assistants.json`, less the assistants the project
-switched off) and attached files as `@` mentions. Under it: the machine (this computer only), the project (or open or clone another),
-**Worktree** (the default where the project has a commit) or **Local**, and a searchable list of local branches a worktree can start from. A new worktree goes under `worktrees/` in
+**New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
+the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
+the box opens the card of `model_card.rs`: a rail with the starred models and the assistants (`assets/assistants.json`, less the
+ones the project switched off), a searchable list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*), the reasoning levels and the permissions. Under the box:
+**Current checkout** or **New worktree** (the default where the project has a commit), a searchable list of local branches a
+worktree can start from, and the permissions again. A new worktree goes under `worktrees/` in
 the data directory on a new branch named from the message, its steps shown while they run.
 
 **Conversation** (`chat.rs`, `workspace/chats.rs`, the `ws-conversation` crate). An assistant that talks in JSON lines is shown as a

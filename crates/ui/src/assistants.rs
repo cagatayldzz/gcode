@@ -1,6 +1,7 @@
 //! The command line assistants a conversation can be started with, and the shell line that starts one. The list is data
 //! (`assets/assistants.json`), so it changes without code.
 
+use crate::model_catalog::{self, Catalog, Format, Found};
 use serde::Deserialize;
 use ws_storage::AgentPreferences;
 
@@ -23,6 +24,9 @@ pub(crate) struct Assistant {
   /// The option that goes on with an earlier session.
   #[serde(default)]
   pub resume_flag: Option<String>,
+  /// How the program is asked for its models; without it the list below is all there is.
+  #[serde(default)]
+  pub catalog: Option<CatalogSource>,
   /// The models that can be asked for; without a choice the assistant uses its own default.
   #[serde(default)]
   pub models: Vec<Choice>,
@@ -37,6 +41,13 @@ pub(crate) struct Assistant {
   pub account: Option<AccountCommands>,
 }
 
+/// The arguments that make a program list its models, and how to read the answer.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct CatalogSource {
+  pub format: Format,
+  pub args: Vec<String>,
+}
+
 /// The variable that moves an assistant's sign-in to another folder, and the arguments that sign in, out and report it.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct AccountCommands {
@@ -47,10 +58,22 @@ pub(crate) struct AccountCommands {
 }
 
 /// One model or mode: its name and the fixed options that ask for it.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct Choice {
   pub name: String,
   pub args: Vec<String>,
+  /// What the choice is called on screen, when `name` (the value kept in the preferences) does not say enough.
+  #[serde(default)]
+  pub title: Option<String>,
+  /// What a mode lets the assistant do.
+  #[serde(default)]
+  pub description: Option<String>,
+  /// The names of the reasoning levels a model takes; empty takes them all.
+  #[serde(default)]
+  pub levels: Vec<String>,
+  /// A further model, shown when more are asked for.
+  #[serde(default)]
+  pub more: bool,
 }
 
 /// Every known assistant.
@@ -58,8 +81,54 @@ pub(crate) fn assistants() -> Vec<Assistant> {
   serde_json::from_str(include_str!("../assets/assistants.json")).unwrap_or_default()
 }
 
+/// The reasoning levels from the lightest to the heaviest, as programs name them and as they are shown.
+const LEVELS: [(&str, &str); 7] =
+  [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("ultra", "Ultra"), ("persistent", "Persistent")];
+
+/// How a reasoning level is shown; a new one keeps the program's name.
+fn level_name(level: &str) -> String {
+  LEVELS.iter().find(|(id, _)| *id == level).map_or_else(|| level.to_string(), |(_, name)| name.to_string())
+}
+
+/// The arguments that ask a program for a reasoning level.
+fn level_args(format: Format, level: &str) -> Vec<String> {
+  match format {
+    Format::Claude => vec!["--effort".into(), level.into()],
+    Format::Codex => vec!["-c".into(), format!("model_reasoning_effort={level}")],
+  }
+}
+
+/// Replaces the built-in models and reasoning levels with the ones the installed program reports.
+pub(crate) fn apply_found(assistant: &mut Assistant, found: &[Found]) {
+  let Some(format) = assistant.catalog.as_ref().map(|source| source.format) else { return };
+  assistant.models = found
+    .iter()
+    .map(|model| Choice {
+      name: model.name.clone(),
+      args: vec!["--model".into(), model.name.clone()],
+      title: Some(model.title.clone()),
+      levels: model.efforts.iter().map(|level| level_name(level)).collect(),
+      more: model.more,
+      ..Default::default()
+    })
+    .collect();
+  // Every level some model takes, in order of weight.
+  let mut levels: Vec<&str> = Vec::new();
+  for level in found.iter().flat_map(|model| &model.efforts) {
+    if !levels.contains(&level.as_str()) {
+      levels.push(level);
+    }
+  }
+  levels.sort_by_key(|level| LEVELS.iter().position(|(id, _)| id == level).unwrap_or(LEVELS.len()));
+  if !levels.is_empty() {
+    assistant.efforts =
+      levels.into_iter().map(|level| Choice { name: level_name(level), args: level_args(format, level), ..Default::default() }).collect();
+  }
+}
+
 /// Every known assistant with what the user changed on it applied.
 pub(crate) fn configured(preferences: &AgentPreferences) -> Vec<Assistant> {
+  let Catalog { models, .. } = model_catalog::current();
   assistants()
     .into_iter()
     .map(|mut assistant| {
@@ -73,6 +142,9 @@ pub(crate) fn configured(preferences: &AgentPreferences) -> Vec<Assistant> {
       }
       assistant.prompt_flag = text(&changed.prompt_flag).or(assistant.prompt_flag);
       assistant.resume_flag = text(&changed.resume_flag).or(assistant.resume_flag);
+      if let Some(found) = models.get(&assistant.id) {
+        apply_found(&mut assistant, found);
+      }
       assistant
     })
     .collect()
@@ -83,9 +155,10 @@ pub(crate) fn enabled(preferences: &AgentPreferences) -> Vec<Assistant> {
   configured(preferences).into_iter().filter(|assistant| !preferences.provider(&assistant.id).disabled).collect()
 }
 
-/// The choice with this name.
+/// The choice with this name. Case does not matter: a preference saved from the built-in list says "Opus" where the program says
+/// "opus".
 pub(crate) fn named(choices: &[Choice], name: &str) -> Option<usize> {
-  choices.iter().position(|choice| choice.name == name)
+  choices.iter().position(|choice| choice.name.eq_ignore_ascii_case(name))
 }
 
 /// The mode a new conversation starts in: plan mode when asked for and offered, else the chosen one.
@@ -104,7 +177,12 @@ pub(crate) fn command_line(assistant: &Assistant, options: &[&Choice], message: 
   let mut line = assistant.program.clone();
   for word in options.iter().flat_map(|choice| &choice.args) {
     line.push(' ');
-    line.push_str(word);
+    // A word the shell would read as something else, such as brackets, is quoted.
+    let plain = word.chars().all(|one| one.is_ascii_alphanumeric() || "._:/=-".contains(one));
+    match plain {
+      true => line.push_str(word),
+      false => line.push_str(&quoted(word)),
+    }
   }
   if !message.trim().is_empty() {
     if let Some(flag) = &assistant.prompt_flag {

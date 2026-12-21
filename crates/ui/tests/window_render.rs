@@ -2200,3 +2200,29 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   // The conversation belongs to the open project, so no folder for project-less threads is made.
   assert!(!data.path().join("threads").exists());
 }
+
+/// The new conversation window draws, its model card opens, and a star put on a model is kept in the preferences.
+#[gpui_kit::test]
+fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Each click changes what the next frame shows, so every step draws before it clicks.
+  for id in ["composer-model", "pick-star-claude/Opus", "pick-tab-favorites", "pick-mode-button", "pick-mode-Full"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("pick-star-claude/Opus").is_some(), "the starred model is listed under Favorites");
+    assert!(window.try_find("pick-star-claude/Sonnet").is_none());
+  })
+  .unwrap();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
+  let favorites = saved.pointer("/agents/favorites").or_else(|| saved.pointer("/data/agents/favorites"));
+  assert_eq!(favorites, Some(&serde_json::json!(["claude/Opus"])), "{saved}");
+}

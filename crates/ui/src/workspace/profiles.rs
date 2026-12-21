@@ -18,7 +18,7 @@ impl Workspace {
     &self.focus_handle
   }
 
-  /// The profile's round mark at the bottom of the rail, over Settings: the profiles to switch to, how to manage them, Settings and the
+  /// The profile's round mark at the bottom of the rail: the profiles to switch to, how to manage them, Settings and the
   /// way out. The menu opens over the button.
   pub(super) fn render_profile_avatar(&self, cx: &App) -> impl IntoElement {
     let current = self.profile.id.clone();
@@ -47,7 +47,7 @@ impl Workspace {
           .line_height(relative(1.))
           .child(initial),
       )
-      .tooltip(self.profile.name.clone())
+      .tooltip(SharedString::from(format!("{} · Profile and settings", self.profile.name)))
       .accessibility_label(SharedString::from(format!("Profile: {}", self.profile.name)))
       .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
   }
