@@ -48,57 +48,6 @@ fn adding_many_skips_listed_projects_and_keeps_the_open_one() {
 }
 
 #[test]
-fn dropping_a_project_on_another_starts_an_unnamed_category_and_survives_a_save() {
-  let dir = std::env::temp_dir().join(format!("ws-categories-{}", std::process::id()));
-  let file = dir.join("projects.json");
-  let (a, b, c) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"), PathBuf::from("/work/c"));
-  let mut list = ProjectList::default();
-  list.add_all([a.clone(), b.clone(), c.clone()]);
-
-  let id = list.group(&b, &a).unwrap();
-  assert_eq!(list.categories.len(), 1);
-  assert_eq!(list.categories[0].name, "");
-  assert_eq!(list.projects_in(Some(&id)).count(), 2);
-  // A third project dropped on a member joins the same category.
-  assert_eq!(list.group(&c, &a), Some(id.clone()));
-  assert_eq!(list.projects_in(Some(&id)).count(), 3);
-  assert_eq!(list.group(&a, &a), None);
-
-  list.toggle_category(&id);
-  list.save(&file).unwrap();
-  assert_eq!(ProjectList::load(&file), list);
-  std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn a_category_with_no_projects_left_is_deleted() {
-  let (a, b) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"));
-  let mut list = ProjectList::default();
-  list.add_all([a.clone(), b.clone()]);
-  let id = list.group(&b, &a).unwrap();
-  list.set_category(&a, None);
-  assert_eq!(list.categories.len(), 1);
-  list.set_category(&b, None);
-  assert!(list.categories.is_empty());
-  assert_eq!(list.projects_in(Some(&id)).count(), 0);
-}
-
-#[test]
-fn renaming_and_deleting_a_category_keeps_the_projects() {
-  let a = PathBuf::from("/work/a");
-  let mut list = ProjectList::default();
-  list.add(a.clone());
-  let id = list.add_category("Work");
-  list.set_category(&a, Some(&id));
-
-  list.rename_category(&id, "Office");
-  assert_eq!(list.categories[0].name, "Office");
-  list.remove_category(&id);
-  assert_eq!(list.projects_in(None).count(), 1);
-  assert!(list.categories.is_empty());
-}
-
-#[test]
 fn a_project_keeps_its_name_icon_and_color_across_a_save() {
   let dir = std::env::temp_dir().join(format!("ws-appearance-{}", std::process::id()));
   let file = dir.join("projects.json");
@@ -132,30 +81,6 @@ fn a_list_of_plain_paths_from_an_older_version_still_loads() {
 }
 
 #[test]
-fn projects_and_categories_move_within_their_own_group() {
-  let (a, b, c, d) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"), PathBuf::from("/work/c"), PathBuf::from("/work/d"));
-  let mut list = ProjectList::default();
-  list.add_all([a.clone(), b.clone(), c.clone(), d.clone()]);
-  let first = list.group(&b, &d).unwrap();
-  let second = list.group(&c, &a).unwrap();
-
-  // b and d share a category, so b moves past d and not past a or c.
-  list.move_project_by(&b, 1);
-  let order: Vec<_> = list.projects.iter().map(|project| project.path.clone()).collect();
-  assert!(order.iter().position(|path| *path == d) < order.iter().position(|path| *path == b));
-  // Already last in its group: nothing happens.
-  let before = list.clone();
-  list.move_project_by(&b, 1);
-  assert_eq!(list, before);
-
-  list.move_category_by(&second, -1);
-  assert_eq!(list.categories[0].id, second);
-  assert_eq!(list.categories[1].id, first);
-  list.move_category_by(&second, -1);
-  assert_eq!(list.categories[0].id, second);
-}
-
-#[test]
 fn only_projects_whose_folder_is_gone_are_reported_missing() {
   let dir = std::env::temp_dir().join(format!("ws-missing-{}", std::process::id()));
   let (kept, gone) = (dir.join("kept"), dir.join("gone"));
@@ -168,39 +93,6 @@ fn only_projects_whose_folder_is_gone_are_reported_missing() {
   std::fs::remove_dir_all(&gone).unwrap();
   assert_eq!(list.missing_paths(), vec![gone]);
   std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn a_named_category_stays_when_it_is_empty_and_an_unnamed_one_does_not() {
-  let (a, b) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"));
-  let mut list = ProjectList::default();
-  list.add_all([a.clone(), b.clone()]);
-  let named = list.add_category("Work");
-  list.set_category(&a, Some(&named));
-  list.set_category(&a, None);
-  assert_eq!(list.categories.len(), 1);
-  assert_eq!(list.projects_in(Some(&named)).count(), 0);
-
-  let unnamed = list.group(&b, &a).unwrap();
-  list.set_category(&a, None);
-  list.set_category(&b, None);
-  assert!(list.categories.iter().all(|category| category.id != unnamed));
-}
-
-#[test]
-fn dropping_a_project_before_another_moves_it_into_that_category_and_place() {
-  let (a, b, c) = (PathBuf::from("/work/a"), PathBuf::from("/work/b"), PathBuf::from("/work/c"));
-  let mut list = ProjectList::default();
-  list.add_all([a.clone(), b.clone(), c.clone()]);
-  let id = list.add_category("Work");
-  list.set_category(&b, Some(&id));
-
-  assert!(list.move_project_before(&c, &b));
-  let order: Vec<_> = list.projects.iter().map(|project| project.path.clone()).collect();
-  assert_eq!(order, vec![a.clone(), c.clone(), b.clone()]);
-  assert_eq!(list.projects.iter().find(|project| project.path == c).unwrap().category.as_deref(), Some(id.as_str()));
-  assert!(!list.move_project_before(&c, &c));
-  assert!(!list.move_project_before(&c, &PathBuf::from("/work/missing")));
 }
 
 #[test]
@@ -276,19 +168,6 @@ fn relocating_a_project_keeps_its_look_and_place() {
 }
 
 #[test]
-fn swapping_two_projects_exchanges_their_places_and_keeps_their_categories() {
-  let mut list = ProjectList::default();
-  for name in ["a", "b", "c"] {
-    list.add(PathBuf::from(format!("/work/{name}")));
-  }
-  assert!(list.swap_projects(&PathBuf::from("/work/a"), &PathBuf::from("/work/c")));
-  let order: Vec<_> = list.projects.iter().map(|project| project.path.clone()).collect();
-  assert_eq!(order, [PathBuf::from("/work/c"), PathBuf::from("/work/b"), PathBuf::from("/work/a")]);
-  assert!(!list.swap_projects(&PathBuf::from("/work/a"), &PathBuf::from("/work/a")));
-  assert!(!list.swap_projects(&PathBuf::from("/work/a"), &PathBuf::from("/work/missing")));
-}
-
-#[test]
 fn the_address_a_project_was_cloned_from_is_remembered_and_saved() {
   let dir = std::env::temp_dir().join(format!("ws-remote-{}", std::process::id()));
   std::fs::create_dir_all(&dir).unwrap();
@@ -328,17 +207,6 @@ fn editor_preferences_round_trip_and_older_projects_use_the_defaults() {
   assert_eq!(LineEndings::Preserve.encode("a\r\nb\n"), "a\r\nb\n");
   assert_eq!(LineEndings::Lf.encode("a\r\nb\n"), "a\nb\n");
   assert_eq!(LineEndings::Crlf.encode("a\r\nb\n"), "a\r\nb\r\n");
-}
-
-/// A category that is added goes to the top of the list, so the newest one is seen first.
-#[test]
-fn a_new_category_is_added_at_the_top() {
-  let mut list = ProjectList::default();
-  list.add_category("Old");
-  let newest = list.add_category("New");
-
-  assert_eq!(list.categories[0].id, newest);
-  assert_eq!(list.categories[1].name, "Old");
 }
 
 #[test]

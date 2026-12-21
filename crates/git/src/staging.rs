@@ -30,11 +30,6 @@ impl StageDiff {
     String::from_utf8_lossy(&self.patch).into_owned()
   }
 
-  /// Identify a patch synthesized for a file not yet recorded in the index.
-  pub fn is_untracked(&self) -> bool {
-    self.untracked
-  }
-
   /// Tell the caller whether the patch contains anything to display or apply.
   pub fn has_changes(&self) -> bool {
     self.untracked || !self.patch.is_empty()

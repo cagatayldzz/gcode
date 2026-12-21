@@ -33,8 +33,8 @@ use std::{
   sync::{Arc, Mutex},
 };
 use ws_extensions::{
-  ButtonStyle, Capability, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle, Tone, View,
-  NOT_TRUSTED,
+  ButtonStyle, Capability, Confirm, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle, Tone,
+  View, NOT_TRUSTED,
 };
 use ws_hosting::{Accounts, RepoRef};
 
@@ -343,7 +343,12 @@ impl PanelView {
   /// Asks the user to confirm an action of a row's menu when it has a question, then sends it to the panel.
   fn choose_action(&mut self, item: &str, action: &ItemAction, window: &mut Window, cx: &mut Context<Self>) {
     let event = Event::Menu { item: item.to_string(), action: action.id.clone() };
-    let Some(confirm) = action.confirm.clone() else {
+    self.confirm_then_send(event, action.confirm.clone(), window, cx);
+  }
+
+  /// Sends an event at once, or after the user agreed to the question that comes with it.
+  fn confirm_then_send(&mut self, event: Event, confirm: Option<Confirm>, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(confirm) = confirm else {
       self.send_event(event, cx);
       return;
     };
@@ -433,6 +438,7 @@ impl PanelView {
         Effect::Error(message) => window.push_notification(crate::failure(message), cx),
         Effect::OpenUrl(url) => cx.open_url(&url),
         Effect::PickImage => self.pick_image(cx),
+        Effect::PickFile { id, prompt } => self.pick_file(id, prompt, cx),
         // The view does not own the Settings window, so it tells the workspace that holds it.
         Effect::OpenAccounts => cx.emit(PanelViewEvent::OpenAccounts),
         Effect::AskTrust => cx.emit(PanelViewEvent::AskTrust),
@@ -469,6 +475,17 @@ impl PanelView {
     if current {
       self.pump(cx);
     }
+  }
+
+  /// Asks the user for a file and tells the panel which one was chosen.
+  fn pick_file(&mut self, id: String, prompt: String, cx: &mut Context<Self>) {
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt.into()) });
+    cx.spawn(async move |this, cx| {
+      let Ok(Ok(Some(paths))) = picked.await else { return };
+      let Some(path) = paths.into_iter().next() else { return };
+      let _ = this.update(cx, |this, cx| this.send_event(Event::File { id, path }, cx));
+    })
+    .detach();
   }
 
   /// Asks the user for an image file and hands its bytes to the panel as an attachment.
@@ -621,7 +638,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       div().flex_none().px_1p5().rounded_md().bg(color.opacity(0.14)).text_size(FONT_SIZE_SM).text_color(color).child(text.clone()).into_any_element()
     }
     Node::Heading { text, count } => section_heading(text.clone(), (!count.is_empty()).then(|| count.clone().into()), &palette).into_any_element(),
-    Node::Button { id, label, icon, style, disabled, tooltip } => {
+    Node::Button { id, label, icon, style, disabled, tooltip, confirm } => {
       let button = Button::new(SharedString::from(format!("{}-{id}", data.key))).disabled(*disabled);
       // An icon-only button is as large as the toolbar buttons of the explorer, so it is easy to hit.
       let button = if label.is_empty() { button.ghost().small() } else { button.small().label(label.clone()) };
@@ -638,7 +655,10 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
           button.icon(if label.is_empty() { glyph.text_color(cx.theme().muted_foreground) } else { glyph.size_4() })
         })
         .when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()).accessibility_label(tooltip.clone()))
-        .on_click(send(Event::Click(id.clone())))
+        .on_click({
+          let (view, event, confirm) = (view.clone(), Event::Click(id.clone()), confirm.clone());
+          move |_, window, cx| view.update(cx, |this, cx| this.confirm_then_send(event.clone(), confirm.clone(), window, cx))
+        })
         .into_any_element()
     }
     Node::Input { id, fill, attach, .. } => match data.fields.get(id) {

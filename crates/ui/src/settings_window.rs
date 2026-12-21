@@ -12,9 +12,8 @@ use crate::{
   disk_usage::DiskUsage,
   language_servers::LanguageServers,
   profiles::ProfileManager,
-  project_manager::ProjectManager,
   secrets_list::SecretsList,
-  settings::{activity_layout, activity_row, choose_projects_folder, SettingsModel, Store},
+  settings::{choose_projects_folder, SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   trust_list::TrustList,
   updates::UpdatePanel,
@@ -52,12 +51,10 @@ pub(crate) enum Page {
   Editor,
   Shortcuts,
   LanguageServers,
-  ActivityBar,
   Agents,
   AgentAccounts,
   Automations,
   ProjectsFolder,
-  Projects,
   Profiles,
   Accounts,
   Secrets,
@@ -69,16 +66,16 @@ pub(crate) enum Page {
 
 /// The headings of the list on the left and the pages under each.
 const SECTIONS: [(&str, &[Page]); 6] = [
-  ("Application", &[Page::General, Page::Appearance, Page::Editor, Page::Shortcuts, Page::LanguageServers, Page::ActivityBar]),
+  ("Application", &[Page::General, Page::Appearance, Page::Editor, Page::Shortcuts, Page::LanguageServers]),
   ("Agents", &[Page::Agents, Page::AgentAccounts, Page::Automations]),
-  ("Workspace", &[Page::ProjectsFolder, Page::Projects, Page::Profiles]),
+  ("Workspace", &[Page::ProjectsFolder, Page::Profiles]),
   ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust, Page::Backup]),
   ("Labs", &[Page::Experimental]),
   ("Product", &[Page::About]),
 ];
 
 impl Page {
-  /// The page a caller names ("Git accounts", "Projects", …); General when the name is not known.
+  /// The page a caller names ("Git accounts", "Backup", …); General when the name is not known.
   pub(crate) fn named(name: &str) -> Self {
     SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().find(|page| page.label() == name).unwrap_or(Self::General)
   }
@@ -91,9 +88,7 @@ impl Page {
       Self::Editor => "Editor",
       Self::Shortcuts => "Keyboard shortcuts",
       Self::LanguageServers => "Language servers",
-      Self::ActivityBar => "Activity bar",
       Self::ProjectsFolder => "Projects folder",
-      Self::Projects => "Projects",
       Self::Profiles => "Profiles",
       Self::Accounts => "Git accounts",
       Self::Agents => "Agents",
@@ -115,9 +110,7 @@ impl Page {
       Self::Editor => "icons/code.svg",
       Self::Shortcuts => "icons/keyboard.svg",
       Self::LanguageServers => "icons/server.svg",
-      Self::ActivityBar => "icons/panel-left.svg",
       Self::ProjectsFolder => "icons/folder-cog.svg",
-      Self::Projects => "icons/folder-git-2.svg",
       Self::Profiles => "icons/users.svg",
       Self::Accounts => "icons/key-round.svg",
       Self::Agents => "icons/bot.svg",
@@ -139,11 +132,7 @@ impl Page {
       Self::Appearance => "Theme, colors and fonts of the app.".into(),
       Self::Editor => "How files are saved and shown, and how commits are written.".into(),
       Self::LanguageServers => "The programs that find errors, complete and navigate code. Each is off until you turn it on, here or from the notice that offers it when you first open a file of that language. A server runs code of its project, so it starts only in a trusted project. Nothing is installed for you.".into(),
-      Self::ActivityBar => "Order the buttons of the bar at the left edge and choose which ones show. A hidden button's shortcut still works.".into(),
       Self::ProjectsFolder => "Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu. See what the projects take on disk and clean the build output.".into(),
-      Self::Projects => {
-        "The projects of the menu in the title bar: rename, recolor, reorder, group or remove them. Right-click a project in that menu to move it to a category.".into()
-      }
       Self::Profiles => "Each profile keeps its own projects, settings and connected accounts, like a browser profile. Choose one from the Profiles menu to open its window.".into(),
       Self::Agents => "The coding agents you use, and what a new conversation starts with.".into(),
       Self::AgentAccounts => "The sign-ins of your agents. New conversations start on the marked one.".into(),
@@ -168,9 +157,7 @@ impl Page {
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
       Self::Editor => "auto save minimap conventional commits",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
-      Self::ActivityBar => "buttons order show hide sidebar rail shortcut",
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
-      Self::Projects => "list rename color icon category group reorder remove menu title bar",
       Self::Profiles => "profile window accounts separate",
       Self::Agents => "agent assistant claude codex opencode model effort permission mode plan chat worktree command provider default",
       Self::AgentAccounts => "agent account sign in out login usage limit",
@@ -199,7 +186,6 @@ pub(crate) struct SettingsWindow {
   /// The window of the application that does what some settings ask for (adding projects).
   workspace: Entity<Workspace>,
   fallback_dir: PathBuf,
-  projects: Entity<ProjectManager>,
   profiles: Entity<ProfileManager>,
   accounts: Entity<AccountsList>,
   secrets: Entity<SecretsList>,
@@ -228,7 +214,6 @@ impl SettingsWindow {
     model: Entity<SettingsModel>,
     workspace: Entity<Workspace>,
     fallback_dir: PathBuf,
-    projects: Entity<ProjectManager>,
     profiles: Entity<ProfileManager>,
     accounts: Entity<AccountsList>,
     updates: Entity<UpdatePanel>,
@@ -273,7 +258,6 @@ impl SettingsWindow {
       store: Store(model),
       workspace,
       fallback_dir,
-      projects,
       profiles,
       accounts,
       secrets,
@@ -590,28 +574,6 @@ impl SettingsWindow {
     )
   }
 
-  /// Build the controls for visibility and order of activity buttons.
-  fn activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let layout = activity_layout(&self.store.0, cx);
-    let count = layout.len();
-    let rows: Vec<Div> = layout
-      .into_iter()
-      .enumerate()
-      .map(|(index, (id, name, shown))| div().px_4().py_1p5().child(activity_row(&self.store, index, count, id, name, shown, cx)))
-      .collect();
-    let store = self.store.clone();
-    v_flex().gap_3().child(card(&palette, rows)).child(
-      h_flex().child(
-        Button::new("activity-reset")
-          .label("Reset to default")
-          .small()
-          .outline()
-          .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.activity_bar = Default::default())),
-      ),
-    )
-  }
-
   /// Show the settings view that chooses the projects folder and adds the repositories inside it.
   fn projects_folder_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
@@ -813,9 +775,7 @@ impl SettingsWindow {
       Page::Appearance => self.appearance(cx).into_any_element(),
       Page::Editor => self.editor(cx).into_any_element(),
       Page::LanguageServers => self.language_servers.clone().into_any_element(),
-      Page::ActivityBar => self.activity_bar(cx).into_any_element(),
       Page::ProjectsFolder => v_flex().gap_6().child(self.projects_folder_page(cx)).child(self.disk.clone()).into_any_element(),
-      Page::Projects => self.projects.clone().into_any_element(),
       Page::Profiles => self.profiles.clone().into_any_element(),
       Page::Accounts => self.accounts.clone().into_any_element(),
       Page::Secrets => self.secrets.clone().into_any_element(),

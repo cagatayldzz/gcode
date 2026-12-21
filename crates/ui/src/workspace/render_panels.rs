@@ -472,7 +472,7 @@ impl Workspace {
     let cell = || h_flex().relative().w_full().h_10().flex_none().items_center().justify_center();
     // Anchor the status dot to the square button so its position follows the button's edges.
     let button_frame = || div().relative().size_9().flex_none();
-    let mut buttons: HashMap<String, AnyElement> = HashMap::new();
+    let mut buttons: Vec<AnyElement> = Vec::new();
     // Each button an extension adds, while the extension is switched on.
     for contributed in &self.contributed {
       // The simulator is reached from the plus button of the pane, not from the rail.
@@ -494,11 +494,8 @@ impl Workspace {
       );
       // A view whose script reports a number (the open issues) shows it in the same blue pill.
       let badge = contributed.view.read(cx).badge().filter(|count| *count > 0).map(|count| activity_corner_count(count, cx));
-      buttons.insert(contributed.id.clone(), cell().child(button_frame().child(button).children(badge)).into_any_element());
+      buttons.push(cell().child(button_frame().child(button).children(badge)).into_any_element());
     }
-    let layout = self.settings.read(cx).preferences.activity_bar.clone();
-    let ids = extension_activity_ids(cx);
-    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     // Surface running commands on the rail even when the terminal is hidden or docked below the editor.
     let terminal_active =
       [self.projects.active.clone(), std::env::home_dir()].iter().flatten().any(|root| self.project_has_terminal_activity(root, cx));
@@ -581,7 +578,7 @@ impl Workspace {
       // Terminals are apart from the pages that follow.
       .child(gpui_kit::component::separator::Separator::horizontal().w_5().h_px().my_1().flex_none().color(palette.border))
       .child(extensions)
-      .children(layout.visible(&ids).into_iter().filter_map(|id| buttons.remove(id)))
+      .children(buttons)
   }
 
   /// Shows the Explorer beside the editor. Terminals that fill the window give way; docked ones stay.

@@ -1,7 +1,7 @@
 //! The device picker: the iOS simulators and Android virtual devices in the sidebar, and what choosing one does.
 
-use crate::{android, ios, setup::AndroidSetup, IosDevice};
-use std::sync::Arc;
+use crate::{android, apksim, ios, setup::AndroidSetup, IosDevice};
+use std::{path::Path, sync::Arc};
 use ws_extensions::{ButtonStyle, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, Task, TextStyle, Tone, View};
 
 /// The devices and tools the panel works with; [`System`] is the machine's own, tests use a stand-in.
@@ -22,6 +22,14 @@ pub trait Backend: Send + Sync {
   fn delete_android(&self, name: &str) -> Result<(), String>;
   /// The job that sets up the Android emulator.
   fn android_setup(&self) -> Result<Arc<dyn Task>, String>;
+  /// Whether this machine can run an APK without an emulator.
+  fn apk_runner(&self) -> bool {
+    false
+  }
+  /// Runs one APK without an emulator.
+  fn run_apk(&self, _apk: &Path) -> Result<(), String> {
+    Err("apksim is not available on this machine.".into())
+  }
 }
 
 /// The simulators and the Android SDK of this machine.
@@ -52,6 +60,15 @@ impl Backend for System {
     android::open(&android::emulator_path(), name)
   }
 
+  fn apk_runner(&self) -> bool {
+    apksim::command_line_tool().is_some()
+  }
+
+  fn run_apk(&self, apk: &Path) -> Result<(), String> {
+    let tool = apksim::command_line_tool().ok_or("The Android command-line tool (`android`) was not found.")?;
+    apksim::run(&tool, apk)
+  }
+
   fn delete_android(&self, name: &str) -> Result<(), String> {
     android::delete(&android::emulator_path(), name)
   }
@@ -74,6 +91,12 @@ const OPEN_PREFIX: &str = "open:";
 /// The prefix of the id of a button on the device page that turns the device of the row off.
 const STOP_PREFIX: &str = "stop:";
 
+/// The prefix of the id of the button that deletes the device of a row of the page.
+const DELETE_PREFIX: &str = "delete:";
+
+/// The id of the button that asks for an APK, and of the file that is chosen for it.
+const APK: &str = "apk";
+
 /// The state of the picker.
 pub struct SimulatorPanel {
   backend: Arc<dyn Backend>,
@@ -84,17 +107,29 @@ pub struct SimulatorPanel {
   loaded: bool,
   /// The id of the row that was last opened.
   selected: String,
+  /// Whether an APK can be run here without an emulator.
+  apk_runner: bool,
 }
 
 impl SimulatorPanel {
   /// A picker for the devices of `backend`.
   pub fn new(backend: Arc<dyn Backend>) -> Self {
-    Self { backend, ios: Vec::new(), android: Vec::new(), error: String::new(), android_error: String::new(), loaded: false, selected: String::new() }
+    Self {
+      backend,
+      ios: Vec::new(),
+      android: Vec::new(),
+      error: String::new(),
+      android_error: String::new(),
+      loaded: false,
+      selected: String::new(),
+      apk_runner: false,
+    }
   }
 
   /// Reads both platforms; a missing Android SDK must not hide the devices of the other platform.
   fn load(&mut self) {
     self.loaded = true;
+    self.apk_runner = self.backend.apk_runner();
     (self.ios, self.error) = match self.backend.ios_devices() {
       Ok(devices) => (devices, String::new()),
       Err(message) => (Vec::new(), message),
@@ -194,10 +229,10 @@ impl SimulatorPanel {
     Node::column(children).gap(Gap::Small).pad()
   }
 
-  /// One device of the page as a compact row: its name with where it runs, its state, and the buttons that start it, or open and turn
-  /// off a running one. `stoppable` is for the devices that can be turned off from here.
-  fn page_row(id: &str, name: &str, detail: String, state: &str, running: bool, stoppable: bool) -> Node {
-    let mut buttons = vec![Node::Badge { text: state.to_string(), tone: if running { Tone::Success } else { Tone::Normal } }];
+  /// One device of the page: its name over its system, and the icons that start or show it, turn it off and delete it.
+  /// `stoppable` is for the devices that can be turned off from here, `deletable` for those that can be removed.
+  fn page_row(id: &str, name: &str, detail: String, running: bool, stoppable: bool, deletable: bool) -> Node {
+    let mut buttons = Vec::new();
     if running && stoppable {
       buttons
         .push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/power.svg").tooltip("Turn the device off").button_style(ButtonStyle::Ghost));
@@ -205,29 +240,41 @@ impl SimulatorPanel {
     buttons.push(
       Node::button(format!("{OPEN_PREFIX}{id}"))
         // A running device is shown in this panel, not in a window of its own: the icon says that, not "opens elsewhere".
-        .label(if running { "Show" } else { "Start" })
-        .tooltip(if running { "Show the device in this panel" } else { "Start the device and show it in this panel" })
+        .tooltip(if running { "Show the device in this panel" } else { "Start the device" })
         .icon(if running { "icons/panel-right-open.svg" } else { "icons/play.svg" })
-        .button_style(ButtonStyle::Outline),
+        .button_style(ButtonStyle::Ghost),
     );
+    if deletable {
+      buttons.push(
+        Node::button(format!("{DELETE_PREFIX}{id}")).icon("icons/trash-2.svg").tooltip("Delete the device").button_style(ButtonStyle::Ghost).ask(
+          format!("Delete {name}?"),
+          DELETE_WARNING,
+          "Delete",
+        ),
+      );
+    }
+    let detail = Node::text(detail).style(TextStyle::Small).tone(if running { Tone::Success } else { Tone::Muted });
+    Node::row([Node::column([Node::text(name).style(TextStyle::Bold), detail]).gap(Gap::None), Node::row(buttons).gap(Gap::Small)]).between()
+  }
+
+  /// The row that runs one APK without any virtual device.
+  fn apk_row() -> Node {
     Node::row([
-      Node::column([Node::text(name).style(TextStyle::Bold), Node::text(detail).style(TextStyle::Small).tone(Tone::Muted)]).gap(Gap::None),
-      Node::row(buttons).gap(Gap::Small),
+      Node::column([Node::text("Run an APK").style(TextStyle::Bold), Node::text("No emulator · apksim").style(TextStyle::Small).tone(Tone::Muted)])
+        .gap(Gap::None),
+      Node::button(APK).label("Choose…").tooltip("Experimental. The first run downloads about 600 MB.").button_style(ButtonStyle::Outline),
     ])
     .between()
   }
 
-  /// The page of the main area: a title with the way to read the devices again, then each platform's devices as a grid of cards.
+  /// The page of the main area: a title with the way to read the devices again, then each platform's devices in a card.
   fn page(&self) -> Node {
     let mut sections: Vec<Node> = vec![Node::row([
-      Node::column([
-        Node::text("Devices").style(TextStyle::Title),
-        Node::text("Choose a device to start it and show it in this panel.").style(TextStyle::Small).tone(Tone::Muted),
-      ])
-      .gap(Gap::None),
-      Node::button("refresh").label("Refresh").icon("icons/refresh-cw.svg").button_style(ButtonStyle::Ghost),
+      Node::text("Devices").style(TextStyle::Title),
+      Node::button("refresh").icon("icons/refresh-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost),
     ])
     .between()];
+    let can_delete = cfg!(target_os = "macos");
     sections.push(Self::page_group(
       Self::page_section("iOS Simulators", self.ios.len(), self.loaded && self.error.is_empty()),
       if !self.error.is_empty() {
@@ -241,34 +288,29 @@ impl SimulatorPanel {
         ios
           .into_iter()
           .map(|device| {
-            Self::page_row(
-              &device.id,
-              &device.name,
-              format!("{} · This machine", device.runtime_label()),
-              &device.state,
-              device.state == "Booted",
-              true,
-            )
+            let running = device.state == "Booted";
+            let detail = if running { format!("Running · {}", device.runtime_label()) } else { device.runtime_label() };
+            // A running device is turned off first.
+            let deletable = can_delete && !running && ios::is_device_id(&device.id);
+            Self::page_row(&device.id, &device.name, detail, running, true, deletable)
           })
           .collect()
       },
     ));
-    sections.push(Self::page_group(
-      Self::page_section("Android Emulators", self.android.len(), self.loaded && self.android_error.is_empty()),
-      if !self.android_error.is_empty() {
-        vec![Self::status("Android Emulator unavailable", &self.android_error, true)]
-      } else if !self.loaded {
-        vec![Node::spinner("Loading devices…")]
-      } else {
-        self
-          .android
-          .iter()
-          .map(|name| {
-            Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, "Android virtual device · This machine".into(), "Stopped", false, false)
-          })
-          .collect()
-      },
-    ));
+    let mut android: Vec<Node> = Vec::new();
+    if self.apk_runner {
+      android.push(Self::apk_row());
+    }
+    if !self.android_error.is_empty() {
+      android.push(Self::status("Android Emulator unavailable", &self.android_error, true));
+    } else if !self.loaded {
+      android.push(Node::spinner("Loading devices…"));
+    } else {
+      android.extend(
+        self.android.iter().map(|name| Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, "Virtual device".into(), false, false, true)),
+      );
+    }
+    sections.push(Self::page_group(Self::page_section("Android", self.android.len(), self.loaded && self.android_error.is_empty()), android));
     Node::scroll("device-page", [Node::column(sections).gap(Gap::Large).pad()])
   }
 
@@ -310,13 +352,12 @@ impl SimulatorPanel {
   }
 }
 
+/// What deleting a device takes with it.
+const DELETE_WARNING: &str = "This permanently deletes the virtual device and its data, including installed apps and snapshots.";
+
 /// The context menu action that deletes a device, after the user confirms it.
 fn delete_action(name: &str) -> ItemAction {
-  ItemAction::new("delete", "Delete Device…").icon("icons/trash-2.svg").confirm(
-    format!("Delete {name}?"),
-    "This permanently deletes the virtual device and its data, including installed apps and snapshots.",
-    "Delete",
-  )
+  ItemAction::new("delete", "Delete Device…").icon("icons/trash-2.svg").confirm(format!("Delete {name}?"), DELETE_WARNING, "Delete")
 }
 
 impl Panel for SimulatorPanel {
@@ -334,6 +375,14 @@ impl Panel for SimulatorPanel {
       Event::Click(id) if id.starts_with(OPEN_PREFIX) => return self.show(&id[OPEN_PREFIX.len()..]),
       Event::Click(id) if id.starts_with(STOP_PREFIX) => return self.stop(&id[STOP_PREFIX.len()..]),
       Event::Menu { item, action } if action == "delete" => return self.delete(item),
+      Event::Click(id) if id.starts_with(DELETE_PREFIX) => return self.delete(&id[DELETE_PREFIX.len()..]),
+      Event::Click(id) if id == APK => return vec![Effect::PickFile { id: APK.into(), prompt: "Run".into() }],
+      Event::File { id, path } if id == APK => {
+        return vec![match self.backend.run_apk(path) {
+          Ok(()) => Effect::Notify("Starting the app. The first run downloads about 600 MB and takes longer.".into()),
+          Err(message) => Effect::Error(message),
+        }]
+      }
       _ => {}
     }
     Vec::new()
@@ -396,6 +445,7 @@ impl Panel for SimulatorPanel {
       Event::Select(id) if id.starts_with(ANDROID_PREFIX) => Some("Starting…"),
       Event::Click(id) if id.starts_with(OPEN_PREFIX) => Some("Opening…"),
       Event::Click(id) if id.starts_with(STOP_PREFIX) => Some("Turning off…"),
+      Event::Click(id) if id.starts_with(DELETE_PREFIX) => Some("Deleting…"),
       Event::Select(_) => Some("Opening…"),
       Event::Menu { action, .. } if action == "delete" => Some("Deleting…"),
       _ => None,

@@ -4,7 +4,7 @@
 use crate::{
   backup_service::{BackupEvent, BackupService},
   components::{display_path, size_label},
-  settings_window::{card, plain_row, row},
+  settings_window::{card, row},
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::base::Selectable as _;
@@ -15,7 +15,7 @@ use gpui_kit::{
     input::InputState,
     label::Label,
     switch::Switch,
-    v_flex, ActiveTheme as _, Disableable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
   },
   *,
 };
@@ -45,6 +45,8 @@ pub(crate) struct BackupPage {
   /// The measuring and the credential lookup, kept on the page so closing it stops them.
   jobs: Vec<Task<()>>,
   _service_events: Option<Subscription>,
+  /// The sections that are open, by their id; all are closed at first.
+  open: std::collections::HashSet<&'static str>,
   /// The copy of the newest backup in Cloudflare R2.
   r2: Entity<crate::backup_r2::R2Section>,
 }
@@ -71,6 +73,7 @@ impl BackupPage {
       password_note: None,
       jobs: Vec::new(),
       _service_events: events,
+      open: Default::default(),
       r2: cx.new(|cx| crate::backup_r2::R2Section::new(window, cx)),
     };
     page.measure(cx);
@@ -235,6 +238,30 @@ impl BackupPage {
       )))
   }
 
+  /// The line that opens and closes a section, with a few words on what it holds.
+  fn section(&self, id: &'static str, title: &'static str, summary: String, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let chevron = if self.open.contains(id) { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
+    h_flex()
+      .id(id)
+      .test_support()
+      .w_full()
+      .px_4()
+      .py_3()
+      .gap_3()
+      .items_center()
+      .cursor_pointer()
+      .child(Label::new(title).flex_none().font_weight(FontWeight::SEMIBOLD))
+      .child(div().flex_1().min_w_0().truncate().text_right().text_size(FONT_SIZE_SM).text_color(muted).child(summary))
+      .child(Icon::empty().path(chevron).size_4().flex_none().text_color(muted))
+      .on_click(cx.listener(move |this, _, _, cx| {
+        if !this.open.remove(id) {
+          this.open.insert(id);
+        }
+        cx.notify();
+      }))
+  }
+
   /// Opens the folder picker and keeps the chosen folder as the destination.
   fn choose_destination(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Choose".into()) });
@@ -258,44 +285,50 @@ impl Render for BackupPage {
     let health = self.service.as_ref().map(|service| service.read(cx).health().clone());
     let last = self.state.last_backup.map_or("Never".to_owned(), |time| ws_storage::file_stamp(time).replace('-', " "));
     let place = self.state.last_destination.as_deref().map(|path| display_path(std::path::Path::new(path))).unwrap_or_else(|| "—".into());
-    let mut status = vec![
-      plain_row("Last backup", Label::new(last), &palette),
-      plain_row("Size", Label::new(self.state.last_size.map_or("—".to_owned(), size_label)), &palette),
-      plain_row("Location", Label::new(place).max_w_96().overflow_hidden().whitespace_nowrap().text_ellipsis(), &palette),
-      plain_row("Next run", Label::new(self.next_run()), &palette),
-      plain_row("Contains", Label::new(self.contents()).max_w_96(), &palette),
-    ];
     let warning = match health {
       Some(Health::Failed(reason)) => Some(format!("The last backup failed: {reason}")),
       Some(Health::Missing) => Some("You store secrets and have never made a backup.".to_owned()),
       Some(Health::Stale(days)) => Some(format!("The last backup is {days} day(s) old.")),
       _ => None,
     };
-    if let Some(text) = warning {
-      status.push(h_flex().px_4().py_3().child(Label::new(text).text_color(cx.theme().danger)));
-    }
-    let actions = h_flex()
-      .gap_2()
+    let headline = if self.state.last_backup.is_some() { format!("Last backup {last}") } else { "Not backed up yet".to_owned() };
+    let facts = self.state.last_size.map(|size| format!("{} · {place}", size_label(size)));
+    let link = |id: &'static str, label: &'static str| Button::new(id).small().ghost().label(label);
+    let hero = v_flex()
       .px_4()
-      .py_3()
-      .child(Button::new("backup-now").primary().small().label(if busy { "Backing up…" } else { "Back up now" }).disabled(busy).on_click(
-        |_, window, cx| {
-          window.dispatch_action(Box::new(crate::BackUpNow), cx);
-        },
-      ))
-      .child(Button::new("backup-restore").small().outline().label("Restore…").on_click(|_, window, cx| {
-        window.dispatch_action(Box::new(crate::RestoreFromBackup), cx);
-      }))
-      .child(Button::new("backup-verify").small().outline().label("Verify…").on_click(|_, window, cx| {
-        window.dispatch_action(Box::new(crate::VerifyBackup), cx);
-      }))
-      .child(Button::new("backup-open").small().outline().label("Open destination").disabled(self.settings.destination.is_none()).on_click(
-        cx.listener(|this, _, _, cx| {
-          if let Some(destination) = &this.settings.destination {
-            cx.reveal_path(destination);
-          }
-        }),
-      ));
+      .py_4()
+      .gap_3()
+      .child(
+        h_flex()
+          .gap_3()
+          .items_center()
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w_0()
+              .gap_1()
+              .child(Label::new(headline).font_weight(FontWeight::SEMIBOLD))
+              .children(facts.map(|facts| div().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(facts)))
+              .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(format!("Contains {}.", self.contents())))
+              .children(warning.map(|text| div().text_size(FONT_SIZE_SM).text_color(cx.theme().danger).child(text))),
+          )
+          .child(Button::new("backup-now").primary().label(if busy { "Backing up…" } else { "Back up now" }).disabled(busy).on_click(
+            |_, window, cx| {
+              window.dispatch_action(Box::new(crate::BackUpNow), cx);
+            },
+          )),
+      )
+      .child(
+        h_flex()
+          .gap_1()
+          .child(link("backup-restore", "Restore…").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::RestoreFromBackup), cx)))
+          .child(link("backup-verify", "Verify…").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::VerifyBackup), cx)))
+          .child(link("backup-open", "Open folder").disabled(self.settings.destination.is_none()).on_click(cx.listener(|this, _, _, cx| {
+            if let Some(destination) = &this.settings.destination {
+              cx.reveal_path(destination);
+            }
+          }))),
+      );
     let destination = self.settings.destination.as_deref().map_or("No folder chosen".to_owned(), display_path);
     let interval = self.settings.interval;
     let pick = |id: &'static str, label: &'static str, value: Option<Interval>, cx: &mut Context<Self>| {
@@ -304,26 +337,46 @@ impl Render for BackupPage {
         this.changed(cx);
       }))
     };
-    let mut schedule = vec![
+    let schedule = vec![
       row(
         "Destination",
-        format!("{destination}. A folder you already sync (iCloud Drive, Dropbox, a NAS or an external disk) works. If it is not there, the backup waits and the status says why."),
+        destination,
         h_flex()
           .gap_2()
-          .child(Button::new("backup-choose").small().outline().label("Choose…").on_click(cx.listener(|this, _, window, cx| this.choose_destination(window, cx))))
-          .child(Button::new("backup-clear").small().ghost().label("Clear").disabled(self.settings.destination.is_none()).on_click(cx.listener(|this, _, _, cx| {
-            this.settings.destination = None;
-            this.changed(cx);
-          }))),
+          .child(
+            Button::new("backup-choose")
+              .small()
+              .outline()
+              .label("Choose…")
+              .on_click(cx.listener(|this, _, window, cx| this.choose_destination(window, cx))),
+          )
+          .child(Button::new("backup-clear").small().ghost().label("Clear").disabled(self.settings.destination.is_none()).on_click(cx.listener(
+            |this, _, _, cx| {
+              this.settings.destination = None;
+              this.changed(cx);
+            },
+          ))),
         &palette,
       ),
       row(
         "Schedule",
-        "How often a backup is made without being asked.",
-        h_flex().gap_1().child(pick("backup-off", "Off", None, cx)).child(pick("backup-daily", "Daily", Some(Interval::Daily), cx)).child(pick("backup-weekly", "Weekly", Some(Interval::Weekly), cx)),
+        self.next_run(),
+        h_flex().gap_1().child(pick("backup-off", "Off", None, cx)).child(pick("backup-daily", "Daily", Some(Interval::Daily), cx)).child(pick(
+          "backup-weekly",
+          "Weekly",
+          Some(Interval::Weekly),
+          cx,
+        )),
         &palette,
       ),
-      row("When the app quits", "Make a backup as the app closes, if anything changed.", self.flag("backup-quit", self.settings.on_quit, |s, v| s.on_quit = v, cx), &palette),
+    ];
+    let mut options = vec![
+      row(
+        "When the app quits",
+        "Make a backup as the app closes, if anything changed.",
+        self.flag("backup-quit", self.settings.on_quit, |s, v| s.on_quit = v, cx),
+        &palette,
+      ),
       row(
         "After changes",
         "A few minutes after settings, projects or secrets change.",
@@ -346,7 +399,13 @@ impl Render for BackupPage {
       .into_iter()
       .map(|(id, value, (title, help, low, high), set)| row(title, help, self.stepper(id, value, (low, high), set, cx), &palette))
       .collect();
-    schedule.extend(retention);
+    options.extend(retention);
+    options.push(row(
+      "Remind me",
+      format!("A quiet notice, once every {} days at most, when there is no backup or it is old.", self.settings.stale_days),
+      self.flag("backup-remind", self.settings.remind, |s, v| s.remind = v, cx),
+      &palette,
+    ));
     let size_of = |slot: usize| self.sizes.map_or("measuring…".to_owned(), |sizes| format!("about {}", size_label(sizes[slot])));
     let mut content = vec![
       row(
@@ -415,19 +474,28 @@ impl Render for BackupPage {
         &palette,
       ),
     ]);
-    let reminders = vec![row(
-      "Remind me",
-      format!("A quiet notice, once every {} days at most, when there is no backup or it is old.", self.settings.stale_days),
-      self.flag("backup-remind", self.settings.remind, |s, v| s.remind = v, cx),
-      &palette,
-    )];
+    // Each section shows only its own line until it is opened.
+    let included =
+      1 + [self.settings.include_history, self.settings.include_recovery, self.settings.include_terminals].into_iter().filter(|on| *on).count();
+    let extras = format!("Settings and projects, plus {} of 4 extras", included - 1 + usize::from(self.settings.include_secrets));
+    let kept = format!("Keeps {} newest", self.settings.keep_newest);
+    let mut advanced = vec![div().child(self.section("backup-options", "Options", kept, cx))];
+    if self.open.contains("backup-options") {
+      advanced.extend(options);
+    }
+    let mut holds = vec![div().child(self.section("backup-included", "What is included", extras, cx))];
+    if self.open.contains("backup-included") {
+      holds.extend(content);
+    }
+    let cloud = self.r2.read(cx).status();
+    let cloud = card(&palette, vec![div().child(self.section("backup-cloud", "Cloudflare R2", cloud, cx))]);
     v_flex()
-      .gap_6()
-      .child(card(&palette, status))
-      .child(card(&palette, vec![div().child(actions)]))
-      .child(v_flex().gap_2().child(Label::new("Automatic backups").font_weight(FontWeight::SEMIBOLD)).child(card(&palette, schedule)))
-      .child(v_flex().gap_2().child(Label::new("What is included").font_weight(FontWeight::SEMIBOLD)).child(card(&palette, content)))
-      .child(self.r2.clone())
-      .child(card(&palette, reminders))
+      .gap_3()
+      .child(card(&palette, vec![div().child(hero)]))
+      .child(card(&palette, schedule))
+      .child(card(&palette, advanced))
+      .child(card(&palette, holds))
+      .child(cloud)
+      .children(self.open.contains("backup-cloud").then(|| self.r2.clone()))
   }
 }

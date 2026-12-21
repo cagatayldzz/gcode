@@ -230,10 +230,6 @@ impl Workspace {
     }
     let fallback = self.new_project_dir(cx);
     let workspace = cx.entity();
-    let projects = cx.new({
-      let workspace = workspace.clone();
-      |cx| ProjectManager::new(workspace, cx)
-    });
     let profiles = cx.new({
       let workspace = workspace.clone();
       |cx| ProfileManager::new(workspace, cx)
@@ -247,7 +243,7 @@ impl Workspace {
       |cx| UpdatePanel::new(settings, cx)
     });
     let settings = self.settings.clone();
-    let view = cx.new(|cx| SettingsWindow::new(settings, workspace, fallback, projects, profiles, accounts, updates, page, window, cx));
+    let view = cx.new(|cx| SettingsWindow::new(settings, workspace, fallback, profiles, accounts, updates, page, window, cx));
     // The settings are a modal over the window: what was on screen stays where it was.
     // The workspace draws the settings view itself, so it draws again when the view changes.
     self._settings_view_observer = Some(cx.observe(&view, |_, _, cx| cx.notify()));

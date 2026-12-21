@@ -7,7 +7,7 @@ use crate::mentions::{is_picture, split_pictures};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
-  components::{header_bar, status_look},
+  components::status_look,
   message_box::{attach_button, message_card_with},
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
@@ -1416,26 +1416,42 @@ impl Chat {
     let fact = |icon: &'static str, text: SharedString| {
       h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3p5().flex_none()).child(div().min_w_0().truncate().child(text))
     };
-    // No line under the header: the messages start right below it.
-    header_bar(cx)
-      .border_b_0()
-      .h_12()
+    // No line under the header: the messages start right below it. Two rows: the name over the facts and the verdict, which wraps to a
+    // line of its own when the column is narrow, so that neither is ever squeezed out.
+    v_flex()
+      .flex_none()
+      .w_full()
       .px_4()
-      .gap_2()
+      .py_1p5()
+      .gap_1()
       .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
+        h_flex()
+          .w_full()
+          .gap_2()
+          .items_center()
           .child(
             h_flex()
+              .flex_1()
+              .min_w_0()
               .gap_2()
               .items_center()
               .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
               .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
           )
+          // While the details are open they hold the figure at their top, above their own column.
+          .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
+          .children(self.drawer_actions.as_ref().map(|actions| actions())),
+      )
+      .child(
+        h_flex()
+          .w_full()
+          .flex_wrap()
+          .gap_2()
+          .items_center()
           .child(
             h_flex()
-              .min_w_0()
+              .flex_1()
+              .min_w_48()
               .gap_3()
               .items_center()
               .text_xs()
@@ -1443,14 +1459,10 @@ impl Chat {
               .child(fact("icons/folder.svg", project.into()))
               .children(Self::branch(&self.conversation.folder).map(|branch| fact("icons/git-branch.svg", branch)))
               .child(fact("icons/bot.svg", assistant.into())),
-          ),
+          )
+          // The verdict on the work is given where it is read.
+          .child(h_flex().flex_none().gap_2().items_center().children(self.render_approval(cx)).child(self.status_button(cx))),
       )
-      // The verdict on the work is given where it is read.
-      .children(self.render_approval(cx))
-      .child(self.status_button(cx))
-      // While the details are open they hold the figure at their top, above their own column.
-      .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
-      .children(self.drawer_actions.as_ref().map(|actions| actions()))
   }
 
   /// The button that approves an answered conversation.

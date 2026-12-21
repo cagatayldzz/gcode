@@ -179,8 +179,8 @@ fn page_has_a_button_for_each_device_and_one_to_refresh() {
       buttons.push((id.clone(), label.clone()));
     }
   });
-  assert!(buttons.contains(&("open:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(), "Start".into())));
-  assert!(buttons.contains(&("open:android:Pixel_API_35".into(), "Start".into())));
+  assert!(buttons.contains(&("open:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(), String::new())));
+  assert!(buttons.contains(&("open:android:Pixel_API_35".into(), String::new())));
   assert!(buttons.iter().any(|(id, _)| id == "refresh"));
   // The button of an Android row starts the emulator; the button of an iOS row asks the app to show that device itself.
   send(&mut panel, Event::Click("open:android:Pixel_API_35".into()));
@@ -188,6 +188,25 @@ fn page_has_a_button_for_each_device_and_one_to_refresh() {
   let effects = send(&mut panel, Event::Click("open:AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into()));
   assert!(matches!(effects.as_slice(), [Effect::ShowDevice { name, .. }] if name == "iPhone"));
   assert_eq!(devices.log().len(), 1);
+}
+
+/// The delete button of a row asks first, and only then removes the device.
+#[test]
+fn the_delete_button_asks_before_it_deletes() {
+  let devices = Devices::new(true);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  let mut asked = false;
+  panel.view().page.expect("the panel has a page").walk(&mut |node| {
+    if let Node::Button { id, confirm, .. } = node {
+      if id == "delete:android:Pixel_API_35" {
+        asked = confirm.is_some();
+      }
+    }
+  });
+  assert!(asked);
+  send(&mut panel, Event::Click("delete:android:Pixel_API_35".into()));
+  assert_eq!(devices.log(), ["delete android:Pixel_API_35"]);
 }
 
 /// The stop button of a device's row turns that iOS device off and reads the list again.

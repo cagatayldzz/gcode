@@ -154,11 +154,6 @@ pub(crate) fn avatar_look(project: &Project, selected: bool, cx: &App) -> Avatar
   }
 }
 
-/// The bar over a view that names it or chooses between views: one height and one line under it wherever it is used.
-pub(crate) fn header_bar(cx: &App) -> Div {
-  h_flex().flex_none().h_10().px_2().gap_1().items_center().border_b_1().border_color(colors(cx).border)
-}
-
 /// One tab of a tab strip (editor files, terminals): a rounded pill, filled and bold while shown.
 /// The tab is the `strip-tab` group that `tab_close` reacts to. The caller adds the click handler.
 pub(crate) fn strip_tab(id: SharedString, label: impl IntoElement, shown: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {

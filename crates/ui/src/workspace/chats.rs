@@ -37,6 +37,9 @@ impl Workspace {
       ChatEvent::TerminalToggled => {
         // Opening the drawer starts a shell in the project when there is none, and puts the keyboard in it.
         if chat.read(cx).terminal_open {
+          // A shell is asked for in the conversation's own project, so that one is opened under it.
+          let project = chat.read(cx).conversation.project.clone();
+          this.open_chat_project(project, window, cx);
           this.ensure_terminal(window, cx);
           this.focus_terminal(window, cx);
         }
@@ -62,6 +65,13 @@ impl Workspace {
     chat
   }
 
+  /// Makes a conversation's project the open one without leaving what is on screen. A thread of no project changes nothing.
+  fn open_chat_project(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.projects.active.as_ref() != Some(&project) && project != super::navigator::threads_dir() && project.is_dir() {
+      self.select_project_keeping_view(project, window, cx);
+    }
+  }
+
   /// Leaves the conversation for the files of the folder it works in, which may be a worktree of its project.
   fn enter_chat_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&folder) && folder != super::navigator::threads_dir() && folder.is_dir() {
@@ -76,20 +86,22 @@ impl Workspace {
   pub(super) fn begin_chat(&mut self, conversation: Conversation, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let chat = self.add_chat(conversation, window, cx);
     self.show_chat(&chat, window, cx);
+    // Starting one is a choice of its project, unlike reading one.
+    let project = chat.read(cx).conversation.project.clone();
+    self.open_chat_project(project, window, cx);
     chat.update(cx, |chat, cx| chat.send(message, cx));
   }
 
-  /// Shows a conversation, with its project as the open one.
+  /// What the process of a conversation is started with.
   pub(super) fn show_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     // The drawer's buttons belong to the drawer only.
     self.clear_drawer_actions(cx);
-    let project = chat.read(cx).conversation.project.clone();
-    // A thread belongs to no project: the open one stays.
-    if self.projects.active.as_ref() != Some(&project) && project != super::navigator::threads_dir() && project.is_dir() {
-      self.focus_handle.focus(window, cx);
-      self.switch_project(window, cx, move |projects| projects.add(project));
-    }
     self.leave_settings();
+    // Reading a conversation leaves the open project alone. A terminal drawer left open in one of another project is closed, since
+    // the shells on hand belong to the open project; opening it again goes there.
+    if self.projects.active.as_ref() != Some(&chat.read(cx).conversation.project) {
+      chat.update(cx, |chat, _| chat.terminal_open = false);
+    }
     self.shown_chat = Some(chat.clone());
     chat.update(cx, |chat, cx| {
       chat.conversation.unseen = false;

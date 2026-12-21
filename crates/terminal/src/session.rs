@@ -448,13 +448,6 @@ impl Session {
     term.grid().display_offset() != previous
   }
 
-  /// Tells a program that asked for focus reports that the terminal gained or lost focus.
-  pub fn report_focus(&self, focused: bool) {
-    if self.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
-      let _ = self.sender.send(Msg::Input(if focused { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] }.into()));
-    }
-  }
-
   /// The commands the shell ran, oldest first. Empty without shell integration.
   pub fn commands(&self) -> Vec<CommandRecord> {
     self.commands.lock().unwrap_or_else(|error| error.into_inner()).records()
