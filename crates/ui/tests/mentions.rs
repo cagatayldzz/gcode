@@ -24,3 +24,18 @@ fn sent_pictures_are_split_from_the_text() {
   assert_eq!(pictures, [std::path::PathBuf::from("/tmp/shot.png")]);
   assert_eq!(words, "");
 }
+
+/// A kept picture is a copy with the same bytes, still there after the original is removed, and two of the same name stay apart.
+#[test]
+fn a_kept_picture_outlives_its_original() {
+  let temporary = tempfile::tempdir().unwrap();
+  let original = temporary.path().join("Screenshot.png");
+  std::fs::write(&original, b"pixels").unwrap();
+  let folder = temporary.path().join("attachments");
+  let first = mentions::keep_picture(&original, &folder).unwrap();
+  let second = mentions::keep_picture(&original, &folder).unwrap();
+  std::fs::remove_file(&original).unwrap();
+  assert_ne!(first, second);
+  assert_eq!(std::fs::read(&first).unwrap(), b"pixels");
+  assert!(first.starts_with(&folder) && first.to_string_lossy().ends_with("Screenshot.png"));
+}

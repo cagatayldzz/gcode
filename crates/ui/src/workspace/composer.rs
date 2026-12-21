@@ -283,14 +283,29 @@ impl Workspace {
   fn drop_on_composer(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
     let Some(folder) = self.composer.as_ref().map(|composer| composer.project.clone()) else { return };
     let mut mentions: Vec<String> = Vec::new();
+    let mut pictures: Vec<PathBuf> = Vec::new();
     for path in paths {
       if crate::mentions::is_picture(path) {
-        if !self.composer_images.contains(path) {
-          self.composer_images.push(path.clone());
-        }
+        pictures.push(path.clone());
       } else {
         mentions.push(crate::chat::mention_of(path, &folder));
       }
+    }
+    // The pictures wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the message is read.
+    if !pictures.is_empty() {
+      let kept = crate::message_box::keep_pictures(pictures, cx);
+      cx.spawn(async move |this, cx| {
+        let kept = kept.await;
+        let _ = this.update(cx, |this, cx| {
+          for path in kept {
+            if !this.composer_images.contains(&path) {
+              this.composer_images.push(path);
+            }
+          }
+          cx.notify();
+        });
+      })
+      .detach();
     }
     if !mentions.is_empty() {
       self.composer_input.update(cx, |input, cx| {
@@ -431,6 +446,8 @@ impl Workspace {
       cx,
     );
     let project_name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
+    // A conversation in the folder of project-less threads has no project to name.
+    let without_project = composer.project == super::navigator::threads_dir();
     // The dropped pictures wait above the text as thumbnails, each with a cross.
     let pictures = (!self.composer_images.is_empty()).then(|| {
       let tiles = self.composer_images.iter().map(|path| {
@@ -472,14 +489,36 @@ impl Workspace {
           .justify_center()
           .gap_4()
           .px_6()
-          .child(
-            h_flex()
-              .gap_2()
-              .items_baseline()
-              .child(Label::new("What should we build in").text_xl())
-              .child(Label::new(project_name).text_xl().font_weight(FontWeight::BOLD))
-              .child(Label::new("?").text_xl()),
-          )
+          .child(if without_project {
+            v_flex()
+              .items_center()
+              .gap_1()
+              .child(Label::new("What should we work on?").text_xl())
+              .child(Label::new("No project").text_color(cx.theme().muted_foreground))
+              .into_any_element()
+          } else {
+            v_flex()
+              .items_center()
+              .gap_1()
+              .child(
+                h_flex()
+                  .gap_2()
+                  .items_baseline()
+                  .child(Label::new("What should we build in").text_xl())
+                  .child(Label::new(project_name).text_xl().font_weight(FontWeight::BOLD))
+                  .child(Label::new("?").text_xl()),
+              )
+              // A way out for a question that belongs to no project.
+              .child(
+                Button::new("composer-no-project")
+                  .ghost()
+                  .xsmall()
+                  .label("or start without a project")
+                  .text_color(cx.theme().muted_foreground)
+                  .on_click(cx.listener(|this, _, window, cx| this.new_thread_without_project(window, cx))),
+              )
+              .into_any_element()
+          })
           .child(message)
           .child(self.render_places(composer, cx)),
       )

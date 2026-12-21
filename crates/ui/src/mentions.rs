@@ -27,6 +27,18 @@ pub(crate) fn mentions(text: &str) -> Vec<String> {
   found
 }
 
+/// Copies a picture into `folder` and returns the copy. A picture dragged from a screenshot's temporary folder or from the clipboard's
+/// cache is gone soon after, and a conversation that only named its file would show an empty box.
+pub(crate) fn keep_picture(path: &std::path::Path, folder: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+  std::fs::create_dir_all(folder)?;
+  let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "picture".to_string());
+  // The time in front keeps two pictures of the same name apart.
+  let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+  let kept = folder.join(format!("{stamp}-{name}"));
+  std::fs::copy(path, &kept)?;
+  Ok(kept)
+}
+
 /// Whether a file is a picture the conversation shows as a thumbnail.
 pub(crate) fn is_picture(path: &std::path::Path) -> bool {
   let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);

@@ -13,9 +13,20 @@ use gpui_kit::component::{
 impl Workspace {
   /// The column: the header, then the cards in one scrolling list.
   pub(super) fn render_navigator(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let cards = self.render_session_cards(cx);
+    let (cards, working, settled) = self.render_session_cards(cx);
+    let (working_count, settled_count) = (working.len(), settled.len());
     // With nothing to list, a note says why and what to do, instead of an empty column.
-    let list = if cards.is_empty() { self.render_no_threads(cx) } else { v_flex().gap_1().children(cards).into_any_element() };
+    let list = if cards.is_empty() && working.is_empty() && settled.is_empty() {
+      self.render_no_threads(cx)
+    } else {
+      v_flex().gap_1().children(cards).into_any_element()
+    };
+    // The conversations at work and the ones set as done wait in two folding groups at the foot of the column.
+    let groups = [("Working", working_count, self.navigator_working_open, working), ("Settled", settled_count, self.navigator_settled_open, settled)]
+      .into_iter()
+      .filter(|(_, count, _, _)| *count > 0)
+      .map(|(title, count, open, rows)| self.render_thread_group(title, count, open, rows, cx))
+      .collect::<Vec<_>>();
     v_flex()
       .id("navigator")
       // The resizable panel around it gives the width and draws the line beside it.
@@ -26,6 +37,45 @@ impl Workspace {
       .child(self.render_navigator_header(cx))
       .child(self.render_threads_heading(cx))
       .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
+      .children(self.render_undo_offer(cx))
+      .children((!groups.is_empty()).then(|| v_flex().flex_none().max_h(rems(24.)).px_2().pb_2().children(groups)))
+  }
+
+  /// One folding group at the foot of the column: its name, how many it holds and a chevron, then its cards while it is open.
+  fn render_thread_group(&self, title: &'static str, count: usize, open: bool, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    v_flex()
+      .flex_none()
+      .child(
+        h_flex()
+          .id(SharedString::from(format!("threads-group-{title}")))
+          .h_8()
+          .px_2()
+          .gap_2()
+          .items_center()
+          .text_xs()
+          .text_color(muted)
+          .cursor_pointer()
+          .child(div().flex_1().child(title))
+          .child(count.to_string())
+          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3())
+          .on_click(cx.listener(move |this, _, _, cx| {
+            // Each group folds on its own.
+            match title {
+              "Working" => this.navigator_working_open = !this.navigator_working_open,
+              _ => this.navigator_settled_open = !this.navigator_settled_open,
+            }
+            cx.notify();
+          })),
+      )
+      .children(open.then(|| {
+        div()
+          .id(SharedString::from(format!("threads-group-rows-{title}")))
+          .max_h(rems(18.))
+          .overflow_y_scroll()
+          .child(v_flex().gap_1().children(rows))
+      }))
+      .into_any_element()
   }
 
   /// What the column shows when no thread is listed: the reason (nothing archived, a search or project without a match, no thread yet)
@@ -36,6 +86,8 @@ impl Workspace {
       ("icons/archive.svg", "No archived threads", "Threads you archive are kept here.")
     } else if searching {
       ("icons/search.svg", "No matching threads", "Try another word, or clear the search.")
+    } else if self.navigator_project_filter.contains(&super::navigator::threads_dir()) {
+      ("icons/message-square.svg", "No threads without a project", "Start one to ask something with no project.")
     } else if !self.navigator_project_filter.is_empty() {
       ("icons/message-square.svg", "No threads in this project", "Start one to talk with an assistant about it.")
     } else {
@@ -85,13 +137,15 @@ impl Workspace {
           .children([Tab::new().cursor_pointer().label("Threads"), Tab::new().cursor_pointer().label("Archived")]),
       )
       .child(
-        Button::new("threads-add")
-          .ghost()
-          .small()
-          .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
-          .tooltip("New thread (⇧⌘O)")
-          .accessibility_label("New thread")
-          .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx))),
+        h_flex().gap_1().items_center().child(self.render_project_filter(cx)).child(
+          Button::new("threads-add")
+            .ghost()
+            .small()
+            .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
+            .tooltip("New thread (⇧⌘O)")
+            .accessibility_label("New thread")
+            .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx))),
+        ),
       )
   }
 
@@ -107,8 +161,8 @@ impl Workspace {
     v_flex().flex_none().gap_2().child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
   }
 
-  /// The project selector of the title band, right of the window buttons: the open project's name between a folder and a pair of
-  /// chevrons. It opens the project menu, and is filled while the menu is open.
+  /// The project filter beside the new-thread button: a funnel that opens the project menu, and shows the chosen projects' avatars once
+  /// some are chosen. It is filled while the menu is open.
   pub(super) fn render_project_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -117,8 +171,14 @@ impl Workspace {
     // The projects the cards are limited to, in the order chosen, or "All projects" while none limits them.
     let chosen: Vec<&Project> =
       self.navigator_project_filter.iter().filter_map(|path| self.projects.projects.iter().find(|project| &project.path == path)).collect();
-    let label: SharedString =
-      if chosen.is_empty() { "All projects".into() } else { chosen.iter().map(|project| project.name()).collect::<Vec<_>>().join(", ").into() };
+    let without_project = self.navigator_project_filter.contains(&super::navigator::threads_dir());
+    let label: SharedString = if without_project {
+      "No project".into()
+    } else if chosen.is_empty() {
+      "All projects".into()
+    } else {
+      chosen.iter().map(|project| project.name()).collect::<Vec<_>>().join(", ").into()
+    };
     // Several projects show as a row of overlapping avatars, so that the filter reads at a glance; one or none as the folder icon.
     let lead = if chosen.len() > 1 {
       h_flex()
@@ -144,29 +204,40 @@ impl Workspace {
         }))
         .into_any_element()
     } else {
-      Icon::empty().path("icons/folder.svg").size_4().text_color(muted).flex_none().into_any_element()
+      // One project shows as its own avatar.
+      chosen.first().map_or_else(
+        || Icon::empty().path("icons/list-filter.svg").into_any_element(),
+        |project| {
+          let look = avatar_look(project, false, cx);
+          div()
+            .size_5()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_sm()
+            .text_xs()
+            .bg(crate::theme::raised(palette.hover, cx))
+            .text_color(look.text)
+            .when_some(look.fill, |avatar, fill| avatar.bg(fill))
+            .child(look.letter)
+            .into_any_element()
+        },
+      )
     };
-    let tooltip: SharedString = if chosen.is_empty() { "Projects".into() } else { format!("Projects: {label}").into() };
+    let tooltip: SharedString = if without_project || !chosen.is_empty() { format!("Projects: {label}").into() } else { "Projects".into() };
+    // A funnel while every project is listed; the chosen projects' avatars (or the dashed square of "No project") once some are chosen.
+    let lead = match (chosen.len(), without_project) {
+      (0, false) => Icon::empty().path("icons/list-filter.svg").text_color(muted).into_any_element(),
+      (0, true) => Icon::empty().path("icons/square-dashed.svg").text_color(muted).into_any_element(),
+      _ => lead,
+    };
     let button = Button::new("navigator-projects-filter")
       .ghost()
-      .h_7()
-      .min_w_40()
-      .max_w_64()
-      .px_2p5()
-      .rounded_md()
+      .small()
       .cursor_pointer()
-      // Raised at rest like the project picker of the thread column; filled like a chosen button of the rail while its menu is open.
-      .bg(crate::theme::raised(palette.surface_alt, cx))
+      // Filled like a chosen button of the rail while its menu is open.
       .when(open, |button| button.bg(palette.explorer_selected))
-      .child(
-        h_flex()
-          .w_full()
-          .gap_2()
-          .items_center()
-          .child(lead)
-          .child(div().flex_1().min_w_0().truncate().text_left().font_weight(FontWeight::SEMIBOLD).child(label))
-          .child(Icon::empty().path("icons/chevrons-up-down.svg").size_4().text_color(muted).flex_none()),
-      )
+      .child(lead)
       .tooltip(tooltip)
       .accessibility_label("Projects")
       .on_click(cx.listener(move |this, _, window, cx| this.set_projects_menu(!open, window, cx)));
@@ -179,7 +250,9 @@ impl Workspace {
   }
 
   /// The sessions of every project that the search and the project filter leave, newest first.
-  fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+  /// The cards of the column in three lots: the ones listed on top, then the ones whose assistant works and the ones set as done, which
+  /// have a group of their own. The archive lists everything in one.
+  fn render_session_cards(&self, cx: &mut Context<Self>) -> (Vec<AnyElement>, Vec<AnyElement>, Vec<AnyElement>) {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
     sessions.retain(|session| {
@@ -191,7 +264,18 @@ impl Workspace {
         && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
     });
     sessions.sort_by_key(|session| session.idle);
-    sessions.into_iter().map(|session| self.render_session_card(session, cx)).collect()
+    let (mut top, mut working, mut settled) = (Vec::new(), Vec::new(), Vec::new());
+    for session in sessions {
+      let lot = match (self.navigator_archived, session.state, session.status) {
+        (true, ..) => &mut top,
+        (false, SessionState::Working, _) => &mut working,
+        (false, _, ws_conversation::Status::Done) => &mut settled,
+        _ => &mut top,
+      };
+      let card = self.render_session_card(session, cx);
+      lot.push(card);
+    }
+    (top, working, settled)
   }
 
   /// One session: its project and age, its title, and where it runs with the mark of what it is doing. On hover a card with the details comes up.
@@ -219,13 +303,19 @@ impl Workspace {
       Target::Terminal { .. } => false,
     };
     let Session { root, target, project: project_name, title, program, state, age, archived, .. } = session;
-    let project_name: SharedString = if project_name.is_empty() { "Thread".into() } else { project_name };
+    let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
     // What the assistant is doing: at work, asking for the user, or the mark of the program.
     // A finished or resting session has no mark: the program's star says nothing the card does not already.
     let mark = match state {
       SessionState::Working => Some(Spinner::new().xsmall().into_any_element()),
       SessionState::NeedsYou => Some(Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element()),
       SessionState::Done | SessionState::Idle => None,
+    };
+    // What the corner of the card says: that the assistant works, that a turn ended unseen, or else how long ago it last did anything.
+    let (corner, corner_tint): (SharedString, Hsla) = match state {
+      SessionState::Working => ("Working".into(), cx.theme().primary),
+      SessionState::Done => ("Done".into(), cx.theme().success),
+      SessionState::NeedsYou | SessionState::Idle => (age.clone().into(), muted),
     };
     let avatar = |look: Option<crate::components::AvatarLook>| {
       look.map(|look| {
@@ -300,12 +390,13 @@ impl Workspace {
           Some(chat) => {
             let workspace = workspace.clone();
             let archive_chat = chat.clone();
+            let archive_workspace = workspace.clone();
             // Archiving sets the conversation aside without deleting it; an archived one can be brought back.
             menu
               .item(
                 PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
                   .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
-                  .on_click(move |_, _, cx| archive_chat.update(cx, |chat, cx| chat.set_archived(!archived, cx))),
+                  .on_click(move |_, _, cx| archive_workspace.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, cx))),
               )
               .separator()
               .item(
@@ -340,7 +431,7 @@ impl Workspace {
           .items_center()
           .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
           .children(mark.map(|mark| div().flex_none().child(mark)))
-          .child(div().flex_none().text_xs().text_color(muted).child(age)),
+          .child(div().flex_none().text_xs().text_color(corner_tint).child(corner)),
       )
       // Under it the project with its letter, then the branch, so that it is clear which project a thread belongs to.
       .child(
