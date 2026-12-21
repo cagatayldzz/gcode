@@ -52,6 +52,8 @@ impl Workspace {
     let query = self.project_filter.read(cx).value().trim().to_lowercase();
     let chosen = self.navigator_project_filter.clone();
     let none_chosen = chosen.is_empty();
+    let threads = super::navigator::threads_dir();
+    let without_project = chosen.contains(&threads);
     let menu_height = (window.viewport_size().height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.).max(MENU_LIST_MAX_HEIGHT);
     let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
     let visible: Vec<&Project> =
@@ -64,8 +66,11 @@ impl Workspace {
       let look = crate::components::avatar_look(project, false, cx);
       let workspace = workspace.clone();
       let folder = project.path.parent().map(crate::components::display_path).unwrap_or_default();
+      let settings = workspace.clone();
+      let settings_path = path.clone();
       h_flex()
         .id(SharedString::from(format!("project-menu-{}", path.display())))
+        .group("project-menu-row")
         .test_support()
         .min_h_8()
         .gap_2()
@@ -120,6 +125,25 @@ impl Workspace {
             .whitespace_nowrap()
             .text_ellipsis(),
         )
+        // The project's settings, shown while the pointer is on the row.
+        .child(
+          div().flex_none().invisible().group_hover("project-menu-row", |gear| gear.visible()).child(
+            Button::new(SharedString::from(format!("project-menu-settings-{}", settings_path.display())))
+              .ghost()
+              .xsmall()
+              .size_6()
+              .icon(Icon::empty().path("icons/settings.svg").size_3p5().text_color(theme.muted_foreground))
+              .tooltip("Project settings")
+              .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                let path = settings_path.clone();
+                settings.update(cx, |this, cx| {
+                  this.projects_menu_open = false;
+                  this.open_project_modal(path, window, cx);
+                })
+              }),
+          ),
+        )
         .on_click(move |event, window, cx| {
           let many = event.modifiers().shift;
           workspace.update(cx, |this, cx| {
@@ -166,6 +190,35 @@ impl Workspace {
             workspace.update(cx, |this, cx| {
               this.projects_menu_open = false;
               this.navigator_project_filter.clear();
+              cx.notify();
+            })
+          })
+          .into_any_element(),
+      );
+    }
+    // "No project" lists the conversations that belong to none; it is chosen like a project, but opens none.
+    if query.is_empty() || "no project".contains(&query) {
+      let workspace = workspace.clone();
+      let selected = without_project;
+      rows.push(
+        h_flex()
+          .id("project-menu-none")
+          .test_support()
+          .min_h_8()
+          .gap_2()
+          .px_3()
+          .py_0p5()
+          .items_center()
+          .cursor_pointer()
+          .when(selected, |row| row.bg(palette.selected))
+          .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+          .child(Icon::empty().path("icons/square-dashed.svg").size_4().text_color(theme.muted_foreground).flex_none())
+          .child(Label::new("No project").flex_1().min_w_0())
+          .children(selected.then(|| Icon::empty().path("icons/check.svg").size_4().text_color(theme.muted_foreground).flex_none()))
+          .on_click(move |_, _, cx| {
+            workspace.update(cx, |this, cx| {
+              this.projects_menu_open = false;
+              this.navigator_project_filter = vec![super::navigator::threads_dir()];
               cx.notify();
             })
           })

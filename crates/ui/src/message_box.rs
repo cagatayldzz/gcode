@@ -435,3 +435,20 @@ pub(crate) fn picture_tile(
     )
     .when_some(open, |tile, open| tile.on_click(move |event, window, cx| open(event, window, cx)))
 }
+
+/// Copies the pictures dropped on a message box into the app's folder of attachments, in the background so that a big one does not stop
+/// the window. A picture that cannot be copied is kept as it is: its original file is all there is.
+pub(crate) fn keep_pictures(paths: Vec<std::path::PathBuf>, cx: &App) -> Task<Vec<std::path::PathBuf>> {
+  let folder = ws_storage::data_dir().join("attachments");
+  cx.background_executor().spawn(async move {
+    paths
+      .into_iter()
+      .map(|path| {
+        crate::mentions::keep_picture(&path, &folder).unwrap_or_else(|error| {
+          eprintln!("Could not keep a copy of {}: {error}", path.display());
+          path
+        })
+      })
+      .collect()
+  })
+}

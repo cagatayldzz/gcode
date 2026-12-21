@@ -334,6 +334,7 @@ impl Workspace {
         .into_any_element();
     };
     let chat = chat.clone();
+    let workspace = cx.entity();
     let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
     let id = SharedString::from(format!("activity-status-{}", chat.entity_id()));
     h_flex()
@@ -348,12 +349,12 @@ impl Workspace {
         move |mut menu, _, _| {
           menu = menu.label("Status");
           for (choice, (icon, tint)) in looks {
-            let chat = chat.clone();
+            let (chat, workspace) = (chat.clone(), workspace.clone());
             menu = menu.item(
               PopupMenuItem::new(choice.title())
                 .icon(Icon::empty().path(icon).text_color(tint))
                 .checked(choice == status)
-                .on_click(move |_, _, cx| chat.update(cx, |chat, cx| chat.set_status(choice, cx))),
+                .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.set_chat_status(chat.clone(), choice, cx))),
             );
           }
           menu

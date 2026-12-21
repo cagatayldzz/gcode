@@ -432,6 +432,17 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// The column the user chose for the conversation, if they did.
+  pub fn chosen_status(&self) -> Option<ws_conversation::Status> {
+    self.conversation.status
+  }
+
+  /// Puts the choice of column back as it was: `None` lets the conversation follow what it does again.
+  pub fn restore_status(&mut self, status: Option<ws_conversation::Status>, cx: &mut Context<Self>) {
+    self.conversation.status = status;
+    self.changed(cx);
+  }
+
   /// Sets the conversation aside, or brings it back to the active list.
   pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
     self.conversation.archived = archived;
@@ -736,14 +747,29 @@ impl Chat {
 
   /// Takes what was dropped on the conversation: pictures wait as thumbnails, other files and folders become chips.
   fn dropped(&mut self, paths: &[PathBuf], _window: &mut Window, cx: &mut Context<Self>) {
+    let mut pictures = Vec::new();
     for path in paths {
       if is_picture(path) {
-        if !self.images.contains(path) {
-          self.images.push(path.clone());
-        }
+        pictures.push(path.clone());
       } else {
         self.attach(path.clone());
       }
+    }
+    // The pictures wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the message is read.
+    if !pictures.is_empty() {
+      let kept = crate::message_box::keep_pictures(pictures, cx);
+      cx.spawn(async move |this, cx| {
+        let kept = kept.await;
+        let _ = this.update(cx, |this, cx| {
+          for path in kept {
+            if !this.images.contains(&path) {
+              this.images.push(path);
+            }
+          }
+          cx.notify();
+        });
+      })
+      .detach();
     }
     cx.notify();
   }

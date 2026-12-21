@@ -4,7 +4,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 ```text
  ┌────┬──────────────────────────────────────────────────────────────────────────┐
- │ ● ●│ project filter │ title band: tabs, page header, tools        TOOLBAR_HEIGHT│
+ │ ● ●│               │ title band: tabs, page header, tools        TOOLBAR_HEIGHT│
  ├────┼───────────────┬──────────────────────────────────────────────────────────┤
  │ ◎  │ Explorer, Git │  DockArea ── EditorPanel                                  │
  │ ▦  │ or the        │   or ChangeView / CommitView / AllChanges                 │
@@ -17,8 +17,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 ## The pieces
 
-**Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
-project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
+**Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
 The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
 at the bottom the update badge, the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*) and Settings, with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
@@ -30,8 +29,8 @@ group's tabs. Dragging an empty part moves the window. A page that fills the win
 new conversation) is drawn over the band through `terminal_overlay`, opaque, so that nothing of the band shows through.
 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
-field and a new-thread button; the project filter in the band limits the list (Shift-click chooses several projects, shown as overlapping avatars) and a plain click selects that project without changing the page the rail shows (a window of a new
-conversation follows the choice). An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+field and a new-thread button; the project filter (a funnel beside the new-thread button) limits the list (Shift-click chooses several projects, shown as overlapping avatars) and a plain click selects that project without changing the page the rail shows (a window of a new
+conversation follows the choice). "No project" lists the conversations that belong to none (the new-conversation window offers it too). Conversations at work and ones set as Done sit in two folding groups (Working, Settled) at the foot of the column. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation. The main area shows a timeline of every conversation with an assistant (a terminal whose program reports its work in the
 title) grouped by status as on a project board: **Draft**, **Todo**, **In progress**, **In review** and **Done**, each heading (shown only while the status holds a conversation)

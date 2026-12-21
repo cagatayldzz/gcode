@@ -486,6 +486,12 @@ pub struct Workspace {
   navigator_project_filter: Vec<PathBuf>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
+  /// Whether the groups of working and of settled conversations at the foot of the column are open.
+  navigator_working_open: bool,
+  /// The last change of a conversation's place, offered at the foot of the thread column to be taken back for a few seconds.
+  navigator_undo: Option<navigator::Undo>,
+  _navigator_undo_expiry: Option<Task<()>>,
+  navigator_settled_open: bool,
   activity_projects: HashSet<PathBuf>,
   activity_programs: HashSet<SharedString>,
   activity_folded: HashSet<ws_conversation::Status>,
@@ -824,6 +830,10 @@ impl Workspace {
       project_filter: project_filter.clone(),
       navigator_project_filter: Vec::new(),
       navigator_archived: false,
+      navigator_working_open: true,
+      navigator_undo: None,
+      _navigator_undo_expiry: None,
+      navigator_settled_open: false,
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
       activity_folded: HashSet::new(),
@@ -1836,7 +1846,6 @@ impl Render for Workspace {
                   .size_full()
                   .relative()
                   .items_center()
-                  .child(self.render_project_switcher(self.side_shown().then(|| self.sidebar_edge.get().max(TITLE_BAR_INSET) - TITLE_BAR_INSET), cx))
                   .children(layout.map(|layout| div().absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
@@ -2046,13 +2055,6 @@ impl Workspace {
   /// The row over the editor: its tabs when they are here.
   fn render_tab_row(&self, with_tabs: bool, reviewing: bool, cx: &mut Context<Self>) -> AnyElement {
     h_flex().flex_none().w_full().child(self.render_tab_row_rest(with_tabs, reviewing, cx)).into_any_element()
-  }
-
-  /// Whether the left side is one sidebar from the top of the window down: the side panel of the code views, or the column of
-  /// threads of the activity views. The title band then stops at its edge.
-  fn side_shown(&self) -> bool {
-    let in_activity = self.activity_open || self.shown_chat.is_some() || self.composer.is_some();
-    !self.zen && ((self.sidebar_visible && !self.full_area_open()) || in_activity || self.system_terminal)
   }
 
   /// Measures the left edge of the element it is placed over into `cell`, and draws again when it moves.

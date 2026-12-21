@@ -9,7 +9,86 @@ pub(super) fn threads_dir() -> PathBuf {
   ws_storage::data_dir().join("threads")
 }
 
+/// What a change of a conversation's place was, and how to take it back.
+pub(super) struct Undo {
+  /// What the foot of the column says, such as "Archived".
+  message: SharedString,
+  chat: Entity<crate::chat::Chat>,
+  change: UndoChange,
+}
+
+/// The state a conversation had before the change.
+enum UndoChange {
+  /// Whether it was archived.
+  Archived(bool),
+  /// The column the user had chosen, if any.
+  Status(Option<ws_conversation::Status>),
+}
+
+/// How long the offer to take a change back stays.
+const UNDO_SECONDS: u64 = 8;
+
 impl Workspace {
+  /// Archives or restores a conversation and offers to take that back.
+  pub(super) fn archive_chat(&mut self, chat: Entity<crate::chat::Chat>, archived: bool, cx: &mut Context<Self>) {
+    let before = chat.read(cx).conversation.archived;
+    chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
+    let message = if archived { "Archived" } else { "Restored" };
+    self.offer_undo(Undo { message: message.into(), chat, change: UndoChange::Archived(before) }, cx);
+  }
+
+  /// Puts a conversation in a column the user chose and offers to take that back.
+  pub(super) fn set_chat_status(&mut self, chat: Entity<crate::chat::Chat>, status: ws_conversation::Status, cx: &mut Context<Self>) {
+    let before = chat.read(cx).chosen_status();
+    chat.update(cx, |chat, cx| chat.set_status(status, cx));
+    self.offer_undo(Undo { message: format!("Moved to {}", status.title()).into(), chat, change: UndoChange::Status(before) }, cx);
+  }
+
+  /// Shows the offer at the foot of the column; it goes by itself after a few seconds, or when another change replaces it.
+  fn offer_undo(&mut self, undo: Undo, cx: &mut Context<Self>) {
+    self.navigator_undo = Some(undo);
+    self._navigator_undo_expiry = Some(cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(std::time::Duration::from_secs(UNDO_SECONDS)).await;
+      let _ = this.update(cx, |this, cx| {
+        this.navigator_undo = None;
+        cx.notify();
+      });
+    }));
+    cx.notify();
+  }
+
+  /// Takes back the change on offer.
+  pub(super) fn undo_navigator_change(&mut self, cx: &mut Context<Self>) {
+    self._navigator_undo_expiry = None;
+    let Some(Undo { chat, change, .. }) = self.navigator_undo.take() else { return };
+    chat.update(cx, |chat, cx| match change {
+      UndoChange::Archived(archived) => chat.set_archived(archived, cx),
+      UndoChange::Status(status) => chat.restore_status(status, cx),
+    });
+    cx.notify();
+  }
+
+  /// The line at the foot of the column that says what changed and offers to take it back.
+  pub(super) fn render_undo_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let undo = self.navigator_undo.as_ref()?;
+    Some(
+      h_flex()
+        .flex_none()
+        .mx_2()
+        .mb_2()
+        .px_3()
+        .h_8()
+        .gap_2()
+        .items_center()
+        .rounded_md()
+        .bg(crate::theme::raised(colors(cx).surface_alt, cx))
+        .text_xs()
+        .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(undo.message.clone()))
+        .child(Button::new("navigator-undo").ghost().xsmall().label("Undo").on_click(cx.listener(|this, _, _, cx| this.undo_navigator_change(cx))))
+        .into_any_element(),
+    )
+  }
+
   /// The rest of the window with the column of projects at its left, at the width the user dragged it to.
   pub(super) fn beside_navigator(&self, rest: AnyElement, cx: &mut Context<Self>) -> AnyElement {
     // Settings and Zen mode have the window to themselves. The column of projects and threads belongs to the activity views (the
@@ -47,17 +126,21 @@ impl Workspace {
   }
 
   /// Opens the window for a new conversation in the project chosen in the project menu, else in the open project. With no project at
-  /// all it belongs to none.
+  /// all it belongs to none, and so it does when "No project" is the one chosen.
   pub(super) fn new_thread(&mut self, _: &crate::NewThread, window: &mut Window, cx: &mut Context<Self>) {
     // A single chosen project is the one; with several chosen, or none, the open project is.
     let chosen = match self.navigator_project_filter.as_slice() {
       [only] => Some(only.clone()),
       _ => None,
     };
-    if let Some(project) = chosen.or_else(|| self.projects.active.clone()) {
-      self.open_composer(project, window, cx);
-      return;
+    match chosen.or_else(|| self.projects.active.clone()) {
+      Some(project) if project != threads_dir() => self.open_composer(project, window, cx),
+      _ => self.new_thread_without_project(window, cx),
     }
+  }
+
+  /// Opens the window for a new conversation that belongs to no project: it works in a folder of its own.
+  pub(super) fn new_thread_without_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let folder = threads_dir();
     if let Err(error) = std::fs::create_dir_all(&folder) {
       window.push_notification(crate::failure(format!("Could not create the folder for threads: {error}")), cx);
