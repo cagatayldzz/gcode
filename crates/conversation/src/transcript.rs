@@ -70,6 +70,14 @@ pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
   found
 }
 
+/// Tells the assistant about a message the user took back.
+const WITHDRAWN_NOTE: &str = "(The user sent their previous message by mistake and took it back. Disregard it and anything you answered to it.)";
+
+/// The name a conversation takes from its first message.
+fn title_of(message: &str) -> String {
+  message.lines().next().unwrap_or_default().chars().take(80).collect()
+}
+
 /// One entry of the transcript.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -115,6 +123,8 @@ pub struct Conversation {
   pub status: Option<Status>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
+  /// A message was taken back after the assistant may have heard it: the next one says so.
+  pub withdrawn: bool,
   /// Tools the user chose to always allow here; their requests are answered without asking.
   pub allowed_tools: BTreeSet<String>,
   #[serde(skip)]
@@ -143,12 +153,44 @@ impl Conversation {
   /// Adds what the user sent; the first message names the conversation.
   pub fn said(&mut self, message: &str) {
     if self.title.is_empty() {
-      self.title = message.lines().next().unwrap_or_default().chars().take(80).collect();
+      self.title = title_of(message);
     }
     self.items.push(Item::User { text: message.to_string(), at: now() });
     (self.working, self.unseen, self.updated) = (true, false, now());
     // Going on with it takes it out of the column it was put in.
     self.status = None;
+  }
+
+  /// Where the last message of the user stands, while it can still be taken back: once a tool ran for it, what it did stays.
+  pub fn withdrawable(&self) -> Option<usize> {
+    let at = self.items.iter().rposition(|item| matches!(item, Item::User { .. }))?;
+    (!self.items[at..].iter().any(|item| matches!(item, Item::Tool { .. }))).then_some(at)
+  }
+
+  /// Takes back the last message of the user with whatever was answered to it, and returns its text. The caller ends the
+  /// assistant's process.
+  pub fn withdraw(&mut self) -> Option<String> {
+    let at = self.withdrawable()?;
+    let Some(Item::User { text, .. }) = self.items.drain(at..).next() else { return None };
+    self.writing.clear();
+    self.pondering.clear();
+    self.waiting.clear();
+    (self.working, self.unseen, self.updated) = (false, false, now());
+    if self.items.is_empty() {
+      // Nothing else was said, so the session is dropped and the assistant never hears of the message again.
+      self.session = None;
+      if self.title == title_of(&text) {
+        self.title.clear();
+      }
+    } else {
+      self.withdrawn = true;
+    }
+    Some(text)
+  }
+
+  /// What goes in front of the next message after one was taken back from a session that goes on; said once.
+  pub fn take_withdrawn_note(&mut self) -> Option<&'static str> {
+    std::mem::take(&mut self.withdrawn).then_some(WITHDRAWN_NOTE)
   }
 
   /// Where the conversation stands. A question for permission and running work say so themselves; otherwise the user's choice
@@ -171,14 +213,6 @@ impl Conversation {
   /// The files the assistant wrote, each once, in the order they were first written.
   pub fn written_files(&self) -> Vec<PathBuf> {
     written_in(&self.items, &self.folder)
-  }
-
-  /// The last thing the assistant said.
-  pub fn last_reply(&self) -> Option<&str> {
-    self.items.iter().rev().find_map(|item| match item {
-      Item::Reply { text, .. } => Some(text.as_str()),
-      _ => None,
-    })
   }
 
   /// Takes in one event of the assistant.

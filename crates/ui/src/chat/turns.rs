@@ -158,7 +158,22 @@ impl Chat {
           let edited = text.clone();
           // The pictures of the message show above its text instead of as `@path` words.
           let (pictures, words) = split_pictures(text, &self.conversation.folder);
-          let gallery = self.render_gallery(at, pictures, cx);
+          let gallery = self.render_gallery(at, pictures.clone(), words.contains("[Image #"), cx);
+          // A reply quotes the words; a message of pictures alone is named by their marks.
+          let quoted = match words.is_empty() {
+            true => (1..=pictures.len()).map(crate::image_marks::mark).collect::<Vec<_>>().join(" "),
+            false => words.clone(),
+          };
+          let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, "Reply to this message", cx);
+          // Only the last message can be taken back, and only while nothing waits behind it.
+          let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
+            Button::new(SharedString::from(format!("chat-undo-{at}")))
+              .ghost()
+              .xsmall()
+              .icon(Icon::empty().path("icons/undo-2.svg"))
+              .tooltip("Undo send")
+              .on_click(cx.listener(|this, _, window, cx| this.withdraw(window, cx)))
+          });
           let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
             .ghost()
             .xsmall()
@@ -201,7 +216,9 @@ impl Chat {
                   .hover(|row| row.opacity(1.))
                   .child(div().pr_1().child(said(format!("chat-said-{at}"), *when, cx)))
                   .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
-                  .child(edit),
+                  .child(edit)
+                  .child(reply)
+                  .children(undo),
               )
               .into_any_element(),
           );
@@ -249,18 +266,7 @@ impl Chat {
           .disabled(self.conversation.working)
           .on_click(cx.listener(move |this, _, _, cx| this.send(message.clone(), cx)))
       });
-      // Replying puts this answer above the box; the next message quotes it.
-      let quoted = replies.trim_end().to_string();
-      let reply = Button::new(SharedString::from(format!("chat-reply-to-{answered}")))
-        .ghost()
-        .xsmall()
-        .icon(Icon::empty().path("icons/reply.svg"))
-        .tooltip("Reply to this response")
-        .on_click(cx.listener(move |this, _, window, cx| {
-          this.replying = Some(quoted.clone());
-          this.focus(window, cx);
-          cx.notify();
-        }));
+      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), "Reply to this response", cx);
       // Every answer keeps its actions in sight, as faint as those of a message.
       answer.push(
         h_flex()
@@ -435,9 +441,20 @@ impl Chat {
     header.into_any_element()
   }
 
+  /// Replying puts the quoted words above the box; the next message quotes them.
+  fn reply_button(&self, id: String, quoted: String, tooltip: &'static str, cx: &mut Context<Self>) -> Button {
+    Button::new(SharedString::from(id)).ghost().xsmall().icon(Icon::empty().path("icons/reply.svg")).tooltip(tooltip).on_click(cx.listener(
+      move |this, _, window, cx| {
+        this.replying = Some(quoted.clone());
+        this.focus(window, cx);
+        cx.notify();
+      },
+    ))
+  }
+
   /// The pictures of a sent message as one rounded block: a single picture is large, several sit side by side in rows of two or three.
   /// A click on one shows it large.
-  pub(super) fn render_gallery(&self, at: usize, pictures: Vec<PathBuf>, cx: &mut Context<Self>) -> Option<AnyElement> {
+  pub(super) fn render_gallery(&self, at: usize, pictures: Vec<PathBuf>, numbered: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
     if pictures.is_empty() {
       return None;
     }
@@ -457,9 +474,11 @@ impl Chat {
       .chunks(columns)
       .enumerate()
       .map(|(row, chunk)| {
-        let tiles = chunk.iter().map(|path| {
+        let tiles = chunk.iter().enumerate().map(|(column, path)| {
           let shown = path.clone();
+          let number = numbered.then(|| crate::message_box::picture_number(row * columns + column + 1));
           div()
+            .relative()
             .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
             .w(rems(width))
             .h(rems(height))
@@ -467,6 +486,7 @@ impl Chat {
             .overflow_hidden()
             .cursor_pointer()
             .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .children(number)
             .on_click(cx.listener(move |this, _, _, cx| {
               this.preview = Some(shown.clone());
               cx.notify();

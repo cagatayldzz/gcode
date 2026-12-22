@@ -87,6 +87,21 @@ pub(crate) fn send_button(
     .on_click(on_click)
 }
 
+/// The number of a picture in the corner of its tile, the same as in its `[Image #N]` mark. Dark under white, to be read over
+/// any picture.
+pub(crate) fn picture_number(number: usize) -> Div {
+  div()
+    .absolute()
+    .bottom_1()
+    .left_1()
+    .px_1()
+    .rounded_sm()
+    .bg(gpui_kit::black().opacity(0.6))
+    .text_xs()
+    .text_color(gpui_kit::white())
+    .child(format!("#{number}"))
+}
+
 /// What a click on a picture tile does.
 pub(crate) type TileAction = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -96,6 +111,7 @@ pub(crate) type TileAction = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 pub(crate) fn picture_tile(
   id_prefix: &'static str,
   path: &std::path::Path,
+  number: usize,
   remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
   open: Option<TileAction>,
   cx: &App,
@@ -115,6 +131,7 @@ pub(crate) fn picture_tile(
     .border_color(colors(cx).border)
     .when(openable, |tile| tile.cursor_pointer())
     .child(img(path.to_path_buf()).size_full().object_fit(ObjectFit::Cover))
+    .child(picture_number(number))
     // A magnifier shows over the picture under the pointer, only where a click can open it.
     .children(openable.then(|| {
       div()

@@ -1,7 +1,10 @@
 //! The dialog that adds or changes a project's action: its icon and name, and the command, typed or picked from the scripts the
 //! project already has.
 
-use crate::theme::FONT_SIZE_SM;
+use crate::{
+  components::{segmented, PickSegment, Segment},
+  theme::FONT_SIZE_SM,
+};
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -15,6 +18,7 @@ use gpui_kit::{
   prelude::*,
   *,
 };
+use std::rc::Rc;
 use ws_storage::ProjectAction;
 
 /// The icons an action can have, with the name each is offered under.
@@ -36,6 +40,8 @@ pub(crate) struct ActionForm {
   command: Entity<TextareaState>,
   icon: String,
   icons_open: bool,
+  /// Where the action's terminal opens: the panel at the right, or else the drawer.
+  right: bool,
   /// The project's scripts as names and command lines, and the box that picks one.
   scripts: Vec<(String, String)>,
   script: Entity<SelectState<Vec<SharedString>>>,
@@ -60,7 +66,7 @@ impl ActionForm {
       }
       cx.notify();
     });
-    Self { name, command, icon: action.icon, icons_open: false, scripts, script, _picked: picked }
+    Self { name, command, icon: action.icon, icons_open: false, right: action.right, scripts, script, _picked: picked }
   }
 
   /// Hands the filled form over and closes the dialog; a name and a command are needed.
@@ -71,8 +77,21 @@ impl ActionForm {
       window.push_notification(crate::failure("An action needs a name and a command."), cx);
       return;
     }
-    cx.emit(ActionSaved(ProjectAction { name, icon: self.icon.clone(), command }));
+    cx.emit(ActionSaved(ProjectAction { name, icon: self.icon.clone(), command, right: self.right }));
     window.close_dialog(cx);
+  }
+
+  /// The choice between the drawer under the conversation and the panel at the right.
+  fn place_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let form = cx.entity();
+    let segments = vec![Segment { label: "Bottom", icon: "icons/panel-bottom.svg" }, Segment { label: "Right", icon: "icons/panel-right.svg" }];
+    let pick: PickSegment = Rc::new(move |position, cx| {
+      form.update(cx, |form, cx| {
+        form.right = position == 1;
+        cx.notify();
+      })
+    });
+    segmented("action-place", segments, usize::from(self.right), pick, cx)
   }
 
   /// The button showing the chosen icon, which opens the choice of icons.
@@ -125,6 +144,7 @@ impl Render for ActionForm {
           .child(Select::new(&self.script).placeholder("Choose from the project's scripts…").disabled(self.scripts.is_empty()))
           .child(crate::components::soft_textarea(&self.command, cx)),
       )
+      .child(field("Open in").child(self.place_picker(cx)))
       .child(
         h_flex()
           .justify_end()

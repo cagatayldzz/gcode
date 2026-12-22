@@ -327,13 +327,17 @@ impl Workspace {
         shown = Some(period);
         let heading = div().px_2().pt_2().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(muted);
         cards.push(heading.child(period).into_any_element());
+      } else {
+        // A hairline parts two cards of the same stretch, level with their content. The first card needs none under its heading.
+        cards.push(div().flex_none().h_px().mx_2().bg(colors(cx).border).into_any_element());
       }
       cards.push(self.render_session_card(session, cx));
     }
     cards
   }
 
-  /// One session: its project's tile with the mark of what it is doing, then its title and age over its project and branch. On hover a card with the details comes up.
+  /// One session: the mark of what it is doing, its title and its age, over its project and branch, each with its icon. On hover a card
+  /// with the details comes up.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -377,20 +381,14 @@ impl Workspace {
       Status::Changed | Status::Approval => (Some("Review".into()), cx.theme().primary),
       Status::Draft | Status::Done => (Some(age.clone().into()), muted),
     };
-    // The tile of the card: the project's letter, or a speech bubble for a conversation without a project.
-    // Framed, since its fill is the column's own color in the light themes.
-    let tile = div().size_8().flex().items_center().justify_center().rounded_md().border_1().border_color(palette.border);
-    let tile = tile.bg(crate::theme::raised(palette.surface_alt, cx));
-    let tile = match look.clone() {
-      Some(look) => tile.font_weight(FontWeight::SEMIBOLD).text_color(look.text).when_some(look.fill, |tile, fill| tile.bg(fill)).child(look.letter),
-      None => tile.child(Icon::empty().path("icons/message-square.svg").size_4().text_color(muted)),
-    };
-    // The mark sits on the tile's corner, on a disc of the column's color that cuts it out of the tile.
-    let badge =
-      div().absolute().right_neg_1().bottom_neg_1().size_4().flex().items_center().justify_center().rounded_full().bg(palette.rail).child(mark);
+    // The icons of the second line: a folder, or a speech bubble for a conversation without a project; then a branch, or the
+    // assistant's sparkles where no branch is known and its name stands there instead.
+    let project_icon = if look.is_some() { "icons/folder.svg" } else { "icons/message-square.svg" };
+    let place_icon = if branch.is_some() { "icons/git-branch.svg" } else { "icons/sparkles.svg" };
+    let small_icon = move |path: &'static str| Icon::empty().path(path).size_3p5().flex_none().text_color(muted);
     // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
     let detail = {
-      let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look.clone());
+      let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look);
       move |cx: &App| {
         let muted = cx.theme().muted_foreground;
         let line = |icon: AnyElement, text: SharedString| h_flex().gap_2().items_center().child(icon).child(div().min_w_0().child(text));
@@ -498,37 +496,51 @@ impl Workspace {
       .w_full()
       .px_2()
       .py_2()
-      .gap_2p5()
       .items_center()
       .rounded_md()
       .cursor_pointer()
       // No frame: the open conversation is filled and marked at its edge, and the pointer fills the one it is on.
       .when(here, |card| card.bg(hover).child(div().absolute().left_0().top_3().bottom_3().w_0p5().rounded_full().bg(cx.theme().primary)))
       .hover(|card| card.bg(hover))
-      .child(div().relative().flex_none().child(tile).child(badge))
       .child(
         v_flex()
           .flex_1()
           .min_w_0()
-          .gap_0p5()
-          // The title first, with the age after it.
+          .gap_1()
+          // The mark and the title first, with the age after them.
           .child(
             h_flex()
               .gap_2()
               .items_center()
+              .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
               .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
               .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
           )
           // Under it the project, then the branch, or the program where there is none.
           .child(
             h_flex()
-              .gap_1p5()
+              .gap_3()
               .items_center()
               .text_xs()
               .text_color(muted)
-              .child(div().flex_none().max_w_24().truncate().child(project_name))
-              .child("·")
-              .child(div().flex_1().min_w_0().truncate().child(branch.unwrap_or(program))),
+              // The project's icon stands in a box as wide as the mark above it, so that both lines start their text at one edge.
+              .child(
+                h_flex()
+                  .flex_none()
+                  .gap_2()
+                  .items_center()
+                  .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon)))
+                  .child(div().max_w_24().truncate().child(project_name)),
+              )
+              .child(
+                h_flex()
+                  .flex_1()
+                  .min_w_0()
+                  .gap_1()
+                  .items_center()
+                  .child(small_icon(place_icon))
+                  .child(div().flex_1().min_w_0().truncate().child(branch.unwrap_or(program))),
+              ),
           ),
       )
       .on_click(cx.listener(move |this, _, window, cx| match &open_target {

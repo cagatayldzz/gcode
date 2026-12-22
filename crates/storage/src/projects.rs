@@ -98,6 +98,8 @@ pub struct ProjectAction {
   pub icon: String,
   /// One line or more for the shell, started in the project's folder.
   pub command: String,
+  /// Its terminal opens in the panel at the right instead of the drawer under the conversation.
+  pub right: bool,
 }
 
 impl Project {

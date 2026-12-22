@@ -199,14 +199,9 @@ impl Workspace {
       .map(|_| self.chosen_changed_files())
       .filter(|files| files.len() > 1);
     let included = !self.excluded.contains(&change.path);
-    // The file name alone, with the folders it takes to tell it from another changed file of the same name; the whole path is told
-    // under the pointer. The tree names the folder above the file, so it needs none.
-    let name = if self.git_tree {
-      change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
-    } else {
-      let changed = self.git.iter().flat_map(|git| git.changes.iter().map(|change| change.path.as_path()));
-      crate::labels::tab_name(&change.path, changed)
-    };
+    // The file name alone, also when another changed file has it too: the whole path is told under the pointer, and the tree shows
+    // the folders.
+    let name = change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let told = SharedString::from(change.path.display().to_string());
     let counts = self.line_counts.get(&change.path).copied();
     // A renamed file also shows where it was.

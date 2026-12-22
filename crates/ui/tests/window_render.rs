@@ -484,6 +484,16 @@ fn open_window_with_project_trust(cx: &mut TestAppContext, trusted: bool) -> (Sc
 
 /// Like [`open_window_with_project_trust`], with these grants in the profile's trust file (the project is `{project}` in them).
 fn open_window_with_trust_grants(cx: &mut TestAppContext, trusted: bool, grants: serde_json::Value) -> (Scratch, gpui_kit::AnyWindowHandle) {
+  open_window_with_actions(cx, trusted, grants, serde_json::json!([]))
+}
+
+/// Like [`open_window_with_trust_grants`], with these saved actions on the project.
+fn open_window_with_actions(
+  cx: &mut TestAppContext,
+  trusted: bool,
+  grants: serde_json::Value,
+  actions: serde_json::Value,
+) -> (Scratch, gpui_kit::AnyWindowHandle) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(&project).expect("create the project");
@@ -494,8 +504,11 @@ fn open_window_with_trust_grants(cx: &mut TestAppContext, trusted: bool, grants:
     let grants: serde_json::Value = serde_json::from_str(&grants).expect("grants");
     fs::write(data.path().join("trust.json"), serde_json::json!({ "projects": [canonical], "grants": grants }).to_string()).expect("write trust");
   }
-  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string())
-    .expect("write the project list");
+  fs::write(
+    data.path().join("projects.json"),
+    serde_json::json!({ "projects": [{ "path": project, "actions": actions }], "active": project }).to_string(),
+  )
+  .expect("write the project list");
   allow_shell_threads(cx);
   cx.update(|cx| {
     gpui_kit::init(cx);
@@ -2451,7 +2464,7 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
   })
   .unwrap();
   press(cx, "composer-side-button");
-  press(cx, "composer-surface-terminal");
+  press(cx, "side-surface-terminal");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("side-shell-close").is_some(), "the panel has a tab for its own shell");
@@ -2471,8 +2484,66 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
   press(cx, "side-shell-close");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("side-shell-close").is_none() && window.try_find("composer-surface-terminal").is_some());
+    assert!(window.try_find("side-shell-close").is_none() && window.try_find("side-surface-terminal").is_some());
     assert!(has_terminal_pane(window), "closing the panel's shell leaves the drawer's running");
+  })
+  .unwrap();
+}
+
+/// The panel at the right has a diff and a code view of its own, each in a tab that closes.
+#[gpui_kit::test]
+fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Each click changes what the next frame shows, so every step draws before the next one.
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  press(cx, "composer-side-button");
+  press(cx, "side-surface-diff");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-diff-close").is_some() && window.try_find("side-surface-diff").is_none());
+  })
+  .unwrap();
+  press(cx, "side-diff-close");
+  press(cx, "side-surface-code");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-code-close").is_some() && window.try_find("side-diff-close").is_none());
+  })
+  .unwrap();
+  press(cx, "side-code-close");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-surface-code").is_some(), "with nothing open the panel offers its choices again");
+  })
+  .unwrap();
+}
+
+/// An action that asks for the right opens its terminal in the panel there, and the drawer stays closed.
+#[gpui_kit::test]
+fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
+  let actions = serde_json::json!([{ "name": "hello", "command": "echo hello", "right": true }]);
+  let (_data, handle) = open_window_with_actions(cx, true, serde_json::json!([]), actions);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("card-action-hello", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_some(), "the panel has the action's terminal");
+    assert!(window.try_find("drawer-add").is_none(), "the drawer is not opened");
   })
   .unwrap();
 }

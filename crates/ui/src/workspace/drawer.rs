@@ -8,7 +8,7 @@ use gpui_kit::component::menu::PopupMenuItem;
 
 impl Workspace {
   /// The project whose shells the panel at the right shows: that of the conversation on screen, else the open one.
-  fn surface_project(&self, cx: &App) -> Option<PathBuf> {
+  pub(super) fn surface_project(&self, cx: &App) -> Option<PathBuf> {
     let asked = match (&self.shown_chat, &self.composer) {
       (Some(chat), _) => Some(chat.read(cx).conversation.project.clone()),
       (None, Some(composer)) => Some(composer.project.clone()),

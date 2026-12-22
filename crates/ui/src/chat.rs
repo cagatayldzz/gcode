@@ -10,14 +10,13 @@ mod requests;
 mod selection;
 mod session;
 mod summary;
-mod surfaces;
 mod turns;
 
 use crate::mentions::{is_picture, readable_title, split_pictures};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
-  components::{status_look, surface_picker, Surface},
+  components::status_look,
   message_box::{attach_button, message_card_with},
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
@@ -52,10 +51,6 @@ use ws_conversation::{
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
-  /// The browser was chosen for the panel at the right.
-  Browse,
-  /// A terminal was chosen for the panel at the right.
-  SideShell,
   /// A row of the project card was used.
   Card(crate::components::CardRequest),
   /// A message waits and there is no process: the workspace decides how to start one.

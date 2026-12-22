@@ -3,12 +3,48 @@
 use super::*;
 
 impl Chat {
-  /// Puts a picture the app took above the text, as a pasted one is.
-  pub(crate) fn attach_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-    if !self.images.contains(&path) {
-      self.images.push(path);
-      cx.notify();
+  /// Puts a picture above the text, once, and types its mark where the cursor is.
+  pub(crate) fn attach_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.images.contains(&path) {
+      return;
     }
+    self.images.push(path);
+    let number = self.images.len();
+    self.input.update(cx, |input, cx| {
+      let value = input.value();
+      let before = value.get(..input.cursor()).unwrap_or(&value);
+      let typed = crate::image_marks::insertion(before, number);
+      input.insert(typed, window, cx);
+    });
+    cx.notify();
+  }
+
+  /// Takes a waiting picture away with its mark; the marks after it are renumbered with their thumbnails.
+  fn remove_picture(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(at) = self.images.iter().position(|image| image == path) else { return };
+    self.images.remove(at);
+    self.input.update(cx, |input, cx| {
+      let text = crate::image_marks::removed(&input.value(), at + 1);
+      input.set_value(text, window, cx);
+    });
+    cx.notify();
+  }
+
+  /// Puts a message that was sent back into the box, in front of what was written since.
+  pub(super) fn restore_to_box(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+    let folder = self.conversation.folder.clone();
+    let (mut pictures, _) = split_pictures(message, &folder);
+    // Only the mentions of the pictures are cut out; the rest stays as it was written, its spacing too.
+    let mut text = pictures.iter().fold(message.to_string(), |text, path| text.replace(&mention_of(path, &folder), "")).trim_end().to_string();
+    let written = self.input.read(cx).value().to_string();
+    if !written.is_empty() {
+      text = format!("{text}\n{}", crate::image_marks::shifted(&written, pictures.len()));
+    }
+    pictures.append(&mut self.images);
+    self.images = pictures;
+    self.input.update(cx, |input, cx| input.set_value(text, window, cx));
+    self.focus(window, cx);
+    cx.notify();
   }
 
   /// Adds a line to the message being written.
@@ -21,7 +57,7 @@ impl Chat {
   }
 
   /// Takes what was dropped on the conversation: pictures wait as thumbnails, other files and folders become chips.
-  pub(super) fn dropped(&mut self, paths: &[PathBuf], _window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
     let mut pictures = Vec::new();
     for path in paths {
       if is_picture(path) {
@@ -33,15 +69,12 @@ impl Chat {
     // The pictures wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the message is read.
     if !pictures.is_empty() {
       let kept = crate::message_box::keep_pictures(pictures, cx);
-      cx.spawn(async move |this, cx| {
+      cx.spawn_in(window, async move |this, cx| {
         let kept = kept.await;
-        let _ = this.update(cx, |this, cx| {
+        let _ = this.update_in(cx, |this, window, cx| {
           for path in kept {
-            if !this.images.contains(&path) {
-              this.images.push(path);
-            }
+            this.attach_picture(path, window, cx);
           }
-          cx.notify();
         });
       })
       .detach();
@@ -62,12 +95,8 @@ impl Chat {
     let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = chosen.await else { return };
-      let _ = this.update(cx, |this, cx| {
-        for path in paths {
-          this.attach(path);
-        }
-        cx.notify();
-      });
+      // Chosen pictures wait as thumbnails too, like dropped ones.
+      let _ = this.update_in(cx, |this, window, cx| this.dropped(&paths, window, cx));
     })
     .detach();
   }
@@ -256,15 +285,13 @@ impl Chat {
           .into_any_element()
       })
       .collect();
-    let thumbs = self.images.iter().map(|path| {
+    let thumbs = self.images.iter().enumerate().map(|(at, path)| {
       let (shown, removed) = (path.clone(), path.clone());
       crate::message_box::picture_tile(
         "chat",
         path,
-        cx.listener(move |this, _, _, cx| {
-          this.images.retain(|image| image != &removed);
-          cx.notify();
-        }),
+        at + 1,
+        cx.listener(move |this, _, window, cx| this.remove_picture(&removed, window, cx)),
         // A click shows the picture large.
         Some(Rc::new(cx.listener(move |this, _, _, cx| {
           this.preview = Some(shown.clone());

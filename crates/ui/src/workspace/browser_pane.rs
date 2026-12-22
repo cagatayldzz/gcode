@@ -168,13 +168,13 @@ impl Workspace {
   fn attach_to_message(&mut self, path: PathBuf, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(chat) = self.shown_chat.clone() {
       chat.update(cx, |chat, cx| {
-        chat.attach_picture(path, cx);
+        chat.attach_picture(path, window, cx);
         if let Some(note) = note {
           chat.add_to_message(&note, window, cx);
         }
       });
     } else if self.composer.is_some() {
-      self.composer_images.push(path);
+      self.add_composer_picture(path, window, cx);
       if let Some(note) = note {
         self.composer_input.update(cx, |input, cx| {
           let text = crate::components::with_line(&input.value(), &note);
@@ -213,7 +213,7 @@ impl Workspace {
       .tooltip("Open in this pane")
       .accessibility_label("Open in this pane")
       .native_dropdown_menu(move |menu: Menu, _, _| {
-        let (terminal, browser) = (workspace.clone(), workspace.clone());
+        let (terminal, browser, diff, code) = (workspace.clone(), workspace.clone(), workspace.clone(), workspace.clone());
         menu
           .item(PopupMenuItem::new("Terminal").icon(Icon::empty().path("icons/terminal.svg")).on_click(move |_, window, cx| {
             let _ = terminal.update(cx, |this, cx| this.open_side_shell(window, cx));
@@ -222,24 +222,37 @@ impl Workspace {
             let _ = browser.update(cx, |this, cx| this.open_browser_home(window, cx));
           }))
           .item(PopupMenuItem::new("Device").icon(Icon::empty().path("icons/smartphone.svg")).action(Box::new(crate::ShowSimulatorPane)))
+          .item(PopupMenuItem::new("Diff").icon(Icon::empty().path("icons/file-diff.svg")).on_click(move |_, window, cx| {
+            let _ = diff.update(cx, |this, cx| this.open_side_diff(window, cx));
+          }))
+          .item(PopupMenuItem::new("Code").icon(Icon::empty().path("icons/code-xml.svg")).on_click(move |_, window, cx| {
+            let _ = code.update(cx, |this, cx| this.open_side_code(window, cx));
+          }))
       })
   }
 
-  /// The panel at the right: a row with a tab for everything open in it, and under it the one on screen, else `picker`, the list of
-  /// what can open.
-  pub(super) fn render_side_panel(&self, picker: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+  /// The panel at the right: a row with a tab for everything open in it, and under it the one on screen, else the list of what can
+  /// open.
+  pub(super) fn render_side_panel(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let shell = self.shown_side_shell(cx);
     let page = self.side_browser.filter(|_| shell.is_none());
     let shells = self.side_shell_tabs(cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
-    let device = self.device_pane.then(|| self.split_device_tab(shell.is_none() && shown.is_none(), cx).into_any_element());
-    let tabs = self.surface_row(shells, false, page, device, cx);
+    // The panel's own views give way to a shell or a page chosen after them.
+    let covering = shell.is_some() || shown.is_some();
+    let view = if covering { None } else { self.render_side_view(cx) };
+    let device = self.device_pane.then(|| self.split_device_tab(!covering && view.is_none(), cx).into_any_element());
+    let mut tabs = self.surface_row(shells, false, page, device, cx);
+    tabs.extend(self.side_view_tabs(!covering, cx));
     let content = match (shell, shown) {
       (Some(terminal), _) => self.render_pane(&terminal, false, false, cx),
       (None, Some(tab)) => tab.view.clone().into_any_element(),
-      (None, None) if self.device_pane => self.render_devices(cx),
-      (None, None) => picker,
+      (None, None) => match view {
+        Some(view) => view,
+        None if self.device_pane => self.render_devices(cx),
+        None => self.side_picker(cx),
+      },
     };
     v_flex()
       .size_full()

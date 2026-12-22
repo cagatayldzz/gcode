@@ -2,7 +2,7 @@
 
 use super::{mention_files, Chat, ChatEvent};
 use crate::{
-  components::{action_rows, server_rows, CardAct},
+  components::{action_rows, server_rows, side_card, CardAct},
   mentions::mentions,
   theme::{colors, FONT_SIZE_SM},
 };
@@ -166,18 +166,8 @@ impl Chat {
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
     );
     // The files the assistant wrote and the files it was given, when there are any, under the rows.
-    let files = (!outputs_empty || total > 0).then(|| {
-      v_flex()
-        .id("summary-body")
-        .max_h(rems(20.))
-        .overflow_y_scroll()
-        .p_1p5()
-        .gap_1p5()
-        .border_t_1()
-        .border_color(palette.border)
-        .child(outputs)
-        .child(sources)
-    });
+    let files = (!outputs_empty || total > 0)
+      .then(|| v_flex().id("summary-body").p_1p5().gap_1p5().border_t_1().border_color(palette.border).child(outputs).child(sources));
     // The session and the context come first, as the figure in the header promises.
     let session = self.render_session_card(cx);
     div()
@@ -185,23 +175,15 @@ impl Chat {
       // A column at the right of the conversation, under the header, which gives up that width.
       .flex_none()
       .h_full()
+      // The column scrolls as a whole: a card taller than the conversation, as when the terminal is open under it, stays inside
+      // the view instead of running over the panel below.
+      .overflow_y_scroll()
+      // The same gap around the card as at its right, so it sits evenly in the corner and at the end of the scroll.
       .pr_3()
       .pl_1()
-      .pt_2()
+      .py_3()
       .w(rems(17.))
-      .child(
-        v_flex()
-          .w_full()
-          .rounded_md()
-          .border_1()
-          .border_color(palette.border)
-          .bg(palette.surface)
-          .child(session)
-          .child(top)
-          .child(middle)
-          .children(servers)
-          .children(files),
-      )
+      .child(side_card(cx).child(session).child(top).child(middle).children(servers).children(files))
       .into_any_element()
   }
 }

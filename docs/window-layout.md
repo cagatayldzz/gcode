@@ -32,15 +32,15 @@ new conversation) is drawn over the band through `terminal_overlay`, opaque, so 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (in a row under the Threads and Archived tabs, the funnel at the left and the new-thread button at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card has its project's tile with the mark of what the conversation is doing, and one at work shows a spinner. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel at the left and the new-thread button at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
 The main area is the approval queue (`workspace/approvals.rs`). A conversation goes **Draft** → **Working** → **Needs approval** →
 **Done**: a new message puts it to work; an answer, or a question for permission, hands it to the user; approving marks it done.
 An answered conversation that changed code stands at **Code changed** instead of Needs approval, in the same queue.
-Waiting ones are cards with the start of the last answer, the branch, changed lines and written files; they are approved (one or all),
-allowed or denied in place. `J`/`K` or the arrows choose a card, `A` approves, `Enter` opens. Under the queue are the working ones,
+Waiting ones are rows of one card, like the groups under it, with an **Approve** button each and *Approve all* in the heading; a question
+for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows choose a row (not while the card is folded), `A` approves, `Enter` opens. Under the queue are the working ones,
 the drafts and the approved ones, each group a card that can be folded. With an empty queue a short line says so and offers a new thread. Nothing in the repository changes on approval. A conversation's header has the same
 **Approve** button, and *Approved* takes it back.
 
@@ -66,7 +66,8 @@ box is the one of the new conversation (`message_box.rs`).
 **Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
 conversation is in the drawer), opens a panel beside the transcript: the project's actions, the assistant and
 its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes, the files the
-assistant wrote and the files attached with `@` (pictures as thumbnails that open large).
+assistant wrote and the files attached with `@` (pictures as thumbnails that open large). The panel scrolls
+as a whole when it is taller than the conversation, so it never runs over the terminal below.
 
 **Second group.** **+** at the end of the tab row (*Open in this pane*) opens the project's **Terminal** or the **Simulator** in the place of the
 second editor; the tab sits in the title band left of **+**. With a second group open, **Maximize Panel** (`⌥⌘E`, `ToggleSplitMaximize`)
@@ -126,7 +127,8 @@ registry every six hours), a button at the foot of the thread column installs it
 questions and plans are answered in the transcript, and messages written while it works are queued.
 
 **Surface picker** (`components::surface_picker`). An empty second pane, the pane beside a conversation and the drawer under it
-show what can be opened in them as a row of small tiles.
+show what can be opened in them as a row of small tiles. The pane beside a conversation is tall, so there they are a column
+(`components::surface_column`).
 
 **Terminal drawer** (`workspace/drawer.rs`). Under a conversation, also a new one: a row with a tab for every shell and page in it,
 **+** (terminal or browser; no devices here), maximize and close (the right panel's row ends the same way), then the tab on screen or the picker. Opening the drawer starts no shell,
@@ -146,7 +148,7 @@ for 24 hours to 90 days, what the session logs of Claude Code and Codex on this 
 anywhere and no message text is kept.
 
 **Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the
-conversation), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
+conversation, or in the panel at the right when the action says so), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
 
 **Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, on macOS: the system's WebKit view as a native child
 of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the
@@ -154,8 +156,10 @@ line that resizes it stays reachable. Its page scripts are in `browser/`, thin s
 `screencapture`, which needs the screen recording permission) offers *Copy path*, *Reveal in Finder* and *Attach to chat*; marking
 up a page adds a row that attaches the marked picture with the words written about it.
 
-**Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages and one for the devices. **+** opens
-another terminal, page or device beside them and closes nothing. Its shells belong to the project in view and are not those of the
+**Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
+**Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per project: the working tree's changes, and
+a read-only editor with a file search. The main area is not changed by them. **+** opens
+another terminal, page, device or view beside them and closes nothing. Its shells belong to the project in view and are not those of the
 drawer; a page is a tab of the panel or of the drawer, never of both.
 
 **Menus** (`menu.rs`). Right-click menus and drop-down buttons are written as a `Menu`. The application shows them as the
@@ -172,7 +176,12 @@ right panel switches as a conversation, and what is open goes along into the con
 
 **Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
 
-**Conversation view** (`chat.rs` and `chat/`): `process`, `turns`, `requests`, `composer`, `header`, `session`, `surfaces`.
+**Conversation view** (`chat.rs` and `chat/`): `process`, `turns`, `requests`, `composer`, `header`, `session`.
+
+**Messages and pictures.** A dropped, chosen or captured picture waits as a numbered thumbnail, and its `[Image #N]` mark is typed
+at the cursor (`image_marks.rs`). Every message and answer can be replied to. The last message can be taken back (*Undo send*)
+until a tool runs for it: the assistant's process is ended and the message returns to the box. A session with earlier messages is
+told with the next one that the message was withdrawn.
 
 **Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
 Git); syncing is the Git tab's main button. The path row over a

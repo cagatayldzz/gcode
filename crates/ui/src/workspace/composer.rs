@@ -2,7 +2,7 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
-use crate::components::{action_rows, layout_switch, server_rows, surface_picker, CardAct, Surface};
+use crate::components::{action_rows, layout_switch, server_rows, side_card, CardAct};
 use crate::menu::MenuButton as _;
 use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
@@ -178,6 +178,33 @@ impl Workspace {
     terminal.update(cx, |terminal, cx| terminal.run_line(&line, cx));
   }
 
+  /// Puts a picture above the message of a new conversation, once, and types its mark where the cursor is.
+  pub(super) fn add_composer_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.composer_images.contains(&path) {
+      return;
+    }
+    self.composer_images.push(path);
+    let number = self.composer_images.len();
+    self.composer_input.update(cx, |input, cx| {
+      let value = input.value();
+      let before = value.get(..input.cursor()).unwrap_or(&value);
+      let typed = crate::image_marks::insertion(before, number);
+      input.insert(typed, window, cx);
+    });
+    cx.notify();
+  }
+
+  /// Takes a waiting picture of a new conversation away with its mark.
+  fn remove_composer_picture(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(at) = self.composer_images.iter().position(|image| image == path) else { return };
+    self.composer_images.remove(at);
+    self.composer_input.update(cx, |input, cx| {
+      let text = crate::image_marks::removed(&input.value(), at + 1);
+      input.set_value(text, window, cx);
+    });
+    cx.notify();
+  }
+
   /// Takes what was dropped on the window of a new conversation: pictures become thumbnails, other paths become mentions in the text.
   fn drop_on_composer(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
     let Some(folder) = self.composer.as_ref().map(|composer| composer.project.clone()) else { return };
@@ -193,15 +220,12 @@ impl Workspace {
     // The pictures wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the message is read.
     if !pictures.is_empty() {
       let kept = crate::message_box::keep_pictures(pictures, cx);
-      cx.spawn(async move |this, cx| {
+      cx.spawn_in(window, async move |this, cx| {
         let kept = kept.await;
-        let _ = this.update(cx, |this, cx| {
+        let _ = this.update_in(cx, |this, window, cx| {
           for path in kept {
-            if !this.composer_images.contains(&path) {
-              this.composer_images.push(path);
-            }
+            this.add_composer_picture(path, window, cx);
           }
-          cx.notify();
         });
       })
       .detach();
@@ -486,15 +510,13 @@ impl Workspace {
     );
     // The dropped pictures wait above the text as thumbnails, each with a cross.
     let pictures = (!self.composer_images.is_empty()).then(|| {
-      let tiles = self.composer_images.iter().map(|path| {
+      let tiles = self.composer_images.iter().enumerate().map(|(at, path)| {
         let removed = path.clone();
         crate::message_box::picture_tile(
           "composer",
           path,
-          cx.listener(move |this, _, _, cx| {
-            this.composer_images.retain(|image| image != &removed);
-            cx.notify();
-          }),
+          at + 1,
+          cx.listener(move |this, _, window, cx| this.remove_composer_picture(&removed, window, cx)),
           None,
           cx,
         )
@@ -621,13 +643,14 @@ impl Workspace {
           .min_h_0()
           .items_start()
           .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
-          .children(card.map(|card| div().flex_none().w(rems(17.)).pt_2().pr_3().child(card))),
+          // The gap around the card equals the one at its right, as beside a running conversation. The column scrolls, so a card
+          // taller than the page never runs over the terminal under it.
+          .children(card.map(|card| div().id("composer-card").flex_none().h_full().overflow_y_scroll().w(rems(17.)).py_3().pr_3().child(card))),
       )
       .into_any_element();
     let above = if side_open {
-      let picker = self.render_composer_side(cx);
       let close = cx.entity();
-      let panel = div().relative().size_full().child(self.render_side_panel(picker, cx)).child(div().absolute().top_1().right_2().child(
+      let panel = div().relative().size_full().child(self.render_side_panel(cx)).child(div().absolute().top_1().right_2().child(
         super::device_pane::side_close_button(move |_, _, cx| {
           close.update(cx, |this, cx| {
             if let Some(composer) = &mut this.composer {
@@ -672,50 +695,11 @@ impl Workspace {
       v_flex().p_1p5().border_color(palette.border).child(div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title))
     };
     Some(
-      v_flex()
-        .w_full()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
-        .bg(palette.surface)
+      side_card(cx)
         .child(section("Actions").children(action_rows(self.actions_of(&root), act.clone(), cx)))
         .children(branch.map(|branch| section("Repository").border_t_1().child(branch)))
         .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
     )
-  }
-
-  /// What can be opened beside a new conversation.
-  fn render_composer_side(&self, cx: &mut Context<Self>) -> AnyElement {
-    let workspace = cx.entity();
-    let browse = cx.entity();
-    let surfaces = vec![
-      Surface {
-        id: "composer-surface-terminal",
-        title: "Terminal",
-        about: "A shell beside the conversation",
-        icon: "icons/terminal.svg",
-        open: Box::new(move |window, cx| {
-          workspace.update(cx, |this, cx| {
-            this.open_side_shell(window, cx);
-          })
-        }),
-      },
-      Surface {
-        id: "composer-surface-browser",
-        title: "Browser",
-        about: "A page, such as your local server",
-        icon: "icons/globe.svg",
-        open: Box::new(move |window, cx| browse.update(cx, |this, cx| this.open_browser_home(window, cx))),
-      },
-      Surface {
-        id: "composer-surface-device",
-        title: "Device",
-        about: "A simulator or an emulator",
-        icon: "icons/smartphone.svg",
-        open: Box::new(|window, cx| window.dispatch_action(Box::new(crate::ShowSimulatorPane), cx)),
-      },
-    ];
-    surface_picker(surfaces, cx).into_any_element()
   }
 }
 
