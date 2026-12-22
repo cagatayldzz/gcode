@@ -39,3 +39,10 @@ fn a_kept_picture_outlives_its_original() {
   assert_eq!(std::fs::read(&first).unwrap(), b"pixels");
   assert!(first.starts_with(&folder) && first.to_string_lossy().ends_with("Screenshot.png"));
 }
+
+/// A title shows a mentioned file by its name, also when the title was cut inside a quoted path.
+#[test]
+fn titles_name_mentioned_files_without_their_folders() {
+  assert_eq!(mentions::readable_title("merge @\"/Users/a/Library/Application Support/App"), "merge @App");
+  assert_eq!(mentions::readable_title("read @src/lib.rs, then @notes.md"), "read @lib.rs, then @notes.md");
+}

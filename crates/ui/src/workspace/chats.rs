@@ -105,6 +105,8 @@ impl Workspace {
     self.shown_chat = Some(chat.clone());
     chat.update(cx, |chat, cx| {
       chat.conversation.unseen = false;
+      // A conversation opens on its newest message.
+      chat.stick_to_end();
       cx.notify();
     });
     let chat = chat.clone();
