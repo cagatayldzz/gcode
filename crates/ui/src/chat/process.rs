@@ -13,6 +13,9 @@ impl Chat {
     }
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
+    // The assistant also changes files with commands, which name none, so the folder is looked at before and after the turn.
+    let folder = self.conversation.folder.clone();
+    self.turn_start = Some(cx.background_executor().spawn(async move { ws_git::snapshot(&folder) }));
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
     let mut outgoing = with_references(&message, &self.store, &self.conversation.id);
@@ -40,6 +43,23 @@ impl Chat {
     self.queued.clear();
     self.restore_to_box(&message, window, cx);
     self.changed(cx);
+  }
+
+  /// Compares the folder with what it held when the turn began, and reports the files that changed. Reading it is slow in a large
+  /// repository, so it happens off the interface thread, and only when a tool ran.
+  fn compare_folder(&mut self, cx: &mut Context<Self>) {
+    let Some(before) = self.turn_start.take().filter(|_| self.conversation.used_tools()) else { return };
+    let folder = self.conversation.folder.clone();
+    let work = cx.background_executor().spawn(async move {
+      let before = before.await?;
+      Some(ws_git::changed_between(&before, &ws_git::snapshot(&folder)?))
+    });
+    self._comparing = Some(cx.spawn(async move |this, cx| {
+      let files = work.await.unwrap_or_default();
+      if !files.is_empty() {
+        let _ = this.update(cx, |_, cx| cx.emit(ChatEvent::Touched(files)));
+      }
+    }));
   }
 
   /// Redraws every second until the turn ends.
@@ -115,6 +135,10 @@ impl Chat {
             this.write(&line, cx);
           } else {
             this.conversation.apply(event);
+          }
+          // Before a waiting message starts the next turn, which looks at the folder anew.
+          if finished || ended {
+            this.compare_folder(cx);
           }
           // A process that died leaves the queue to the next one.
           if (finished || ended) && !this.later.is_empty() {

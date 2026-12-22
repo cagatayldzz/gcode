@@ -13,33 +13,33 @@ fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
-/// Where a conversation stands on its way to the user's approval. The serde aliases read the statuses of earlier versions.
+/// Where a conversation stands on its way from talk to merged work. The serde aliases read the statuses of earlier versions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
-  /// Nothing was sent yet.
+  /// Talk so far: no code was changed.
   #[serde(alias = "todo", alias = "backlog")]
   Draft,
   /// The assistant is at work.
   #[serde(alias = "in-progress")]
   Working,
-  /// The assistant answered after it changed code: the user's turn, with work to review.
+  /// It changed code, and the user approved all of it; the work goes on until the user calls it done.
   Changed,
-  /// The assistant answered, or asks for permission: the user's turn.
+  /// There are code changes the user has not approved, or the assistant asks for permission: the user's turn.
   #[serde(alias = "in-review")]
   Approval,
-  /// Its work is committed to a branch of its own, for the user to review before it is merged.
+  /// Its work is committed to a branch, before the user calls it done.
   Branched,
-  /// The user approved the branch and it was merged.
-  Merged,
-  /// The user approved it.
+  /// The user called it finished, which makes its work ready to merge.
   Done,
+  /// Its work was merged.
+  Merged,
 }
 
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 7] = [Self::Draft, Self::Working, Self::Changed, Self::Approval, Self::Branched, Self::Merged, Self::Done];
+  pub const ALL: [Self; 7] = [Self::Draft, Self::Working, Self::Changed, Self::Approval, Self::Branched, Self::Done, Self::Merged];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
@@ -56,16 +56,7 @@ impl Status {
 
   /// Whether the conversation waits for the user to look at it.
   pub fn awaits_user(self) -> bool {
-    matches!(self, Self::Changed | Self::Approval | Self::Branched)
-  }
-
-  /// Where the user's approval takes a conversation that stands here: work on a branch is merged, anything else is done.
-  pub fn approved(self) -> Self {
-    if self == Self::Branched {
-      Self::Merged
-    } else {
-      Self::Done
-    }
+    self == Self::Approval
   }
 }
 
@@ -143,8 +134,12 @@ pub struct Conversation {
   pub context_window: u64,
   pub items: Vec<Item>,
   pub updated: u64,
-  /// The assistant changed code at some point in this conversation.
+  /// The assistant changed code that was not merged yet.
   pub changed: bool,
+  /// Some of the changed code is newer than the user's last approval.
+  pub pending: bool,
+  /// Files that changed while its commands ran, which no writing tool named.
+  pub touched: Vec<PathBuf>,
   /// The status the user chose; `None` follows what the conversation is doing.
   pub status: Option<Status>,
   /// The branch its work was last committed to.
@@ -185,7 +180,14 @@ impl Conversation {
     }
     self.items.push(Item::User { text: message.to_string(), at: now() });
     (self.working, self.unseen, self.updated) = (true, false, now());
-    // Going on with it takes it out of the column it was put in.
+    // Going on with it takes it out of the column it was put in. A column past the approval accepted what was there, so only what
+    // comes now needs another one; merged work is behind the conversation altogether.
+    if matches!(self.status, Some(Status::Changed | Status::Branched | Status::Done | Status::Merged)) {
+      self.pending = false;
+    }
+    if self.status == Some(Status::Merged) {
+      self.changed = false;
+    }
     self.status = None;
   }
 
@@ -222,7 +224,7 @@ impl Conversation {
   }
 
   /// Where the conversation stands. A question for permission and running work say so themselves; otherwise the user's choice
-  /// counts, else a conversation without messages is a draft and an answered one waits for approval.
+  /// counts, else new code waits for approval, and a conversation that changed none is a draft.
   pub fn board_status(&self) -> Status {
     if !self.waiting.is_empty() {
       return Status::Approval;
@@ -232,10 +234,56 @@ impl Conversation {
     }
     match self.status {
       Some(status) => status,
-      None if self.items.is_empty() => Status::Draft,
+      None if self.pending => Status::Approval,
+      None if self.open_branch().is_some() => Status::Branched,
       None if self.changed => Status::Changed,
-      None => Status::Approval,
+      None => Status::Draft,
     }
+  }
+
+  /// Where the user's approval takes it: approved code stays open for more work, and talk has nothing left to do.
+  pub fn approved(&self) -> Status {
+    if self.changed {
+      Status::Changed
+    } else {
+      Status::Done
+    }
+  }
+
+  /// Whether its work can be merged: only once the user called it done, and only when there is some.
+  pub fn mergeable(&self) -> bool {
+    self.board_status() == Status::Done && (self.changed || self.open_branch().is_some())
+  }
+
+  /// Takes in files (absolute) that changed during a turn without a writing tool naming them.
+  pub fn touch(&mut self, files: Vec<PathBuf>) {
+    if files.is_empty() {
+      return;
+    }
+    (self.changed, self.pending) = (true, true);
+    for file in files {
+      if !self.touched.contains(&file) {
+        self.touched.push(file);
+      }
+    }
+  }
+
+  /// The files that are its work: those its tools wrote and those its commands changed.
+  pub fn own_files(&self) -> Vec<PathBuf> {
+    let mut files = self.written_files();
+    files.extend(self.touched.iter().filter(|file| !files.contains(file)).cloned().collect::<Vec<_>>());
+    files
+  }
+
+  /// Whether a tool ran since the user's last message: without one no file can have changed.
+  pub fn used_tools(&self) -> bool {
+    self.last_turn().iter().any(|item| matches!(item, Item::Tool { .. }))
+  }
+
+  /// What happened since the user's last message, that message included.
+  fn last_turn(&self) -> &[Item] {
+    let start = self.items.iter().rposition(|item| matches!(item, Item::User { .. })).unwrap_or(0);
+    &self.items[start..]
   }
 
   /// The branch that holds its work and still waits to be merged.
@@ -317,7 +365,10 @@ impl Conversation {
     self.working = false;
     self.waiting.clear();
     // Only files inside the working folder are code: an assistant also writes notes of its own elsewhere.
-    self.changed = self.changed || self.written_files().iter().any(|path| path.starts_with(&self.folder));
+    // Only this turn counts, so that work approved or merged before does not ask again.
+    if written_in(self.last_turn(), &self.folder).iter().any(|path| path.starts_with(&self.folder)) {
+      (self.changed, self.pending) = (true, true);
+    }
   }
 }
 

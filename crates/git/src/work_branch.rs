@@ -102,6 +102,29 @@ pub fn has_branch(path: &Path, name: &str) -> bool {
   Repository::discover(path).is_ok_and(|repository| repository.find_branch(name, BranchType::Local).is_ok())
 }
 
+/// The branch finished work goes to: the repository's default one, when it is there locally.
+pub fn main_branch(path: &Path) -> Option<String> {
+  let entries = crate::branch_entries(path).ok()?;
+  entries.into_iter().find(|entry| entry.default && entry.remote.is_none()).map(|entry| entry.name)
+}
+
+/// Those of `files` (relative to the repository) that are not in the folder as they are on `branch`: what a commit would add to it.
+pub fn missing_on_branch(path: &Path, branch: &str, files: &[PathBuf]) -> Result<HashSet<PathBuf>, String> {
+  if files.is_empty() {
+    return Ok(HashSet::new());
+  }
+  let repository = Repository::discover(path).map_err(message)?;
+  let tree = repository.find_branch(branch, BranchType::Local).and_then(|branch| branch.get().peel_to_tree()).map_err(message)?;
+  let mut options = git2::DiffOptions::new();
+  options.include_untracked(true).recurse_untracked_dirs(true).disable_pathspec_match(true);
+  for file in files {
+    // A path libgit2 refuses matches nothing, so the result is ignored.
+    let _ = options.pathspec(file);
+  }
+  let diff = repository.diff_tree_to_workdir(Some(&tree), Some(&mut options)).map_err(message)?;
+  Ok(diff.deltas().flat_map(|delta| [delta.new_file().path().map(Path::to_owned), delta.old_file().path().map(Path::to_owned)]).flatten().collect())
+}
+
 /// Reads `files` (relative to the repository) as they are in the folder into a commit for `branch`. A branch that exists gets the
 /// commit on top; a new one starts at the current commit. Neither the folder, the index nor any branch changes.
 pub fn prepare_branch_commit(path: &Path, branch: &str, files: &[PathBuf]) -> Result<BranchCommit, String> {
@@ -158,7 +181,7 @@ impl BranchCommit {
   }
 }
 
-/// Reads what merging `branch` into the checked-out branch `base` would do; nothing changes.
+/// Reads what merging `branch` into `base` would do; nothing changes.
 pub fn review_branch(path: &Path, branch: &str, base: &str) -> Result<BranchReview, String> {
   let repository = Repository::discover(path).map_err(message)?;
   let (head, other) = merge_sides(&repository, branch, base)?;
@@ -175,12 +198,18 @@ pub fn review_branch(path: &Path, branch: &str, base: &str) -> Result<BranchRevi
   Ok(BranchReview { commits, files, conflicts })
 }
 
-/// Merges `branch` into the checked-out branch `base` with a merge commit. The folder usually still holds the merged work as
+/// Merges `branch` into `base` with a merge commit. When `base` is not checked out only that branch moves and the folder stays as
+/// it is, since it shows another branch. Otherwise the folder usually still holds the merged work as
 /// uncommitted changes, which `git merge` refuses to touch; here a file that already has the merged content becomes committed, one
 /// that is as it was before gets the merged content, and one with newer edits is left alone. Conflicts change nothing.
 pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<BranchMerge, String> {
   let repository = Repository::discover(path).map_err(message)?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
+  let here = is_checked_out(&repository, base);
+  // Another folder that shows the branch would fall behind it.
+  if !here {
+    crate::linked::require_branch_available(&repository, base)?;
+  }
   let index = IndexTransaction::open(&repository, workdir)?;
   crate::operation::require_idle(&repository)?;
   let (head, other) = merge_sides(&repository, branch, base)?;
@@ -196,6 +225,12 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
   }
   let old = ours.tree().map_err(message)?;
   let tree = merged.write_tree_to(&repository).and_then(|id| repository.find_tree(id)).map_err(message)?;
+  let title = format!("Merge branch '{branch}'");
+  if !here {
+    let id = commit_tree(&repository, path, tree.id(), &[head, other], &title)?;
+    move_branch(&repository, base, id, &head.to_string(), &title)?;
+    return Ok(BranchMerge::default());
+  }
   let files = changed_files(&repository, &old, &tree)?;
 
   // What the folder holds now, read through Git's own filters into a copy of the index.
@@ -221,7 +256,6 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
     }
   }
 
-  let title = format!("Merge branch '{branch}'");
   let id = commit_tree(&repository, path, tree.id(), &[head, other], &title)?;
   move_branch(&repository, base, id, &head.to_string(), &title)?;
   // The merge stands from here on: what goes wrong now is told, not taken back.
@@ -240,14 +274,18 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
   Ok(BranchMerge { kept, warning })
 }
 
-/// The commits of a merge: that of the checked-out branch, which has to be `base`, and that of `branch`.
+/// Whether the folder shows this branch.
+fn is_checked_out(repository: &Repository, branch: &str) -> bool {
+  repository.head().is_ok_and(|head| head.is_branch() && head.shorthand().ok() == Some(branch))
+}
+
+/// The commits of a merge: that of `base` and that of `branch`.
 fn merge_sides(repository: &Repository, branch: &str, base: &str) -> Result<(Oid, Oid), String> {
-  let head = repository.head().map_err(message)?;
-  if !head.is_branch() || head.shorthand().ok() != Some(base) {
-    return Err(format!("{branch} is merged into {base}, which is not checked out here. Switch to {base} first."));
-  }
-  let other = repository.find_branch(branch, BranchType::Local).map_err(|_| format!("There is no local branch named {branch}."))?;
-  Ok((head.peel_to_commit().map_err(message)?.id(), other.get().peel_to_commit().map_err(message)?.id()))
+  let tip = |name: &str| {
+    let found = repository.find_branch(name, BranchType::Local).map_err(|_| format!("There is no local branch named {name}."))?;
+    found.get().peel_to_commit().map(|commit| commit.id()).map_err(message)
+  };
+  Ok((tip(base)?, tip(branch)?))
 }
 
 /// Takes the files as they are in the folder into `index`; one that is gone from the folder leaves it.

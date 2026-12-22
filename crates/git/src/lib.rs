@@ -62,8 +62,8 @@ mod compare;
 // Work of a conversation on a branch of its own, made and merged without a checkout.
 mod work_branch;
 pub use work_branch::{
-  has_branch, merge_work_branch, next_work_branch, prepare_branch_commit, project_code, repository_root, review_branch, BranchCommit, BranchMerge,
-  BranchReview,
+  has_branch, main_branch, merge_work_branch, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, repository_root,
+  review_branch, BranchCommit, BranchMerge, BranchReview,
 };
 
 // A HEAD that names a missing branch, and what puts it right.
@@ -98,6 +98,10 @@ pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchR
 // The working tree's state: what changed, what waits to be synchronized and what is ignored.
 mod status;
 pub use status::{checked_out_branch, line_counts, quick_status, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
+
+// What a folder holds at a moment, to tell what a command changed.
+mod snapshot;
+pub use snapshot::{changed_between, snapshot, Snapshot};
 
 // Patches and file versions of the working tree.
 mod diff;
