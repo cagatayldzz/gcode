@@ -220,3 +220,13 @@ fn the_stop_button_reaches_the_backend() {
   assert_eq!(devices.log(), ["stop AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"]);
   assert_eq!(panel.pending(&Event::Click("stop:x".into())), Some("Turning off…"));
 }
+
+/// The button whose work is running names its row, which the window fades under a bar.
+#[test]
+fn a_device_button_marks_its_row_while_it_works() {
+  let panel = SimulatorPanel::new(Devices::new(true));
+  let delete = Event::Click("delete:android:Pixel_API_35".into());
+  assert_eq!(panel.pending_row(&delete).as_deref(), Some("delete:android:Pixel_API_35"));
+  assert_eq!(panel.pending(&delete), Some("Deleting…"));
+  assert_eq!(panel.pending_row(&Event::Click("refresh".into())), None);
+}

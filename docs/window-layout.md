@@ -80,12 +80,16 @@ their steps, with the one at work showing its progress and latest output.
 
 A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side.
 
-- **Android** runs without a window, sound, boot animation or cameras. Its picture is written by the emulator's console; touches,
-  keys, look and text size go through `adb`.
+- **Android** runs without a window, sound, boot animation, cameras or metrics, drawn by the Mac's GPU, with its screen made 720
+  pixels wide (same size in dots; `-skin` and a density property, nothing written to the virtual device) and its own quick-start
+  snapshot. Pictures and touches go over the emulator's console, one connection kept open (`console.rs`).
 - **iOS** is booted headless. Clicks and drags need [AXe](https://github.com/cameroncooke/AXe), installed from the screen's **Set
-  up** button; with it the picture is also its live stream, without it `simctl` screenshots about twice a second. A simulator the app
-  itself boots has search, Siri, media analysis and similar background services stopped until it is turned off
-  (`slim_services.txt`). Rotate uses the Simulator application's menu, which asks once for the Accessibility permission.
+  up** button. AXe takes one input command at a time, so touches go through one `axe serve` session; the picture is AXe's raw pixel
+  stream at half size (`stream.rs`), without it `simctl` screenshots about twice a second. A simulator shown here has search, Siri,
+  media analysis and similar background services stopped until it is turned off (`slim_services.txt`). Rotate uses the Simulator
+  application's menu, which asks once for the Accessibility permission.
+
+A device row whose button is at work (starting, turning off, deleting) fades under a moving bar that says what is being done.
 
 **Panel beside a conversation.** The line between the conversation and the panel at its right can be dragged.
 

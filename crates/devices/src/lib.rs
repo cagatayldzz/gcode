@@ -2,13 +2,15 @@
 //! Android emulator through `adb`, with arguments fixed here; a device is only named by its UDID or its virtual device name.
 
 mod android;
+mod console;
 mod device;
 mod stream;
 mod touch;
 
-pub use android::Android;
-pub use device::{Device, Picture, ANDROID_PREFIX};
-pub use stream::{next_picture, Stream};
+pub use android::{smaller_screen, Android};
+pub use console::Console;
+pub use device::{Device, Picture, Place, ANDROID_PREFIX};
+pub use stream::{Geometry, Stream, STREAM_SCALE};
 pub use touch::Axe;
 
 use std::{
@@ -297,4 +299,13 @@ fn check_id(id: &str) -> Result<(), String> {
   } else {
     Err("This is not the id of a device.".into())
   }
+}
+
+/// Stops a program that was started here, without ever waiting on the caller's thread: one that holds a simulator which is being
+/// turned off can take very long to go.
+fn stop_in_background(mut child: std::process::Child) {
+  let _ = child.kill();
+  std::thread::spawn(move || {
+    let _ = child.wait();
+  });
 }
