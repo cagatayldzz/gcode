@@ -33,6 +33,7 @@ anyhow = "1.0.105"
 lsp-types = { version = "0.97.0", features = ["proposed"] }
 ws-hosting.workspace = true
 ws-updater.workspace = true
+ws-version.workspace = true
 ws-devices.workspace = true
 ws-extensions.workspace = true
 gpui-kit.workspace = true

@@ -207,6 +207,8 @@ impl Conversation {
           }
         }
       }
+      // Kept by whoever offers them; nothing of the conversation changes.
+      Event::Commands(_) => return,
       Event::Permission(request) => self.waiting.push(request),
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
       Event::Context(tokens) => self.context_used = tokens,

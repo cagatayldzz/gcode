@@ -1,14 +1,11 @@
 //! The list that opens above the message box when `@`, `$` or `/` is typed: files to attach, skills to name and commands to run.
 
-use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use ws_conversation::Command;
 use ws_index::fuzzy;
 
 /// The most rows the list offers; the rest is reached by typing more.
 const LIMIT: usize = 40;
-
-/// The commands the list offers after `/`, kept in a file of their own so that they are data and not code.
-const COMMANDS: &str = include_str!("../../assets/slash_commands.json");
 
 /// What a marker asks for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,13 +48,6 @@ pub(crate) struct Skill {
   pub name: String,
   pub description: String,
   pub group: &'static str,
-}
-
-/// A command of the data file.
-#[derive(Deserialize)]
-struct Command {
-  name: String,
-  description: String,
 }
 
 /// The marker word that ends at `cursor`, if there is one: it must start the text or follow a space.
@@ -109,7 +99,7 @@ fn read_skill(text: &str, fallback: String, group: &'static str) -> Skill {
 }
 
 /// The rows for `trigger`, best first.
-pub(crate) fn entries(trigger: &Trigger, files: &[PathBuf], skills: &[Skill]) -> Vec<Entry> {
+pub(crate) fn entries(trigger: &Trigger, files: &[PathBuf], skills: &[Skill], commands: &[Command]) -> Vec<Entry> {
   match trigger.kind {
     Kind::File => {
       let names: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
@@ -139,7 +129,6 @@ pub(crate) fn entries(trigger: &Trigger, files: &[PathBuf], skills: &[Skill]) ->
         .collect()
     }
     Kind::Command => {
-      let commands: Vec<Command> = serde_json::from_str(COMMANDS).unwrap_or_default();
       let names: Vec<&str> = commands.iter().map(|command| command.name.as_str()).collect();
       fuzzy::rank(&trigger.query, names, LIMIT)
         .into_iter()

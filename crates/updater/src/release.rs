@@ -187,3 +187,17 @@ pub fn checksum_for(listing: &str, file: &str) -> Option<String> {
     (name == file && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
   })
 }
+
+/// The version a package registry names as the newest, read from its answer for one package.
+pub fn published_version(url: &str) -> Result<String, UpdateError> {
+  let (status, body) = process::get(url)?;
+  if status != 200 {
+    return Err(UpdateError::new(format!("The package registry answered {status}.")));
+  }
+  let answer: serde_json::Value = serde_json::from_str(&body).map_err(|_| UpdateError::new("Unexpected response from the package registry."))?;
+  answer
+    .get("version")
+    .and_then(serde_json::Value::as_str)
+    .map(str::to_string)
+    .ok_or_else(|| UpdateError::new("The package registry named no version."))
+}

@@ -31,6 +31,59 @@ impl Workspace {
       .child(self.render_threads_toolbar(cx))
       .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
       .children(self.render_undo_offer(cx))
+      .children(self.render_tool_updates(cx))
+  }
+
+  /// At the foot of the column, a button for each assistant with a newer version: its mark with a download badge.
+  fn render_tool_updates(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let tools = &self.settings.read(cx).tools.available;
+    if tools.is_empty() {
+      return None;
+    }
+    let palette = colors(cx);
+    let buttons = tools.iter().map(|tool| {
+      let id = tool.id.clone();
+      let badge = div()
+        .absolute()
+        .right_neg_1()
+        .bottom_neg_1()
+        .size_3()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(cx.theme().primary)
+        .child(Icon::empty().path("icons/download.svg").size_2().text_color(cx.theme().primary_foreground));
+      let mark = div()
+        .relative()
+        .flex_none()
+        .child(Icon::empty().path(tool.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string())).size_4())
+        .child(badge);
+      let (label, tooltip) = match tool.updating {
+        true => (format!("Updating {}…", tool.name), "The new version is being installed".to_string()),
+        false => (format!("Update {}", tool.name), format!("Install version {}", tool.version)),
+      };
+      Button::new(SharedString::from(format!("tool-update-{}", tool.id)))
+        .outline()
+        .small()
+        .w_full()
+        .cursor_pointer()
+        .disabled(tool.updating)
+        .child(
+          h_flex()
+            .w_full()
+            .gap_2p5()
+            .items_center()
+            .child(if tool.updating { Spinner::new().xsmall().into_any_element() } else { mark.into_any_element() })
+            .child(div().flex_1().min_w_0().truncate().text_left().child(label)),
+        )
+        .tooltip(tooltip)
+        .on_click(cx.listener(move |this, _, window, cx| {
+          this.settings.update(cx, |settings, cx| settings.update_tool(&id, window, cx));
+        }))
+    });
+    let buttons: Vec<_> = buttons.collect();
+    Some(v_flex().flex_none().px_3().py_2().gap_1().border_t_1().border_color(palette.border).children(buttons).into_any_element())
   }
 
   /// What the column shows when no thread is listed: the reason (nothing archived, a search or project without a match, no thread yet)
@@ -96,7 +149,7 @@ impl Workspace {
   /// The row under the tabs: the project filter at the left and the new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    h_flex().flex_none().items_center().justify_between().px_3().child(self.render_project_filter(true, cx)).child(
+    h_flex().flex_none().items_center().justify_between().px_4().child(self.render_project_filter(true, cx)).child(
       Button::new("threads-add")
         .ghost()
         .small()
@@ -116,7 +169,7 @@ impl Workspace {
       .min_w_0()
       .child(crate::components::soft_input(&self.navigator_search, cx).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted)));
     // The search row, and under it the project the cards are limited to.
-    v_flex().flex_none().gap_2().child(h_flex().flex_none().px_2().gap_1().items_center().child(search))
+    v_flex().flex_none().gap_2().child(h_flex().flex_none().px_3().gap_1().items_center().child(search))
   }
 
   /// The button that opens the project menu, in two forms: the wide one of the title band (`compact` off), with the chosen projects'

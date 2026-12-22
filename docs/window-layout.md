@@ -106,6 +106,14 @@ Explorer's title names the project; the search is opened with its key or from th
 **Project actions** (`workspace/project_actions.rs`, `project_action_form.rs`). Commands saved for a project (in `projects.json`)
 stand beside it in the title band with a **+** that adds one; each runs in a terminal by its button or shortcut.
 
+**Assistant updates** (`tool_updates.rs`). When a newer version of an assistant program is published (asked of the npm
+registry every six hours), a button at the foot of the thread column installs it with the program's own `update` command.
+
+**Activity statuses.** The list at the right of the Activity page counts the conversations of each status and shows one alone.
+
+**Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
+questions and plans are answered in the transcript, and messages written while it works are queued.
+
 **Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
 Git); syncing is the Git tab's main button. The path row over a
 file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
