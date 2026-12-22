@@ -328,7 +328,7 @@ impl Render for ProfileManager {
         .px_3()
         .py_2p5()
         .items_center()
-        .rounded_lg()
+        .rounded_md()
         .border_1()
         .border_color(if is_current { theme.primary } else { palette.border })
         .bg(palette.surface_alt)

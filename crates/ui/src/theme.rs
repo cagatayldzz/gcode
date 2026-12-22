@@ -656,9 +656,9 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     theme.font_family = font.sans_family().into();
     theme.mono_font_family = if code_font.is_empty() { font.mono_family().into() } else { code_font.clone().into() };
     theme.mono_font_size = px(code_font_size as f32);
-    // Dialogs and notifications are rounded with `radius_lg`; fields, buttons and menu items with `radius`.
+    // One roundness everywhere, that of the rail's buttons: dialogs and notifications (`radius_lg`) like fields, buttons and menus.
     theme.radius = px(6.);
-    theme.radius_lg = px(10.);
+    theme.radius_lg = px(6.);
     // A focused control only tints its border; the Kit's extra ring around it is off.
     theme.focus_ring = false;
     theme.notification.width = px(360.);

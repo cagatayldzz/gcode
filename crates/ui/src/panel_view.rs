@@ -726,7 +726,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
     // A card of rows: each child in a compact row of its own, divided from the one above by a line.
     Node::Card { children } => v_flex()
       .w_full()
-      .rounded_lg()
+      .rounded_md()
       .border_1()
       .border_color(palette.border)
       .bg(palette.surface_alt)

@@ -135,8 +135,15 @@ impl Chat {
     let mut answered = 0;
     let mut replied = 0;
     let mut asked: Option<String> = None;
+    // Thoughts that follow each other are one quiet line; the index of the first names it.
+    let mut thoughts: Vec<String> = Vec::new();
+    let mut thought_at = start;
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
+      // Something said ends a run of thoughts. The tools are listed elsewhere, so they do not.
+      if matches!(item, Item::User { .. } | Item::Reply { .. } | Item::Notice { .. }) && !thoughts.is_empty() {
+        answer.push(self.render_thought(thought_at, std::mem::take(&mut thoughts), false, cx));
+      }
       match item {
         Item::User { text, at: when } => {
           asked = Some(text.clone());
@@ -150,17 +157,15 @@ impl Chat {
             .icon(Icon::empty().path("icons/pencil.svg"))
             .tooltip("Edit and send again")
             .on_click(cx.listener(move |this, _, window, cx| this.rewrite(edited.clone(), window, cx)));
-          let group = SharedString::from(format!("chat-message-{at}"));
           shown.push(
             v_flex()
-              .id(group.clone())
-              .group(group.clone())
+              .id(SharedString::from(format!("chat-message-{at}")))
               .items_end()
               .gap_1()
               // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
               .children(gallery)
               .when(!words.is_empty(), |column| {
-                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_2xl().bg(cx.theme().primary.opacity(0.14)).child(
+                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(
                   v_flex().gap_1p5().children(cite::parts(&words).into_iter().map(|part| {
                     match part {
                       cite::Part::Words(words) => div().child(words),
@@ -178,17 +183,17 @@ impl Chat {
                   })),
                 ))
               })
+              // Always in sight, but faint until pointed at, so that they do not compete with the message.
               .child(
                 h_flex()
-                  .gap_1()
+                  .gap_0p5()
                   .items_center()
                   .text_color(muted)
-                  // The actions stay out of the way until the message is pointed at.
-                  .opacity(0.)
-                  .group_hover(group, |row| row.opacity(1.))
+                  .opacity(0.6)
+                  .hover(|row| row.opacity(1.))
+                  .child(div().pr_1().child(said(format!("chat-said-{at}"), *when, cx)))
                   .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
-                  .child(edit)
-                  .child(said(format!("chat-said-{at}"), *when, cx)),
+                  .child(edit),
               )
               .into_any_element(),
           );
@@ -197,7 +202,12 @@ impl Chat {
             shown.push(self.render_work(start, &name, &tools, took, working, cx));
           }
         }
-        Item::Thought { text } => answer.push(self.render_thought(at, text.clone(), false, cx)),
+        Item::Thought { text } => {
+          if thoughts.is_empty() {
+            thought_at = at;
+          }
+          thoughts.push(text.clone());
+        }
         Item::Reply { text, at: when } => {
           replied = *when;
           replies.push_str(text);
@@ -209,8 +219,11 @@ impl Chat {
         Item::Tool { .. } | Item::Worked { .. } => {}
       }
     }
+    if !thoughts.is_empty() {
+      answer.push(self.render_thought(thought_at, thoughts, false, cx));
+    }
     if working && !self.conversation.pondering.is_empty() {
-      answer.push(self.render_thought(start, self.conversation.pondering.clone(), true, cx));
+      answer.push(self.render_thought(start, vec![self.conversation.pondering.clone()], true, cx));
     }
     if working && !self.conversation.writing.is_empty() {
       answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
@@ -237,22 +250,22 @@ impl Chat {
           this.focus(window, cx);
           cx.notify();
         }));
-      // The newest answer keeps its actions in sight; older ones show them under the pointer.
-      let group = SharedString::from(format!("chat-answer-{start}"));
+      // Every answer keeps its actions in sight, as faint as those of a message.
       answer.push(
         h_flex()
-          .gap_2()
+          .gap_0p5()
           .items_center()
           .text_color(muted)
-          .when(!last, |row| row.opacity(0.).group_hover(group.clone(), |row| row.opacity(1.)))
+          .opacity(0.6)
+          .hover(|row| row.opacity(1.))
           .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
           .children(retry)
           .child(reply)
-          .children(took.map(|seconds| took_for(format!("chat-took-{answered}"), seconds, cx)))
-          .child(said(format!("chat-said-{answered}"), replied, cx))
+          .children(took.map(|seconds| div().pl_1().child(took_for(format!("chat-took-{answered}"), seconds, cx))))
+          .child(div().pl_1().child(said(format!("chat-said-{answered}"), replied, cx)))
           .into_any_element(),
       );
-      shown.push(v_flex().id(group.clone()).group(group).gap_3().children(std::mem::take(&mut answer)).into_any_element());
+      shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(std::mem::take(&mut answer)).into_any_element());
     }
     shown.extend(answer);
     // What the turn changed, once it is over.
@@ -263,37 +276,63 @@ impl Chat {
     shown
   }
 
-  /// A summary of what the assistant thought, folded to its first line until clicked; while it arrives (`live`) all of it shows.
-  pub(super) fn render_thought(&self, at: usize, text: String, live: bool, cx: &mut Context<Self>) -> AnyElement {
+  /// What the assistant thought, as one small quiet line: the first words of the latest thought, unfolding to all of them beside a
+  /// thin rule. While it arrives (`live`) all of it shows.
+  pub(super) fn render_thought(&self, at: usize, thoughts: Vec<String>, live: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let open = live || self.open_thoughts.contains(&at);
-    let preview = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
+    let preview = thoughts.last().and_then(|text| text.lines().find(|line| !line.trim().is_empty())).unwrap_or_default().to_string();
+    let title: SharedString = match (live, thoughts.len()) {
+      (true, _) => "Thinking".into(),
+      (false, 1) => "Thought".into(),
+      (false, steps) => format!("Thought · {steps} steps").into(),
+    };
     let head = h_flex()
       .id(SharedString::from(format!("chat-thought-{at}")))
-      .gap_2()
+      .h_6()
+      // Pulled out by its own padding, so that its mark lines up with the answer and the fill under the pointer reaches past it.
+      .px_1p5()
+      .ml(rems(-0.375))
+      .gap_1p5()
       .items_center()
-      .text_size(FONT_SIZE_SM)
+      .rounded_md()
+      .text_xs()
       .text_color(muted)
-      .child(Icon::empty().path("icons/brain.svg").size_3p5().flex_none())
-      .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(if live { "Thinking" } else { "Thought" }))
+      .child(Icon::empty().path("icons/brain.svg").size_3().flex_none())
+      .child(div().flex_none().child(title))
       .when(live, |row| row.child(thinking_dots("chat-pondering", cx.theme().primary)))
-      .when(!open, |row| row.child(div().flex_1().min_w_0().truncate().child(preview)))
       .when(!live, |row| {
-        row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5().flex_none()).cursor_pointer().on_click(
-          cx.listener(move |this, _, _, cx| {
+        row
+          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
+          .when(!open, |row| row.child(div().flex_1().min_w_0().pl_1().truncate().opacity(0.6).child(preview)))
+          .cursor_pointer()
+          .hover(|row| row.bg(palette.hover))
+          .on_click(cx.listener(move |this, _, _, cx| {
             // As with the list of tools, unfolding must not push its own line out of sight.
             this.following = false;
             if !this.open_thoughts.insert(at) {
               this.open_thoughts.remove(&at);
             }
             cx.notify();
-          }),
-        )
+          }))
       });
     v_flex()
       .gap_1()
       .child(head)
-      .when(open, |column| column.child(div().pl_6().text_size(FONT_SIZE_SM).text_color(muted).child(text)))
+      .when(open, |column| {
+        column.child(
+          v_flex()
+            .ml_1p5()
+            .pl_3()
+            .gap_2()
+            .border_l_1()
+            .border_color(palette.border)
+            .text_xs()
+            .text_color(muted)
+            .children(thoughts.into_iter().map(|text| div().child(text))),
+        )
+      })
       .into_any_element()
   }
 
@@ -317,7 +356,7 @@ impl Chat {
       .px_3()
       .gap_2()
       .items_center()
-      .rounded_full()
+      .rounded_md()
       .border_1()
       .border_color(palette.border)
       .bg(crate::theme::raised(palette.surface_alt, cx))
@@ -363,7 +402,7 @@ impl Chat {
       .gap_2()
       .child(header)
       .when(open && !tools.is_empty(), |column| {
-        column.child(v_flex().w_full().py_1().rounded_lg().border_1().border_color(palette.border).children(rows))
+        column.child(v_flex().w_full().py_1().rounded_md().border_1().border_color(palette.border).children(rows))
       })
       .into_any_element()
   }
@@ -410,7 +449,7 @@ impl Chat {
       .collect();
     // The hairlines between the tiles are the block's own border color showing through the gaps.
     Some(
-      v_flex().gap_px().rounded_xl().overflow_hidden().border_1().border_color(palette.border).bg(palette.border).children(rows).into_any_element(),
+      v_flex().gap_px().rounded_md().overflow_hidden().border_1().border_color(palette.border).bg(palette.border).children(rows).into_any_element(),
     )
   }
 
@@ -442,7 +481,7 @@ impl Chat {
     });
     let rows: Vec<_> = rows.collect();
     v_flex()
-      .rounded_lg()
+      .rounded_md()
       .border_1()
       .border_color(palette.border)
       .overflow_hidden()

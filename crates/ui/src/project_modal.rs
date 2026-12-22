@@ -115,7 +115,7 @@ impl ProjectModal {
           .flex()
           .items_center()
           .justify_center()
-          .rounded_xl()
+          .rounded_md()
           .text_2xl()
           .bg(look.fill.unwrap_or(colors(cx).surface_alt))
           .text_color(look.text)
@@ -137,8 +137,8 @@ impl Render for ProjectModal {
     let defaults = Project { path: edited.path.clone(), ..Project::new(edited.path.clone()) };
     let at_defaults =
       edited.name.is_none() && edited.icon == defaults.icon && edited.color == defaults.color && edited.disabled_assistants.is_empty();
-    let chip = |text: String| div().px_2().py_1().rounded_full().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(text);
-    let card = || v_flex().rounded_lg().border_1().border_color(palette.border);
+    let chip = |text: String| div().px_2().py_1().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(text);
+    let card = || v_flex().rounded_md().border_1().border_color(palette.border);
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
     let identity = v_flex()
       .items_center()

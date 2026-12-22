@@ -13,7 +13,7 @@ use gpui_kit::{
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
-    v_flex, ActiveTheme as _, Icon, IconName,
+    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
   },
   *,
 };
@@ -244,7 +244,7 @@ pub(crate) fn tab_close(
     .compact()
     .size_4()
     .p_0()
-    .rounded_sm()
+    .rounded_md()
     .icon(Icon::empty().path("icons/x.svg").size_3p5())
     .tooltip(if cfg!(target_os = "macos") { "Close (⌘W)" } else { "Close (Ctrl+W)" })
     .on_click(move |event, window, cx| {
@@ -547,7 +547,7 @@ pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
       .gap_3()
       .p_3()
       .items_center()
-      .rounded_xl()
+      .rounded_md()
       .border_1()
       .border_color(palette.border)
       .bg(crate::theme::raised(palette.widget, cx))
@@ -572,4 +572,9 @@ pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
       .child(div().pb_2().text_center().font_weight(FontWeight::SEMIBOLD).child("Open a surface"))
       .children(rows),
   )
+}
+
+/// One switch of a panel at the end of the title band, filled while its panel is open. The caller adds what a click does.
+pub(crate) fn layout_switch(id: &'static str, icon: &'static str, on: bool, tooltip: &'static str) -> Button {
+  Button::new(id).cursor_pointer().ghost().small().size_7().rounded_md().icon(Icon::empty().path(icon)).selected(on).tooltip(tooltip)
 }

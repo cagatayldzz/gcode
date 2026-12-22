@@ -117,6 +117,15 @@ questions and plans are answered in the transcript, and messages written while i
 **Surface picker** (`components::surface_picker`). An empty second pane, and the pane beside a conversation, list what can be
 opened in them as one framed row each.
 
+**Permission requests.** "Always allow" lets that tool run without asking for the rest of the conversation; the choice is saved
+with the conversation. A conversation's id is a UUID, which "Copy > Thread ID" hands out.
+
+**Roundness.** Cards, fields, buttons, chips and dialogs share the roundness of the rail's buttons (`rounded_md`, and the theme's
+`radius` and `radius_lg`); only dots, avatars and progress bars are circles.
+
+**New conversation.** A row under the title band names the project and "New thread". The window has the same terminal drawer and
+right panel switches as a conversation, and what is open goes along into the conversation.
+
 **Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
 
 **Conversation view** (`chat.rs` and `chat/`): `process`, `turns`, `requests`, `composer`, `header`, `session`, `surfaces`.

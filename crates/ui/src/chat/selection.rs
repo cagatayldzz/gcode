@@ -58,7 +58,7 @@ impl Chat {
   pub(super) fn render_selection(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let palette = colors(cx);
     let surface = Hsla { a: 1., ..cx.theme().background };
-    let card = || v_flex().occlude().mt_3().rounded_lg().border_1().border_color(palette.border).bg(surface).shadow_lg();
+    let card = || v_flex().occlude().mt_3().rounded_md().border_1().border_color(palette.border).bg(surface).shadow_lg();
     let (at, content) = if let Some(commenting) = &self.commenting {
       let content = card()
         .w_80()

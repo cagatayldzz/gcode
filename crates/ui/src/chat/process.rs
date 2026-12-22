@@ -64,6 +64,9 @@ impl Chat {
           if let Event::Commands(commands) = event {
             this.commands = commands;
             this.refresh_completion(cx);
+          } else if let Some(line) = this.allowed_line(&event) {
+            // The user already said this tool may always run, so the request is answered without a card.
+            this.write(&line, cx);
           } else {
             this.conversation.apply(event);
           }
@@ -126,11 +129,28 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Allows the request and has the assistant remember it.
+  /// Allows the request and every later one of the same tool in this conversation. The assistant is also handed the rules it
+  /// offered to remember, but those often cover one exact command only, so the choice is kept here as well.
   pub(super) fn allow_always(&mut self, id: &str, cx: &mut Context<Self>) {
     let Some(at) = self.conversation.waiting.iter().position(|request| request.id == id) else { return };
     let request = self.conversation.waiting.remove(at);
+    self.conversation.allowed_tools.insert(request.tool.clone());
     self.write(&allow_always_line(&request), cx);
+    // Others of the tool that are already waiting are allowed with it.
+    let (same, others) = std::mem::take(&mut self.conversation.waiting).into_iter().partition(|other| other.tool == request.tool);
+    self.conversation.waiting = others;
+    let same: Vec<Request> = same;
+    for other in same {
+      self.write(&allow_line(&other), cx);
+    }
     self.changed(cx);
+  }
+
+  /// The answer to a permission request of a tool that is always allowed here; `None` leaves the request to the user.
+  fn allowed_line(&self, event: &Event) -> Option<String> {
+    match event {
+      Event::Permission(request) if self.conversation.allowed_tools.contains(&request.tool) => Some(allow_line(request)),
+      _ => None,
+    }
   }
 }

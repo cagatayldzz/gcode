@@ -227,7 +227,7 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-attachment-remove-{}", removed.display())))
               .ghost()
               .xsmall()
-              .rounded_full()
+              .rounded_md()
               .icon(IconName::Close)
               .tooltip("Remove")
               .on_click(cx.listener(move |this, _, _, cx| {
@@ -283,7 +283,7 @@ impl Chat {
     let send = if self.conversation.working && !written {
       Button::new("chat-stop")
         .small()
-        .rounded_full()
+        .rounded_md()
         .icon(Icon::empty().path("icons/square.svg"))
         .tooltip("Stop")
         .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))

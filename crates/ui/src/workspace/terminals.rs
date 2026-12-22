@@ -608,6 +608,12 @@ impl Workspace {
       cx.notify();
       return;
     }
+    // Under a new conversation too, the drawer closes and the box stays.
+    if self.composer.as_ref().is_some_and(|composer| composer.terminal_open) {
+      self.toggle_composer_terminal(window, cx);
+      self.composer_input.update(cx, |input, cx| input.focus(window, cx));
+      return;
+    }
     self.leave_settings();
     self.terminal_pane_tab = false;
     // The computer's own terminal gives way to what the project had on screen, its own terminals included.

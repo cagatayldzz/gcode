@@ -11,7 +11,7 @@ use ws_storage::{PaletteChoice, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXP
 
 /// One part of the picture of a window: where it is (as fractions of the picture), how big, and its color.
 fn part(left: f32, top: f32, width: f32, height: f32, fill: Hsla) -> Div {
-  div().absolute().left(relative(left)).top(relative(top)).w(relative(width)).h(relative(height)).rounded_sm().bg(fill)
+  div().absolute().left(relative(left)).top(relative(top)).w(relative(width)).h(relative(height)).rounded_md().bg(fill)
 }
 
 /// A small picture of the window in the colors of `c`: the thread column at the left, a message and the text box in the middle and the
@@ -56,12 +56,12 @@ fn scheme_card(
     .min_w_0()
     .gap_2()
     .p_1p5()
-    .rounded_xl()
+    .rounded_md()
     .border_2()
     .border_color(if selected { c.accent } else { c.border })
     .bg(c.surface)
     .cursor_pointer()
-    .child(div().relative().w_full().h_32().rounded_lg().overflow_hidden().child(picture))
+    .child(div().relative().w_full().h_32().rounded_md().overflow_hidden().child(picture))
     .child(div().w_full().text_center().pb_1().child(Label::new(label)))
     .on_click(move |_, window, cx| on_click(window, cx))
     .into_any_element()
@@ -123,7 +123,7 @@ fn theme_card(
     .gap_3()
     .px_4()
     .py_3()
-    .rounded_xl()
+    .rounded_md()
     .border_2()
     .border_color(if selected { c.accent } else { c.border })
     .bg(c.surface)
@@ -211,7 +211,7 @@ impl SettingsWindow {
       .mb_3()
       .px_3()
       .py_2()
-      .rounded_lg()
+      .rounded_md()
       .border_1()
       .border_color(palette.border)
       .bg(palette.background)

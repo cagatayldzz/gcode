@@ -415,7 +415,7 @@ impl Render for ExtensionPage {
             div()
               .flex_none()
               .size_20()
-              .rounded_xl()
+              .rounded_md()
               .border_1()
               .border_color(palette.border)
               .bg(palette.surface_alt)

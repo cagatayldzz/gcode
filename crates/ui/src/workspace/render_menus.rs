@@ -331,7 +331,7 @@ impl Workspace {
               .bg(colors(cx).background)
               .border_1()
               .border_color(theme.border)
-              .rounded_lg()
+              .rounded_md()
               .shadow_lg()
               .overflow_hidden()
               .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

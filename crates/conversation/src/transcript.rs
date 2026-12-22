@@ -2,6 +2,7 @@
 
 use crate::{Event, Limits, Request};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::{
   path::{Path, PathBuf},
   time::{SystemTime, UNIX_EPOCH},
@@ -114,6 +115,8 @@ pub struct Conversation {
   pub status: Option<Status>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
+  /// Tools the user chose to always allow here; their requests are answered without asking.
+  pub allowed_tools: BTreeSet<String>,
   #[serde(skip)]
   pub working: bool,
   /// The reply as far as it has arrived.
@@ -134,8 +137,7 @@ pub struct Conversation {
 impl Conversation {
   /// An empty conversation in `folder` of `project`.
   pub fn new(project: PathBuf, folder: PathBuf, assistant: &str) -> Self {
-    let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_string();
-    Self { id, project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
+    Self { id: new_id(), project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
   }
 
   /// Adds what the user sent; the first message names the conversation.
@@ -252,6 +254,38 @@ impl Conversation {
   }
 }
 
+/// A new conversation's id: a random UUID (version 4), so that it can be told apart from any other number in a message.
+fn new_id() -> String {
+  let mut bytes = [0u8; 16];
+  // Without the system's random source the time still keeps two conversations of one computer apart.
+  if getrandom::fill(&mut bytes).is_err() {
+    bytes = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_le_bytes();
+  }
+  // The version and variant bits the format asks of a random id.
+  bytes[6] = bytes[6] & 0x0f | 0x40;
+  bytes[8] = bytes[8] & 0x3f | 0x80;
+  let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+  format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
+
+/// Gives a conversation saved under the earlier kind of id, a time in nanoseconds, a UUID. The new file is written before the old one is
+/// removed, and if it cannot be written the conversation keeps its id.
+fn renumber(folder: &Path, mut conversation: Conversation) -> Conversation {
+  if conversation.id.len() < 16 || !conversation.id.bytes().all(|byte| byte.is_ascii_digit()) {
+    return conversation;
+  }
+  let old = std::mem::replace(&mut conversation.id, new_id());
+  match save(folder, &conversation) {
+    // An old file that stays behind would list the conversation twice, so the new one is taken back.
+    Ok(()) if remove(folder, &old).is_ok() => {}
+    _ => {
+      let _ = remove(folder, &conversation.id);
+      conversation.id = old;
+    }
+  }
+  conversation
+}
+
 /// Writes a conversation to its file in `folder`, readable by the user only, replacing it whole.
 pub fn save(folder: &Path, conversation: &Conversation) -> Result<(), String> {
   let write = || -> std::io::Result<()> {
@@ -275,6 +309,10 @@ pub fn load_all(folder: &Path) -> Vec<Conversation> {
     .filter_map(Result::ok)
     .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
     .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
+    .collect::<Vec<_>>()
+    // The folder is read before any file is renamed, so that a renamed one is not met twice.
+    .into_iter()
+    .map(|conversation| renumber(folder, conversation))
     .collect();
   found.sort_by_key(|conversation| std::cmp::Reverse(conversation.updated));
   found

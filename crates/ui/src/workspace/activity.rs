@@ -148,7 +148,7 @@ impl Workspace {
       .small()
       // As tall as the search field beside it, with the same rounding, so the two line up.
       .size_8()
-      .rounded_lg()
+      .rounded_md()
       .icon(Icon::empty().path("icons/list-filter.svg").text_color(tint))
       .tooltip("Filter")
       .accessibility_label("Filter")

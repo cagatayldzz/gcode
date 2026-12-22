@@ -111,7 +111,7 @@ impl Workspace {
           .child(
             div()
               .px_1()
-              .rounded_sm()
+              .rounded_md()
               .bg(palette.surface)
               .font_family(theme.mono_font_family.clone())
               .text_size(FONT_SIZE_SM)

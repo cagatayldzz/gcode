@@ -70,35 +70,94 @@ impl Chat {
 
   /// The frame every request is shown in.
   pub(super) fn request_card(cx: &App) -> Div {
-    v_flex().gap_2().p_3().rounded_lg().border_1().border_color(colors(cx).border)
+    v_flex().gap_2().p_3().rounded_md().border_1().border_color(colors(cx).border)
   }
 
-  /// A tool waiting for permission: refuse, allow once, or allow and do not ask again.
+  /// A tool waiting for permission: what it wants to run, and under a line the choice to refuse it, to allow the tool from now on
+  /// in this conversation, or to allow it this once.
   pub(super) fn render_permission(&self, request: &Request, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let (allow, deny, always) = (request.id.clone(), request.id.clone(), request.id.clone());
-    let remembers = request.suggestions.as_array().is_some_and(|suggestions| !suggestions.is_empty());
-    Self::request_card(cx)
-      .child(Label::new(format!("Allow {}?", request.tool)).font_weight(FontWeight::SEMIBOLD))
-      .child(div().font_family(cx.theme().mono_font_family.clone()).text_size(FONT_SIZE_SM).text_color(muted).child(request.summary.clone()))
+    let tool = request.tool.as_str();
+    // A command is shown whole, as it will run; other tools by their summary.
+    let (icon, asks, wanted) = match tool {
+      "Bash" => ("icons/terminal.svg", "wants to run a command", request.input.get("command").and_then(|command| command.as_str())),
+      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", "wants to change a file", None),
+      "Read" => ("icons/file-text.svg", "wants to read a file", None),
+      "WebFetch" | "WebSearch" => ("icons/globe.svg", "wants to use the web", None),
+      _ => ("icons/shield.svg", "wants to use a tool", None),
+    };
+    let wanted = wanted.unwrap_or(&request.summary).to_string();
+    let name = self.assistant(cx).map_or_else(|| "The assistant".to_string(), |assistant| assistant.name);
+    v_flex()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .overflow_hidden()
       .child(
         h_flex()
+          .px_3()
+          .pt_3()
+          .gap_2p5()
+          .items_center()
+          .child(
+            div()
+              .size_8()
+              .flex()
+              .flex_none()
+              .items_center()
+              .justify_center()
+              .rounded_md()
+              .bg(cx.theme().warning.opacity(0.14))
+              .child(Icon::empty().path(icon).size_4().text_color(cx.theme().warning)),
+          )
+          .child(
+            v_flex()
+              .min_w_0()
+              .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("Allow {tool}?")))
+              .child(div().text_xs().text_color(muted).child(format!("{name} {asks}"))),
+          ),
+      )
+      .child(
+        div().p_3().child(
+          div()
+            .id(SharedString::from(format!("chat-wanted-{}", request.id)))
+            .max_h(rems(10.))
+            .overflow_y_scroll()
+            .px_2p5()
+            .py_2()
+            .rounded_md()
+            .bg(crate::theme::raised(palette.surface_alt, cx))
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(FONT_SIZE_SM)
+            .child(wanted),
+        ),
+      )
+      .child(
+        h_flex()
+          .px_3()
+          .py_2()
           .gap_2()
-          .justify_end()
+          .items_center()
+          .border_t_1()
+          .border_color(palette.border)
           .child(
             Button::new(SharedString::from(format!("chat-deny-{}", request.id)))
               .small()
-              .outline()
+              .ghost()
               .label("Deny")
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&deny, false, cx))),
           )
-          .children(remembers.then(|| {
+          .child(div().flex_1())
+          .child(
             Button::new(SharedString::from(format!("chat-always-{}", request.id)))
               .small()
               .outline()
               .label("Always allow")
-              .on_click(cx.listener(move |this, _, _, cx| this.allow_always(&always, cx)))
-          }))
+              .tooltip(format!("{tool} runs without asking for the rest of this conversation"))
+              .on_click(cx.listener(move |this, _, _, cx| this.allow_always(&always, cx))),
+          )
           .child(
             Button::new(SharedString::from(format!("chat-allow-{}", request.id)))
               .small()

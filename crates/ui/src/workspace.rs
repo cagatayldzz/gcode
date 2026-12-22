@@ -1532,7 +1532,7 @@ impl Render for Workspace {
                   })
                   .into_any_element()
               } else if self.composer.is_some() {
-                let composer = self.render_composer(window, cx);
+                let composer = self.render_composer_with_panels(window, cx);
                 div().flex_1().min_w_0().h_full().child(composer).into_any_element()
               } else if self.activity_open {
                 div().flex_1().min_w_0().h_full().child(self.render_activity(cx)).into_any_element()
@@ -1854,6 +1854,7 @@ impl Render for Workspace {
                 // A conversation on screen brings its own two switches (terminal drawer, right panel) to the same place.
                 let layout = match self.shown_chat.clone() {
                   Some(chat) => Some(chat.update(cx, |chat, cx| chat.layout_buttons(cx).into_any_element())),
+                  None if self.composer.is_some() => self.composer_layout_buttons(cx),
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
                     .then(|| self.editor_panel.read(cx).layout_buttons().into_any_element()),
                 };
@@ -1994,7 +1995,7 @@ impl Workspace {
             div().absolute().top_4().right_4().child(
               Button::new("image-preview-close")
                 .ghost()
-                .rounded_full()
+                .rounded_md()
                 .size_9()
                 .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
                 .tooltip("Close")
@@ -2049,7 +2050,7 @@ impl Workspace {
             .w(relative(0.82))
             .max_w(rems(72.))
             .h(relative(0.86))
-            .rounded_xl()
+            .rounded_md()
             .border_1()
             .border_color(palette.border)
             // Solid whatever the window's opacity: a window over the window must not show the desktop through it.
