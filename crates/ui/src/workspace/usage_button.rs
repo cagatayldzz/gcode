@@ -3,7 +3,7 @@
 use super::*;
 use crate::{agent_accounts::read_usage, assistants::enabled};
 use std::time::Duration;
-use ws_conversation::Usage;
+use ws_conversation::{Limit, LimitAlert, Usage};
 
 /// How long after a window opens the first question is asked, so that opening is not slowed by it.
 pub(super) const FIRST: Duration = Duration::from_secs(3);
@@ -66,6 +66,63 @@ impl Workspace {
       .tooltip("Usage")
       .accessibility_label("Usage")
       .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
+  }
+
+  /// The agent and the added account in use: those of the conversation shown, else of the one being written, else the ones a new
+  /// conversation would start with.
+  fn active_account(&self, cx: &App) -> Option<crate::agent_accounts::Key> {
+    if let Some(chat) = &self.shown_chat {
+      let conversation = &chat.read(cx).conversation;
+      return Some((conversation.assistant.clone(), conversation.account.clone()));
+    }
+    let agents = &self.settings.read(cx).preferences.agents;
+    if let Some(composer) = &self.composer {
+      let account = super::composer::composer_account(composer, agents, &composer.assistant);
+      return Some((composer.assistant.clone(), account.map(|account| account.id.clone())));
+    }
+    let offered = enabled(agents);
+    let agent = offered.iter().find(|assistant| assistant.id == agents.default_agent).or_else(|| offered.first())?.id.clone();
+    let account = agents.selected_account(&agent).map(|account| account.id.clone());
+    Some((agent, account))
+  }
+
+  /// How much of its 5-hour limit the active account has used, from what its conversations reported and what the agent last answered.
+  fn active_five_hours(&self, cx: &App) -> Option<Limit> {
+    let (agent, account) = self.active_account(cx)?;
+    let now = crate::usage_window::now();
+    let reported = self.account_limits(&agent, account.as_deref(), cx).five_hours;
+    // Only the account chosen in Settings is asked, so its answer says nothing about a conversation on another one.
+    let selected = self.settings.read(cx).preferences.agents.selected_account(&agent).map(|chosen| chosen.id.as_str());
+    let answered = self.usage.get(&agent).filter(|_| selected == account.as_deref()).and_then(|usage| {
+      let limit = usage.limits.five_hours?;
+      // Claude Code says in words when the window starts over; as a time it can be compared and counted down.
+      let said = usage.five_hours_resets.as_deref().and_then(|text| ws_conversation::reset_time(text, now));
+      Some(Limit { resets_at: if limit.resets_at > 0 { limit.resets_at } else { said.unwrap_or(0) }, ..limit })
+    });
+    ws_conversation::current_limit(reported.into_iter().chain(answered), now)
+  }
+
+  /// The note between the project filter and the usage button once half of the active agent's 5-hour limit is used. It only informs:
+  /// quiet text at first, and from three quarters on a tinted label that also says when the window starts over.
+  pub(super) fn render_limit_alert(&self, cx: &App) -> Option<AnyElement> {
+    let limit = self.active_five_hours(cx)?;
+    let alert = limit.alert()?;
+    let used = format!("5h limit {}%", limit.percent());
+    let resets = (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at));
+    // The whole text is under the pointer, since a narrow column cuts it short.
+    let detail = SharedString::from([Some(used.clone()), resets.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "));
+    let label = div().min_w_0().truncate().text_size(crate::theme::FONT_SIZE_SM);
+    let label = match alert {
+      LimitAlert::Notice => label.id("limit-notice").text_color(cx.theme().muted_foreground).child(used),
+      LimitAlert::Warning => {
+        let warning = cx.theme().warning;
+        label.id("limit-warning").px_2().rounded_md().bg(warning.opacity(0.14)).text_color(warning).child(detail.clone())
+      }
+    };
+    // A plain element tells neither a screen reader nor the tests about itself unless it is asked to.
+    let label = label.test_support().role(gpui_kit::accesskit::Role::Label).aria_value(detail.clone());
+    let label = label.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx));
+    Some(h_flex().flex_1().min_w_0().justify_center().child(label).into_any_element())
   }
 
   /// Opens the usage window: the limits, and what the session logs of this computer say was used.

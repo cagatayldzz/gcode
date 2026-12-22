@@ -20,17 +20,21 @@ impl Workspace {
     let cards = self.render_session_cards(cx);
     // With nothing to list, a note says why and what to do, instead of an empty column.
     let list = if cards.is_empty() { self.render_no_threads(cx) } else { v_flex().gap_1().children(cards).into_any_element() };
+    // The handle ties the list to the scrollbar laid over it, which shows how far down a long list is and can be dragged.
+    let list = div().id("navigator-sessions").size_full().overflow_y_scroll().track_scroll(&self.navigator_scroll).px_2().pb_2().child(list);
+    let rail = crate::theme::surface(colors(cx).rail, cx);
     v_flex()
       .id("navigator")
       // The resizable panel around it gives the width and draws the line beside it.
       .size_full()
       .pt_2()
       .gap_2()
-      .bg(crate::theme::surface(colors(cx).rail, cx))
+      .bg(rail)
       .child(self.render_navigator_header(cx))
       .child(self.render_threads_heading(cx))
       .child(self.render_threads_toolbar(cx))
-      .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
+      // The shared row fills itself with the content color; this column has the color of the rail.
+      .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx).bg(rail))
       .children(self.render_tool_updates(cx))
   }
 
@@ -146,7 +150,7 @@ impl Workspace {
       )
   }
 
-  /// The row under the tabs: the project filter at the left, the usage and new-thread buttons at the right.
+  /// The row under the tabs: the project filter at the left, the alert about the 5-hour limit in the middle, the usage and new-thread buttons at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -158,7 +162,16 @@ impl Workspace {
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
     // The two icons share one group, so that they stay together at the right edge.
     let actions = h_flex().flex_none().items_center().gap_1().child(self.render_usage_button(cx)).child(new_thread);
-    h_flex().flex_none().items_center().justify_between().px_4().child(self.render_project_filter(true, cx)).child(actions)
+    // The alert takes the room between the two groups and gives way first in a narrow column.
+    h_flex()
+      .flex_none()
+      .items_center()
+      .justify_between()
+      .gap_2()
+      .px_4()
+      .child(self.render_project_filter(true, cx))
+      .children(self.render_limit_alert(cx))
+      .child(actions)
   }
 
   /// The search field, with the project filter under it.
@@ -377,8 +390,8 @@ impl Workspace {
     // spinner says so by itself.
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       Status::Working => (None, muted),
-      Status::Changed | Status::Approval | Status::Branched => (Some("Review".into()), cx.theme().primary),
-      Status::Draft | Status::Merged | Status::Done => (Some(age.clone().into()), muted),
+      Status::Approval => (Some("Review".into()), cx.theme().primary),
+      Status::Draft | Status::Changed | Status::Branched | Status::Done | Status::Merged => (Some(age.clone().into()), muted),
     };
     // The icons of the second line: a folder, or a speech bubble for a conversation without a project; then a branch, or the
     // assistant's sparkles where no branch is known and its name stands there instead.

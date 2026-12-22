@@ -32,22 +32,23 @@ new conversation) is drawn over the band through `terminal_overlay`, opaque, so 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (in a row under the Threads and Archived tabs, the funnel at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
-The main area is the approval queue (`workspace/approvals.rs`). A conversation goes **Draft** → **Working** → **Needs approval** →
-**Done**: a new message puts it to work; an answer, or a question for permission, hands it to the user; approving marks it done.
-An answered conversation that changed code stands at **Code changed** instead of Needs approval, in the same queue.
-Two further statuses change the repository (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), each only after a dialog. **On branch**
-commits the files ticked in the dialog (those the conversation wrote are ticked already) with a generated message to a branch named after the
-project's code and the next number, such as `gc-3`; more work of the same conversation goes on top of it. It waits in the queue, and approving it
-merges the branch into the one it started from and moves the conversation to **Merged**. Neither step checks a branch out: other conversations work
-in the same folder, whose files stay as they are, and newer edits stay uncommitted. Commit hooks do not run for these commits.
+The main area is the approval queue (`workspace/approvals.rs`). A conversation that changed no code is a **Draft**, and **Working** while the
+assistant is busy. New code, or a question for permission, puts it at **Needs approval**; approving the code moves it to **Code changed**, where it
+stays until the next new code. The user calls it **Done**, and only then can its work be **Merged**. A turn's new code is what its tools wrote and
+what differs in the folder before and after it (`ws-git`'s `snapshot.rs`), less the files a tool of another conversation wrote; an edit by hand
+during a turn counts too, since nothing tells them apart.
+Two statuses change the repository (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), each only after a dialog. **Merged**
+commits the files ticked in the dialog (the conversation's own are ticked already) with a generated message, then merges the branch into the
+repository's default one. The branch is the checked-out one, or, when that is the default one, a new one named after the project's code and the next
+number, such as `gc-3`. **On branch** is optional and only commits. Neither step checks a branch out: other conversations work
+in the same folder, whose files stay as they are, and newer edits stay uncommitted. Commit hooks run only for commits to the checked-out branch.
 Waiting ones are rows of one card, like the groups under it, with an **Approve** button each and *Approve all* in the heading; a question
 for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows choose a row (not while the card is folded), `A` approves, `Enter` opens. Under the queue are the working ones,
-the drafts and the approved ones, each group a card that can be folded. With an empty queue a short line says so and offers a new thread. Approving anything but work on a branch changes nothing in the repository. A conversation's header has the same
-**Approve** button, and *Approved* takes it back.
+the approved ones, the drafts, the finished and the merged ones, each group a card that can be folded. With an empty queue a short line says so and offers a new thread. Approving changes nothing in the repository. A conversation's header has one button for its next step: **Approve**, **Mark as done** or **Merge**.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
@@ -152,6 +153,9 @@ and weekly limits of the accounts in use (asked every five minutes), with a mark
 for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
 (`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
 anywhere and no message text is kept.
+Between the project filter and the gauge, a note (`usage_button.rs`) tells how much of the active agent's 5-hour limit is used: quiet text from
+50%, a tinted label with the time until the reset from 75%. The active agent is that of the conversation shown, else of the one being
+written, else the default one.
 
 **Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the
 conversation, or in the panel at the right when the action says so), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
@@ -178,7 +182,9 @@ with the conversation. A conversation's id is a UUID, which "Copy > Thread ID" h
 `radius` and `radius_lg`); only dots, avatars and progress bars are circles.
 
 **New conversation.** A row under the title band names the project and "New thread". The window has the same terminal drawer and
-right panel switches as a conversation, and what is open goes along into the conversation.
+right panel switches as a conversation, and what is open goes along into the conversation. Asking for a new thread also switches the
+project to its main branch (`switch_to_main` in `workspace/branches.rs`): uncommitted changes are asked about first, and the branch
+stays while another conversation works in the same repository.
 
 **Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
 

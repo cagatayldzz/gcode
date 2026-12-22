@@ -68,6 +68,38 @@ pub(super) fn took_for(id: String, seconds: u64, cx: &App) -> Stateful<Div> {
     .tooltip(move |window, cx| Tooltip::new(format!("Worked for {seconds} seconds")).build(window, cx))
 }
 
+/// One part of the work of a turn, told apart by the room it needs around it.
+enum Step {
+  /// A quiet line, such as a thought or a group of tools.
+  Line(AnyElement),
+  /// Something the assistant wrote.
+  Text(AnyElement),
+}
+
+/// The parts of the work as children of the turn. Lines that follow each other become one close list; the turn's wider gap is
+/// left for what the assistant wrote, which would be hard to read without it.
+fn spaced(work: Vec<Step>) -> Vec<AnyElement> {
+  let list = |lines: Vec<AnyElement>| v_flex().gap_1().children(lines).into_any_element();
+  let mut shown = Vec::new();
+  let mut lines = Vec::new();
+  for step in work {
+    match step {
+      Step::Line(line) => lines.push(line),
+      Step::Text(text) => {
+        // Text ends the list before it.
+        if !lines.is_empty() {
+          shown.push(list(std::mem::take(&mut lines)));
+        }
+        shown.push(text);
+      }
+    }
+  }
+  if !lines.is_empty() {
+    shown.push(list(lines));
+  }
+  shown
+}
+
 impl Chat {
   /// A button that copies a message; a check stands in its place for a moment, as in the Git panel.
   pub(super) fn copy_button(&self, id: String, text: String, cx: &mut Context<Self>) -> Button {
@@ -135,7 +167,7 @@ impl Chat {
     let open = working || self.open_turns.contains(&start);
     let mut shown: Vec<AnyElement> = Vec::new();
     // What happened on the way, the answer's text, and the actions under them.
-    let mut work: Vec<AnyElement> = Vec::new();
+    let mut work: Vec<Step> = Vec::new();
     let mut answer: Vec<AnyElement> = Vec::new();
     let mut replies = String::new();
     let mut answered = 0;
@@ -149,7 +181,7 @@ impl Chat {
       let at = start + offset;
       // Anything else ends a run of tools.
       if !matches!(item, Item::Tool { .. } | Item::Worked { .. }) && !tools.is_empty() {
-        work.push(self.render_tools(tools_at, &std::mem::take(&mut tools), cx));
+        work.push(Step::Line(self.render_tools(tools_at, &std::mem::take(&mut tools), cx)));
       }
       match item {
         Item::User { text, at: when } => {
@@ -223,7 +255,7 @@ impl Chat {
               .into_any_element(),
           );
         }
-        Item::Thought { text } => work.push(self.render_thought(at, text.clone(), false, cx)),
+        Item::Thought { text } => work.push(Step::Line(self.render_thought(at, text.clone(), false, cx))),
         Item::Reply { text, at: when } => {
           replied = *when;
           replies.push_str(text);
@@ -232,7 +264,7 @@ impl Chat {
           let view = Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element();
           match answer_at == Some(offset) {
             true => answer.push(view),
-            false => work.push(view),
+            false => work.push(Step::Text(view)),
           }
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
@@ -246,15 +278,15 @@ impl Chat {
       }
     }
     if !tools.is_empty() {
-      work.push(self.render_tools(tools_at, &tools, cx));
+      work.push(Step::Line(self.render_tools(tools_at, &tools, cx)));
     }
     if working && !self.conversation.pondering.is_empty() {
-      work.push(self.render_thought(start, self.conversation.pondering.clone(), true, cx));
+      work.push(Step::Line(self.render_thought(start, self.conversation.pondering.clone(), true, cx)));
     }
     if working && !self.conversation.writing.is_empty() {
-      work.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
+      work.push(Step::Text(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()));
     } else if working && self.conversation.pondering.is_empty() {
-      work.push(self.render_thinking(cx));
+      work.push(Step::Line(self.render_thinking(cx)));
     }
     if !working && !replies.is_empty() {
       let retry = asked.map(|message| {
@@ -288,7 +320,7 @@ impl Chat {
       shown.push(self.render_work(start, asked_at, replied, took, working, !work.is_empty(), cx));
     }
     if open {
-      shown.append(&mut work);
+      shown.extend(spaced(work));
     }
     if !answer.is_empty() {
       shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element());

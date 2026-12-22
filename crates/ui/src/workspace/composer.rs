@@ -102,6 +102,11 @@ impl Workspace {
   /// Starts the conversation that was written.
   pub(super) fn start_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(composer) = self.composer.as_ref() else { return };
+    // The assistant must not start reading files while a switch is replacing them.
+    if let Some(branch) = &self.switching_branch {
+      window.push_notification(crate::failure(format!("Still switching to {branch}. Send the message again in a moment.")), cx);
+      return;
+    }
     let (project, chosen) = (composer.project.clone(), composer.assistant.clone());
     let Some(assistant) = self.enabled_assistants(&project, cx).into_iter().find(|assistant| assistant.id == chosen) else {
       window.push_notification(crate::failure("Every assistant is switched off for this project. Turn one on in Project settings."), cx);
@@ -751,7 +756,7 @@ impl Workspace {
 }
 
 /// The added account a conversation written in the box starts on; `None` is the agent's own sign-in.
-fn composer_account<'a>(composer: &Composer, agents: &'a AgentPreferences, assistant: &str) -> Option<&'a AgentAccount> {
+pub(super) fn composer_account<'a>(composer: &Composer, agents: &'a AgentPreferences, assistant: &str) -> Option<&'a AgentAccount> {
   match &composer.account {
     None => agents.selected_account(assistant),
     // An account picked before the assistant was changed does not belong to it.
