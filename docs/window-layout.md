@@ -103,7 +103,7 @@ In the Git panel, **History** is one of three views (**Uncommitted**, **Branch**
 main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
 Explorer's title names the project; the search is opened with its key or from the menu.
 
-**Title band.** One control: the project's button and, after a divider, the branch (opens Changes; left out for a folder outside
+**Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
 Git); syncing is the Git tab's main button. The path row over a
 file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
 endings and language. There is no bar under the window.
