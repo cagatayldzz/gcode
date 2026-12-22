@@ -316,6 +316,7 @@ impl Workspace {
     self.device_pane = true;
     self.second_device_active = true;
     (self.side_browser, self.side_shell) = (None, None);
+    self.side_views.shown = None;
     cx.notify();
     true
   }
@@ -397,6 +398,7 @@ impl Workspace {
       .on_click(cx.listener(|this, _, _, cx| {
         this.second_device_active = true;
         (this.side_browser, this.side_shell) = (None, None);
+        this.side_views.shown = None;
         cx.notify();
       }))
       .child(Icon::empty().path("icons/smartphone.svg").size_4())
@@ -414,8 +416,7 @@ impl Workspace {
     if !side_open {
       return chat.into_any_element();
     }
-    let picker = chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element());
-    let content = self.render_side_panel(picker, cx);
+    let content = self.render_side_panel(cx);
     let toggle = chat.clone();
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
     let close = chat.clone();

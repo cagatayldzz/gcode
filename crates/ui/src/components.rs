@@ -551,15 +551,26 @@ pub(crate) struct Surface {
 
 /// What can be opened in an empty pane: a small tile each, in a row, with what it is for in its tooltip.
 pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
+  picker(surfaces, false, cx)
+}
+
+/// The same choices one under another, for a tall and narrow pane.
+pub(crate) fn surface_column(surfaces: Vec<Surface>, cx: &App) -> Div {
+  picker(surfaces, true, cx)
+}
+
+/// The list of choices under its heading, laid out as a row of tiles or as a column of lines.
+fn picker(surfaces: Vec<Surface>, column: bool, cx: &App) -> Div {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
   let tiles = surfaces.into_iter().map(|surface| {
     let Surface { id, title, about, icon, open } = surface;
-    v_flex()
-      .id(id)
-      .w_20()
-      .py_2p5()
-      .gap_1p5()
+    // A tile stacks the mark over the name; a line of the column puts them side by side.
+    let tile = match column {
+      true => h_flex().id(id).w_48().px_3().py_2p5().gap_2p5(),
+      false => v_flex().id(id).w_20().py_2p5().gap_1p5(),
+    };
+    tile
       .items_center()
       .rounded_md()
       .border_1()
@@ -580,7 +591,10 @@ pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
     .gap_2()
     .px_3()
     .child(div().text_size(FONT_SIZE_SM).text_color(muted).child("Open a surface"))
-    .child(h_flex().flex_wrap().justify_center().gap_2().children(tiles))
+    .child(match column {
+      true => v_flex().items_center().gap_2().children(tiles),
+      false => h_flex().flex_wrap().justify_center().gap_2().children(tiles),
+    })
 }
 
 /// One switch of a panel at the end of the title band, filled while its panel is open. The caller adds what a click does.
@@ -598,6 +612,13 @@ pub(crate) enum CardRequest {
   Add,
   /// Show the server on this port.
   Open(u16),
+}
+
+/// The frame of the card at the right of a conversation, shared by a running conversation and a new one. Its fill goes through
+/// `raised`, so on a see-through window it takes the tint behind it instead of sitting there as an opaque block.
+pub(crate) fn side_card(cx: &App) -> Div {
+  let palette = colors(cx);
+  v_flex().w_full().rounded_md().border_1().border_color(palette.border).bg(crate::theme::raised(palette.surface, cx))
 }
 
 /// Carries a row's request to whoever owns the card.
@@ -628,7 +649,9 @@ pub(crate) fn action_rows(actions: &[ProjectAction], act: CardAct, cx: &App) -> 
       let (run, menu) = (act.clone(), act.clone());
       let row = card_row(id.clone(), crate::project_action_form::action_icon(&action.icon), cx)
         .child(Label::new(action.name.clone()).flex_1().min_w_0().truncate())
-        .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx));
+        .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx))
+        // A plain element is seen by the headless tests only when it says so.
+        .test_support();
       div()
         .id(SharedString::from(format!("{id}-menu")))
         .child(row)

@@ -80,6 +80,6 @@ impl Workspace {
   /// Runs an action in a terminal of its own, or shows the one it is already running in.
   pub(super) fn run_project_action(&mut self, root: PathBuf, index: usize, window: &mut Window, cx: &mut Context<Self>) {
     let Some(action) = self.actions_of(&root).get(index).cloned() else { return };
-    self.run_script(root, Script::shell_command("actions", action.name, action.command), window, cx);
+    self.run_script(root, Script::shell_command("actions", action.name, action.command), action.right, window, cx);
   }
 }

@@ -15,12 +15,30 @@ impl Chat {
     self.conversation.said(&message);
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
-    self.queued.push(user_line(&with_references(&message, &self.store, &self.conversation.id)));
+    let mut outgoing = with_references(&message, &self.store, &self.conversation.id);
+    if let Some(note) = self.conversation.take_withdrawn_note() {
+      outgoing = format!("{note}\n\n{outgoing}");
+    }
+    self.queued.push(user_line(&outgoing));
     if self.process.is_some() {
       self.flush(cx);
     } else {
       cx.emit(ChatEvent::Connect);
     }
+    self.changed(cx);
+  }
+
+  /// Takes back the last message, sent by mistake: the assistant is ended, and the words and pictures return to the box.
+  pub(super) fn withdraw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.later.is_empty() {
+      return;
+    }
+    let Some(message) = self.conversation.withdraw() else { return };
+    // The process goes at once, so that nothing more of its answer arrives; the next message starts another.
+    self.generation += 1;
+    self.process = None;
+    self.queued.clear();
+    self.restore_to_box(&message, window, cx);
     self.changed(cx);
   }
 

@@ -33,6 +33,8 @@ pub(super) struct ScriptRun {
   terminal: Option<Entity<Terminal>>,
   status: ScriptStatus,
   restart: Option<Script>,
+  /// Its terminal was asked for in the panel at the right, where a restart puts the next one too.
+  right: bool,
   stop_task: Option<Task<()>>,
 }
 
@@ -180,13 +182,14 @@ impl Workspace {
     });
   }
 
-  /// Starts a command of a project, or shows the terminal it is already running in.
-  pub(super) fn run_script(&mut self, root: PathBuf, script: Script, window: &mut Window, cx: &mut Context<Self>) {
+  /// Starts a command of a project, or shows the terminal it is already running in. With `right` a new terminal opens in the panel
+  /// at the right.
+  pub(super) fn run_script(&mut self, root: PathBuf, script: Script, right: bool, window: &mut Window, cx: &mut Context<Self>) {
     let key = ScriptKey::new(root, &script);
     if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
       self.show_script_terminal(&key, window, cx);
     } else {
-      self.start_script(key, script, window, cx);
+      self.start_script(key, script, right, window, cx);
     }
   }
 
@@ -197,7 +200,10 @@ impl Workspace {
       return;
     }
     match action.control {
-      Control::Run => self.start_script(key.clone(), action.script.clone(), window, cx),
+      Control::Run => {
+        let right = self.script_runs.get(key).is_some_and(|run| run.right);
+        self.start_script(key.clone(), action.script.clone(), right, window, cx)
+      }
       Control::Output => self.show_script_terminal(key, window, cx),
       Control::Stop => self.stop_script(key, None, window, cx),
       Control::Restart => self.stop_script(key, Some(action.script.clone()), window, cx),
@@ -205,7 +211,7 @@ impl Workspace {
   }
 
   /// Create a terminal to run the selected project script.
-  fn start_script(&mut self, key: ScriptKey, script: Script, window: &mut Window, cx: &mut Context<Self>) {
+  fn start_script(&mut self, key: ScriptKey, script: Script, right: bool, window: &mut Window, cx: &mut Context<Self>) {
     if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
       return;
     }
@@ -215,7 +221,7 @@ impl Workspace {
       self.ask_to_trust(
         key.root.clone(),
         "run its scripts",
-        move |this, window, cx| this.start_script(key.clone(), script.clone(), window, cx),
+        move |this, window, cx| this.start_script(key.clone(), script.clone(), right, window, cx),
         window,
         cx,
       );
@@ -230,7 +236,8 @@ impl Workspace {
       }
       tabs.room_for_tab(ws_storage::MAX_TABS, ws_storage::MAX_PANES)
     });
-    if let Some(Err(_)) = full {
+    // The panel at the right keeps its own shells, apart from the drawer's limit.
+    if let Some(Err(_)) = full.filter(|_| !right) {
       window.push_notification(crate::failure("The project has as many terminal tabs as it keeps. Close one to run a script."), cx);
       return;
     }
@@ -253,10 +260,16 @@ impl Workspace {
       if let Some(tabs) = self.terminal_tabs.get_mut(&key.root) {
         tabs.remove(&old);
       }
+      self.drop_side_shell(&old, window, cx);
     }
     terminal.update(cx, |terminal, cx| terminal.set_title(script.name.clone().into(), cx));
-    self.terminal_tabs.entry(key.root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-    self.script_runs.insert(key.clone(), ScriptRun { terminal: Some(terminal), status: ScriptStatus::Running, restart: None, stop_task: None });
+    if right {
+      self.side_shells.push((key.root.clone(), terminal.clone()));
+    } else {
+      self.terminal_tabs.entry(key.root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
+    }
+    let run = ScriptRun { terminal: Some(terminal), status: ScriptStatus::Running, restart: None, right, stop_task: None };
+    self.script_runs.insert(key.clone(), run);
     if self.projects.active.as_ref() == Some(&key.root) {
       self.show_script_terminal(&key, window, cx);
     }
@@ -266,6 +279,17 @@ impl Workspace {
   /// Reveal the terminal that belongs to the selected invocation.
   fn show_script_terminal(&mut self, key: &ScriptKey, window: &mut Window, cx: &mut Context<Self>) {
     let Some(terminal) = self.script_runs.get(key).and_then(|run| run.terminal.clone()) else { return };
+    if self.side_shells.iter().any(|(_, shell)| shell == &terminal) {
+      if self.open_side(cx) {
+        self.side_shell = Some(terminal.entity_id());
+        self.focus_pane(&terminal, window, cx);
+        cx.notify();
+        return;
+      }
+      // Away from a conversation there is no panel at the right, so the terminal moves to the others, to be seen.
+      self.side_shells.retain(|(_, shell)| shell != &terminal);
+      self.terminal_tabs.entry(key.root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
+    }
     let Some(tabs) = self.terminal_tabs.get_mut(&key.root) else { return };
     let Some(index) = tabs.tabs.iter().position(|tab| tab.contains(&terminal)) else { return };
     tabs.select(index);
@@ -330,8 +354,9 @@ impl Workspace {
     let key = key.clone();
     run.status = if run.status == ScriptStatus::Stopping { ScriptStatus::Stopped } else { ScriptStatus::Exited(code) };
     run.stop_task = None;
+    let right = run.right;
     if let Some(script) = run.restart.take() {
-      self.start_script(key, script, window, cx);
+      self.start_script(key, script, right, window, cx);
     }
     cx.notify();
     true

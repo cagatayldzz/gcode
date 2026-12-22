@@ -1,5 +1,5 @@
-//! The page of the Activity views: what waits for the user's approval on top, as cards that can be answered and approved in place,
-//! and under them the conversations at work, the drafts and the approved ones. The arrows or J and K move through the queue, A
+//! The page of the Activity views: what waits for the user's approval on top, as rows that can be answered and approved in place,
+//! and under it the conversations at work, the drafts and the approved ones. The arrows or J and K move through the queue, A
 //! approves and Enter opens.
 
 use super::activity::{Session, Target};
@@ -12,24 +12,7 @@ use crate::{
 };
 use ws_conversation::Status;
 
-/// How much of an answer a waiting card quotes, in characters.
-const EXCERPT: usize = 240;
-
-/// How many written files a card names before it only counts them.
-const FILES_NAMED: usize = 3;
-
-/// The start of an answer as one line of plain words: the marks of Markdown say nothing in a preview.
-fn excerpt(reply: &str) -> String {
-  let words: Vec<&str> =
-    reply.lines().map(|line| line.trim().trim_start_matches(['#', '>', '-', '*', ' '])).filter(|line| !line.starts_with("```")).collect();
-  let text = words.join(" ").replace("**", "").replace('`', "");
-  let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-  match text.char_indices().nth(EXCERPT) {
-    Some((end, _)) => format!("{}…", &text[..end]),
-    None => text,
-  }
-}
-
+// The page, its queue and the actions on it.
 impl Workspace {
   /// The sessions the page lists: not archived, and left by its search field and filters, newest first.
   fn board_sessions(&self, cx: &App) -> Vec<Session> {
@@ -52,7 +35,7 @@ impl Workspace {
     queue
   }
 
-  /// The place of the chosen card in the queue: the first one until another is chosen.
+  /// The place of the chosen row in the queue: the first one until another is chosen.
   fn selected_at(&self, queue: &[Session]) -> usize {
     let chosen = self.activity_selected.as_ref();
     chosen.and_then(|id| queue.iter().position(|session| &Self::session_id(&session.target) == id)).unwrap_or(0)
@@ -60,28 +43,36 @@ impl Workspace {
 
   /// Moves the choice through the queue.
   fn move_approval(&mut self, step: isize, cx: &mut Context<Self>) {
+    // The keys leave a folded queue alone: nobody sees which row they would act on.
+    if self.activity_folded.contains(&Status::Approval) {
+      return;
+    }
     let queue = self.approval_queue(cx);
     let at = self.selected_at(&queue).saturating_add_signed(step).min(queue.len().saturating_sub(1));
     self.activity_selected = queue.get(at).map(|session| Self::session_id(&session.target));
     cx.notify();
   }
 
-  /// Chooses the next card of the queue.
+  /// Chooses the next row of the queue.
   pub(super) fn next_approval(&mut self, _: &crate::NextApproval, _: &mut Window, cx: &mut Context<Self>) {
     self.move_approval(1, cx);
   }
 
-  /// Chooses the card before.
+  /// Chooses the row before.
   pub(super) fn previous_approval(&mut self, _: &crate::PreviousApproval, _: &mut Window, cx: &mut Context<Self>) {
     self.move_approval(-1, cx);
   }
 
-  /// Approves the chosen card and moves to the one after it.
+  /// Approves the chosen row and moves to the one after it.
   pub(super) fn approve_selected(&mut self, _: &crate::ApproveConversation, _: &mut Window, cx: &mut Context<Self>) {
+    // The keys leave a folded queue alone: nobody sees which row they would act on.
+    if self.activity_folded.contains(&Status::Approval) {
+      return;
+    }
     let queue = self.approval_queue(cx);
     let at = self.selected_at(&queue);
     let Some(Session { target: Target::Chat(chat), .. }) = queue.get(at) else { return };
-    // A question for permission is answered on its card: approving the conversation would not answer it.
+    // A question for permission is answered under its row: approving the conversation would not answer it.
     if !chat.read(cx).conversation.waiting.is_empty() {
       return;
     }
@@ -121,8 +112,12 @@ impl Workspace {
     }
   }
 
-  /// Opens the chosen card's conversation beside the list.
+  /// Opens the chosen row's conversation beside the list.
   pub(super) fn open_selected_approval(&mut self, _: &crate::OpenApproval, window: &mut Window, cx: &mut Context<Self>) {
+    // The keys leave a folded queue alone: nobody sees which row they would act on.
+    if self.activity_folded.contains(&Status::Approval) {
+      return;
+    }
     let queue = self.approval_queue(cx);
     if let Some(session) = queue.get(self.selected_at(&queue)) {
       self.open_activity_drawer(Self::session_id(&session.target), &session.target, window, cx);
@@ -149,24 +144,12 @@ impl Workspace {
     )
   }
 
-  /// The branch a session works on, as far as it has been read.
-  fn session_place(&self, session: &Session, cx: &App) -> Option<String> {
-    let folder = match &session.target {
-      Target::Chat(chat) => chat.read(cx).conversation.folder.clone(),
-      Target::Terminal { .. } => session.root.clone(),
-    };
-    match &self.git {
-      Some(git) if self.projects.active.as_ref() == Some(&folder) => Some(git.branch.clone()),
-      _ => self.project_branches.get(&folder).cloned(),
-    }
-  }
-
-  /// A question for permission on a card, with its two answers.
+  /// A question for permission under a row, with its two answers.
   fn render_permission(chat: &Entity<Chat>, request: &ws_conversation::Request, cx: &mut Context<Self>) -> Div {
     let answer = |allowed: bool| {
       let (chat, id) = (chat.clone(), request.id.clone());
       cx.listener(move |_, _: &ClickEvent, _, cx| {
-        // The card under the button must not open.
+        // The row under the button must not open.
         cx.stop_propagation();
         chat.update(cx, |chat, cx| chat.answer(&id, allowed, cx));
       })
@@ -194,88 +177,75 @@ impl Workspace {
       .child(Button::new(SharedString::from(format!("activity-allow-{}", request.id))).xsmall().primary().label("Allow once").on_click(allow))
   }
 
-  /// One card of the queue: title and age, what the assistant said or asks, where it works and what it changed, and the buttons.
-  fn render_waiting_card(&self, session: Session, chosen: bool, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
+  /// The line every section shows for a conversation: its status, title, project and age. `extra` stands right after the title, so
+  /// that the project and the age keep their columns in all sections.
+  fn render_session_line(&self, session: &Session, extra: Vec<AnyElement>, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
-    let id = Self::session_id(&session.target);
-    let branch = self.session_place(&session, cx);
-    let (said, requests, files, chat) = match &session.target {
-      Target::Chat(chat) => {
-        let conversation = &chat.read(cx).conversation;
-        (conversation.last_reply().map(excerpt), conversation.waiting.clone(), conversation.written_files(), Some(chat.clone()))
-      }
-      Target::Terminal { .. } => (None, Vec::new(), Vec::new(), None),
+    let (icon, tint) = status_look(session.status, cx);
+    let lead = match session.status {
+      Status::Working => Spinner::new().xsmall().into_any_element(),
+      _ => Icon::empty().path(icon).size_4().text_color(tint).into_any_element(),
     };
-    let mark = self.project_mark(&session.root, cx);
-    let names: Vec<String> =
-      files.iter().take(FILES_NAMED).filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
-    let further = files.len().saturating_sub(FILES_NAMED);
-    let fact = |icon: &'static str, text: String| {
-      h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3p5().flex_none()).child(div().min_w_0().truncate().child(text))
+    h_flex()
+      .w_full()
+      .h_9()
+      .px_3()
+      .gap_2()
+      .items_center()
+      .child(div().size_4().flex().flex_none().items_center().justify_center().child(lead))
+      .child(div().flex_1().min_w_0().truncate().child(session.title.clone()))
+      .children(extra)
+      .children(self.project_mark(&session.root, cx))
+      .child(div().flex_none().max_w_40().truncate().text_xs().text_color(muted).child(session.project.clone()))
+      .child(div().flex_none().w_8().text_right().text_xs().text_color(muted).child(session.age.clone()))
+  }
+
+  /// One row of the queue: the common line with an Approve button, and under it the questions for permission with their answers.
+  fn render_waiting_row(&self, session: Session, chosen: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let id = Self::session_id(&session.target);
+    let (requests, chat) = match &session.target {
+      Target::Chat(chat) => (chat.read(cx).conversation.waiting.clone(), Some(chat.clone())),
+      Target::Terminal { .. } => (Vec::new(), None),
     };
     let permissions: Vec<Div> =
       chat.as_ref().map(|chat| requests.iter().map(|request| Self::render_permission(chat, request, cx)).collect()).unwrap_or_default();
-    let target = session.target.clone();
-    let open = {
-      let (id, target) = (id.clone(), target.clone());
-      cx.listener(move |this, _: &ClickEvent, window, cx| {
-        cx.stop_propagation();
-        this.open_activity_drawer(id.clone(), &target, window, cx);
-      })
-    };
-    let approve = chat.clone().filter(|_| requests.is_empty()).map(|chat| {
+    let mut extra: Vec<AnyElement> = Vec::new();
+    // An answer nobody has looked at yet.
+    if session.state == SessionState::Done {
+      extra.push(div().size_2().flex_none().rounded_full().bg(cx.theme().primary).into_any_element());
+    }
+    // A question for permission is answered under the row: approving the conversation would not answer it.
+    if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      Button::new(key).small().primary().cursor_pointer().icon(IconName::Check).label("Approve").on_click(cx.listener(move |this, _, _, cx| {
-        cx.stop_propagation();
-        this.set_chat_status(chat.clone(), Status::Done, cx);
-      }))
-    });
-    let (card_id, clicked, clicked_target) = (id.clone(), id.clone(), target);
+      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label("Approve");
+      extra.push(
+        approve
+          .on_click(cx.listener(move |this, _, _, cx| {
+            // The row under the button must not open.
+            cx.stop_propagation();
+            this.set_chat_status(chat.clone(), Status::Done, cx);
+          }))
+          .into_any_element(),
+      );
+    }
+    let line = self.render_session_line(&session, extra, cx);
+    let (clicked, target) = (id.clone(), session.target);
     v_flex()
-      .id(card_id.clone())
+      .id(id)
       .test_support()
       .w_full()
       .flex_none()
-      .p_3()
-      .gap_2()
       .rounded_md()
-      .border_1()
-      .border_color(if chosen { cx.theme().primary } else { palette.border })
-      .bg(crate::theme::raised(palette.surface, cx))
       .cursor_pointer()
-      .hover(|card| card.bg(crate::theme::raised(palette.hover, cx)))
-      .child(
-        h_flex()
-          .gap_2()
-          .items_center()
-          .children(mark)
-          .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(session.title.clone()))
-          // An answer nobody has looked at yet.
-          .children((session.state == SessionState::Done).then(|| div().size_2().flex_none().rounded_full().bg(cx.theme().primary)))
-          .child(div().flex_none().text_xs().text_color(muted).child(session.age.clone())),
-      )
-      .children(said.filter(|_| requests.is_empty()).map(|said| div().text_color(muted).line_clamp(2).child(said)))
-      .children(permissions)
-      .child(
-        h_flex()
-          .gap_3()
-          .items_center()
-          .text_xs()
-          .text_color(muted)
-          .child(div().flex_none().child(if session.project.is_empty() { "No project".into() } else { session.project.clone() }))
-          .children(branch.map(|branch| fact("icons/git-branch.svg", branch)))
-          .children((!names.is_empty()).then(|| {
-            let more = if further > 0 { format!(" +{further}") } else { String::new() };
-            fact("icons/file.svg", format!("{}{more}", names.join(", ")))
-          }))
-          .child(div().flex_1())
-          .child(Button::new(SharedString::from(format!("activity-open-{clicked}"))).small().ghost().cursor_pointer().label("Open").on_click(open))
-          .children(approve),
-      )
+      // The row the keys act on.
+      .when(chosen, |row| row.bg(crate::theme::raised(palette.hover, cx)))
+      .hover(|row| row.bg(crate::theme::raised(palette.hover, cx)))
+      .child(line)
+      .children((!permissions.is_empty()).then(|| v_flex().px_3().pb_2().gap_2().children(permissions)))
       .on_click(cx.listener(move |this, _, window, cx| {
         this.activity_selected = Some(clicked.clone());
-        this.open_activity_drawer(clicked.clone(), &clicked_target, window, cx)
+        this.open_activity_drawer(clicked.clone(), &target, window, cx)
       }))
       .into_any_element()
   }
@@ -283,34 +253,34 @@ impl Workspace {
   /// One line of the sections under the queue.
   fn render_quiet_row(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
     let id = Self::session_id(&session.target);
-    let (icon, tint) = status_look(session.status, cx);
-    let mark = self.project_mark(&session.root, cx);
-    let lead = match session.status {
-      Status::Working => Spinner::new().xsmall().into_any_element(),
-      _ => Icon::empty().path(icon).size_4().text_color(tint).into_any_element(),
-    };
-    let target = session.target.clone();
-    let clicked = id.clone();
-    h_flex()
+    let line = self.render_session_line(&session, Vec::new(), cx);
+    let (clicked, target) = (id.clone(), session.target);
+    line
       .id(id)
       .test_support()
-      .w_full()
       .flex_none()
-      .h_9()
-      .px_3()
-      .gap_2()
-      .items_center()
       .rounded_md()
       .cursor_pointer()
       .hover(|row| row.bg(crate::theme::raised(palette.hover, cx)))
-      .child(div().size_4().flex().flex_none().items_center().justify_center().child(lead))
-      .child(div().flex_1().min_w_0().truncate().child(session.title.clone()))
-      .children(mark)
-      .child(div().flex_none().max_w_40().truncate().text_xs().text_color(muted).child(session.project.clone()))
-      .child(div().flex_none().w_8().text_right().text_xs().text_color(muted).child(session.age.clone()))
       .on_click(cx.listener(move |this, _, window, cx| this.open_activity_drawer(clicked.clone(), &target, window, cx)))
+      .into_any_element()
+  }
+
+  /// A section of the page as one card: its heading, and its rows unless it is folded.
+  fn render_section(&self, status: Status, rows: Vec<AnyElement>, action: Option<Button>, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let open = !self.activity_folded.contains(&status);
+    // A folded section offers no action: it would act on rows nobody sees.
+    let heading = self.render_section_heading(status, rows.len(), action.filter(|_| open), cx);
+    v_flex()
+      .flex_none()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .bg(crate::theme::raised(palette.surface, cx))
+      .child(heading)
+      .children(open.then(|| v_flex().p_1().border_t_1().border_color(palette.border).children(rows)))
       .into_any_element()
   }
 
@@ -348,8 +318,8 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The heading of a section: its name and count, and whether it is folded.
-  fn render_section_heading(&self, status: Status, count: usize, cx: &mut Context<Self>) -> AnyElement {
+  /// The heading of a section: its name and count, whether it is folded, and at the right what can be done with all its rows.
+  fn render_section_heading(&self, status: Status, count: usize, action: Option<Button>, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let open = !self.activity_folded.contains(&status);
     h_flex()
@@ -365,6 +335,8 @@ impl Workspace {
       .child(status.title())
       .child(count.to_string())
       .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3())
+      .child(div().flex_1())
+      .children(action)
       .on_click(cx.listener(move |this, _, _, cx| {
         if !this.activity_folded.remove(&status) {
           this.activity_folded.insert(status);
@@ -390,7 +362,7 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     let rows = counts.into_iter().map(|(status, count)| {
       let (icon, tint) = status.map_or(("icons/list.svg", muted), |status| status_look(status, cx));
-      let title = status.map_or("All", |status| if status == Status::Approval { "Needs approval" } else { status.title() });
+      let title = status.map_or("All", Status::title);
       let chosen = self.activity_status == status;
       h_flex()
         .id(SharedString::from(format!("activity-status-{title}")))
@@ -421,7 +393,7 @@ impl Workspace {
     let total = all.len();
     let waiting = all.iter().filter(|session| session.status.awaits_user()).count();
     let filters = self.activity_filters(&all, cx);
-    // The drawer's conversation is looked up among all of them: a filter hides its card, not the drawer.
+    // The drawer's conversation is looked up among all of them: a filter hides its row, not the drawer.
     let drawer = self.activity_drawer.clone().and_then(|id| {
       let session = all.iter().find(|session| Self::session_id(&session.target) == id)?;
       Some(self.render_activity_drawer(id, session, cx))
@@ -454,55 +426,27 @@ impl Workspace {
           _ => None,
         })
         .collect();
-      let count = queue.len();
       let waiting_shown = only.is_none() || only == Some(Status::Approval);
-      content.extend((waiting_shown && count > 0).then(|| {
-        h_flex()
-          .h_8()
-          .px_1()
-          .gap_2()
-          .items_center()
-          .child(div().font_weight(FontWeight::SEMIBOLD).child("Needs approval"))
-          .child(div().text_color(muted).child(count.to_string()))
-          .child(div().flex_1())
-          .children((approvable.len() > 1).then(|| {
-            Button::new("activity-approve-all")
-              .small()
-              .outline()
-              .cursor_pointer()
-              .label(format!("Approve all {}", approvable.len()))
-              .on_click(cx.listener(move |this, _, _, cx| this.approve_chats(approvable.clone(), cx)))
-          }))
-          .into_any_element()
-      }));
       if waiting_shown && queue.is_empty() {
         content.push(self.render_caught_up(cx));
       }
-      for (at, session) in queue.into_iter().enumerate() {
-        content.push(self.render_waiting_card(session, at == chosen, cx));
+      if !queue.is_empty() {
+        let approve_all = (approvable.len() > 1).then(|| {
+          let label = format!("Approve all {}", approvable.len());
+          Button::new("activity-approve-all").xsmall().outline().cursor_pointer().label(label).on_click(cx.listener(move |this, _, _, cx| {
+            // The heading under the button must not fold.
+            cx.stop_propagation();
+            this.approve_chats(approvable.clone(), cx)
+          }))
+        });
+        let rows = queue.into_iter().enumerate().map(|(at, session)| self.render_waiting_row(session, at == chosen, cx)).collect();
+        content.push(self.render_section(Status::Approval, rows, approve_all, cx));
       }
       for status in [Status::Working, Status::Draft, Status::Done] {
-        let rows = of(status);
-        if rows.is_empty() {
-          continue;
+        let rows: Vec<AnyElement> = of(status).into_iter().map(|session| self.render_quiet_row(session, cx)).collect();
+        if !rows.is_empty() {
+          content.push(self.render_section(status, rows, None, cx));
         }
-        let palette = colors(cx);
-        let heading = self.render_section_heading(status, rows.len(), cx);
-        let rows = (!self.activity_folded.contains(&status)).then(|| {
-          let rows: Vec<AnyElement> = rows.into_iter().map(|session| self.render_quiet_row(session, cx)).collect();
-          v_flex().p_1().border_t_1().border_color(palette.border).children(rows)
-        });
-        content.push(
-          v_flex()
-            .flex_none()
-            .rounded_md()
-            .border_1()
-            .border_color(palette.border)
-            .bg(crate::theme::raised(palette.surface, cx))
-            .child(heading)
-            .children(rows)
-            .into_any_element(),
-        );
       }
     }
     let summary = format!("{total} {} · {waiting} waiting for you", if total == 1 { "conversation" } else { "conversations" });

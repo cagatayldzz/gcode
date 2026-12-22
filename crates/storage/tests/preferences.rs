@@ -230,7 +230,12 @@ fn project_actions_are_saved_with_the_project() {
   let path = folder.path().join("projects.json");
   let mut list = ws_storage::ProjectList::default();
   list.add("/project".into());
-  list.projects[0].actions.push(ws_storage::ProjectAction { name: "Test".into(), icon: "flask-conical".into(), command: "bun test".into() });
+  list.projects[0].actions.push(ws_storage::ProjectAction {
+    name: "Test".into(),
+    icon: "flask-conical".into(),
+    command: "bun test".into(),
+    right: true,
+  });
   list.save(&path).expect("save");
   assert_eq!(ws_storage::ProjectList::load(&path).projects, list.projects);
 }

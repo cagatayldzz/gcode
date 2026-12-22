@@ -9,6 +9,7 @@ impl Workspace {
     self.jobs.cancel_owner(&path.to_string_lossy());
     self.terminal_tabs.remove(path);
     self.side_shells.retain(|(project, _)| project != path);
+    self.side_views.forget(path);
     if let Some(view) = self.retained.view_mut(path) {
       view.terminal_open = false;
     }

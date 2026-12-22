@@ -141,3 +141,29 @@ fn commands_and_questions_are_read_and_answered() {
   let answer = ws_conversation::answers_line(request, &[("Which?".into(), "A".into())]);
   assert!(answer.contains(r#""answers":{"Which?":"A"}"#));
 }
+
+/// The last message can be taken back until a tool runs for it; an assistant that already heard one is told so once.
+#[test]
+fn the_last_message_can_be_taken_back_until_a_tool_runs() {
+  let mut conversation = Conversation::new("/p".into(), "/p".into(), "claude");
+  conversation.said("first");
+  conversation.session = Some("session".into());
+  assert_eq!(conversation.withdraw().as_deref(), Some("first"));
+  // Nothing else was said, so the session that heard it is dropped with it.
+  assert!(conversation.items.is_empty() && conversation.title.is_empty() && !conversation.working);
+  assert_eq!(conversation.session, None);
+  assert_eq!(conversation.take_withdrawn_note(), None);
+
+  conversation.said("first");
+  conversation.apply(Event::Reply("answer".into()));
+  conversation.session = Some("session".into());
+  conversation.said("second");
+  assert_eq!(conversation.withdraw().as_deref(), Some("second"));
+  assert_eq!(conversation.items.len(), 2);
+  assert!(conversation.take_withdrawn_note().is_some());
+  assert_eq!(conversation.take_withdrawn_note(), None);
+
+  conversation.said("third");
+  conversation.apply(Event::Tool { id: "1".into(), name: "Bash".into(), summary: "ls".into() });
+  assert_eq!(conversation.withdraw(), None);
+}

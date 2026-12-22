@@ -136,6 +136,7 @@ mod render_problems;
 mod render_projects;
 mod safe_start;
 mod search;
+mod side_views;
 mod snippets;
 mod terminals;
 mod trust;
@@ -734,6 +735,8 @@ pub struct Workspace {
   /// The shells of the panel at the right, each with its project, and the one on screen there.
   side_shells: Vec<(PathBuf, Entity<Terminal>)>,
   side_shell: Option<EntityId>,
+  /// The changes and the code shown inside the panel at the right.
+  side_views: side_views::SideViews,
   /// The status chosen in the list of the Activity page; `None` shows every one.
   activity_status: Option<ws_conversation::Status>,
   _terminal_subscriptions: Vec<Subscription>,
@@ -1103,6 +1106,7 @@ impl Workspace {
       drawer_browser: None,
       side_shells: Vec::new(),
       side_shell: None,
+      side_views: Default::default(),
       activity_status: None,
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {

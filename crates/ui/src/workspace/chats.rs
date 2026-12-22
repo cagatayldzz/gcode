@@ -34,8 +34,6 @@ impl Workspace {
       ChatEvent::Changed => cx.notify(),
       ChatEvent::Status(status) => this.judge_chat(chat.clone(), *status, window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
-      ChatEvent::Browse => this.open_browser_home(window, cx),
-      ChatEvent::SideShell => this.open_side_shell(window, cx),
       ChatEvent::Card(request) => {
         let project = chat.read(cx).conversation.project.clone();
         this.card_request(project, *request, window, cx);

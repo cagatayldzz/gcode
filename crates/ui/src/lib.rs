@@ -72,6 +72,7 @@ mod notification_log;
 // The workflow runs dialog.
 mod workflow_runs;
 // Folds bursts of repository reads into one follow-up.
+mod image_marks;
 mod mention_picker;
 mod mentions;
 mod menus;

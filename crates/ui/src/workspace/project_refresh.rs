@@ -259,6 +259,8 @@ impl Workspace {
         {
           this.all_changes.update(cx, |view, cx| view.reload(root.clone(), cx));
         }
+        // The diff of the panel at the right follows the working tree too.
+        this.reload_side_diff(cx);
         // The file shown in the Changes view was edited, saved or committed elsewhere: show what it is now.
         if let Some(file) = this.selected_change.clone() {
           if this.git.as_ref().is_some_and(|git| git.changes.iter().any(|change| change.path == file)) {

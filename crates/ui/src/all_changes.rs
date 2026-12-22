@@ -53,6 +53,9 @@ struct FileHeaderLayout {
 #[action(namespace = app, no_json)]
 pub(crate) struct OpenChangedFile(pub SharedString);
 
+/// Opens a changed file, named by its path in the repository.
+pub(crate) type OpenFile = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+
 /// Owns one combined diff and the task that loads or refreshes it.
 pub(crate) struct AllChanges {
   /// The settings of the profile, for the size of code.
@@ -60,6 +63,8 @@ pub(crate) struct AllChanges {
   diff: Option<ShownDiff>,
   patch: Option<Arc<str>>,
   open_in_explorer: bool,
+  /// Set for the diff of the narrow panel at the right: it opens files there, and its toolbar leaves out the words.
+  panel_open: Option<OpenFile>,
   /// The files marked as viewed, with the fingerprint of their change at that time: a file that changes afterwards needs a new review.
   viewed: HashMap<SharedString, u64>,
   /// The fingerprint of each file's change in the diff on screen.
@@ -71,6 +76,11 @@ pub(crate) struct AllChanges {
 }
 
 impl AllChanges {
+  /// The viewer of the panel at the right, which opens a file with `open`.
+  pub fn in_panel(settings: Entity<SettingsModel>, open: OpenFile) -> Self {
+    Self { panel_open: Some(open), ..Self::new(settings) }
+  }
+
   /// Create an empty working-tree viewer that uses the profile's diff settings.
   pub fn new(settings: Entity<SettingsModel>) -> Self {
     Self {
@@ -78,6 +88,7 @@ impl AllChanges {
       diff: None,
       patch: None,
       open_in_explorer: true,
+      panel_open: None,
       viewed: HashMap::new(),
       fingerprints: HashMap::new(),
       error: None,
@@ -182,11 +193,14 @@ impl AllChanges {
     let all_viewed = viewed >= count;
     let reviewed: HashSet<SharedString> = self.viewed.keys().cloned().collect();
     let menu_state = state.clone();
+    let compact = self.panel_open.is_some();
     let jump = Button::new("all-changes-files")
       .ghost()
       .small()
       .icon(Icon::empty().path("icons/files.svg"))
-      .label("Jump to file")
+      // The narrow panel has room for the marks only.
+      .when(!compact, |button| button.label("Jump to file"))
+      .when(compact, |button| button.tooltip("Jump to file"))
       .child(Icon::new(IconName::ChevronDown).size_3())
       .native_dropdown_menu(move |menu, _, _| {
         files.iter().fold(menu.scrollable(true).max_h(px(360.)), |menu, (path, added, removed)| {
@@ -206,7 +220,7 @@ impl AllChanges {
       .items_center()
       .border_b_1()
       .border_color(palette.border)
-      .bg(palette.surface_alt)
+      .bg(crate::theme::raised(palette.surface_alt, cx))
       .child(jump)
       .child(
         h_flex()
@@ -223,7 +237,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/arrow-down-to-line.svg"))
-          .label("Next unviewed")
+          .when(!compact, |button| button.label("Next unviewed"))
+          .when(compact, |button| button.tooltip("Next unviewed"))
           .disabled(all_viewed)
           .on_click(cx.listener(|this, _, _, cx| this.next_unviewed(cx))),
       )
@@ -252,7 +267,7 @@ impl AllChanges {
           .text_size(FONT_SIZE_SM)
           .text_color(if all_viewed { palette.new } else { muted })
           .child(ProgressCircle::new("viewed-progress").xsmall().value(100. * viewed as f32 / count.max(1) as f32))
-          .child(format!("{viewed} / {count} viewed")),
+          .child(if compact { format!("{viewed}/{count}") } else { format!("{viewed} / {count} viewed") }),
       )
   }
 }
@@ -502,6 +517,7 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
     (Some(old), Some(new)) if old != new => SharedString::from(format!("{old} → {new}")),
     _ => path.clone(),
   };
+  let panel_open = view.upgrade().and_then(|view| view.read(cx).panel_open.clone());
   let view = view.clone();
   h_flex()
     .w_full()
@@ -523,7 +539,10 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
                 .icon(Icon::empty().path("icons/code-xml.svg"))
                 .tooltip("Open in Explorer")
                 .accessibility_label("Open in Explorer")
-                .on_click(move |_, window, cx| window.dispatch_action(Box::new(OpenChangedFile(modified.clone())), cx)),
+                .on_click(move |_, window, cx| match &panel_open {
+                  Some(open) => open(modified.clone(), window, cx),
+                  None => window.dispatch_action(Box::new(OpenChangedFile(modified.clone())), cx),
+                }),
             ),
           )
         })
