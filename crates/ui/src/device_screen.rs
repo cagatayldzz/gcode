@@ -207,6 +207,9 @@ impl DeviceScreen {
     let (Some((start, size)), Some((end, _))) = (self.on_device(from), self.on_device(at)) else { return };
     let moved = f32::from(at.x - from.x).hypot(f32::from(at.y - from.y));
     let millis = since.elapsed().as_millis() as u64;
+    ws_activity::record("device", || {
+      format!("{} at {:.2} {:.2} on a {}x{} screen", if moved <= TAP_SLACK { "touch" } else { "swipe" }, start.0, start.1, size.0, size.1)
+    });
     self.act(window, cx, move |device| if moved <= TAP_SLACK { device.press(start, size, millis) } else { device.swipe(start, end, size, millis) });
   }
 
@@ -345,7 +348,10 @@ impl Render for DeviceScreen {
                 }
               },
             )
+            // Without its corner named it would be laid out below the picture, and every click would count as one at its top edge.
             .absolute()
+            .top_0()
+            .left_0()
             .size_full(),
           )
           .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, _| this.pressed = Some((event.position, Instant::now()))))
@@ -470,6 +476,8 @@ impl Render for DeviceScreen {
               },
             )
             .absolute()
+            .top_0()
+            .left_0()
             .size_full()
           })
           .child(screen)

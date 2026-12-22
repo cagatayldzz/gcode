@@ -232,7 +232,20 @@ impl Workspace {
               this.drawer_maximized = !maximized;
               cx.notify();
             }),
-          )),
+          ))
+          // Closes the drawer; its shells and pages keep running.
+          .child(
+            Button::new("drawer-close")
+              .ghost()
+              .small()
+              .size_7()
+              .rounded_md()
+              .cursor_pointer()
+              .icon(IconName::Close)
+              .tooltip("Close Drawer")
+              .accessibility_label("Close Drawer")
+              .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx))),
+          ),
       )
       .child(div().flex_1().min_h_0().w_full().child(content))
       .into_any_element()

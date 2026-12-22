@@ -542,7 +542,7 @@ impl Workspace {
     let project = self.projects.projects.iter().find(|project| project.path == composer.project);
     h_flex()
       .flex_none()
-      .h_11()
+      .h_10()
       .px_4()
       .gap_2()
       .items_center()
@@ -617,11 +617,21 @@ impl Workspace {
       .items_start()
       .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
       // Under the row that names the new conversation.
-      .children(card.map(|card| div().flex_none().w(rems(17.)).pt(rems(3.25)).pr_3().child(card)))
+      .children(card.map(|card| div().flex_none().w(rems(17.)).pt(rems(3.)).pr_3().child(card)))
       .into_any_element();
     let above = if side_open {
       let picker = self.render_composer_side(cx);
-      let panel = self.render_side_panel(picker, cx);
+      let close = cx.entity();
+      let panel = div().relative().size_full().child(self.render_side_panel(picker, cx)).child(div().absolute().top_1().right_2().child(
+        super::device_pane::side_close_button(move |_, _, cx| {
+          close.update(cx, |this, cx| {
+            if let Some(composer) = &mut this.composer {
+              composer.side_open = false;
+              cx.notify();
+            }
+          })
+        }),
+      ));
       h_resizable("composer-side-split")
         .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
         .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))

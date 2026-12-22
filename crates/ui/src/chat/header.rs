@@ -27,9 +27,10 @@ impl Chat {
       .flex_none()
       .flex_wrap()
       .w_full()
-      .min_h(rems(3.5))
+      // As tall as the rows of tabs beside it.
+      .min_h_10()
       .px_4()
-      .py_2()
+      .py_1()
       .gap_3()
       .items_center()
       .border_b_1()
@@ -68,7 +69,7 @@ impl Chat {
           // The status stands in a frame, like the project and branch of the title band.
           .child(
             h_flex()
-              .h_8()
+              .h_7()
               .px_0p5()
               .items_center()
               .rounded_md()
