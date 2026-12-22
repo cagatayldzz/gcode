@@ -2,15 +2,22 @@
 
 use ws_simulator::android as android_simulator;
 
+/// Put a fake SDK tool from `tests/fixtures` at `path`, as a link rather than a new file: Linux refuses to run a file that a
+/// process started by another test may still hold open for writing ("Text file busy").
+#[cfg(unix)]
+fn link_tool(fixture: &str, path: &std::path::Path) {
+  std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+  let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+  std::os::unix::fs::symlink(source, path).unwrap();
+}
+
 /// Reject unavailable and option-like names before starting the emulator.
 #[cfg(unix)]
 #[test]
 fn android_emulator_lists_devices_and_rejects_unknown_names() {
-  use std::os::unix::fs::PermissionsExt;
   let temporary = tempfile::tempdir().unwrap();
   let executable = temporary.path().join("emulator");
-  std::fs::write(&executable, "#!/bin/sh\nif [ \"$1\" = -list-avds ]; then printf 'Pixel_API_35\\n-test\\n'; else exit 0; fi\n").unwrap();
-  std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+  link_tool("emulator-list.sh", &executable);
   assert_eq!(android_simulator::devices(&executable).unwrap(), ["Pixel_API_35", "-test"]);
   assert!(android_simulator::open(&executable, "unknown").is_err());
   assert!(android_simulator::open(&executable, "-test").is_err());
@@ -21,35 +28,11 @@ fn android_emulator_lists_devices_and_rejects_unknown_names() {
 #[cfg(unix)]
 #[test]
 fn android_emulator_waits_for_the_requested_device() {
-  use std::os::unix::fs::PermissionsExt;
   let sdk = tempfile::tempdir().unwrap();
   let emulator = sdk.path().join("emulator/emulator");
   let adb = sdk.path().join("platform-tools/adb");
-  for (tool, source) in [
-    (&emulator, "#!/bin/sh\nif [ \"$1\" = -list-avds ]; then echo Pixel_API_35; else exec sleep 5; fi\n"),
-    (
-      &adb,
-      r#"#!/bin/sh
-case "$*" in
-  devices) printf 'emulator-5554\tdevice\nemulator-5556\tdevice\n';;
-  '-s emulator-5554 emu avd name') echo Another_Device;;
-  '-s emulator-5556 emu avd name') echo Pixel_API_35;;
-  '-s emulator-5556 shell getprop sys.boot_completed')
-    if [ -f "$0.probed" ]; then
-      touch "$0.ready"
-      echo 1
-    else
-      touch "$0.probed"
-      echo 0
-    fi;;
-esac
-"#,
-    ),
-  ] {
-    std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
-    std::fs::write(tool, source).unwrap();
-    std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-  }
+  link_tool("emulator-boot.sh", &emulator);
+  link_tool("adb.sh", &adb);
   android_simulator::open(&emulator, "Pixel_API_35").unwrap();
   assert!(adb.with_extension("ready").is_file());
 }
@@ -58,7 +41,6 @@ esac
 #[cfg(unix)]
 #[test]
 fn android_emulator_deletes_only_stopped_devices() {
-  use std::os::unix::fs::PermissionsExt;
   let sdk = tempfile::tempdir().unwrap();
   let device = sdk.path().join("Pixel_API_35.avd");
   let other = sdk.path().join("Other.avd");
@@ -66,33 +48,12 @@ fn android_emulator_deletes_only_stopped_devices() {
   std::fs::create_dir(&other).unwrap();
   let emulator = sdk.path().join("emulator/emulator");
   let manager = sdk.path().join("cmdline-tools/latest/bin/avdmanager");
-  for (tool, source) in [
-    (
-      &emulator,
-      r#"#!/bin/sh
-[ -d "$(dirname "$0")/../Pixel_API_35.avd" ] && echo Pixel_API_35
-echo Other
-"#,
-    ),
-    (
-      &manager,
-      r#"#!/bin/sh
-root="$(cd "$(dirname "$0")/../../.." && pwd)"
-case "$*" in
-  'list avd') printf '    Name: Pixel_API_35\n    Path: %s/Pixel_API_35.avd\n    Name: Other\n    Path: %s/Other.avd\n' "$root" "$root";;
-  'delete avd --name Pixel_API_35') rmdir "$root/Pixel_API_35.avd";;
-  *) exit 1;;
-esac
-"#,
-    ),
-  ] {
-    std::fs::create_dir_all(tool.parent().unwrap()).unwrap();
-    std::fs::write(tool, source).unwrap();
-    std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-  }
+  link_tool("emulator-delete.sh", &emulator);
+  link_tool("avdmanager.sh", &manager);
   let lock = device.join("hardware-qemu.ini.lock");
   std::fs::write(&lock, "").unwrap();
-  assert!(android_simulator::delete(&emulator, "Pixel_API_35").unwrap_err().contains("Close the Android Emulator"));
+  let refused = android_simulator::delete(&emulator, "Pixel_API_35").unwrap_err();
+  assert!(refused.contains("Close the Android Emulator"), "{refused}");
   assert!(device.exists());
   std::fs::remove_file(lock).unwrap();
   android_simulator::delete(&emulator, "Pixel_API_35").unwrap();
