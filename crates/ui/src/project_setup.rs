@@ -249,12 +249,15 @@ impl ProjectSetup {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     let chosen = mode == self.mode;
-    h_flex()
+    // The icon stands over the words: three cards share the dialog's width, too little for the two side by side. A card may get
+    // narrower than its words, which are then cut, so that the row never leaves the dialog.
+    v_flex()
       .id(mode.label())
       .flex_1()
-      .gap_2p5()
+      .min_w_0()
+      .gap_2()
       .p_2p5()
-      .items_center()
+      .items_start()
       .rounded_md()
       .border_1()
       .cursor_pointer()
@@ -273,9 +276,10 @@ impl ProjectSetup {
       )
       .child(
         v_flex()
+          .w_full()
           .min_w_0()
           .child(Label::new(mode.label()).font_weight(FontWeight::SEMIBOLD))
-          .child(Label::new(mode.subtitle()).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).whitespace_nowrap()),
+          .child(Label::new(mode.subtitle()).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).truncate()),
       )
       .on_click(cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)))
   }
