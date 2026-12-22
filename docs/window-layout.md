@@ -41,7 +41,7 @@ The main area is the approval queue (`workspace/approvals.rs`). A conversation g
 An answered conversation that changed code stands at **Code changed** instead of Needs approval, in the same queue.
 Waiting ones are cards with the start of the last answer, the branch, changed lines and written files; they are approved (one or all),
 allowed or denied in place. `J`/`K` or the arrows choose a card, `A` approves, `Enter` opens. Under the queue are the working ones,
-the drafts and the approved ones (folded). Nothing in the repository changes on approval. A conversation's header has the same
+the drafts and the approved ones, each group a card that can be folded. With an empty queue a short line says so and offers a new thread. Nothing in the repository changes on approval. A conversation's header has the same
 **Approve** button, and *Approved* takes it back.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
@@ -135,6 +135,9 @@ and opening a project starts one only when terminals are on screen. A shell is d
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
+
+**Open issues in the project menu** (`workspace/issue_counts.rs`). A row whose remote belongs to a connected account shows how many
+issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
 
 **Usage** (`usage_window.rs`). One button at the foot of the thread column opens a window with three pages. *Limits*: the 5-hour
 and weekly limits of the accounts in use (asked every five minutes), with a mark where an even pace would be. *Cost* and *Tokens*:

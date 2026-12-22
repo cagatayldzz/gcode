@@ -535,6 +535,8 @@ pub(crate) fn options_button(
     .cursor_pointer()
     .ghost()
     .small()
+    .h_7()
+    .rounded_md()
     .disabled(options.locked)
     .child(h_flex().gap_1p5().items_center().child(agent_icon(icon.as_deref(), cx).size_4()).child(model_label(&options, cx)));
   Popover::new(SharedString::from(format!("{id}-popover")))

@@ -102,6 +102,7 @@ mod git;
 mod git_maintenance;
 mod git_panel;
 mod graph_section;
+mod issue_counts;
 mod patches;
 mod templates;
 mod usage_foot;
@@ -508,6 +509,8 @@ pub struct Workspace {
   activity_projects: HashSet<PathBuf>,
   activity_programs: HashSet<SharedString>,
   activity_folded: HashSet<ws_conversation::Status>,
+  /// The open issues of each project as the project menu shows them, with when they were last asked.
+  issue_counts: std::collections::HashMap<PathBuf, (std::time::Instant, Option<SharedString>)>,
   /// The card of the approval queue the keyboard is on; `None` is the first.
   activity_selected: Option<SharedString>,
   /// The keyboard's place on the Activity page.
@@ -874,7 +877,8 @@ impl Workspace {
       activity_projects: HashSet::new(),
       activity_programs: HashSet::new(),
       // The approved ones are out of the way until asked for.
-      activity_folded: HashSet::from([ws_conversation::Status::Done]),
+      activity_folded: HashSet::new(),
+      issue_counts: Default::default(),
       activity_selected: None,
       activity_focus: cx.focus_handle(),
       activity_drawer: None,

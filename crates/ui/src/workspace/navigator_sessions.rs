@@ -135,7 +135,7 @@ impl Workspace {
         h_flex().items_center().child(
           TabBar::new("threads-archive-switch")
             .segmented()
-            .xsmall()
+            .small()
             .flex_none()
             .bg(crate::theme::raised(colors(cx).surface_alt, cx))
             .selected_index(usize::from(self.navigator_archived))

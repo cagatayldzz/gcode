@@ -24,6 +24,8 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
     .cursor_pointer()
     .ghost()
     .small()
+    .size_7()
+    .rounded_md()
     .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
     .tooltip("Attach files or a folder")
     .native_dropdown_menu_with_anchor(
@@ -76,7 +78,7 @@ pub(crate) fn send_button(
   Button::new(id)
     .cursor_pointer()
     .small()
-    .size_8()
+    .size_7()
     .rounded_md()
     .when(written, |button| button.primary())
     .when(!written, |button| button.ghost().bg(crate::theme::raised(colors(cx).hover, cx)))

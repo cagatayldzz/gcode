@@ -10691,6 +10691,7 @@ dependencies = [
  "ws-simulations",
  "ws-storage",
  "ws-terminal",
+ "ws-tracker",
  "ws-updater",
  "ws-version",
 ]

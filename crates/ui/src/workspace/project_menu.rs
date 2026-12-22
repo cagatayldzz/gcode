@@ -38,6 +38,7 @@ impl Workspace {
       // The search field is made on the next frame, so the focus is asked for after it.
       let filter = self.project_filter.clone();
       window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
+      self.load_issue_counts(cx);
     }
     cx.notify();
   }
@@ -111,6 +112,20 @@ impl Workspace {
             .child(look.letter),
         )
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+        // The open issues of the project's repository, when a connected account can tell.
+        .children(self.issue_count(&project.path).filter(|_| !from_column).map(|count| {
+          let told = SharedString::from(format!("{count} open issues"));
+          h_flex()
+            .id(SharedString::from(format!("project-menu-issues-{}", project.path.display())))
+            .flex_none()
+            .gap_1()
+            .items_center()
+            .text_size(FONT_SIZE_SM)
+            .text_color(theme.muted_foreground)
+            .child(Icon::empty().path("icons/circle-dot.svg").size_3p5())
+            .child(count)
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(told.clone()).build(window, cx))
+        }))
         // The folder and the settings are the title band's menu only; the activity list's rows are a box, an avatar and a name.
         .children((!from_column).then(|| {
           Label::new(folder)

@@ -210,6 +210,7 @@ impl Workspace {
       .flex_none()
       .rounded_md()
       .icon(IconName::Plus)
+      .tooltip("Open in this pane")
       .accessibility_label("Open in this pane")
       .native_dropdown_menu(move |menu: Menu, _, _| {
         let (terminal, browser) = (workspace.clone(), workspace.clone());
