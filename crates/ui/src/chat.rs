@@ -61,6 +61,8 @@ pub(crate) enum ChatEvent {
   Open(PathBuf),
   /// What a list of conversations shows about this one changed.
   Changed,
+  /// These files changed while a turn ran; the workspace knows which of them are the work of another conversation.
+  Touched(Vec<PathBuf>),
   /// The terminal drawer under the conversation was opened or closed: the workspace makes sure a shell is there to show.
   TerminalToggled,
   /// The user approved the conversation, or took the approval back.
@@ -151,6 +153,9 @@ pub(crate) struct Chat {
   sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
   generation: u64,
+  /// What the folder held when the running turn began, and the comparison with what it holds after it.
+  turn_start: Option<Task<Option<ws_git::Snapshot>>>,
+  _comparing: Option<Task<()>>,
   _reading: Option<Task<()>>,
   _input: Subscription,
   /// Typing in the model search redraws the card.
@@ -305,6 +310,8 @@ impl Chat {
       outputs_open: false,
       sources_all: false,
       generation: 0,
+      turn_start: None,
+      _comparing: None,
       _reading: None,
       _input: subscription,
       _model_search: search_subscription,
@@ -380,6 +387,12 @@ impl Chat {
   /// Puts the conversation in the column the user chose.
   pub fn set_status(&mut self, status: ws_conversation::Status, cx: &mut Context<Self>) {
     self.conversation.status = Some(status);
+    self.changed(cx);
+  }
+
+  /// Takes in files that changed while the assistant ran commands.
+  pub fn touch(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
+    self.conversation.touch(files);
     self.changed(cx);
   }
 

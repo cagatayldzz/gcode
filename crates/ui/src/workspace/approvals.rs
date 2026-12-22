@@ -1,5 +1,5 @@
 //! The page of the Activity views: what waits for the user's approval on top, as rows that can be answered and approved in place,
-//! and under it the conversations at work, the drafts and the approved ones. The arrows or J and K move through the queue, A
+//! and under it the conversations at work, the approved ones, the drafts and the finished ones. The arrows or J and K move through the queue, A
 //! approves and Enter opens.
 
 use super::activity::{Session, Target};
@@ -11,6 +11,9 @@ use crate::{
   theme::FONT_SIZE_SM,
 };
 use ws_conversation::Status;
+
+/// The sections of the page from top to bottom: what waits for the user, what is under way, then what is finished.
+const SECTIONS: [Status; 7] = [Status::Approval, Status::Working, Status::Changed, Status::Branched, Status::Draft, Status::Done, Status::Merged];
 
 // The page, its queue and the actions on it.
 impl Workspace {
@@ -81,12 +84,10 @@ impl Workspace {
     self.approve_chat(chat.clone(), window, cx);
   }
 
-  /// Approves one conversation: work on a branch is merged once the user confirms it, anything else is done.
+  /// Approves one conversation: its new code is accepted, and talk without code is done.
   fn approve_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
-    match chat.read(cx).conversation.board_status().approved() {
-      Status::Merged => self.ask_to_merge(chat, window, cx),
-      status => self.set_chat_status(chat, status, window, cx),
-    }
+    let status = chat.read(cx).conversation.approved();
+    self.set_chat_status(chat, status, window, cx);
   }
 
   /// Applies the status chosen in a conversation. Approving the one in the drawer goes on to the next that waits, so that a queue is
@@ -101,11 +102,10 @@ impl Workspace {
     let shown = Self::session_id(&Target::Chat(chat.clone()));
     let queue = self.approval_queue(cx);
     self.set_chat_status(chat, status, window, cx);
-    if status != Status::Done || self.activity_drawer.as_ref() != Some(&shown) {
-      return;
-    }
+    // One that is done stays in the drawer, where it can be merged.
     let at = queue.iter().position(|session| Self::session_id(&session.target) == shown);
-    let next = at.and_then(|at| queue.get(at + 1).or_else(|| queue.first()));
+    let Some(at) = at.filter(|_| status == Status::Changed && self.activity_drawer.as_ref() == Some(&shown)) else { return };
+    let next = queue.get(at + 1).or_else(|| queue.first());
     match next.filter(|session| Self::session_id(&session.target) != shown) {
       Some(session) => {
         let id = Self::session_id(&session.target);
@@ -232,9 +232,7 @@ impl Workspace {
     // A question for permission is answered under the row: approving the conversation would not answer it.
     if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      // Approving work on a branch merges it, after a dialog that asks.
-      let verdict = if session.status == Status::Branched { "Approve and merge" } else { "Approve" };
-      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label(verdict);
+      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label("Approve");
       extra.push(
         approve
           .on_click(cx.listener(move |this, _, window, cx| {
@@ -320,7 +318,7 @@ impl Workspace {
           .flex_1()
           .min_w_0()
           .child(div().font_weight(FontWeight::SEMIBOLD).child("Nothing waits for you."))
-          .child(div().text_sm().text_color(muted).child("Answers and changes to review show up here.")),
+          .child(div().text_sm().text_color(muted).child("New code to approve and questions show up here.")),
       )
       .child(
         Button::new("activity-new-thread")
@@ -364,12 +362,7 @@ impl Workspace {
 
   /// Whether a conversation belongs under a choice of the status list; no choice takes them all.
   fn in_status(status: Status, chosen: Option<Status>) -> bool {
-    match chosen {
-      None => true,
-      // Changed code waits for the user like a plain answer.
-      Some(Status::Approval) => status.awaits_user(),
-      Some(chosen) => status == chosen,
-    }
+    chosen.is_none_or(|chosen| status == chosen)
   }
 
   /// The statuses at the right of the page with how many conversations stand in each; a click shows that one alone.
@@ -417,11 +410,10 @@ impl Workspace {
     let shown = self.board_sessions(cx);
     // The list at the right shows one status alone when one is chosen there.
     let only = self.activity_status;
-    let counts: Vec<(Option<Status>, usize)> =
-      [None, Some(Status::Approval), Some(Status::Working), Some(Status::Draft), Some(Status::Merged), Some(Status::Done)]
-        .into_iter()
-        .map(|status| (status, shown.iter().filter(|session| Self::in_status(session.status, status)).count()))
-        .collect();
+    let counts: Vec<(Option<Status>, usize)> = std::iter::once(None)
+      .chain(SECTIONS.map(Some))
+      .map(|status| (status, shown.iter().filter(|session| Self::in_status(session.status, status)).count()))
+      .collect();
     let shown: Vec<Session> = shown.into_iter().filter(|session| Self::in_status(session.status, only)).collect();
     let of = |status: Status| shown.iter().filter(|session| session.status == status).cloned().collect::<Vec<_>>();
     let note = |id: &'static str, text: &'static str| {
@@ -433,14 +425,13 @@ impl Workspace {
     } else if shown.is_empty() {
       content.push(note("activity-no-match", "No conversation matches the search or the filters."));
     } else {
-      // Changed code and plain answers both wait for the user, so they share the queue.
+      // What waits for the user stands on top, with its buttons.
       let queue: Vec<Session> = shown.iter().filter(|session| session.status.awaits_user()).cloned().collect();
       let chosen = self.selected_at(&queue);
       let approvable: Vec<Entity<Chat>> = queue
         .iter()
         .filter_map(|session| match &session.target {
-          // A merge is confirmed one by one, never along with others.
-          Target::Chat(chat) if session.status != Status::Branched && chat.read(cx).conversation.waiting.is_empty() => Some(chat.clone()),
+          Target::Chat(chat) if chat.read(cx).conversation.waiting.is_empty() => Some(chat.clone()),
           _ => None,
         })
         .collect();
@@ -460,7 +451,7 @@ impl Workspace {
         let rows = queue.into_iter().enumerate().map(|(at, session)| self.render_waiting_row(session, at == chosen, cx)).collect();
         content.push(self.render_section(Status::Approval, rows, approve_all, cx));
       }
-      for status in [Status::Working, Status::Draft, Status::Merged, Status::Done] {
+      for status in SECTIONS.into_iter().filter(|status| *status != Status::Approval) {
         let rows: Vec<AnyElement> = of(status).into_iter().map(|session| self.render_quiet_row(session, cx)).collect();
         if !rows.is_empty() {
           content.push(self.render_section(status, rows, None, cx));

@@ -7,13 +7,13 @@ use crate::menu::MenuButton as _;
 /// What a status means, under its name in the status list.
 pub(super) fn status_meaning(status: Status) -> &'static str {
   match status {
-    Status::Draft => "Nothing sent yet",
+    Status::Draft => "No code was changed yet",
     Status::Working => "The assistant is at work",
-    Status::Changed => "Code was changed, to be reviewed",
-    Status::Approval => "Waiting for your answer",
-    Status::Branched => "Committed to its own branch, to be reviewed",
-    Status::Merged => "Approved, and its branch was merged",
-    Status::Done => "Approved and finished",
+    Status::Changed => "You approved the code, and work goes on",
+    Status::Approval => "New code or a question waits for you",
+    Status::Branched => "Committed to a branch, not finished yet",
+    Status::Done => "Finished, and ready to merge",
+    Status::Merged => "Its work was merged",
   }
 }
 
@@ -88,25 +88,31 @@ impl Chat {
       )
   }
 
-  /// The check beside the status that approves an answered conversation.
+  /// The button beside the status that takes the conversation one step further: it approves new code, calls approved work done and
+  /// merges what is done.
   pub(super) fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let status = self.conversation.board_status();
-    let approvable = status.awaits_user() && self.conversation.waiting.is_empty();
-    // Approving work on a branch merges it, after a dialog that asks.
-    let label = if status == Status::Branched { "Approve and merge" } else { "Approve" };
-    approvable.then(|| {
+    let (next, label, icon) = match status {
+      // A question for permission is answered in its card: approving the conversation would not answer it.
+      Status::Approval if self.conversation.waiting.is_empty() => (self.conversation.approved(), "Approve", "icons/check.svg"),
+      Status::Changed | Status::Branched => (Status::Done, "Mark as done", "icons/circle-check.svg"),
+      // Merging asks in a dialog first.
+      Status::Done if self.conversation.mergeable() => (Status::Merged, "Merge", "icons/git-merge.svg"),
+      _ => return None,
+    };
+    Some(
       Button::new("chat-approve")
         .ghost()
         .small()
         .h_6()
         .rounded_md()
         .cursor_pointer()
-        .icon(Icon::empty().path("icons/check.svg").text_color(cx.theme().success))
+        .icon(Icon::empty().path(icon).text_color(cx.theme().success))
         .tooltip(label)
         .accessibility_label(label)
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Status(status.approved()))))
-        .into_any_element()
-    })
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Status(next))))
+        .into_any_element(),
+    )
   }
 
   /// The status, as a button with the list that changes it.
@@ -114,7 +120,7 @@ impl Chat {
     let status = self.conversation.board_status();
     let (icon, tint) = status_look(status, cx);
     let chat = cx.entity();
-    let mergeable = self.conversation.open_branch().is_some();
+    let mergeable = self.conversation.mergeable();
     let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
     Button::new("chat-status")
       .ghost()
@@ -162,7 +168,7 @@ impl Chat {
             .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice))))
             // A system menu shows the name and ticks the current one itself; the drawn row has its own tick.
             .accessibility_label(choice.title())
-            // There is nothing to merge before the work is on a branch.
+            // Only work that is done can be merged.
             .disabled(choice == Status::Merged && !mergeable)
             .checked(native && choice == status),
           );

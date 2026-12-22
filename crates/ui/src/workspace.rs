@@ -596,6 +596,8 @@ pub struct Workspace {
   history_error: Option<SharedString>,
   /// The branch being switched to, while the switch runs: the branch button, the changes and the commits show a loader until it is done.
   switching_branch: Option<String>,
+  /// Reads whether the project of a new conversation has to be put on its main branch.
+  main_branch_task: Option<Task<()>>,
   /// How many commits the History view asks for now, and its scroll position (to load more near the end).
   history_limit: usize,
   history_scroll: ScrollHandle,
@@ -607,6 +609,8 @@ pub struct Workspace {
   /// The scroll position of the branches under the compare field, which have a scrollbar strip of their own.
   compare_scroll: ScrollHandle,
   changes_scroll: VirtualListScrollHandle,
+  /// The scroll position of the thread list beside the rail, shared with its scrollbar.
+  navigator_scroll: ScrollHandle,
   /// Row sizes of the virtualized Changes list.
   change_sizes: RefCell<Rc<Vec<Size<Pixels>>>>,
   /// Makes the open project's index ready in the background; a newer project replaces (cancels) it.
@@ -944,6 +948,7 @@ impl Workspace {
       history_unpushed_only: false,
       history_error: None,
       switching_branch: None,
+      main_branch_task: None,
       history_limit: HISTORY_PAGE,
       history_scroll: ScrollHandle::new(),
       changes_focus: cx.focus_handle(),
@@ -951,6 +956,7 @@ impl Workspace {
       branch_scroll: ScrollHandle::new(),
       compare_scroll: ScrollHandle::new(),
       changes_scroll: VirtualListScrollHandle::new(),
+      navigator_scroll: ScrollHandle::new(),
       change_sizes: RefCell::new(Rc::new(Vec::new())),
       index_task: Task::ready(()),
       window_active: true,
