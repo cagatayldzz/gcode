@@ -34,6 +34,11 @@ impl Workspace {
       ChatEvent::Changed => cx.notify(),
       ChatEvent::Status(status) => this.judge_chat(chat.clone(), *status, window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
+      ChatEvent::Browse => this.open_browser_home(window, cx),
+      ChatEvent::Card(request) => {
+        let project = chat.read(cx).conversation.project.clone();
+        this.card_request(project, *request, window, cx);
+      }
       ChatEvent::TerminalToggled => {
         // Opening the drawer starts a shell in the project when there is none, and puts the keyboard in it.
         if chat.read(cx).terminal_open {
@@ -88,7 +93,8 @@ impl Workspace {
     // Starting one is a choice of its project, unlike reading one.
     let project = chat.read(cx).conversation.project.clone();
     self.open_chat_project(project, window, cx);
-    chat.update(cx, |chat, cx| chat.send(message, cx));
+    chat.update(cx, |chat, cx| chat.send(message.clone(), cx));
+    self.name_chat(&chat, message, cx);
   }
 
   /// What the process of a conversation is started with.
@@ -102,6 +108,7 @@ impl Workspace {
       chat.update(cx, |chat, _| chat.terminal_open = false);
     }
     self.shown_chat = Some(chat.clone());
+    self.sync_card(cx);
     chat.update(cx, |chat, cx| {
       chat.conversation.unseen = false;
       // A conversation opens on its newest message.
@@ -159,7 +166,6 @@ impl Workspace {
         .centered_modal()
         .title("Delete this conversation?")
         .description("Its messages are removed from this app. Files the assistant changed stay.")
-        .width(px(430.))
         .confirm()
         .ok_text("Delete")
         .ok_variant(ButtonVariant::Danger)

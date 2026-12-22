@@ -146,7 +146,7 @@ impl Workspace {
       let merge_on = choice.borrow().merge;
       let (send, close) = (workspace.clone(), choice.clone());
       let (file, field, secrets_on) = (file.clone(), password.clone(), has_secrets);
-      dialog.centered_modal().title("Restore from a backup").width(px(520.)).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Restore from a backup").p_5().child(
         v_flex()
           .gap_3()
           .child(notice(
@@ -262,7 +262,7 @@ impl Workspace {
       lines.push("Language servers stay off until you enable them for a project.".to_owned());
       lines.push("Restart the app to load the restored data; until then, changes you make can overwrite it.".to_owned());
       let undo = workspace.clone();
-      dialog.centered_modal().title("Backup restored").width(px(520.)).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Backup restored").p_5().child(
         v_flex()
           .gap_2()
           .child(

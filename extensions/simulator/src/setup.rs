@@ -101,6 +101,20 @@ impl Task for AndroidSetup {
     Some(("Read Google’s Android SDK terms".into(), "https://developer.android.com/studio/terms".into()))
   }
 
+  /// What happens, in the order [`install`] does it.
+  fn steps(&self) -> Vec<(String, String)> {
+    let folder = Plan::detect().map_or_else(|_| "the Android SDK folder".to_owned(), |plan| plan.sdk_root.display().to_string());
+    [
+      ("Java", "Uses the installed Java, or downloads Eclipse Temurin JDK 21 into the SDK folder.".to_owned()),
+      ("Command-line tools", format!("Downloads sdkmanager and avdmanager from Google into {folder}.")),
+      ("Licenses", "Shows the Android SDK licenses; nothing is accepted before you agree.".to_owned()),
+      ("Emulator and system image", "Installs the emulator, platform tools and the Android 16 (API 36) image.".to_owned()),
+      ("Virtual device", format!("Creates the phone {DEVICE_NAME} (Pixel 7 profile). An existing one is kept.")),
+    ]
+    .map(|(name, detail)| (name.to_owned(), detail))
+    .to_vec()
+  }
+
   /// Runs the setup for this Mac.
   fn run(&self, io: &mut dyn TaskIo) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
@@ -113,11 +127,15 @@ impl Task for AndroidSetup {
 /// Runs the setup. `java_major` is the version of the Java the machine has, if any; an older one or none gets an isolated JDK.
 pub fn install(plan: &Plan, java_major: Option<u32>, io: &mut dyn TaskIo) -> Result<(), String> {
   let scratch = tempfile::tempdir().map_err(|error| format!("Could not prepare Android setup: {error}"))?;
+  io.step(0);
   let java_home = if java_major.is_some_and(|major| major >= MIN_JAVA) { None } else { Some(ensure_jdk(plan, scratch.path(), io)?) };
   let tools = plan.sdk_root.join("cmdline-tools/latest");
   let sdk = Sdk { root: plan.sdk_root.clone(), java_home, manager: tools.join("bin/sdkmanager"), avd: tools.join("bin/avdmanager") };
+  io.step(1);
   ensure_tools(plan, &tools, &sdk.manager, scratch.path(), io)?;
+  io.step(2);
   accept_licenses(&sdk, io)?;
+  io.step(3);
   let image = format!("{IMAGE_PREFIX}{}", plan.platform.abi);
   io.progress(None, "Installing the emulator, platform tools, and Android system image…");
   let status = sdk.run(
@@ -134,6 +152,7 @@ pub fn install(plan: &Plan, java_major: Option<u32>, io: &mut dyn TaskIo) -> Res
   if !status.0 {
     return Err("Installing the Android packages did not finish.".into());
   }
+  io.step(4);
   create_device(&sdk, &image, io)?;
   io.progress(Some(100.), "Setup complete.");
   Ok(())

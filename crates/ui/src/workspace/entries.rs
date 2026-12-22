@@ -103,7 +103,7 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     let extra = std::rc::Rc::new(extra);
     window.open_dialog(cx, move |dialog, window, cx| {
-      dialog.centered_modal().title(title.clone()).width(px(420.)).p_5().child(
+      dialog.centered_modal().title(title.clone()).p_5().child(
         v_flex()
           .gap_2()
           .child(crate::components::soft_input(&field, cx))

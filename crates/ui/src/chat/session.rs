@@ -1,6 +1,7 @@
 //! The card of the session: the model, how full the context is and what the plan allows.
 
 use super::*;
+use crate::components::icon_tile;
 
 /// A count of tokens in thousands, without an empty decimal.
 pub(super) fn thousands(tokens: u64) -> String {
@@ -126,28 +127,22 @@ impl Chat {
   /// Who the conversation is with and on which branch, the room left in the context and the account's usage windows.
   pub(crate) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
-    let mono = cx.theme().mono_font_family.clone();
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
     let limits = self.conversation.limits;
     let name = self.assistant(cx).map_or_else(|| "Assistant".to_string(), |assistant| assistant.name);
     // The assistant's own logo, in its accent color; a generic mark when it has none.
     let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
-    let spark = || Icon::empty().path(logo.clone()).size_4().flex_none().text_color(cx.theme().warning);
     let model = self.conversation.reported_model.as_str();
-    // Who answers, with which model; how much of the context is taken stands at the right.
-    let head = h_flex()
-      .gap_2()
-      .items_center()
-      .child(spark())
-      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(name))
-      .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(model_name(model)))
-      .when(window > 0, |row| {
-        row.child(div().flex_none().font_family(mono.clone()).text_xs().text_color(muted).child(format!(
-          "{} / {}",
-          thousands(used),
-          thousands(window)
-        )))
-      });
+    // Who answers, and under the name which model and how much of its context is taken.
+    let taken = (window > 0).then(|| format!("{} of {}", thousands(used), thousands(window)));
+    let under: Vec<String> = [Some(model_name(model)).filter(|model| !model.is_empty()), taken].into_iter().flatten().collect();
+    let tint = cx.theme().warning;
+    let head = h_flex().gap_2p5().items_center().child(icon_tile(logo, Some(tint), &colors(cx))).child(
+      v_flex()
+        .min_w_0()
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+        .child(div().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(under.join(" · "))),
+    );
     let context = (window > 0).then(|| {
       let percent = (used.saturating_mul(100) / window).min(100);
       let detail = format!("{} tokens left", thousands(window.saturating_sub(used)));
@@ -159,6 +154,6 @@ impl Chat {
         let percent = (limit.used * 100.).round() as u64;
         Some(Self::meter(id, title, percent, Self::meter_tint(percent, cx), remaining(limit.resets_at), cx))
       });
-    v_flex().w_full().px_3().py_2p5().gap_1p5().child(head).children(context).children(usage)
+    v_flex().w_full().p_3().gap_2p5().child(head).children(context).children(usage)
   }
 }

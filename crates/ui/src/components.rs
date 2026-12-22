@@ -10,15 +10,18 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
+    menu::{ContextMenuExt as _, PopupMenuItem},
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
-    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
+    tooltip::Tooltip,
+    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
 use std::{rc::Rc, time::Duration};
-use ws_storage::Project;
+use ws_process::Server;
+use ws_storage::{Project, ProjectAction};
 
 /// The one mark for reading something again, everywhere.
 pub(crate) const REFRESH_ICON: &str = "icons/rotate-cw.svg";
@@ -111,6 +114,15 @@ pub(crate) fn section_heading(title: impl Into<SharedString>, count: Option<Shar
     .children(count.map(|count| Label::new(count).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)))
 }
 
+/// The width of a modal that asks or confirms something.
+pub(crate) const MODAL_WIDTH: Pixels = px(480.);
+
+/// The width of a modal that shows lists, code or tables.
+pub(crate) const MODAL_WIDE: Pixels = px(720.);
+
+/// The width of a modal that searches and picks.
+pub(crate) const PICKER_WIDTH: Pixels = px(560.);
+
 /// Shares the fade transition for centered dialogs and alerts.
 pub(crate) trait CenteredModal {
   /// Keep the modal centered while its opacity changes.
@@ -121,7 +133,8 @@ pub(crate) trait CenteredModal {
 impl CenteredModal for Dialog {
   /// Center the dialog and fade it in and out.
   fn centered_modal(self) -> Self {
-    let dialog = self.centered().entrance(DialogEntrance::Fade);
+    // A dialog is drawn outside the window's own content, so it is told the app's text size; left alone it is larger.
+    let dialog = self.centered().entrance(DialogEntrance::Fade).width(MODAL_WIDTH).text_size(FONT_SIZE);
     // Solid over the glass too (see `theme::modal_fill`).
     match crate::theme::modal_fill() {
       Some(fill) => dialog.bg(fill),
@@ -134,7 +147,7 @@ impl CenteredModal for Dialog {
 impl CenteredModal for AlertDialog {
   /// Center the alert and fade it in and out.
   fn centered_modal(self) -> Self {
-    let alert = self.centered().entrance(DialogEntrance::Fade);
+    let alert = self.centered().entrance(DialogEntrance::Fade).width(MODAL_WIDTH).text_size(FONT_SIZE);
     match crate::theme::modal_fill() {
       Some(fill) => alert.bg(fill),
       None => alert,
@@ -534,47 +547,196 @@ pub(crate) struct Surface {
   pub open: Open,
 }
 
-/// What an empty pane shows: a heading over one framed row for each surface it can open.
+/// What can be opened in an empty pane: a small tile each, in a row, with what it is for in its tooltip.
 pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
-  let rows = surfaces.into_iter().map(|surface| {
-    let open = surface.open;
-    h_flex()
-      .id(surface.id)
-      .test_support()
-      .w_full()
-      .gap_3()
-      .p_3()
+  let tiles = surfaces.into_iter().map(|surface| {
+    let Surface { id, title, about, icon, open } = surface;
+    v_flex()
+      .id(id)
+      .w_20()
+      .py_2p5()
+      .gap_1p5()
       .items_center()
       .rounded_md()
       .border_1()
       .border_color(palette.border)
-      .bg(crate::theme::raised(palette.widget, cx))
       .cursor_pointer()
-      .hover(|row| row.bg(palette.hover).border_color(palette.control_border))
-      .child(icon_tile(surface.icon, None, &palette))
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .child(div().font_weight(FontWeight::SEMIBOLD).child(surface.title))
-          .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(surface.about)),
-      )
-      .child(Icon::new(IconName::ChevronRight).size_4().text_color(muted).flex_none())
+      .hover(|tile| tile.bg(palette.hover))
+      .child(Icon::empty().path(icon).size_4().text_color(muted))
+      .child(div().text_size(FONT_SIZE_SM).child(title))
+      .tooltip(move |window, cx| Tooltip::new(about).build(window, cx))
       .on_click(move |_, window, cx| open(window, cx))
   });
-  v_flex().size_full().items_center().justify_center().p_4().child(
-    v_flex()
-      .w_full()
-      .max_w(rems(22.))
-      .gap_2()
-      .child(div().pb_2().text_center().font_weight(FontWeight::SEMIBOLD).child("Open a surface"))
-      .children(rows),
-  )
+  v_flex()
+    .size_full()
+    .items_center()
+    .justify_center()
+    .gap_2()
+    .px_3()
+    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child("Open a surface"))
+    .child(h_flex().flex_wrap().justify_center().gap_2().children(tiles))
 }
 
 /// One switch of a panel at the end of the title band, filled while its panel is open. The caller adds what a click does.
 pub(crate) fn layout_switch(id: &'static str, icon: &'static str, on: bool, tooltip: &'static str) -> Button {
   Button::new(id).cursor_pointer().ghost().small().size_7().rounded_md().icon(Icon::empty().path(icon)).selected(on).tooltip(tooltip)
+}
+
+/// What a row of the project card asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CardRequest {
+  /// Run, change or delete the action at this place in the list.
+  Run(usize),
+  Edit(usize),
+  Delete(usize),
+  Add,
+  /// Show the server on this port.
+  Open(u16),
+}
+
+/// Carries a row's request to whoever owns the card.
+pub(crate) type CardAct = Rc<dyn Fn(CardRequest, &mut Window, &mut App)>;
+
+/// One line of the card: an icon and words, filled under the pointer.
+fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
+  let palette = colors(cx);
+  h_flex()
+    .id(id)
+    .gap_2p5()
+    .px_2()
+    .py_0p5()
+    .items_center()
+    .rounded_md()
+    .cursor_pointer()
+    .hover(|row| row.bg(palette.hover))
+    .child(Icon::empty().path(icon).size_4().flex_none().text_color(cx.theme().muted_foreground))
+}
+
+/// The project's actions, each run by a click and changed or deleted from its menu, and the row that adds one.
+pub(crate) fn action_rows(actions: &[ProjectAction], act: CardAct, cx: &App) -> Vec<AnyElement> {
+  let mut rows: Vec<AnyElement> = actions
+    .iter()
+    .enumerate()
+    .map(|(index, action)| {
+      let id = SharedString::from(format!("card-action-{}", action.name));
+      let (run, menu) = (act.clone(), act.clone());
+      let row = card_row(id.clone(), crate::project_action_form::action_icon(&action.icon), cx)
+        .child(Label::new(action.name.clone()).flex_1().min_w_0().truncate())
+        .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx));
+      div()
+        .id(SharedString::from(format!("{id}-menu")))
+        .child(row)
+        .context_menu(move |shown, _, _| {
+          let (edit, delete) = (menu.clone(), menu.clone());
+          shown
+            .item(
+              PopupMenuItem::new("Edit…")
+                .icon(Icon::empty().path("icons/pencil.svg"))
+                .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
+            )
+            .item(
+              PopupMenuItem::new("Delete")
+                .icon(Icon::empty().path("icons/trash.svg"))
+                .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
+            )
+        })
+        .into_any_element()
+    })
+    .collect();
+  let add = card_row("card-add-action".into(), "icons/plus.svg".into(), cx)
+    .child("Add action")
+    .on_click(move |_, window, cx| act(CardRequest::Add, window, cx));
+  rows.push(add.into_any_element());
+  rows
+}
+
+/// The local servers of the project, under their heading; `None` while there are none. A click shows one beside the conversation.
+pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<Div> {
+  if servers.is_empty() {
+    return None;
+  }
+  let muted = cx.theme().muted_foreground;
+  let rows = servers.iter().map(|server| {
+    let (port, act) = (server.port, act.clone());
+    card_row(SharedString::from(format!("card-server-{port}")), "icons/globe.svg".into(), cx)
+      .child(
+        v_flex()
+          .min_w_0()
+          .child(format!("localhost:{port}"))
+          .child(div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(server.program.clone())),
+      )
+      .on_click(move |_, window, cx| act(CardRequest::Open(port), window, cx))
+  });
+  Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child("Servers")).children(rows))
+}
+
+/// One choice of a [`segmented`] control: what it is called and its mark.
+pub(crate) struct Segment {
+  pub label: &'static str,
+  pub icon: &'static str,
+}
+
+/// What a [`segmented`] control does with the position that was chosen.
+pub(crate) type PickSegment = Rc<dyn Fn(usize, &mut App)>;
+
+/// A row of choices in one track, the chosen one raised. Each is named by `id` and its label.
+pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize, pick: PickSegment, cx: &App) -> Div {
+  let palette = colors(cx);
+  let accent = cx.theme().primary;
+  h_flex().p_1().gap_1().rounded_md().bg(palette.surface_alt).children(segments.into_iter().enumerate().map(|(position, segment)| {
+    let selected = position == chosen;
+    let pick = pick.clone();
+    h_flex()
+      .id(SharedString::from(format!("{id}-{}", segment.label)))
+      .test_support()
+      .flex_1()
+      .h_8()
+      .px_2p5()
+      .gap_1p5()
+      .items_center()
+      .justify_center()
+      .rounded_md()
+      .cursor_pointer()
+      .border_1()
+      .border_color(if selected { palette.border } else { gpui_kit::transparent_black() })
+      .when(selected, |choice| choice.bg(palette.background).shadow_xs())
+      .when(!selected, |choice| choice.text_color(palette.text_secondary).hover(|choice| choice.bg(palette.hover)))
+      .child(Icon::empty().path(segment.icon).size_4().flex_none().when(selected, |icon| icon.text_color(accent)))
+      .child(div().whitespace_nowrap().text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM).child(segment.label))
+      .on_click(move |_, _, cx| pick(position, cx))
+  }))
+}
+
+/// How much of a limit is used: the name and the share over a bar that warns as it fills, with when it starts again under it.
+pub(crate) fn usage_meter(title: &'static str, used: f64, note: Option<String>, cx: &App) -> Div {
+  let palette = colors(cx);
+  let share = used.clamp(0., 1.) as f32;
+  let tint = match share {
+    share if share >= 0.85 => cx.theme().danger,
+    share if share >= 0.6 => cx.theme().warning,
+    _ => cx.theme().primary,
+  };
+  v_flex()
+    .gap_1()
+    .min_w_0()
+    .child(
+      h_flex()
+        .justify_between()
+        .gap_2()
+        .text_size(FONT_SIZE_SM)
+        .child(div().text_color(palette.text_secondary).child(title))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{}%", (used * 100.).round()))),
+    )
+    .child(
+      div()
+        .h_1p5()
+        .w_full()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(palette.surface_alt)
+        .child(div().h_full().w(relative(share)).rounded_full().bg(tint)),
+    )
+    .children(note.map(|note| div().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)))
 }

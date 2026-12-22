@@ -123,7 +123,6 @@ impl Workspace {
         .centered_modal()
         .title(title.clone())
         .description("Its project list, settings and connected accounts are deleted. The projects' folders stay on disk.")
-        .width(px(430.))
         .confirm()
         .ok_text("Delete")
         .ok_variant(ButtonVariant::Danger)

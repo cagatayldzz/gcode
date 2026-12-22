@@ -18,7 +18,7 @@ repository/
 │   │   └── benches/performance.rs    benchmark suite
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
-│   ├── devices/           ws-devices: the screen of an iOS simulator as pictures, its look, text size and power, through `simctl` (the window draws it)
+│   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it)
 │   ├── terminal/          PTY + emulator
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns

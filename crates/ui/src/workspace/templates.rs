@@ -68,7 +68,7 @@ impl Workspace {
             window.close_dialog(cx);
           }))
       });
-      dialog.centered_modal().title("New project from template").width(px(560.)).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("New project from template").p_5().child(
         v_flex().id("templates").max_h_96().overflow_y_scroll().children(rows).when(templates.items.is_empty(), |list| {
           list.child(Label::new("No templates yet. Open a project and run “Save Project as Template”.").text_color(muted))
         }),

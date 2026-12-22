@@ -3,9 +3,6 @@
 use super::*;
 use gpui_kit::component::input::{InputEvent, InputState, Position};
 
-/// The width of a navigation picker.
-const PICKER_WIDTH: Pixels = px(560.);
-
 impl Workspace {
   /// Ask for a one-based line and optional column in the focused text document.
   pub(super) fn go_to_line(&mut self, _: &crate::GoToLine, window: &mut Window, cx: &mut Context<Self>) {
@@ -33,8 +30,14 @@ impl Workspace {
       });
     }));
     let field = input.clone();
-    window
-      .open_dialog(cx, move |dialog, _, cx| dialog.title("Go to Line").width(PICKER_WIDTH).p_3().child(crate::components::soft_input(&field, cx)));
+    window.open_dialog(cx, move |dialog, _, cx| {
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .title("Go to Line")
+        .width(crate::components::PICKER_WIDTH)
+        .p_3()
+        .child(crate::components::soft_input(&field, cx))
+    });
     let focus = input.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));
   }
@@ -118,7 +121,12 @@ impl Workspace {
           workspace.update(cx, |this, cx| this.open_definition(&location, window, cx));
         })
       });
-      dialog.title(title).width(PICKER_WIDTH).p_3().child(v_flex().max_h_80().children(rows).overflow_y_scrollbar())
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .title(title)
+        .width(crate::components::PICKER_WIDTH)
+        .p_3()
+        .child(v_flex().max_h_80().children(rows).overflow_y_scrollbar())
     });
   }
 }

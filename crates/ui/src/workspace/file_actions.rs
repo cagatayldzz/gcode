@@ -430,7 +430,7 @@ impl Workspace {
     };
     let title = SharedString::from(format!("Local History · {}", display_path(&path)));
     let workspace = cx.entity().downgrade();
-    window.open_dialog(cx, move |dialog, window, cx| {
+    window.open_dialog(cx, move |dialog, _, cx| {
       let muted = cx.theme().muted_foreground;
       let rows = versions.iter().map(|version| {
         let when = time_ago(std::time::UNIX_EPOCH + Duration::from_millis(version.saved_at as u64));
@@ -443,7 +443,7 @@ impl Workspace {
           }),
         )
       });
-      dialog.centered_modal().title(title.clone()).width(window.rem_size() * 36.).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).text_size(crate::theme::FONT_SIZE).centered_modal().title(title.clone()).p_5().child(
         v_flex().id("local-history").max_h(rems(24.)).overflow_y_scrollbar().gap_2().children(rows).when(versions.is_empty(), |list| {
           list.child(Label::new("No earlier versions yet. Each save keeps the one it replaces.").text_color(muted))
         }),
@@ -476,21 +476,28 @@ impl Workspace {
           }
         });
       });
-      dialog.centered_modal().title("Version preview").width(window.rem_size() * 48.).p_5().child(
-        v_flex()
-          .gap_3()
-          .child(
-            v_flex()
-              .id("version-preview")
-              .max_h(rems(24.))
-              .overflow_y_scrollbar()
-              .font_family(font)
-              .text_size(FONT_SIZE_SM)
-              .children(shown.iter().map(|line| div().child(line.clone()))),
-          )
-          .when(more > 0, |column| column.child(Label::new(format!("{more} more lines")).text_color(muted)))
-          .child(h_flex().justify_end().child(restore)),
-      )
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .text_size(crate::theme::FONT_SIZE)
+        .centered_modal()
+        .title("Version preview")
+        .width(window.rem_size() * 48.)
+        .p_5()
+        .child(
+          v_flex()
+            .gap_3()
+            .child(
+              v_flex()
+                .id("version-preview")
+                .max_h(rems(24.))
+                .overflow_y_scrollbar()
+                .font_family(font)
+                .text_size(FONT_SIZE_SM)
+                .children(shown.iter().map(|line| div().child(line.clone()))),
+            )
+            .when(more > 0, |column| column.child(Label::new(format!("{more} more lines")).text_color(muted)))
+            .child(h_flex().justify_end().child(restore)),
+        )
     });
   }
 
@@ -505,8 +512,8 @@ impl Workspace {
         match result {
           Ok(commits) => {
             // The dialog id is not needed, so the arm ends in a unit value like the failure arm.
-            window.open_dialog(cx, move |dialog, window, _| {
-              dialog.centered_modal().title(title.clone()).width(window.rem_size() * 36.).p_5().child(
+            window.open_dialog(cx, move |dialog, _, _| {
+              dialog.centered_modal().title(title.clone()).p_5().child(
                 v_flex()
                   .id("file-timeline")
                   .max_h(rems(24.))

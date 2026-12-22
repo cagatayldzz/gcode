@@ -107,7 +107,6 @@ impl DiskUsage {
         .description(
           "Only folders that a build creates again (target, node_modules, dist…) and that Git ignores are removed. Your source files are not touched. The next build takes longer.",
         )
-        .width(px(460.))
         .confirm()
         .ok_text("Remove")
         .ok_variant(ButtonVariant::Danger)

@@ -459,15 +459,8 @@ impl PanelView {
               let _ = view.update(cx, |this, cx| this.send_event(Event::Init, cx));
             })
           });
-          window.open_dialog(cx, move |surface, window, _| {
-            surface
-              .centered_modal()
-              .title(task.title())
-              .width(window.rem_size() * 42.)
-              .close_button(false)
-              .overlay_closable(false)
-              .keyboard(false)
-              .child(dialog.clone())
+          window.open_dialog(cx, move |surface, _, _| {
+            surface.centered_modal().title(task.title()).close_button(false).overlay_closable(false).keyboard(false).child(dialog.clone())
           });
         }
       }

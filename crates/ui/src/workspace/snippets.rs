@@ -48,9 +48,9 @@ impl Workspace {
           })
       });
       dialog
+        .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title("Insert snippet")
-        .width(px(480.))
         .p_5()
         .child(v_flex().id("snippets").max_h_96().overflow_y_scroll().children(rows))
     });

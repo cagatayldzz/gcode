@@ -1,0 +1,506 @@
+//! The browser beside a conversation: the system's own web view under a row with its address and tools. The view is a native one
+//! laid over the window, so it is hidden whenever something of the app has to be drawn over it, and its menu is a native menu.
+//! Only macOS has it; elsewhere an address opens in the system's browser.
+
+use crate::theme::{colors, FONT_SIZE_SM};
+use futures::{
+  channel::mpsc::{unbounded, UnboundedSender},
+  StreamExt as _,
+};
+use gpui_kit::{
+  component::{
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{InputEvent, InputState},
+    native_menu::NativeMenu,
+    v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
+  },
+  prelude::*,
+  *,
+};
+use std::{path::PathBuf, rc::Rc};
+
+/// Run in the page to go back, forward and load again.
+const BACK: &str = include_str!("browser/back.js");
+const FORWARD: &str = include_str!("browser/forward.js");
+const RELOAD: &str = include_str!("browser/reload.js");
+
+/// A function that finds the next place of the words it is called with.
+const FIND: &str = include_str!("browser/find.js");
+
+/// Lays the drawing surface for marks over the page, or takes it away.
+const ANNOTATE: &str = include_str!("browser/annotate.js");
+
+/// The widths of the device toolbar: a phone and a tablet held upright.
+const PHONE_WIDTH: f32 = 390.;
+const TABLET_WIDTH: f32 = 820.;
+
+actions!(
+  browser,
+  [FindOnPage, ReloadPage, OpenDevTools, OpenInSystemBrowser, ZoomIn, ZoomOut, ActualSize, PhoneWidth, TabletWidth, FullWidth, ClearBrowsingData]
+);
+
+/// What the window does for the browser.
+pub(crate) enum BrowserEvent {
+  /// A picture of the page was taken, to go with the next message.
+  Captured(PathBuf),
+  /// The tab was closed.
+  Close,
+}
+
+/// What the page tells about itself.
+enum PageEvent {
+  Address(String),
+  Title(String),
+}
+
+/// One tab of the browser.
+pub(crate) struct Browser {
+  address: Entity<InputState>,
+  finder: Entity<InputState>,
+  url: String,
+  title: SharedString,
+  zoom: f64,
+  /// The width the page is shown at, as on a device; `None` fills the panel.
+  width: Option<f32>,
+  finding: bool,
+  annotating: bool,
+  focus: FocusHandle,
+  view: Option<Rc<View>>,
+  _page: Task<()>,
+  _typed: [Subscription; 2],
+}
+
+impl EventEmitter<BrowserEvent> for Browser {}
+
+impl Browser {
+  /// A tab showing `url`.
+  pub fn new(url: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let address = cx.new(|cx| InputState::new(window, cx).placeholder("Address").default_value(url.clone()));
+    let finder = cx.new(|cx| InputState::new(window, cx).placeholder("Find on page"));
+    let entered = cx.subscribe_in(&address, window, |this, address, event: &InputEvent, window, cx| {
+      if matches!(event, InputEvent::PressEnter { .. }) {
+        let typed = address.read(cx).value().to_string();
+        this.open(address_of(&typed), window, cx);
+      }
+    });
+    let found = cx.subscribe_in(&finder, window, |this, finder, event: &InputEvent, window, cx| {
+      if matches!(event, InputEvent::PressEnter { .. }) {
+        let words = finder.read(cx).value().to_string();
+        // The words go in as a quoted text, so that nothing typed here can run in the page.
+        let argument = serde_json::Value::String(words).to_string();
+        this.run(&format!("{}({argument})", FIND.trim_end()), window, cx);
+      }
+    });
+    let (sender, mut receiver) = unbounded();
+    let view = View::build(&url, sender, window).map(Rc::new);
+    let view = match view {
+      Ok(view) => Some(view),
+      Err(error) => {
+        window.push_notification(crate::failure(error), cx);
+        None
+      }
+    };
+    let page = cx.spawn_in(window, async move |this, cx| {
+      while let Some(event) = receiver.next().await {
+        let alive = this.update_in(cx, |this, window, cx| {
+          match event {
+            PageEvent::Address(url) => {
+              // A new page has no marks on it.
+              this.annotating = false;
+              this.url.clone_from(&url);
+              this.address.update(cx, |input, cx| input.set_value(url, window, cx));
+            }
+            PageEvent::Title(title) => this.title = title.into(),
+          }
+          cx.notify();
+        });
+        if alive.is_err() {
+          break;
+        }
+      }
+    });
+    Self {
+      address,
+      finder,
+      url,
+      title: SharedString::default(),
+      zoom: 1.,
+      width: None,
+      finding: false,
+      annotating: false,
+      focus: cx.focus_handle(),
+      view,
+      _page: page,
+      _typed: [entered, found],
+    }
+  }
+
+  /// What the tab is called: the page's title, else its address.
+  pub fn title(&self) -> SharedString {
+    if self.title.is_empty() {
+      self.url.clone().into()
+    } else {
+      self.title.clone()
+    }
+  }
+
+  /// Goes to `url`.
+  pub fn open(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(Err(error)) = self.view.as_ref().map(|view| view.load(&url)) {
+      window.push_notification(crate::failure(error), cx);
+    }
+    self.url.clone_from(&url);
+    self.address.update(cx, |input, cx| input.set_value(url, window, cx));
+    cx.notify();
+  }
+
+  /// Shows or hides the native view. The window says when it is covered or off screen.
+  pub fn set_visible(&self, visible: bool) {
+    if let Some(view) = &self.view {
+      view.set_visible(visible);
+    }
+  }
+
+  /// Runs a script in the page, and says when it cannot.
+  fn run(&mut self, script: &str, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(Err(error)) = self.view.as_ref().map(|view| view.run(script)) {
+      window.push_notification(crate::failure(error), cx);
+    }
+  }
+
+  /// Changes the size of the page's text and pictures.
+  fn zoom_to(&mut self, zoom: f64, window: &mut Window, cx: &mut Context<Self>) {
+    self.zoom = zoom.clamp(0.5, 3.);
+    if let Some(Err(error)) = self.view.as_ref().map(|view| view.zoom(self.zoom)) {
+      window.push_notification(crate::failure(error), cx);
+    }
+  }
+
+  /// Takes a picture of the page as it is on screen, marks included, and hands it to the window.
+  fn capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(page) = self.view.as_ref().and_then(|view| view.on_screen(window, cx)) else { return };
+    let folder = ws_storage::data_dir().join("attachments");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+    let file = folder.join(format!("{stamp}-page.png"));
+    let work = cx.background_executor().spawn({
+      let file = file.clone();
+      async move { capture_region(page, &folder, &file) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let taken = work.await;
+      let _ = this.update_in(cx, |_, window, cx| match taken {
+        Ok(()) => cx.emit(BrowserEvent::Captured(file)),
+        Err(error) => window.push_notification(crate::failure(error), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// The menu of the tab, a native one so that it shows over the page.
+  fn show_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    // Its commands are heard where the keyboard is.
+    self.focus.focus(window, cx);
+    let zoom = format!("Actual Size ({}%)", (self.zoom * 100.).round());
+    let menu = NativeMenu::new()
+      .menu("Find on Page", Box::new(FindOnPage))
+      .menu("Reload", Box::new(ReloadPage))
+      .menu("Open DevTools", Box::new(OpenDevTools))
+      .menu("Open in System Browser", Box::new(OpenInSystemBrowser))
+      .separator()
+      .menu_with_check("Phone Width", self.width == Some(PHONE_WIDTH), Box::new(PhoneWidth))
+      .menu_with_check("Tablet Width", self.width == Some(TABLET_WIDTH), Box::new(TabletWidth))
+      .menu_with_check("Full Width", self.width.is_none(), Box::new(FullWidth))
+      .separator()
+      .menu("Zoom In", Box::new(ZoomIn))
+      .menu("Zoom Out", Box::new(ZoomOut))
+      .menu(zoom, Box::new(ActualSize))
+      .separator()
+      .menu("Clear Cookies and Cache", Box::new(ClearBrowsingData));
+    window.defer(cx, move |window, cx| menu.show(position, window, cx));
+  }
+
+  /// The row with the history buttons, the address and the tools.
+  fn toolbar(&self, cx: &mut Context<Self>) -> Div {
+    let button = |id: &'static str, icon: &'static str, label: &'static str| {
+      // No tooltips here: one would open under the row, where the page covers it.
+      Button::new(id).ghost().small().size_7().rounded_md().cursor_pointer().icon(Icon::empty().path(icon)).accessibility_label(label)
+    };
+    h_flex()
+      .flex_none()
+      .h_10()
+      .px_2()
+      .gap_1()
+      .items_center()
+      .child(
+        button("browser-back", "icons/arrow-up.svg", "Back")
+          .icon(IconName::ArrowLeft)
+          .on_click(cx.listener(|this, _, window, cx| this.run(BACK, window, cx))),
+      )
+      .child(
+        button("browser-forward", "icons/arrow-up.svg", "Forward")
+          .icon(IconName::ArrowRight)
+          .on_click(cx.listener(|this, _, window, cx| this.run(FORWARD, window, cx))),
+      )
+      .child(button("browser-reload", "icons/rotate-cw.svg", "Reload").on_click(cx.listener(|this, _, window, cx| this.run(RELOAD, window, cx))))
+      .child(div().flex_1().min_w_0().child(crate::components::soft_input(&self.address, cx).small()))
+      .child(button("browser-annotate", "icons/pencil.svg", "Mark up the page").selected(self.annotating).on_click(cx.listener(
+        |this, _, window, cx| {
+          this.annotating = !this.annotating;
+          this.run(ANNOTATE, window, cx);
+          cx.notify();
+        },
+      )))
+      .child(button("browser-capture", "icons/camera.svg", "Screenshot").on_click(cx.listener(|this, _, window, cx| this.capture(window, cx))))
+      .child(
+        button("browser-menu", "icons/ellipsis.svg", "More")
+          .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.show_menu(event.position(), window, cx))),
+      )
+  }
+}
+
+impl Render for Browser {
+  /// The tools, the find row while it is open, and the room the native view is laid over.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let finder = self.finding.then(|| {
+      h_flex()
+        .flex_none()
+        .px_2()
+        .pb_1()
+        .gap_1()
+        .items_center()
+        .child(div().flex_1().child(crate::components::soft_input(&self.finder, cx).small()))
+        .child(Button::new("browser-find-close").ghost().xsmall().icon(IconName::Close).on_click(cx.listener(|this, _, _, cx| {
+          this.finding = false;
+          cx.notify();
+        })))
+    });
+    let page = match &self.view {
+      Some(view) => {
+        let view = view.clone();
+        // The room the page takes is measured each frame, and the native view follows it.
+        canvas(move |bounds, _, _| view.set_bounds(bounds), |_, _, _, _| {}).size_full().into_any_element()
+      }
+      None => div().p_4().text_size(FONT_SIZE_SM).text_color(muted).child("The page cannot be shown here.").into_any_element(),
+    };
+    v_flex()
+      .key_context("Browser")
+      .track_focus(&self.focus)
+      .size_full()
+      .on_action(cx.listener(|this, _: &FindOnPage, window, cx| {
+        this.finding = true;
+        this.finder.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+      }))
+      .on_action(cx.listener(|this, _: &ReloadPage, window, cx| this.run(RELOAD, window, cx)))
+      .on_action(cx.listener(|this, _: &OpenDevTools, _, _| {
+        if let Some(view) = &this.view {
+          view.open_devtools();
+        }
+      }))
+      .on_action(cx.listener(|this, _: &OpenInSystemBrowser, _, cx| cx.open_url(&this.url)))
+      .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_to(this.zoom + 0.1, window, cx)))
+      .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom_to(this.zoom - 0.1, window, cx)))
+      .on_action(cx.listener(|this, _: &ActualSize, window, cx| this.zoom_to(1., window, cx)))
+      .on_action(cx.listener(|this, _: &PhoneWidth, _, cx| {
+        this.width = Some(PHONE_WIDTH);
+        cx.notify();
+      }))
+      .on_action(cx.listener(|this, _: &TabletWidth, _, cx| {
+        this.width = Some(TABLET_WIDTH);
+        cx.notify();
+      }))
+      .on_action(cx.listener(|this, _: &FullWidth, _, cx| {
+        this.width = None;
+        cx.notify();
+      }))
+      .on_action(cx.listener(|this, _: &ClearBrowsingData, window, cx| {
+        if let Some(Err(error)) = this.view.as_ref().map(|view| view.clear()) {
+          window.push_notification(crate::failure(error), cx);
+        }
+        this.run(RELOAD, window, cx);
+      }))
+      .child(self.toolbar(cx))
+      .children(finder)
+      .child(
+        h_flex()
+          .flex_1()
+          .min_h_0()
+          .w_full()
+          .justify_center()
+          .border_t_1()
+          .border_color(palette.border)
+          .child(div().h_full().w_full().when_some(self.width, |page, width| page.max_w(px(width))).child(page)),
+      )
+  }
+}
+
+/// What was typed as an address: an address as it is, a bare host or port with `http://` in front.
+pub(crate) fn address_of(typed: &str) -> String {
+  let typed = typed.trim();
+  if typed.starts_with("http://") || typed.starts_with("https://") {
+    typed.to_string()
+  } else if !typed.is_empty() && typed.bytes().all(|byte| byte.is_ascii_digit()) {
+    format!("http://localhost:{typed}")
+  } else {
+    format!("http://{typed}")
+  }
+}
+
+/// Saves a picture of the given part of the screen with the system's own program.
+fn capture_region(region: Bounds<Pixels>, folder: &std::path::Path, file: &std::path::Path) -> Result<(), String> {
+  std::fs::create_dir_all(folder).map_err(|error| format!("Could not keep the screenshot: {error}"))?;
+  let numbers = [region.origin.x, region.origin.y, region.size.width, region.size.height].map(|value| f32::from(value).round() as i32);
+  let area = format!("-R{},{},{},{}", numbers[0], numbers[1], numbers[2], numbers[3]);
+  let invocation = ws_process::Invocation::new("screencapture")
+    .args(["-x".to_string(), area, file.display().to_string()])
+    .timeout(std::time::Duration::from_secs(10))
+    .label("Take a picture of the page");
+  let output = ws_process::run(&invocation, None).map_err(|error| error.to_string())?;
+  match output.success && file.is_file() {
+    true => Ok(()),
+    false => Err("The screenshot was not taken. Allow screen recording for the app in System Settings.".to_string()),
+  }
+}
+
+#[cfg(target_os = "macos")]
+use native::View;
+
+/// The system's web view, through `wry`.
+#[cfg(target_os = "macos")]
+mod native {
+  use super::{PageEvent, UnboundedSender};
+  use gpui_kit::{App, Bounds, Pixels, Window};
+  use wry::{
+    dpi::{LogicalPosition, LogicalSize},
+    PageLoadEvent, Rect, WebView, WebViewBuilder,
+  };
+
+  /// The view and where it was last put, in the window's coordinates.
+  pub(super) struct View {
+    web: WebView,
+    at: std::cell::Cell<Bounds<Pixels>>,
+  }
+
+  impl View {
+    /// A hidden view over `window`, loading `url`; it shows once it has been given its place.
+    pub fn build(url: &str, events: UnboundedSender<PageEvent>, window: &mut Window) -> Result<Self, String> {
+      let titled = events.clone();
+      let web = WebViewBuilder::new()
+        .with_url(url)
+        .with_visible(false)
+        .with_devtools(true)
+        // Pages only: a link must not hand a file or another program's address to the system.
+        .with_navigation_handler(|url| url.starts_with("http://") || url.starts_with("https://") || url == "about:blank")
+        .with_on_page_load_handler(move |event, url| {
+          if matches!(event, PageLoadEvent::Finished) {
+            let _ = events.unbounded_send(PageEvent::Address(url));
+          }
+        })
+        .with_document_title_changed_handler(move |title| {
+          let _ = titled.unbounded_send(PageEvent::Title(title));
+        })
+        .build_as_child(window)
+        .map_err(|error| format!("Could not open the browser: {error}"))?;
+      Ok(Self { web, at: Default::default() })
+    }
+
+    /// Loads an address.
+    pub fn load(&self, url: &str) -> Result<(), String> {
+      self.web.load_url(url).map_err(|error| error.to_string())
+    }
+
+    /// Runs a script in the page.
+    pub fn run(&self, script: &str) -> Result<(), String> {
+      self.web.evaluate_script(script).map_err(|error| error.to_string())
+    }
+
+    /// Scales the page.
+    pub fn zoom(&self, factor: f64) -> Result<(), String> {
+      self.web.zoom(factor).map_err(|error| error.to_string())
+    }
+
+    /// Forgets cookies, caches and stored data.
+    pub fn clear(&self) -> Result<(), String> {
+      self.web.clear_all_browsing_data().map_err(|error| error.to_string())
+    }
+
+    /// Opens the web inspector.
+    pub fn open_devtools(&self) {
+      self.web.open_devtools();
+    }
+
+    /// Shows or hides the view. A failure leaves it as it was, which the next frame tries again.
+    pub fn set_visible(&self, visible: bool) {
+      let _ = self.web.set_visible(visible);
+    }
+
+    /// Puts the view over `bounds` of the window.
+    pub fn set_bounds(&self, bounds: Bounds<Pixels>) {
+      if self.at.get() == bounds {
+        return;
+      }
+      self.at.set(bounds);
+      let _ = self.web.set_bounds(Rect {
+        position: LogicalPosition::new(f32::from(bounds.origin.x) as f64, f32::from(bounds.origin.y) as f64).into(),
+        size: LogicalSize::new(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64).into(),
+      });
+    }
+
+    /// Where the view is on the screen, as `screencapture` counts: from the top left of the main display.
+    pub fn on_screen(&self, window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+      let at = self.at.get();
+      let display = window.display(cx).map(|display| display.bounds().origin.x).unwrap_or_default();
+      let origin = window.bounds().origin;
+      Some(Bounds::new(gpui_kit::point(origin.x + display + at.origin.x, origin.y + at.origin.y), at.size))
+    }
+  }
+}
+
+/// Without a web view an address opens in the system's browser.
+#[cfg(not(target_os = "macos"))]
+struct View;
+
+#[cfg(not(target_os = "macos"))]
+impl View {
+  /// There is none to build.
+  fn build(_: &str, _: UnboundedSender<PageEvent>, _: &mut Window) -> Result<Self, String> {
+    Err("The built-in browser is available on macOS. Open the address in your own browser.".to_string())
+  }
+
+  /// Nothing to load.
+  fn load(&self, _: &str) -> Result<(), String> {
+    Ok(())
+  }
+
+  /// Nothing to run.
+  fn run(&self, _: &str) -> Result<(), String> {
+    Ok(())
+  }
+
+  /// Nothing to scale.
+  fn zoom(&self, _: f64) -> Result<(), String> {
+    Ok(())
+  }
+
+  /// Nothing to forget.
+  fn clear(&self) -> Result<(), String> {
+    Ok(())
+  }
+
+  /// No inspector.
+  fn open_devtools(&self) {}
+
+  /// Nothing to show.
+  fn set_visible(&self, _: bool) {}
+
+  /// Nothing to place.
+  fn set_bounds(&self, _: Bounds<Pixels>) {}
+
+  /// Nowhere on screen.
+  fn on_screen(&self, _: &Window, _: &App) -> Option<Bounds<Pixels>> {
+    None
+  }
+}

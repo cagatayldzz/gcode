@@ -57,7 +57,7 @@ impl Workspace {
           window.open_dialog(cx, move |dialog, _, cx| {
             let (patch, folder) = (patch.clone(), folder.clone());
             let view = patch_view(&files, lines.clone(), cx.theme().mono_font_family.clone(), cx.theme().muted_foreground);
-            dialog.centered_modal().title("Export patch").width(px(720.)).p_5().child(v_flex().gap_3().child(view).child(
+            dialog.centered_modal().title("Export patch").width(crate::components::MODAL_WIDE).p_5().child(v_flex().gap_3().child(view).child(
               h_flex().justify_end().child(Button::new("save-patch").primary().label("Save…").on_click(move |_, window, cx| {
                 window.close_dialog(cx);
                 let selected = cx.prompt_for_new_path(&folder, Some(name));
@@ -114,7 +114,7 @@ impl Workspace {
       let (workspace, root, file, checked) = (workspace.clone(), root.clone(), file.clone(), preview.clone());
       let view = patch_view(&preview.files, lines.clone(), cx.theme().mono_font_family.clone(), cx.theme().muted_foreground);
       let danger = cx.theme().danger;
-      dialog.centered_modal().title("Apply patch").width(px(720.)).p_5().child(
+      dialog.centered_modal().title("Apply patch").width(crate::components::MODAL_WIDE).p_5().child(
         v_flex().gap_3().child(view).children(preview.problem.clone().map(|problem| Label::new(problem).text_color(danger))).child(
           h_flex().justify_end().child(
             Button::new("apply-patch").primary().label("Apply to Working Tree").disabled(preview.problem.is_some()).on_click(move |_, window, cx| {

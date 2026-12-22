@@ -12,6 +12,7 @@ impl Chat {
       self.commands.clear();
     }
     self.conversation.said(&message);
+    self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
     self.queued.push(user_line(&with_references(&message, &self.store, &self.conversation.id)));
     if self.process.is_some() {
@@ -20,6 +21,30 @@ impl Chat {
       cx.emit(ChatEvent::Connect);
     }
     self.changed(cx);
+  }
+
+  /// Redraws every second until the turn ends.
+  fn tick(&mut self, cx: &mut Context<Self>) {
+    self._ticking = Some(cx.spawn(async move |this, cx| loop {
+      cx.background_executor().timer(Duration::from_secs(1)).await;
+      let working = this.update(cx, |this, cx| {
+        cx.notify();
+        this.conversation.working
+      });
+      if !matches!(working, Ok(true)) {
+        break;
+      }
+    }));
+  }
+
+  /// Saves the conversation and redraws what lists it, after its title was changed.
+  pub(crate) fn rename(&mut self, cx: &mut Context<Self>) {
+    // Unlike other changes this one leaves the reader where they are.
+    if let Err(error) = save(&self.store, &self.conversation) {
+      crate::failures::save_failed("the conversation", error, cx);
+    }
+    cx.emit(ChatEvent::Changed);
+    cx.notify();
   }
 
   /// Starts the process the workspace decided on and hands it what waits.

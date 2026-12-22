@@ -10,9 +10,6 @@ use gpui_kit::{
   *,
 };
 
-/// The width of the Go to File dialog.
-const DIALOG_WIDTH: Pixels = px(560.);
-
 impl Workspace {
   /// Open the file picker against the active project's path index.
   pub fn go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -26,7 +23,9 @@ impl Workspace {
       this.open_file(chosen.0.clone(), window, cx);
     }));
     let shown = picker.clone();
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("Go to file").width(DIALOG_WIDTH).p_3().child(shown.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog.text_size(crate::theme::FONT_SIZE).title("Go to file").width(crate::components::PICKER_WIDTH).p_3().child(shown.clone())
+    });
     window.defer(cx, move |window, cx| picker.update(cx, |picker, cx| picker.focus(window, cx)));
   }
 }

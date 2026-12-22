@@ -1,7 +1,8 @@
-//! The screen of an iOS simulator inside the window: its pictures one after the other, and a strip of buttons for its look, its text
-//! size, a picture to keep and its power, and the home button and a turn of the device. Touches are not forwarded: `simctl` cannot send them.
+//! The screen of an iOS simulator or an Android emulator inside the window: its pictures one after the other, which take clicks and
+//! drags as touches, and a strip of buttons for its keys, its look, its text size, a picture to keep and its power.
 
-use crate::theme::colors;
+use crate::{components::CenteredModal as _, theme::colors};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -14,8 +15,20 @@ use gpui_kit::{
   },
   *,
 };
-use std::{cell::Cell, rc::Rc, sync::Arc};
-use ws_devices::{Appearance, Hardware, Simctl, TextSize};
+use std::{
+  cell::Cell,
+  hash::{Hash as _, Hasher as _},
+  rc::Rc,
+  sync::Arc,
+  time::{Duration, Instant},
+};
+use ws_devices::{Appearance, Device, Picture, TextSize};
+
+/// How far the pointer may move between pressing and letting go for it to count as a tap, in points.
+const TAP_SLACK: f32 = 8.;
+
+/// How long to wait before looking again at a screen that did not change.
+const IDLE: Duration = Duration::from_millis(60);
 
 /// What the screen tells the window that holds it.
 pub(crate) enum DeviceScreenEvent {
@@ -23,6 +36,8 @@ pub(crate) enum DeviceScreenEvent {
   Back,
   /// The user closed the whole device pane.
   Close,
+  /// The user wants a second device beside this one, or one alone again.
+  Split,
 }
 
 /// Where the screen is in its life.
@@ -38,6 +53,12 @@ enum Phase {
 /// The screen of one device.
 pub(crate) struct DeviceScreen {
   id: String,
+  /// The running device and its tools, once it has started.
+  device: Option<Device>,
+  /// Where the picture is, measured while drawing, to tell where on the device a click was.
+  picture: Rc<Cell<Bounds<Pixels>>>,
+  /// Where and when the pointer was pressed on the picture.
+  pressed: Option<(Point<Pixels>, Instant)>,
   name: SharedString,
   detail: SharedString,
   phase: Phase,
@@ -57,23 +78,27 @@ impl DeviceScreen {
   /// Starts the device and then shows its screen again and again.
   pub(crate) fn new(id: String, name: SharedString, detail: SharedString, window: &Window, cx: &mut Context<Self>) -> Self {
     let renderer = cx.svg_renderer();
-    let device = id.clone();
+    let target = id.clone();
     let scratch = std::env::temp_dir().join("device-frames");
     let frames = cx.spawn_in(window, async move |this, cx| {
-      let tool = Simctl::default();
-      let booted = {
-        let (tool, device) = (tool.clone(), device.clone());
-        cx.background_executor().spawn(async move { tool.boot(&device) }).await
+      let opened = cx.background_executor().spawn(async move { Device::open(&target) }).await;
+      let device = match opened {
+        Ok(device) => device,
+        Err(message) => {
+          let _ = this.update(cx, |this, cx| {
+            this.phase = Phase::Failed(message.into());
+            cx.notify();
+          });
+          return;
+        }
       };
       let look = {
-        let (tool, device) = (tool.clone(), device.clone());
-        cx.background_executor().spawn(async move { (tool.appearance(&device), tool.text_size(&device)) }).await
+        let device = device.clone();
+        cx.background_executor().spawn(async move { (device.appearance(), device.text_size()) }).await
       };
       let alive = this.update(cx, |this, cx| {
-        match booted {
-          Ok(()) => this.phase = Phase::Live,
-          Err(message) => this.phase = Phase::Failed(message.into()),
-        }
+        this.phase = Phase::Live;
+        this.device = Some(device.clone());
         if let Ok(appearance) = look.0 {
           this.appearance = appearance;
         }
@@ -81,46 +106,66 @@ impl DeviceScreen {
           this.text_size = size;
         }
         cx.notify();
-        matches!(this.phase, Phase::Live)
       });
-      if !matches!(alive, Ok(true)) {
+      if alive.is_err() {
         return;
       }
       let _ = std::fs::create_dir_all(&scratch);
+      let mut last = 0;
       loop {
-        // The picture is taken and decoded off the interface thread; the loop ends when the screen goes away or the device does.
-        let (tool, device, scratch, renderer) = (tool.clone(), device.clone(), scratch.clone(), renderer.clone());
+        // The picture is taken and decoded off the interface thread; the loop ends when the screen goes away or the device does. The
+        // device is read again each time, because installing the touch program gives it a faster picture.
+        let Ok(Some(device)) = this.update(cx, |this, _| this.device.clone()) else { break };
+        let (scratch, renderer) = (scratch.clone(), renderer.clone());
         let picture = cx
           .background_executor()
           .spawn(async move {
-            let bytes = tool.frame(&device, &scratch)?;
-            Image::from_bytes(ImageFormat::Jpeg, bytes).to_image_data(renderer).map_err(|error| error.to_string())
+            let (format, bytes) = device.frame(&scratch)?;
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            bytes.hash(&mut hasher);
+            let mark = hasher.finish();
+            // A screen that stands still is not decoded or drawn again.
+            if mark == last {
+              return Ok((mark, None));
+            }
+            let format = match format {
+              Picture::Jpeg => ImageFormat::Jpeg,
+              Picture::Png => ImageFormat::Png,
+            };
+            let image = Image::from_bytes(format, bytes).to_image_data(renderer).map_err(|error| error.to_string())?;
+            Ok::<_, String>((mark, Some(image)))
           })
           .await;
-        let kept = this.update_in(cx, |this, window, cx| {
-          match picture {
-            Ok(image) => {
-              // The picture that was replaced leaves the graphics memory.
-              if let Some(old) = this.frame.replace(image) {
-                let _ = window.drop_image(old);
-              }
-              cx.notify();
-              true
+        let kept = this.update_in(cx, |this, window, cx| match picture {
+          Ok((mark, image)) => {
+            let still = image.is_none();
+            // The picture that was replaced leaves the graphics memory.
+            if let Some(old) = image.and_then(|image| this.frame.replace(image)) {
+              let _ = window.drop_image(old);
             }
-            Err(message) => {
-              this.phase = Phase::Failed(message.into());
+            if !still {
               cx.notify();
-              false
             }
+            Some((mark, still))
+          }
+          Err(message) => {
+            this.phase = Phase::Failed(message.into());
+            cx.notify();
+            None
           }
         });
-        if !matches!(kept, Ok(true)) {
-          break;
+        let Ok(Some((mark, still))) = kept else { break };
+        last = mark;
+        if still {
+          cx.background_executor().timer(IDLE).await;
         }
       }
     });
     Self {
       id,
+      device: None,
+      picture: Rc::new(Cell::new(Bounds::default())),
+      pressed: None,
       name,
       detail,
       phase: Phase::Booting,
@@ -132,30 +177,55 @@ impl DeviceScreen {
     }
   }
 
+  /// The id of the device shown.
+  pub(crate) fn id(&self) -> &str {
+    &self.id
+  }
+
+  /// Where on the device's picture a point of the window is.
+  fn on_device(&self, at: Point<Pixels>) -> Option<(f32, f32)> {
+    let (bounds, size) = (self.picture.get(), self.frame.as_ref()?.size(0));
+    let along =
+      |at: Pixels, from: Pixels, length: Pixels, pixels: i32| (f32::from(at - from) / f32::from(length).max(1.)).clamp(0., 1.) * pixels as f32;
+    Some((along(at.x, bounds.origin.x, bounds.size.width, size.width.0), along(at.y, bounds.origin.y, bounds.size.height, size.height.0)))
+  }
+
+  /// Sends what the pointer did since it was pressed: a tap where it stayed, a swipe where it moved.
+  fn release(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    let Some((from, since)) = self.pressed.take() else { return };
+    if !self.device.as_ref().is_some_and(Device::touchable) {
+      return;
+    }
+    let (Some(start), Some(end)) = (self.on_device(from), self.on_device(at)) else { return };
+    let moved = f32::from(at.x - from.x).hypot(f32::from(at.y - from.y));
+    let millis = since.elapsed().as_millis() as u64;
+    self.act(window, cx, move |device| if moved <= TAP_SLACK { device.tap(start.0, start.1) } else { device.swipe(start, end, millis) });
+  }
+
   /// The name of the device, for the tab.
   pub(crate) fn name(&self) -> SharedString {
     self.name.clone()
   }
 
   /// Switches the device between its light and its dark look.
-  fn toggle_appearance(&mut self, cx: &mut Context<Self>) {
+  fn toggle_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let next = self.appearance.other();
     self.appearance = next;
     cx.notify();
-    self.run(cx, "change the look of the device", move |tool, id| tool.set_appearance(id, next));
+    self.act(window, cx, move |device| device.set_appearance(next));
   }
 
   /// Gives the device a size of text.
-  fn set_text_size(&mut self, size: TextSize, cx: &mut Context<Self>) {
+  fn set_text_size(&mut self, size: TextSize, window: &mut Window, cx: &mut Context<Self>) {
     self.text_size = size;
     cx.notify();
-    self.run(cx, "change the text size of the device", move |tool, id| tool.set_text_size(id, size));
+    self.act(window, cx, move |device| device.set_text_size(size));
   }
 
   /// Turns the device off, and goes back to the list when it is.
   fn power_off(&mut self, cx: &mut Context<Self>) {
-    let id = self.id.clone();
-    let work = cx.background_executor().spawn(async move { Simctl::default().shutdown(&id) });
+    let Some(device) = self.device.clone() else { return };
+    let work = cx.background_executor().spawn(async move { device.shutdown() });
     cx.spawn(async move |this, cx| {
       let result = work.await;
       let _ = this.update(cx, |this, cx| match result {
@@ -168,12 +238,12 @@ impl DeviceScreen {
 
   /// Keeps a picture of the screen where the user chooses.
   fn save_screenshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(device) = self.device.clone() else { return };
     let name = format!("{}.png", self.name);
     let choice = cx.prompt_for_new_path(&std::env::temp_dir(), Some(&name));
-    let id = self.id.clone();
     cx.spawn_in(window, async move |_, cx| {
       let Ok(Ok(Some(path))) = choice.await else { return };
-      let result = cx.background_executor().spawn(async move { Simctl::default().save_screenshot(&id, &path) }).await;
+      let result = cx.background_executor().spawn(async move { device.save_screenshot(&path) }).await;
       let _ = cx.update(|window, cx| match result {
         Ok(()) => window.push_notification(Notification::info("Screenshot saved."), cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
@@ -182,28 +252,36 @@ impl DeviceScreen {
     .detach();
   }
 
-  /// Runs one change of the device off the interface thread and says so when it fails.
-  fn run(&self, cx: &mut Context<Self>, doing: &'static str, change: impl FnOnce(&Simctl, &str) -> Result<(), String> + Send + 'static) {
-    let id = self.id.clone();
-    let work = cx.background_executor().spawn(async move { change(&Simctl::default(), &id) });
-    cx.spawn(async move |_, cx| {
-      if let Err(message) = work.await {
-        cx.update(|_| ws_activity::error("device", || format!("Could not {doing}: {message}")));
-      }
-    })
-    .detach();
-  }
-
-  /// Presses a hardware control of the device and shows a notification when that fails; the permission to control the computer is the
-  /// usual reason, and the message says where it is given.
-  fn press(&self, hardware: Hardware, window: &mut Window, cx: &mut Context<Self>) {
-    let work = cx.background_executor().spawn(async move { ws_devices::press(hardware) });
+  /// Does one thing with the device off the interface thread and says so when it fails; a missing permission to control the computer
+  /// is the usual reason for the simulator's hardware buttons, and the message says where it is given.
+  fn act(&self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&Device) -> Result<(), String> + Send + 'static) {
+    let Some(device) = self.device.clone() else { return };
+    let work = cx.background_executor().spawn(async move { change(&device) });
     cx.spawn_in(window, async move |_, cx| {
       if let Err(message) = work.await {
         let _ = cx.update(|window, cx| window.push_notification(crate::failure(message), cx));
       }
     })
     .detach();
+  }
+
+  /// Asks to install the program that sends touches to a simulator, in a dialog that shows how it goes.
+  fn install_touch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let this = cx.weak_entity();
+    let task: Arc<dyn ws_extensions::Task> = Arc::new(crate::touch_setup::InstallAxe);
+    let dialog = cx.new(|_| {
+      crate::task_dialog::TaskDialog::new(task.clone(), move |cx| {
+        let _ = this.update(cx, |this, cx| {
+          if let Some(device) = &mut this.device {
+            device.find_touch();
+          }
+          cx.notify();
+        });
+      })
+    });
+    window.open_dialog(cx, move |surface, _, _| {
+      surface.centered_modal().title(task.title()).close_button(false).overlay_closable(false).p_5().child(dialog.clone())
+    });
   }
 
   /// One round button of the strip beside the screen.
@@ -238,8 +316,34 @@ impl Render for DeviceScreen {
         if width > max_w {
           (width, height) = (max_w, max_w / ratio);
         }
-        let picture = img(frame.clone()).w(width).h(height).flex_none().object_fit(ObjectFit::Contain);
-        picture.into_any_element()
+        let (bounds, owner) = (self.picture.clone(), cx.entity_id());
+        div()
+          .id("device-picture")
+          .test_support()
+          .relative()
+          .w(width)
+          .h(height)
+          .flex_none()
+          .cursor_pointer()
+          .child(img(frame.clone()).size_full().object_fit(ObjectFit::Contain))
+          // Remembers where the picture is, so that a click can be told apart on the device.
+          .child(
+            canvas(
+              |_, _, _| {},
+              move |area, _, _, cx| {
+                if bounds.get() != area {
+                  bounds.set(area);
+                  cx.notify(owner);
+                }
+              },
+            )
+            .absolute()
+            .size_full(),
+          )
+          .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, _| this.pressed = Some((event.position, Instant::now()))))
+          .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| this.release(event.position, window, cx)))
+          .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| this.release(event.position, window, cx)))
+          .into_any_element()
       }
       (_, None) => v_flex()
         .gap_2()
@@ -251,6 +355,8 @@ impl Render for DeviceScreen {
         .into_any_element(),
     };
     let light = self.appearance == Appearance::Light;
+    let android = self.id.starts_with(ws_devices::ANDROID_PREFIX);
+    let untouchable = self.device.as_ref().is_some_and(|device| !device.touchable());
     let current = self.text_size;
     let sizes = this.clone();
     let off = this.clone();
@@ -263,14 +369,26 @@ impl Render for DeviceScreen {
       .border_1()
       .border_color(palette.border)
       .bg(theme.background)
-      // The hardware: the home button and a turn of the device.
+      // The hardware: Android's three keys or the home button, and a turn of the device.
+      .when(android, |strip| {
+        strip.child(Self::strip_button("device-back", "icons/chevron-left.svg", "Back").on_click({
+          let this = this.clone();
+          move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, |device| device.android_key("KEYCODE_BACK")))
+        }))
+      })
       .child(Self::strip_button("device-home", "icons/house.svg", "Home").on_click({
         let this = this.clone();
-        move |_, window, cx| this.update(cx, |this, cx| this.press(Hardware::Home, window, cx))
+        move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, Device::home))
       }))
+      .when(android, |strip| {
+        strip.child(Self::strip_button("device-overview", "icons/square.svg", "Recent apps").on_click({
+          let this = this.clone();
+          move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, |device| device.android_key("KEYCODE_APP_SWITCH")))
+        }))
+      })
       .child(Self::strip_button("device-rotate", "icons/rotate-ccw.svg", "Rotate device").on_click({
         let this = this.clone();
-        move |_, window, cx| this.update(cx, |this, cx| this.press(Hardware::RotateLeft, window, cx))
+        move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, Device::rotate))
       }))
       .child(div().w_5().h_px().my_1().bg(palette.border))
       .child(
@@ -281,7 +399,7 @@ impl Render for DeviceScreen {
         )
         .on_click({
           let this = this.clone();
-          move |_, _, cx| this.update(cx, |this, cx| this.toggle_appearance(cx))
+          move |_, window, cx| this.update(cx, |this, cx| this.toggle_appearance(window, cx))
         }),
       )
       .child(Self::strip_button("device-text-size", "icons/type.svg", "Device text size").dropdown_menu(move |menu, _, _| {
@@ -290,13 +408,17 @@ impl Render for DeviceScreen {
           menu.item(
             PopupMenuItem::new(size.label())
               .checked(size == current)
-              .on_click(move |_, _, cx| sizes.update(cx, |this, cx| this.set_text_size(size, cx))),
+              .on_click(move |_, window, cx| sizes.update(cx, |this, cx| this.set_text_size(size, window, cx))),
           )
         })
       }))
       .child(Self::strip_button("device-screenshot", "icons/camera.svg", "Save screenshot").on_click({
         let this = this.clone();
         move |_, window, cx| this.update(cx, |this, cx| this.save_screenshot(window, cx))
+      }))
+      .child(Self::strip_button("device-split", "icons/columns-2.svg", "Show two devices side by side").on_click({
+        let this = this.clone();
+        move |_, _, cx| this.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Split))
       }))
       .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").dropdown_menu(move |menu, _, _| {
         let (off, back) = (off.clone(), back.clone());
@@ -342,7 +464,29 @@ impl Render for DeviceScreen {
             .absolute()
             .size_full()
           })
-          .child(screen),
+          .child(screen)
+          // A simulator only shows until the program that sends touches is there.
+          .children(untouchable.then(|| {
+            h_flex()
+              .absolute()
+              .bottom_2()
+              .gap_2()
+              .items_center()
+              .px_3()
+              .py_1p5()
+              .rounded_md()
+              .border_1()
+              .border_color(palette.border)
+              .bg(theme.popover)
+              .child(div().text_sm().child("Clicks need AXe."))
+              .child(
+                Button::new("device-install-touch")
+                  .small()
+                  .primary()
+                  .label("Set up")
+                  .on_click(cx.listener(|this, _, window, cx| this.install_touch(window, cx))),
+              )
+          })),
       )
       .child(div().flex_none().h_full().pr_3().flex().items_center().child(strip))
   }

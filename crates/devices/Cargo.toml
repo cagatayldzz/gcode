@@ -1,4 +1,4 @@
-# The controls of an iOS simulator that the window draws itself: its screen as pictures, its look, its text size and its power.
+# The devices the window draws itself, iOS simulators and Android emulators: their screens as pictures, touches, look and power.
 
 [package]
 name = "ws-devices"
@@ -7,7 +7,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Screen and settings of iOS simulators through simctl"
+description = "Screens and controls of iOS simulators and Android emulators"
 
 [lints]
 workspace = true
@@ -17,6 +17,7 @@ doctest = false
 
 [dependencies]
 ws-process.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3.27.0"

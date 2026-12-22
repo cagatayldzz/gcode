@@ -208,7 +208,9 @@ impl Workspace {
           Ok(rows) => {
             let workspace = cx.entity().downgrade();
             let graph = cx.new(|_| CommitGraph { root, workspace, rows: Rc::new(rows), bookmarks_only: false });
-            window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Commit graph").width(px(760.)).p_5().child(graph.clone()));
+            window.open_dialog(cx, move |dialog, _, _| {
+              dialog.centered_modal().title("Commit graph").width(crate::components::MODAL_WIDE).p_5().child(graph.clone())
+            });
           }
           Err(error) => window.push_notification(crate::failure(error), cx),
         }

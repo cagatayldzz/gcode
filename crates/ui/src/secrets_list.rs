@@ -2,7 +2,7 @@
 //! variables to the programs that were given access to them.
 
 use crate::{
-  components::{soft_input, CenteredModal as _},
+  components::{icon_tile, soft_input, CenteredModal as _},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE_SM},
 };
@@ -372,18 +372,13 @@ impl SecretsList {
     };
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (list, names) = (list.clone(), names.clone());
-      alert
-        .centered_modal()
-        .title(format!("Export {} secret(s)?", names.len()))
-        .description(description)
-        .width(px(430.))
-        .confirm()
-        .ok_text("Choose where…")
-        .on_ok(move |_, window, cx| {
+      alert.centered_modal().title(format!("Export {} secret(s)?", names.len())).description(description).confirm().ok_text("Choose where…").on_ok(
+        move |_, window, cx| {
           // Only the confirmed press asks for a destination.
           list.update(cx, |this, cx| this.export(names.clone(), format, String::new(), window, cx));
           true
-        })
+        },
+      )
     });
   }
 
@@ -560,7 +555,6 @@ impl SecretsList {
         .centered_modal()
         .title(title.clone())
         .description("The values are removed from the Keychain. Open terminals keep the values they started with.")
-        .width(px(430.))
         .confirm()
         .ok_text("Delete")
         .ok_variant(ButtonVariant::Danger)
@@ -697,7 +691,7 @@ impl SecretsList {
       .children(self.error.clone().map(|error| Label::new(error).text_size(FONT_SIZE_SM).text_color(theme.danger)))
   }
 
-  /// One row: a checkbox, the icon, the name (or its rename field) and what it holds, the category menu and a menu of actions.
+  /// One row: a checkbox, the icon, the name (or its rename field) and what it holds, who receives it and a menu of actions.
   fn row(&self, item: &ws_hosting::Secret, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let (icon, detail) = match &item.kind {
@@ -710,25 +704,25 @@ impl SecretsList {
     let renaming = self.renaming.as_deref() == Some(item.name.as_str());
     let describing = self.describing.as_deref() == Some(item.name.as_str());
     let description = item.description.clone();
-    let current_label = if current.is_empty() { SharedString::from("No category") } else { SharedString::from(current.clone()) };
+    let palette = colors(cx);
+    let receivers = self.receivers(&item.name, cx);
     let selected = self.selected.contains(&item.name);
     let menu_list = list.clone();
     let name = item.name.clone();
     let model = self.model.clone();
     h_flex()
       .id(SharedString::from(format!("secret-{}", item.name)))
-      .gap_2()
+      .gap_3()
       .items_center()
-      .px_2()
-      .py_1()
-      .rounded_md()
-      .hover(|row| row.bg(theme.muted))
+      .px_3()
+      .py_2()
+      .hover(|row| row.bg(palette.hover))
       .child(
         Checkbox::new(SharedString::from(format!("secret-pick-{}", item.name)))
           .checked(selected)
           .on_click(cx.listener(move |this, checked: &bool, _, cx| this.toggle(&ticked, *checked, cx))),
       )
-      .child(Icon::empty().path(icon).size_4().text_color(theme.muted_foreground))
+      .child(icon_tile(icon, None, &palette))
       .child(if renaming {
         // The row's own field for the new name, with a button that gives up.
         h_flex()
@@ -753,7 +747,7 @@ impl SecretsList {
         v_flex()
           .flex_1()
           .min_w_0()
-          .child(Label::new(item.name.clone()))
+          .child(Label::new(item.name.clone()).font_weight(FontWeight::MEDIUM))
           .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           .when(!describing && !description.is_empty(), |column| column.child(Label::new(description.clone()).text_size(FONT_SIZE_SM)))
           .when(describing, |column| {
@@ -774,48 +768,12 @@ impl SecretsList {
           })
           .into_any_element()
       })
-      .child(if moving {
-        // The row's own field for a category that does not exist yet.
-        div().w_40().flex_none().child(soft_input(&self.move_input, cx)).into_any_element()
-      } else {
-        div()
-          .w_40()
-          .flex_none()
-          .child(
-            Button::new(SharedString::from(format!("secret-move-{}", item.name)))
-              .ghost()
-              .xsmall()
-              .icon(Icon::empty().path("icons/folder-input.svg"))
-              .label(current_label)
-              .tooltip("Move to a category")
-              .dropdown_menu(move |menu, _, _| {
-                let mut menu = menu;
-                for category in &categories {
-                  let (list, name, target) = (list.clone(), moved.clone(), category.clone());
-                  menu = menu.item(
-                    PopupMenuItem::new(category.clone())
-                      .checked(*category == current)
-                      .on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_to(&name, &target, cx))),
-                  );
-                }
-                if !categories.is_empty() {
-                  menu = menu.separator();
-                }
-                let (list_new, name_new) = (list.clone(), started.clone());
-                menu = menu.item(
-                  PopupMenuItem::new("New category…")
-                    .on_click(move |_, window, cx| list_new.update(cx, |this, cx| this.start_moving(name_new.clone(), window, cx))),
-                );
-                if !current.is_empty() {
-                  let (list, name) = (list.clone(), moved.clone());
-                  menu =
-                    menu.item(PopupMenuItem::new("No category").on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_to(&name, "", cx))));
-                }
-                menu
-              }),
-          )
-          .into_any_element()
-      })
+      // Who receives it, without opening its menu.
+      .children(receivers.into_iter().map(|receiver| {
+        div().flex_none().px_1p5().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(receiver)
+      }))
+      // The field for a category that does not exist yet, while one is being typed.
+      .when(moving, |row| row.child(div().w_40().flex_none().child(soft_input(&self.move_input, cx))))
       .child(
         Button::new(SharedString::from(format!("secret-actions-{}", item.name)))
           .ghost()
@@ -826,7 +784,7 @@ impl SecretsList {
             let (rename, replace, delete) = (menu_list.clone(), menu_list.clone(), menu_list.clone());
             let (n1, n2, n3, n4, n5) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
             let (describe, n6) = (menu_list.clone(), name.clone());
-            let menu = menu
+            let mut menu = menu
               .item(
                 PopupMenuItem::new("Rename").on_click(move |_, window, cx| rename.update(cx, |this, cx| this.start_rename(n1.clone(), window, cx))),
               )
@@ -841,6 +799,23 @@ impl SecretsList {
               .item(PopupMenuItem::new("Copy name").on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(n3.clone()));
               }))
+              .separator()
+              .label("Move to");
+            for category in categories.iter().filter(|category| **category != current) {
+              let (list, name, target) = (menu_list.clone(), moved.clone(), category.clone());
+              menu = menu
+                .item(PopupMenuItem::new(category.clone()).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_to(&name, &target, cx))));
+            }
+            let (list_new, name_new) = (menu_list.clone(), started.clone());
+            menu = menu.item(
+              PopupMenuItem::new("New category…")
+                .on_click(move |_, window, cx| list_new.update(cx, |this, cx| this.start_moving(name_new.clone(), window, cx))),
+            );
+            if !current.is_empty() {
+              let (list, name) = (menu_list.clone(), moved.clone());
+              menu = menu.item(PopupMenuItem::new("No category").on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_to(&name, "", cx))));
+            }
+            let menu = menu
               .separator()
               .label("Who may receive it")
               .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Shell), "Shells in every trusted project", cx))
@@ -859,6 +834,25 @@ impl SecretsList {
       )
   }
 
+  /// Short words for who may receive a secret: the kinds of process in every trusted project, and how many projects get it for
+  /// everything. Empty when nobody does.
+  fn receivers(&self, name: &str, cx: &App) -> Vec<String> {
+    let trust = &self.model.read(cx).trust;
+    let grants = trust.grants.iter().filter(|grant| grant.secret == name);
+    let kinds = grants.clone().filter(|grant| grant.project.is_none()).filter_map(|grant| grant.process).map(|process| match process {
+      ProcessKind::Shell => "Shells",
+      ProcessKind::Script => "Scripts",
+      ProcessKind::Agent => "Agents",
+    });
+    let mut words: Vec<String> = kinds.map(str::to_owned).collect();
+    match grants.filter(|grant| grant.project.is_some()).count() {
+      0 => {}
+      1 => words.push("1 project".to_owned()),
+      count => words.push(format!("{count} projects")),
+    }
+    words
+  }
+
   /// The title row of a category: a checkbox that ticks the whole group, a fold toggle, the name and how many secrets it holds.
   fn group_header(&self, category: &str, names: Vec<String>, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
@@ -868,9 +862,10 @@ impl SecretsList {
     let count = names.len();
     let all = names.iter().all(|name| self.selected.contains(name));
     h_flex()
-      .gap_1()
+      .gap_3()
       .items_center()
-      .px_1()
+      .px_3()
+      .py_2p5()
       .child(Checkbox::new(SharedString::from(format!("secret-group-pick-{category}"))).checked(all).on_click(cx.listener(
         move |this, checked: &bool, _, cx| {
           for name in &names {
@@ -893,8 +888,16 @@ impl SecretsList {
           .child(
             Icon::empty().path(if folded { "icons/chevron-right.svg" } else { "icons/chevron-down.svg" }).size_4().text_color(theme.muted_foreground),
           )
-          .child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground))
-          .child(Label::new(count.to_string()).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
+          .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
+          .child(
+            div()
+              .px_1p5()
+              .rounded_md()
+              .bg(colors(cx).surface_alt)
+              .text_size(FONT_SIZE_SM)
+              .text_color(theme.muted_foreground)
+              .child(count.to_string()),
+          ),
       )
   }
 
@@ -1118,20 +1121,12 @@ impl Render for SecretsList {
               .label(if self.adding { "Close" } else { "Add secret" })
               .icon(Icon::empty().path(if self.adding { "icons/x.svg" } else { "icons/plus.svg" }))
               .small()
-              .outline()
+              .primary()
               .on_click(cx.listener(|this, _, _, cx| {
                 this.adding = !this.adding;
                 cx.notify();
               })),
           ),
-      )
-      // Export all keeps the secrets alone; a full backup also holds the settings and projects and can run on a schedule.
-      .child(
-        h_flex().gap_1().items_center().child(Label::new("Settings, projects and secrets together, on a schedule:").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)).child(
-          Button::new("secret-full-backup").label("Full backup").small().ghost().on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(crate::ShowBackupSettings), cx);
-          }),
-        ),
       )
       .when(self.adding, |page| page.child(self.form(cx)))
       .when_some(self.import.as_ref(), |page, draft| page.child(self.import_review(draft, cx)))
@@ -1149,16 +1144,28 @@ impl Render for SecretsList {
         let folded = !searching && self.collapsed.contains(&category);
         let names = rows.iter().map(|item| item.name.clone()).collect();
         v_flex()
-          .gap_1()
+          .rounded_md()
+          .border_1()
+          .border_color(palette.border)
+          .bg(palette.surface)
+          .overflow_hidden()
           .child(self.group_header(&category, names, cx))
           .when(!folded, |group| {
-            group.child(v_flex().p_1().rounded_md().border_1().border_color(palette.border).children(rows.iter().map(|item| self.row(item, cx))))
+            group.children(rows.iter().map(|item| div().border_t_1().border_color(palette.border).child(self.row(item, cx))))
           })
       }))
       .when(total == 0, |list| list.child(Label::new("No secret is stored yet. Add one, or import an .env file.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
       .when(total > 0 && searching && !self.secrets.items.iter().any(|item| matches_filter(item, &query)), |list| {
         list.child(Label::new("No secret matches the filter.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
+      // Export all keeps the secrets alone; a full backup also holds the settings and projects and can run on a schedule.
+      .child(
+        h_flex().gap_1().items_center().child(Label::new("Settings, projects and secrets together, on a schedule:").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)).child(
+          Button::new("secret-full-backup").label("Full backup").small().ghost().on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(crate::ShowBackupSettings), cx);
+          }),
+        ),
+      )
       .child(
         Label::new("Contents stay in the macOS Keychain and are never shown again. A file reaches programs as the path of a private copy. Open terminals keep the values they started with; new terminals get the changes.")
           .text_size(FONT_SIZE_SM)

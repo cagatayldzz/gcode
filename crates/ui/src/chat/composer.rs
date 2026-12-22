@@ -3,6 +3,14 @@
 use super::*;
 
 impl Chat {
+  /// Puts a picture the app took above the text, as a pasted one is.
+  pub(crate) fn attach_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    if !self.images.contains(&path) {
+      self.images.push(path);
+      cx.notify();
+    }
+  }
+
   /// Takes what was dropped on the conversation: pictures wait as thumbnails, other files and folders become chips.
   pub(super) fn dropped(&mut self, paths: &[PathBuf], _window: &mut Window, cx: &mut Context<Self>) {
     let mut pictures = Vec::new();
@@ -263,7 +271,7 @@ impl Chat {
   }
 
   /// The branch checked out where the conversation works.
-  pub(super) fn branch(folder: &Path) -> Option<SharedString> {
+  pub(crate) fn branch(folder: &Path) -> Option<SharedString> {
     // The `HEAD` file answers without opening the repository, which is too slow for drawing.
     let git = folder.join(".git");
     let folder = match std::fs::read_to_string(&git) {

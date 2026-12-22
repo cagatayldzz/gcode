@@ -32,9 +32,14 @@ impl Chat {
               .icon(Icon::empty().path("icons/terminal.svg"))
               .on_click(move |_, _, cx| terminal.update(cx, |this, cx| this.open_terminal_drawer(cx))),
           )
+          .item(PopupMenuItem::new("Browser").icon(Icon::empty().path("icons/globe.svg")).on_click({
+            let chat = chat.clone();
+            move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Browse))
+          }))
           .item(PopupMenuItem::new("Device").icon(Icon::empty().path("icons/smartphone.svg")).action(Box::new(crate::ShowSimulatorPane)))
       });
     let chat = cx.entity();
+    let browse = cx.entity();
     let surfaces = vec![
       Surface {
         id: "chat-surface-terminal",
@@ -42,6 +47,13 @@ impl Chat {
         about: "A shell beside the conversation",
         icon: "icons/terminal.svg",
         open: Box::new(move |_, cx| chat.update(cx, |this, cx| this.open_terminal_drawer(cx))),
+      },
+      Surface {
+        id: "chat-surface-browser",
+        title: "Browser",
+        about: "A page, such as your local server",
+        icon: "icons/globe.svg",
+        open: Box::new(move |_, cx| browse.update(cx, |_, cx| cx.emit(ChatEvent::Browse))),
       },
       Surface {
         id: "chat-surface-device",

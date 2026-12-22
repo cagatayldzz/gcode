@@ -28,6 +28,8 @@ pub struct Invocation {
   label: Option<String>,
   /// What the program reads from its standard input, which is then closed.
   input: Option<String>,
+  /// Run again and again on a timer, so only a slow or impossible run is logged.
+  routine: bool,
 }
 
 // Building.
@@ -43,6 +45,7 @@ impl Invocation {
       limit: DEFAULT_LIMIT,
       label: None,
       input: None,
+      routine: false,
     }
   }
 
@@ -83,6 +86,12 @@ impl Invocation {
   /// The words the activity log uses for this run. Without it the log names only the program.
   pub fn label(mut self, label: impl Into<String>) -> Self {
     self.label = Some(label.into());
+    self
+  }
+
+  /// Marks a run that repeats on a timer: an ordinary end, also an unsuccessful one, is not written to the activity log.
+  pub fn routine(mut self) -> Self {
+    self.routine = true;
     self
   }
 
@@ -182,10 +191,23 @@ fn drain(channel: impl std::io::Read + Send + 'static, limit: usize) -> thread::
   })
 }
 
+/// How long a routine run takes before it is worth a line in the log.
+const LOOK_SLOW_MS: u128 = 2_000;
+
 /// Runs the program to its end and collects what it wrote. A stop request on `cancel` or the time limit ends it and everything it
 /// started. The run is recorded in the activity log with how long it took and how it ended.
 pub fn run(invocation: &Invocation, cancel: Option<&CancelToken>) -> Result<Output, Failure> {
   let label = invocation.label.clone().unwrap_or_else(|| invocation.program.clone());
+  if invocation.routine {
+    // `lsof` ends with an error when it finds nothing, which is an answer here and not a failure.
+    return ws_activity::timed_quiet(
+      "process",
+      LOOK_SLOW_MS,
+      || label,
+      || run_untimed(invocation, cancel),
+      |result| result.as_ref().map_or_else(|failure| format!("not run: {failure}"), |_| "ok".into()),
+    );
+  }
   ws_activity::timed(
     "process",
     || label,

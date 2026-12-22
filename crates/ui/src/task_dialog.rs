@@ -10,7 +10,8 @@ use gpui_kit::{
     label::Label,
     progress::Progress,
     scroll::ScrollableElement as _,
-    v_flex, ActiveTheme as _, WindowExt as _,
+    spinner::Spinner,
+    v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -20,6 +21,9 @@ use std::sync::{
 };
 use ws_extensions::{Task as ExtensionTask, TaskIo};
 
+/// How many of the latest lines are shown under a running step.
+const LATEST_LINES: usize = 3;
+
 /// The most lines of details the dialog keeps; older ones are dropped.
 const MAX_LOG_LINES: usize = 400;
 
@@ -27,6 +31,8 @@ const MAX_LOG_LINES: usize = 400;
 enum Message {
   Log(String),
   Progress(Option<f32>, String),
+  /// The job reached this one of its steps.
+  Step(usize),
   /// A question with the text to read first; the answer goes back through `reply`.
   Review {
     prompt: String,
@@ -46,6 +52,11 @@ impl TaskIo for Channel {
   /// Adds a line to the details.
   fn log(&mut self, line: &str) {
     let _ = self.sender.unbounded_send(Message::Log(line.to_string()));
+  }
+
+  /// Says which step the job is at.
+  fn step(&mut self, index: usize) {
+    let _ = self.sender.unbounded_send(Message::Step(index));
   }
 
   /// Reports how far the job is.
@@ -89,6 +100,8 @@ pub(crate) struct TaskDialog {
   phase: Phase,
   percent: Option<f32>,
   step: SharedString,
+  /// The step of the job's list it is at.
+  reached: usize,
   log: Vec<String>,
   details: bool,
   cancelled: Arc<AtomicBool>,
@@ -105,6 +118,7 @@ impl TaskDialog {
       phase: Phase::Asking,
       percent: None,
       step: SharedString::default(),
+      reached: 0,
       log: Vec::new(),
       details: false,
       cancelled: Arc::new(AtomicBool::new(false)),
@@ -147,6 +161,12 @@ impl TaskDialog {
         self.percent = percent;
         self.step = step.into();
       }
+      Message::Step(index) => {
+        self.reached = index;
+        // The bar belongs to the step that is starting.
+        self.percent = None;
+        self.step = SharedString::default();
+      }
       Message::Review { prompt, text, reply } => self.phase = Phase::Reviewing { prompt: prompt.into(), text: text.into(), reply },
       Message::Done(result) => {
         self.details = result.is_err();
@@ -184,6 +204,61 @@ impl TaskDialog {
   }
 }
 
+impl TaskDialog {
+  /// The steps of the job as a list: the ones done are checked, the one at work turns and carries what it is doing, its bar and the
+  /// latest lines it wrote, and the ones ahead wait.
+  fn step_list(&self, steps: Vec<(String, String)>, cx: &App) -> Div {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let succeeded = matches!(self.phase, Phase::Finished(Ok(())));
+    let failed = matches!(self.phase, Phase::Finished(Err(_)));
+    let working = matches!(self.phase, Phase::Running | Phase::Reviewing { .. });
+    let started = !matches!(self.phase, Phase::Asking);
+    v_flex().gap_3().children(steps.into_iter().enumerate().map(|(index, (name, detail))| {
+      let done = succeeded || (started && index < self.reached);
+      let current = started && !succeeded && index == self.reached;
+      let mark = if done {
+        Icon::empty().path("icons/circle-check.svg").size_5().text_color(theme.success).into_any_element()
+      } else if current && failed {
+        Icon::empty().path("icons/circle-x.svg").size_5().text_color(theme.danger).into_any_element()
+      } else if current && working {
+        Spinner::new().small().into_any_element()
+      } else {
+        div()
+          .size_5()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded_full()
+          .border_1()
+          .border_color(theme.border)
+          .text_xs()
+          .text_color(muted)
+          .child((index + 1).to_string())
+          .into_any_element()
+      };
+      let latest = self.log.iter().rev().take(LATEST_LINES).rev().cloned().collect::<Vec<_>>();
+      h_flex().gap_3().items_start().child(div().flex_none().w_5().pt_0p5().child(mark)).child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_1()
+          .child(Label::new(name).font_weight(FontWeight::MEDIUM).when(!done && !current, |label| label.text_color(muted)))
+          .child(div().text_sm().text_color(muted).child(detail))
+          .when(current && working, |step| {
+            step
+              .when(!self.step.is_empty(), |step| step.child(div().text_sm().child(self.step.clone())))
+              .child(match self.percent {
+                Some(percent) => Progress::new("task-progress").value(percent),
+                None => Progress::new("task-progress").loading(true),
+              })
+              .children(latest.into_iter().map(|line| div().truncate().text_xs().text_color(muted).child(line)))
+          }),
+      )
+    }))
+  }
+}
+
 impl Render for TaskDialog {
   /// Show the question before the job, its progress and details while it runs, and how it ended.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -197,8 +272,11 @@ impl Render for TaskDialog {
     let succeeded = matches!(finished, Some(Ok(())));
     let terms = self.task.terms();
     let muted = cx.theme().muted_foreground;
+    let steps = self.task.steps();
+    let listed = !steps.is_empty();
     let status: SharedString = match &self.phase {
       Phase::Asking => self.task.intro().into(),
+      Phase::Running if listed => format!("Step {} of {}", self.reached + 1, steps.len()).into(),
       Phase::Running => {
         if self.step.is_empty() {
           "Working…".into()
@@ -214,10 +292,11 @@ impl Render for TaskDialog {
     v_flex()
       .gap_3()
       .child(Label::new(status))
+      .when(listed && !reviewing, |body| body.child(self.step_list(steps, cx)))
       .when_some(terms.filter(|_| asking), |body, (label, url)| {
         body.child(Button::new("task-terms").ghost().label(label).on_click(move |_, _, cx| cx.open_url(&url)))
       })
-      .when(running, |body| match self.percent {
+      .when(running && !listed, |body| match self.percent {
         Some(percent) => body.child(Progress::new("task-progress").value(percent)),
         None => body.child(Progress::new("task-progress").loading(true)),
       })

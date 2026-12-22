@@ -15,21 +15,12 @@ pub(super) fn status_meaning(status: Status) -> &'static str {
 }
 
 impl Chat {
-  /// The header: the title with where it works under it, and at the right the verdict, the context figure and, in the drawer, its
+  /// The header: the project and the title as one path, and at the right the verdict, the context figure and, in the drawer, its
   /// buttons.
   pub(super) fn render_header(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let project = self.conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { readable_title(&self.conversation.title) };
-    let mut assistant = self.assistant(cx).map_or_else(|| self.conversation.assistant.clone(), |assistant| assistant.name);
-    // A conversation on an added account says which one.
-    if let Some(account) = self.conversation.account.as_deref().and_then(|id| self.account_name(id, cx)) {
-      assistant = format!("{assistant} · {account}");
-    }
-    let fact = |icon: &'static str, text: SharedString| {
-      h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3().flex_none()).child(div().min_w_0().truncate().child(text))
-    };
     // A narrow column wraps the controls to a line of their own, so that neither side is squeezed out.
     h_flex()
       .flex_none()
@@ -43,28 +34,30 @@ impl Chat {
       .border_b_1()
       .border_color(palette.border)
       .child(
-        v_flex()
+        h_flex()
           .flex_1()
           .min_w_48()
-          .gap_0p5()
-          .child(
-            h_flex()
-              .gap_2()
+          .gap_2()
+          .items_center()
+          .children(self.project.as_ref().map(|project| {
+            let look = crate::components::avatar_look(project, false, cx);
+            div()
+              .size_4()
+              .flex()
+              .flex_none()
               .items_center()
-              .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-              .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
-          )
-          .child(
-            h_flex()
-              .min_w_0()
-              .gap_3()
-              .items_center()
+              .justify_center()
+              .rounded_md()
               .text_xs()
-              .text_color(muted)
-              .child(fact("icons/folder.svg", project.into()))
-              .children(Self::branch(&self.conversation.folder).map(|branch| fact("icons/git-branch.svg", branch)))
-              .child(fact("icons/bot.svg", assistant.into())),
-          ),
+              .bg(crate::theme::raised(palette.surface_alt, cx))
+              .text_color(look.text)
+              .when_some(look.fill, |avatar, fill| avatar.bg(fill))
+              .child(look.letter)
+          }))
+          .children(self.project.as_ref().map(|project| div().flex_none().text_color(muted).child(project.name())))
+          .children(self.project.is_some().then(|| div().flex_none().text_color(muted).child("/")))
+          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+          .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
       .child(
         h_flex()

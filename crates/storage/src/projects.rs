@@ -89,7 +89,7 @@ pub struct Project {
   pub actions: Vec<ProjectAction>,
 }
 
-/// A saved command of a project, run from the title band or by its shortcut.
+/// A saved command of a project, run from the card of a conversation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ProjectAction {
@@ -98,8 +98,6 @@ pub struct ProjectAction {
   pub icon: String,
   /// One line or more for the shell, started in the project's folder.
   pub command: String,
-  /// The shortcut as the keymap writes it, such as `cmd-shift-t`; empty for none.
-  pub key: String,
 }
 
 impl Project {
