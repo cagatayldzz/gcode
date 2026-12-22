@@ -39,6 +39,16 @@ pub(crate) struct Assistant {
   pub icon: SharedString,
 }
 
+/// What is known about the limits of an assistant's account.
+#[derive(Clone)]
+pub(crate) enum Answer {
+  /// It is being asked for the first time.
+  Waiting,
+  /// It was asked and gave no figures.
+  Silent,
+  Said(Usage),
+}
+
 /// What the window shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -58,7 +68,7 @@ pub(crate) fn own_homes() -> Vec<(Agent, PathBuf)> {
 pub(crate) struct UsageView {
   workspace: Entity<Workspace>,
   assistants: Vec<Assistant>,
-  limits: HashMap<String, Usage>,
+  limits: HashMap<String, Answer>,
   homes: Vec<(Agent, PathBuf)>,
   logs: Arc<Mutex<Cache>>,
   /// The replies of the last 90 days; `None` while they are first being read.
@@ -77,14 +87,14 @@ impl UsageView {
   pub(crate) fn new(
     workspace: Entity<Workspace>,
     assistants: Vec<Assistant>,
-    limits: HashMap<String, Usage>,
+    limits: HashMap<String, Answer>,
     homes: Vec<(Agent, PathBuf)>,
     logs: Arc<Mutex<Cache>>,
     cx: &mut Context<Self>,
   ) -> Self {
     // New answers about the limits show while the window is open.
     let heard = cx.observe(&workspace, |this, workspace, cx| {
-      this.limits = workspace.read(cx).usage_limits().clone();
+      this.limits = workspace.read(cx).usage_answers(cx);
       cx.notify();
     });
     let mut view = Self {
@@ -211,7 +221,25 @@ impl UsageView {
       .assistants
       .iter()
       .filter_map(|assistant| {
-        let usage = self.limits.get(&assistant.id)?;
+        let head = h_flex()
+          .gap_2()
+          .items_center()
+          .font_weight(FontWeight::SEMIBOLD)
+          .child(Icon::empty().path(assistant.icon.clone()).size_4())
+          .child(assistant.name.clone());
+        let card = v_flex().px_3().py_2p5().gap_2().rounded_md().border_1().border_color(palette.border).child(head);
+        // Without figures the card says why, so that an account that is signed in does not look forgotten.
+        let note = |id: &str, text: &'static str| {
+          let id = SharedString::from(format!("limit-{id}-{}", assistant.id));
+          div().id(id).test_support().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(text)
+        };
+        let usage = match self.limits.get(&assistant.id)? {
+          Answer::Said(usage) => usage,
+          Answer::Waiting => return Some(card.child(note("waiting", "Reading the limits…"))),
+          Answer::Silent => {
+            return Some(card.child(note("silent", "It gave no limits for this account. They show after its next answer in a conversation.")))
+          }
+        };
         let color = self.look(assistant.agent, cx).2;
         let windows =
           [("5 hours", FIVE_HOURS, usage.limits.five_hours, &usage.five_hours_resets), ("Week", WEEK, usage.limits.week, &usage.week_resets)];
@@ -221,24 +249,7 @@ impl UsageView {
             (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| said.as_deref().and_then(|text| ws_conversation::reset_time(text, now)));
           Some(limit_row(SharedString::from(format!("limit-{}-{title}", assistant.id)), title, limit.used, length, again, said.clone(), color, cx))
         });
-        Some(
-          v_flex()
-            .px_3()
-            .py_2p5()
-            .gap_2()
-            .rounded_md()
-            .border_1()
-            .border_color(palette.border)
-            .child(
-              h_flex()
-                .gap_2()
-                .items_center()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(Icon::empty().path(assistant.icon.clone()).size_4())
-                .child(assistant.name.clone()),
-            )
-            .children(rows),
-        )
+        Some(card.children(rows))
       })
       .collect();
     if cards.is_empty() {

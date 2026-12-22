@@ -205,6 +205,8 @@ impl Workspace {
         window.defer(cx, move |window, cx| pane.read(cx).focus_handle(cx).focus(window, cx));
       }
       Target::Chat(chat) => {
+        // Its card may still be open from before.
+        self.watch_card_changes(chat, cx);
         let chat = chat.clone();
         // The drawer has no row of its own over a conversation: its two buttons join the conversation's header.
         let workspace = cx.entity();

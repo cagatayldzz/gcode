@@ -2,7 +2,7 @@
 
 use super::*;
 use gpui_kit::component::dialog::DialogFooter;
-use ws_terminal::project_scripts::{discover, Script};
+use ws_terminal::project_scripts::{add_tasks, discover, Script};
 
 /// Identifies a script within the project that discovered it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -78,10 +78,10 @@ impl Workspace {
     let work = cx.background_executor().spawn({
       let root = root.clone();
       async move {
-        // The commands of the project's own list (`tasks.json` in its config folder) come with the ones found in its manifests.
+        // The commands of the project's own list (`tasks.json` in its config folder) come with the ones found in its manifests, each once.
         let config = ws_storage::ProjectConfig::load(&root);
         discover(&root).map(|mut scripts| {
-          scripts.extend(config.tasks.into_iter().map(|task| Script::shell_command("project tasks", task.name, task.command)));
+          add_tasks(&mut scripts, config.tasks.into_iter().map(|task| (task.name, task.command)));
           scripts.sort_by(|left, right| (left.source, &left.name).cmp(&(right.source, &right.name)));
           scripts
         })

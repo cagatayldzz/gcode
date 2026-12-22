@@ -416,8 +416,8 @@ pub struct Workspace {
   device_second: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
   /// Two devices stand side by side; the empty half lists the devices to choose from.
   device_split: bool,
-  /// What each assistant said it has used of its limits, by its id.
-  usage: std::collections::HashMap<String, ws_conversation::Usage>,
+  /// What each account was said to have used of its limits; `None` when its assistant was asked and gave no figures.
+  usage: std::collections::HashMap<crate::agent_accounts::Key, Option<ws_conversation::Usage>>,
   /// Asks the assistants again every few minutes.
   _usage: Task<()>,
   /// The full name behind each agent sign-in that says it, by the agent's id and the id of an added account.
@@ -654,6 +654,8 @@ pub struct Workspace {
   commit_generation: Option<commit_box::CommitGeneration>,
   /// The conversations whose work is being committed to a branch or merged, by id, with the job.
   branch_jobs: HashMap<String, Task<()>>,
+  /// Finds a branch name for each conversation that has none; `None` while all have one.
+  naming_branches: Option<Task<()>>,
   /// The push, pull or fetch that is running.
   remote_work: Option<RemoteWork>,
   /// Owns the active remote operation and its progress ticker.
@@ -737,6 +739,8 @@ pub struct Workspace {
   /// The local servers of the project whose card is on screen, and the task that keeps looking for them.
   servers: Vec<ws_process::Server>,
   _servers: Task<()>,
+  /// Counts the changed lines for the card on screen; replaced when another card opens.
+  card_changes: Option<Task<()>>,
   /// The browser of the right panel, and whether it is the surface on screen there.
   /// The tabs of the browser beside the conversations, and which of them is shown.
   browsers: Vec<browser_pane::BrowserTab>,
@@ -797,7 +801,10 @@ impl Workspace {
       |_| ChangeView::new(settings)
     });
     let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
-    let composer_input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands"));
+    let composer_input = cx.new(|cx| {
+      let (fewest, most) = crate::message_box::MESSAGE_LINES;
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder("Ask anything. @ files, $ skills, / commands")
+    });
     let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project"));
@@ -979,6 +986,7 @@ impl Workspace {
       project_status_read: None,
       commit_generation: None,
       branch_jobs: HashMap::new(),
+      naming_branches: None,
       remote_work: None,
       remote_task: None,
       remote_finish: None,
@@ -1121,6 +1129,7 @@ impl Workspace {
       scripts_discovery: None,
       servers: Vec::new(),
       _servers: Self::watch_servers(cx),
+      card_changes: None,
       browsers: Vec::new(),
       side_browser: None,
       drawer_browser: None,

@@ -49,12 +49,14 @@ fn a_branch_is_named_after_the_project() {
     assert_eq!(project_code(name), code, "{name}");
   }
   let dir = repository();
-  assert_eq!(next_work_branch(dir.path(), "gc").unwrap(), "gc-1");
+  assert_eq!(next_work_branch(dir.path(), "gc", &[]).unwrap(), "gc-1");
   for branch in ["gc-2", "gc-10", "gc-notes", "other-40"] {
     git(dir.path(), &["branch", branch]);
   }
   git(dir.path(), &["update-ref", "refs/remotes/origin/gc-12", "HEAD"]);
-  assert_eq!(next_work_branch(dir.path(), "gc").unwrap(), "gc-13");
+  assert_eq!(next_work_branch(dir.path(), "gc", &[]).unwrap(), "gc-13");
+  // A name another conversation keeps is taken, also before its branch exists.
+  assert_eq!(next_work_branch(dir.path(), "gc", &["gc-13".into(), "other-99".into()]).unwrap(), "gc-14");
 }
 
 /// Only the chosen files are on the branch; the folder, the checked-out branch and the index stay as they were.

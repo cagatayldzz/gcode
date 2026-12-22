@@ -1,9 +1,13 @@
 //! The usage button in the toolbar of the thread column, and asking the assistants how much of their limits is taken.
 
 use super::*;
-use crate::{agent_accounts::read_usage, assistants::enabled};
+use crate::{
+  agent_accounts::{read_usage, Key},
+  assistants::enabled,
+  usage_window::Answer,
+};
 use std::time::Duration;
-use ws_conversation::{Limit, LimitAlert, Usage};
+use ws_conversation::{Limit, LimitAlert, Limits};
 
 /// How long after a window opens the first question is asked, so that opening is not slowed by it.
 pub(super) const FIRST: Duration = Duration::from_secs(3);
@@ -20,27 +24,35 @@ impl Workspace {
       loop {
         // Read again each round: the accounts and the assistants in use change in Settings.
         let Ok(asked) = this.update(cx, |this, cx| this.usage_questions(cx)) else { break };
-        for (agent, program, variable, folder) in asked {
-          let id = agent.clone();
-          let answer = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, folder) }).await;
-          let kept = this.update(cx, |this, cx| {
-            // A question that got no answer leaves the last one standing.
-            if let Some(usage) = answer {
-              this.usage.insert(id, usage);
-              cx.notify();
-            }
-          });
-          if kept.is_err() {
-            return;
-          }
+        // All are asked at once, so that one that is slow to answer does not hold the others up.
+        let questions: Vec<Task<()>> = asked
+          .into_iter()
+          .map(|(key, program, variable, folder)| {
+            let this = this.clone();
+            cx.spawn(async move |cx| {
+              let agent = key.0.clone();
+              let answer = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, folder) }).await;
+              let _ = this.update(cx, |this, cx| {
+                // A question that got no answer leaves the last one standing.
+                let known = this.usage.entry(key).or_default();
+                if answer.is_some() {
+                  *known = answer;
+                }
+                cx.notify();
+              });
+            })
+          })
+          .collect();
+        for question in questions {
+          question.await;
         }
         cx.background_executor().timer(ROUND).await;
       }
     })
   }
 
-  /// What to ask: the assistant, its program, and where the sign-in of the chosen account is.
-  fn usage_questions(&self, cx: &App) -> Vec<(String, String, String, Option<PathBuf>)> {
+  /// What to ask: the assistant with the chosen account, its program, and where the sign-in of that account is.
+  fn usage_questions(&self, cx: &App) -> Vec<(Key, String, String, Option<PathBuf>)> {
     let preferences = &self.settings.read(cx).preferences;
     if !preferences.check_updates || ws_simulations::is_active(cx) {
       return Vec::new();
@@ -50,8 +62,9 @@ impl Workspace {
       .filter(|assistant| matches!(assistant.id.as_str(), "claude" | "codex"))
       .filter_map(|assistant| {
         let variable = assistant.account.as_ref()?.variable.clone();
-        let folder = preferences.agents.selected_account(&assistant.id).map(ws_storage::AgentAccount::folder);
-        Some((assistant.id, assistant.program, variable, folder))
+        let account = preferences.agents.selected_account(&assistant.id);
+        let (id, folder) = (account.map(|account| account.id.clone()), account.map(ws_storage::AgentAccount::folder));
+        Some(((assistant.id, id), assistant.program, variable, folder))
       })
       .collect()
   }
@@ -70,7 +83,7 @@ impl Workspace {
 
   /// The agent and the added account in use: those of the conversation shown, else of the one being written, else the ones a new
   /// conversation would start with.
-  fn active_account(&self, cx: &App) -> Option<crate::agent_accounts::Key> {
+  fn active_account(&self, cx: &App) -> Option<Key> {
     if let Some(chat) = &self.shown_chat {
       let conversation = &chat.read(cx).conversation;
       return Some((conversation.assistant.clone(), conversation.account.clone()));
@@ -88,18 +101,11 @@ impl Workspace {
 
   /// How much of its 5-hour limit the active account has used, from what its conversations reported and what the agent last answered.
   fn active_five_hours(&self, cx: &App) -> Option<Limit> {
-    let (agent, account) = self.active_account(cx)?;
-    let now = crate::usage_window::now();
-    let reported = self.account_limits(&agent, account.as_deref(), cx).five_hours;
-    // Only the account chosen in Settings is asked, so its answer says nothing about a conversation on another one.
-    let selected = self.settings.read(cx).preferences.agents.selected_account(&agent).map(|chosen| chosen.id.as_str());
-    let answered = self.usage.get(&agent).filter(|_| selected == account.as_deref()).and_then(|usage| {
-      let limit = usage.limits.five_hours?;
-      // Claude Code says in words when the window starts over; as a time it can be compared and counted down.
-      let said = usage.five_hours_resets.as_deref().and_then(|text| ws_conversation::reset_time(text, now));
-      Some(Limit { resets_at: if limit.resets_at > 0 { limit.resets_at } else { said.unwrap_or(0) }, ..limit })
-    });
-    ws_conversation::current_limit(reported.into_iter().chain(answered), now)
+    let key = self.active_account(cx)?;
+    let reported = self.account_limits(&key.0, key.1.as_deref(), cx);
+    // Answers are kept by account, so one about another account is never taken for this one's.
+    let answered = self.usage.get(&key).cloned().flatten().unwrap_or_default();
+    answered.with_reported(reported, crate::usage_window::now()).limits.five_hours
   }
 
   /// The note between the project filter and the usage button once half of the active agent's 5-hour limit is used. It only informs:
@@ -154,7 +160,11 @@ impl Workspace {
     }
     let logs = self.usage_logs.clone();
     let workspace = cx.entity();
-    let limits = self.usage.clone();
+    // An account that was not asked yet, such as one chosen a moment ago, is asked now and not at the next round.
+    if self.usage_answers(cx).values().any(|answer| !matches!(answer, Answer::Said(_))) {
+      self.refresh_usage(cx);
+    }
+    let limits = self.usage_answers(cx);
     let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
     let width = window.rem_size() * 40.;
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Usage").width(width).p_5().child(view.clone()));
@@ -165,8 +175,20 @@ impl Workspace {
     self._usage = Self::watch_usage(Duration::ZERO, cx);
   }
 
-  /// The limits as they were last answered, by assistant.
-  pub(crate) fn usage_limits(&self) -> &std::collections::HashMap<String, Usage> {
-    &self.usage
+  /// What is known about the limits of the account in use of each assistant that can be asked.
+  pub(crate) fn usage_answers(&self, cx: &App) -> HashMap<String, Answer> {
+    let now = crate::usage_window::now();
+    let questions = self.usage_questions(cx).into_iter();
+    let answers = questions.map(|(key, ..)| {
+      let answered = self.usage.get(&key);
+      let usage = answered.cloned().flatten().unwrap_or_default().with_reported(self.account_limits(&key.0, key.1.as_deref(), cx), now);
+      let answer = match (usage.limits == Limits::default(), answered) {
+        (false, _) => Answer::Said(usage),
+        (true, None) => Answer::Waiting,
+        (true, Some(_)) => Answer::Silent,
+      };
+      (key.0, answer)
+    });
+    answers.collect()
   }
 }

@@ -1,6 +1,6 @@
 //! The two statuses that change the repository: *On branch* commits the work of a conversation to a branch, *Merged* commits what is
-//! left of finished work and merges that branch into the main one. The branch is the checked-out one when that is not the main one,
-//! else a new one named after the project. Both ask in a dialog first, and the status follows only when Git is done.
+//! left of finished work and merges that branch into the checked-out one. Every conversation has a branch of its own, whose name (after
+//! the project) is kept for it from the start. Both ask in a dialog first, and the status follows only when Git is done.
 
 use super::commit_box::commit_key_store;
 use super::*;
@@ -27,6 +27,18 @@ struct BranchPlan {
   offers: Vec<Offer>,
   /// How many commits the branch already has that its base lacks.
   commits: usize,
+}
+
+/// What decides which branch the work of a conversation goes to.
+struct BranchNames {
+  /// Its branch that still waits to be merged.
+  open: Option<WorkBranch>,
+  /// The name kept for its branch.
+  kept: Option<String>,
+  /// The code of the project, for a new name.
+  code: String,
+  /// The names other conversations keep or use.
+  taken: Vec<String>,
 }
 
 /// What follows once the work is committed to its branch.
@@ -92,16 +104,16 @@ fn settled(path: &Path) -> PathBuf {
 
 /// Reads what can be committed: the changed files of the folder that the branch lacks, those of the conversation (`own`) ticked. `others` are the files
 /// other open conversations of the same folder wrote.
-fn plan_branch(folder: &Path, open: Option<WorkBranch>, code: &str, own: &[PathBuf], others: &[PathBuf]) -> Result<BranchPlan, String> {
+fn plan_branch(folder: &Path, names: BranchNames, own: &[PathBuf], others: &[PathBuf]) -> Result<BranchPlan, String> {
+  let BranchNames { open, kept, code, taken } = names;
   let current = ws_git::checked_out_branch(folder).ok_or("Open a Git repository with a branch checked out first.")?;
   // Further work goes on top of the branch that still waits, unless somebody removed it.
   let open = open.filter(|open| ws_git::has_branch(folder, &open.name));
-  let main = ws_git::main_branch(folder).unwrap_or_else(|| current.clone());
-  let (branch, base) = match open {
-    Some(open) => (open.name, open.base),
-    // A branch the user opened for the work is the branch of the work.
-    None if current != main => (current.clone(), main),
-    None => (ws_git::next_work_branch(folder, code)?, current.clone()),
+  let (branch, base) = match (open, kept.filter(|name| !ws_git::has_branch(folder, name))) {
+    (Some(open), _) => (open.name, open.base),
+    (None, Some(kept)) => (kept, current.clone()),
+    // The kept name was used up by a merged branch, or somebody made a branch of that name meanwhile.
+    (None, None) => (ws_git::next_work_branch(folder, &code, &taken)?, current.clone()),
   };
   let summary = ws_git::summary(folder).ok_or("The changes of the project could not be read.")?;
   if !summary.is_known() {
@@ -147,6 +159,66 @@ fn counted(count: usize, noun: &str) -> String {
 }
 
 impl Workspace {
+  /// The branch names of every conversation, so that no two get the same one.
+  fn taken_branches(&self, cx: &App) -> Vec<String> {
+    let names = self.chats.iter().flat_map(|chat| {
+      let conversation = &chat.read(cx).conversation;
+      [conversation.branch.as_ref().map(|branch| branch.name.clone()), conversation.branch_name.clone()]
+    });
+    names.flatten().collect()
+  }
+
+  /// The code the branches of a project start with.
+  fn branch_code(&self, project: &Path) -> String {
+    let entry = self.projects.projects.iter().find(|entry| entry.path == project);
+    ws_git::project_code(&entry.map_or_else(|| Project::new(project.to_owned()).name(), Project::name))
+  }
+
+  /// Keeps a branch name for every conversation that has none yet, the oldest first. One after the other, since each name depends on
+  /// those before it; a conversation outside a repository is passed over. Conversations added meanwhile have their turn too.
+  pub(super) fn keep_branch_names(&mut self, cx: &mut Context<Self>) {
+    if self.naming_branches.is_some() {
+      return;
+    }
+    self.naming_branches = Some(cx.spawn(async move |this, cx| {
+      let mut passed: HashSet<String> = HashSet::new();
+      loop {
+        let next = this.update(cx, |this, cx| {
+          let waiting = this.chats.iter().filter(|chat| {
+            let conversation = &chat.read(cx).conversation;
+            conversation.own_branch().is_none() && !passed.contains(&conversation.id)
+          });
+          let next = waiting.min_by_key(|chat| chat.read(cx).conversation.updated).cloned();
+          // Cleared in the same step that finds nothing left, so that a conversation added next starts a new round.
+          if next.is_none() {
+            this.naming_branches = None;
+          }
+          next.map(|chat| {
+            let conversation = &chat.read(cx).conversation;
+            let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
+            (chat.downgrade(), id, folder, this.branch_code(&conversation.project), this.taken_branches(cx))
+          })
+        });
+        let Ok(Some((chat, id, folder, code, taken))) = next else { return };
+        let name = cx.background_executor().spawn(async move { ws_git::next_work_branch(&folder, &code, &taken) }).await;
+        passed.insert(id);
+        let Ok(name) = name else { continue };
+        let kept = this.update(cx, |_, cx| {
+          let _ = chat.update(cx, |chat, cx| {
+            // Its work may have been committed while the name was looked for.
+            if chat.conversation.own_branch().is_none() {
+              chat.keep_branch_name(name, cx);
+            }
+          });
+          cx.notify();
+        });
+        if kept.is_err() {
+          return;
+        }
+      }
+    }));
+  }
+
   /// Whether a job on the repository can start for this conversation; says why when it cannot.
   fn can_change_branch(&self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let conversation = &chat.read(cx).conversation;
@@ -226,8 +298,13 @@ impl Workspace {
   ) {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
-    let (own, open) = (conversation.own_files(), conversation.open_branch().cloned());
-    let name = self.projects.projects.iter().find(|entry| entry.path == project).map_or_else(|| Project::new(project).name(), Project::name);
+    let own = conversation.own_files();
+    let names = BranchNames {
+      open: conversation.open_branch().cloned(),
+      kept: conversation.branch_name.clone(),
+      code: self.branch_code(&project),
+      taken: self.taken_branches(cx),
+    };
     // Files are committed whole, so the user is told when one also holds the unfinished work of another conversation.
     let others: Vec<PathBuf> = self
       .chats
@@ -239,7 +316,7 @@ impl Workspace {
       .collect();
     self.run_branch_job(
       id,
-      move || plan_branch(&folder, open, &ws_git::project_code(&name), &own, &others),
+      move || plan_branch(&folder, names, &own, &others),
       move |this, plan, window, cx| done(this, chat, plan, window, cx),
       window,
       cx,

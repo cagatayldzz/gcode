@@ -144,6 +144,17 @@ pub fn discover(root: &Path) -> Result<Vec<Script>, String> {
   Ok(scripts)
 }
 
+/// Add the commands a project lists itself, as names and command lines, to the ones found in its manifests. A command already
+/// listed under the same name is left out: it would run the same thing, and the manifest's entry also knows its body.
+pub fn add_tasks(scripts: &mut Vec<Script>, tasks: impl IntoIterator<Item = (String, String)>) {
+  for (name, command) in tasks {
+    // Both must match: the same name with another command is a different choice for the user.
+    if !scripts.iter().any(|known| known.name == name && known.command() == command.trim()) {
+      scripts.push(Script::shell_command("project tasks", name, command));
+    }
+  }
+}
+
 /// Read a script manifest if present while preserving real filesystem errors.
 fn read_manifest(path: &Path) -> io::Result<Option<String>> {
   let metadata = match path.metadata() {

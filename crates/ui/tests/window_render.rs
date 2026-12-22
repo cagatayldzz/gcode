@@ -2198,6 +2198,27 @@ fn a_saved_conversation_opens_from_the_activity_list(cx: &mut TestAppContext) {
     assert!(window.try_find("chat-card-button").is_some());
   })
   .unwrap();
+
+  // The box grows with its text up to eight lines and keeps that height for more; it starts at three.
+  let mut typed = 1;
+  let mut height_with = |lines: usize, cx: &mut TestAppContext| {
+    while typed < lines {
+      cx.simulate_keystrokes(handle, "x shift-enter");
+      typed += 1;
+    }
+    draw_every_window(cx);
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      f32::from(window.find("message-box").bounds().size.height)
+    })
+    .unwrap()
+  };
+  let (three, four, eight, twelve) = (height_with(3, cx), height_with(4, cx), height_with(8, cx), height_with(12, cx));
+  let line = four - three;
+  assert!(line > 10., "a fourth line makes the box taller: {three} and {four}");
+  assert!((eight - three - 5. * line).abs() < 2., "eight lines show: {three}, {eight}, a line is {line}");
+  assert_eq!(eight, twelve, "more text scrolls");
 }
 
 // The rail's terminal belongs to no project: it opens beside the project's own terminals and gives way to them again.
@@ -2277,6 +2298,147 @@ fn the_session_column_alerts_about_the_five_hour_limit(cx: &mut TestAppContext) 
     })
     .unwrap();
   }
+}
+
+/// The usage window says that an assistant gave no figures, and shows them once it does.
+#[gpui_kit::test]
+fn the_usage_window_explains_missing_limits(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let program = data.path().join("claude_usage.sh");
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Only the stand-in is asked, never a program of this computer.
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  // Not a number, so the answer holds no figures.
+  fs::write(data.path().join("used"), "?").unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("usage-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_some(), "the card says that there are no figures");
+    fs::write(data.path().join("used"), "42").unwrap();
+    window.click("usage-refresh", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_none(), "the figures take the place of the note");
+  })
+  .unwrap();
+}
+
+/// Conversations of one folder each keep a branch name of their own, and the folder stays on its branch without new ones.
+#[gpui_kit::test]
+fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  let repository = git2::Repository::init(&project).unwrap();
+  repository.set_head("refs/heads/main").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  for (id, updated) in [("8", 2), ("9", 1)] {
+    let saved = serde_json::json!({
+      "id": id, "project": project, "folder": project, "title": "Talk", "assistant": "claude", "updated": updated,
+      "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  draw_every_window(cx);
+  let mut names: Vec<String> = fs::read_dir(data.path().join("conversations"))
+    .unwrap()
+    .map(|entry| serde_json::from_slice::<serde_json::Value>(&fs::read(entry.unwrap().path()).unwrap()).unwrap())
+    .map(|saved| saved["branch_name"].as_str().expect("a kept name").to_owned())
+    .collect();
+  names.sort();
+  assert_eq!(names, ["pr-1", "pr-2"]);
+  assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
+  assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
+}
+
+/// The attached pictures fill the width of the card in rows of four, and the button under them is exactly as wide.
+#[gpui_kit::test]
+fn the_pictures_of_a_conversation_and_their_button_share_both_edges(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  // One more than the card shows at first, so that it offers the rest.
+  let names: Vec<String> = (1..=9).map(|number| format!("{number}.png")).collect();
+  for name in &names {
+    fs::write(project.join(name), "").unwrap();
+  }
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let text = names.iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(" ");
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Pictures", "assistant": "claude",
+    "items": [{ "kind": "user", "text": text, "at": 1 }, { "kind": "reply", "text": "Seen", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tile = |name: &str| window.find(gpui_kit::SharedString::from(format!("source:{}", project.join(name).display()))).bounds();
+    let (first, fourth, fifth, button) = (tile("1.png"), tile("4.png"), tile("5.png"), window.find("summary-all").bounds());
+    let near = |one: gpui_kit::Pixels, other: gpui_kit::Pixels| (f32::from(one) - f32::from(other)).abs() < 1.;
+    assert!(near(first.top(), fourth.top()) && fifth.top() > first.bottom(), "four stand in a row");
+    assert!(near(first.size.width, first.size.height), "a picture is square: {first:?}");
+    assert!(near(first.left(), button.left()) && near(fourth.right(), button.right()), "{first:?} to {fourth:?} over {button:?}");
+  })
+  .unwrap();
 }
 
 /// The new conversation window draws, its model card opens, and a star put on a model is kept in the preferences.
@@ -2463,8 +2625,16 @@ fn finished_work_is_merged_after_a_dialog(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.executor().advance_clock(std::time::Duration::from_millis(500));
   draw_every_window(cx);
+  // The card says how many lines are uncommitted as soon as it opens.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-changed-lines").is_some(), "the changed lines are counted");
     window.click("chat-approve", cx);
   })
   .unwrap();
@@ -2476,6 +2646,14 @@ fn finished_work_is_merged_after_a_dialog(cx: &mut TestAppContext) {
   draw_every_window(cx);
   assert_eq!(git(&["show", "main:a.txt"]), "two");
   assert_eq!(git(&["status", "--porcelain"]), "");
+  // With everything committed the next count leaves the row without numbers.
+  cx.executor().advance_clock(std::time::Duration::from_secs(4));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-changed-lines").is_none(), "nothing is uncommitted any more");
+  })
+  .unwrap();
   let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/8.json")).unwrap()).unwrap();
   assert_eq!((&kept["status"], &kept["branch"]["merged"]), (&serde_json::json!("merged"), &serde_json::json!(true)));
 }

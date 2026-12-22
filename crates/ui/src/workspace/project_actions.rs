@@ -3,7 +3,7 @@
 use super::*;
 use crate::project_action_form::{ActionForm, ActionSaved};
 use ws_storage::ProjectAction;
-use ws_terminal::project_scripts::{discover, Script};
+use ws_terminal::project_scripts::{add_tasks, discover, Script};
 
 impl Workspace {
   /// The actions of the project at `root`.
@@ -28,12 +28,10 @@ impl Workspace {
       async move {
         let tasks = ws_storage::ProjectConfig::load(&root).tasks;
         // A manifest that cannot be read only leaves the list short: the command can still be typed.
-        let found = discover(&root).unwrap_or_default();
-        found
-          .into_iter()
-          .map(|script| (script.name.clone(), script.command()))
-          .chain(tasks.into_iter().map(|task| (task.name, task.command)))
-          .collect::<Vec<_>>()
+        let mut found = discover(&root).unwrap_or_default();
+        // A task that repeats a script of a manifest is offered once.
+        add_tasks(&mut found, tasks.into_iter().map(|task| (task.name, task.command)));
+        found.into_iter().map(|script| (script.name.clone(), script.command())).collect::<Vec<_>>()
       }
     });
     cx.spawn_in(window, async move |this, cx| {

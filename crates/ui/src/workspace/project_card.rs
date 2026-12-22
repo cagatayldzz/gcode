@@ -1,10 +1,24 @@
 //! What the card beside a conversation lists about its project, and what its rows do.
 
+use super::activity::Target;
+use super::git_panel::{LINE_COUNTS_INTERVAL, LINE_COUNTS_LIMIT};
 use super::*;
-use crate::components::CardRequest;
+use crate::{chat::Chat, components::CardRequest};
 
 /// How often the local servers are looked for while a card is on screen.
 const LOOK_EVERY: Duration = Duration::from_secs(3);
+
+/// The lines added and removed in all uncommitted files of a folder. `None` when nothing changed, when the state cannot be read, and
+/// when so many files changed that counting them again and again would be slow.
+fn changed_lines(folder: &Path) -> Option<(usize, usize)> {
+  let (files, _) = ws_git::quick_status(folder)?;
+  if files == 0 || files > LINE_COUNTS_LIMIT {
+    return None;
+  }
+  // The counts are read from the top of the repository, which a project may be a folder of.
+  let counts = ws_git::line_counts(&ws_git::repository_root(folder).ok()?);
+  Some(counts.values().fold((0, 0), |(added, removed), (more, less)| (added + more, removed + less)))
+}
 
 impl Workspace {
   /// The project of the card on screen: that of the open conversation, or of the one being written.
@@ -55,6 +69,33 @@ impl Workspace {
         return;
       }
     })
+  }
+
+  /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. They are counted off the
+  /// interface thread, one count at a time, and only while the card is on screen; showing the conversation again starts it anew.
+  pub(super) fn watch_card_changes(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
+    let chat = chat.downgrade();
+    self.card_changes = Some(cx.spawn(async move |this, cx| loop {
+      let folder = this.read_with(cx, |this, cx| {
+        let chat = chat.upgrade()?;
+        // A conversation is on screen in its own place or in the drawer of the activity page.
+        let shown = this.shown_chat.as_ref() == Some(&chat) || this.activity_drawer == Some(Self::session_id(&Target::Chat(chat.clone())));
+        let chat = chat.read(cx);
+        (shown && chat.summary_open).then(|| chat.conversation.folder.clone())
+      });
+      let Ok(Some(folder)) = folder else { return };
+      let totals = cx.background_executor().spawn(async move { changed_lines(&folder) }).await;
+      let told = chat.update(cx, |chat, cx| {
+        if chat.changed_lines != totals {
+          chat.changed_lines = totals;
+          cx.notify();
+        }
+      });
+      if told.is_err() {
+        return;
+      }
+      cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
+    }));
   }
 
   /// Does what a row of the card asked, for the project of that card.

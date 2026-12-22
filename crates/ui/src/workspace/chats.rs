@@ -19,6 +19,7 @@ impl Workspace {
         for conversation in saved {
           this.add_chat(conversation, window, cx);
         }
+        this.keep_branch_names(cx);
         cx.notify();
       });
     })
@@ -49,6 +50,7 @@ impl Workspace {
         }
         cx.notify();
       }
+      ChatEvent::DetailsOpened => this.watch_card_changes(chat, cx),
       ChatEvent::Review => {
         let project = chat.read(cx).conversation.project.clone();
         this.enter_chat_project(project, window, cx);
@@ -100,6 +102,7 @@ impl Workspace {
   /// Starts a conversation with its first message and shows it.
   pub(super) fn begin_chat(&mut self, conversation: Conversation, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let chat = self.add_chat(conversation, window, cx);
+    self.keep_branch_names(cx);
     self.show_chat(&chat, window, cx);
     // Starting one is a choice of its project, unlike reading one.
     let project = chat.read(cx).conversation.project.clone();
@@ -120,6 +123,8 @@ impl Workspace {
     }
     self.shown_chat = Some(chat.clone());
     self.sync_card(cx);
+    // Its own lines are counted at once when its card is open.
+    self.watch_card_changes(chat, cx);
     chat.update(cx, |chat, cx| {
       chat.conversation.unseen = false;
       // A conversation opens on its newest message.
@@ -147,6 +152,8 @@ impl Workspace {
       return Err("The folder of this conversation is gone.".into());
     }
     let mut arguments = assistant.chat.clone();
+    // Switching the branch would change it under the user and every other conversation of the folder.
+    arguments.extend(crate::assistants::folder_instructions(&assistant));
     let chosen = [(&assistant.models, &conversation.model), (&assistant.modes, &conversation.mode), (&assistant.efforts, &conversation.effort)];
     for (choices, name) in chosen {
       let choice = name.as_ref().and_then(|name| choices.iter().find(|choice| &choice.name == name));

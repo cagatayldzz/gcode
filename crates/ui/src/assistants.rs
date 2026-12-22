@@ -24,6 +24,9 @@ pub(crate) struct Assistant {
   /// The option that goes on with an earlier session.
   #[serde(default)]
   pub resume_flag: Option<String>,
+  /// The option that adds to what the assistant is told before the first message.
+  #[serde(default)]
+  pub instructions_flag: Option<String>,
   /// How the program is asked for its models; without it the list below is all there is.
   #[serde(default)]
   pub catalog: Option<CatalogSource>,
@@ -84,6 +87,14 @@ pub(crate) struct Choice {
   /// A further model, shown when more are asked for.
   #[serde(default)]
   pub more: bool,
+}
+
+/// What a conversation is told about the folder it shares: the checked-out branch stays, and the app puts the work on a branch.
+const SHARED_FOLDER: &str = include_str!("../assets/shared_folder.md");
+
+/// The options that tell an assistant how to work in the shared folder; none for a program that takes no instructions.
+pub(crate) fn folder_instructions(assistant: &Assistant) -> Vec<String> {
+  assistant.instructions_flag.iter().flat_map(|flag| [flag.clone(), SHARED_FOLDER.trim().to_string()]).collect()
 }
 
 /// Every known assistant.

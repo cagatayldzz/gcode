@@ -70,6 +70,7 @@ impl Workspace {
   /// Adds a conversation and sends its first message, leaving what is on screen as it is.
   fn start_quietly(&mut self, conversation: Conversation, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let chat = self.add_chat(conversation, window, cx);
+    self.keep_branch_names(cx);
     chat.update(cx, |chat, cx| chat.send(message, cx));
     cx.notify();
   }

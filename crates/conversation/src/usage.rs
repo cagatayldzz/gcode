@@ -104,6 +104,26 @@ pub struct Usage {
   pub week_resets: Option<String>,
 }
 
+impl Usage {
+  /// This answer together with what conversations on the same account `reported`: for each window the reading that holds at `now`.
+  /// An answer may leave the windows out, and then the reports are all there is.
+  pub fn with_reported(self, reported: Limits, now: u64) -> Self {
+    let merge = |answered: Option<Limit>, said: Option<&str>, reported: Option<Limit>| {
+      // Claude Code says in words when a window starts over; as a time it can be compared.
+      let answered = answered.map(|limit| match limit.resets_at {
+        0 => Limit { resets_at: said.and_then(|text| reset_time(text, now)).unwrap_or(0), ..limit },
+        _ => limit,
+      });
+      current_limit(answered.into_iter().chain(reported), now)
+    };
+    let limits = Limits {
+      five_hours: merge(self.limits.five_hours, self.five_hours_resets.as_deref(), reported.five_hours),
+      week: merge(self.limits.week, self.week_resets.as_deref(), reported.week),
+    };
+    Self { limits, ..self }
+  }
+}
+
 /// Reads the answer of `claude -p /usage --output-format json`: a line per window, `Current session: 42% used · … · resets …`.
 pub fn parse_claude(line: &str) -> Option<Usage> {
   let value: Value = serde_json::from_str(line).ok()?;

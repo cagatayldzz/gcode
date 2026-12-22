@@ -76,17 +76,18 @@ pub fn project_code(name: &str) -> String {
   }
 }
 
-/// The next free branch of a project: its code and the number after the highest one used here or on a remote.
-pub fn next_work_branch(path: &Path, code: &str) -> Result<String, String> {
+/// The next free branch of a project: its code and the number after the highest one used here, on a remote or among `taken`, the
+/// names that conversations keep for branches still to be made.
+pub fn next_work_branch(path: &Path, code: &str, taken: &[String]) -> Result<String, String> {
   let repository = Repository::discover(path).map_err(message)?;
-  let mut highest = 0_u64;
+  let number = |name: &str| name.strip_prefix(code)?.strip_prefix('-')?.parse::<u64>().ok();
+  let mut highest = taken.iter().filter_map(|name| number(name)).max().unwrap_or(0);
   for branch in repository.branches(None).map_err(message)? {
     let (branch, kind) = branch.map_err(message)?;
     let Some(name) = branch.name().ok().map(str::to_owned) else { continue };
     // The name of a remote branch starts with the remote.
     let name = if kind == BranchType::Remote { name.split_once('/').map_or(name.as_str(), |(_, name)| name) } else { name.as_str() };
-    let number = name.strip_prefix(code).and_then(|rest| rest.strip_prefix('-')).and_then(|number| number.parse::<u64>().ok());
-    highest = highest.max(number.unwrap_or(0));
+    highest = highest.max(number(name).unwrap_or(0));
   }
   Ok(format!("{code}-{}", highest.saturating_add(1)))
 }

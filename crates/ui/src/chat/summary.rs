@@ -22,6 +22,9 @@ use ws_conversation::Item;
 /// How many sources show before "View all".
 const SOURCES_SHOWN: usize = 8;
 
+/// How many pictures stand side by side; together they are as wide as the other content of the card.
+const PICTURE_COLUMNS: u16 = 4;
+
 impl Chat {
   /// The files attached to the messages, and to the one being written, each once.
   fn sources(&self, cx: &App) -> Vec<PathBuf> {
@@ -70,8 +73,10 @@ impl Chat {
     let shown = path.clone();
     div()
       .id(SharedString::from(format!("source:{}", path.display())))
-      .size_12()
-      .flex_none()
+      .test_support()
+      // As wide as its column of the grid, and square.
+      .w_full()
+      .aspect_square()
       .rounded_md()
       .overflow_hidden()
       .border_1()
@@ -125,6 +130,8 @@ impl Chat {
       .ghost()
       .small()
       .icon(IconName::Plus)
+      // Pulled out by the room around its icon, so that the plus and not the empty button ends level with the rows.
+      .mr_neg_1p5()
       .tooltip("Attach files")
       .on_click(cx.listener(move |_, _, window, cx| mention_files(input.clone(), folder.clone(), false, window, cx)));
     let total = given.len();
@@ -137,17 +144,30 @@ impl Chat {
     let (pictures, others): (Vec<_>, Vec<_>) = given.into_iter().take(shown).partition(|path| is_image(path));
     if !pictures.is_empty() {
       let tiles = pictures.into_iter().map(|path| Self::source_thumbnail(path, cx));
-      sources = sources.child(h_flex().flex_wrap().gap_1p5().px_2().pb_1().children(tiles));
+      sources = sources.child(div().grid().grid_cols(PICTURE_COLUMNS).gap_1p5().px_2().pb_1().children(tiles));
     }
     sources = sources.children(others.into_iter().map(|path| self.file_row("source", path, "icons/file.svg", cx)));
     if total > SOURCES_SHOWN {
       let label = if self.sources_all { "View less" } else { "View all" };
-      sources = sources.child(Self::summary_row("summary-all".into(), "icons/link.svg", label.to_string(), cx).text_color(muted).on_click(
-        cx.listener(|this, _, _, cx| {
+      // As wide as the pictures over it: the margin is the inset of the content, so the fill does not reach past them.
+      let toggle = h_flex()
+        .id("summary-all")
+        .test_support()
+        .mx_2()
+        .h_7()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .cursor_pointer()
+        .text_size(FONT_SIZE_SM)
+        .text_color(muted)
+        .hover(|row| row.bg(palette.hover))
+        .child(label)
+        .on_click(cx.listener(|this, _, _, cx| {
           this.sources_all = !this.sources_all;
           cx.notify();
-        }),
-      ));
+        }));
+      sources = sources.child(toggle);
     }
 
     // The project's actions and servers, and the changes of the conversation.
@@ -163,6 +183,18 @@ impl Chat {
     let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Actions")).children(action_rows(&self.actions, act, cx));
     let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(branch).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
+        // How much changed stands at the end of the row, in the colors of the list the row opens.
+        .children(self.changed_lines.map(|(added, removed)| {
+          h_flex()
+            .id("summary-changed-lines")
+            .test_support()
+            .flex_none()
+            .ml_auto()
+            .gap_1()
+            .text_size(FONT_SIZE_SM)
+            .child(div().text_color(palette.new).child(format!("+{added}")))
+            .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+        }))
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
     );
     // The files the assistant wrote and the files it was given, when there are any, under the rows.

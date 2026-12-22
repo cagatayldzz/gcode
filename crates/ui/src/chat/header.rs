@@ -181,6 +181,9 @@ impl Chat {
   fn details_switch(&self, cx: &mut Context<Self>) -> Button {
     layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open, "Toggle thread details").on_click(cx.listener(|this, _, _, cx| {
       this.summary_open = !this.summary_open;
+      if this.summary_open {
+        cx.emit(ChatEvent::DetailsOpened);
+      }
       cx.notify();
     }))
   }

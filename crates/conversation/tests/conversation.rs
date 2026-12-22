@@ -137,11 +137,16 @@ fn work_on_a_branch_waits_to_be_merged() {
   let folder = tempfile::tempdir().unwrap();
   let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
   assert!(conversation.open_branch().is_none());
+  // The kept name shows until work is committed, and is no branch that waits to be merged.
+  conversation.branch_name = Some("ab-7".into());
+  assert_eq!(conversation.own_branch(), Some("ab-7"));
+  assert!(conversation.open_branch().is_none());
   conversation.status = Some(Status::Branched);
   conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false });
   save(folder.path(), &conversation).unwrap();
   let mut loaded = load_all(folder.path()).remove(0);
   assert_eq!(loaded.board_status(), Status::Branched);
+  assert_eq!((loaded.own_branch(), loaded.branch_name.as_deref()), (Some("ab-1"), Some("ab-7")));
   assert_eq!(loaded.open_branch().map(|branch| branch.name.as_str()), Some("ab-1"));
   turn(&mut loaded, None);
   assert_eq!(loaded.board_status(), Status::Branched);

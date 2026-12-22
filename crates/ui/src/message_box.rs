@@ -16,6 +16,9 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 
+/// The fewest and the most lines of text a message box shows: it grows with the text and scrolls only beyond the last.
+pub(crate) const MESSAGE_LINES: (usize, usize) = (3, 8);
+
 /// The attach button: a paperclip that offers files or a folder.
 pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window, &mut App) + 'static, cx: &App) -> impl IntoElement {
   let on_pick = Rc::new(on_pick);
@@ -49,11 +52,13 @@ pub(crate) fn message_card_with(
   right: impl IntoElement,
   window: &Window,
   cx: &App,
-) -> Div {
+) -> impl IntoElement + Styled {
   let palette = colors(cx);
   // The field is drawn without its own frame, so the card shows the focus the way other fields of the app do.
   let frame = if input.read(cx).focus_handle(cx).is_focused(window) { cx.theme().ring } else { palette.border };
   v_flex()
+    .id("message-box")
+    .test_support()
     .w_full()
     .p_2()
     .gap_1()
@@ -62,7 +67,7 @@ pub(crate) fn message_card_with(
     .border_color(frame)
     .bg(crate::theme::raised(palette.surface, cx))
     .children(top)
-    .child(Textarea::new(input).h(rems(4.)).appearance(false))
+    .child(Textarea::new(input).appearance(false))
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
 }
 

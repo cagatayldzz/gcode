@@ -144,6 +144,8 @@ pub struct Conversation {
   pub status: Option<Status>,
   /// The branch its work was last committed to.
   pub branch: Option<WorkBranch>,
+  /// The name kept for the branch of its work, from the start on; Git gets the branch with the first commit to it.
+  pub branch_name: Option<String>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
@@ -289,6 +291,11 @@ impl Conversation {
   /// The branch that holds its work and still waits to be merged.
   pub fn open_branch(&self) -> Option<&WorkBranch> {
     self.branch.as_ref().filter(|branch| !branch.merged)
+  }
+
+  /// The branch it is shown with: the one its work was committed to, else the one kept for it.
+  pub fn own_branch(&self) -> Option<&str> {
+    self.branch.as_ref().map(|branch| branch.name.as_str()).or(self.branch_name.as_deref())
   }
 
   /// The files the assistant wrote, each once, in the order they were first written.

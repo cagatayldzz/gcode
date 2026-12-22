@@ -8,7 +8,7 @@ mod assistants;
 #[path = "../src/model_catalog.rs"]
 mod model_catalog;
 
-use assistants::{assistants, command_line, configured, default_mode, enabled, named, quoted, Choice};
+use assistants::{assistants, command_line, configured, default_mode, enabled, folder_instructions, named, quoted, Choice};
 use ws_storage::{AgentPreferences, AgentProvider};
 
 /// The message stays one word whatever it holds, and the setup runs first.
@@ -35,6 +35,20 @@ fn a_conversation_is_started_by_one_shell_line() {
   assert_eq!(command_line(&assistant, &[&mode], "fix it", ""), "helper --mode plan 'fix it'");
   assistant.prompt_flag = Some("--prompt".into());
   assert_eq!(command_line(&assistant, &[], "fix it", ""), "helper --prompt 'fix it'");
+}
+
+/// An assistant shown as a conversation is told to leave the checked-out branch alone; one without the option gets nothing.
+#[test]
+fn a_conversation_is_told_to_keep_the_checked_out_branch() {
+  let all = assistants();
+  for assistant in all.iter().filter(|one| !one.chat.is_empty()) {
+    let told = folder_instructions(assistant);
+    assert_eq!(told.len(), 2, "{} is not told", assistant.name);
+    assert!(told[1].contains("keep the branch that is checked out"));
+  }
+  let mut silent = all[0].clone();
+  silent.instructions_flag = None;
+  assert!(folder_instructions(&silent).is_empty());
 }
 
 /// What the user changed on an assistant replaces the built-in value, and a switched off one is left out.

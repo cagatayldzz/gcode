@@ -29,10 +29,10 @@ enum NextStep {
 }
 
 /// How old the line counts may get while the Git tab is shown.
-const LINE_COUNTS_INTERVAL: Duration = Duration::from_secs(3);
+pub(super) const LINE_COUNTS_INTERVAL: Duration = Duration::from_secs(3);
 
 /// With more changed files than this the lines are not counted: reading every file would cost more than the numbers help.
-const LINE_COUNTS_LIMIT: usize = 500;
+pub(super) const LINE_COUNTS_LIMIT: usize = 500;
 
 /// The filter field appears once there are more changed files than fit at a glance.
 const FILTER_AFTER: usize = 10;
