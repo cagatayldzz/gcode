@@ -31,7 +31,7 @@ use gpui_kit::{
   *,
 };
 use std::{
-  collections::HashMap,
+  collections::HashSet,
   path::{Path, PathBuf},
   rc::Rc,
   time::{Duration, SystemTime, UNIX_EPOCH},
@@ -68,8 +68,8 @@ pub(crate) struct Chat {
   queued: Vec<String>,
   input: Entity<TextareaState>,
   scroll: ScrollHandle,
-  /// Whether the tool calls of a turn are shown, by the position of its first entry, once the user chose; unset follows the turn.
-  open_turns: HashMap<usize, bool>,
+  /// The turns whose tool calls the user unfolded, by the position of their first entry.
+  open_turns: HashSet<usize>,
   options_open: bool,
   /// What is open inside that card.
   card: CardView,
@@ -286,7 +286,7 @@ impl Chat {
       queued: Vec::new(),
       input,
       scroll,
-      open_turns: HashMap::new(),
+      open_turns: HashSet::new(),
       options_open: false,
       card: CardView::default(),
       model_search,
@@ -1103,8 +1103,8 @@ impl Chat {
   fn render_work(&self, turn: usize, name: &str, tools: &[&Item], took: Option<u64>, working: bool, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    // While it works the tools are shown as they happen, unless the user closed the list; a choice made by the user wins either way.
-    let open = self.open_turns.get(&turn).copied().unwrap_or(working);
+    // The tools stay folded, also while the assistant works, so that the transcript does not move; a click opens them.
+    let open = self.open_turns.contains(&turn);
     // Nothing has come of the turn yet: it is being thought about.
     let thinking = working && tools.is_empty() && self.conversation.writing.is_empty();
     let title = match took {
@@ -1126,8 +1126,10 @@ impl Chat {
       .child(Label::new(title))
       .when(!tools.is_empty(), |row| row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5()))
       .on_click(cx.listener(move |this, _, _, cx| {
-        // Remember the opposite of what is on screen now, so the click works while the assistant is still working too.
-        this.open_turns.insert(turn, !open);
+        // Inserting reports whether the list was folded; if it was not, this click folds it again.
+        if !this.open_turns.insert(turn) {
+          this.open_turns.remove(&turn);
+        }
         cx.notify();
       }));
     let rows = tools.iter().filter_map(|item| match item {

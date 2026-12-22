@@ -52,7 +52,7 @@ worktree can start from, and the permissions again. A new worktree goes under `w
 the data directory on a new branch named from the message, its steps shown while they run.
 
 **Conversation** (`chat.rs`, `workspace/chats.rs`, the `ws-conversation` crate). An assistant that talks in JSON lines is shown as a
-conversation in the main area: messages, the time it worked with the tools it used, requests to allow a tool, a stop button, the
+conversation in the main area: messages, the time it worked with the tools it used (folded until clicked), requests to allow a tool, a stop button, the
 context in use and the account's usage. It starts only in a trusted project, with the same environment as other assistant processes.
 Each is saved as `conversations/<id>.json` in the data directory, listed under its project and in Activity, and goes on with the
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
@@ -100,7 +100,8 @@ In the Git panel, **History** is one of three views (**Uncommitted**, **Branch**
 main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
 Explorer's title names the project; the search is opened with its key or from the menu.
 
-**Title band.** Beside the project's button: the branch (opens Changes); syncing is the Git tab's main button. The path row over a
+**Title band.** One control: the project's button and, after a divider, the branch (opens Changes; left out for a folder outside
+Git); syncing is the Git tab's main button. The path row over a
 file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
 endings and language. There is no bar under the window.
 
