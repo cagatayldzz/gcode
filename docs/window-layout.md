@@ -58,7 +58,8 @@ assistant's own session. An assistant without that protocol runs in a terminal a
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
 The header shows the title with the project, branch and assistant under it, then the status (a list that says what each one means) and the
-context meter. With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
+context meter in one frame, over the whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
+wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`).
 
 **Summary of a conversation** (`chat/summary.rs`). The button at the right of the header opens a panel beside the transcript: the assistant and

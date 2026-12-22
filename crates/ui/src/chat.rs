@@ -1,7 +1,9 @@
 //! The screen of one conversation: the messages, the requests waiting for an answer, and the box the next message is written in.
 
+mod cite;
 mod completion;
 mod follow;
+mod selection;
 mod summary;
 
 use crate::mentions::{is_picture, readable_title, split_pictures};
@@ -19,12 +21,11 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, TextareaState},
+    input::{Copy, Cut, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, Paste, SelectAll, TextareaState},
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
     progress::Progress,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
-    text::TextView,
     tooltip::Tooltip,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
   },
@@ -81,6 +82,14 @@ pub(crate) struct Chat {
   model_search: Entity<InputState>,
   /// The text of the answer the next message replies to.
   replying: Option<String>,
+  /// Text just selected in an answer and where the pointer let it go; the bar with *Cite* shows there.
+  selected: Option<(String, Point<Pixels>)>,
+  /// The card for the comment on a quote, while it is open, and its field.
+  commenting: Option<selection::Commenting>,
+  comment: Entity<TextareaState>,
+  _comment: Subscription,
+  /// The quotes that go with the next message.
+  cites: Vec<cite::Cite>,
   /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
   summary_open: bool,
   /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.
@@ -291,6 +300,13 @@ impl Chat {
         cx.notify();
       }
     });
+    let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder("Add an optional comment…").submit_on_enter(true));
+    // Enter keeps the quote for later, ⌘Enter sends it at once.
+    let comment_subscription = cx.subscribe_in(&comment, window, |this, _, event: &InputEvent, window, cx| match event {
+      InputEvent::PressEnter { shift: false, secondary: true } => this.send_comment(window, cx),
+      InputEvent::PressEnter { shift: false, .. } => this.save_comment(window, cx),
+      _ => {}
+    });
     let scroll = ScrollHandle::new();
     scroll.scroll_to_bottom();
     Self {
@@ -308,6 +324,11 @@ impl Chat {
       card: CardView::default(),
       model_search,
       replying: None,
+      selected: None,
+      commenting: None,
+      comment,
+      _comment: comment_subscription,
+      cites: Vec::new(),
       summary_open: false,
       copied: None,
       copied_reset: None,
@@ -367,7 +388,8 @@ impl Chat {
   /// Sends what is written in the box.
   fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let mut message = self.input.read(cx).value().trim().to_string();
-    if (message.is_empty() && self.images.is_empty() && self.attachments.is_empty()) || self.conversation.working {
+    let nothing = message.is_empty() && self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
+    if nothing || self.conversation.working {
       return;
     }
     // The pictures go as mentions of their files, after the text.
@@ -384,6 +406,7 @@ impl Chat {
       message.push_str(&mention_of(&image, &self.conversation.folder));
     }
     self.input.update(cx, |input, cx| input.set_value("", window, cx));
+    let message = cite::compose(&std::mem::take(&mut self.cites), &message);
     // A reply quotes the answer it is about, so that the assistant knows which one is meant.
     let message = match self.replying.take() {
       Some(quoted) => format!("{}\n\n{message}", quoted.lines().map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n")),
@@ -642,9 +665,29 @@ impl Chat {
       }))
   }
 
-  /// Text of the assistant. Pictures are not fetched: a reply must not make the app contact an address.
-  fn markdown(id: String, text: String) -> impl IntoElement {
-    TextView::markdown(SharedString::from(id), text).selectable(true).image_source(|_| ImageSource::Resource(Resource::Path(PathBuf::new().into())))
+  /// Text of the assistant. Pictures are not fetched: a reply must not make the app contact an address. A finished selection is
+  /// offered for quoting, and a right click has the menu of selected text.
+  fn markdown(id: String, text: String, cx: &mut Context<Self>) -> impl IntoElement {
+    let chat = cx.entity().downgrade();
+    // The Kit's base view: the component one does not report what is selected.
+    let view = gpui_kit::base::TextView::markdown(SharedString::from(id.clone()), text)
+      .selectable(true)
+      .image_source(|_| ImageSource::Resource(Resource::Path(PathBuf::new().into())))
+      .on_selection_change(move |selection, _, cx| {
+        let selected = selection.filter(|found| !found.text.is_empty()).and_then(|found| Some((found.text.clone(), found.position?)));
+        let _ = chat.update(cx, |chat, cx| {
+          chat.selected = selected;
+          cx.notify();
+        });
+      });
+    div().id(SharedString::from(format!("{id}-menu"))).child(view).context_menu(|menu, _, _| {
+      // An answer is only read, so cutting and pasting are shown but not offered.
+      menu
+        .item(PopupMenuItem::new("Cut").action(Box::new(Cut)).disabled(true))
+        .item(PopupMenuItem::new("Copy").action(Box::new(Copy)))
+        .item(PopupMenuItem::new("Paste").action(Box::new(Paste)).disabled(true))
+        .item(PopupMenuItem::new("Select All").action(Box::new(SelectAll)))
+    })
   }
 
   /// One turn: what the user said, what the assistant did and answered.
@@ -689,7 +732,23 @@ impl Chat {
               // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
               .children(gallery)
               .when(!words.is_empty(), |column| {
-                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_2xl().bg(cx.theme().primary.opacity(0.14)).child(words))
+                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_2xl().bg(cx.theme().primary.opacity(0.14)).child(
+                  v_flex().gap_1p5().children(cite::parts(&words).into_iter().map(|part| {
+                    match part {
+                      cite::Part::Words(words) => div().child(words),
+                      // A quote is a quiet line of its own above the words about it.
+                      cite::Part::Quote(quote) => div()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .bg(cx.theme().foreground.opacity(0.08))
+                        .text_size(FONT_SIZE_SM)
+                        .text_color(muted)
+                        .truncate()
+                        .child(quote.split_whitespace().collect::<Vec<_>>().join(" ")),
+                    }
+                  })),
+                ))
               })
               .child(
                 h_flex()
@@ -715,14 +774,14 @@ impl Chat {
           replies.push_str(text);
           replies.push_str("\n\n");
           answered = at;
-          answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone()).into_any_element());
+          answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element());
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
         Item::Tool { .. } | Item::Worked { .. } => {}
       }
     }
     if working && !self.conversation.writing.is_empty() {
-      answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone()).into_any_element());
+      answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
     }
     if !working && !replies.is_empty() {
       let retry = asked.map(|message| {
@@ -1056,7 +1115,7 @@ impl Chat {
 
   /// The thumbnails above the text: a cross takes one away, and a click shows it large.
   fn render_images(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if self.images.is_empty() && self.attachments.is_empty() {
+    if self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty() {
       return None;
     }
     let palette = colors(cx);
@@ -1119,7 +1178,10 @@ impl Chat {
         cx,
       )
     });
-    Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(thumbs).children(chips).into_any_element())
+    // Collected first: drawing the quotes needs the context the thumbnails still borrow.
+    let thumbs: Vec<_> = thumbs.collect();
+    let cites = self.render_cites(cx);
+    Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(cites).children(thumbs).children(chips).into_any_element())
   }
 
   /// Puts an earlier message back into the box, to be changed and sent as a new one.
@@ -1277,7 +1339,7 @@ impl Chat {
     };
     let muted = cx.theme().muted_foreground;
     let arrow = if self.summary_open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
-    let trigger = Button::new("chat-context-button").ghost().h_7().rounded_full().px_3().cursor_pointer().child(
+    let trigger = Button::new("chat-context-button").ghost().h_6().rounded_md().px_2().cursor_pointer().child(
       h_flex()
         .gap_2()
         .items_center()
@@ -1295,8 +1357,7 @@ impl Chat {
     // The figure opens and closes the thread details at the right, which hold the session and the context.
     Some(
       trigger
-        // Filled at rest too, as it is while the details are open.
-        .selected(true)
+        .selected(self.summary_open)
         .tooltip("Toggle thread details")
         .on_click(cx.listener(|this, _, _, cx| {
           this.summary_open = !this.summary_open;
@@ -1514,9 +1575,21 @@ impl Chat {
           .items_center()
           // The verdict on the work is given where it is read.
           .children(self.render_approval(cx))
-          .child(self.status_button(cx))
-          // While the details are open they hold the figure at their top, above their own column.
-          .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
+          // The status and the context share one frame, like the project and branch of the title band.
+          .child(
+            h_flex()
+              .h_8()
+              .px_0p5()
+              .items_center()
+              .rounded_lg()
+              .border_1()
+              .border_color(palette.border)
+              .bg(crate::theme::raised(palette.surface_alt, cx))
+              .child(self.status_button(cx))
+              .children(
+                self.render_session(cx).map(|context| h_flex().items_center().child(div().mx_0p5().w_px().h_4().bg(palette.border)).child(context)),
+              ),
+          )
           .children(self.drawer_actions.as_ref().map(|actions| actions())),
       )
   }
@@ -1545,8 +1618,8 @@ impl Chat {
     Button::new("chat-status")
       .ghost()
       .small()
-      .rounded_full()
-      .bg(tint.opacity(0.12))
+      .h_6()
+      .rounded_md()
       .cursor_pointer()
       .icon(Icon::empty().path(icon).text_color(tint))
       .label(status.title())
@@ -1720,7 +1793,7 @@ impl Render for Chat {
           cx.notify();
         }))
     });
-    let conversation = v_flex().flex_1().min_w_0().h_full().child(self.render_header(cx)).child(
+    let conversation = v_flex().flex_1().min_w_0().h_full().child(
       div()
         .relative()
         .flex_1()
@@ -1735,7 +1808,11 @@ impl Render for Chat {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             // The button follows the scroll.
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            // A bar left at the pointer would no longer be beside its text.
+            .on_scroll(cx.listener(|this, _, _, cx| {
+              this.selected = None;
+              cx.notify();
+            }))
             .children(turns),
         )
         .child(
@@ -1751,21 +1828,26 @@ impl Render for Chat {
             .child(column().child(self.render_box(window, cx))),
         ),
     );
-    // The details are a card over the messages, under the header's button; the panel at the right edge has its own column.
-    h_flex()
+    // The header runs over the whole width; the details are a column beside the messages, under the header's button.
+    v_flex()
       .id("chat-view")
-      .relative()
       .size_full()
       .bg(crate::theme::surface(cx.theme().background, cx))
       // Pictures dropped on the conversation wait above the text; other files become mentions.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths.paths(), window, cx)))
-      .child(h_flex().relative().flex_1().min_w_0().h_full().child(conversation).children(summary))
-      // The scrollbar over the right edge of the whole view, beyond the details when they are open: shown while the messages scroll,
-      // faded out when they rest.
+      .child(self.render_header(cx))
       .child(
-        div().absolute().inset_0().child(
-          Scrollbar::new(&self.scroll).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
-        ),
+        h_flex()
+          .relative()
+          .flex_1()
+          .min_h_0()
+          .child(h_flex().flex_1().min_w_0().h_full().child(conversation).children(summary))
+          // The scrollbar over the right edge of the view, beyond the details when they are open: shown while the messages scroll,
+          // faded out when they rest.
+          .child(div().absolute().inset_0().child(
+            Scrollbar::new(&self.scroll).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
+          )),
       )
+      .children(self.render_selection(cx))
   }
 }
