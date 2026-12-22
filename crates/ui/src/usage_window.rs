@@ -483,7 +483,10 @@ impl Render for UsageView {
     // The limits are a few lines and the window is as tall as they are; the figures are long and scroll.
     match self.page {
       Page::Limits => content.child(page),
-      Page::Cost | Page::Tokens => content.h(rems(30.)).child(div().flex_1().min_h_0().child(div().size_full().overflow_y_scrollbar().child(page))),
+      // The scrolling area reaches over the dialog's right padding, so its bar is at the dialog's edge and not over the figures.
+      Page::Cost | Page::Tokens => content
+        .h(rems(30.))
+        .child(div().flex_1().min_h_0().mr_neg_5().child(div().size_full().overflow_y_scrollbar().child(div().pr_5().child(page)))),
     }
   }
 }

@@ -138,14 +138,20 @@ impl Workspace {
     }
     self._setup_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &ProjectReady, window, cx| {
       window.close_all_dialogs(cx);
-      let path = event.0.clone();
-      // The new project gets a tab in the title bar and starts with the default view.
+      let paths = event.0.clone();
+      let Some(path) = paths.first().cloned() else { return };
+      // Every new project gets a tab in the title bar; the first one is opened and starts with the default view.
       this.switch_project(window, cx, move |projects| {
-        projects.add(path.clone());
-        projects.set_favorite(&path, true);
+        projects.add_all(paths.iter().cloned());
+        for path in &paths {
+          projects.set_favorite(path, true);
+        }
+        if let Some(first) = paths.first() {
+          projects.add(first.clone());
+        }
       });
-      // A new project is the one place where trust is asked; the answer is kept, so later work in it never asks again.
-      let path = event.0.clone();
+      // Trust is asked for the project that opens, never one dialog on top of another; the others are asked about when
+      // something first needs it.
       if !this.project_trusted(&path, cx) {
         this.ask_to_trust(path, "run its code", |_, _, _| {}, window, cx);
       }

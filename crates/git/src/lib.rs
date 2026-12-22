@@ -59,6 +59,10 @@ pub use commit_actions::{add_to_gitignore, branch_from_commit, cherry_pick, reve
 
 mod compare;
 
+// A HEAD that names a missing branch, and what puts it right.
+mod head_repair;
+pub use head_repair::{head_repair, repair_head, HeadRepair};
+
 // Commit lists, file history and single commits.
 mod history;
 pub(crate) use history::commit_info;

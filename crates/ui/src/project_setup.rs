@@ -19,8 +19,9 @@ use gpui_kit::{
 use std::{collections::HashSet, path::PathBuf};
 use ws_hosting::Accounts;
 
-/// Sent when a project is ready to be added to the list.
-pub(crate) struct ProjectReady(pub PathBuf);
+/// Sent when projects are ready to be added to the list: the one that was created, or every folder that was imported. The
+/// first is the one to open.
+pub(crate) struct ProjectReady(pub Vec<PathBuf>);
 
 /// Requests background clones owned by the workspace after closing the setup dialog.
 pub(crate) struct CloneRequested {
@@ -67,7 +68,7 @@ impl SetupMode {
     match self {
       SetupMode::New => "Empty Git repository",
       SetupMode::Clone => "From a Git address",
-      SetupMode::Import => "Existing folder",
+      SetupMode::Import => "Existing folders",
     }
   }
 }
@@ -130,19 +131,19 @@ impl ProjectSetup {
     cx.notify();
   }
 
-  /// Asks for a folder: the location of a new or cloned project, or the project to import.
+  /// Asks for a folder: the location of a new or cloned project, or the projects to import, of which there may be several.
   fn choose_folder(&mut self, cx: &mut Context<Self>) {
     if self.busy {
       return;
     }
     let importing = self.mode == SetupMode::Import;
-    let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: importing, prompt: None });
     cx.spawn(async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
-      let Some(path) = paths.into_iter().next() else { return };
+      let Some(path) = paths.first().cloned() else { return };
       let _ = this.update(cx, |this, cx| {
         if importing {
-          cx.emit(ProjectReady(path));
+          cx.emit(ProjectReady(paths));
         } else {
           // A new destination gives the user another chance to resolve a clone conflict.
           this.location = path;
@@ -212,7 +213,7 @@ impl ProjectSetup {
       let _ = this.update(cx, |this, cx| {
         this.busy = false;
         match result {
-          Ok(path) => cx.emit(ProjectReady(path)),
+          Ok(path) => cx.emit(ProjectReady(vec![path])),
           Err(message) => this.error = Some(message.into()),
         }
         cx.notify();
@@ -363,8 +364,8 @@ impl Render for ProjectSetup {
           .bg(palette.selected)
           .child(Icon::empty().path("icons/folder-open.svg").size_6().text_color(palette.accent)),
       )
-      .child(Label::new("Choose a folder…").font_weight(FontWeight::SEMIBOLD))
-      .child(Label::new("It opens as a project at once and stays where it is.").text_color(theme.muted_foreground).text_size(FONT_SIZE_SM))
+      .child(Label::new("Choose folders…").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new("Each one is added as a project at once and stays where it is.").text_color(theme.muted_foreground).text_size(FONT_SIZE_SM))
       .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)));
     let footer = h_flex()
       .gap_2()

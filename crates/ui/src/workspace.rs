@@ -553,6 +553,10 @@ pub struct Workspace {
   compare_choices: Option<Result<BranchChoices, SharedString>>,
   /// Owns the read for the open branch picker so a newer request can replace it.
   compare_choices_task: Option<Task<()>>,
+  /// What would make the branches readable again, when they could not be read because HEAD names a missing branch.
+  head_repair: Option<ws_git::HeadRepair>,
+  /// The repair that is running.
+  head_repair_task: Option<Task<()>>,
   compare_open: bool,
   compare_filter: Entity<InputState>,
   compare_epoch: u64,
@@ -901,6 +905,8 @@ impl Workspace {
       compare: None,
       compare_choices: None,
       compare_choices_task: None,
+      head_repair: None,
+      head_repair_task: None,
       compare_open: false,
       compare_filter: compare_filter.clone(),
       compare_epoch: 0,
