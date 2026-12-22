@@ -92,6 +92,7 @@ mod commit_graph;
 mod composer;
 mod composer_places;
 mod device_pane;
+mod drawer;
 mod editor_save;
 mod editor_split;
 mod entries;
@@ -715,9 +716,13 @@ pub struct Workspace {
   _servers: Task<()>,
   /// The browser of the right panel, and whether it is the surface on screen there.
   /// The tabs of the browser beside the conversations, and which of them is shown.
-  browsers: Vec<(Entity<crate::browser::Browser>, Subscription)>,
-  browser_shown: usize,
-  browser_on_screen: bool,
+  browsers: Vec<browser_pane::BrowserTab>,
+  /// The page on screen in the panel at the right, and the one in the drawer.
+  side_browser: Option<EntityId>,
+  drawer_browser: Option<EntityId>,
+  /// The shells of the panel at the right, each with its project, and the one on screen there.
+  side_shells: Vec<(PathBuf, Entity<Terminal>)>,
+  side_shell: Option<EntityId>,
   /// The status chosen in the list of the Activity page; `None` shows every one.
   activity_status: Option<ws_conversation::Status>,
   _terminal_subscriptions: Vec<Subscription>,
@@ -1078,8 +1083,10 @@ impl Workspace {
       servers: Vec::new(),
       _servers: Self::watch_servers(cx),
       browsers: Vec::new(),
-      browser_shown: 0,
-      browser_on_screen: false,
+      side_browser: None,
+      drawer_browser: None,
+      side_shells: Vec::new(),
+      side_shell: None,
       activity_status: None,
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
@@ -1191,7 +1198,7 @@ impl Workspace {
     this.warm_index(cx);
     // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.
     cx.defer_in(window, |this, window, cx| {
-      this.ensure_terminal(window, cx);
+      this.ensure_shown_terminal(window, cx);
       crate::failures::show_waiting(window, cx);
       cx.notify();
     });

@@ -35,17 +35,17 @@ impl Workspace {
       ChatEvent::Status(status) => this.judge_chat(chat.clone(), *status, window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::Browse => this.open_browser_home(window, cx),
+      ChatEvent::SideShell => this.open_side_shell(window, cx),
       ChatEvent::Card(request) => {
         let project = chat.read(cx).conversation.project.clone();
         this.card_request(project, *request, window, cx);
       }
       ChatEvent::TerminalToggled => {
-        // Opening the drawer starts a shell in the project when there is none, and puts the keyboard in it.
+        // An open drawer shows what it has, or offers what it can open; nothing is started by opening it.
         if chat.read(cx).terminal_open {
-          // A shell is asked for in the conversation's own project, so that one is opened under it.
+          // Its shells are those of the conversation's own project, so that one is opened under it.
           let project = chat.read(cx).conversation.project.clone();
           this.open_chat_project(project, window, cx);
-          this.ensure_terminal(window, cx);
           this.focus_terminal(window, cx);
         }
         cx.notify();

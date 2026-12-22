@@ -382,19 +382,9 @@ impl Workspace {
       return;
     }
     // In a conversation the terminal opens under it, in the drawer, and the conversation stays on screen.
-    if let Some(chat) = self.shown_chat.clone() {
-      chat.update(cx, |chat, cx| {
-        chat.terminal_open = true;
-        cx.emit(crate::chat::ChatEvent::TerminalToggled);
-        cx.notify();
-      });
-      return;
-    }
     // A new conversation has the same drawer.
-    if let Some(composer) = &self.composer {
-      if !composer.terminal_open {
-        self.toggle_composer_terminal(window, cx);
-      }
+    if self.shown_chat.is_some() || self.composer.is_some() {
+      self.show_drawer_terminal(window, cx);
       return;
     }
     // The view shown now stays as a tab next to the terminal.
@@ -726,23 +716,12 @@ impl Workspace {
         tool("split-rows", "icons/square-split-vertical.svg", "Split Terminal Vertically (⇧⌘D)")
           .on_click(move |_, window, cx| split_rows.update(cx, |this, cx| this.split_pane(rows_terminal.clone(), Direction::Rows, window, cx))),
       )
-      .child(divider())
-      // The plus opens a new terminal as a tab of its own.
-      .child(
-        tool("new", "icons/plus.svg", "New Terminal (⌘T)")
-          .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
-      )
-      // A drawer can take the whole height and give it back.
-      .when(self.drawer_shown(cx), |group| {
-        let maximized = self.drawer_maximized;
-        let owner = workspace.clone();
-        let (icon, tip) = if maximized { ("icons/minimize-2.svg", "Restore Terminal") } else { ("icons/maximize-2.svg", "Maximize Terminal") };
-        group.child(divider()).child(tool("maximize", icon, tip).on_click(move |_, _, cx| {
-          owner.update(cx, |this, cx| {
-            this.drawer_maximized = !maximized;
-            cx.notify();
-          })
-        }))
+      // The plus opens a new terminal as a tab of its own; a drawer has that button in its row of tabs.
+      .when(!self.drawer_shown(cx), |group| {
+        group.child(divider()).child(
+          tool("new", "icons/plus.svg", "New Terminal (⌘T)")
+            .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
+        )
       })
       .child(divider())
       .child(

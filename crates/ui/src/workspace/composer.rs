@@ -599,8 +599,8 @@ impl Workspace {
     if let Some(composer) = &mut self.composer {
       composer.terminal_open = open;
     }
+    // An open drawer shows what it has, or offers what it can open; nothing is started by opening it.
     if open {
-      self.ensure_terminal(window, cx);
       self.focus_terminal(window, cx);
     }
     cx.notify();
@@ -677,13 +677,11 @@ impl Workspace {
       Surface {
         id: "composer-surface-terminal",
         title: "Terminal",
-        about: "A shell under the conversation",
+        about: "A shell beside the conversation",
         icon: "icons/terminal.svg",
         open: Box::new(move |window, cx| {
           workspace.update(cx, |this, cx| {
-            if this.composer.as_ref().is_some_and(|composer| !composer.terminal_open) {
-              this.toggle_composer_terminal(window, cx);
-            }
+            this.open_side_shell(window, cx);
           })
         }),
       },

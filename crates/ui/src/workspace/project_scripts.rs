@@ -270,6 +270,7 @@ impl Workspace {
     let Some(index) = tabs.tabs.iter().position(|tab| tab.contains(&terminal)) else { return };
     tabs.select(index);
     self.system_terminal = false;
+    self.drawer_browser = None;
     // Under a conversation, or one being written, the output opens in the drawer and the page stays.
     let drawer = match (self.shown_chat.clone(), &mut self.composer) {
       (Some(chat), _) => {

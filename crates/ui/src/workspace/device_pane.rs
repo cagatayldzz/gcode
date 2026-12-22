@@ -297,7 +297,7 @@ impl Workspace {
     self.sync_contributed(cx);
     self.device_pane = true;
     self.second_device_active = true;
-    self.browser_on_screen = false;
+    (self.side_browser, self.side_shell) = (None, None);
     cx.notify();
     true
   }
@@ -378,7 +378,7 @@ impl Workspace {
       .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
       .on_click(cx.listener(|this, _, _, cx| {
         this.second_device_active = true;
-        this.browser_on_screen = false;
+        (this.side_browser, this.side_shell) = (None, None);
         cx.notify();
       }))
       .child(Icon::empty().path("icons/smartphone.svg").size_4())

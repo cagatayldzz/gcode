@@ -155,7 +155,7 @@ impl Workspace {
     if self.git_view != GitView::Changes {
       self.load_history(cx);
     }
-    self.ensure_terminal(window, cx);
+    self.ensure_shown_terminal(window, cx);
     self.warm_index(cx);
     if self.sidebar_tab == SidebarTab::Search {
       self.ensure_project_search(window, cx);

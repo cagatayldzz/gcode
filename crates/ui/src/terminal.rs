@@ -571,8 +571,8 @@ pub(crate) fn palette(cx: &App) -> Palette {
     let color: Rgba = color.into();
     Rgb::new((color.r * 255.).round() as u8, (color.g * 255.).round() as u8, (color.b * 255.).round() as u8)
   };
-  // Treat the terminal as a dock panel and use the reference ANSI colors for indexed output.
-  palette.background = terminal_color(theme.surface);
+  // The terminal is part of the window it sits in, so it has the window's background; indexed output uses the reference ANSI colors.
+  palette.background = terminal_color(theme.background);
   palette.ansi = if dark { DARK_ANSI } else { LIGHT_ANSI }.map(|value| Rgb::new((value >> 16) as u8, (value >> 8) as u8, value as u8));
   palette.foreground = terminal_color(theme.text);
   palette

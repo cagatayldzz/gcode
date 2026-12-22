@@ -569,6 +569,8 @@ pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
       .child(div().text_size(FONT_SIZE_SM).child(title))
       .tooltip(move |window, cx| Tooltip::new(about).build(window, cx))
       .on_click(move |_, window, cx| open(window, cx))
+      // A plain element is seen by the headless tests only when it says so.
+      .test_support()
   });
   v_flex()
     .size_full()

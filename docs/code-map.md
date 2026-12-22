@@ -88,6 +88,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | --- | --- |
 | `workspace.rs` | `Workspace` (one per window): projects, the sidebar, the dock and the terminals of every project |
 | `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the reading of the assistants' model lists, the background run that asks them |
+| `workspace/drawer.rs`, `browser_pane.rs` | the drawer under a conversation and the panel at its right: their tabs, shells and pages |
 | `workspace/projects.rs` | the project list, background refresh |
 | `workspace/lifecycle.rs`, `project_state.rs` | switching projects: what is kept on leaving and restored on entering |
 | `workspace/entries.rs` | explorer entries: new file/folder, name prompts (`ask_name`) |

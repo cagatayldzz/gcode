@@ -74,10 +74,20 @@ impl Workspace {
 
   /// Check whether a terminal in the project has foreground work.
   pub(super) fn project_has_terminal_activity(&self, root: &Path, cx: &App) -> bool {
-    self.terminal_tabs.get(root).is_some_and(|tabs| tabs.panes().iter().any(|terminal| terminal.read(cx).has_foreground_job()))
+    let drawer = self.terminal_tabs.get(root).into_iter().flat_map(|tabs| tabs.panes());
+    let side = self.side_shells.iter().filter(|(project, _)| project == root).map(|(_, terminal)| terminal);
+    drawer.chain(side).any(|terminal| terminal.read(cx).has_foreground_job())
   }
 
-  /// Starts a shell in the open project if it has none: a project is not left without one.
+  /// Starts a shell if terminals are on screen and have none. Opening a project starts none otherwise: the drawer under a
+  /// conversation offers what to open instead.
+  pub(super) fn ensure_shown_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.terminal_visible() {
+      self.ensure_terminal(window, cx);
+    }
+  }
+
+  /// Starts a shell in the open project if it has none.
   pub(super) fn ensure_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     // A shell cannot start in a folder that is gone; the project's page says so instead.
@@ -205,6 +215,7 @@ impl Workspace {
       .terminal_tabs
       .iter()
       .flat_map(|(root, tabs)| tabs.panes().into_iter().map(move |terminal| (root.clone(), terminal.clone())))
+      .chain(self.side_shells.iter().cloned())
       .filter(|(_, terminal)| terminal.read(cx).has_foreground_job())
       .collect();
     if running.is_empty() {
@@ -388,6 +399,12 @@ impl Workspace {
 
   /// ⌘T: opens a shell in a tab of its own in the open project and shows the terminals.
   pub fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    // Asked for from a shell of the panel at the right, the new one opens beside it there.
+    if self.shown_side_shell(cx).is_some_and(|terminal| terminal.read(cx).focus_handle(cx).contains_focused(window, cx)) {
+      self.open_side_shell(window, cx);
+      return;
+    }
+    self.drawer_browser = None;
     let Some(root) = self.terminal_root() else { return };
     if let Err(reason) = self.tab_room(&root) {
       window.push_notification(crate::failure(reason), cx);
@@ -609,7 +626,7 @@ impl Workspace {
     if !open {
       return above;
     }
-    let drawer = div().size_full().child(self.render_terminal_area(cx));
+    let drawer = div().size_full().child(self.render_drawer(cx));
     if self.drawer_maximized {
       return drawer.into_any_element();
     }
@@ -782,6 +799,7 @@ impl Workspace {
   pub(crate) fn close_pane(&mut self, terminal: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
     let closing_terminal = self.arrangement().is_some_and(|tabs| tabs.panes().iter().any(|pane| **pane == terminal));
     self.script_terminal_closed(&terminal, cx);
+    self.drop_side_shell(&terminal, window, cx);
     for tabs in self.terminal_tabs.values_mut() {
       tabs.remove(&terminal);
     }

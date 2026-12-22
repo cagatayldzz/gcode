@@ -54,6 +54,8 @@ use ws_conversation::{
 pub(crate) enum ChatEvent {
   /// The browser was chosen for the panel at the right.
   Browse,
+  /// A terminal was chosen for the panel at the right.
+  SideShell,
   /// A row of the project card was used.
   Card(crate::components::CardRequest),
   /// A message waits and there is no process: the workspace decides how to start one.
