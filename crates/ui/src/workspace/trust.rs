@@ -60,16 +60,14 @@ impl Workspace {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) {
-    let description: SharedString = format!(
-      "Trusting {} lets it {purpose}: its tasks, scripts, Git hooks and configured programs, language servers, formatters and the instructions it gives to agents. A project you did not write can run anything on this computer. Git uses your connected account for it, and secrets are still shared only where you allow them.",
-      display_path(&root)
-    )
-    .into();
+    let folder: SharedString = display_path(&root).into();
     let workspace = cx.entity();
     let then: AfterTrust = Rc::new(then);
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    window.open_alert_dialog(cx, move |alert, _, cx| {
       let (workspace, root, then) = (workspace.clone(), root.clone(), then.clone());
-      alert.centered_modal().title("Trust this project?").description(description.clone()).confirm().ok_text("Trust").on_ok(move |_, window, cx| {
+      let title = h_flex().gap_2().items_center().child(Icon::empty().path("icons/shield-check.svg").size_5()).child("Trust this project?");
+      let body = trust_details(folder.clone(), purpose, cx);
+      alert.centered_modal().title(title).description(body).confirm().ok_text("Trust project").on_ok(move |_, window, cx| {
         workspace.update(cx, |this, cx| {
           // The user may have switched projects while the dialog was open; trust is recorded for the project that was asked about.
           let key = Workspace::trust_key(&root);
@@ -89,4 +87,47 @@ impl Workspace {
       })
     });
   }
+}
+
+/// The body of the trust question: the folder, what trusting it lets it run, and what stays protected.
+fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
+  let palette = colors(cx);
+  let muted = cx.theme().muted_foreground;
+  let rows = [
+    ("icons/terminal.svg", "Tasks, scripts and Git hooks"),
+    ("icons/code.svg", "Language servers, formatters and configured programs"),
+    ("icons/bot.svg", "The instructions it gives to agents"),
+  ];
+  let rows = rows.map(|(icon, label)| {
+    h_flex().gap_2().items_center().child(Icon::empty().path(icon).size_4().flex_none().text_color(muted)).child(div().min_w_0().child(label))
+  });
+  v_flex()
+    .gap_3()
+    .child(
+      h_flex()
+        .gap_2()
+        .items_center()
+        .px_2p5()
+        .py_1p5()
+        .rounded_md()
+        .bg(crate::theme::raised(palette.surface_alt, cx))
+        .child(Icon::empty().path("icons/folder.svg").size_4().flex_none().text_color(muted))
+        .child(div().min_w_0().truncate().font_family(cx.theme().mono_font_family.clone()).child(folder)),
+    )
+    .child(div().child(format!("Trusting it lets it {purpose}, which includes:")))
+    .child(v_flex().gap_1p5().children(rows))
+    .child(
+      h_flex()
+        .gap_2()
+        .items_start()
+        .px_2p5()
+        .py_2()
+        .rounded_md()
+        .border_1()
+        .border_color(cx.theme().warning.opacity(0.4))
+        .bg(cx.theme().warning.opacity(0.1))
+        .child(Icon::empty().path("icons/triangle-alert.svg").size_4().flex_none().text_color(cx.theme().warning))
+        .child(div().flex_1().min_w_0().text_xs().child("A project you did not write can run anything on this computer.")),
+    )
+    .child(div().text_xs().text_color(muted).child("Git uses your connected account for it, and secrets are still shared only where you allow them."))
 }

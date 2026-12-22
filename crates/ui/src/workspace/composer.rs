@@ -2,6 +2,7 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
+use crate::components::{layout_switch, surface_picker, Surface};
 use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
   options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
@@ -11,7 +12,11 @@ use crate::{
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
 };
-use gpui_kit::component::{menu::PopupMenuItem, popover::Popover};
+use gpui_kit::component::{
+  menu::PopupMenuItem,
+  popover::Popover,
+  resizable::{h_resizable, resizable_panel},
+};
 use std::rc::Rc;
 use ws_conversation::Conversation;
 use ws_storage::{AgentAccount, AgentPreferences};
@@ -34,6 +39,9 @@ pub(super) struct Composer {
   /// The sign-in picked for this conversation, by the id of an added account (`Some(None)` is the agent's own); `None` follows
   /// the one marked in Settings.
   pub account: Option<Option<String>>,
+  /// The terminal drawer under the box and the panel at the right, as a conversation has them; they go along into it.
+  pub terminal_open: bool,
+  pub side_open: bool,
 }
 
 impl Workspace {
@@ -53,6 +61,8 @@ impl Workspace {
   /// Opens the window for a new conversation in `project`.
   pub(super) fn open_composer(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
+    // Another project is chosen without closing what is open around the box; the drawer's shells belong to the project, so it closes.
+    let side_open = self.composer.as_ref().is_some_and(|composer| composer.side_open);
     let agents = self.settings.read(cx).preferences.agents.clone();
     crate::model_discovery::refresh(&agents, cx);
     let offered = self.enabled_assistants(&project, cx);
@@ -73,6 +83,8 @@ impl Workspace {
       card: CardView::default(),
       permissions_open: false,
       account: None,
+      terminal_open: false,
+      side_open,
     });
     let input = self.composer_input.clone();
     window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
@@ -129,8 +141,12 @@ impl Workspace {
       return;
     }
     if let Some(conversation) = conversation {
+      let (terminal_open, side_open) = self.composer.as_ref().map_or((false, false), |composer| (composer.terminal_open, composer.side_open));
       self.clear_composer(window, cx);
       self.begin_chat(conversation, message, window, cx);
+      if let Some(chat) = &self.shown_chat {
+        chat.update(cx, |chat, _| (chat.terminal_open, chat.side_open) = (terminal_open, side_open));
+      }
       return;
     }
     self.run_conversation(project, line(), window, cx);
@@ -293,7 +309,7 @@ impl Workspace {
     let popover = Popover::new("composer-permissions-popover")
       .anchor(Anchor::BottomRight)
       .p_0()
-      .rounded_xl()
+      .rounded_md()
       .open(composer.permissions_open)
       .on_open_change({
         let workspace = workspace.clone();
@@ -488,16 +504,19 @@ impl Workspace {
       window,
       cx,
     ));
-    div()
+    v_flex()
       .id("composer-view")
       .size_full()
       .overflow_hidden()
       .bg(crate::theme::surface(cx.theme().background, cx))
       // Pictures dropped on the window wait above the text; other files and folders become mentions in it.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.drop_on_composer(paths.paths(), window, cx)))
+      .child(self.render_composer_path(composer, cx))
       .child(
         v_flex()
-          .size_full()
+          .flex_1()
+          .min_h_0()
+          .w_full()
           .items_center()
           .justify_center()
           .gap_3()
@@ -507,6 +526,125 @@ impl Workspace {
           .child(self.render_places(composer, cx)),
       )
       .into_any_element()
+  }
+}
+
+impl Workspace {
+  /// The row over a new conversation that says where it will be: the project and "New thread".
+  fn render_composer_path(&self, composer: &Composer, cx: &App) -> Div {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let project = self.projects.projects.iter().find(|project| project.path == composer.project);
+    h_flex()
+      .flex_none()
+      .h_11()
+      .px_4()
+      .gap_2()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
+      .children(self.project_mark(&composer.project, cx))
+      .child(div().min_w_0().truncate().text_color(muted).child(project.map_or_else(|| "No project".to_string(), |project| project.name())))
+      .child(div().text_color(muted).child("/"))
+      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child("New thread"))
+  }
+
+  /// The switches of the terminal drawer and the right panel for a new conversation, at the end of the title band.
+  pub(super) fn composer_layout_buttons(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let composer = self.composer.as_ref()?;
+    Some(
+      h_flex()
+        .gap_1()
+        .items_center()
+        .child(
+          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", composer.terminal_open, "Toggle terminal drawer")
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
+        )
+        .child(layout_switch("composer-side-button", "icons/panel-right.svg", composer.side_open, "Toggle right panel").on_click(cx.listener(
+          |this, _, _, cx| {
+            if let Some(composer) = &mut this.composer {
+              composer.side_open = !composer.side_open;
+              cx.notify();
+            }
+          },
+        )))
+        .into_any_element(),
+    )
+  }
+
+  /// Opens or closes the terminal drawer of a new conversation; opening it starts a shell in the chosen project when there is none.
+  pub(super) fn toggle_composer_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(composer) = &self.composer else { return };
+    let (open, project) = (!composer.terminal_open, composer.project.clone());
+    if open && !self.projects.projects.iter().any(|entry| entry.path == project) {
+      window.push_notification(Notification::info("Choose a project to show its terminal."), cx);
+      return;
+    }
+    if open {
+      self.open_chat_project(project, window, cx);
+    }
+    if let Some(composer) = &mut self.composer {
+      composer.terminal_open = open;
+    }
+    if open {
+      self.ensure_terminal(window, cx);
+      self.focus_terminal(window, cx);
+    }
+    cx.notify();
+  }
+
+  /// The window of a new conversation with its terminal drawer under it and its panel at the right, laid out as a conversation's.
+  pub(super) fn render_composer_with_panels(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
+    let (terminal_open, side_open) = (composer.terminal_open, composer.side_open);
+    let line = colors(cx).border;
+    let rem = window.rem_size();
+    let page = self.render_composer(window, cx);
+    let above = if side_open {
+      // The devices once they are chosen, and otherwise the list of what can open.
+      let panel = if self.device_pane { self.render_split_device(cx) } else { self.render_composer_side(cx) };
+      h_resizable("composer-side-split")
+        .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
+        .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
+        .into_any_element()
+    } else {
+      page
+    };
+    v_flex()
+      .size_full()
+      .child(div().flex_1().min_h_0().w_full().child(above))
+      .when(terminal_open, |column| {
+        column.child(div().flex_none().w_full().h(rems(18.)).border_t_1().border_color(line).child(self.render_terminal_area(cx)))
+      })
+      .into_any_element()
+  }
+
+  /// What can be opened beside a new conversation.
+  fn render_composer_side(&self, cx: &mut Context<Self>) -> AnyElement {
+    let workspace = cx.entity();
+    let surfaces = vec![
+      Surface {
+        id: "composer-surface-terminal",
+        title: "Terminal",
+        about: "A shell under the conversation",
+        icon: "icons/terminal.svg",
+        open: Box::new(move |window, cx| {
+          workspace.update(cx, |this, cx| {
+            if this.composer.as_ref().is_some_and(|composer| !composer.terminal_open) {
+              this.toggle_composer_terminal(window, cx);
+            }
+          })
+        }),
+      },
+      Surface {
+        id: "composer-surface-device",
+        title: "Device",
+        about: "A simulator or an emulator",
+        icon: "icons/smartphone.svg",
+        open: Box::new(|window, cx| window.dispatch_action(Box::new(crate::ShowSimulatorPane), cx)),
+      },
+    ];
+    surface_picker(surfaces, cx).into_any_element()
   }
 }
 

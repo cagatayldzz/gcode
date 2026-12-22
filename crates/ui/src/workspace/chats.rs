@@ -66,7 +66,7 @@ impl Workspace {
   }
 
   /// Makes a conversation's project the open one without leaving what is on screen. A thread of no project changes nothing.
-  fn open_chat_project(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn open_chat_project(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&project) && project != super::navigator::threads_dir() && project.is_dir() {
       self.select_project_keeping_view(project, window, cx);
     }

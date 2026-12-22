@@ -204,7 +204,7 @@ impl Workspace {
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .rounded_md()
             .border_1()
             .border_color(palette.surface_alt)
             .text_xs()
@@ -226,7 +226,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_sm()
+            .rounded_md()
             .text_xs()
             .bg(crate::theme::raised(palette.hover, cx))
             .text_color(look.text)
@@ -377,7 +377,7 @@ impl Workspace {
     };
     // The tile of the card: the project's letter, or a speech bubble for a conversation without a project.
     // Framed, since its fill is the column's own color in the light themes.
-    let tile = div().size_8().flex().items_center().justify_center().rounded_lg().border_1().border_color(palette.border);
+    let tile = div().size_8().flex().items_center().justify_center().rounded_md().border_1().border_color(palette.border);
     let tile = tile.bg(crate::theme::raised(palette.surface_alt, cx));
     let tile = match look.clone() {
       Some(look) => tile.font_weight(FontWeight::SEMIBOLD).text_color(look.text).when_some(look.fill, |tile, fill| tile.bg(fill)).child(look.letter),
@@ -400,7 +400,7 @@ impl Workspace {
               .flex()
               .items_center()
               .justify_center()
-              .rounded_sm()
+              .rounded_md()
               .text_xs()
               .text_color(look.text)
               .when_some(look.fill, |avatar, fill| avatar.bg(fill))
@@ -412,7 +412,7 @@ impl Workspace {
           .w_56()
           .p_3()
           .gap_1p5()
-          .rounded_lg()
+          .rounded_md()
           .border_1()
           .border_color(colors(cx).border)
           // Opaque, so that nothing shows through it.
@@ -498,7 +498,7 @@ impl Workspace {
       .py_2()
       .gap_2p5()
       .items_center()
-      .rounded_lg()
+      .rounded_md()
       .cursor_pointer()
       // No frame: the open conversation is filled and marked at its edge, and the pointer fills the one it is on.
       .when(here, |card| card.bg(hover).child(div().absolute().left_0().top_3().bottom_3().w_0p5().rounded_full().bg(cx.theme().primary)))

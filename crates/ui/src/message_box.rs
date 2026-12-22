@@ -54,7 +54,7 @@ pub(crate) fn message_card_with(
     .w_full()
     .p_2()
     .gap_1()
-    .rounded_2xl()
+    .rounded_md()
     .border_1()
     .border_color(frame)
     .bg(crate::theme::raised(palette.surface, cx))
@@ -63,7 +63,7 @@ pub(crate) fn message_card_with(
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
 }
 
-/// The round send button of the message box, the same in a conversation and in the window of a new one: gray but filled while there
+/// The send button of the message box, the same in a conversation and in the window of a new one: gray but filled while there
 /// is nothing to send, so that it reads as a button even then, and accent-colored once there is.
 pub(crate) fn send_button(
   id: &'static str,
@@ -76,7 +76,7 @@ pub(crate) fn send_button(
     .cursor_pointer()
     .small()
     .size_8()
-    .rounded_full()
+    .rounded_md()
     .when(written, |button| button.primary())
     .when(!written, |button| button.ghost().bg(crate::theme::raised(colors(cx).hover, cx)))
     .icon(Icon::empty().path("icons/arrow-up.svg"))
@@ -106,7 +106,7 @@ pub(crate) fn picture_tile(
     .relative()
     .size_16()
     .flex_none()
-    .rounded_lg()
+    .rounded_md()
     .overflow_hidden()
     .border_1()
     .border_color(colors(cx).border)
@@ -129,7 +129,7 @@ pub(crate) fn picture_tile(
       div().absolute().top_1().right_1().child(
         Button::new(SharedString::from(format!("{id_prefix}-image-remove-{}", path.display())))
           .xsmall()
-          .rounded_full()
+          .rounded_md()
           .icon(gpui_kit::component::IconName::Close)
           .tooltip("Remove")
           // The cross must not also open the picture under it.

@@ -64,21 +64,28 @@ jobs:
       - name: Test core packages
         run: bash scripts/ci/test-workspace.sh core test ${{ matrix.shard }}
 
-  # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner.
+  # The interface needs the platform's graphics stack, so these jobs wait for macOS runners. The interface package has most of the
+  # test programs and they are slow to link, so it takes one runner and the rest of the workspace the other.
   interface:
-    name: Interface
+    name: Interface ${{ matrix.part.shard }}
     runs-on: macos-15
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { shard: "1/2", scope: interface }
+          - { shard: "2/2", scope: others }
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: core-macos
+          shared-key: core-macos-${{ matrix.part.scope }}
           cache-on-failure: true
           # A trial: the workspace's own crates are left out of the cache, which made its restore take about two minutes. They are
           # rebuilt each run; compare the cache step and the test step with the earlier runs (about 2 and 3 to 4 minutes).
           cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test the full workspace, including the headless interface
-        run: bash scripts/ci/test-workspace.sh full
+      - name: Test the workspace, including the headless interface
+        run: bash scripts/ci/test-workspace.sh ${{ matrix.part.scope }}

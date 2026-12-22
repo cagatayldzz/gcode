@@ -126,14 +126,12 @@ impl Workspace {
                   .text_color(theme.muted_foreground)
                   .child(text(locale, "welcome.tagline").replace("{name}", ws_product::NAME)),
               )
-              .child(div().mt_2().child(
-                Button::new("welcome-start").primary().large().rounded_full().label(text(locale, "welcome.start")).on_click(cx.listener(
-                  |this, _, _, cx| {
-                    this.welcome_open = false;
-                    cx.notify();
-                  },
-                )),
-              )),
+              .child(div().mt_2().child(Button::new("welcome-start").primary().large().rounded_md().label(text(locale, "welcome.start")).on_click(
+                cx.listener(|this, _, _, cx| {
+                  this.welcome_open = false;
+                  cx.notify();
+                }),
+              ))),
           ),
       )
       .into_any_element()

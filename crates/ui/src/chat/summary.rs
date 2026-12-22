@@ -186,7 +186,7 @@ impl Chat {
       .child(
         v_flex()
           .w_full()
-          .rounded_xl()
+          .rounded_md()
           .border_1()
           .border_color(palette.border)
           .bg(cx.theme().background)

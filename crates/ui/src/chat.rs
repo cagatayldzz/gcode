@@ -477,7 +477,7 @@ impl Render for Chat {
       Button::new("chat-scroll-end")
         .cursor_pointer()
         .small()
-        .rounded_full()
+        .rounded_md()
         .outline()
         .bg(cx.theme().background)
         .icon(Icon::empty().path("icons/chevron-down.svg"))

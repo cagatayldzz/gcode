@@ -134,7 +134,7 @@ impl CommitSettings {
       .gap_1p5()
       .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
       .child(
-        v_flex().rounded_lg().border_1().border_color(palette.border).children(
+        v_flex().rounded_md().border_1().border_color(palette.border).children(
           rows
             .into_iter()
             .enumerate()

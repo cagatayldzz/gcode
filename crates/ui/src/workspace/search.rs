@@ -542,7 +542,7 @@ impl Workspace {
             title.child(Label::new(folder).flex_1().min_w_0().text_xs().text_color(palette.text_secondary).truncate())
           }),
       )
-      .child(div().flex_none().rounded_full().bg(palette.selected).px_2().text_xs().text_color(palette.text).child(count.to_string()))
+      .child(div().flex_none().rounded_md().bg(palette.selected).px_2().text_xs().text_color(palette.text).child(count.to_string()))
       .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
       .test_support()
       .on_click(cx.listener(move |this, _, _, cx| {

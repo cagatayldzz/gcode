@@ -709,7 +709,7 @@ pub(crate) fn card(palette: &Colors, rows: Vec<Div>) -> Div {
   let last = rows.len().saturating_sub(1);
   v_flex()
     .w_full()
-    .rounded_xl()
+    .rounded_md()
     .border_1()
     .border_color(palette.border)
     .bg(palette.surface)

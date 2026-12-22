@@ -1999,6 +1999,9 @@ impl Render for EditorPanel {
       let controls = self.review_controls(&path, cx);
       gpui_kit::component::h_flex()
         .items_center()
+        // A line under the row, like the one the tabs draw above it.
+        .border_b_1()
+        .border_color(crate::theme::colors(cx).border)
         .child(div().flex_1().min_w_0().child(self.render_breadcrumb(&path, cx)))
         .children(toggle.take().map(|switch| div().flex_none().px_2().child(switch)))
         .children(controls)

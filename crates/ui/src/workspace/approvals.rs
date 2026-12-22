@@ -130,7 +130,7 @@ impl Workspace {
   }
 
   /// The project's letter in its color.
-  fn project_mark(&self, root: &Path, cx: &App) -> Option<Div> {
+  pub(super) fn project_mark(&self, root: &Path, cx: &App) -> Option<Div> {
     let project = self.projects.projects.iter().find(|project| project.path == *root)?;
     let look = avatar_look(project, false, cx);
     Some(
@@ -140,7 +140,7 @@ impl Workspace {
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded_sm()
+        .rounded_md()
         .text_xs()
         .bg(crate::theme::raised(colors(cx).surface_alt, cx))
         .text_color(look.text)
@@ -239,7 +239,7 @@ impl Workspace {
       .flex_none()
       .p_3()
       .gap_2()
-      .rounded_xl()
+      .rounded_md()
       .border_1()
       .border_color(if chosen { cx.theme().primary } else { palette.border })
       .bg(crate::theme::raised(palette.surface, cx))

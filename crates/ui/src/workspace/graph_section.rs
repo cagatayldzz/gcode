@@ -252,7 +252,7 @@ impl Workspace {
                     .px_1p5()
                     .gap_1()
                     .items_center()
-                    .rounded_full()
+                    .rounded_md()
                     .bg(palette.accent)
                     .text_color(palette.on_accent)
                     .child(Icon::empty().path("icons/git-branch.svg").size_3().flex_none())

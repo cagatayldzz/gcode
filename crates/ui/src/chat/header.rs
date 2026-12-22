@@ -1,6 +1,7 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
 use super::{turns::thinking_dots, *};
+use crate::components::layout_switch;
 
 /// What a status means, under its name in the status list.
 pub(super) fn status_meaning(status: Status) -> &'static str {
@@ -76,7 +77,7 @@ impl Chat {
               .h_8()
               .px_0p5()
               .items_center()
-              .rounded_lg()
+              .rounded_md()
               .border_1()
               .border_color(palette.border)
               .bg(crate::theme::raised(palette.surface_alt, cx))
@@ -169,36 +170,18 @@ impl Chat {
     h_flex()
       .gap_1()
       .items_center()
-      .child(
-        Button::new("chat-terminal-button")
-          .cursor_pointer()
-          .ghost()
-          .small()
-          .size_7()
-          .rounded_md()
-          .icon(Icon::empty().path("icons/panel-bottom.svg"))
-          .selected(self.terminal_open)
-          .tooltip("Toggle terminal drawer")
-          .on_click(cx.listener(|this, _, _, cx| {
-            this.terminal_open = !this.terminal_open;
-            cx.emit(ChatEvent::TerminalToggled);
-            cx.notify();
-          })),
-      )
-      .child(
-        Button::new("chat-side-button")
-          .cursor_pointer()
-          .ghost()
-          .small()
-          .size_7()
-          .rounded_md()
-          .icon(Icon::empty().path("icons/panel-right.svg"))
-          .selected(self.side_open)
-          .tooltip("Toggle right panel")
-          .on_click(cx.listener(|this, _, _, cx| {
-            this.side_open = !this.side_open;
-            cx.notify();
-          })),
-      )
+      .child(layout_switch("chat-terminal-button", "icons/panel-bottom.svg", self.terminal_open, "Toggle terminal drawer").on_click(cx.listener(
+        |this, _, _, cx| {
+          this.terminal_open = !this.terminal_open;
+          cx.emit(ChatEvent::TerminalToggled);
+          cx.notify();
+        },
+      )))
+      .child(layout_switch("chat-side-button", "icons/panel-right.svg", self.side_open, "Toggle right panel").on_click(cx.listener(
+        |this, _, _, cx| {
+          this.side_open = !this.side_open;
+          cx.notify();
+        },
+      )))
   }
 }

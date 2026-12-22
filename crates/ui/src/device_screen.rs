@@ -208,7 +208,7 @@ impl DeviceScreen {
 
   /// One round button of the strip beside the screen.
   fn strip_button(id: &'static str, icon: &'static str, tooltip: &'static str) -> Button {
-    Button::new(id).ghost().small().size_8().rounded_full().icon(Icon::empty().path(icon)).tooltip(tooltip)
+    Button::new(id).ghost().small().size_8().rounded_md().icon(Icon::empty().path(icon)).tooltip(tooltip)
   }
 }
 
@@ -244,7 +244,7 @@ impl Render for DeviceScreen {
       (_, None) => v_flex()
         .gap_2()
         .items_center()
-        .child(div().p_3().rounded_xl().bg(palette.surface_alt).child(Icon::empty().path("icons/smartphone.svg").size_6()))
+        .child(div().p_3().rounded_md().bg(palette.surface_alt).child(Icon::empty().path("icons/smartphone.svg").size_6()))
         .child(Label::new(self.name.clone()).font_weight(FontWeight::SEMIBOLD))
         .child(div().text_sm().text_color(theme.muted_foreground).child(self.detail.clone()))
         .child(h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child(Spinner::new().xsmall()).child("Opening device…"))
@@ -259,7 +259,7 @@ impl Render for DeviceScreen {
       .gap_1()
       .p_1()
       .items_center()
-      .rounded_full()
+      .rounded_md()
       .border_1()
       .border_color(palette.border)
       .bg(theme.background)

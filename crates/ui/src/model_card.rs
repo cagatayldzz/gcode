@@ -163,7 +163,7 @@ pub(crate) fn permissions_panel(options: &Options, on_action: OnAction, cx: &App
     .gap_2()
     .text_size(FONT_SIZE_SM)
     .child(div().text_xs().text_color(muted).child("Permissions"))
-    .child(h_flex().p_0p5().gap_0p5().rounded_lg().bg(crate::theme::raised(palette.surface_alt, cx)).children(segments))
+    .child(h_flex().p_0p5().gap_0p5().rounded_md().bg(crate::theme::raised(palette.surface_alt, cx)).children(segments))
     .child(v_flex().gap_1().child(Label::new(title)).child(div().text_xs().text_color(muted).child(meaning)))
 }
 
@@ -338,7 +338,7 @@ fn model_row(options: &Options, entry: &Entry, number: Option<usize>, on_action:
       div()
         .flex_none()
         .px_1p5()
-        .rounded_sm()
+        .rounded_md()
         .text_xs()
         .text_color(muted)
         .bg(crate::theme::raised(palette.surface_alt, cx))
@@ -471,7 +471,7 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
         .absolute()
         .right_2()
         .bottom_10()
-        .rounded_lg()
+        .rounded_md()
         .border_1()
         .border_color(palette.border)
         .bg(cx.theme().popover)
@@ -540,7 +540,7 @@ pub(crate) fn options_button(
   Popover::new(SharedString::from(format!("{id}-popover")))
     .anchor(Anchor::BottomRight)
     .p_0()
-    .rounded_xl()
+    .rounded_md()
     .open(open)
     .on_open_change(move |open, window, cx| {
       // Opening starts from an empty search with the keyboard in it, so that typing narrows the models at once.

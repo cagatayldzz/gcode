@@ -7,9 +7,13 @@ excluded=()
 case "$1" in
   core) excluded=(ws-app ws-desktop ws-simulations ws-ui) ;;
   full) ;;
-  *) echo "Expected core or full workspace coverage." >&2; exit 2 ;;
+  # The two halves of `full`, for parallel runners: the interface package, and every other one.
+  interface) ;;
+  others) excluded=(ws-ui) ;;
+  *) echo "Expected core, full, interface or others." >&2; exit 2 ;;
 esac
 selection=(--workspace)
+if [[ "$1" == interface ]]; then selection=(-p ws-ui); fi
 # An empty array is unbound in the Bash 3.2 that macOS ships, so expand it only when it has elements.
 for name in ${excluded[@]+"${excluded[@]}"}; do selection+=(--exclude "$name"); done
 

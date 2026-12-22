@@ -68,7 +68,7 @@ impl DeviceSetup {
       .px_2()
       .gap_2()
       .items_center()
-      .rounded_lg()
+      .rounded_md()
       .when(current, |item| item.bg(crate::theme::raised(colors(cx).surface_alt, cx)))
       .child(
         div()
@@ -107,7 +107,7 @@ impl DeviceSetup {
       .gap_3()
       .p_3()
       .items_start()
-      .rounded_lg()
+      .rounded_md()
       .border_1()
       .border_color(colors(cx).border)
       .child(div().pt_0p5().flex_none().child(mark))
@@ -213,7 +213,7 @@ impl Render for DeviceSetup {
           .w_full()
           .gap_1()
           .p_1()
-          .rounded_xl()
+          .rounded_md()
           .bg(crate::theme::raised(colors(cx).surface, cx))
           .children((0..STEPS.len()).map(|position| self.stepper_item(position, cx))),
       )
@@ -253,9 +253,10 @@ impl Workspace {
     self.device_pane && self.split_open && self.split_editor.is_some()
   }
 
-  /// Whether the panel at the right of the open conversation is open: the devices can fill it, as they fill the second editor group.
+  /// Whether the panel at the right of the open conversation, or of the one being started, is open: the devices can fill it, as
+  /// they fill the second editor group.
   pub(super) fn chat_side_open(&self, cx: &App) -> bool {
-    self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).side_open)
+    self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).side_open) || self.composer.as_ref().is_some_and(|composer| composer.side_open)
   }
 
   /// Whether the devices are on screen, in the second editor group or in the panel of the conversation.

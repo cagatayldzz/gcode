@@ -3,9 +3,6 @@
 use crate::{Conversation, Item};
 use std::path::Path;
 
-/// The shortest run of digits taken for a conversation's id, which is a time in nanoseconds.
-const ID_DIGITS: usize = 16;
-
 /// The most of one referenced conversation that is sent, in characters; the end is kept, where the outcome is.
 const TRANSCRIPT_LIMIT: usize = 30_000;
 
@@ -16,12 +13,12 @@ const REFERENCES: usize = 3;
 /// the message belongs to, which needs no copy of itself.
 pub fn with_references(message: &str, store: &Path, own: &str) -> String {
   let mut ids: Vec<&str> = Vec::new();
-  for id in message.split(|letter: char| !letter.is_ascii_digit()) {
-    if id.len() >= ID_DIGITS && id != own && !ids.contains(&id) {
+  for id in message.split(|letter: char| !(letter.is_ascii_hexdigit() || letter == '-')) {
+    if is_id(id) && id != own && !ids.contains(&id) {
       ids.push(id);
     }
   }
-  // Only digits reach the file name, so an id cannot lead out of the folder.
+  // Only hex digits and hyphens reach the file name, so an id cannot lead out of the folder.
   let found = ids.iter().filter_map(|id| {
     let saved: Conversation = serde_json::from_slice(&std::fs::read(store.join(format!("{id}.json"))).ok()?).ok()?;
     Some(format!(
@@ -33,6 +30,11 @@ pub fn with_references(message: &str, store: &Path, own: &str) -> String {
     ))
   });
   std::iter::once(message.to_string()).chain(found.take(REFERENCES)).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Whether a word has the shape of a conversation's id: a UUID, in groups of 8, 4, 4, 4 and 12 hex digits.
+fn is_id(word: &str) -> bool {
+  word.split('-').map(str::len).eq([8, 4, 4, 4, 12])
 }
 
 /// What was said and done, as plain text.

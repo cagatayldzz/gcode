@@ -389,6 +389,13 @@ impl Workspace {
       });
       return;
     }
+    // A new conversation has the same drawer.
+    if let Some(composer) = &self.composer {
+      if !composer.terminal_open {
+        self.toggle_composer_terminal(window, cx);
+      }
+      return;
+    }
     // The view shown now stays as a tab next to the terminal.
     self.pin_pane_tab();
     self.open_terminal_tab(window, cx);
@@ -701,7 +708,7 @@ impl Workspace {
       .items_center()
       .gap_0p5()
       .p_0p5()
-      .rounded_lg()
+      .rounded_md()
       .border_1()
       .border_color(theme.border)
       .bg(theme.popover)
