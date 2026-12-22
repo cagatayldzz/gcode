@@ -340,6 +340,45 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// Whether a conversation belongs under a choice of the status list; no choice takes them all.
+  fn in_status(status: Status, chosen: Option<Status>) -> bool {
+    match chosen {
+      None => true,
+      // Changed code waits for the user like a plain answer.
+      Some(Status::Approval) => status.awaits_user(),
+      Some(chosen) => status == chosen,
+    }
+  }
+
+  /// The statuses at the right of the page with how many conversations stand in each; a click shows that one alone.
+  fn render_status_list(&self, counts: Vec<(Option<Status>, usize)>, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let rows = counts.into_iter().map(|(status, count)| {
+      let (icon, tint) = status.map_or(("icons/list.svg", muted), |status| status_look(status, cx));
+      let title = status.map_or("All", |status| if status == Status::Approval { "Needs approval" } else { status.title() });
+      let chosen = self.activity_status == status;
+      h_flex()
+        .id(SharedString::from(format!("activity-status-{title}")))
+        .h_8()
+        .px_2()
+        .gap_2()
+        .items_center()
+        .rounded_md()
+        .cursor_pointer()
+        .when(chosen, |row| row.bg(palette.hover))
+        .hover(|row| row.bg(palette.hover))
+        .child(Icon::empty().path(icon).size_4().text_color(tint))
+        .child(div().flex_1().min_w_0().truncate().when(chosen, |name| name.font_weight(FontWeight::SEMIBOLD)).child(title))
+        .child(div().text_xs().text_color(muted).child(count.to_string()))
+        .on_click(cx.listener(move |this, _, _, cx| {
+          this.activity_status = status;
+          cx.notify();
+        }))
+    });
+    v_flex().flex_none().w_56().p_3().gap_1().border_l_1().border_color(palette.border).children(rows).into_any_element()
+  }
+
   /// The whole page: the header with the search and the filter, the queue, then the other sections.
   pub(super) fn render_activity(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
@@ -354,6 +393,13 @@ impl Workspace {
       Some(self.render_activity_drawer(id, session, cx))
     });
     let shown = self.board_sessions(cx);
+    // The list at the right shows one status alone when one is chosen there.
+    let only = self.activity_status;
+    let counts: Vec<(Option<Status>, usize)> = [None, Some(Status::Approval), Some(Status::Working), Some(Status::Draft), Some(Status::Done)]
+      .into_iter()
+      .map(|status| (status, shown.iter().filter(|session| Self::in_status(session.status, status)).count()))
+      .collect();
+    let shown: Vec<Session> = shown.into_iter().filter(|session| Self::in_status(session.status, only)).collect();
     let of = |status: Status| shown.iter().filter(|session| session.status == status).cloned().collect::<Vec<_>>();
     let note = |id: &'static str, text: &'static str| {
       div().id(id).test_support().px_4().py_8().text_center().text_color(muted).child(Label::new(text)).into_any_element()
@@ -375,7 +421,8 @@ impl Workspace {
         })
         .collect();
       let count = queue.len();
-      content.push(
+      let waiting_shown = only.is_none() || only == Some(Status::Approval);
+      content.extend(waiting_shown.then(|| {
         h_flex()
           .h_8()
           .px_1()
@@ -392,9 +439,9 @@ impl Workspace {
               .label(format!("Approve all {}", approvable.len()))
               .on_click(cx.listener(move |this, _, _, cx| this.approve_chats(approvable.clone(), cx)))
           }))
-          .into_any_element(),
-      );
-      if queue.is_empty() {
+          .into_any_element()
+      }));
+      if waiting_shown && queue.is_empty() {
         content.push(note("activity-caught-up", "Nothing waits for you."));
       }
       for (at, session) in queue.into_iter().enumerate() {
@@ -455,13 +502,21 @@ impl Workspace {
       .bg(crate::theme::surface(cx.theme().background, cx))
       .child(header)
       .child(
-        div()
-          .id("activity-groups")
+        h_flex()
           .flex_1()
           .min_h_0()
-          .overflow_y_scroll()
-          // A readable width in the middle of a wide window.
-          .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(rems(56.)).px_4().py_3().gap_2().children(content))),
+          .items_stretch()
+          .child(
+            div()
+              .id("activity-groups")
+              .flex_1()
+              .min_w_0()
+              .min_h_0()
+              .overflow_y_scroll()
+              // A readable width in the middle of the room left of the status list.
+              .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(rems(56.)).px_4().py_3().gap_2().children(content))),
+          )
+          .child(self.render_status_list(counts, cx)),
       )
       .children(drawer)
   }

@@ -22,6 +22,7 @@
       "stdio"
     ],
     "resume_flag": "--resume",
+    "update": { "latest": "https://registry.npmjs.org/@anthropic-ai/claude-code/latest", "args": ["update"] },
     "models": [
       { "name": "Fable", "args": ["--model", "fable"] },
       { "name": "Opus", "args": ["--model", "opus"] },
@@ -54,6 +55,7 @@
     "name": "Codex",
     "program": "codex",
     "icon": "icons/square-terminal.svg",
+    "update": { "latest": "https://registry.npmjs.org/@openai/codex/latest", "args": ["update"] },
     "catalog": { "format": "codex", "args": ["debug", "models"] },
     "efforts": [
       { "name": "Low", "args": ["-c", "model_reasoning_effort=low"] },

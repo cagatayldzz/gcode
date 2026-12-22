@@ -124,3 +124,20 @@ fn thinking_is_reported_when_it_has_words() {
   let finished = r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Split the modulus."}]}}"#;
   assert_eq!(ws_conversation::parse(finished), [ws_conversation::Event::Thought("Split the modulus.".into())]);
 }
+
+/// The assistant's commands, its questions and the answers to them are carried as its protocol has them.
+#[test]
+fn commands_and_questions_are_read_and_answered() {
+  let listed = r#"{"type":"control_response","response":{"response":{"commands":[{"name":"compact","description":"Summarize"}]}}}"#;
+  let command = ws_conversation::Command { name: "compact".into(), description: "Summarize".into() };
+  assert_eq!(ws_conversation::parse(listed), [ws_conversation::Event::Commands(vec![command])]);
+
+  let asked = r#"{"type":"control_request","request_id":"1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion",
+    "input":{"questions":[{"question":"Which?","multiSelect":false,"options":[{"label":"A","description":"first"}]}]}}}"#;
+  let events = ws_conversation::parse(asked);
+  let [ws_conversation::Event::Permission(request)] = events.as_slice() else { panic!("a request") };
+  let questions = ws_conversation::questions_of(request);
+  assert_eq!(questions[0].options, [("A".to_string(), "first".to_string())]);
+  let answer = ws_conversation::answers_line(request, &[("Which?".into(), "A".into())]);
+  assert!(answer.contains(r#""answers":{"Which?":"A"}"#));
+}

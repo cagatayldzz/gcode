@@ -27,6 +27,44 @@ pub struct Request {
   pub summary: String,
   /// Sent back unchanged when the tool is allowed.
   pub input: Value,
+  /// What the assistant offers to remember, so that the same thing is not asked again; null when it offers nothing.
+  pub suggestions: Value,
+}
+
+/// A command typed after `/`, as the assistant itself lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+  pub name: String,
+  pub description: String,
+}
+
+/// The tool by which the assistant asks the user a question.
+pub const QUESTION_TOOL: &str = "AskUserQuestion";
+
+/// The tool by which the assistant hands over its plan in plan mode.
+pub const PLAN_TOOL: &str = "ExitPlanMode";
+
+/// One question of a `QUESTION_TOOL` request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+  pub text: String,
+  /// Whether more than one option may be picked.
+  pub several: bool,
+  /// Each option as its label and what it means.
+  pub options: Vec<(String, String)>,
+}
+
+/// The questions a request asks; none for a request of another tool.
+pub fn questions_of(request: &Request) -> Vec<Question> {
+  let list = |value: &Value, key: &str| value.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+  list(&request.input, "questions")
+    .iter()
+    .map(|question| Question {
+      text: text(question, "question"),
+      several: question.get("multiSelect").and_then(Value::as_bool).unwrap_or(false),
+      options: list(question, "options").iter().map(|option| (text(option, "label"), text(option, "description"))).collect(),
+    })
+    .collect()
 }
 
 /// Something the assistant reported.
@@ -46,6 +84,8 @@ pub enum Event {
   Tool { id: String, name: String, summary: String },
   /// What a tool returned.
   Output { id: String, text: String, failed: bool },
+  /// The commands of the assistant, in answer to `initialize_line`.
+  Commands(Vec<Command>),
   /// A tool waits for permission.
   Permission(Request),
   /// The assistant no longer waits for an answer to a request.
@@ -142,8 +182,18 @@ pub fn parse(line: &str) -> Vec<Event> {
     "control_request" => {
       let Some(request) = value.get("request").filter(|request| text(request, "subtype") == "can_use_tool") else { return Vec::new() };
       let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
-      vec![Event::Permission(Request { id: text(&value, "request_id"), tool: text(request, "tool_name"), summary: summary(&input), input })]
+      let suggestions = request.get("permission_suggestions").cloned().unwrap_or_default();
+      let (id, tool) = (text(&value, "request_id"), text(request, "tool_name"));
+      vec![Event::Permission(Request { id, tool, summary: summary(&input), input, suggestions })]
     }
+    "control_response" => value
+      .pointer("/response/response/commands")
+      .and_then(Value::as_array)
+      .map(|commands| {
+        Event::Commands(commands.iter().map(|command| Command { name: text(command, "name"), description: text(command, "description") }).collect())
+      })
+      .into_iter()
+      .collect(),
     "control_cancel_request" => vec![Event::Withdrawn(text(&value, "request_id"))],
     "rate_limit_event" => {
       let windows = value.pointer("/rate_limit_info/unifiedWindows").cloned().unwrap_or_default();
@@ -182,6 +232,26 @@ fn answer(id: &str, response: Value) -> String {
 /// Lets the tool of a request run with the input it asked for.
 pub fn allow_line(request: &Request) -> String {
   answer(&request.id, json!({ "behavior": "allow", "updatedInput": request.input }))
+}
+
+/// Lets the tool run and has the assistant remember what it offered to, so that it does not ask again.
+pub fn allow_always_line(request: &Request) -> String {
+  answer(&request.id, json!({ "behavior": "allow", "updatedInput": request.input, "updatedPermissions": request.suggestions }))
+}
+
+/// The user's answers to the questions of the assistant, each as the question and the answer to it.
+pub fn answers_line(request: &Request, answers: &[(String, String)]) -> String {
+  let mut input = request.input.clone();
+  if let Some(input) = input.as_object_mut() {
+    let answers: serde_json::Map<String, Value> = answers.iter().map(|(question, answer)| (question.clone(), json!(answer))).collect();
+    input.insert("answers".into(), Value::Object(answers));
+  }
+  answer(&request.id, json!({ "behavior": "allow", "updatedInput": input }))
+}
+
+/// Asks what the assistant offers, its commands among it, before any message.
+pub fn initialize_line() -> String {
+  json!({ "type": "control_request", "request_id": "initialize", "request": { "subtype": "initialize" } }).to_string()
 }
 
 /// Refuses the tool of a request.

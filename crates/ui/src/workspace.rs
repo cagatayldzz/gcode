@@ -696,6 +696,8 @@ pub struct Workspace {
   terminal_tabs: HashMap<PathBuf, Arrangement<Entity<Terminal>>>,
   script_runs: HashMap<project_scripts::ScriptKey, project_scripts::ScriptRun>,
   scripts_discovery: Option<Task<()>>,
+  /// The status chosen in the list of the Activity page; `None` shows every one.
+  activity_status: Option<ws_conversation::Status>,
   /// Hears the shortcuts of the project's actions before anything else does.
   _action_keys: Subscription,
   _terminal_subscriptions: Vec<Subscription>,
@@ -1048,6 +1050,7 @@ impl Workspace {
       terminal_tabs: HashMap::new(),
       script_runs: HashMap::new(),
       scripts_discovery: None,
+      activity_status: None,
       _action_keys: {
         let workspace = cx.entity().downgrade();
         let own = window.window_handle();

@@ -22,6 +22,8 @@ pub(crate) struct SettingsModel {
   pub trust: ws_storage::Trust,
   /// The app's own updates.
   pub updates: UpdateState,
+  /// Newer versions of the assistant programs.
+  pub tools: crate::tool_updates::ToolState,
   /// The accounts whose permissions are being checked, by key.
   pub rechecking: Vec<String>,
 }
@@ -99,6 +101,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     accounts: Accounts::load_in(&profile.accounts_path(), keychain_namespace),
     trust: ws_storage::Trust::load(&profile.trust_path()),
     updates: UpdateState::new(simulated),
+    tools: Default::default(),
     rechecking: Vec::new(),
   });
   publish_trust(&profile.id, &model.read(cx).trust);
@@ -109,6 +112,10 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
   // The first window asks GitHub for a newer release, unless that is turned off.
   if first && UPDATES_ENABLED && model.read(cx).preferences.check_updates {
     model.update(cx, |model, cx| model.check_update(cx));
+  }
+  // The assistant programs are looked at in development builds too: they are not part of the app.
+  if model.read(cx).preferences.check_updates {
+    model.update(cx, |model, cx| model.watch_tools(cx));
   }
   model
 }

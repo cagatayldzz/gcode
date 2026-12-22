@@ -9822,6 +9822,7 @@ dependencies = [
  "ws-storage",
  "ws-terminal",
  "ws-updater",
+ "ws-version",
 ]
 
 [[package]]

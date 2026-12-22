@@ -39,7 +39,8 @@ use std::{
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  allow_line, deny_line, interrupt_line, save, user_line, with_references, written_in, Conversation, Event, Item, Process, Start, Status,
+  allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, questions_of, save, user_line, with_references,
+  written_in, Command, Conversation, Event, Item, Process, Request, Start, Status, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What the workspace does for a conversation.
@@ -79,6 +80,14 @@ pub(crate) struct Chat {
   open_turns: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
+  /// The commands the running assistant listed.
+  commands: Vec<Command>,
+  /// Messages written while the assistant was at work, sent one at a time as it finishes.
+  later: Vec<String>,
+  /// The options picked for the questions of a request, by request and question.
+  picks: HashSet<(String, usize, usize)>,
+  /// How often the program had been updated when the running process was started.
+  program_version: u64,
   options_open: bool,
   /// What is open inside that card.
   card: CardView,
@@ -325,6 +334,10 @@ impl Chat {
       last_offset: Pixels::ZERO,
       open_turns: HashSet::new(),
       open_thoughts: HashSet::new(),
+      commands: Vec::new(),
+      later: Vec::new(),
+      picks: HashSet::new(),
+      program_version: 0,
       options_open: false,
       card: CardView::default(),
       model_search,
@@ -394,7 +407,11 @@ impl Chat {
   fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let mut message = self.input.read(cx).value().trim().to_string();
     let nothing = message.is_empty() && self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
-    if nothing || self.conversation.working {
+    // While a question waits, what is written is the answer to it, as in the terminal.
+    if self.answer_in_words(&message, window, cx) {
+      return;
+    }
+    if nothing {
       return;
     }
     // The pictures go as mentions of their files, after the text.
@@ -417,11 +434,22 @@ impl Chat {
       Some(quoted) => format!("{}\n\n{message}", quoted.lines().map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n")),
       None => message,
     };
-    self.send(message, cx);
+    if self.conversation.working {
+      self.later.push(message);
+      cx.notify();
+    } else {
+      self.send(message, cx);
+    }
   }
 
   /// Puts a message in the transcript and hands it to the assistant.
   pub fn send(&mut self, message: String, cx: &mut Context<Self>) {
+    // A process of the program as it was before an update is replaced; the session goes on in the new one.
+    if self.process.is_some() && self.program_version != self.updates_seen(cx) {
+      self.generation += 1;
+      self.process = None;
+      self.commands.clear();
+    }
     self.conversation.said(&message);
     // A conversation named by its id is read here: the assistant has no way to look it up.
     self.queued.push(user_line(&with_references(&message, &self.store, &self.conversation.id)));
@@ -441,7 +469,10 @@ impl Chat {
     };
     self.generation += 1;
     self.process = Some(process);
+    self.program_version = self.updates_seen(cx);
     self.read(events, self.generation, cx);
+    // Asked first, so that the commands are known whether or not a message follows.
+    self.queued.insert(0, initialize_line());
     self.flush(cx);
   }
 
@@ -468,7 +499,18 @@ impl Chat {
           if ended {
             this.process = None;
           }
-          this.conversation.apply(event);
+          let finished = matches!(event, Event::Finished { .. });
+          if let Event::Commands(commands) = event {
+            this.commands = commands;
+            this.refresh_completion(cx);
+          } else {
+            this.conversation.apply(event);
+          }
+          // A process that died leaves the queue to the next one.
+          if (finished || ended) && !this.later.is_empty() {
+            let next = this.later.remove(0);
+            this.send(next, cx);
+          }
           if follow {
             this.scroll.scroll_to_bottom();
           }
@@ -483,6 +525,11 @@ impl Chat {
         }
       }
     }));
+  }
+
+  /// How often the assistant's program was updated while the app ran.
+  fn updates_seen(&self, cx: &App) -> u64 {
+    self.settings.read(cx).tools.installed.get(&self.conversation.assistant).copied().unwrap_or_default()
   }
 
   /// Writes the lines that wait.
@@ -542,6 +589,67 @@ impl Chat {
     let line = if allowed { allow_line(&request) } else { deny_line(&request) };
     self.write(&line, cx);
     self.changed(cx);
+  }
+
+  /// Allows the request and has the assistant remember it.
+  fn allow_always(&mut self, id: &str, cx: &mut Context<Self>) {
+    let Some(at) = self.conversation.waiting.iter().position(|request| request.id == id) else { return };
+    let request = self.conversation.waiting.remove(at);
+    self.write(&allow_always_line(&request), cx);
+    self.changed(cx);
+  }
+
+  /// Picks an option of a question; a question that takes one drops the earlier pick.
+  fn pick(&mut self, id: &str, question: usize, option: usize, several: bool, cx: &mut Context<Self>) {
+    let pick = (id.to_string(), question, option);
+    if !self.picks.remove(&pick) {
+      if !several {
+        self.picks.retain(|(request, asked, _)| request != id || *asked != question);
+      }
+      self.picks.insert(pick);
+    }
+    cx.notify();
+  }
+
+  /// Sends the answers to the questions of a request: the picked options, or `words` for a question without a pick.
+  fn send_answers(&mut self, id: &str, words: Option<&str>, cx: &mut Context<Self>) {
+    let Some(at) = self.conversation.waiting.iter().position(|request| request.id == id) else { return };
+    let answers: Vec<(String, String)> = questions_of(&self.conversation.waiting[at])
+      .into_iter()
+      .enumerate()
+      .filter_map(|(asked, question)| {
+        let picked: Vec<String> = question
+          .options
+          .into_iter()
+          .enumerate()
+          .filter(|(option, _)| self.picks.contains(&(id.to_string(), asked, *option)))
+          .map(|(_, (label, _))| label)
+          .collect();
+        let answer = if picked.is_empty() { words.map(str::to_string) } else { Some(picked.join(", ")) };
+        answer.map(|answer| (question.text, answer))
+      })
+      .collect();
+    let request = self.conversation.waiting.remove(at);
+    self.picks.retain(|(picked, ..)| picked != id);
+    self.write(&answers_line(&request, &answers), cx);
+    self.changed(cx);
+  }
+
+  /// Takes what was written as the answer to a waiting question, if there is one.
+  fn answer_in_words(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    let asked = self.conversation.waiting.iter().find(|request| request.tool == QUESTION_TOOL).map(|request| request.id.clone());
+    let Some(id) = asked.filter(|_| !words.is_empty()) else { return false };
+    self.send_answers(&id, Some(words), cx);
+    self.input.update(cx, |input, cx| input.set_value("", window, cx));
+    true
+  }
+
+  /// Lets the assistant carry out its plan; the conversation leaves plan mode, so that a later message does not return to it.
+  fn approve_plan(&mut self, id: &str, cx: &mut Context<Self>) {
+    if self.conversation.mode.as_deref() == Some("Plan") {
+      self.conversation.mode = None;
+    }
+    self.answer(id, true, cx);
   }
 
   /// Asks the assistant to stop the turn.
@@ -970,7 +1078,11 @@ impl Chat {
     if trigger.kind == completion::Kind::Skill && self.skills.is_none() {
       self.skills = Some(completion::load_skills(&self.conversation.folder));
     }
-    let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]));
+    let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]), &self.commands);
+    // The commands are the assistant's own, so it is started to tell them when `/` is typed before the first message.
+    if trigger.kind == completion::Kind::Command && self.commands.is_empty() && self.process.is_none() {
+      cx.emit(ChatEvent::Connect);
+    }
     self.completion_scroll.scroll_to_item(0);
     self.completion = (!entries.is_empty()).then_some(Completion { trigger, entries, active: 0 });
     cx.notify();
@@ -1306,46 +1418,142 @@ impl Chat {
       .into_any_element()
   }
 
-  /// A tool waiting for the user.
+  /// What waits for the user: a question with its options, a plan to approve, or a tool that asks for permission.
   fn render_requests(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    self
-      .conversation
-      .waiting
-      .iter()
-      .map(|request| {
-        let (allow, deny) = (request.id.clone(), request.id.clone());
-        v_flex()
-          .gap_2()
-          .p_3()
-          .rounded_lg()
-          .border_1()
-          .border_color(palette.border)
-          .child(Label::new(format!("Allow {}?", request.tool)).font_weight(FontWeight::SEMIBOLD))
-          .child(div().font_family(cx.theme().mono_font_family.clone()).text_size(FONT_SIZE_SM).text_color(muted).child(request.summary.clone()))
-          .child(
-            h_flex()
-              .gap_2()
-              .justify_end()
-              .child(
-                Button::new(SharedString::from(format!("chat-deny-{}", request.id)))
-                  .small()
-                  .outline()
-                  .label("Deny")
-                  .on_click(cx.listener(move |this, _, _, cx| this.answer(&deny, false, cx))),
-              )
-              .child(
-                Button::new(SharedString::from(format!("chat-allow-{}", request.id)))
-                  .small()
-                  .primary()
-                  .label("Allow once")
-                  .on_click(cx.listener(move |this, _, _, cx| this.answer(&allow, true, cx))),
-              ),
-          )
-          .into_any_element()
+    let waiting = self.conversation.waiting.iter();
+    waiting
+      .map(|request| match request.tool.as_str() {
+        QUESTION_TOOL => self.render_question(request, cx),
+        PLAN_TOOL => self.render_plan(request, cx),
+        _ => self.render_permission(request, cx),
       })
       .collect()
+  }
+
+  /// The frame every request is shown in.
+  fn request_card(cx: &App) -> Div {
+    v_flex().gap_2().p_3().rounded_lg().border_1().border_color(colors(cx).border)
+  }
+
+  /// A tool waiting for permission: refuse, allow once, or allow and do not ask again.
+  fn render_permission(&self, request: &Request, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let (allow, deny, always) = (request.id.clone(), request.id.clone(), request.id.clone());
+    let remembers = request.suggestions.as_array().is_some_and(|suggestions| !suggestions.is_empty());
+    Self::request_card(cx)
+      .child(Label::new(format!("Allow {}?", request.tool)).font_weight(FontWeight::SEMIBOLD))
+      .child(div().font_family(cx.theme().mono_font_family.clone()).text_size(FONT_SIZE_SM).text_color(muted).child(request.summary.clone()))
+      .child(
+        h_flex()
+          .gap_2()
+          .justify_end()
+          .child(
+            Button::new(SharedString::from(format!("chat-deny-{}", request.id)))
+              .small()
+              .outline()
+              .label("Deny")
+              .on_click(cx.listener(move |this, _, _, cx| this.answer(&deny, false, cx))),
+          )
+          .children(remembers.then(|| {
+            Button::new(SharedString::from(format!("chat-always-{}", request.id)))
+              .small()
+              .outline()
+              .label("Always allow")
+              .on_click(cx.listener(move |this, _, _, cx| this.allow_always(&always, cx)))
+          }))
+          .child(
+            Button::new(SharedString::from(format!("chat-allow-{}", request.id)))
+              .small()
+              .primary()
+              .label("Allow once")
+              .on_click(cx.listener(move |this, _, _, cx| this.answer(&allow, true, cx))),
+          ),
+      )
+      .into_any_element()
+  }
+
+  /// The questions of the assistant, each with its options; an answer of one's own is written in the message box.
+  fn render_question(&self, request: &Request, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let questions = questions_of(request);
+    let answered = (0..questions.len()).all(|asked| self.picks.iter().any(|(id, question, _)| id == &request.id && *question == asked));
+    let (send, skip) = (request.id.clone(), request.id.clone());
+    let blocks = questions.into_iter().enumerate().map(|(asked, question)| {
+      let several = question.several;
+      let options = question.options.into_iter().enumerate().map(|(option, (label, description))| {
+        let picked = self.picks.contains(&(request.id.clone(), asked, option));
+        let id = request.id.clone();
+        Button::new(SharedString::from(format!("chat-option-{}-{asked}-{option}", request.id)))
+          .outline()
+          .h_auto()
+          .w_full()
+          .py_1p5()
+          .selected(picked)
+          .child(
+            v_flex()
+              .w_full()
+              .items_start()
+              .child(Label::new(label).font_weight(FontWeight::MEDIUM))
+              .child(div().text_xs().text_color(muted).child(description)),
+          )
+          .on_click(cx.listener(move |this, _, _, cx| this.pick(&id, asked, option, several, cx)))
+      });
+      v_flex().gap_1p5().child(Label::new(question.text).font_weight(FontWeight::SEMIBOLD)).children(options)
+    });
+    Self::request_card(cx)
+      .gap_3()
+      .children(blocks)
+      .child(
+        h_flex()
+          .gap_2()
+          .items_center()
+          .child(div().flex_1().text_xs().text_color(muted).child("Or write your own answer below."))
+          .child(
+            Button::new(SharedString::from(format!("chat-skip-{}", request.id)))
+              .small()
+              .outline()
+              .label("Skip")
+              .on_click(cx.listener(move |this, _, _, cx| this.answer(&skip, false, cx))),
+          )
+          .child(
+            Button::new(SharedString::from(format!("chat-answer-{}", request.id)))
+              .small()
+              .primary()
+              .label("Answer")
+              .disabled(!answered)
+              .on_click(cx.listener(move |this, _, _, cx| this.send_answers(&send, None, cx))),
+          ),
+      )
+      .into_any_element()
+  }
+
+  /// The plan the assistant wrote in plan mode, to approve or to send back.
+  fn render_plan(&self, request: &Request, cx: &mut Context<Self>) -> AnyElement {
+    let plan = request.input.get("plan").and_then(|plan| plan.as_str()).unwrap_or_default().to_string();
+    let (approve, keep) = (request.id.clone(), request.id.clone());
+    Self::request_card(cx)
+      .child(Label::new("Ready to code?").font_weight(FontWeight::SEMIBOLD))
+      .child(div().child(plan))
+      .child(
+        h_flex()
+          .gap_2()
+          .justify_end()
+          .child(
+            Button::new(SharedString::from(format!("chat-plan-keep-{}", request.id)))
+              .small()
+              .outline()
+              .label("Keep planning")
+              .on_click(cx.listener(move |this, _, _, cx| this.answer(&keep, false, cx))),
+          )
+          .child(
+            Button::new(SharedString::from(format!("chat-plan-approve-{}", request.id)))
+              .small()
+              .primary()
+              .label("Approve plan")
+              .on_click(cx.listener(move |this, _, _, cx| this.approve_plan(&approve, cx))),
+          ),
+      )
+      .into_any_element()
   }
 
   /// One line of the session card: what is measured, how full it is and the figure; the rest is told under the pointer.
@@ -1468,7 +1676,7 @@ impl Chat {
     let muted = cx.theme().muted_foreground;
     let written = !self.input.read(cx).value().trim().is_empty() || !self.images.is_empty() || !self.attachments.is_empty();
     // Gray while there is nothing to send, filled once there is.
-    let send = if self.conversation.working {
+    let send = if self.conversation.working && !written {
       Button::new("chat-stop")
         .small()
         .rounded_full()
@@ -1487,6 +1695,28 @@ impl Chat {
       },
       cx,
     );
+    // What waits to be sent once the assistant is done, each of which can be taken back.
+    let later = self.later.iter().enumerate().map(|(at, message)| {
+      h_flex()
+        .mx_3()
+        .px_3()
+        .h_7()
+        .gap_2()
+        .items_center()
+        .text_xs()
+        .text_color(muted)
+        .child(Label::new("Queued").font_weight(FontWeight::SEMIBOLD))
+        .child(div().flex_1().min_w_0().truncate().child(message.split_whitespace().collect::<Vec<_>>().join(" ")))
+        .child(Button::new(("chat-unqueue", at)).ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)).on_click(cx.listener(
+          move |this, _, _, cx| {
+            if at < this.later.len() {
+              this.later.remove(at);
+            }
+            cx.notify();
+          },
+        )))
+    });
+    let later: Vec<_> = later.collect();
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
     let reply = self.replying.clone().map(|text| {
       let preview: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1542,9 +1772,14 @@ impl Chat {
         if this.completion.take().is_some() {
           cx.notify();
           cx.stop_propagation();
+        } else if this.conversation.working {
+          // As in the terminal, Escape stops what the assistant is doing.
+          this.stop(cx);
+          cx.stop_propagation();
         }
       }))
       .children(self.render_completion(cx))
+      .children(later)
       .children(reply)
       .child(
         message_card_with(

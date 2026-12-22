@@ -14,7 +14,7 @@ pub use install::{
   verify_download, Stage, Staged, STALE_AFTER, SWAP_SCRIPT,
 };
 pub use portable::{previous_executable, roll_back, run_watcher, started_well, swap, verify_portable, WATCH_ARGUMENT};
-pub use release::{check, checksum_for, parse_release, platform_of, repository_slug, Release};
+pub use release::{check, checksum_for, parse_release, platform_of, published_version, repository_slug, Release};
 pub use signature::{generate_key, sign, verify_signature, RELEASE_KEY};
 
 use std::fmt;

@@ -36,9 +36,19 @@ pub(crate) struct Assistant {
   /// How hard the model may think; without a choice it uses its own default.
   #[serde(default)]
   pub efforts: Vec<Choice>,
+  /// Where its newest version is published and how it updates itself.
+  #[serde(default)]
+  pub update: Option<UpdateSource>,
   /// How a second sign-in is made; without it the assistant has only its own.
   #[serde(default)]
   pub account: Option<AccountCommands>,
+}
+
+/// Where a program's newest version is named, and the arguments that install it.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct UpdateSource {
+  pub latest: String,
+  pub args: Vec<String>,
 }
 
 /// The arguments that make a program list its models, and how to read the answer.
