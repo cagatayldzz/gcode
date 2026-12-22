@@ -155,28 +155,16 @@ impl EditorPanel {
 
   /// The empty second group: a short list of what can open in it, in place of the message about files.
   pub(super) fn render_surfaces(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
-    let focus = self.focus_handle.clone();
-    let entry = |id: &'static str, label: &'static str, icon: &'static str, action: Box<dyn Action>| {
-      let focus = focus.clone();
-      Button::new(id)
-        .ghost()
-        .w_full()
-        .justify_start()
-        .icon(Icon::empty().path(icon).text_color(muted))
-        .label(label)
-        .on_click(move |_, window, cx| focus.dispatch_action(action.as_ref(), window, cx))
+    let surface = |id, title, about, icon, action: Box<dyn Action>| {
+      let focus = self.focus_handle.clone();
+      crate::components::Surface { id, title, about, icon, open: Box::new(move |window, cx| focus.dispatch_action(action.as_ref(), window, cx)) }
     };
-    v_flex().size_full().items_center().justify_center().child(
-      v_flex()
-        .w(rems(16.))
-        .gap_1()
-        .child(Label::new("Open a surface").font_weight(FontWeight::SEMIBOLD).text_center().pb_2())
-        .child(entry("surface-terminal", "Terminal", "icons/terminal.svg", Box::new(crate::ShowTerminalPane)))
-        .children(
-          self.surfaces.unwrap_or(false).then(|| entry("surface-device", "Device", "icons/smartphone.svg", Box::new(crate::ShowSimulatorPane))),
-        ),
-    )
+    let mut surfaces =
+      vec![surface("surface-terminal", "Terminal", "A shell in this project", "icons/terminal.svg", Box::new(crate::ShowTerminalPane))];
+    if self.surfaces.unwrap_or(false) {
+      surfaces.push(surface("surface-device", "Device", "A simulator or an emulator", "icons/smartphone.svg", Box::new(crate::ShowSimulatorPane)));
+    }
+    crate::components::surface_picker(surfaces, cx)
   }
 
   /// Show this group's open editors, including unsaved files, in a Kit command picker.

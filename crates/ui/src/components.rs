@@ -13,11 +13,60 @@ use gpui_kit::{
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
-    v_flex, ActiveTheme as _, Icon,
+    v_flex, ActiveTheme as _, Icon, IconName,
   },
   *,
 };
+use std::{rc::Rc, time::Duration};
 use ws_storage::Project;
+
+/// The one mark for reading something again, everywhere.
+pub(crate) const REFRESH_ICON: &str = "icons/rotate-cw.svg";
+
+/// How long the refresh mark takes to turn once.
+const SPIN: Duration = Duration::from_millis(600);
+
+/// What a click does.
+type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A refresh button whose mark turns once when clicked, so that the click is seen to do something even when nothing changes.
+#[derive(IntoElement)]
+pub(crate) struct SpinButton {
+  id: SharedString,
+  button: Button,
+  tint: Hsla,
+  on_click: Click,
+}
+
+impl SpinButton {
+  /// `button` is the button without its mark; `id` keeps the count of clicks and must be its own.
+  pub fn new(id: impl Into<SharedString>, button: Button, tint: Hsla, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+    Self { id: id.into(), button, tint, on_click: Rc::new(on_click) }
+  }
+}
+
+impl RenderOnce for SpinButton {
+  /// The mark is animated anew for each click: the count is part of the animation's id.
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let turns = window.use_keyed_state(self.id, cx, |_, _| 0usize);
+    let count = *turns.read(cx);
+    let icon = Icon::empty().path(REFRESH_ICON).size_4().text_color(self.tint);
+    let icon = match count {
+      0 => icon.into_any_element(),
+      _ => icon
+        .with_animation(("spin", count), Animation::new(SPIN).with_easing(ease_in_out), |icon, turned| icon.rotate(percentage(turned)))
+        .into_any_element(),
+    };
+    let on_click = self.on_click;
+    self.button.child(icon).on_click(move |event, window, cx| {
+      turns.update(cx, |count, cx| {
+        *count += 1;
+        cx.notify();
+      });
+      on_click(event, window, cx);
+    })
+  }
+}
 
 /// What the menus call showing a file in the system's file manager.
 pub(crate) const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
@@ -100,11 +149,12 @@ pub(crate) fn selected_style(cx: &App) -> ButtonCustomVariant {
   ButtonCustomVariant::new(cx).color(primary).foreground(colors(cx).on_accent).hover(primary).active(primary)
 }
 
-/// The text field every search and form shares: a soft filled box with no line at rest, and the kit's blue ring while it has the
-/// keyboard. The kit's own `theme.input` border is as strong as a checkbox's.
+/// The text field every search and form shares: a soft filled box with a thin line, and the kit's blue ring while it has the
+/// keyboard. The line keeps the field findable where its fill is close to what is under it, as in the light themes. The kit's own
+/// `theme.input` border is as strong as a checkbox's.
 pub(crate) fn soft_input(state: &Entity<InputState>, cx: &App) -> Input {
-  // The kit draws the ring itself while the field is focused, over this transparent border.
-  Input::new(state).bg(crate::theme::raised(colors(cx).surface_alt, cx)).border_color(gpui_kit::transparent_black())
+  // The kit draws the ring itself while the field is focused, over this border.
+  Input::new(state).bg(crate::theme::raised(colors(cx).surface_alt, cx)).border_color(colors(cx).border)
 }
 
 /// A multi-line field with the same soft border.
@@ -465,8 +515,61 @@ pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'stati
   match status {
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
     Status::Working => ("status/in-progress.svg", theme.warning),
-    Status::Changed => ("status/changed.svg", theme.info),
+    // Orange, apart from the blue of a waiting answer.
+    Status::Changed => ("status/changed.svg", colors(cx).conflicted),
     Status::Approval => ("status/in-review.svg", theme.primary),
     Status::Done => ("status/done.svg", theme.success),
   }
+}
+
+/// What opening a surface does.
+type Open = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// One surface an empty pane can open: what it is called, what it is for, and what opens it.
+pub(crate) struct Surface {
+  pub id: &'static str,
+  pub title: &'static str,
+  pub about: &'static str,
+  pub icon: &'static str,
+  pub open: Open,
+}
+
+/// What an empty pane shows: a heading over one framed row for each surface it can open.
+pub(crate) fn surface_picker(surfaces: Vec<Surface>, cx: &App) -> Div {
+  let palette = colors(cx);
+  let muted = cx.theme().muted_foreground;
+  let rows = surfaces.into_iter().map(|surface| {
+    let open = surface.open;
+    h_flex()
+      .id(surface.id)
+      .test_support()
+      .w_full()
+      .gap_3()
+      .p_3()
+      .items_center()
+      .rounded_xl()
+      .border_1()
+      .border_color(palette.border)
+      .bg(crate::theme::raised(palette.widget, cx))
+      .cursor_pointer()
+      .hover(|row| row.bg(palette.hover).border_color(palette.control_border))
+      .child(icon_tile(surface.icon, None, &palette))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(surface.title))
+          .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(surface.about)),
+      )
+      .child(Icon::new(IconName::ChevronRight).size_4().text_color(muted).flex_none())
+      .on_click(move |_, window, cx| open(window, cx))
+  });
+  v_flex().size_full().items_center().justify_center().p_4().child(
+    v_flex()
+      .w_full()
+      .max_w(rems(22.))
+      .gap_2()
+      .child(div().pb_2().text_center().font_weight(FontWeight::SEMIBOLD).child("Open a surface"))
+      .children(rows),
+  )
 }

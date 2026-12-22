@@ -1,6 +1,10 @@
 //! The device picker: the iOS simulators and Android virtual devices in the sidebar, and what choosing one does.
 
-use crate::{android, apksim, ios, setup::AndroidSetup, IosDevice};
+use crate::{
+  android, apksim, ios,
+  setup::{self, AndroidSetup},
+  IosDevice,
+};
 use std::{path::Path, sync::Arc};
 use ws_extensions::{ButtonStyle, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, Task, TextStyle, Tone, View};
 
@@ -25,6 +29,10 @@ pub trait Backend: Send + Sync {
   /// Whether this machine can run an APK without an emulator.
   fn apk_runner(&self) -> bool {
     false
+  }
+  /// Starts apksim with no app in it.
+  fn run_apksim(&self) -> Result<(), String> {
+    Err("apksim is not available on this machine.".into())
   }
   /// Runs one APK without an emulator.
   fn run_apk(&self, _apk: &Path) -> Result<(), String> {
@@ -64,6 +72,11 @@ impl Backend for System {
     apksim::command_line_tool().is_some()
   }
 
+  fn run_apksim(&self) -> Result<(), String> {
+    let tool = apksim::command_line_tool().ok_or("The Android command-line tool (`android`) was not found.")?;
+    apksim::open(&tool)
+  }
+
   fn run_apk(&self, apk: &Path) -> Result<(), String> {
     let tool = apksim::command_line_tool().ok_or("The Android command-line tool (`android`) was not found.")?;
     apksim::run(&tool, apk)
@@ -96,6 +109,9 @@ const DELETE_PREFIX: &str = "delete:";
 
 /// The id of the button that asks for an APK, and of the file that is chosen for it.
 const APK: &str = "apk";
+
+/// The button that starts apksim with no app.
+const APK_EMPTY: &str = "apksim-open";
 
 /// The state of the picker.
 pub struct SimulatorPanel {
@@ -246,7 +262,7 @@ impl SimulatorPanel {
     );
     if deletable {
       buttons.push(
-        Node::button(format!("{DELETE_PREFIX}{id}")).icon("icons/trash-2.svg").tooltip("Delete the device").button_style(ButtonStyle::Ghost).ask(
+        Node::button(format!("{DELETE_PREFIX}{id}")).icon("icons/trash.svg").tooltip("Delete the device").button_style(ButtonStyle::Ghost).ask(
           format!("Delete {name}?"),
           DELETE_WARNING,
           "Delete",
@@ -262,7 +278,24 @@ impl SimulatorPanel {
     Node::row([
       Node::column([Node::text("Run an APK").style(TextStyle::Bold), Node::text("No emulator · apksim").style(TextStyle::Small).tone(Tone::Muted)])
         .gap(Gap::None),
-      Node::button(APK).label("Choose…").tooltip("Experimental. The first run downloads about 600 MB.").button_style(ButtonStyle::Outline),
+      Node::row([
+        Node::button(APK_EMPTY).label("Open").tooltip("Start apksim without an app. Experimental.").button_style(ButtonStyle::Outline),
+        Node::button(APK).label("Choose…").tooltip("Experimental. The first run downloads about 600 MB.").button_style(ButtonStyle::Outline),
+      ])
+      .gap(Gap::Small),
+    ])
+    .between()
+  }
+
+  /// The row that installs the device of the newest Android the setup knows, until there is one.
+  fn api_row() -> Node {
+    Node::row([
+      Node::column([
+        Node::text(setup::DEVICE_NAME).style(TextStyle::Bold),
+        Node::text("Android 16 · not installed").style(TextStyle::Small).tone(Tone::Muted),
+      ])
+      .gap(Gap::None),
+      Node::button("android-setup").label("Install").tooltip("Downloads the API 36 system image").button_style(ButtonStyle::Outline),
     ])
     .between()
   }
@@ -271,7 +304,7 @@ impl SimulatorPanel {
   fn page(&self) -> Node {
     let mut sections: Vec<Node> = vec![Node::row([
       Node::text("Devices").style(TextStyle::Title),
-      Node::button("refresh").icon("icons/refresh-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost),
+      Node::button("refresh").icon("icons/rotate-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost),
     ])
     .between()];
     let can_delete = cfg!(target_os = "macos");
@@ -306,6 +339,9 @@ impl SimulatorPanel {
     } else if !self.loaded {
       android.push(Node::spinner("Loading devices…"));
     } else {
+      if !self.android.iter().any(|name| name == setup::DEVICE_NAME) {
+        android.push(Self::api_row());
+      }
       android.extend(
         self.android.iter().map(|name| Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, "Virtual device".into(), false, false, true)),
       );
@@ -357,7 +393,7 @@ const DELETE_WARNING: &str = "This permanently deletes the virtual device and it
 
 /// The context menu action that deletes a device, after the user confirms it.
 fn delete_action(name: &str) -> ItemAction {
-  ItemAction::new("delete", "Delete Device…").icon("icons/trash-2.svg").confirm(format!("Delete {name}?"), DELETE_WARNING, "Delete")
+  ItemAction::new("delete", "Delete Device…").icon("icons/trash.svg").confirm(format!("Delete {name}?"), DELETE_WARNING, "Delete")
 }
 
 impl Panel for SimulatorPanel {
@@ -377,6 +413,12 @@ impl Panel for SimulatorPanel {
       Event::Menu { item, action } if action == "delete" => return self.delete(item),
       Event::Click(id) if id.starts_with(DELETE_PREFIX) => return self.delete(&id[DELETE_PREFIX.len()..]),
       Event::Click(id) if id == APK => return vec![Effect::PickFile { id: APK.into(), prompt: "Run".into() }],
+      Event::Click(id) if id == APK_EMPTY => {
+        return vec![match self.backend.run_apksim() {
+          Ok(()) => Effect::Notify("Starting apksim. The first run downloads about 600 MB and takes longer.".into()),
+          Err(message) => Effect::Error(message),
+        }]
+      }
       Event::File { id, path } if id == APK => {
         return vec![match self.backend.run_apk(path) {
           Ok(()) => Effect::Notify("Starting the app. The first run downloads about 600 MB and takes longer.".into()),
@@ -418,7 +460,7 @@ impl Panel for SimulatorPanel {
       Node::column([
         Node::column([Node::row([
           Node::text("Simulator").style(TextStyle::Bold),
-          Node::button("refresh").icon("icons/refresh-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost),
+          Node::button("refresh").icon("icons/rotate-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost),
         ])
         .between()])
         .pad(),

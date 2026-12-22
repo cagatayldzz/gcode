@@ -1857,13 +1857,15 @@ impl Render for Workspace {
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
                     .then(|| self.editor_panel.read(cx).layout_buttons().into_any_element()),
                 };
+                // A press on a control stays with it: two quick clicks there must not zoom the window, as they do on the empty band.
+                let keep = |control: Div| control.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
                 h_flex()
                   .size_full()
                   .relative()
                   .items_center()
-                  .child(self.render_project_switcher(cx))
-                  .children(self.render_project_actions(cx))
-                  .children(layout.map(|layout| div().absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
+                  .child(keep(div().h_full().flex_none()).child(self.render_project_switcher(cx)))
+                  .children(self.render_project_actions(cx).map(|actions| keep(div().min_w_0()).child(actions)))
+                  .children(layout.map(|layout| keep(div()).absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
           .child(

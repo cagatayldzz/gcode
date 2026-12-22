@@ -28,12 +28,22 @@ pub fn run(tool: &Path, apk: &Path) -> Result<(), String> {
   if !apk.is_file() || !apk.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("apk")) {
     return Err("Choose an .apk file.".into());
   }
+  start(tool, Some(apk))
+}
+
+/// Starts apksim with no app in it.
+pub fn open(tool: &Path) -> Result<(), String> {
+  start(tool, None)
+}
+
+/// Runs the tool, with the app if one is given, and returns once it runs or has clearly failed.
+fn start(tool: &Path, apk: Option<&Path>) -> Result<(), String> {
   // A file takes the tool's messages, so that it never waits for someone to read a pipe.
   let log = tempfile::NamedTempFile::new().map_err(|error| format!("Could not start apksim: {error}"))?;
   let errors = log.reopen().map_err(|error| format!("Could not start apksim: {error}"))?;
   let mut child = Command::new(tool)
     .args(["apksim", "--"])
-    .arg(apk)
+    .args(apk)
     // The command is off unless asked for.
     .env("ANDROID_CLI_APKSIM", "1")
     .stdin(Stdio::null())

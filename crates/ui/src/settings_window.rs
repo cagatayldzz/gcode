@@ -380,7 +380,6 @@ impl SettingsWindow {
           }))
           .child(
             soft_input(&self.search, cx)
-              .border_color(gpui_kit::transparent_black())
               .bg(palette.surface_alt)
               .prefix(Icon::empty().path("icons/search.svg").size_4())
               .suffix(Label::new(if cfg!(target_os = "macos") { "⌘F" } else { "Ctrl+F" }).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),

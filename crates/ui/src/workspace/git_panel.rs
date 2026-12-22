@@ -140,7 +140,7 @@ impl Workspace {
       } else if sync.ahead > 0 {
         ("icons/arrow-up.svg", format!("Push {}", sync.remote), sync.ahead)
       } else {
-        ("icons/refresh-cw.svg", format!("Fetch {}", sync.remote), 0)
+        ("icons/rotate-cw.svg", format!("Fetch {}", sync.remote), 0)
       };
       let tooltip = match self.remote_work_here() {
         Some(work) => work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
@@ -217,7 +217,7 @@ impl Workspace {
           if sync.upstream {
             menu = menu
               .item(item(format!("Pull {remote}"), "icons/arrow-down.svg", |this, window, cx| this.pull_remote(window, cx)).disabled(!ready))
-              .item(item(format!("Fetch {remote}"), "icons/refresh-cw.svg", |this, window, cx| this.fetch_remote(window, cx)).disabled(!ready));
+              .item(item(format!("Fetch {remote}"), "icons/rotate-cw.svg", |this, window, cx| this.fetch_remote(window, cx)).disabled(!ready));
           }
         }
         if hosted {
@@ -343,8 +343,9 @@ impl Workspace {
         .cursor_pointer()
         .icon(Icon::empty().path(icon))
         .label(label)
-        .loading(self.remote_work_here().is_some())
-        .disabled(step != NextStep::PullRequest && !self.remote_sync_ready())
+        // A commit that pushes is still at work when the status already shows its commit, so the button keeps its loader.
+        .loading(self.committing || self.remote_work_here().is_some())
+        .disabled(self.committing || (step != NextStep::PullRequest && !self.remote_sync_ready()))
         .on_click(cx.listener(move |this, _, window, cx| match step {
           NextStep::PullRequest => this.open_pull_request_form(window, cx),
           _ => this.sync_remote(window, cx),
@@ -375,8 +376,10 @@ impl Workspace {
     let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
     let files = format!("{chosen} {}", if chosen == 1 { "file" } else { "files" });
     let label = if can_push { format!("Commit & Push {files}") } else { format!("Commit {files}") };
+    // Filled only while it can act (or is acting): a washed-out fill reads worse than a plain button, and the arrow beside it follows.
+    let filled = ready || self.committing;
     let commit = Button::new("commit")
-      .primary()
+      .when(filled, |button| button.primary())
       .flex_1()
       .cursor_pointer()
       .icon(IconName::Check)
@@ -389,7 +392,7 @@ impl Workspace {
     let root = self.projects.active.clone().unwrap_or_default();
     let undoable = git.status().1;
     let caret = Button::new("commit-split-more")
-      .primary()
+      .when(filled, |button| button.primary())
       .dropdown_caret(true)
       .accessibility_label("Other ways to commit")
       .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, window, cx| {

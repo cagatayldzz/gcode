@@ -423,7 +423,7 @@ impl Render for MergeDialog {
                 Button::new("refresh-merge")
                   .ghost()
                   .small()
-                  .icon(Icon::empty().path("icons/refresh-cw.svg"))
+                  .icon(Icon::empty().path("icons/rotate-cw.svg"))
                   .label("Refresh")
                   .disabled(busy)
                   .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),

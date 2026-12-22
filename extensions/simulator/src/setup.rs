@@ -15,7 +15,7 @@ use std::{
 use ws_extensions::{Task, TaskIo};
 
 /// The name of the virtual device that setup creates when the SDK has none by this name.
-const DEVICE_NAME: &str = "Android_API_36";
+pub(crate) const DEVICE_NAME: &str = "Android_API_36";
 
 /// The system image the virtual device runs.
 const IMAGE_PREFIX: &str = "system-images;android-36;google_apis;";

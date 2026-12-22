@@ -270,9 +270,12 @@ impl Workspace {
         action("explorer-new-entry", "icons/plus.svg", "New file or folder")
           .on_click(cx.listener(|this, _, window, cx| this.new_entry_choice(window, cx))),
       )
-      .child(action("explorer-refresh", "icons/rotate-cw.svg", "Refresh").on_click(cx.listener(|this, _, _, cx| {
-        this.refresh_with_explorer_reveal(None, cx);
-      })))
+      .child(crate::components::SpinButton::new(
+        "explorer-refresh-turns",
+        Button::new("explorer-refresh").ghost().small().size_7().rounded_md().tooltip("Refresh").accessibility_label("Refresh"),
+        cx.theme().muted_foreground,
+        cx.listener(|this, _, _, cx| this.refresh_with_explorer_reveal(None, cx)),
+      ))
       .child(
         action("explorer-collapse", "icons/square-minus.svg", "Collapse folders").on_click(cx.listener(|this, _, _, cx| this.collapse_folders(cx))),
       );

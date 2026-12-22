@@ -94,7 +94,7 @@ impl CommitSettings {
       cx.new(|cx| InputState::new(window, cx).placeholder("https://api.openai.com/v1").default_value(value))
     };
     let text = instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
-    let instructions = cx.new(|cx| TextareaState::new(window, cx).placeholder("Optional instructions for the model").default_value(text));
+    let instructions = cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder("Optional instructions for the model").default_value(text));
     Self { config, api_key, api_url, models, model, tokens, language, instructions }
   }
 
@@ -190,7 +190,7 @@ impl Render for CommitSettings {
     let instructions = v_flex()
       .gap_1p5()
       .child(Label::new("Commit instructions").font_weight(FontWeight::SEMIBOLD))
-      .child(crate::components::soft_textarea(&self.instructions, cx).h_20())
+      .child(crate::components::soft_textarea(&self.instructions, cx))
       .child(
         Label::new("Sent to the model with every generated message, on top of the rules above. Leave empty for none.")
           .text_size(FONT_SIZE_SM)

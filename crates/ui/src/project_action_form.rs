@@ -54,7 +54,7 @@ impl ActionForm {
   /// A form holding `action` (an empty one adds), offering `scripts` to choose a command from.
   pub fn new(action: ProjectAction, scripts: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let name = cx.new(|cx| InputState::new(window, cx).placeholder("Test").default_value(action.name.clone()));
-    let command = cx.new(|cx| TextareaState::new(window, cx).placeholder("bun test").default_value(action.command.clone()));
+    let command = cx.new(|cx| TextareaState::new(window, cx).rows(3).placeholder("bun test").default_value(action.command.clone()));
     let choices: Vec<SharedString> = scripts.iter().map(|(name, command)| format!("{name} · {command}").into()).collect();
     let script = cx.new(|cx| SelectState::new(choices, None, window, cx));
     // Picking a script writes its command, which can still be changed; an unnamed action takes the script's name too.
@@ -175,7 +175,7 @@ impl Render for ActionForm {
       .child(
         field("Command")
           .child(Select::new(&self.script).placeholder("Choose from the project's scripts…").disabled(self.scripts.is_empty()))
-          .child(crate::components::soft_textarea(&self.command, cx).h_20())
+          .child(crate::components::soft_textarea(&self.command, cx))
           .child(note("Pick a script above or type the command.")),
       )
       .child(

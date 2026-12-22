@@ -2,6 +2,7 @@
 //! plain elements; this file runs it off the interface thread and draws those elements with the app's own components, in the sidebar
 //! and the main area. A panel never touches the interface, so an extension that is switched off simply has no view any more.
 
+use crate::components::{SpinButton, REFRESH_ICON};
 use crate::{
   components::{icon_tile, section_heading, soft_input, soft_textarea, CenteredModal as _},
   task_dialog::TaskDialog,
@@ -648,6 +649,16 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         ButtonStyle::Outline => button.outline(),
         ButtonStyle::Ghost => button.ghost(),
       };
+      // Every refresh of a panel turns its mark when clicked.
+      if label.is_empty() && icon.as_deref() == Some(REFRESH_ICON) {
+        let (view, event) = (view.clone(), Event::Click(id.clone()));
+        let button = button.size_7().when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()).accessibility_label(tooltip.clone()));
+        let confirm = confirm.clone();
+        return SpinButton::new(format!("{}-{id}-turns", data.key), button, cx.theme().muted_foreground, move |_, window, cx| {
+          view.update(cx, |this, cx| this.confirm_then_send(event.clone(), confirm.clone(), window, cx))
+        })
+        .into_any_element();
+      }
       button
         .when_some(icon.clone(), |button, icon| {
           // Icon-only buttons use the muted color of the explorer toolbar, so they stay quieter than the heading beside them.

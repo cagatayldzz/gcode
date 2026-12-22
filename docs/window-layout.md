@@ -114,6 +114,13 @@ registry every six hours), a button at the foot of the thread column installs it
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued.
 
+**Surface picker** (`components::surface_picker`). An empty second pane, and the pane beside a conversation, list what can be
+opened in them as one framed row each.
+
+**Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
+
+**Conversation view** (`chat.rs` and `chat/`): `process`, `turns`, `requests`, `composer`, `header`, `session`, `surfaces`.
+
 **Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
 Git); syncing is the Git tab's main button. The path row over a
 file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
