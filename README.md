@@ -4,16 +4,9 @@
   <p><strong>A native macOS workspace for code, terminals, and Git.</strong></p>
   <p>
     <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white">
-    <img alt="Apple Silicon" src="https://img.shields.io/badge/Apple%20Silicon-arm64-555555">
+    <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&sort=semver&color=2ea043"></a>
     <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-b7410e?logo=rust&logoColor=white">
     <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-1f6feb">
-  </p>
-  <p>
-    <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&sort=semver&color=2ea043"></a>
-    <img alt="Signed and notarized" src="https://img.shields.io/badge/release-signed%20%26%20notarized-2ea043?logo=apple&logoColor=white">
-    <img alt="Hosting: GitHub, GitLab, Azure DevOps" src="https://img.shields.io/badge/hosting-GitHub%20%C2%B7%20GitLab%20%C2%B7%20Azure%20DevOps-0969da">
-    <img alt="Language servers for TypeScript, Rust, Python, Go, Swift and C" src="https://img.shields.io/badge/language%20servers-TS%20%C2%B7%20Rust%20%C2%B7%20Python%20%C2%B7%20Go%20%C2%B7%20Swift%20%C2%B7%20C-3178c6">
-    <img alt="Light and dark" src="https://img.shields.io/badge/theme-light%20%26%20dark-555555">
   </p>
   <p>
     <a href="https://github.com/cagatayldzz/gcode/releases/latest"><strong>Download for macOS</strong></a>
@@ -37,9 +30,9 @@
   </tr>
 </table>
 
-Everything a project needs lives in one window: AI assistants you can talk to and follow, an editor with language servers, terminals that
-keep running while you switch projects, a Git client with hunk-level staging, and iOS and Android devices beside your code. It follows the
-system appearance, or wears your own colors.
+Everything a project needs lives in one window: Claude Code and Codex conversations you can follow and approve, an editor with language
+servers, terminals that keep running while you switch projects, a Git client with hunk-level staging, a browser for your local server,
+and iOS and Android devices beside your code. It follows the system appearance, or wears your own colors.
 
 ## One window, six views
 
@@ -48,7 +41,7 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
 
 | View | What it is for |
 | --- | --- |
-| **Activity** | Every conversation with an assistant, across all projects, on a board of statuses. |
+| **Activity** | Every conversation with an assistant, across all projects: what waits for your approval, what is working and what is done. |
 | **Code** | The folder tree, project-wide search and replace, and the editor with its terminals. |
 | **Git** | Uncommitted changes, branch comparison and the commit graph, with the commit box. |
 | **Terminal** | A terminal that takes the whole window. |
@@ -57,11 +50,17 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
 
 ## Work with assistants
 
-- **Start from a message.** Pick the assistant, its model and mode, attach files with `@`, and choose the project.
-- **Follow every conversation.** Activity groups them as **Draft**, **Backlog**, **Todo**, **In progress**, **In review** and **Done**, with
-  the project, branch, changed lines and age of each. A card opens its conversation; the project filter limits the list.
-- **Read what happened.** A conversation shows messages, the tools used, requests to allow a tool, the context in use and the account's
-  usage. A summary panel lists the files the assistant wrote. Conversations are saved and resume with the assistant's own session.
+- **Start from a message.** Pick the assistant, its model, reasoning level and permissions, attach files and pictures, and choose the
+  project.
+- **Approve what is done.** A conversation goes from **Draft** to **Working**, **Needs approval** (or **Code changed**) and **Done**.
+  Waiting ones are cards with the last answer, the branch, changed lines and written files; approve them one by one or all at once, and
+  allow or deny tool requests in place.
+- **Read what happened.** Messages, thinking summaries and tool runs, with copy, edit, ask again and **Cite** for a piece of an answer.
+  Conversations are saved and resume with the assistant's own session.
+- **Keep the context at hand.** *Thread details* shows the project's actions, branch and changes, the context in use, the files written
+  and the files attached. A terminal and a browser open in a drawer under the conversation or in a panel beside it.
+- **Know what you use.** The **Usage** window shows the 5-hour and weekly limits, and the cost and tokens of the last 24 hours to 90 days,
+  estimated at API list prices from the session logs on your computer.
 - **Only where you trust it.** Assistants start only in projects you have marked trusted.
 
 ## Your workspace
@@ -91,8 +90,8 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
   <tr>
     <td width="33%" valign="top">
       <h3>Projects</h3>
-      Create, clone or import projects, or start from your own template. Star them, group them, and switch between them while their
-      terminals keep running.<br><br>
+      Create, clone or import projects, or start from your own template. Star them, group them, see their open issues, and switch
+      between them while their terminals keep running.<br><br>
       <a href="apps/gcode-web/guide/projects.md">Project guide →</a>
     </td>
     <td width="33%" valign="top">
@@ -149,6 +148,14 @@ service you configure. History, branch comparison, and rebase are one click away
 - Rebind shortcuts, star favorite commands, and reorder or hide rail buttons.
 - Put a second editor group beside the first (a file, a terminal or a device) and maximize either one, or switch to **Zen Mode**.
 
+## Devices and browser
+
+- **iOS and Android beside your code.** Start a simulator or an emulator in the right panel or in a second editor group, touch and swipe
+  it, rotate it, switch light and dark, and save screenshots. Two devices can stand side by side. Touching an iOS simulator needs
+  [AXe](https://github.com/cameroncooke/AXe), which the app offers to set up.
+- **Built-in browser (macOS).** Open your local server next to a conversation, take a screenshot or mark up the page, and attach it to
+  your message.
+
 ## Extensions
 
 Features that not everyone needs are extensions with their own code, installed from the Extensions view and removed completely when you
@@ -158,7 +165,7 @@ switch them off: their button leaves the rail and their settings disappear. [How
 | --- | --- |
 | **Notes** | Notes about the open project, kept on your computer, with pinning and search. |
 | **Issues** | The issues of the open project's repository on GitHub, GitLab or Azure DevOps: list, search, create, edit, comment and close. |
-| **Simulator** | Browse and start iOS simulators and Android virtual devices, and see a running iOS device's screen in a pane next to your code. |
+| **Simulator** | Browse and start iOS simulators and Android virtual devices, and set up the Android emulator without Android Studio. |
 
 A project can recommend extensions in `.gcode/extensions.json`; they are marked **Recommended** in the Extensions view.
 
@@ -167,6 +174,8 @@ A project can recommend extensions in `.gcode/extensions.json`; they are marked 
 | Shortcut | Action |
 | --- | --- |
 | `⇧⌘P` | Open the Command Palette |
+| `⇧⌘O` | Start a new conversation |
+| `⌘T` | Open a terminal |
 | `⌘P` | Go to a project file |
 | `⇧⌘F` | Search in the project |
 | `⌘J` | Toggle the terminal |

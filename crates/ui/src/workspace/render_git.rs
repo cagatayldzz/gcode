@@ -199,17 +199,18 @@ impl Workspace {
       .map(|_| self.chosen_changed_files())
       .filter(|files| files.len() > 1);
     let included = !self.excluded.contains(&change.path);
-    // The file name first, then its folder in a smaller, secondary color; a renamed file shows where it was before the folder. Both
-    // are cut with an ellipsis by the row's width.
-    let name = change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    // The tree names the folder above the file.
-    let folder = change.path.parent().map(|parent| parent.display().to_string()).filter(|parent| !parent.is_empty() && !self.git_tree);
-    let counts = self.line_counts.get(&change.path).copied();
-    let detail = match (&change.from, folder) {
-      (Some(from), Some(folder)) => Some(format!("{folder}  ← {}", from.display())),
-      (Some(from), None) => Some(format!("← {}", from.display())),
-      (None, folder) => folder,
+    // The file name alone, with the folders it takes to tell it from another changed file of the same name; the whole path is told
+    // under the pointer. The tree names the folder above the file, so it needs none.
+    let name = if self.git_tree {
+      change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+      let changed = self.git.iter().flat_map(|git| git.changes.iter().map(|change| change.path.as_path()));
+      crate::labels::tab_name(&change.path, changed)
     };
+    let told = SharedString::from(change.path.display().to_string());
+    let counts = self.line_counts.get(&change.path).copied();
+    // A renamed file also shows where it was.
+    let detail = change.from.as_ref().map(|from| format!("← {}", from.display()));
     h_flex()
       .id(SharedString::from(format!("change-row-{}", change.path.display())))
       .when(width.is_zero(), |row| row.w_full())
@@ -245,9 +246,10 @@ impl Workspace {
           .gap_1p5()
           .items_center()
           .cursor_pointer()
+          .tooltip(move |window, cx| Tooltip::new(told.clone()).build(window, cx))
           .child(
-            // One path, the file name last, cut when the row is narrow; a renamed file shows where it was before. The room is
-            // the row less its padding, the checkbox, the status icon and the gaps.
+            // The name, cut when the row is narrow, and after it where a renamed file was. The room is the row less its padding,
+            // the checkbox, the status icon and the gaps.
             h_flex()
               .flex_1()
               .min_w_0()
