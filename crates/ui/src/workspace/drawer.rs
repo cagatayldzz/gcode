@@ -133,6 +133,7 @@ impl Workspace {
       .flex_none()
       .rounded_md()
       .icon(IconName::Plus)
+      .tooltip("Open in the drawer")
       .accessibility_label("Open in the drawer")
       .native_dropdown_menu(move |menu: Menu, _, _| {
         let (terminal, browser) = (workspace.clone(), workspace.clone());

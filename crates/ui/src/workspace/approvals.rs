@@ -314,13 +314,47 @@ impl Workspace {
       .into_any_element()
   }
 
+  /// What stands in the queue's place when nothing waits: a short line that says so, with the way to start something new.
+  fn render_caught_up(&self, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+      .id("activity-caught-up")
+      .test_support()
+      .flex_none()
+      .p_3()
+      .gap_3()
+      .items_center()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .child(Icon::empty().path("icons/circle-check.svg").size_5().flex_none().text_color(cx.theme().success))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(div().font_weight(FontWeight::SEMIBOLD).child("Nothing waits for you."))
+          .child(div().text_sm().text_color(muted).child("Answers and changes to review show up here.")),
+      )
+      .child(
+        Button::new("activity-new-thread")
+          .small()
+          .outline()
+          .cursor_pointer()
+          .icon(Icon::empty().path("icons/square-pen.svg"))
+          .label("New thread")
+          .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::NewThread), cx)),
+      )
+      .into_any_element()
+  }
+
   /// The heading of a section: its name and count, and whether it is folded.
   fn render_section_heading(&self, status: Status, count: usize, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let open = !self.activity_folded.contains(&status);
     h_flex()
       .id(SharedString::from(format!("activity-group-{}", status.title())))
-      .h_8()
+      .h_9()
       .px_3()
       .gap_2()
       .items_center()
@@ -422,7 +456,7 @@ impl Workspace {
         .collect();
       let count = queue.len();
       let waiting_shown = only.is_none() || only == Some(Status::Approval);
-      content.extend(waiting_shown.then(|| {
+      content.extend((waiting_shown && count > 0).then(|| {
         h_flex()
           .h_8()
           .px_1()
@@ -442,7 +476,7 @@ impl Workspace {
           .into_any_element()
       }));
       if waiting_shown && queue.is_empty() {
-        content.push(note("activity-caught-up", "Nothing waits for you."));
+        content.push(self.render_caught_up(cx));
       }
       for (at, session) in queue.into_iter().enumerate() {
         content.push(self.render_waiting_card(session, at == chosen, cx));
@@ -452,10 +486,23 @@ impl Workspace {
         if rows.is_empty() {
           continue;
         }
-        content.push(self.render_section_heading(status, rows.len(), cx));
-        if !self.activity_folded.contains(&status) {
-          content.extend(rows.into_iter().map(|session| self.render_quiet_row(session, cx)));
-        }
+        let palette = colors(cx);
+        let heading = self.render_section_heading(status, rows.len(), cx);
+        let rows = (!self.activity_folded.contains(&status)).then(|| {
+          let rows: Vec<AnyElement> = rows.into_iter().map(|session| self.render_quiet_row(session, cx)).collect();
+          v_flex().p_1().border_t_1().border_color(palette.border).children(rows)
+        });
+        content.push(
+          v_flex()
+            .flex_none()
+            .rounded_md()
+            .border_1()
+            .border_color(palette.border)
+            .bg(crate::theme::raised(palette.surface, cx))
+            .child(heading)
+            .children(rows)
+            .into_any_element(),
+        );
       }
     }
     let summary = format!("{total} {} · {waiting} waiting for you", if total == 1 { "conversation" } else { "conversations" });

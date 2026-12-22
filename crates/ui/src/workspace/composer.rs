@@ -513,10 +513,8 @@ impl Workspace {
       .id("composer-view")
       .size_full()
       .overflow_hidden()
-      .bg(crate::theme::surface(cx.theme().background, cx))
       // Pictures dropped on the window wait above the text; other files and folders become mentions in it.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.drop_on_composer(paths.paths(), window, cx)))
-      .child(self.render_composer_path(composer, cx))
       .child(
         v_flex()
           .flex_1()
@@ -612,12 +610,19 @@ impl Workspace {
     let (terminal_open, side_open) = (composer.terminal_open, composer.side_open);
     let rem = window.rem_size();
     let card = self.render_composer_card(cx);
-    let page = h_flex()
+    // The row that names the new conversation runs over the whole width; the card stands under its line, as a conversation's does.
+    let page = v_flex()
       .size_full()
-      .items_start()
-      .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
-      // Under the row that names the new conversation.
-      .children(card.map(|card| div().flex_none().w(rems(17.)).pt(rems(3.)).pr_3().child(card)))
+      .bg(crate::theme::surface(cx.theme().background, cx))
+      .child(self.render_composer_path(composer, cx))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_h_0()
+          .items_start()
+          .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
+          .children(card.map(|card| div().flex_none().w(rems(17.)).pt_2().pr_3().child(card))),
+      )
       .into_any_element();
     let above = if side_open {
       let picker = self.render_composer_side(cx);
