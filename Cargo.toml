@@ -97,6 +97,10 @@ codegen-units = 16
 debug = false
 opt-level = 3
 
+# The usage window reads hundreds of megabytes of session logs.
+[profile.dev.package.ws-conversation]
+opt-level = 3
+
 [profile.dev.package.gpui-fast]
 opt-level = 3
 

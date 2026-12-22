@@ -301,7 +301,9 @@ impl Workspace {
   /// The Terminal command and its shortcut open terminals where they were last placed (at the right at first), or
   /// close again. The shells keep running.
   pub fn toggle_terminal(&mut self, _: &ToggleTerminal, window: &mut Window, cx: &mut Context<Self>) {
-    if self.system_terminal {
+    if self.conversation_on_screen() {
+      self.toggle_drawer(window, cx);
+    } else if self.system_terminal {
       self.hide_terminal(window, cx);
     } else if self.terminal_open {
       // Leave the right panel open when the bottom terminal is hidden.
@@ -345,6 +347,10 @@ impl Workspace {
 
   /// Hides a visible terminal in the requested place or moves the existing shells there.
   fn toggle_terminal_at(&mut self, place: TerminalPlace, window: &mut Window, cx: &mut Context<Self>) {
+    if self.conversation_on_screen() {
+      self.toggle_drawer(window, cx);
+      return;
+    }
     if self.projects.active.is_none() {
       window.push_notification(Notification::info("Open a project to show its terminal."), cx);
       return;
@@ -397,6 +403,39 @@ impl Workspace {
     }
   }
 
+  /// A conversation, or one being written, is what the window shows: its terminals are in the drawer under it.
+  fn conversation_on_screen(&self) -> bool {
+    !self.system_terminal && self.app_settings.is_none() && (self.shown_chat.is_some() || self.composer.is_some())
+  }
+
+  /// Puts a shell that was just added where it can be seen: in the drawer of the conversation on screen, which stays, else in the
+  /// terminals of the project.
+  fn reveal_new_shell(&mut self, cx: &mut Context<Self>) {
+    if !self.conversation_on_screen() {
+      self.leave_settings();
+      self.terminal_open |= !self.system_terminal;
+      return;
+    }
+    self.drawer_browser = None;
+    if let Some(chat) = self.shown_chat.clone() {
+      chat.update(cx, |chat, cx| {
+        chat.terminal_open = true;
+        cx.notify();
+      });
+    } else if let Some(composer) = &mut self.composer {
+      composer.terminal_open = true;
+    }
+  }
+
+  /// Opens or closes the drawer of the conversation on screen.
+  fn toggle_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.drawer_shown(cx) {
+      self.hide_terminal(window, cx);
+    } else {
+      self.show_drawer_terminal(window, cx);
+    }
+  }
+
   /// ⌘T: opens a shell in a tab of its own in the open project and shows the terminals.
   pub fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
     // Asked for from a shell of the panel at the right, the new one opens beside it there.
@@ -412,8 +451,7 @@ impl Workspace {
     }
     let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-    self.leave_settings();
-    self.terminal_open |= !self.system_terminal;
+    self.reveal_new_shell(cx);
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }
@@ -458,8 +496,7 @@ impl Workspace {
         let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
         let Some(terminal) = this.start_program(root.clone(), Some(command), launch, "ssh", window, cx) else { return Ok(()) };
         this.terminal_tabs.entry(root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-        this.leave_settings();
-        this.terminal_open |= !this.system_terminal;
+        this.reveal_new_shell(cx);
         this.focus_pane(&terminal, window, cx);
         cx.notify();
         Ok(())
@@ -807,7 +844,7 @@ impl Workspace {
     if self.terminal_visible() && closing_terminal {
       if self.arrangement().is_some() {
         self.focus_terminal(window, cx);
-      } else {
+      } else if !self.conversation_on_screen() {
         self.toggle_terminal(&ToggleTerminal, window, cx);
       }
     }

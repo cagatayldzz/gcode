@@ -16,6 +16,54 @@ const WAIT: Duration = Duration::from_secs(30);
 /// What Codex is told before and with the question, one request per line.
 const CODEX_REQUESTS: &str = include_str!("usage_codex.jsonl");
 
+/// When a window starts again, from the words of Claude Code such as `Dec 26 at 7:59pm (Europe/Istanbul)` or `7pm (UTC)`, in seconds
+/// since 1970. A time without a date is the next one after `now`; other words give `None`.
+pub fn reset_time(text: &str, now: u64) -> Option<u64> {
+  let (when, zone) = text.strip_suffix(')')?.split_once(" (")?;
+  let zone = jiff::tz::TimeZone::get(zone).ok()?;
+  let today = jiff::Timestamp::from_second(i64::try_from(now).ok()?).ok()?.to_zoned_datetime(zone.clone()).date();
+  let (date, time) = match when.split_once(" at ") {
+    Some((date, time)) => (Some(date), time),
+    None => (None, when),
+  };
+  let (clock, afternoon) = match time.strip_suffix("pm") {
+    Some(clock) => (clock, true),
+    None => (time.strip_suffix("am")?, false),
+  };
+  let (hour, minute) = clock.split_once(':').unwrap_or((clock, "0"));
+  let hour: i8 = hour.parse().ok()?;
+  if !(1..=12).contains(&hour) {
+    return None;
+  }
+  let hour = hour % 12 + if afternoon { 12 } else { 0 };
+  let minute: i8 = minute.parse().ok()?;
+  let at = |date: jiff::civil::Date| date.at(hour, minute, 0, 0).to_zoned_datetime(zone.clone()).ok().map(|moment| moment.timestamp().as_second());
+  let seconds = match date {
+    Some(date) => {
+      let (month, day) = date.split_once(' ')?;
+      let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|name| *name == month)?;
+      let month = i8::try_from(month + 1).ok()?;
+      let date = |year: i16| jiff::civil::Date::new(year, month, day.parse().ok()?).ok();
+      let this = at(date(today.year())?)?;
+      // A date that is long past is one of next year.
+      if this + 86_400 * 30 < i64::try_from(now).ok()? {
+        at(date(today.year() + 1)?)?
+      } else {
+        this
+      }
+    }
+    None => {
+      let this = at(today)?;
+      if this < i64::try_from(now).ok()? {
+        at(today.tomorrow().ok()?)?
+      } else {
+        this
+      }
+    }
+  };
+  u64::try_from(seconds).ok()
+}
+
 /// The two windows of an account, and for an agent that only says it in words, when each starts again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {

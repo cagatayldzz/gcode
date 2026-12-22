@@ -415,6 +415,8 @@ pub struct Workspace {
   usage: std::collections::HashMap<String, ws_conversation::Usage>,
   /// Asks the assistants again every few minutes.
   _usage: Task<()>,
+  /// The session logs the usage window has read, kept so that it opens at once the next time.
+  usage_logs: std::sync::Arc<std::sync::Mutex<ws_conversation::Cache>>,
   /// The file in the Explorer the pointer is on.
   hovered_file: Option<PathBuf>,
   hovered_folder: Option<(PathBuf, usize)>,
@@ -805,7 +807,8 @@ impl Workspace {
       device_second: None,
       device_split: false,
       usage: Default::default(),
-      _usage: Self::watch_usage(cx),
+      _usage: Self::watch_usage(usage_foot::FIRST, cx),
+      usage_logs: Default::default(),
       hovered_file: None,
       hovered_folder: None,
       retained: Retained::default(),

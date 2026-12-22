@@ -2174,6 +2174,7 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
+    assert!(window.try_find("usage-open").is_some(), "the column ends with the usage button");
     assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
     window.click("threads-add", cx);
   })
@@ -2462,6 +2463,31 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
     window.render_frame(cx);
     assert!(window.try_find("side-shell-close").is_none() && window.try_find("composer-surface-terminal").is_some());
     assert!(has_terminal_pane(window), "closing the panel's shell leaves the drawer's running");
+  })
+  .unwrap();
+}
+
+/// Asking for another terminal while a new conversation is shown adds it to the drawer and leaves the conversation on screen.
+#[gpui_kit::test]
+fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  for _ in 0..2 {
+    cx.dispatch_action(handle, ws_ui::NewTerminal);
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some(), "the conversation is still shown");
+    assert!(window.try_find("drawer-add").is_some() && has_terminal_pane(window), "with the shells under it");
+  })
+  .unwrap();
+  cx.dispatch_action(handle, ws_ui::ToggleTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some() && window.try_find("drawer-add").is_none(), "the command closes the drawer");
   })
   .unwrap();
 }
