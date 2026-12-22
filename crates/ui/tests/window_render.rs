@@ -2418,3 +2418,50 @@ fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppCon
   let active = saved.pointer("/active").or_else(|| saved.pointer("/data/active"));
   assert_eq!(active, Some(&serde_json::json!(open)), "{saved}");
 }
+
+/// Opening the drawer starts nothing and offers a terminal or a page; the panel at the right has shells of its own, apart from the
+/// drawer's.
+#[gpui_kit::test]
+fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Each click changes what the next frame shows, so every step draws before the next one.
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  press(cx, "composer-terminal-button");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("drawer-surface-terminal").is_some() && window.try_find("drawer-surface-browser").is_some());
+    assert!(window.try_find("drawer-add").is_some() && window.try_find("drawer-maximize").is_some());
+    assert!(!has_terminal_pane(window), "opening the drawer starts no shell");
+  })
+  .unwrap();
+  press(cx, "drawer-surface-terminal");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(has_terminal_pane(window) && window.try_find("drawer-surface-terminal").is_none());
+  })
+  .unwrap();
+  press(cx, "composer-side-button");
+  press(cx, "composer-surface-terminal");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_some(), "the panel has a tab for its own shell");
+    assert!(window.try_find("drawer-shell-close").is_some(), "and the drawer keeps its own");
+  })
+  .unwrap();
+  press(cx, "side-shell-close");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_none() && window.try_find("composer-surface-terminal").is_some());
+    assert!(has_terminal_pane(window), "closing the panel's shell leaves the drawer's running");
+  })
+  .unwrap();
+}

@@ -78,7 +78,7 @@ impl Workspace {
       }
       // With no project open before, the first one just opened.
       if self.terminal_tabs.is_empty() {
-        self.ensure_terminal(window, cx);
+        self.ensure_shown_terminal(window, cx);
         self.refresh_after_change(cx);
       }
     }
@@ -223,7 +223,7 @@ impl Workspace {
             this.missing_projects.remove(&root);
             if this.projects.active.as_ref() == Some(&root) {
               this.refresh_with_explorer_reveal(None, cx);
-              this.ensure_terminal(window, cx);
+              this.ensure_shown_terminal(window, cx);
               this.warm_index(cx);
             }
           }

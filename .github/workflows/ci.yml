@@ -64,31 +64,21 @@ jobs:
       - name: Test core packages
         run: bash scripts/ci/test-workspace.sh core test ${{ matrix.shard }}
 
-  # The interface needs the platform's graphics stack, so these jobs wait for macOS runners. The interface package has most of the
-  # test programs and they are slow to link, so its programs are split over three runners and the rest of the workspace takes a
-  # fourth.
+  # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner. It is kept whole: splitting
+  # it made every part compile the same dependencies again, which is most of the time, and queued more jobs on the few macOS runners.
   interface:
-    name: Interface ${{ matrix.part.shard }}
+    name: Interface
     runs-on: macos-15
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - { shard: "1/4", scope: interface, split: "1/3" }
-          - { shard: "2/4", scope: interface, split: "2/3" }
-          - { shard: "3/4", scope: interface, split: "3/3" }
-          - { shard: "4/4", scope: others, split: "" }
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: core-macos-${{ strategy.job-index }}
+          shared-key: core-macos
           cache-on-failure: true
-          # A trial: the workspace's own crates are left out of the cache, which made its restore take about two minutes. They are
-          # rebuilt each run; compare the cache step and the test step with the earlier runs (about 2 and 3 to 4 minutes).
+          # The workspace's own crates are left out of the cache: restoring them took longer than building them.
           cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test the workspace, including the headless interface
-        run: bash scripts/ci/test-workspace.sh ${{ matrix.part.scope }} test ${{ matrix.part.split }}
+      - name: Test the full workspace, including the headless interface
+        run: bash scripts/ci/test-workspace.sh full

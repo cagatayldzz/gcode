@@ -9,13 +9,10 @@ release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 
 assert_contains "pull_request:" "$ci" "CI runs on pull requests"
-for job in Lint "Test \${{ matrix.shard }}" "Interface \${{ matrix.part.shard }}"; do
+for job in Lint "Test \${{ matrix.shard }}" Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
-assert_contains "bash scripts/ci/test-workspace.sh \${{ matrix.part.scope }} test \${{ matrix.part.split }}" "$ci" "CI tests the workspace on macOS in parts"
-for part in 'interface, split: "1/3"' 'interface, split: "2/3"' 'interface, split: "3/3"' 'others, split: ""'; do
-  assert_contains "scope: $part }" "$ci" "CI runs $part, so the parts together cover the workspace"
-done
+assert_contains "bash scripts/ci/test-workspace.sh full" "$ci" "CI runs the full workspace on macOS"
 # Catch configuration fragments that would violate the release workflow contract.
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
 assert_contains "runs-on: macos-15" "$ci" "CI builds the interface on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"

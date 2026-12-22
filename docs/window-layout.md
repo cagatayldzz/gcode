@@ -124,8 +124,12 @@ registry every six hours), a button at the foot of the thread column installs it
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued.
 
-**Surface picker** (`components::surface_picker`). An empty second pane, and the pane beside a conversation, show what can be
-opened in them as a row of small tiles.
+**Surface picker** (`components::surface_picker`). An empty second pane, the pane beside a conversation and the drawer under it
+show what can be opened in them as a row of small tiles.
+
+**Terminal drawer** (`workspace/drawer.rs`). Under a conversation, also a new one: a row with a tab for every shell and page in it,
+**+** (terminal or browser; no devices here) and maximize, then the tab on screen or the picker. Opening the drawer starts no shell,
+and opening a project starts one only when terminals are on screen. A shell is drawn with the window's background color.
 
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
@@ -142,8 +146,9 @@ line that resizes it stays reachable. Its page scripts are in `browser/`, thin s
 `screencapture`, which needs the screen recording permission) offers *Copy path*, *Reveal in Finder* and *Attach to chat*; marking
 up a page adds a row that attaches the marked picture with the words written about it.
 
-**Panel tabs.** The right panel has one row of tabs: one for each page of the browser and one for the devices. **+** opens
-another terminal, page or device beside them and closes nothing.
+**Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages and one for the devices. **+** opens
+another terminal, page or device beside them and closes nothing. Its shells belong to the project in view and are not those of the
+drawer; a page is a tab of the panel or of the drawer, never of both.
 
 **Menus** (`menu.rs`). Right-click menus and drop-down buttons are written as a `Menu`. The application shows them as the
 system's own menus (`enable_native_menus`); tests and other systems draw the same entries with the Kit.

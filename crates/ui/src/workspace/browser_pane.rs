@@ -1,27 +1,55 @@
-//! The panel at the right of a conversation, or of one being written: its row of tabs and the browser there.
+//! The panel at the right of a conversation, or of one being written: its row of tabs, and the browser there and in the drawer.
 
 use super::*;
 use crate::browser::{Browser, BrowserEvent};
 use crate::menu::{Menu, MenuButton as _};
 use gpui_kit::component::menu::PopupMenuItem;
 
+/// One open page and where it is shown: a native view can only be in one place.
+pub(super) struct BrowserTab {
+  /// The page.
+  pub view: Entity<Browser>,
+  /// It is a tab of the drawer under the conversation, not of the panel at the right.
+  pub drawer: bool,
+  /// Hears what the page asks of the window.
+  _heard: Subscription,
+}
+
+/// One tab of the panel or of the drawer: a mark, a name and whatever closes it. The caller adds what a click does.
+pub(super) fn surface_tab(id: impl Into<ElementId>, icon: &'static str, title: SharedString, active: bool, close: Button, cx: &App) -> Stateful<Div> {
+  let palette = colors(cx);
+  h_flex()
+    .id(id)
+    .flex_none()
+    .h_7()
+    .max_w_48()
+    .px_2p5()
+    .gap_2()
+    .items_center()
+    .rounded_md()
+    .cursor_pointer()
+    .when(active, |tab| tab.bg(crate::theme::raised(palette.surface_alt, cx)))
+    .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
+    .child(Icon::empty().path(icon).size_4().flex_none())
+    .child(div().min_w_0().truncate().child(title))
+    .child(close)
+}
+
 impl Workspace {
   /// Shows `url` in the panel at the right: the tab that has it already, else a new one.
   pub(super) fn open_browser(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-    match self.browsers.iter().position(|(browser, _)| browser.read(cx).url() == url) {
-      Some(at) => self.select_browser(at, cx),
-      None => self.new_browser_tab(url, window, cx),
+    let open = self.browsers.iter().find(|tab| !tab.drawer && tab.view.read(cx).url() == url).map(|tab| tab.view.entity_id());
+    match open {
+      Some(id) => self.select_browser(id, false, cx),
+      None => self.new_browser_tab(url, false, window, cx),
     }
   }
 
-  /// Opens another tab of the browser on `url`, beside whatever is open.
-  fn new_browser_tab(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-    if !self.open_side(cx) {
-      cx.open_url(&url);
-      return;
-    }
-    // Without a web view the address still opens, outside.
-    if !cfg!(target_os = "macos") {
+  /// Opens another tab of the browser on `url`, in the drawer or the panel, beside whatever is open there.
+  fn new_browser_tab(&mut self, url: String, drawer: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let placed = if drawer { self.drawer_shown(cx) } else { self.open_side(cx) };
+    // Without a place for it, or without a web view, the address still opens, outside.
+    if !placed || !cfg!(target_os = "macos") {
       cx.open_url(&url);
       return;
     }
@@ -30,12 +58,13 @@ impl Workspace {
       let BrowserEvent::Attach(path, note) = event;
       this.attach_to_message(path.clone(), note.clone(), window, cx);
     });
-    self.browsers.push((browser, heard));
-    self.select_browser(self.browsers.len() - 1, cx);
+    let id = browser.entity_id();
+    self.browsers.push(BrowserTab { view: browser, drawer, _heard: heard });
+    self.select_browser(id, drawer, cx);
   }
 
   /// Opens the panel at the right; `false` where there is no conversation to have one.
-  fn open_side(&mut self, cx: &mut Context<Self>) -> bool {
+  pub(super) fn open_side(&mut self, cx: &mut Context<Self>) -> bool {
     if let Some(chat) = self.shown_chat.clone() {
       chat.update(cx, |chat, cx| {
         chat.side_open = true;
@@ -49,33 +78,45 @@ impl Workspace {
     true
   }
 
-  /// Puts one tab of the browser on screen.
-  fn select_browser(&mut self, at: usize, cx: &mut Context<Self>) {
-    self.browser_shown = at;
-    self.browser_on_screen = true;
-    self.open_side(cx);
+  /// Puts one page on screen in the place its tab belongs to.
+  pub(super) fn select_browser(&mut self, id: EntityId, drawer: bool, cx: &mut Context<Self>) {
+    if drawer {
+      self.drawer_browser = Some(id);
+    } else {
+      self.side_browser = Some(id);
+      self.side_shell = None;
+      self.open_side(cx);
+    }
     cx.notify();
   }
 
-  /// Closes one tab; the one before it comes up, and without any the panel shows what else is open.
-  fn close_browser(&mut self, which: EntityId, cx: &mut Context<Self>) {
-    let Some(at) = self.browsers.iter().position(|(browser, _)| browser.entity_id() == which) else { return };
+  /// Closes one tab; a neighbor in the same place comes up, and without any that place shows what else is open.
+  pub(super) fn close_browser(&mut self, which: EntityId, cx: &mut Context<Self>) {
+    let Some(at) = self.browsers.iter().position(|tab| tab.view.entity_id() == which) else { return };
     // The native view goes off screen at once, not when the entity is dropped.
-    let (browser, _) = self.browsers.remove(at);
-    browser.read(cx).set_visible(false);
-    if at < self.browser_shown || self.browser_shown >= self.browsers.len() {
-      self.browser_shown = self.browser_shown.saturating_sub(1);
-    }
-    if self.browsers.is_empty() {
-      self.browser_on_screen = false;
+    let closed = self.browsers.remove(at);
+    closed.view.read(cx).set_visible(false);
+    let neighbor = self.browsers.iter().rev().find(|tab| tab.drawer == closed.drawer).map(|tab| tab.view.entity_id());
+    let shown = if closed.drawer { &mut self.drawer_browser } else { &mut self.side_browser };
+    if *shown == Some(which) {
+      *shown = neighbor;
     }
     cx.notify();
   }
 
-  /// Opens a new tab on what the project serves, or on the usual development port while nothing is found.
+  /// What a new page opens on: what the project serves, or the usual development port while nothing is found.
+  fn home_url(&self) -> String {
+    format!("http://localhost:{}/", self.servers.first().map_or(3000, |server| server.port))
+  }
+
+  /// Opens a new page in the panel at the right.
   pub(super) fn open_browser_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let port = self.servers.first().map_or(3000, |server| server.port);
-    self.new_browser_tab(format!("http://localhost:{port}/"), window, cx);
+    self.new_browser_tab(self.home_url(), false, window, cx);
+  }
+
+  /// Opens a new page in the drawer under the conversation.
+  pub(super) fn open_drawer_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.new_browser_tab(self.home_url(), true, window, cx);
   }
 
   /// Puts a picture above the message being written, and the words about it into the message.
@@ -99,42 +140,21 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The browser tab on screen, if one is.
-  fn shown_browser(&self) -> Option<&Entity<Browser>> {
-    self.browsers.get(self.browser_shown).filter(|_| self.browser_on_screen).map(|(browser, _)| browser)
-  }
-
-  /// One tab of the browser in the row: its name and a cross.
-  fn browser_tab(&self, at: usize, browser: &Entity<Browser>, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    let active = self.browser_on_screen && at == self.browser_shown;
-    let title = browser.read(cx).title();
-    let close = browser.entity_id();
-    h_flex()
-      .id(("browser-tab", browser.entity_id()))
-      .flex_none()
-      .h_7()
-      .max_w_48()
-      .px_2p5()
-      .gap_2()
-      .items_center()
-      .rounded_md()
-      .cursor_pointer()
-      .when(active, |tab| tab.bg(crate::theme::raised(palette.surface_alt, cx)))
-      .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
-      .on_click(cx.listener(move |this, _, _, cx| this.select_browser(at, cx)))
-      .child(Icon::empty().path("icons/globe.svg").size_4().flex_none())
-      .child(div().min_w_0().truncate().child(title))
-      .child(Button::new("browser-tab-close").ghost().xsmall().icon(IconName::Close).accessibility_label("Close the tab").on_click(cx.listener(
-        move |this, _, _, cx| {
-          cx.stop_propagation();
-          this.close_browser(close, cx);
-        },
-      )))
+  /// One page's tab, in the panel or the drawer.
+  pub(super) fn browser_tab(&self, tab: &BrowserTab, active: bool, cx: &mut Context<Self>) -> AnyElement {
+    let (id, drawer) = (tab.view.entity_id(), tab.drawer);
+    let close = Button::new("browser-tab-close").ghost().xsmall().icon(IconName::Close).accessibility_label("Close the tab").on_click(cx.listener(
+      move |this, _, _, cx| {
+        cx.stop_propagation();
+        this.close_browser(id, cx);
+      },
+    ));
+    surface_tab(("browser-tab", id), "icons/globe.svg", tab.view.read(cx).title(), active, close, cx)
+      .on_click(cx.listener(move |this, _, _, cx| this.select_browser(id, drawer, cx)))
       .into_any_element()
   }
 
-  /// The button after the tabs: another terminal, page or device, beside the ones that are open.
+  /// The button after the tabs of the panel: another terminal, page or device, beside the ones that are open.
   fn side_add_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let workspace = cx.entity().downgrade();
     Button::new("side-add")
@@ -149,13 +169,7 @@ impl Workspace {
         let (terminal, browser) = (workspace.clone(), workspace.clone());
         menu
           .item(PopupMenuItem::new("Terminal").icon(Icon::empty().path("icons/terminal.svg")).on_click(move |_, window, cx| {
-            let _ = terminal.update(cx, |this, cx| {
-              if let Some(chat) = this.shown_chat.clone() {
-                chat.update(cx, |chat, cx| chat.open_terminal_drawer(cx));
-              } else if this.composer.as_ref().is_some_and(|composer| !composer.terminal_open) {
-                this.toggle_composer_terminal(window, cx);
-              }
-            });
+            let _ = terminal.update(cx, |this, cx| this.open_side_shell(window, cx));
           }))
           .item(PopupMenuItem::new("Browser").icon(Icon::empty().path("icons/globe.svg")).on_click(move |_, window, cx| {
             let _ = browser.update(cx, |this, cx| this.open_browser_home(window, cx));
@@ -168,15 +182,21 @@ impl Workspace {
   /// what can open.
   pub(super) fn render_side_panel(&self, picker: AnyElement, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    let browsers: Vec<_> = self.browsers.iter().map(|(browser, _)| browser.clone()).collect();
-    let mut tabs: Vec<AnyElement> = browsers.iter().enumerate().map(|(at, browser)| self.browser_tab(at, browser, cx)).collect();
-    if self.device_pane {
-      tabs.push(self.split_device_tab(!self.browser_on_screen, cx).into_any_element());
+    let shell = self.shown_side_shell(cx);
+    let page = self.side_browser.filter(|_| shell.is_none());
+    let mut tabs = self.side_shell_tabs(cx);
+    for tab in self.browsers.iter().filter(|tab| !tab.drawer) {
+      tabs.push(self.browser_tab(tab, page == Some(tab.view.entity_id()), cx));
     }
-    let content = match self.shown_browser() {
-      Some(browser) => browser.clone().into_any_element(),
-      None if self.device_pane => self.render_devices(cx),
-      None => picker,
+    let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
+    if self.device_pane {
+      tabs.push(self.split_device_tab(shell.is_none() && shown.is_none(), cx).into_any_element());
+    }
+    let content = match (shell, shown) {
+      (Some(terminal), _) => self.render_pane(&terminal, false, false, cx),
+      (None, Some(tab)) => tab.view.clone().into_any_element(),
+      (None, None) if self.device_pane => self.render_devices(cx),
+      (None, None) => picker,
     };
     v_flex()
       .size_full()
@@ -200,20 +220,24 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// Hides every native view but that of the tab the window shows: it would otherwise lie over dialogs, menus and other pages.
+  /// Hides every native view but those of the tabs the window shows: they would otherwise lie over dialogs, menus and other pages.
   pub(super) fn sync_browser(&self, window: &mut Window, cx: &mut App) {
-    let panel = match (&self.shown_chat, &self.composer) {
-      (Some(chat), _) => chat.read(cx).side_open,
-      (None, Some(composer)) => composer.side_open,
-      (None, None) => false,
+    let (side, drawer) = match (&self.shown_chat, &self.composer) {
+      (Some(chat), _) => (chat.read(cx).side_open, chat.read(cx).terminal_open),
+      (None, Some(composer)) => (composer.side_open, composer.terminal_open),
+      (None, None) => (false, false),
     };
     let covered = window.has_active_dialog(cx)
       || self.welcome_open
       || self.app_settings.is_some()
       || self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).preview.is_some());
-    let shown = self.shown_browser().filter(|_| panel && !covered);
-    for (browser, _) in &self.browsers {
-      browser.read(cx).set_visible(shown == Some(browser));
+    // A maximized drawer takes the panel's place too, and a shell on screen in the panel replaces its page.
+    let side_shown = side && !covered && !(drawer && self.drawer_maximized) && self.shown_side_shell(cx).is_none();
+    let drawer_page = self.drawer_page().filter(|_| drawer && !covered);
+    for tab in &self.browsers {
+      let id = Some(tab.view.entity_id());
+      let visible = if tab.drawer { id == drawer_page } else { side_shown && id == self.side_browser };
+      tab.view.read(cx).set_visible(visible);
     }
   }
 }

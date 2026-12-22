@@ -96,7 +96,7 @@ impl Workspace {
         this.missing_projects = missing;
         if returned {
           this.refresh_after_change(cx);
-          this.ensure_terminal(window, cx);
+          this.ensure_shown_terminal(window, cx);
         }
         cx.notify();
       });
