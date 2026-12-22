@@ -8,7 +8,7 @@ Press the folder button above the projects, or open **File → Add Project…**.
 
 | If you have… | Choose |
 | --- | --- |
-| A folder on this Mac | **Import**, then select that folder. |
+| Folders on this Mac | **Import**, then select one or more folders. All of them are added and the first one opens. |
 | A repository URL | **Clone**, then enter the URL and choose a local location. |
 | A repository in a connected account | **Clone → Browse my repositories…**, then select the repository to fill in its URL. |
 | A project you want to start from scratch | **New**, then enter a name and location. The app creates a folder and an empty Git repository on `main`. Choose a location where that folder name is available. |

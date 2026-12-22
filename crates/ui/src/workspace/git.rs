@@ -503,16 +503,44 @@ impl Workspace {
     self.compare_choices = None;
     self.compare_epoch += 1;
     let epoch = self.compare_epoch;
-    let work = cx.background_executor().spawn(async move { ws_git::compare_choices(&root) });
+    self.head_repair = None;
+    let work = cx.background_executor().spawn(async move {
+      let found = ws_git::compare_choices(&root);
+      // Only a failed read is looked into: a missing branch can be offered to be repaired.
+      let repair = found.as_ref().err().and_then(|_| ws_git::head_repair(&root));
+      (found, repair)
+    });
     self.compare_choices_task = Some(cx.spawn(async move |this, cx| {
-      let found = work.await;
+      let (found, repair) = work.await;
       let _ = this.update(cx, |this, cx| {
         // A later checkout or a closed picker must not receive an older branch list.
         if this.compare_epoch == epoch && this.compare_open {
           this.compare_choices = Some(found.map_err(SharedString::from));
+          this.head_repair = repair;
           this.compare_choices_task = None;
           cx.notify();
         }
+      });
+    }));
+    cx.notify();
+  }
+
+  /// Carries out the offered repair of a missing branch, then reads the repository and its branches again.
+  pub(super) fn repair_missing_branch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let (Some(root), Some(repair), None) = (self.projects.active.clone(), self.head_repair.clone(), &self.head_repair_task) else { return };
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::repair_head(&root, &repair) }
+    });
+    self.head_repair_task = Some(cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.head_repair_task = None;
+        if let Err(error) = result {
+          window.push_notification(crate::failure(error), cx);
+        }
+        this.settle_job(&root, cx);
+        this.reload_compare_choices(cx);
       });
     }));
     cx.notify();

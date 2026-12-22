@@ -234,6 +234,31 @@ impl Workspace {
     }
     // Keep read failures visible in the picker so they are distinct from an empty filter result.
     if let Some(Err(error)) = &self.compare_choices {
+      // A missing branch is said in plain words, with the button that puts it right.
+      if let Some(repair) = &self.head_repair {
+        let (said, action) = match repair {
+          ws_git::HeadRepair::FirstCommit => {
+            ("This repository has no commits yet, so there are no branches to compare.".to_string(), "Create initial commit".to_string())
+          }
+          ws_git::HeadRepair::Switch(branch) => ("The current branch does not exist.".to_string(), format!("Switch to {branch}")),
+          ws_git::HeadRepair::Track(branch) => ("The current branch does not exist.".to_string(), format!("Check out {branch}")),
+        };
+        return v_flex()
+          .gap_2()
+          .px_3()
+          .py_2()
+          .items_start()
+          .child(Label::new(said).text_color(theme.muted_foreground))
+          .child(
+            Button::new("repair-head")
+              .primary()
+              .small()
+              .label(action)
+              .loading(self.head_repair_task.is_some())
+              .on_click(cx.listener(|this, _, window, cx| this.repair_missing_branch(window, cx))),
+          )
+          .into_any_element();
+      }
       return Label::new(format!("Could not read branches: {error}")).px_3().py_2().text_color(theme.danger).into_any_element();
     }
     let groups = self.matching_compare_branches(cx);

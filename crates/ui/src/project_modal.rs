@@ -3,6 +3,7 @@
 use crate::menu::MenuButton as _;
 use crate::{
   components::{avatar_look, display_path, icon_path, PROJECT_ICONS},
+  project_setup::field,
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -84,7 +85,7 @@ impl ProjectModal {
     cx.notify();
   }
 
-  /// The large avatar with the pencil that chooses its icon.
+  /// The avatar, with the pencil on its corner that chooses its icon.
   fn render_avatar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let look = avatar_look(&self.draft, false, cx);
     let modal = cx.entity();
@@ -108,9 +109,9 @@ impl ProjectModal {
           menu
         },
       );
-    h_flex()
-      .items_end()
-      .gap_1()
+    div()
+      .relative()
+      .flex_none()
       .child(
         div()
           .size_16()
@@ -124,7 +125,9 @@ impl ProjectModal {
           .when_some(look.icon.clone(), |avatar, icon| avatar.child(Icon::empty().path(icon).size_8()))
           .when(look.icon.is_none(), |avatar| avatar.child(look.letter.clone())),
       )
-      .child(pencil)
+      .child(
+        div().absolute().right_neg_2().bottom_neg_2().rounded_md().border_1().border_color(colors(cx).border).bg(cx.theme().background).child(pencil),
+      )
   }
 }
 
@@ -142,27 +145,25 @@ impl Render for ProjectModal {
     let chip = |text: String| div().px_2().py_1().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(text);
     let card = || v_flex().rounded_md().border_1().border_color(palette.border);
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
-    let identity = v_flex()
-      .items_center()
-      .gap_2()
-      .child(self.render_avatar(cx))
-      .child(div().w_64().child(Input::new(&self.name).border_color(gpui_kit::transparent_black())))
-      .child(
+    // The avatar beside the name and the folder, and under them what the repository says.
+    let named = h_flex().gap_4().items_start().child(self.render_avatar(cx)).child(
+      v_flex().flex_1().min_w_0().gap_1p5().child(field("Name", muted, Input::new(&self.name).border_color(palette.border))).child(
         h_flex()
           .gap_1()
           .items_center()
-          .child(Label::new(display_path(&self.draft.path)).text_size(FONT_SIZE_SM).text_color(muted))
+          .child(Label::new(display_path(&self.draft.path)).min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted))
           .child(Clipboard::new("project-copy-path").value(self.draft.path.display().to_string()).tooltip("Copy path")),
-      )
-      .child(
-        h_flex()
-          .gap_2()
-          .children(self.standing.branch.clone().map(chip))
-          .when(self.standing.changed > 0, |chips| chips.child(chip("Uncommitted changes".to_string())))
-          .when(self.standing.remotes > 0, |chips| {
-            chips.child(chip(format!("{} remote{}", self.standing.remotes, if self.standing.remotes == 1 { "" } else { "s" })))
-          }),
-      );
+      ),
+    );
+    let identity = v_flex().gap_3().child(named).child(
+      h_flex()
+        .gap_2()
+        .children(self.standing.branch.clone().map(chip))
+        .when(self.standing.changed > 0, |chips| chips.child(chip("Uncommitted changes".to_string())))
+        .when(self.standing.remotes > 0, |chips| {
+          chips.child(chip(format!("{} remote{}", self.standing.remotes, if self.standing.remotes == 1 { "" } else { "s" })))
+        }),
+    );
     let actions = card()
       .child(
         h_flex()
