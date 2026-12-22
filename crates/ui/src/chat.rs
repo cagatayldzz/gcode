@@ -38,7 +38,9 @@ use std::{
   rc::Rc,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use ws_conversation::{allow_line, deny_line, interrupt_line, save, user_line, written_in, Conversation, Event, Item, Process, Start, Status};
+use ws_conversation::{
+  allow_line, deny_line, interrupt_line, save, user_line, with_references, written_in, Conversation, Event, Item, Process, Start, Status,
+};
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
@@ -75,6 +77,8 @@ pub(crate) struct Chat {
   last_offset: Pixels,
   /// The turns whose tool calls the user unfolded, by the position of their first entry.
   open_turns: HashSet<usize>,
+  /// The thoughts the user unfolded, by their position.
+  open_thoughts: HashSet<usize>,
   options_open: bool,
   /// What is open inside that card.
   card: CardView,
@@ -320,6 +324,7 @@ impl Chat {
       following: true,
       last_offset: Pixels::ZERO,
       open_turns: HashSet::new(),
+      open_thoughts: HashSet::new(),
       options_open: false,
       card: CardView::default(),
       model_search,
@@ -418,7 +423,8 @@ impl Chat {
   /// Puts a message in the transcript and hands it to the assistant.
   pub fn send(&mut self, message: String, cx: &mut Context<Self>) {
     self.conversation.said(&message);
-    self.queued.push(user_line(&message));
+    // A conversation named by its id is read here: the assistant has no way to look it up.
+    self.queued.push(user_line(&with_references(&message, &self.store, &self.conversation.id)));
     if self.process.is_some() {
       self.flush(cx);
     } else {
@@ -769,6 +775,7 @@ impl Chat {
             shown.push(self.render_work(start, &name, &tools, took, working, cx));
           }
         }
+        Item::Thought { text } => answer.push(self.render_thought(at, text.clone(), false, cx)),
         Item::Reply { text, at: when } => {
           replied = *when;
           replies.push_str(text);
@@ -779,6 +786,9 @@ impl Chat {
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
         Item::Tool { .. } | Item::Worked { .. } => {}
       }
+    }
+    if working && !self.conversation.pondering.is_empty() {
+      answer.push(self.render_thought(start, self.conversation.pondering.clone(), true, cx));
     }
     if working && !self.conversation.writing.is_empty() {
       answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
@@ -1191,6 +1201,40 @@ impl Chat {
     cx.notify();
   }
 
+  /// A summary of what the assistant thought, folded to its first line until clicked; while it arrives (`live`) all of it shows.
+  fn render_thought(&self, at: usize, text: String, live: bool, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let open = live || self.open_thoughts.contains(&at);
+    let preview = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
+    let head = h_flex()
+      .id(SharedString::from(format!("chat-thought-{at}")))
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .child(Icon::empty().path("icons/brain.svg").size_3p5().flex_none())
+      .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(if live { "Thinking" } else { "Thought" }))
+      .when(live, |row| row.child(thinking_dots("chat-pondering", cx.theme().primary)))
+      .when(!open, |row| row.child(div().flex_1().min_w_0().truncate().child(preview)))
+      .when(!live, |row| {
+        row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5().flex_none()).cursor_pointer().on_click(
+          cx.listener(move |this, _, _, cx| {
+            // As with the list of tools, unfolding must not push its own line out of sight.
+            this.following = false;
+            if !this.open_thoughts.insert(at) {
+              this.open_thoughts.remove(&at);
+            }
+            cx.notify();
+          }),
+        )
+      });
+    v_flex()
+      .gap_1()
+      .child(head)
+      .when(open, |column| column.child(div().pl_6().text_size(FONT_SIZE_SM).text_color(muted).child(text)))
+      .into_any_element()
+  }
+
   /// The line that says how long the assistant worked, opening to the tools it used.
   fn render_work(&self, turn: usize, name: &str, tools: &[&Item], took: Option<u64>, working: bool, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
@@ -1198,7 +1242,7 @@ impl Chat {
     // The tools stay folded, also while the assistant works, so that the transcript does not move; a click opens them.
     let open = self.open_turns.contains(&turn);
     // Nothing has come of the turn yet: it is being thought about.
-    let thinking = working && tools.is_empty() && self.conversation.writing.is_empty();
+    let thinking = working && tools.is_empty() && self.conversation.writing.is_empty() && self.conversation.pondering.is_empty();
     let title = match took {
       Some(seconds) if !working => format!("{name} worked for {seconds}s"),
       _ if thinking => "Thinking…".to_string(),
@@ -1573,8 +1617,6 @@ impl Chat {
           .flex_none()
           .gap_2()
           .items_center()
-          // The verdict on the work is given where it is read.
-          .children(self.render_approval(cx))
           // The status and the context share one frame, like the project and branch of the title band.
           .child(
             h_flex()
@@ -1586,6 +1628,8 @@ impl Chat {
               .border_color(palette.border)
               .bg(crate::theme::raised(palette.surface_alt, cx))
               .child(self.status_button(cx))
+              // The verdict on the work is given beside the status it changes.
+              .children(self.render_approval(cx))
               .children(
                 self.render_session(cx).map(|context| h_flex().items_center().child(div().mx_0p5().w_px().h_4().bg(palette.border)).child(context)),
               ),
@@ -1594,16 +1638,19 @@ impl Chat {
       )
   }
 
-  /// The button that approves an answered conversation.
+  /// The check beside the status that approves an answered conversation.
   fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let approvable = self.conversation.board_status().awaits_user() && self.conversation.waiting.is_empty();
     approvable.then(|| {
       Button::new("chat-approve")
-        .primary()
+        .ghost()
         .small()
+        .h_6()
+        .rounded_md()
         .cursor_pointer()
-        .icon(Icon::empty().path("icons/check.svg"))
-        .label("Approve")
+        .icon(Icon::empty().path("icons/check.svg").text_color(cx.theme().success))
+        .tooltip("Approve")
+        .accessibility_label("Approve")
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Done))))
         .into_any_element()
     })

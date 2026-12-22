@@ -16,6 +16,8 @@
       "stream-json",
       "--verbose",
       "--include-partial-messages",
+      "--thinking-display",
+      "summarized",
       "--permission-prompt-tool",
       "stdio"
     ],

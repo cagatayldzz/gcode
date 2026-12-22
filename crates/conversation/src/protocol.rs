@@ -38,6 +38,10 @@ pub enum Event {
   Delta(String),
   /// A finished block of the reply.
   Reply(String),
+  /// More of the summary of what the assistant is thinking.
+  Pondering(String),
+  /// A finished block of that summary.
+  Thought(String),
   /// A tool is being used.
   Tool { id: String, name: String, summary: String },
   /// What a tool returned.
@@ -97,8 +101,12 @@ pub fn parse(line: &str) -> Vec<Event> {
     "system" if text(&value, "subtype") == "init" => vec![Event::Started { session: text(&value, "session_id"), model: text(&value, "model") }],
     "stream_event" => value
       .pointer("/event/delta")
-      .filter(|delta| text(delta, "type") == "text_delta")
-      .map(|delta| Event::Delta(text(delta, "text")))
+      .and_then(|delta| match text(delta, "type").as_str() {
+        "text_delta" => Some(Event::Delta(text(delta, "text"))),
+        // Empty while the model's thinking is not shown.
+        "thinking_delta" => Some(text(delta, "thinking")).filter(|thought| !thought.is_empty()).map(Event::Pondering),
+        _ => None,
+      })
       .into_iter()
       .collect(),
     "assistant" => {
@@ -106,6 +114,7 @@ pub fn parse(line: &str) -> Vec<Event> {
         .iter()
         .filter_map(|block| match text(block, "type").as_str() {
           "text" => Some(Event::Reply(text(block, "text"))),
+          "thinking" => Some(text(block, "thinking")).filter(|thought| !thought.is_empty()).map(Event::Thought),
           "tool_use" => {
             Some(Event::Tool { id: text(block, "id"), name: text(block, "name"), summary: summary(block.get("input").unwrap_or(&Value::Null)) })
           }

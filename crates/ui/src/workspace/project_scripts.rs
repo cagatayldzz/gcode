@@ -110,7 +110,12 @@ impl Workspace {
         rows = rows.child(Label::new("No project scripts were found."));
       }
       let workspace = workspace.upgrade();
+      let mut source = "";
       for script in &scripts {
+        if source != script.source {
+          source = script.source;
+          rows = rows.child(div().pt_2().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground).child(source));
+        }
         let key = ScriptKey::new(root.clone(), script);
         let run = workspace.as_ref().and_then(|workspace| workspace.read(cx).script_runs.get(&key));
         let status = match run.map(|run| run.status) {
@@ -134,15 +139,16 @@ impl Workspace {
             .child(
               v_flex().flex_1().min_w_0().child(Label::new(script.name.clone()).truncate()).child(
                 Label::new(match &script.body {
-                  Some(body) => format!("{} · {} · {}", script.source, script.command(), body.lines().collect::<Vec<_>>().join(" ")),
-                  None => format!("{} · {}", script.source, script.command()),
+                  Some(body) => format!("{} · {}", script.command(), body.lines().collect::<Vec<_>>().join(" ")),
+                  None => script.command(),
                 })
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
                 .truncate(),
               ),
             )
-            .child(Label::new(status).text_sm())
+            // A script that was never started needs no word about it.
+            .when(run.is_some(), |row| row.child(Label::new(status).text_sm()))
             .children(controls.iter().map(|control| {
               let action = ControlScript { key: key.clone(), script: script.clone(), control: *control };
               let focus = focus.clone();
@@ -156,14 +162,25 @@ impl Workspace {
             })),
         );
       }
-      dialog
-        .centered_modal()
-        .title("Project Scripts")
-        .w(rems(44.))
-        .confirm()
-        .child(rows.max_h_80().overflow_y_scrollbar())
-        .footer(DialogFooter::new().child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))))
+      let focus = focus.clone();
+      let add = Button::new("project-scripts-add").label("Add action…").on_click(move |_, window, cx| {
+        window.close_dialog(cx);
+        focus.dispatch_action(&crate::AddProjectAction, window, cx);
+      });
+      dialog.centered_modal().title("Project Scripts").w(rems(44.)).confirm().child(rows.max_h_80().overflow_y_scrollbar()).footer(
+        DialogFooter::new().child(add).child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
+      )
     });
+  }
+
+  /// Starts a command of a project, or shows the terminal it is already running in.
+  pub(super) fn run_script(&mut self, root: PathBuf, script: Script, window: &mut Window, cx: &mut Context<Self>) {
+    let key = ScriptKey::new(root, &script);
+    if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
+      self.show_script_terminal(&key, window, cx);
+    } else {
+      self.start_script(key, script, window, cx);
+    }
   }
 
   /// Dispatch the requested script operation for the project that owns it.

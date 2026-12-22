@@ -114,6 +114,7 @@ mod navigation;
 mod navigator;
 mod navigator_sessions;
 mod profiles;
+mod project_actions;
 mod project_categories;
 mod project_config;
 mod project_menu;
@@ -695,6 +696,8 @@ pub struct Workspace {
   terminal_tabs: HashMap<PathBuf, Arrangement<Entity<Terminal>>>,
   script_runs: HashMap<project_scripts::ScriptKey, project_scripts::ScriptRun>,
   scripts_discovery: Option<Task<()>>,
+  /// Hears the shortcuts of the project's actions before anything else does.
+  _action_keys: Subscription,
   _terminal_subscriptions: Vec<Subscription>,
   /// The welcome screen is drawn instead of the workspace.
   welcome_open: bool,
@@ -1045,6 +1048,20 @@ impl Workspace {
       terminal_tabs: HashMap::new(),
       script_runs: HashMap::new(),
       scripts_discovery: None,
+      _action_keys: {
+        let workspace = cx.entity().downgrade();
+        let own = window.window_handle();
+        cx.intercept_keystrokes(move |event, window, cx| {
+          if window.window_handle() != own {
+            return;
+          }
+          let _ = workspace.update(cx, |this, cx| {
+            if this.action_key(&event.keystroke, window, cx) {
+              cx.stop_propagation();
+            }
+          });
+        })
+      },
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
         let preferences = this.settings.read(cx).preferences.clone();
@@ -1765,6 +1782,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_running_commands))
       .on_action(cx.listener(Self::show_git_policy))
       .on_action(cx.listener(Self::control_script))
+      .on_action(cx.listener(Self::add_project_action))
       .on_action(cx.listener(Self::format_document))
       .on_action(cx.listener(Self::find_in_file))
       .on_action(cx.listener(Self::replace_in_file))
@@ -1841,61 +1859,56 @@ impl Render for Workspace {
                   .relative()
                   .items_center()
                   .child(self.render_project_switcher(cx))
+                  .children(self.render_project_actions(cx))
                   .children(layout.map(|layout| div().absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
           .child(
-            div()
-              .relative()
-              .flex()
-              .flex_col()
-              .flex_1()
-              .min_h_0()
-              .child(match &self.activity_log {
-                // Overlay the workspace content; the log button stays in the rail.
-                // The content keeps its size, and the grip on the top edge resizes the panel.
-                Some((log, _)) => div()
-                  .relative()
-                  .flex_1()
-                  .min_h_0()
-                  .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
-                    let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
-                    if this.activity_log_height != height {
-                      this.activity_log_height = height;
-                      cx.notify();
-                    }
-                  }))
-                  .child(v_flex().size_full().child(content))
-                  .child(
-                    div()
-                      .absolute()
-                      .left(PROJECT_RAIL_WIDTH)
-                      .right_0()
-                      .bottom_0()
-                      .h(self.activity_log_height)
-                      .bg(palette.background)
-                      .border_t_1()
-                      .border_color(palette.border)
-                      .occlude()
-                      .child(log.clone())
-                      .child(
-                        div()
-                          .id("activity-log-grip")
-                          .absolute()
-                          .top_0()
-                          .left_0()
-                          .right_0()
-                          .h_1()
-                          .cursor_row_resize()
-                          .hover(|grip| grip.bg(palette.accent))
-                          .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
-                      ),
-                  )
-                  .into_any_element(),
-                None => content,
-              })
-              .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx))),
+            div().relative().flex().flex_col().flex_1().min_h_0().child(match &self.activity_log {
+              // Overlay the workspace content; the log button stays in the rail.
+              // The content keeps its size, and the grip on the top edge resizes the panel.
+              Some((log, _)) => div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .on_drag_move::<DraggedLogEdge>(cx.listener(|this, event: &DragMoveEvent<DraggedLogEdge>, _, cx| {
+                  let height = (event.bounds.bottom() - event.event.position.y).clamp(ACTIVITY_LOG_MIN_HEIGHT, ACTIVITY_LOG_MAX_HEIGHT);
+                  if this.activity_log_height != height {
+                    this.activity_log_height = height;
+                    cx.notify();
+                  }
+                }))
+                .child(v_flex().size_full().child(content))
+                .child(
+                  div()
+                    .absolute()
+                    .left(PROJECT_RAIL_WIDTH)
+                    .right_0()
+                    .bottom_0()
+                    .h(self.activity_log_height)
+                    .bg(palette.background)
+                    .border_t_1()
+                    .border_color(palette.border)
+                    .occlude()
+                    .child(log.clone())
+                    .child(
+                      div()
+                        .id("activity-log-grip")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h_1()
+                        .cursor_row_resize()
+                        .hover(|grip| grip.bg(palette.accent))
+                        .on_drag(DraggedLogEdge, |_, _, _, cx| cx.new(|_| NoDragPreview)),
+                    ),
+                )
+                .into_any_element(),
+              None => content,
+            }),
           )
+          .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx)))
       })
   }
 }

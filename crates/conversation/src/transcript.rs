@@ -75,6 +75,7 @@ pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
 pub enum Item {
   User { text: String, at: u64 },
   Reply { text: String, at: u64 },
+  Thought { text: String },
   Tool { id: String, name: String, summary: String, output: Option<String>, failed: bool },
   Worked { milliseconds: u64 },
   Notice { text: String },
@@ -118,6 +119,9 @@ pub struct Conversation {
   /// The reply as far as it has arrived.
   #[serde(skip)]
   pub writing: String,
+  /// The summary of the thinking as far as it has arrived.
+  #[serde(skip)]
+  pub pondering: String,
   #[serde(skip)]
   pub waiting: Vec<Request>,
   #[serde(skip)]
@@ -183,6 +187,11 @@ impl Conversation {
         self.reported_model = model;
       }
       Event::Delta(text) => self.writing.push_str(&text),
+      Event::Pondering(text) => self.pondering.push_str(&text),
+      Event::Thought(text) => {
+        self.pondering.clear();
+        self.items.push(Item::Thought { text });
+      }
       Event::Reply(text) => {
         self.writing.clear();
         self.items.push(Item::Reply { text, at: now() });
@@ -226,6 +235,10 @@ impl Conversation {
 
   /// Nothing is being written or waited for any more; text that arrived is kept.
   fn stopped(&mut self) {
+    if !self.pondering.is_empty() {
+      let text = std::mem::take(&mut self.pondering);
+      self.items.push(Item::Thought { text });
+    }
     if !self.writing.is_empty() {
       let text = std::mem::take(&mut self.writing);
       self.items.push(Item::Reply { text, at: now() });

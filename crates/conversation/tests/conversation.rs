@@ -113,3 +113,14 @@ fn a_conversation_that_changed_code_says_so() {
     assert_eq!(conversation.board_status(), expected, "{path}");
   }
 }
+
+/// A summary of the thinking is read as it streams and as a finished block; an empty one is nothing to show.
+#[test]
+fn thinking_is_reported_when_it_has_words() {
+  let streamed = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Splitting."}}}"#;
+  assert_eq!(ws_conversation::parse(streamed), [ws_conversation::Event::Pondering("Splitting.".into())]);
+  let empty = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":""}}}"#;
+  assert!(ws_conversation::parse(empty).is_empty());
+  let finished = r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Split the modulus."}]}}"#;
+  assert_eq!(ws_conversation::parse(finished), [ws_conversation::Event::Thought("Split the modulus.".into())]);
+}
