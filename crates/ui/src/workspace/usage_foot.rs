@@ -59,14 +59,26 @@ impl Workspace {
   /// The one button at the foot of the column; the limits and what was used are in the window it opens.
   pub(super) fn render_usage_foot(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
-    div().flex_none().px_2().py_1p5().border_t_1().border_color(palette.border).child(
+    let muted = cx.theme().muted_foreground;
+    div().flex_none().p_2().child(
       Button::new("usage-open")
         .ghost()
-        .small()
         .w_full()
-        .justify_start()
-        .icon(Icon::empty().path("icons/gauge.svg"))
-        .label("Usage")
+        .h_8()
+        .px_2p5()
+        .rounded_md()
+        .cursor_pointer()
+        .bg(crate::theme::raised(palette.surface_alt, cx))
+        .child(
+          h_flex()
+            .w_full()
+            .gap_2()
+            .items_center()
+            .child(Icon::empty().path("icons/gauge.svg").size_4().flex_none().text_color(muted))
+            .child(div().flex_1().text_left().font_weight(FontWeight::SEMIBOLD).child("Usage"))
+            .child(Icon::empty().path("icons/chevron-right.svg").size_4().flex_none().text_color(muted)),
+        )
+        .accessibility_label("Usage")
         .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx))),
     )
   }
@@ -102,7 +114,7 @@ impl Workspace {
     let workspace = cx.entity();
     let limits = self.usage.clone();
     let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
-    let width = window.rem_size() * 58.;
+    let width = window.rem_size() * 40.;
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Usage").width(width).p_5().child(view.clone()));
   }
 

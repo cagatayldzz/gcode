@@ -248,8 +248,8 @@ impl Workspace {
           .flex_none()
           .h_10()
           .pl_2()
-          // The maximize button lies over the end of the row.
-          .pr_10()
+          // The buttons that maximize and close the panel lie over the end of the row.
+          .pr(rems(4.5))
           .gap_1()
           .items_center()
           .overflow_x_scroll()

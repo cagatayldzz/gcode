@@ -175,7 +175,7 @@ impl UsageView {
     let period = (self.page != Page::Limits).then(|| {
       segmented(
         "usage-period",
-        ["24 hours", "7 days", "30 days", "90 days"].into_iter().map(|label| Segment { label, icon: "icons/calendar.svg" }).collect(),
+        ["24h", "7d", "30d", "90d"].into_iter().map(|label| Segment { label, icon: "icons/calendar.svg" }).collect(),
         self.period,
         Rc::new(move |position, cx| {
           pick.update(cx, |this, cx| {
@@ -203,31 +203,32 @@ impl UsageView {
     h_flex().flex_none().gap_2().items_center().flex_wrap().child(page).child(div().flex_1()).children(period).child(refresh)
   }
 
-  /// A column of limits for each assistant that has answered.
+  /// A card for each assistant that has answered, with a line for each of its limits.
   fn limits_page(&self, cx: &App) -> AnyElement {
     let palette = colors(cx);
     let now = now();
-    let columns: Vec<Div> = self
+    let cards: Vec<Div> = self
       .assistants
       .iter()
       .filter_map(|assistant| {
         let usage = self.limits.get(&assistant.id)?;
         let color = self.look(assistant.agent, cx).2;
-        let windows = [
-          ("5-hour limit", FIVE_HOURS, usage.limits.five_hours, &usage.five_hours_resets),
-          ("Weekly limit", WEEK, usage.limits.week, &usage.week_resets),
-        ];
-        let cards = windows.into_iter().filter_map(|(title, length, limit, said)| {
+        let windows =
+          [("5 hours", FIVE_HOURS, usage.limits.five_hours, &usage.five_hours_resets), ("Week", WEEK, usage.limits.week, &usage.week_resets)];
+        let rows = windows.into_iter().filter_map(|(title, length, limit, said)| {
           let limit = limit?;
           let again =
             (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| said.as_deref().and_then(|text| ws_conversation::reset_time(text, now)));
-          Some(limit_card(title, limit.used, length, again, said.clone(), color, cx))
+          Some(limit_row(SharedString::from(format!("limit-{}-{title}", assistant.id)), title, limit.used, length, again, said.clone(), color, cx))
         });
         Some(
           v_flex()
-            .flex_1()
-            .min_w_0()
+            .px_3()
+            .py_2p5()
             .gap_2()
+            .rounded_md()
+            .border_1()
+            .border_color(palette.border)
             .child(
               h_flex()
                 .gap_2()
@@ -236,14 +237,15 @@ impl UsageView {
                 .child(Icon::empty().path(assistant.icon.clone()).size_4())
                 .child(assistant.name.clone()),
             )
-            .children(cards),
+            .children(rows),
         )
       })
       .collect();
-    if columns.is_empty() {
-      return div().py_8().text_color(palette.text_secondary).child("No assistant has told its limits yet.").into_any_element();
+    if cards.is_empty() {
+      return div().py_6().text_color(palette.text_secondary).child("No assistant has told its limits yet.").into_any_element();
     }
-    h_flex().items_start().gap_4().children(columns).into_any_element()
+    let note = "The mark on a bar is where an even pace would be by now.";
+    v_flex().gap_2().children(cards).child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)).into_any_element()
   }
 
   /// The figures of the period: totals, the chart over time, the kinds of tokens and the table.
@@ -260,17 +262,16 @@ impl UsageView {
       v_flex()
         .flex_1()
         .min_w_0()
-        .p_3()
-        .gap_1()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
+        .px_3()
+        .py_2()
         .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(title))
-        .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(value))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
     };
     let stats = h_flex()
-      .gap_2()
-      .child(if money_page { stat("Cost estimate", money(total.cost.total())) } else { stat("Processed tokens", short(total.tokens.total())) })
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .child(if money_page { stat("Cost estimate", money(total.cost.total())) } else { stat("Processed", short(total.tokens.total())) })
       .child(stat("Sessions", total.sessions().to_string()))
       .child(stat("Cached input", short(total.tokens.cache_read)))
       .child(stat("Output", short(total.tokens.output)))
@@ -280,7 +281,7 @@ impl UsageView {
       note.push_str(&format!(" {} tokens of models without a listed price are not in the cost.", short(total.unpriced)));
     }
     v_flex()
-      .gap_4()
+      .gap_3()
       .child(stats)
       .child(self.chart(cx))
       .child(self.kinds(cx))
@@ -349,7 +350,7 @@ impl UsageView {
           .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
           .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(format!("Highest {}", said(top)))),
       )
-      .child(h_flex().h_32().gap_px().items_end().border_b_1().border_color(palette.border).children(bars))
+      .child(h_flex().h_24().gap_px().items_end().border_b_1().border_color(palette.border).children(bars))
       .child(
         h_flex()
           .justify_between()
@@ -478,48 +479,60 @@ impl Render for UsageView {
       Page::Limits => self.limits_page(cx),
       Page::Cost | Page::Tokens => self.figures_page(cx),
     };
-    v_flex().h(rems(34.)).gap_4().child(self.toolbar(cx)).child(div().flex_1().min_h_0().child(div().size_full().overflow_y_scrollbar().child(page)))
+    let content = v_flex().gap_3().child(self.toolbar(cx));
+    // The limits are a few lines and the window is as tall as they are; the figures are long and scroll.
+    match self.page {
+      Page::Limits => content.child(page),
+      Page::Cost | Page::Tokens => content.h(rems(30.)).child(div().flex_1().min_h_0().child(div().size_full().overflow_y_scrollbar().child(page))),
+    }
   }
 }
 
-/// One limit: the share used in large figures, a bar with a mark where an even pace would be, and when it starts again.
-fn limit_card(title: &'static str, used: f64, length: u64, again: Option<u64>, said: Option<String>, color: Hsla, cx: &App) -> Div {
+/// One limit on one line: its window, a bar with a mark where an even pace would be, the share used and when it starts again.
+fn limit_row(
+  id: SharedString,
+  title: &'static str,
+  used: f64,
+  length: u64,
+  again: Option<u64>,
+  said: Option<String>,
+  color: Hsla,
+  cx: &App,
+) -> Stateful<Div> {
   let palette = colors(cx);
   let muted = palette.text_secondary;
   let share = used.clamp(0., 1.) as f32;
-  let tint = match share {
-    share if share >= 0.85 => cx.theme().danger,
-    share if share >= 0.6 => cx.theme().warning,
-    _ => color,
-  };
   // How much of the window has passed; only known when the time it starts again is.
   let passed = again.map(|at| 1. - (at.saturating_sub(now()).min(length) as f32 / length as f32));
-  let pace = passed.map(|passed| if share > passed + 0.05 { "Ahead of an even pace" } else { "Within an even pace" });
-  let when = again.map(crate::chat::remaining).or_else(|| said.map(|text| format!("Resets {text}")));
-  v_flex()
-    .p_3()
-    .gap_2()
-    .rounded_md()
-    .border_1()
-    .border_color(palette.border)
-    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(title))
-    .child(
-      h_flex()
-        .gap_2()
-        .items_end()
-        .child(div().text_2xl().font_weight(FontWeight::BOLD).child(format!("{}%", (used * 100.).round())))
-        .child(div().pb_1().text_size(FONT_SIZE_SM).text_color(muted).child("used")),
-    )
+  let ahead = passed.is_some_and(|passed| share > passed + 0.05);
+  let tint = match share {
+    share if share >= 0.85 => cx.theme().danger,
+    share if share >= 0.6 || ahead => cx.theme().warning,
+    _ => color,
+  };
+  let when = again.map(crate::chat::remaining).or_else(|| said.map(|text| format!("Resets {text}"))).unwrap_or_default();
+  let pace = SharedString::from(match (passed, ahead) {
+    (None, _) => "When it starts again is not known",
+    (Some(_), true) => "Ahead of an even pace",
+    (Some(_), false) => "Within an even pace",
+  });
+  h_flex()
+    .id(id)
+    .gap_3()
+    .items_center()
+    .text_size(FONT_SIZE_SM)
+    .child(div().w_12().flex_none().text_color(muted).child(title))
     .child(
       div()
         .relative()
-        .h_2()
+        .flex_1()
+        .h_1p5()
         .child(div().size_full().rounded_full().overflow_hidden().bg(palette.surface_alt).child(div().h_full().w(relative(share)).bg(tint)))
-        .children(
-          passed.map(|passed| div().absolute().top(rems(-0.25)).bottom(rems(-0.25)).left(relative(passed)).w_0p5().bg(cx.theme().foreground)),
-        ),
+        .children(passed.map(|passed| div().absolute().top(rems(-0.1875)).bottom(rems(-0.1875)).left(relative(passed)).w_0p5().bg(muted))),
     )
-    .child(h_flex().justify_between().gap_2().text_size(FONT_SIZE_SM).text_color(muted).children(when).children(pace))
+    .child(h_flex().w_10().flex_none().justify_end().font_weight(FontWeight::SEMIBOLD).child(format!("{}%", (used * 100.).round())))
+    .child(h_flex().w_32().flex_none().justify_end().text_color(muted).child(when))
+    .tooltip(move |window, cx| Tooltip::new(pace.clone()).build(window, cx))
 }
 
 /// The hour or day a bar stands for, counting back from now.

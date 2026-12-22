@@ -247,6 +247,20 @@ fn android_support() -> Support {
   }
 }
 
+/// The control at the end of the right panel's row that closes the panel; what was open in it stays.
+pub(super) fn side_close_button(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Button {
+  Button::new("side-panel-close")
+    .ghost()
+    .small()
+    .size_7()
+    .rounded_md()
+    .cursor_pointer()
+    .icon(IconName::Close)
+    .tooltip("Close Panel")
+    .accessibility_label("Close Panel")
+    .on_click(on_click)
+}
+
 impl Workspace {
   /// Whether the device list is in the place of the second editor: it was chosen from the plus button while two editors are shown.
   pub(super) fn device_in_split(&self) -> bool {
@@ -404,22 +418,34 @@ impl Workspace {
     let content = self.render_side_panel(picker, cx);
     let toggle = chat.clone();
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
+    let close = chat.clone();
     let panel = div().relative().size_full().child(content).child(
-      div().absolute().top_1().right_2().child(
-        Button::new("chat-side-maximize")
-          .ghost()
-          .small()
-          .size_7()
-          .rounded_md()
-          .icon(Icon::empty().path(icon))
-          .tooltip(if maximized { "Restore Panel" } else { "Maximize Panel" })
-          .on_click(move |_, _, cx| {
-            toggle.update(cx, |chat, cx| {
-              chat.side_maximized = !chat.side_maximized;
-              cx.notify();
-            })
-          }),
-      ),
+      h_flex()
+        .absolute()
+        .top_1()
+        .right_2()
+        .gap_1()
+        .child(
+          Button::new("chat-side-maximize")
+            .ghost()
+            .small()
+            .size_7()
+            .rounded_md()
+            .icon(Icon::empty().path(icon))
+            .tooltip(if maximized { "Restore Panel" } else { "Maximize Panel" })
+            .on_click(move |_, _, cx| {
+              toggle.update(cx, |chat, cx| {
+                chat.side_maximized = !chat.side_maximized;
+                cx.notify();
+              })
+            }),
+        )
+        .child(side_close_button(move |_, _, cx| {
+          close.update(cx, |chat, cx| {
+            (chat.side_open, chat.side_maximized) = (false, false);
+            cx.notify();
+          })
+        })),
     );
     // Maximized, the panel takes the place of the messages; otherwise the line between them can be dragged.
     if maximized {

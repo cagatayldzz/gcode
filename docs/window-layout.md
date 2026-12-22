@@ -129,7 +129,7 @@ questions and plans are answered in the transcript, and messages written while i
 show what can be opened in them as a row of small tiles.
 
 **Terminal drawer** (`workspace/drawer.rs`). Under a conversation, also a new one: a row with a tab for every shell and page in it,
-**+** (terminal or browser; no devices here) and maximize, then the tab on screen or the picker. Opening the drawer starts no shell,
+**+** (terminal or browser; no devices here), maximize and close (the right panel's row ends the same way), then the tab on screen or the picker. Opening the drawer starts no shell,
 and opening a project starts one only when terminals are on screen. A shell is drawn with the window's background color.
 
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude

@@ -2458,6 +2458,16 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
     assert!(window.try_find("drawer-shell-close").is_some(), "and the drawer keeps its own");
   })
   .unwrap();
+  // Each place closes from its own row and opens again with what it held.
+  press(cx, "side-panel-close");
+  press(cx, "drawer-close");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_none() && window.try_find("drawer-add").is_none());
+  })
+  .unwrap();
+  press(cx, "composer-side-button");
+  press(cx, "composer-terminal-button");
   press(cx, "side-shell-close");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
