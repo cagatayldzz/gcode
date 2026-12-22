@@ -12,9 +12,14 @@ use gpui_kit::{
   prelude::{FluentBuilder, *},
 };
 use gpui_kit::{
-  Action, Anchor, AnyElement, App, ClickEvent, Context, FocusHandle, Global, IntoElement, MouseButton, Pixels, Point, SharedString, Window,
+  px, Action, Anchor, AnyElement, App, ClickEvent, Context, FocusHandle, Global, IntoElement, MouseButton, Pixels, Point, SharedString, Window,
 };
 use std::{cell::RefCell, rc::Rc};
+
+/// The measures of the system's menus, which give no way to ask how tall one will be.
+const SYSTEM_ROW: Pixels = px(24.);
+const SYSTEM_LINE: Pixels = px(11.);
+const SYSTEM_PADDING: Pixels = px(5.);
 
 /// What runs when a row without an action of its own is chosen.
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -139,6 +144,12 @@ impl Menu {
   pub fn max_h(mut self, height: impl Into<Pixels>) -> Self {
     self.max_height = Some(height.into());
     self
+  }
+
+  /// About how tall the system draws the menu: its rows, its lines and the space around them.
+  fn system_height(&self) -> Pixels {
+    let lines = self.entries.iter().filter(|entry| matches!(entry, Entry::Separator)).count();
+    SYSTEM_ROW * (self.entries.len() - lines) as f32 + SYSTEM_LINE * lines as f32 + SYSTEM_PADDING * 2.
   }
 
   /// The same entries as the Kit's menu.
@@ -286,7 +297,20 @@ impl RenderOnce for DropdownButton {
   fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
     let build = self.build;
     if cx.has_global::<SystemMenus>() {
-      return self.button.on_click(move |event, window, cx| build(Menu::default(), window, cx).show(event.position(), window, cx)).into_any_element();
+      // The system hangs a menu down from the point it is given, so one that belongs above its button starts its own height higher.
+      let above = matches!(self.anchor, Anchor::BottomLeft | Anchor::BottomRight);
+      return self
+        .button
+        .on_click(move |event, window, cx| {
+          let menu = build(Menu::default(), window, cx);
+          let mut position = event.position();
+          if above {
+            // Past the half of the button that may be over the click.
+            position.y -= menu.system_height() + SYSTEM_ROW;
+          }
+          menu.show(position, window, cx)
+        })
+        .into_any_element();
     }
     self
       .button

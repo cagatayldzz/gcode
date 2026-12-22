@@ -84,46 +84,6 @@ impl Chat {
     }
   }
 
-  /// The pill at the right of the header: how full the context is, opening to the card about the session.
-  pub(super) fn render_session(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let (used, window) = (self.conversation.context_used, self.conversation.context_window);
-    let limits = self.conversation.limits;
-    // The context is the figure shown; before it is known, the usage of the account stands in.
-    let percent = match (window, limits.week.or(limits.five_hours)) {
-      (0, None) => None,
-      (0, Some(limit)) => Some((limit.used * 100.).round() as u64),
-      _ => Some((used.saturating_mul(100) / window).min(100)),
-    };
-    let muted = cx.theme().muted_foreground;
-    let arrow = if self.summary_open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
-    let trigger = Button::new("chat-context-button").ghost().h_6().rounded_md().px_2().cursor_pointer().child(
-      h_flex()
-        .gap_2()
-        .items_center()
-        // Before anything is known the figure is left out, but the button stays: it still opens the details.
-        .children(percent.map(|percent| {
-          h_flex()
-            .gap_1p5()
-            .items_center()
-            .child(div().w_8().child(Progress::new("chat-context-bar").value(percent as f32).color(Self::meter_tint(percent, cx))))
-            .child(div().text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).child(format!("{percent}%")))
-        }))
-        .when(percent.is_none(), |row| row.child(Icon::empty().path("icons/monitor.svg").size_4().text_color(muted)))
-        .child(Icon::empty().path(arrow).size_3p5().text_color(muted)),
-    );
-    // The figure opens and closes the thread details at the right, which hold the session and the context.
-    Some(
-      trigger
-        .selected(self.summary_open)
-        .tooltip("Toggle thread details")
-        .on_click(cx.listener(|this, _, _, cx| {
-          this.summary_open = !this.summary_open;
-          cx.notify();
-        }))
-        .into_any_element(),
-    )
-  }
-
   /// Who the conversation is with and on which branch, the room left in the context and the account's usage windows.
   pub(crate) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;

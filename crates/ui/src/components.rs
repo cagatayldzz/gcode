@@ -259,6 +259,7 @@ pub(crate) fn tab_close(
     .size_4()
     .p_0()
     .rounded_md()
+    .cursor_pointer()
     .icon(Icon::empty().path("icons/x.svg").size_3p5())
     .tooltip(if cfg!(target_os = "macos") { "Close (⌘W)" } else { "Close (Ctrl+W)" })
     .on_click(move |event, window, cx| {

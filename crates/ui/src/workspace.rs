@@ -405,6 +405,8 @@ pub struct Workspace {
   terminal_pane_tab: bool,
   /// The simulator's device list was chosen from the plus button: with two editors shown it takes the second one's place.
   device_pane: bool,
+  /// What had a tab when the devices got theirs.
+  device_before: std::collections::HashSet<EntityId>,
   /// The screen of the iOS simulator that was chosen in the device list, while it is shown.
   device_screen: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
   /// The device beside the first one, while two are shown.
@@ -803,6 +805,7 @@ impl Workspace {
       pane_tabs: Vec::new(),
       terminal_pane_tab: false,
       device_pane: false,
+      device_before: Default::default(),
       device_screen: None,
       device_second: None,
       device_split: false,
@@ -1705,6 +1708,12 @@ impl Render for Workspace {
       .id("workspace")
       .key_context("Workspace")
       .track_focus(&self.focus_handle)
+      // A click that reaches the application is outside the browser's page, so the keyboard comes back from it.
+      .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+        for tab in &this.browsers {
+          tab.view.read(cx).release_keyboard();
+        }
+      }))
       .when(self.full_area_open() || self.terminal_visible(), |this| {
         let command_held = window.modifiers().secondary(cx);
         this.on_modifiers_changed(move |event, window, cx| {
