@@ -2187,7 +2187,7 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
-    assert!(window.try_find("usage-open").is_some(), "the column ends with the usage button");
+    assert!(window.try_find("usage-open").is_some(), "the usage button is in the header");
     assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
     window.click("threads-add", cx);
   })
@@ -2277,6 +2277,121 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   .unwrap();
   let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/7.json")).unwrap()).unwrap();
   assert_eq!(kept["status"], serde_json::json!("done"));
+
+  // The change is announced in a notification, whose button takes it back and puts the notification away.
+  // It slides in from above the window, so the button can be clicked only once that animation is over.
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("navigator-undo", cx);
+  })
+  .unwrap();
+  cx.executor().advance_clock(std::time::Duration::from_secs(1));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("activity-caught-up").is_none(), "the conversation waits again");
+    assert!(window.try_find("navigator-undo").is_none(), "the offer goes once it is used");
+    // Approved again, this time with the offer left alone.
+    let approve = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-approve-"))
+      .expect("the card offers to approve again")
+      .bounds()
+      .center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(approve, None, cx);
+    window.pointer_down(approve, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(approve, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("navigator-undo").is_some(), "a new change is offered again");
+  })
+  .unwrap();
+  // The first step runs the timer of the offer, the second the animation that closes the notification.
+  cx.executor().advance_clock(std::time::Duration::from_secs(9));
+  cx.run_until_parked();
+  cx.executor().advance_clock(std::time::Duration::from_secs(1));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("navigator-undo").is_none(), "an offer left alone goes by itself");
+  })
+  .unwrap();
+}
+
+/// Approving work on a branch asks in a dialog first; confirming it merges the branch and moves the conversation to Merged.
+#[gpui_kit::test]
+fn approving_work_on_a_branch_asks_before_it_is_merged(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "one\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  // The work is on the branch and, uncommitted, still in the folder.
+  fs::write(project.join("a.txt"), "two\n").unwrap();
+  ws_git::prepare_branch_commit(&project, "pr-1", &["a.txt".into()]).unwrap().publish(&project, "feat: two", "").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "8", "project": project, "folder": project, "title": "Say two", "assistant": "claude", "status": "branched",
+    "branch": { "name": "pr-1", "base": "main" },
+    "items": [{ "kind": "user", "text": "Say two", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let approve = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-approve-"))
+      .expect("work on a branch waits in the queue")
+      .bounds()
+      .center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(approve, None, cx);
+    window.pointer_down(approve, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(approve, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx), "the merge is confirmed first")).unwrap();
+  assert_eq!(git(&["show", "main:a.txt"]), "one", "nothing is merged before that");
+
+  cx.update_window(handle, |_, window, cx| window.click("ok", cx)).unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&["show", "main:a.txt"]), "two");
+  assert_eq!(git(&["status", "--porcelain"]), "");
+  let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/8.json")).unwrap()).unwrap();
+  assert_eq!((&kept["status"], &kept["branch"]["merged"]), (&serde_json::json!("merged"), &serde_json::json!(true)));
 }
 
 /// A file of the user's that cannot be written while the app starts is told in the first window.

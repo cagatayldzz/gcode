@@ -26,7 +26,7 @@ asking.
 
 **Accounts** (Claude Code and Codex) keeps each added account in its own folder under `agent-accounts/` in the data folder. **Add
 account…** and **Sign in** run the agent's own login in the computer's terminal. With a second account, the box of a new thread has a
-choice of account beside the model; a conversation stays on the account it started with and names it in its header. An added account takes
+choice of account beside the model, each shown by the first letters of the person's name (`Ad*** Lo***`); a conversation stays on the account it started with and names it in its header. An added account takes
 the email it signed in with as its name. It has its own settings, skills and history, apart from the built-in one.
 Added accounts are not part of backups.
 

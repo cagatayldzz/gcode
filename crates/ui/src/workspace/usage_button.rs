@@ -1,4 +1,4 @@
-//! The usage button at the foot of the thread column, and asking the assistants how much of their limits is taken.
+//! The usage button in the toolbar of the thread column, and asking the assistants how much of their limits is taken.
 
 use super::*;
 use crate::{agent_accounts::read_usage, assistants::enabled};
@@ -56,31 +56,16 @@ impl Workspace {
       .collect()
   }
 
-  /// The one button at the foot of the column; the limits and what was used are in the window it opens.
-  pub(super) fn render_usage_foot(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
+  /// The usage icon beside the new-thread button; the limits and what was used are in the window it opens.
+  pub(super) fn render_usage_button(&self, cx: &mut Context<Self>) -> Button {
     let muted = cx.theme().muted_foreground;
-    div().flex_none().p_2().child(
-      Button::new("usage-open")
-        .ghost()
-        .w_full()
-        .h_8()
-        .px_2p5()
-        .rounded_md()
-        .cursor_pointer()
-        .bg(crate::theme::raised(palette.surface_alt, cx))
-        .child(
-          h_flex()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .child(Icon::empty().path("icons/gauge.svg").size_4().flex_none().text_color(muted))
-            .child(div().flex_1().text_left().font_weight(FontWeight::SEMIBOLD).child("Usage"))
-            .child(Icon::empty().path("icons/chevron-right.svg").size_4().flex_none().text_color(muted)),
-        )
-        .accessibility_label("Usage")
-        .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx))),
-    )
+    Button::new("usage-open")
+      .ghost()
+      .small()
+      .icon(Icon::empty().path("icons/gauge.svg").text_color(muted))
+      .tooltip("Usage")
+      .accessibility_label("Usage")
+      .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
   }
 
   /// Opens the usage window: the limits, and what the session logs of this computer say was used.

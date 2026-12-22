@@ -28,6 +28,10 @@ pub enum Status {
   /// The assistant answered, or asks for permission: the user's turn.
   #[serde(alias = "in-review")]
   Approval,
+  /// Its work is committed to a branch of its own, for the user to review before it is merged.
+  Branched,
+  /// The user approved the branch and it was merged.
+  Merged,
   /// The user approved it.
   Done,
 }
@@ -35,7 +39,7 @@ pub enum Status {
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 5] = [Self::Draft, Self::Working, Self::Changed, Self::Approval, Self::Done];
+  pub const ALL: [Self; 7] = [Self::Draft, Self::Working, Self::Changed, Self::Approval, Self::Branched, Self::Merged, Self::Done];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
@@ -44,14 +48,36 @@ impl Status {
       Self::Working => "Working",
       Self::Changed => "Code changed",
       Self::Approval => "Needs approval",
+      Self::Branched => "On branch",
+      Self::Merged => "Merged",
       Self::Done => "Done",
     }
   }
 
   /// Whether the conversation waits for the user to look at it.
   pub fn awaits_user(self) -> bool {
-    matches!(self, Self::Changed | Self::Approval)
+    matches!(self, Self::Changed | Self::Approval | Self::Branched)
   }
+
+  /// Where the user's approval takes a conversation that stands here: work on a branch is merged, anything else is done.
+  pub fn approved(self) -> Self {
+    if self == Self::Branched {
+      Self::Merged
+    } else {
+      Self::Done
+    }
+  }
+}
+
+/// The branch the work of a conversation was committed to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkBranch {
+  pub name: String,
+  /// The branch it is merged into: the one that was checked out when the work was committed.
+  pub base: String,
+  /// It was merged, so further work gets a new branch.
+  #[serde(default)]
+  pub merged: bool,
 }
 
 /// The tools that write a file; their one-line summary is the file's path.
@@ -121,6 +147,8 @@ pub struct Conversation {
   pub changed: bool,
   /// The status the user chose; `None` follows what the conversation is doing.
   pub status: Option<Status>,
+  /// The branch its work was last committed to.
+  pub branch: Option<WorkBranch>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
@@ -208,6 +236,11 @@ impl Conversation {
       None if self.changed => Status::Changed,
       None => Status::Approval,
     }
+  }
+
+  /// The branch that holds its work and still waits to be merged.
+  pub fn open_branch(&self) -> Option<&WorkBranch> {
+    self.branch.as_ref().filter(|branch| !branch.merged)
   }
 
   /// The files the assistant wrote, each once, in the order they were first written.

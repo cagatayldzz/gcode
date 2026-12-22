@@ -383,6 +383,12 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Remembers the branch the work was committed to, or that it was merged.
+  pub fn set_branch(&mut self, branch: ws_conversation::WorkBranch, cx: &mut Context<Self>) {
+    self.conversation.branch = Some(branch);
+    self.changed(cx);
+  }
+
   /// The column the user chose for the conversation, if they did.
   pub fn chosen_status(&self) -> Option<ws_conversation::Status> {
     self.conversation.status

@@ -11,6 +11,8 @@ pub(super) fn status_meaning(status: Status) -> &'static str {
     Status::Working => "The assistant is at work",
     Status::Changed => "Code was changed, to be reviewed",
     Status::Approval => "Waiting for your answer",
+    Status::Branched => "Committed to its own branch, to be reviewed",
+    Status::Merged => "Approved, and its branch was merged",
     Status::Done => "Approved and finished",
   }
 }
@@ -88,7 +90,10 @@ impl Chat {
 
   /// The check beside the status that approves an answered conversation.
   pub(super) fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let approvable = self.conversation.board_status().awaits_user() && self.conversation.waiting.is_empty();
+    let status = self.conversation.board_status();
+    let approvable = status.awaits_user() && self.conversation.waiting.is_empty();
+    // Approving work on a branch merges it, after a dialog that asks.
+    let label = if status == Status::Branched { "Approve and merge" } else { "Approve" };
     approvable.then(|| {
       Button::new("chat-approve")
         .ghost()
@@ -97,9 +102,9 @@ impl Chat {
         .rounded_md()
         .cursor_pointer()
         .icon(Icon::empty().path("icons/check.svg").text_color(cx.theme().success))
-        .tooltip("Approve")
-        .accessibility_label("Approve")
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Status(Status::Done))))
+        .tooltip(label)
+        .accessibility_label(label)
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Status(status.approved()))))
         .into_any_element()
     })
   }
@@ -109,6 +114,7 @@ impl Chat {
     let status = self.conversation.board_status();
     let (icon, tint) = status_look(status, cx);
     let chat = cx.entity();
+    let mergeable = self.conversation.open_branch().is_some();
     let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
     Button::new("chat-status")
       .ghost()
@@ -156,6 +162,8 @@ impl Chat {
             .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice))))
             // A system menu shows the name and ticks the current one itself; the drawn row has its own tick.
             .accessibility_label(choice.title())
+            // There is nothing to merge before the work is on a branch.
+            .disabled(choice == Status::Merged && !mergeable)
             .checked(native && choice == status),
           );
         }

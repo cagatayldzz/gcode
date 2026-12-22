@@ -1,0 +1,201 @@
+//! Work in a shared folder goes to a branch and back without a checkout, and nobody else's changes are touched.
+
+mod common;
+
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+};
+use ws_git::{merge_work_branch, next_work_branch, prepare_branch_commit, project_code, review_branch};
+
+/// Runs Git in the repository and returns what it printed.
+fn git(path: &Path, args: &[&str]) -> String {
+  let output = Command::new("git").arg("-C").arg(path).args(args).output().unwrap();
+  assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8(output.stdout).unwrap().trim_end().into()
+}
+
+/// A trusted repository on `main` with three committed files.
+fn repository() -> tempfile::TempDir {
+  let dir = tempfile::tempdir().unwrap();
+  let root = dir.path();
+  git(root, &["init", "--initial-branch=main"]);
+  git(root, &["config", "user.name", "Test User"]);
+  git(root, &["config", "user.email", "test@example.com"]);
+  git(root, &["config", "commit.gpgsign", "false"]);
+  fs::create_dir(root.join("old")).unwrap();
+  for (name, text) in [("mine.txt", "one\n"), ("other.txt", "one\n"), ("old/gone.txt", "bye\n")] {
+    fs::write(root.join(name), text).unwrap();
+  }
+  git(root, &["add", "--", "."]);
+  git(root, &["commit", "-m", "Initial commit"]);
+  common::trust(root);
+  dir
+}
+
+/// Commits the files to `branch`.
+fn to_branch(root: &Path, branch: &str, files: &[&str]) {
+  let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+  prepare_branch_commit(root, branch, &files).unwrap().publish(root, "feat: work", "").unwrap();
+}
+
+/// The code comes from the words of the name, and the number follows the highest one used.
+#[test]
+fn a_branch_is_named_after_the_project() {
+  for (name, code) in [("gCode", "gc"), ("gcode", "gc"), ("great-code", "gc"), ("My Web App", "mwa"), ("x", "x"), ("…", "work")] {
+    assert_eq!(project_code(name), code, "{name}");
+  }
+  let dir = repository();
+  assert_eq!(next_work_branch(dir.path(), "gc").unwrap(), "gc-1");
+  for branch in ["gc-2", "gc-10", "gc-notes", "other-40"] {
+    git(dir.path(), &["branch", branch]);
+  }
+  git(dir.path(), &["update-ref", "refs/remotes/origin/gc-12", "HEAD"]);
+  assert_eq!(next_work_branch(dir.path(), "gc").unwrap(), "gc-13");
+}
+
+/// Only the chosen files are on the branch; the folder, the checked-out branch and the index stay as they were.
+#[test]
+fn committing_to_a_branch_leaves_the_folder_alone() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  fs::write(root.join("new[1].txt"), "new\n").unwrap();
+  fs::remove_file(root.join("old/gone.txt")).unwrap();
+  fs::write(root.join("other.txt"), "someone else\n").unwrap();
+  git(root, &["add", "--", "other.txt"]);
+  let (head, status) = (git(root, &["rev-parse", "HEAD"]), git(root, &["status", "--porcelain"]));
+
+  let files: Vec<PathBuf> = ["mine.txt", "new[1].txt", "old/gone.txt"].map(PathBuf::from).into();
+  let commit = prepare_branch_commit(root, "gc-1", &files).unwrap();
+  assert!(commit.diff.contains("+two") && !commit.diff.contains("someone else"), "{}", commit.diff);
+  assert!(!ws_git::has_branch(root, "gc-1"), "nothing is made before the message is there");
+  commit.publish(root, "feat: work", "Why.").unwrap();
+
+  assert_eq!(git(root, &["rev-parse", "HEAD"]), head);
+  assert_eq!(git(root, &["branch", "--show-current"]), "main");
+  assert_eq!(git(root, &["status", "--porcelain"]), status);
+  assert_eq!(git(root, &["log", "-1", "--format=%B", "gc-1"]).trim(), "feat: work\n\nWhy.");
+  assert_eq!(git(root, &["show", "gc-1:mine.txt"]), "two");
+  assert_eq!(git(root, &["show", "gc-1:other.txt"]), "one");
+  assert_eq!(git(root, &["ls-tree", "-r", "--name-only", "gc-1"]), "mine.txt\nnew[1].txt\nother.txt");
+}
+
+/// More work goes on top of the same branch, and work that is there already is refused.
+#[test]
+fn further_work_is_added_to_the_branch() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  to_branch(root, "gc-1", &["mine.txt"]);
+  assert!(prepare_branch_commit(root, "gc-1", &["mine.txt".into()]).is_err());
+  fs::write(root.join("mine.txt"), "three\n").unwrap();
+  to_branch(root, "gc-1", &["mine.txt"]);
+  assert_eq!(git(root, &["rev-list", "--count", "main..gc-1"]), "2");
+}
+
+/// Two commits prepared for the same new branch do not overwrite each other.
+#[test]
+fn a_branch_that_appeared_meanwhile_is_not_overwritten() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  let commit = prepare_branch_commit(root, "gc-1", &["mine.txt".into()]).unwrap();
+  git(root, &["branch", "gc-1"]);
+  assert!(commit.publish(root, "feat: work", "").is_err());
+  assert_eq!(git(root, &["rev-parse", "gc-1"]), git(root, &["rev-parse", "main"]));
+}
+
+/// The merged work turns from uncommitted into committed, and the changes of others stay as they are, staged ones too.
+#[test]
+fn merging_settles_the_folder_and_keeps_other_changes() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  fs::write(root.join("new.txt"), "new\n").unwrap();
+  fs::remove_file(root.join("old/gone.txt")).unwrap();
+  to_branch(root, "gc-1", &["mine.txt", "new.txt", "old/gone.txt"]);
+  fs::write(root.join("other.txt"), "someone else\n").unwrap();
+  git(root, &["add", "--", "other.txt"]);
+
+  let review = review_branch(root, "gc-1", "main").unwrap();
+  assert_eq!((review.commits, review.files.len(), review.conflicts.len()), (1, 3, 0));
+  let merge = merge_work_branch(root, "gc-1", "main").unwrap();
+
+  assert_eq!(merge, ws_git::BranchMerge::default());
+  assert_eq!(git(root, &["status", "--porcelain"]), "M  other.txt");
+  assert_eq!(git(root, &["rev-list", "--count", "--merges", "main"]), "1");
+  assert_eq!(git(root, &["show", "main:mine.txt"]), "two");
+  assert!(!root.join(".git/index.lock").exists());
+  // Merging once more has nothing to do.
+  let head = git(root, &["rev-parse", "main"]);
+  merge_work_branch(root, "gc-1", "main").unwrap();
+  assert_eq!(git(root, &["rev-parse", "main"]), head);
+}
+
+/// A folder without the work, such as one it was discarded in, gets the merged files.
+#[test]
+fn merging_brings_the_work_to_a_clean_folder() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  fs::create_dir(root.join("fresh")).unwrap();
+  fs::write(root.join("fresh/new.txt"), "new\n").unwrap();
+  fs::remove_file(root.join("old/gone.txt")).unwrap();
+  to_branch(root, "gc-1", &["mine.txt", "fresh/new.txt", "old/gone.txt"]);
+  git(root, &["checkout", "--", "."]);
+  fs::remove_dir_all(root.join("fresh")).unwrap();
+
+  merge_work_branch(root, "gc-1", "main").unwrap();
+
+  assert_eq!(git(root, &["status", "--porcelain"]), "");
+  assert_eq!(fs::read_to_string(root.join("mine.txt")).unwrap(), "two\n");
+  assert_eq!(fs::read_to_string(root.join("fresh/new.txt")).unwrap(), "new\n");
+  assert!(!root.join("old").exists());
+}
+
+/// Newer edits of a merged file are neither lost nor committed.
+#[test]
+fn merging_keeps_newer_edits_uncommitted() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  to_branch(root, "gc-1", &["mine.txt"]);
+  fs::write(root.join("mine.txt"), "two\nthree\n").unwrap();
+
+  let merge = merge_work_branch(root, "gc-1", "main").unwrap();
+
+  assert_eq!(merge.kept, [PathBuf::from("mine.txt")]);
+  assert_eq!(fs::read_to_string(root.join("mine.txt")).unwrap(), "two\nthree\n");
+  assert_eq!(git(root, &["show", "main:mine.txt"]), "two");
+  assert_eq!(git(root, &["status", "--porcelain"]), " M mine.txt");
+}
+
+/// Conflicts, content that is only staged and another checked-out branch stop the merge before anything changes.
+#[test]
+fn a_merge_that_cannot_be_done_changes_nothing() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  to_branch(root, "gc-1", &["mine.txt"]);
+
+  fs::write(root.join("mine.txt"), "staged\n").unwrap();
+  git(root, &["add", "--", "mine.txt"]);
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  let head = git(root, &["rev-parse", "main"]);
+  assert!(merge_work_branch(root, "gc-1", "main").unwrap_err().contains("staged"));
+  assert_eq!(git(root, &["show", ":mine.txt"]), "staged");
+  assert_eq!(git(root, &["rev-parse", "main"]), head);
+
+  fs::write(root.join("mine.txt"), "different\n").unwrap();
+  git(root, &["commit", "-am", "Another change"]);
+  let head = git(root, &["rev-parse", "main"]);
+  assert_eq!(review_branch(root, "gc-1", "main").unwrap().conflicts, [PathBuf::from("mine.txt")]);
+  assert!(merge_work_branch(root, "gc-1", "main").unwrap_err().contains("conflicts"));
+  assert_eq!(git(root, &["rev-parse", "main"]), head);
+  assert_eq!(git(root, &["status", "--porcelain"]), "");
+
+  git(root, &["switch", "-c", "elsewhere"]);
+  assert!(merge_work_branch(root, "gc-1", "main").unwrap_err().contains("Switch to main"));
+}

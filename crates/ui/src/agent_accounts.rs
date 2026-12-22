@@ -38,7 +38,7 @@ struct Status {
 }
 
 /// An account is an agent's id and, for an added one, its own id.
-type Key = (String, Option<String>);
+pub(crate) type Key = (String, Option<String>);
 
 /// Asks an agent how much of its limits one account has used; only the built-in agents that can say it are asked.
 pub(crate) fn read_usage(agent: &str, program: &str, variable: &str, folder: Option<std::path::PathBuf>) -> Option<Usage> {

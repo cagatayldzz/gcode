@@ -31,8 +31,6 @@ impl Workspace {
       .child(self.render_threads_heading(cx))
       .child(self.render_threads_toolbar(cx))
       .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
-      .children(self.render_undo_offer(cx))
-      .child(self.render_usage_foot(cx))
       .children(self.render_tool_updates(cx))
   }
 
@@ -148,18 +146,19 @@ impl Workspace {
       )
   }
 
-  /// The row under the tabs: the project filter at the left and the new-thread button at the right.
+  /// The row under the tabs: the project filter at the left, the usage and new-thread buttons at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    h_flex().flex_none().items_center().justify_between().px_4().child(self.render_project_filter(true, cx)).child(
-      Button::new("threads-add")
-        .ghost()
-        .small()
-        .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
-        .tooltip("New thread (⇧⌘O)")
-        .accessibility_label("New thread")
-        .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx))),
-    )
+    let new_thread = Button::new("threads-add")
+      .ghost()
+      .small()
+      .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
+      .tooltip("New thread (⇧⌘O)")
+      .accessibility_label("New thread")
+      .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
+    // The two icons share one group, so that they stay together at the right edge.
+    let actions = h_flex().flex_none().items_center().gap_1().child(self.render_usage_button(cx)).child(new_thread);
+    h_flex().flex_none().items_center().justify_between().px_4().child(self.render_project_filter(true, cx)).child(actions)
   }
 
   /// The search field, with the project filter under it.
@@ -378,8 +377,8 @@ impl Workspace {
     // spinner says so by itself.
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       Status::Working => (None, muted),
-      Status::Changed | Status::Approval => (Some("Review".into()), cx.theme().primary),
-      Status::Draft | Status::Done => (Some(age.clone().into()), muted),
+      Status::Changed | Status::Approval | Status::Branched => (Some("Review".into()), cx.theme().primary),
+      Status::Draft | Status::Merged | Status::Done => (Some(age.clone().into()), muted),
     };
     // The icons of the second line: a folder, or a speech bubble for a conversation without a project; then a branch, or the
     // assistant's sparkles where no branch is known and its name stands there instead.
@@ -474,7 +473,9 @@ impl Workspace {
               .item(
                 PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
                   .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
-                  .on_click(move |_, _, cx| archive_workspace.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, cx))),
+                  .on_click(move |_, window, cx| {
+                    archive_workspace.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, window, cx))
+                  }),
               )
               .separator()
               .item(

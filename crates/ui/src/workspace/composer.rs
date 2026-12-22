@@ -9,6 +9,8 @@ use crate::model_card::{
   options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
 };
 use crate::{
+  account_names::{masked, masked_label, read_name, sign_in_file, told_apart},
+  agent_accounts::Key as AccountKey,
   agent_settings::update_agents,
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
@@ -69,6 +71,7 @@ impl Workspace {
     let card_open = self.composer.as_ref().is_none_or(|composer| composer.card_open);
     let agents = self.settings.read(cx).preferences.agents.clone();
     crate::model_discovery::refresh(&agents, cx);
+    self.read_account_names(cx);
     let offered = self.enabled_assistants(&project, cx);
     let found = |id: &String| offered.iter().find(|assistant| &assistant.id == id);
     let assistant = previous.as_ref().and_then(found).or_else(|| found(&agents.default_agent)).or_else(|| offered.first()).cloned();
@@ -421,20 +424,64 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The choice of sign-in beside the model, offered once the assistant has a second account.
+  /// Reads whose sign-in each account is, off the interface thread. Only agents with a second account are read, as the choice is
+  /// shown for them alone; a simulated run never looks at the real sign-ins.
+  pub(super) fn read_account_names(&mut self, cx: &mut Context<Self>) {
+    if ws_simulations::is_active(cx) {
+      return;
+    }
+    let accounts = &self.settings.read(cx).preferences.agents.accounts;
+    // The added accounts and, once for each of their agents, the agent's own sign-in.
+    let mut asked: Vec<(AccountKey, Option<PathBuf>)> = Vec::new();
+    for account in accounts {
+      let own = (account.agent.clone(), None);
+      if !asked.iter().any(|(key, _)| *key == own) {
+        asked.push((own, None));
+      }
+      asked.push(((account.agent.clone(), Some(account.id.clone())), Some(account.folder())));
+    }
+    if asked.is_empty() {
+      return;
+    }
+    let work = cx.background_executor().spawn(async move {
+      asked
+        .into_iter()
+        .filter_map(|(key, folder)| {
+          let name = read_name(&key.0, &sign_in_file(&key.0, folder)?)?;
+          Some((key, name))
+        })
+        .collect()
+    });
+    self._account_names = cx.spawn(async move |this, cx| {
+      let names = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.account_names = names;
+        cx.notify();
+      });
+    });
+  }
+
+  /// The choice of sign-in beside the model, offered once the assistant has a second account. People are shown by their masked
+  /// name, so that neither a name nor an email can be read off a shared screen.
   fn account_picker(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
     let agents = &self.settings.read(cx).preferences.agents;
+    // An account whose name is not known, or not read yet, keeps its label with any email in it masked.
+    let shown = |id: Option<String>, label: &str| {
+      let name = self.account_names.get(&(composer.assistant.clone(), id.clone()));
+      (id, name.map_or_else(|| masked_label(label), |name| masked(name)))
+    };
     let added: Vec<(Option<String>, String)> = agents
       .accounts
       .iter()
       .filter(|account| account.agent == composer.assistant)
-      .map(|account| (Some(account.id.clone()), account.name.clone()))
+      .map(|account| shown(Some(account.id.clone()), &account.name))
       .collect();
     if added.is_empty() {
       return None;
     }
     let chosen = composer_account(composer, agents, &composer.assistant).map(|account| account.id.clone());
-    let choices: Vec<(Option<String>, String)> = std::iter::once((None, "Built-in".to_string())).chain(added).collect();
+    let (ids, labels): (Vec<_>, Vec<_>) = std::iter::once(shown(None, "Built-in")).chain(added).unzip();
+    let choices: Vec<(Option<String>, String)> = ids.into_iter().zip(told_apart(labels)).collect();
     let label = choices.iter().find(|(id, _)| *id == chosen).map_or_else(String::new, |(_, name)| name.clone());
     let workspace = cx.entity();
     Some(

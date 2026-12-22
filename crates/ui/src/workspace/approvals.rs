@@ -64,7 +64,7 @@ impl Workspace {
   }
 
   /// Approves the chosen row and moves to the one after it.
-  pub(super) fn approve_selected(&mut self, _: &crate::ApproveConversation, _: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn approve_selected(&mut self, _: &crate::ApproveConversation, window: &mut Window, cx: &mut Context<Self>) {
     // The keys leave a folded queue alone: nobody sees which row they would act on.
     if self.activity_folded.contains(&Status::Approval) {
       return;
@@ -78,15 +78,29 @@ impl Workspace {
     }
     let next = queue.get(at + 1).or_else(|| at.checked_sub(1).and_then(|before| queue.get(before)));
     self.activity_selected = next.map(|session| Self::session_id(&session.target));
-    self.set_chat_status(chat.clone(), Status::Done, cx);
+    self.approve_chat(chat.clone(), window, cx);
+  }
+
+  /// Approves one conversation: work on a branch is merged once the user confirms it, anything else is done.
+  fn approve_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    match chat.read(cx).conversation.board_status().approved() {
+      Status::Merged => self.ask_to_merge(chat, window, cx),
+      status => self.set_chat_status(chat, status, window, cx),
+    }
   }
 
   /// Applies the status chosen in a conversation. Approving the one in the drawer goes on to the next that waits, so that a queue is
   /// worked off without going back to the list.
   pub(super) fn judge_chat(&mut self, chat: Entity<Chat>, status: Status, window: &mut Window, cx: &mut Context<Self>) {
+    // These two change the repository, so a dialog asks first and the status follows once Git is done.
+    match status {
+      Status::Branched => return self.ask_to_branch(chat, window, cx),
+      Status::Merged => return self.ask_to_merge(chat, window, cx),
+      _ => {}
+    }
     let shown = Self::session_id(&Target::Chat(chat.clone()));
     let queue = self.approval_queue(cx);
-    self.set_chat_status(chat, status, cx);
+    self.set_chat_status(chat, status, window, cx);
     if status != Status::Done || self.activity_drawer.as_ref() != Some(&shown) {
       return;
     }
@@ -218,13 +232,15 @@ impl Workspace {
     // A question for permission is answered under the row: approving the conversation would not answer it.
     if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label("Approve");
+      // Approving work on a branch merges it, after a dialog that asks.
+      let verdict = if session.status == Status::Branched { "Approve and merge" } else { "Approve" };
+      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label(verdict);
       extra.push(
         approve
-          .on_click(cx.listener(move |this, _, _, cx| {
+          .on_click(cx.listener(move |this, _, window, cx| {
             // The row under the button must not open.
             cx.stop_propagation();
-            this.set_chat_status(chat.clone(), Status::Done, cx);
+            this.approve_chat(chat.clone(), window, cx);
           }))
           .into_any_element(),
       );
@@ -401,10 +417,11 @@ impl Workspace {
     let shown = self.board_sessions(cx);
     // The list at the right shows one status alone when one is chosen there.
     let only = self.activity_status;
-    let counts: Vec<(Option<Status>, usize)> = [None, Some(Status::Approval), Some(Status::Working), Some(Status::Draft), Some(Status::Done)]
-      .into_iter()
-      .map(|status| (status, shown.iter().filter(|session| Self::in_status(session.status, status)).count()))
-      .collect();
+    let counts: Vec<(Option<Status>, usize)> =
+      [None, Some(Status::Approval), Some(Status::Working), Some(Status::Draft), Some(Status::Merged), Some(Status::Done)]
+        .into_iter()
+        .map(|status| (status, shown.iter().filter(|session| Self::in_status(session.status, status)).count()))
+        .collect();
     let shown: Vec<Session> = shown.into_iter().filter(|session| Self::in_status(session.status, only)).collect();
     let of = |status: Status| shown.iter().filter(|session| session.status == status).cloned().collect::<Vec<_>>();
     let note = |id: &'static str, text: &'static str| {
@@ -422,7 +439,8 @@ impl Workspace {
       let approvable: Vec<Entity<Chat>> = queue
         .iter()
         .filter_map(|session| match &session.target {
-          Target::Chat(chat) if chat.read(cx).conversation.waiting.is_empty() => Some(chat.clone()),
+          // A merge is confirmed one by one, never along with others.
+          Target::Chat(chat) if session.status != Status::Branched && chat.read(cx).conversation.waiting.is_empty() => Some(chat.clone()),
           _ => None,
         })
         .collect();
@@ -433,16 +451,16 @@ impl Workspace {
       if !queue.is_empty() {
         let approve_all = (approvable.len() > 1).then(|| {
           let label = format!("Approve all {}", approvable.len());
-          Button::new("activity-approve-all").xsmall().outline().cursor_pointer().label(label).on_click(cx.listener(move |this, _, _, cx| {
+          Button::new("activity-approve-all").xsmall().outline().cursor_pointer().label(label).on_click(cx.listener(move |this, _, window, cx| {
             // The heading under the button must not fold.
             cx.stop_propagation();
-            this.approve_chats(approvable.clone(), cx)
+            this.approve_chats(approvable.clone(), window, cx)
           }))
         });
         let rows = queue.into_iter().enumerate().map(|(at, session)| self.render_waiting_row(session, at == chosen, cx)).collect();
         content.push(self.render_section(Status::Approval, rows, approve_all, cx));
       }
-      for status in [Status::Working, Status::Draft, Status::Done] {
+      for status in [Status::Working, Status::Draft, Status::Merged, Status::Done] {
         let rows: Vec<AnyElement> = of(status).into_iter().map(|session| self.render_quiet_row(session, cx)).collect();
         if !rows.is_empty() {
           content.push(self.render_section(status, rows, None, cx));
