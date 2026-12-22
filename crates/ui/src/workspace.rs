@@ -636,6 +636,10 @@ pub struct Workspace {
   branch_menu_open: bool,
   /// Where the branch button is in the window, so that its menu can reach from the button's bottom to the window's.
   branch_trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// The same for the branch button in the title band, which opens the same menu.
+  title_branch_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// Whether the open branch menu hangs from the title band's button rather than the Git bar's.
+  branch_menu_from_title: bool,
   /// The right edge of the side panel as it was last laid out, which the line in the title band follows.
   sidebar_edge: Rc<Cell<Pixels>>,
   /// The left edge of the second editor group, measured while two are shown, where its strip starts in the title band.
@@ -928,6 +932,8 @@ impl Workspace {
       remote_runs: 0,
       branch_menu_open: false,
       branch_trigger_bounds: Rc::default(),
+      title_branch_bounds: Rc::default(),
+      branch_menu_from_title: false,
       sidebar_edge: Rc::default(),
       split_edge: Rc::default(),
       branches: Vec::new(),
@@ -1529,7 +1535,7 @@ impl Render for Workspace {
                   })
                   .into_any_element()
               } else if self.composer.is_some() {
-                let composer = self.render_composer(cx);
+                let composer = self.render_composer(window, cx);
                 div().flex_1().min_w_0().h_full().child(composer).into_any_element()
               } else if self.activity_open {
                 div().flex_1().min_w_0().h_full().child(self.render_activity(cx)).into_any_element()

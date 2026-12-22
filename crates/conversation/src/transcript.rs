@@ -22,6 +22,8 @@ pub enum Status {
   /// The assistant is at work.
   #[serde(alias = "in-progress")]
   Working,
+  /// The assistant answered after it changed code: the user's turn, with work to review.
+  Changed,
   /// The assistant answered, or asks for permission: the user's turn.
   #[serde(alias = "in-review")]
   Approval,
@@ -32,16 +34,22 @@ pub enum Status {
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 4] = [Self::Draft, Self::Working, Self::Approval, Self::Done];
+  pub const ALL: [Self; 5] = [Self::Draft, Self::Working, Self::Changed, Self::Approval, Self::Done];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
     match self {
       Self::Draft => "Draft",
       Self::Working => "Working",
+      Self::Changed => "Code changed",
       Self::Approval => "Needs approval",
       Self::Done => "Done",
     }
+  }
+
+  /// Whether the conversation waits for the user to look at it.
+  pub fn awaits_user(self) -> bool {
+    matches!(self, Self::Changed | Self::Approval)
   }
 }
 
@@ -72,6 +80,17 @@ pub enum Item {
   Notice { text: String },
 }
 
+/// A branch that is only made once the conversation changes code. Until then its worktree has no branch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingBranch {
+  /// The name the branch gets.
+  pub name: String,
+  /// The commit the worktree started from.
+  pub base: String,
+  /// The local changes right after the worktree was set up, so that what the setup command wrote does not count.
+  pub baseline: String,
+}
+
 /// A conversation: what is saved, and what only lasts while its process runs.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -99,6 +118,10 @@ pub struct Conversation {
   pub context_window: u64,
   pub items: Vec<Item>,
   pub updated: u64,
+  /// The assistant changed code at some point in this conversation.
+  pub changed: bool,
+  /// The branch still to be made; `None` once it exists, or when the conversation never needed one.
+  pub pending_branch: Option<PendingBranch>,
   /// The status the user chose; `None` follows what the conversation is doing.
   pub status: Option<Status>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
@@ -147,6 +170,7 @@ impl Conversation {
     match self.status {
       Some(status) => status,
       None if self.items.is_empty() => Status::Draft,
+      None if self.changed => Status::Changed,
       None => Status::Approval,
     }
   }
@@ -221,6 +245,8 @@ impl Conversation {
     }
     self.working = false;
     self.waiting.clear();
+    // Only files inside the working folder are code: an assistant also writes notes of its own elsewhere.
+    self.changed = self.changed || self.written_files().iter().any(|path| path.starts_with(&self.folder));
   }
 }
 

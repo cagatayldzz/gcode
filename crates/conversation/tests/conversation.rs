@@ -100,3 +100,16 @@ fn saved_statuses_of_earlier_versions_are_read() {
     assert_eq!(conversation.status, Some(read), "{saved}");
   }
 }
+
+/// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.
+#[test]
+fn a_conversation_that_changed_code_says_so() {
+  for (path, expected) in [("notes.rs", Status::Changed), ("/elsewhere/memory.md", Status::Approval)] {
+    let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
+    conversation.said("do it");
+    conversation.apply(Event::Tool { id: "1".into(), name: "Write".into(), summary: path.into() });
+    conversation.apply(Event::Output { id: "1".into(), text: "done".into(), failed: false });
+    conversation.apply(Event::Finished { milliseconds: 1, window: None, error: None });
+    assert_eq!(conversation.board_status(), expected, "{path}");
+  }
+}

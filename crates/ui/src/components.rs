@@ -465,6 +465,7 @@ pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'stati
   match status {
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
     Status::Working => ("status/in-progress.svg", theme.warning),
+    Status::Changed => ("status/changed.svg", theme.info),
     Status::Approval => ("status/in-review.svg", theme.primary),
     Status::Done => ("status/done.svg", theme.success),
   }

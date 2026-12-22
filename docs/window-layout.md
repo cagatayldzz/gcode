@@ -38,6 +38,7 @@ conversation.
 
 The main area is the approval queue (`workspace/approvals.rs`). A conversation goes **Draft** → **Working** → **Needs approval** →
 **Done**: a new message puts it to work; an answer, or a question for permission, hands it to the user; approving marks it done.
+An answered conversation that changed code stands at **Code changed** instead of Needs approval, in the same queue.
 Waiting ones are cards with the start of the last answer, the branch, changed lines and written files; they are approved (one or all),
 allowed or denied in place. `J`/`K` or the arrows choose a card, `A` approves, `Enter` opens. Under the queue are the working ones,
 the drafts and the approved ones (folded). Nothing in the repository changes on approval. A conversation's header has the same
@@ -49,7 +50,9 @@ the box opens the card of `model_card.rs`: a rail with the starred models and th
 ones the project switched off), a searchable list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*), the reasoning levels and the permissions. Under the box:
 **Current checkout** or **New worktree** (the default where the project has a commit), a searchable list of local branches a
 worktree can start from, and the permissions again. A new worktree goes under `worktrees/` in
-the data directory on a new branch named from the message, its steps shown while they run.
+the data directory, its steps shown while they run. A conversation's worktree starts without a branch: the branch (the project's
+code with the next number) is made after the first turn that changes something. A terminal's worktree has its branch at once. On macOS a new worktree also gets, in the background, an APFS clone of the main
+checkout's `target/debug` dependencies (`workspace/share_build_cache.sh`), so that its first Rust build is not a cold one.
 
 **Conversation** (`chat.rs`, `workspace/chats.rs`, the `ws-conversation` crate). An assistant that talks in JSON lines is shown as a
 conversation in the main area: messages, the time it worked with the tools it used (folded until clicked), requests to allow a tool, a stop button, the
