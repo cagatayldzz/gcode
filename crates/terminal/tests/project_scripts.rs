@@ -1,7 +1,7 @@
 //! Checks discovery and launch commands for package scripts, Cargo tasks, and Make targets.
 
 use std::fs;
-use ws_terminal::project_scripts::discover;
+use ws_terminal::project_scripts::{add_tasks, discover};
 
 #[test]
 fn discovers_package_scripts_with_the_configured_runner_before_consulting_lockfiles() {
@@ -65,4 +65,23 @@ fn windows_runs_scripts_through_cmd_with_quoted_names() {
     Script { source: "package.json", name: "x".into(), program: "npm", arguments: vec!["run".into(), "x\" & del %TEMP% & \"".into()], body: None };
   let (_, arguments) = hostile.invocation_for(true, String::new());
   assert_eq!(arguments[2], "npm run \"x & del TEMP & \"");
+}
+
+/// A project task that repeats a manifest script is listed once, while the same name with another command stays a choice.
+#[test]
+fn project_tasks_that_repeat_a_manifest_script_are_listed_once() {
+  let dir = tempfile::tempdir().unwrap();
+  fs::write(dir.path().join("package.json"), r#"{"packageManager":"bun@1","scripts":{"check":"lint","dev":"server"}}"#).unwrap();
+  let mut scripts = discover(dir.path()).unwrap();
+  let tasks = [("check", "bun run check"), ("dev", "bun run dev --open"), ("deploy", "ship"), ("deploy", "ship")];
+  add_tasks(&mut scripts, tasks.map(|(name, command)| (name.to_owned(), command.to_owned())));
+  assert_eq!(
+    scripts.iter().map(|script| (script.source, script.name.as_str(), script.command())).collect::<Vec<_>>(),
+    [
+      ("package.json", "check", "bun run check".to_owned()),
+      ("package.json", "dev", "bun run dev".to_owned()),
+      ("project tasks", "dev", "bun run dev --open".to_owned()),
+      ("project tasks", "deploy", "ship".to_owned()),
+    ]
+  );
 }

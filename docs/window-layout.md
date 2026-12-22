@@ -43,9 +43,10 @@ what differs in the folder before and after it (`ws-git`'s `snapshot.rs`), less 
 during a turn counts too, since nothing tells them apart.
 Two statuses change the repository (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), each only after a dialog. **Merged**
 commits the files ticked in the dialog (the conversation's own are ticked already) with a generated message, then merges the branch into the
-repository's default one. The branch is the checked-out one, or, when that is the default one, a new one named after the project's code and the next
-number, such as `gc-3`. **On branch** is optional and only commits. Neither step checks a branch out: other conversations work
-in the same folder, whose files stay as they are, and newer edits stay uncommitted. Commit hooks run only for commits to the checked-out branch.
+checked-out one. Every conversation has a branch of its own, named after the project's code and the next free
+number, such as `gc-3`: the name is kept for it from the start and shown on its card, and Git gets the branch with the first commit. **On branch** is optional and only commits. Neither step checks a branch out: other conversations work
+in the same folder, whose files stay as they are, and newer edits stay uncommitted. A conversation's assistant is told the same when it starts
+(`assets/shared_folder.md`): it keeps the checked-out branch and leaves its work uncommitted for the app. Commit hooks run only for commits to the checked-out branch.
 Waiting ones are rows of one card, like the groups under it, with an **Approve** button each and *Approve all* in the heading; a question
 for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows choose a row (not while the card is folded), `A` approves, `Enter` opens. Under the queue are the working ones,
 the approved ones, the drafts, the finished and the merged ones, each group a card that can be folded. With an empty queue a short line says so and offers a new thread. Approving changes nothing in the repository. A conversation's header has one button for its next step: **Approve**, **Mark as done** or **Merge**.
@@ -67,11 +68,12 @@ The header shows the title with the project, branch and assistant under it, then
 whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
-box is the one of the new conversation (`message_box.rs`).
+box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls.
 
 **Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
 conversation is in the drawer), opens a panel beside the transcript: the project's actions, the assistant and
-its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes, the files the
+its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes (with the lines added
+and removed in all uncommitted files, counted while the panel is open), the files the
 assistant wrote and the files attached with `@` (pictures as thumbnails that open large). The panel scrolls
 as a whole when it is taller than the conversation, so it never runs over the terminal below.
 
@@ -149,7 +151,7 @@ for…", which folds what happened on the way; the last reply stays under it. To
 issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
 
 **Usage** (`usage_window.rs`). The gauge icon beside the new-thread button of the thread column opens a window with three pages. *Limits*: the 5-hour
-and weekly limits of the accounts in use (asked every five minutes), with a mark where an even pace would be. *Cost* and *Tokens*:
+and weekly limits of the accounts in use (asked every five minutes, completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
 for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
 (`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
 anywhere and no message text is kept.

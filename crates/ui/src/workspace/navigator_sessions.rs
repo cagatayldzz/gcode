@@ -356,13 +356,11 @@ impl Workspace {
     let hover = crate::theme::raised(palette.hover, cx);
     let project = self.projects.projects.iter().find(|project| project.path == session.root);
     let look = project.map(|project| avatar_look(project, false, cx));
-    let folder = match &session.target {
-      Target::Chat(chat) => chat.read(cx).conversation.folder.clone(),
-      Target::Terminal { .. } => session.root.clone(),
-    };
-    let branch: Option<SharedString> = match &self.git {
-      Some(git) if self.projects.active.as_ref() == Some(&folder) => Some(git.branch.clone().into()),
-      _ => self.project_branches.get(&folder).cloned().map(Into::into),
+    // A conversation shows the branch of its own work, whatever the folder has checked out; a terminal works on the checked-out one.
+    let branch: Option<SharedString> = match (&session.target, &self.git) {
+      (Target::Chat(chat), _) => chat.read(cx).conversation.own_branch().map(|name| name.to_owned().into()),
+      (_, Some(git)) if self.projects.active.as_ref() == Some(&session.root) => Some(git.branch.clone().into()),
+      _ => self.project_branches.get(&session.root).cloned().map(Into::into),
     };
     // Named apart from the rows of the activity list, which the same sessions fill.
     let id = SharedString::from(match &session.target {

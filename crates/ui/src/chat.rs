@@ -57,6 +57,8 @@ pub(crate) enum ChatEvent {
   Connect,
   /// The user asked to see the changes of the folder the conversation works in.
   Review,
+  /// The panel at the right was opened, so what it counts is wanted now.
+  DetailsOpened,
   /// The user asked to read a file named in the summary.
   Open(PathBuf),
   /// What a list of conversations shows about this one changed.
@@ -102,6 +104,8 @@ pub(crate) struct Chat {
   later: Vec<String>,
   /// The options picked for the questions of a request, by request and question.
   picks: HashSet<(String, usize, usize)>,
+  /// How tall the message box was when it was last drawn, for the room the messages leave it.
+  box_height: std::rc::Rc<std::cell::Cell<Pixels>>,
   /// How often the program had been updated when the running process was started.
   program_version: u64,
   options_open: bool,
@@ -120,7 +124,9 @@ pub(crate) struct Chat {
   /// The quotes that go with the next message.
   cites: Vec<cite::Cite>,
   /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
-  summary_open: bool,
+  pub(crate) summary_open: bool,
+  /// The lines added and removed in the uncommitted files of the folder, which the workspace counts while the panel is open.
+  pub(crate) changed_lines: Option<(usize, usize)>,
   /// The project's actions and local servers, as the window hands them over for the card.
   pub(crate) actions: Vec<ws_storage::ProjectAction>,
   pub(crate) servers: Vec<ws_process::Server>,
@@ -237,7 +243,10 @@ impl Chat {
   /// Shows `conversation`, saved under `store`.
   pub fn new(conversation: Conversation, store: PathBuf, settings: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     // Enter sends the message and Shift+Enter starts a new line, as in other chats.
-    let input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands").submit_on_enter(true));
+    let input = cx.new(|cx| {
+      let (fewest, most) = crate::message_box::MESSAGE_LINES;
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder("Ask anything. @ files, $ skills, / commands").submit_on_enter(true)
+    });
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
       // Shift+Enter only adds a line break, so it must not send. While the completion list is open, Enter takes a row instead.
       if matches!(event, InputEvent::PressEnter { shift: false, .. }) && this.completion.is_none() {
@@ -280,6 +289,7 @@ impl Chat {
       commands: Vec::new(),
       later: Vec::new(),
       picks: HashSet::new(),
+      box_height: std::rc::Rc::default(),
       program_version: 0,
       options_open: false,
       card: CardView::default(),
@@ -291,6 +301,7 @@ impl Chat {
       _comment: comment_subscription,
       cites: Vec::new(),
       summary_open: false,
+      changed_lines: None,
       actions: Vec::new(),
       servers: Vec::new(),
       copied: None,
@@ -400,6 +411,15 @@ impl Chat {
   pub fn set_branch(&mut self, branch: ws_conversation::WorkBranch, cx: &mut Context<Self>) {
     self.conversation.branch = Some(branch);
     self.changed(cx);
+  }
+
+  /// Keeps a name for the branch of the work. Nothing was said or done, so the messages stay where they are scrolled to.
+  pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
+    self.conversation.branch_name = Some(name);
+    if let Err(error) = save(&self.store, &self.conversation) {
+      crate::failures::save_failed("the conversation", error, cx);
+    }
+    cx.notify();
   }
 
   /// The column the user chose for the conversation, if they did.
@@ -528,7 +548,19 @@ impl Render for Chat {
     let summary = self.summary_open.then(|| self.render_summary(cx));
     // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
     // last one can be read.
-    let room = rems(if self.images.is_empty() { 11. } else { 16. });
+    // The box grows with its text and pictures, so the room follows its height as it was last drawn, with a gap above and below.
+    let room = rems(11.).to_pixels(window.rem_size()).max(self.box_height.get() + rems(3.5).to_pixels(window.rem_size()));
+    let (drawn, view) = (self.box_height.clone(), cx.entity().downgrade());
+    let message_box = column().child(self.render_box(window, cx)).on_children_prepainted(move |bounds, window, cx| {
+      let Some(height) = bounds.first().map(|bounds| bounds.size.height) else { return };
+      // Drawn once more with the new room; the same height again asks for nothing.
+      if drawn.replace(height) != height {
+        let view = view.clone();
+        window.defer(cx, move |_, cx| {
+          let _ = view.update(cx, |_, cx| cx.notify());
+        });
+      }
+    });
     let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(2.).to_pixels(FONT_SIZE);
     let to_end = (!at_end && !self.following).then(|| {
       Button::new("chat-scroll-end")
@@ -566,18 +598,7 @@ impl Render for Chat {
             }))
             .children(turns),
         )
-        .child(
-          v_flex()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .items_center()
-            .gap_2()
-            .pb_6()
-            .children(to_end)
-            .child(column().child(self.render_box(window, cx))),
-        ),
+        .child(v_flex().absolute().bottom_0().left_0().right_0().items_center().gap_2().pb_6().children(to_end).child(message_box)),
     );
     // The header runs over the whole width; the details are a column beside the messages, under the header's button.
     v_flex()

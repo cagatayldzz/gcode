@@ -1,6 +1,6 @@
 //! The usage an agent reports about its account.
 
-use ws_conversation::{current_limit, parse_claude, parse_codex, Limit, LimitAlert};
+use ws_conversation::{current_limit, parse_claude, parse_codex, Limit, LimitAlert, Limits, Usage};
 
 /// The words of `/usage` give both windows, as fractions, with when they start again.
 #[test]
@@ -41,4 +41,16 @@ fn the_current_limit_ignores_a_window_that_is_over() {
   let limit = |used, resets_at| Limit { used, resets_at };
   assert_eq!(current_limit([limit(0.9, 100), limit(0.2, 300), limit(0.3, 0)], 200), Some(limit(0.3, 0)));
   assert_eq!(current_limit([limit(0.9, 100)], 100), None);
+}
+
+/// What conversations reported fills in for an answer without figures, and within one window the higher reading holds.
+#[test]
+fn reports_of_conversations_complete_an_answer() {
+  let limit = |used, resets_at| Some(Limit { used, resets_at });
+  let reported = Limits { five_hours: limit(0.82, 300), week: limit(0.08, 900) };
+  assert_eq!(Usage::default().with_reported(reported, 200).limits, reported);
+  let answered = Usage { limits: Limits { five_hours: limit(0.9, 300), week: None }, ..Usage::default() };
+  assert_eq!(answered.clone().with_reported(reported, 200).limits, Limits { five_hours: limit(0.9, 300), week: limit(0.08, 900) });
+  // A window that has started over says nothing any more.
+  assert_eq!(answered.with_reported(Limits::default(), 400).limits, Limits::default());
 }
