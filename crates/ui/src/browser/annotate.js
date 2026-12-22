@@ -21,10 +21,11 @@
   pen.scale(scale, scale);
 
   const bar = document.createElement("div");
+  bar.dataset.bar = "";
   bar.style.cssText =
     "position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:3px;background:#fff;" +
     "color:#111;border:1px solid #ddd;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.18);cursor:default;";
-  let mode = "Select";
+  let mode = "Draw";
   const marks = [];
   const buttons = ["Select", "Region", "Draw", "Erase"].map((name) => {
     const button = document.createElement("button");
@@ -57,7 +58,7 @@
     pen.clearRect(0, 0, window.innerWidth, window.innerHeight);
     for (const mark of marks) {
       if (mark.points) {
-        pen.strokeStyle = "#ef4444";
+        pen.strokeStyle = accent;
         pen.lineWidth = 3;
         pen.lineJoin = "round";
         pen.beginPath();

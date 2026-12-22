@@ -1,8 +1,9 @@
 //! The commit history list and the branch compare views.
 
 use super::*;
+use crate::menu::MenuOnRightClick as _;
 use gpui_kit::component::avatar::Avatar;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 
 /// How far an avatar of a commit's co-author reaches over the one before it.
 const AVATAR_OVERLAP: Rems = rems(-0.4);
@@ -84,7 +85,7 @@ impl Workspace {
           )
         })
         .on_click(cx.listener(move |this, _, _, cx| this.select_commit(id.clone(), cx)))
-        .context_menu(self.commit_menu(commit, cx))
+        .native_context_menu(self.commit_menu(commit, cx), cx)
     });
     let list = v_flex().id("compare-commits").size_full().overflow_y_scroll().track_scroll(&self.history_scroll).children(rows.collect::<Vec<_>>());
     crate::components::scrolling_row(list, &self.history_scroll, "compare-scrollbar", cx).into_any_element()
@@ -95,7 +96,7 @@ impl Workspace {
     &self,
     commit: &CommitInfo,
     cx: &mut Context<Self>,
-  ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+  ) -> impl Fn(crate::menu::Menu, &mut Window, &mut App) -> crate::menu::Menu + 'static {
     let workspace = cx.entity();
     // Only the last commit, and only while the remote does not have it, can be undone.
     let undoable = self.history.first().is_some_and(|tip| tip.id == commit.id) && commit.unpushed;

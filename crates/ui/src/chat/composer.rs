@@ -11,6 +11,15 @@ impl Chat {
     }
   }
 
+  /// Adds a line to the message being written.
+  pub(crate) fn add_to_message(&mut self, line: &str, window: &mut Window, cx: &mut Context<Self>) {
+    self.input.update(cx, |input, cx| {
+      let text = crate::components::with_line(&input.value(), line);
+      input.set_value(text, window, cx);
+    });
+    cx.notify();
+  }
+
   /// Takes what was dropped on the conversation: pictures wait as thumbnails, other files and folders become chips.
   pub(super) fn dropped(&mut self, paths: &[PathBuf], _window: &mut Window, cx: &mut Context<Self>) {
     let mut pictures = Vec::new();

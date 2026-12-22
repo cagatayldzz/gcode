@@ -45,7 +45,7 @@ use gpui_kit::{
     input::{InputEvent, InputState, TextareaState},
     kbd::Kbd,
     label::Label,
-    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     notification::Notification,
     resizable::{h_resizable, resizable_panel, v_resizable},
     scroll::{ScrollableElement as _, Scrollbar, ScrollbarAxis, ScrollbarMode},
@@ -714,7 +714,9 @@ pub struct Workspace {
   servers: Vec<ws_process::Server>,
   _servers: Task<()>,
   /// The browser of the right panel, and whether it is the surface on screen there.
-  browser: Option<(Entity<crate::browser::Browser>, Subscription)>,
+  /// The tabs of the browser beside the conversations, and which of them is shown.
+  browsers: Vec<(Entity<crate::browser::Browser>, Subscription)>,
+  browser_shown: usize,
   browser_on_screen: bool,
   /// The status chosen in the list of the Activity page; `None` shows every one.
   activity_status: Option<ws_conversation::Status>,
@@ -1075,7 +1077,8 @@ impl Workspace {
       scripts_discovery: None,
       servers: Vec::new(),
       _servers: Self::watch_servers(cx),
-      browser: None,
+      browsers: Vec::new(),
+      browser_shown: 0,
       browser_on_screen: false,
       activity_status: None,
       _terminal_subscriptions: Vec::new(),

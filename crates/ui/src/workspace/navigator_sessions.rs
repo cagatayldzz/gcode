@@ -5,10 +5,11 @@ use super::activity::{Session, Target};
 use super::*;
 use crate::components::status_look;
 use crate::mentions::readable_title;
+use crate::menu::MenuOnRightClick as _;
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
-  menu::{PopupMenu, PopupMenuItem},
+  menu::PopupMenuItem,
   tab::{Tab, TabBar},
 };
 use ws_conversation::Status;
@@ -441,7 +442,7 @@ impl Workspace {
       };
       let copied_branch = branch.clone();
       let (settings_root, chat) = (root.clone(), if let Target::Chat(chat) = &target { Some(chat.clone()) } else { None });
-      move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+      move |menu: crate::menu::Menu, window: &mut Window, cx: &mut App| {
         let settings = workspace.clone();
         let settings_root = settings_root.clone();
         let menu = menu.item(
@@ -534,7 +535,6 @@ impl Workspace {
         Target::Chat(chat) => this.show_chat(chat, window, cx),
         Target::Terminal { tab, pane } => this.open_listed_terminal(open_root.clone(), *tab, pane, window, cx),
       }))
-      .context_menu(menu)
       // The details come up at the right of the card, level with its top and a little apart, whichever part of it the pointer is on.
       // The card's place is measured while it is drawn and used at the next frame.
       .child(
@@ -557,7 +557,7 @@ impl Workspace {
         )
         .with_priority(2),
       )
-      .into_any_element();
+      .native_context_menu(menu, cx);
     card
   }
 }

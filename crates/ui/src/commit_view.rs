@@ -1,5 +1,6 @@
 //! A commit of the History tab shown in the main area: its message and the diff of one of its files.
 
+use crate::menu::MenuButton as _;
 use crate::{
   diff_table::{prepare, table_controls, DiffTable},
   settings::SettingsModel,
@@ -12,7 +13,7 @@ use gpui_kit::{
     clipboard::Clipboard,
     h_flex,
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     spinner::Spinner,
     v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
@@ -188,7 +189,7 @@ impl CommitView {
     let selected = self.selected.clone();
     let files: Vec<PathBuf> = detail.files.iter().map(|change| change.path.clone()).collect();
     let label = if files.len() == 1 { "1 file".to_string() } else { format!("{} files", files.len()) };
-    Button::new("commit-files").ghost().xsmall().label(label).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
+    Button::new("commit-files").ghost().xsmall().label(label).dropdown_caret(true).native_dropdown_menu(move |menu, _, _| {
       files.iter().fold(menu.scrollable(true).max_h(FILE_MENU_HEIGHT), |menu, file| {
         let (view, chosen) = (view.clone(), file.clone());
         menu.item(

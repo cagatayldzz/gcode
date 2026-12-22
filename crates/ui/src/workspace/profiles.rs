@@ -1,6 +1,7 @@
 //! The profile picker and profile management in the workspace.
 
 use super::*;
+use crate::menu::MenuButton as _;
 use crate::profiles::{other_open_profiles, profile_list, show_profile, update_profiles};
 use crate::settings::release_settings;
 use crate::SwitchProfile;
@@ -49,7 +50,7 @@ impl Workspace {
       )
       .tooltip(SharedString::from(format!("{} · Profile and settings", self.profile.name)))
       .accessibility_label(SharedString::from(format!("Profile: {}", self.profile.name)))
-      .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
+      .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
   }
 
   /// Leaves the current profile by closing its window after preserving unsaved edits.
@@ -159,13 +160,7 @@ impl Workspace {
 }
 
 /// The entries of the profile menu: the profiles with the current one checked, then the way to manage them and logging out.
-fn profile_menu(
-  mut menu: gpui_kit::component::menu::PopupMenu,
-  current: &str,
-  focus: &FocusHandle,
-  with_settings: bool,
-  cx: &mut App,
-) -> gpui_kit::component::menu::PopupMenu {
+fn profile_menu(mut menu: crate::menu::Menu, current: &str, focus: &FocusHandle, with_settings: bool, cx: &mut App) -> crate::menu::Menu {
   menu = menu.action_context(focus.clone());
   for profile in profile_list(cx).profiles {
     let checked = current == profile.id;

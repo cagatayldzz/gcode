@@ -1,6 +1,7 @@
 //! A diff as the Changes and History views show it: the Kit `Diff` with whole-line red and green backgrounds from the
 //! theme's palette (`Colors::diff_added`, `Colors::diff_removed`), instead of a tint of the status colors.
 
+use crate::menu::MenuButton as _;
 use crate::{editor::language_for, minimap::line_styles, theme::colors};
 use gpui_kit::{
   base::input::Rope,
@@ -9,7 +10,7 @@ use gpui_kit::{
     diff::{Diff, DiffDecoration, DiffFile, DiffHoverHighlight, DiffHunkSeparator, DiffInlineUnit, DiffLineRange, DiffMode, DiffSide, DiffState},
     h_flex,
     highlighter::{HighlightTheme, SyntaxHighlighter},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, Theme,
   },
   *,
@@ -348,7 +349,7 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
         .icon(Icon::empty().path("icons/settings-2.svg"))
         .tooltip("Diff options")
         .accessibility_label("Diff options")
-        .dropdown_menu(move |menu, _, cx| {
+        .native_dropdown_menu(move |menu, _, cx| {
           let state = options.read(cx);
           let mode = state.mode();
           let emphasis = state.inline_unit();

@@ -1,6 +1,7 @@
 //! Explorer, sidebar, activity bar, terminals and AI agent panes.
 
 use super::*;
+use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 
 /// A view that can be a tab in the tab row of the side panel.
 #[derive(Clone, PartialEq, Eq)]
@@ -197,7 +198,7 @@ impl Workspace {
           this.open_file_as(path.clone(), event.click_count() < 2, window, cx);
         }
       }))
-      .context_menu(menu)
+      .native_context_menu(menu, cx)
   }
 
   /// Render the visible rows of the active project's Explorer and their actions.
@@ -286,7 +287,6 @@ impl Workspace {
       .pl_2()
       .pr_2()
       .id("explorer-header")
-      .context_menu(self.explorer_menu(None, cx))
       .child(
         // The project's name is plain bold text: no icon and no filled tab around it.
         // One line box as tall as the buttons beside it, with the text centered in it, so the name and the icons share a middle line.
@@ -301,7 +301,8 @@ impl Workspace {
             .child(name),
         ),
       )
-      .child(actions);
+      .child(actions)
+      .native_context_menu(self.explorer_menu(None, cx), cx);
     // The search icon swaps the tree for the project search with all its fields (replace, case, whole word, regular expression, the
     // files to include and to exclude); pressing it again brings the tree back.
     let below = if self.explorer_search { self.render_project_search_with(true, cx) } else { rows.into_any_element() };
@@ -826,7 +827,7 @@ pub(super) fn pane_add_button(id: &'static str, menu: PaneMenu) -> impl IntoElem
     .icon(IconName::Plus)
     .tooltip("Open in this pane")
     .accessibility_label("Open in this pane")
-    .dropdown_menu(move |menu, _, _| {
+    .native_dropdown_menu(move |menu, _, _| {
       let entry = |label: &'static str, icon: &'static str, shown: bool, action: Box<dyn Action>| {
         PopupMenuItem::new(label).icon(Icon::empty().path(icon)).checked(shown).action(action)
       };

@@ -1,5 +1,6 @@
 //! Interface pieces used in more than one place.
 
+use crate::menu::MenuOnRightClick as _;
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -10,7 +11,7 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
-    menu::{ContextMenuExt as _, PopupMenuItem},
+    menu::PopupMenuItem,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
@@ -628,20 +629,23 @@ pub(crate) fn action_rows(actions: &[ProjectAction], act: CardAct, cx: &App) -> 
       div()
         .id(SharedString::from(format!("{id}-menu")))
         .child(row)
-        .context_menu(move |shown, _, _| {
-          let (edit, delete) = (menu.clone(), menu.clone());
-          shown
-            .item(
-              PopupMenuItem::new("Edit…")
-                .icon(Icon::empty().path("icons/pencil.svg"))
-                .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
-            )
-            .item(
-              PopupMenuItem::new("Delete")
-                .icon(Icon::empty().path("icons/trash.svg"))
-                .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
-            )
-        })
+        .native_context_menu(
+          move |shown, _, _| {
+            let (edit, delete) = (menu.clone(), menu.clone());
+            shown
+              .item(
+                PopupMenuItem::new("Edit…")
+                  .icon(Icon::empty().path("icons/pencil.svg"))
+                  .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
+              )
+              .item(
+                PopupMenuItem::new("Delete")
+                  .icon(Icon::empty().path("icons/trash.svg"))
+                  .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
+              )
+          },
+          cx,
+        )
         .into_any_element()
     })
     .collect();
@@ -739,4 +743,14 @@ pub(crate) fn usage_meter(title: &'static str, used: f64, note: Option<String>, 
         .child(div().h_full().w(relative(share)).rounded_full().bg(tint)),
     )
     .children(note.map(|note| div().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)))
+}
+
+/// `text` with `line` after it, on a line of its own.
+pub(crate) fn with_line(text: &str, line: &str) -> String {
+  let text = text.trim_end();
+  if text.is_empty() {
+    line.to_string()
+  } else {
+    format!("{text}\n{line}")
+  }
 }

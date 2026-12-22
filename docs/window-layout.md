@@ -127,14 +127,22 @@ opened in them as a row of small tiles.
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
 
-**Usage.** At the foot of the thread column, the 5-hour and weekly limits of the accounts in use, asked every five minutes.
+**Usage.** At the foot of the thread column, the 5-hour and weekly limits of the accounts in use, asked every five minutes; hovering tells when they start again.
 
 **Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the
 conversation), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
 
 **Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, on macOS: the system's WebKit view as a native child
-of the window, so it is hidden whenever a dialog or another page is shown, and its menu is a native menu. Its page scripts are in
-`browser/`. Screenshots are taken with `screencapture`, which needs the screen recording permission.
+of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the
+line that resizes it stays reachable. Its page scripts are in `browser/`, thin scrollbars among them. A screenshot (taken with
+`screencapture`, which needs the screen recording permission) offers *Copy path*, *Reveal in Finder* and *Attach to chat*; marking
+up a page adds a row that attaches the marked picture with the words written about it.
+
+**Panel tabs.** The right panel has one row of tabs: one for each page of the browser and one for the devices. **+** opens
+another terminal, page or device beside them and closes nothing.
+
+**Menus** (`menu.rs`). Right-click menus and drop-down buttons are written as a `Menu`. The application shows them as the
+system's own menus (`enable_native_menus`); tests and other systems draw the same entries with the Kit.
 
 **Permission requests.** "Always allow" lets that tool run without asking for the rest of the conversation; the choice is saved
 with the conversation. A conversation's id is a UUID, which "Copy > Thread ID" hands out.

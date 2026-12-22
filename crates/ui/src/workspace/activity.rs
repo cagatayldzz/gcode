@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::activity_state::{age, conversation_title, SessionState};
+use crate::menu::MenuButton as _;
 use gpui_kit::component::menu::PopupMenuItem;
 use std::time::Duration;
 use ws_conversation::Status;
@@ -152,7 +153,7 @@ impl Workspace {
       .icon(Icon::empty().path("icons/list-filter.svg").text_color(tint))
       .tooltip("Filter")
       .accessibility_label("Filter")
-      .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
         menu = menu.check_side(gpui_kit::component::Side::Right).item(PopupMenuItem::label("Project"));
         for (root, name, count) in &projects {
           let (workspace, root) = (workspace.clone(), root.clone());

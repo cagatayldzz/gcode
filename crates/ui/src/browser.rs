@@ -31,6 +31,12 @@ const FIND: &str = include_str!("browser/find.js");
 /// Lays the drawing surface for marks over the page, or takes it away.
 const ANNOTATE: &str = include_str!("browser/annotate.js");
 
+/// Takes the toolbar of the marks out of the picture.
+const HIDE_MARKS_BAR: &str = include_str!("browser/hide-marks-bar.js");
+
+/// Thin scrollbars for every page, like the window's own.
+const SCROLLBAR: &str = include_str!("browser/scrollbar.js");
+
 /// The widths of the device toolbar: a phone and a tablet held upright.
 const PHONE_WIDTH: f32 = 390.;
 const TABLET_WIDTH: f32 = 820.;
@@ -42,10 +48,8 @@ actions!(
 
 /// What the window does for the browser.
 pub(crate) enum BrowserEvent {
-  /// A picture of the page was taken, to go with the next message.
-  Captured(PathBuf),
-  /// The tab was closed.
-  Close,
+  /// A picture of the page is to go with the next message, with the words written about it.
+  Attach(PathBuf, Option<String>),
 }
 
 /// What the page tells about itself.
@@ -65,10 +69,14 @@ pub(crate) struct Browser {
   width: Option<f32>,
   finding: bool,
   annotating: bool,
+  /// What is written about the marks, to go with their picture.
+  note: Entity<InputState>,
+  /// The screenshot just taken, while the row that says what to do with it is shown.
+  shot: Option<PathBuf>,
   focus: FocusHandle,
   view: Option<Rc<View>>,
   _page: Task<()>,
-  _typed: [Subscription; 2],
+  _typed: [Subscription; 3],
 }
 
 impl EventEmitter<BrowserEvent> for Browser {}
@@ -90,6 +98,12 @@ impl Browser {
         // The words go in as a quoted text, so that nothing typed here can run in the page.
         let argument = serde_json::Value::String(words).to_string();
         this.run(&format!("{}({argument})", FIND.trim_end()), window, cx);
+      }
+    });
+    let note = cx.new(|cx| InputState::new(window, cx).placeholder("Describe the change…"));
+    let noted = cx.subscribe_in(&note, window, |this, _, event: &InputEvent, window, cx| {
+      if matches!(event, InputEvent::PressEnter { .. }) {
+        this.attach_marks(window, cx);
       }
     });
     let (sender, mut receiver) = unbounded();
@@ -129,10 +143,12 @@ impl Browser {
       width: None,
       finding: false,
       annotating: false,
+      note,
+      shot: None,
       focus: cx.focus_handle(),
       view,
       _page: page,
-      _typed: [entered, found],
+      _typed: [entered, found, noted],
     }
   }
 
@@ -143,6 +159,11 @@ impl Browser {
     } else {
       self.title.clone()
     }
+  }
+
+  /// The address it is on.
+  pub fn url(&self) -> &str {
+    &self.url
   }
 
   /// Goes to `url`.
@@ -177,24 +198,92 @@ impl Browser {
     }
   }
 
-  /// Takes a picture of the page as it is on screen, marks included, and hands it to the window.
-  fn capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(page) = self.view.as_ref().and_then(|view| view.on_screen(window, cx)) else { return };
+  /// Takes a picture of the page as it is on screen, marks included, and then does `then` with its file.
+  fn capture(
+    &mut self,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+    then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+  ) {
+    let Some(view) = self.view.clone() else { return };
     let folder = ws_storage::data_dir().join("attachments");
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
     let file = folder.join(format!("{stamp}-page.png"));
-    let work = cx.background_executor().spawn({
-      let file = file.clone();
-      async move { capture_region(page, &folder, &file) }
-    });
     cx.spawn_in(window, async move |this, cx| {
-      let taken = work.await;
-      let _ = this.update_in(cx, |_, window, cx| match taken {
-        Ok(()) => cx.emit(BrowserEvent::Captured(file)),
+      // The page draws the change to its marks before its picture is taken.
+      cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
+      let Ok(Some(page)) = this.update_in(cx, |_, window, cx| view.on_screen(window, cx)) else { return };
+      let target = file.clone();
+      let taken = cx.background_executor().spawn(async move { capture_region(page, &folder, &target) }).await;
+      let _ = this.update_in(cx, |this, window, cx| match taken {
+        Ok(()) => then(this, file, window, cx),
         Err(error) => window.push_notification(crate::failure(error), cx),
       });
     })
     .detach();
+  }
+
+  /// Keeps a screenshot and asks what to do with it.
+  fn take_screenshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.shot = None;
+    self.capture(window, cx, |this, file, _, cx| {
+      this.shot = Some(file);
+      cx.notify();
+    });
+  }
+
+  /// Sends a picture of the marked page, with what was written about it, to the message being written, and takes the marks away.
+  fn attach_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let note = self.note.read(cx).value().trim().to_string();
+    self.run(HIDE_MARKS_BAR, window, cx);
+    self.capture(window, cx, move |this, file, window, cx| {
+      this.stop_marking(window, cx);
+      this.note.update(cx, |input, cx| input.set_value("", window, cx));
+      cx.emit(BrowserEvent::Attach(file, (!note.is_empty()).then_some(note)));
+    });
+  }
+
+  /// Takes the marks and their toolbar off the page.
+  fn stop_marking(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.annotating {
+      self.annotating = false;
+      // The script takes away what it laid over the page when it runs again.
+      self.run(ANNOTATE, window, cx);
+      cx.notify();
+    }
+  }
+
+  /// The row under the tools that says a screenshot was taken and offers what to do with it.
+  fn shot_row(&self, path: PathBuf, cx: &mut Context<Self>) -> Div {
+    let (copied, revealed, attached) = (path.clone(), path.clone(), path);
+    h_flex()
+      .flex_none()
+      .flex_wrap()
+      .px_2()
+      .pb_2()
+      .gap_1()
+      .items_center()
+      .child(Icon::empty().path("icons/circle-check.svg").size_4().flex_none().text_color(cx.theme().success))
+      .child(div().flex_1().min_w_24().text_size(FONT_SIZE_SM).child("Screenshot saved"))
+      .child(
+        Button::new("browser-shot-copy")
+          .small()
+          .outline()
+          .label("Copy path")
+          .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.display().to_string()))),
+      )
+      .child(Button::new("browser-shot-reveal").small().outline().label("Reveal in Finder").on_click(move |_, _, cx| cx.reveal_path(&revealed)))
+      .child(Button::new("browser-shot-attach").small().primary().label("Attach to chat").on_click(cx.listener(move |this, _, _, cx| {
+        this.shot = None;
+        cx.emit(BrowserEvent::Attach(attached.clone(), None));
+        cx.notify();
+      })))
+      .child(Button::new("browser-shot-close").ghost().xsmall().icon(IconName::Close).accessibility_label("Dismiss").on_click(cx.listener(
+        |this, _, _, cx| {
+          this.shot = None;
+          cx.notify();
+        },
+      )))
   }
 
   /// The menu of the tab, a native one so that it shows over the page.
@@ -251,7 +340,9 @@ impl Browser {
           cx.notify();
         },
       )))
-      .child(button("browser-capture", "icons/camera.svg", "Screenshot").on_click(cx.listener(|this, _, window, cx| this.capture(window, cx))))
+      .child(
+        button("browser-capture", "icons/camera.svg", "Screenshot").on_click(cx.listener(|this, _, window, cx| this.take_screenshot(window, cx))),
+      )
       .child(
         button("browser-menu", "icons/ellipsis.svg", "More")
           .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.show_menu(event.position(), window, cx))),
@@ -324,6 +415,7 @@ impl Render for Browser {
       }))
       .child(self.toolbar(cx))
       .children(finder)
+      .children(self.shot.clone().map(|path| self.shot_row(path, cx)))
       .child(
         h_flex()
           .flex_1()
@@ -332,8 +424,27 @@ impl Render for Browser {
           .justify_center()
           .border_t_1()
           .border_color(palette.border)
+          // The native view would cover the line that resizes the panel, so the page starts a little inside it.
+          .pl_2()
           .child(div().h_full().w_full().when_some(self.width, |page, width| page.max_w(px(width))).child(page)),
       )
+      .children(self.annotating.then(|| {
+        h_flex()
+          .flex_none()
+          .p_2()
+          .gap_2()
+          .items_center()
+          .border_t_1()
+          .border_color(palette.border)
+          .child(div().flex_1().min_w_0().child(crate::components::soft_input(&self.note, cx).small()))
+          .child(
+            Button::new("browser-marks-attach")
+              .small()
+              .primary()
+              .label("Attach")
+              .on_click(cx.listener(|this, _, window, cx| this.attach_marks(window, cx))),
+          )
+      }))
   }
 }
 
@@ -390,6 +501,7 @@ mod native {
       let titled = events.clone();
       let web = WebViewBuilder::new()
         .with_url(url)
+        .with_initialization_script(super::SCROLLBAR)
         .with_visible(false)
         .with_devtools(true)
         // Pages only: a link must not hand a file or another program's address to the system.

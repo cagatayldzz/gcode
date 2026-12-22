@@ -137,6 +137,7 @@ pub fn run() {
     // The model picker lists what the installed assistants report.
     ws_ui::enable_model_discovery(cx);
     ws_ui::enable_tool_updates(cx);
+    ws_ui::enable_native_menus(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // The Profiles menu is handled by `ws_ui::init`.
     ws_ui::open_last_window(cx);
