@@ -45,7 +45,7 @@ impl Workspace {
     for project in &self.projects.projects {
       let Some(tabs) = self.terminal_tabs.get(&project.path) else { continue };
       // A worktree's conversations are listed under the project it belongs to.
-      let shown = self.shown_as(&project.path);
+      let shown = project.path.as_path();
       let name = SharedString::from(self.projects.projects.iter().find(|entry| entry.path == shown).map_or_else(|| project.name(), Project::name));
       for (tab, node) in tabs.tabs.iter().enumerate() {
         for pane in node.panes() {

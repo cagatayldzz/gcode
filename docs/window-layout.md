@@ -47,12 +47,8 @@ the drafts and the approved ones (folded). Nothing in the repository changes on 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
 the box opens the card of `model_card.rs`: a rail with the starred models and the assistants (`assets/assistants.json`, less the
-ones the project switched off), a searchable list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*), the reasoning levels and the permissions. Under the box:
-**Current checkout** or **New worktree** (the default where the project has a commit), a searchable list of local branches a
-worktree can start from, and the permissions again. A new worktree goes under `worktrees/` in
-the data directory, its steps shown while they run. A conversation's worktree starts without a branch: the branch (the project's
-code with the next number) is made after the first turn that changes something. A terminal's worktree has its branch at once. On macOS a new worktree also gets, in the background, an APFS clone of the main
-checkout's `target/debug` dependencies (`workspace/share_build_cache.sh`), so that its first Rust build is not a cold one.
+ones the project switched off), a searchable list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*), the reasoning levels and the permissions. Under the box: the
+branch the project has checked out and the permissions again. A conversation works in the project's folder.
 
 **Conversation** (`chat.rs`, `workspace/chats.rs`, the `ws-conversation` crate). An assistant that talks in JSON lines is shown as a
 conversation in the main area: messages, the time it worked with the tools it used (folded until clicked), requests to allow a tool, a stop button, the
@@ -87,7 +83,7 @@ forwarded, since `simctl` cannot send them.
 **Panel beside a conversation.** The line between the conversation and the panel at its right can be dragged.
 
 **Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
-rows. *General* holds the language, worktrees and terminals; *Editor* saving, the minimap and commits; *Keyboard shortcuts* every
+rows. *General* holds the language and terminals; *Editor* saving, the minimap and commits; *Keyboard shortcuts* every
 command with its key as the keymap has it. *Backup* shows the last backup and **Back up now**, then the folder and schedule;
 the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance and Editor offer **Restore defaults** while something differs.
 
@@ -96,8 +92,7 @@ accounts*. Their values are the `agents` object of `preferences.json`; added age
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Every window looks at the automations once a minute.
 
 **Project settings** (`project_modal.rs`). A dialog: icon and name, reset and removal. Nothing is kept until Save. The assistants switched off
-for a project and its worktree commands stay in `projects.json` and are still honored; the dialog no longer edits them, and reset
-clears them.
+for a project stay in `projects.json` and are still honored; the dialog no longer edits them, and reset clears them.
 
 **Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
 belong to no project; they fill the window and leave the project's terminals and their place as they were.

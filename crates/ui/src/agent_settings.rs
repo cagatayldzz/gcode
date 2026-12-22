@@ -172,25 +172,6 @@ impl AgentSettings {
       .into_any_element()
   }
 
-  /// Buttons side by side, the chosen one filled.
-  fn segments<T: Copy + PartialEq + 'static>(
-    &self,
-    id: &'static str,
-    options: &[(&'static str, T)],
-    current: T,
-    set: fn(&mut AgentPreferences, T),
-  ) -> impl IntoElement {
-    h_flex().gap_1().children(options.iter().map(|&(label, value)| {
-      let store = self.store.clone();
-      Button::new(SharedString::from(format!("{id}-{label}")))
-        .label(label)
-        .small()
-        .ghost()
-        .selected(current == value)
-        .on_click(move |_, _, cx| update_agents(&store, cx, |agents| set(agents, value)))
-    }))
-  }
-
   /// The icon, name and state of an agent at the left of its row.
   fn identity(assistant: &Assistant, state: &'static str, default: bool, palette: &Colors) -> Div {
     h_flex()
@@ -339,13 +320,6 @@ impl AgentSettings {
           "Start as a chat",
           "Off runs every agent in a terminal.",
           Switch::new("agent-chat").checked(agents.chat).on_click(move |value, _, cx| update_agents(&chat_store, cx, |agents| agents.chat = *value)),
-          &palette,
-        ),
-        row(
-          "Runs in",
-          "A new worktree keeps the agent's edits off your branch.",
-          self
-            .segments("agent-runs", &[("Current checkout", false), ("New worktree", true)], agents.worktree, |agents, value| agents.worktree = value),
           &palette,
         ),
       ],

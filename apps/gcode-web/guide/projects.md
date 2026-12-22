@@ -38,7 +38,7 @@ read (no permission, an unmounted disk) is **not** counted as deleted.
 ## Favorites and project settings
 
 Right-click a project in the column to start a conversation, add it to or remove it from the favorites, open its
-**Project settings…** or remove it. A conversation starts in a new worktree with a branch of its own (the default) or in the project's
+**Project settings…** or remove it. A conversation works in the project's
 folder.
 
 Where the assistant supports it, the conversation is shown as messages rather than a terminal: you are asked before it uses a tool you

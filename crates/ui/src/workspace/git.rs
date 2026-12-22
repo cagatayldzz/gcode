@@ -957,47 +957,27 @@ impl Workspace {
     .detach();
   }
 
-  /// Reads what every open project holds (changed files, commits to push, linked worktrees) off the interface thread.
+  /// Reads what every open project holds (changed files, commits to push, the branch) off the interface thread.
   pub(super) fn load_project_status(&mut self, cx: &mut Context<Self>) {
     self.project_status_read = Some(Instant::now());
-    // Projects may have been added since.
-    self.refresh_worktree_parents();
     let paths: Vec<PathBuf> = self.open_projects().map(|project| project.path.clone()).collect();
     let work = cx.background_executor().spawn(async move {
       let mut statuses = HashMap::new();
-      let mut worktrees = HashMap::new();
       let mut branches = HashMap::new();
       for path in paths {
         let Some((changed, push)) = ws_git::quick_status(&path) else { continue };
         statuses.insert(path.clone(), ProjectStatus { changed, push });
-        let trees = ws_git::worktrees(&path).unwrap_or_default();
-        if let Some(branch) = trees.iter().find(|tree| tree.path == path || tree.main).and_then(|tree| tree.branch.clone()) {
-          branches.insert(path.clone(), branch);
-        }
-        let linked: Vec<_> = trees.into_iter().filter(|tree| !tree.main && !tree.prunable).collect();
-        if !linked.is_empty() {
-          worktrees.insert(path, linked);
+        if let Some(branch) = ws_git::checked_out_branch(&path) {
+          branches.insert(path, branch);
         }
       }
-      let changes: HashMap<PathBuf, (usize, usize)> = worktrees
-        .values()
-        .flatten()
-        .map(|tree: &ws_git::Worktree| {
-          let lines = ws_git::line_counts(&tree.path);
-          (tree.path.clone(), lines.values().fold((0, 0), |sum, (added, removed)| (sum.0 + added, sum.1 + removed)))
-        })
-        .collect();
-      (statuses, worktrees, branches, changes)
+      (statuses, branches)
     });
     cx.spawn(async move |this, cx| {
-      let (statuses, worktrees, branches, changes) = work.await;
+      let (statuses, branches) = work.await;
       let _ = this.update(cx, |this, cx| {
-        if this.worktree_changes != changes {
-          this.worktree_changes = changes;
-          cx.notify();
-        }
-        if this.project_status != statuses || this.project_worktrees != worktrees || this.project_branches != branches {
-          (this.project_status, this.project_worktrees, this.project_branches) = (statuses, worktrees, branches);
+        if this.project_status != statuses || this.project_branches != branches {
+          (this.project_status, this.project_branches) = (statuses, branches);
           cx.notify();
         }
       });

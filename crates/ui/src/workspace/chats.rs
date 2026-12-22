@@ -46,17 +46,17 @@ impl Workspace {
         cx.notify();
       }
       ChatEvent::Review => {
-        let folder = chat.read(cx).conversation.folder.clone();
-        this.enter_chat_folder(folder, window, cx);
+        let project = chat.read(cx).conversation.project.clone();
+        this.enter_chat_project(project, window, cx);
         this.select_sidebar_tab(SidebarTab::Git, window, cx);
       }
       ChatEvent::Open(path) => {
-        let (folder, path) = (chat.read(cx).conversation.folder.clone(), path.clone());
+        let (project, path) = (chat.read(cx).conversation.project.clone(), path.clone());
         if !path.is_file() {
           window.push_notification(crate::failure(format!("{} is not there any more.", path.display())), cx);
           return;
         }
-        this.enter_chat_folder(folder, window, cx);
+        this.enter_chat_project(project, window, cx);
         this.open_file(path, window, cx);
       }
     });
@@ -72,12 +72,11 @@ impl Workspace {
     }
   }
 
-  /// Leaves the conversation for the files of the folder it works in, which may be a worktree of its project.
-  fn enter_chat_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    if self.projects.active.as_ref() != Some(&folder) && folder != super::navigator::threads_dir() && folder.is_dir() {
+  /// Leaves the conversation for the files of its project.
+  fn enter_chat_project(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.projects.active.as_ref() != Some(&project) && project != super::navigator::threads_dir() && project.is_dir() {
       self.focus_handle.focus(window, cx);
-      self.switch_project(window, cx, move |projects| projects.add(folder));
-      self.refresh_worktree_parents();
+      self.switch_project(window, cx, move |projects| projects.add(project));
     }
     self.show_code(window, cx);
   }
@@ -116,6 +115,7 @@ impl Workspace {
 
   /// Starts the process of a conversation. Trust is asked once, when a project is added, never when a conversation starts.
   fn connect_chat(&mut self, chat: Entity<Chat>, _: &mut Window, cx: &mut Context<Self>) {
+    chat.update(cx, |chat, _| chat.leave_missing_folder());
     let start = self.chat_start(&chat, cx);
     chat.update(cx, |chat, cx| chat.connect(start, cx));
   }
@@ -158,7 +158,7 @@ impl Workspace {
       alert
         .centered_modal()
         .title("Delete this conversation?")
-        .description("Its messages are removed from this app. Files the assistant changed, and the worktree and branch it worked on, stay.")
+        .description("Its messages are removed from this app. Files the assistant changed stay.")
         .width(px(430.))
         .confirm()
         .ok_text("Delete")

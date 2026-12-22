@@ -57,8 +57,7 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
 
 ## Work with assistants
 
-- **Start from a message.** Pick the assistant, its model and mode, attach files with `@`, and choose the project, a new **worktree** (the
-  default, so the work gets its own branch) or the project's own folder.
+- **Start from a message.** Pick the assistant, its model and mode, attach files with `@`, and choose the project.
 - **Follow every conversation.** Activity groups them as **Draft**, **Backlog**, **Todo**, **In progress**, **In review** and **Done**, with
   the project, branch, changed lines and age of each. A card opens its conversation; the project filter limits the list.
 - **Read what happened.** A conversation shows messages, the tools used, requests to allow a tool, the context in use and the account's
@@ -85,7 +84,7 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
     <td width="33%" valign="top">
       <h3>Git</h3>
       Review diffs, stage single hunks and commit what you picked. Compare branches, read the commit graph page by page, rebase, bisect,
-      and manage stashes, submodules and linked worktrees.<br><br>
+      and manage stashes and submodules.<br><br>
       <a href="apps/gcode-web/guide/git-changes.md">Git guide →</a>
     </td>
   </tr>
@@ -125,7 +124,7 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
 ## Git, the way you read a diff
 
 Tick the files, pick single lines or hunks, write the message and commit. AI-written commit messages come from any OpenAI-compatible
-service you configure. History, branch comparison, rebase and worktrees are one click away in the same panel.
+service you configure. History, branch comparison, and rebase are one click away in the same panel.
 
 - **Stage exactly what you mean.** Partial staging by file, hunk or line, with an inline diff and a *Commit Staged* button.
 - **Merge without leaving the window.** See how many files would conflict before you merge, compare base, ours, theirs and the result,

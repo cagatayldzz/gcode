@@ -131,7 +131,7 @@ impl Workspace {
 
   /// The project's letter in its color.
   fn project_mark(&self, root: &Path, cx: &App) -> Option<Div> {
-    let project = self.projects.projects.iter().find(|project| project.path == self.shown_as(root))?;
+    let project = self.projects.projects.iter().find(|project| project.path == *root)?;
     let look = avatar_look(project, false, cx);
     Some(
       div()
@@ -149,17 +149,16 @@ impl Workspace {
     )
   }
 
-  /// The branch a session works on, as far as it has been read, and the lines it changed there.
-  fn session_place(&self, session: &Session, cx: &App) -> (Option<String>, Option<(usize, usize)>) {
+  /// The branch a session works on, as far as it has been read.
+  fn session_place(&self, session: &Session, cx: &App) -> Option<String> {
     let folder = match &session.target {
       Target::Chat(chat) => chat.read(cx).conversation.folder.clone(),
       Target::Terminal { .. } => session.root.clone(),
     };
-    let branch = match &self.git {
+    match &self.git {
       Some(git) if self.projects.active.as_ref() == Some(&folder) => Some(git.branch.clone()),
       _ => self.project_branches.get(&folder).cloned(),
-    };
-    (branch, self.worktree_changes.get(&folder).copied().filter(|&(added, removed)| added + removed > 0))
+    }
   }
 
   /// A question for permission on a card, with its two answers.
@@ -200,7 +199,7 @@ impl Workspace {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let id = Self::session_id(&session.target);
-    let (branch, changes) = self.session_place(&session, cx);
+    let branch = self.session_place(&session, cx);
     let (said, requests, files, chat) = match &session.target {
       Target::Chat(chat) => {
         let conversation = &chat.read(cx).conversation;
@@ -266,13 +265,6 @@ impl Workspace {
           .text_color(muted)
           .child(div().flex_none().child(if session.project.is_empty() { "No project".into() } else { session.project.clone() }))
           .children(branch.map(|branch| fact("icons/git-branch.svg", branch)))
-          .children(changes.map(|(added, removed)| {
-            h_flex()
-              .flex_none()
-              .gap_1()
-              .child(div().text_color(cx.theme().success).child(format!("+{added}")))
-              .child(div().text_color(cx.theme().danger).child(format!("−{removed}")))
-          }))
           .children((!names.is_empty()).then(|| {
             let more = if further > 0 { format!(" +{further}") } else { String::new() };
             fact("icons/file.svg", format!("{}{more}", names.join(", ")))

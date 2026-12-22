@@ -78,9 +78,6 @@ pub struct Project {
   pub pinned: bool,
   /// Assistants switched off for this project, by id.
   pub disabled_assistants: Vec<String>,
-  /// Commands run in a new worktree of the project, and before one is removed; empty runs nothing.
-  pub worktree_setup: String,
-  pub worktree_teardown: String,
   /// Branches the user starred in this project: listed first in the branch menu. Kept here, not in the repository.
   pub favorite_branches: Vec<String>,
   /// Commits the user bookmarked in this project, by full id.
@@ -103,8 +100,6 @@ impl Project {
       listed: false,
       pinned: false,
       disabled_assistants: Vec::new(),
-      worktree_setup: String::new(),
-      worktree_teardown: String::new(),
       favorite_branches: Vec::new(),
       bookmarked_commits: Vec::new(),
       remote_url: None,
@@ -171,8 +166,6 @@ impl ProjectList {
                 .and_then(Value::as_array)
                 .map(|ids| ids.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default(),
-              worktree_setup: text(object, "worktree_setup").unwrap_or_default(),
-              worktree_teardown: text(object, "worktree_teardown").unwrap_or_default(),
               favorite_branches: object
                 .get("favorite_branches")
                 .and_then(Value::as_array)
@@ -231,8 +224,6 @@ impl ProjectList {
           "listed": project.listed,
           "pinned": project.pinned,
           "disabled_assistants": project.disabled_assistants,
-          "worktree_setup": project.worktree_setup,
-          "worktree_teardown": project.worktree_teardown,
           "favorite_branches": project.favorite_branches,
           "bookmarked_commits": project.bookmarked_commits,
           "remote_url": project.remote_url,

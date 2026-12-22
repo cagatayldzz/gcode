@@ -127,7 +127,7 @@ impl Page {
   /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
-      Self::General => "Language, worktrees and terminals.".into(),
+      Self::General => "Language and terminals.".into(),
       Self::Shortcuts => "Every command with a key, as the keymap has it now.".into(),
       Self::Appearance => "Theme, colors and fonts of the app.".into(),
       Self::Editor => "How files are saved and shown, and how commits are written.".into(),
@@ -152,14 +152,14 @@ impl Page {
   /// Words that find the page in the search besides its name.
   fn keywords(self) -> &'static str {
     match self {
-      Self::General => "language worktrees shell integration terminal history command notice",
+      Self::General => "language shell integration terminal history command notice",
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
       Self::Editor => "auto save minimap conventional commits",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
       Self::Profiles => "profile window accounts separate",
-      Self::Agents => "agent assistant claude codex opencode model effort permission mode plan chat worktree command provider default",
+      Self::Agents => "agent assistant claude codex opencode model effort permission mode plan chat command provider default",
       Self::AgentAccounts => "agent account sign in out login usage limit",
       Self::Automations => "automation schedule prompt recurring hourly daily weekly",
       Self::Accounts => "github gitlab azure devops token keychain connect pull request permission",
@@ -725,7 +725,6 @@ impl SettingsWindow {
       Page::General => |preferences| {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
-        preferences.worktrees = defaults.worktrees;
         preferences.shell_integration = defaults.shell_integration;
         preferences.command_finished_notice = defaults.command_finished_notice;
         preferences.terminal_scrollback = defaults.terminal_scrollback;

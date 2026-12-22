@@ -131,7 +131,7 @@ pub fn create_branch(path: &Path, name: &str) -> Result<(), String> {
 pub fn switch_branch(path: &Path, name: &str) -> Result<(), String> {
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
   operation::require_idle(&repository)?;
-  worktrees::require_branch_available(&repository, name)?;
+  linked::require_branch_available(&repository, name)?;
   // A branch only a remote has gets a local branch that follows it, like `git switch` does.
   if repository.find_branch(name, git2::BranchType::Local).is_err() {
     branch::track_remote_branch(&repository, name)?;

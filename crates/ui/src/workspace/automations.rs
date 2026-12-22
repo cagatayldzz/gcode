@@ -43,7 +43,7 @@ impl Workspace {
     self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect()
   }
 
-  /// Starts one run: a new conversation with the automation's prompt, in a worktree of its own when new sessions get one.
+  /// Starts one run: a new conversation with the automation's prompt, in the folder of its project.
   pub(crate) fn run_automation(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) {
     let agents = self.settings.read(cx).preferences.agents.clone();
     let name = automation.name.clone();
@@ -64,38 +64,7 @@ impl Workspace {
     conversation.effort = name_of(&assistant.efforts, &provider.effort);
     conversation.mode = default_mode(&assistant, &agents).map(|at| assistant.modes[at].name.clone());
     conversation.account = agents.selected_account(&assistant.id).map(|account| account.id.clone());
-    let project = automation.project.clone();
-    if !agents.worktree || ws_git::head_commit_id(&project).is_err() {
-      self.start_quietly(conversation, automation.prompt, window, cx);
-      return;
-    }
-    let setup = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.worktree_setup.clone()).unwrap_or_default();
-    let folder = project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let parent = ws_storage::data_dir().join("worktrees").join(&folder);
-    let wanted = crate::branch_name::project_code(&folder);
-    let work = cx.background_executor().spawn(async move {
-      std::fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
-      let branch = super::composer::free_name(&project, &parent, &wanted)?;
-      let head = ws_git::head_commit_id(&project)?;
-      let path = ws_git::add_worktree_at_commit(&project, &parent.join(&branch), &branch, &head)?;
-      let problem = super::worktrees::run_worktree_command(&setup, &path).err();
-      Ok::<_, String>((path, problem))
-    });
-    cx.spawn_in(window, async move |this, cx| {
-      let made = work.await;
-      let _ = this.update_in(cx, |this, window, cx| match made {
-        Ok((path, problem)) => {
-          if let Some(problem) = problem {
-            window.push_notification(crate::failure(format!("The worktree's setup command failed: {problem}")), cx);
-          }
-          conversation.folder = path;
-          this.refresh_worktree_parents();
-          this.start_quietly(conversation, automation.prompt, window, cx);
-        }
-        Err(error) => window.push_notification(failed(&error), cx),
-      });
-    })
-    .detach();
+    self.start_quietly(conversation, automation.prompt, window, cx);
   }
 
   /// Adds a conversation and sends its first message, leaving what is on screen as it is.

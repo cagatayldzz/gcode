@@ -154,7 +154,6 @@ editor as an unsaved edit.
   "hide_minimap": false,
   "commit_instructions": null,
   "check_updates": true,
-  "worktrees": true,
   "conventional_commits": false,
   "terminal_scrollback": 10000,
   "activity_order": [],

@@ -16,8 +16,6 @@ pub struct AgentPreferences {
   pub plan: bool,
   /// Show an agent that can talk as a conversation instead of running it in a terminal.
   pub chat: bool,
-  /// Give a new conversation a worktree of its own instead of the project's folder.
-  pub worktree: bool,
   /// The models starred in the model picker, as `agent/model`.
   pub favorites: Vec<String>,
   /// What was changed on single agents, by id.
@@ -31,14 +29,13 @@ pub struct AgentPreferences {
 }
 
 impl Default for AgentPreferences {
-  /// A conversation in a worktree of its own, with everything else left to the agent.
+  /// A conversation, with everything else left to the agent.
   fn default() -> Self {
     Self {
       default_agent: String::new(),
       mode: String::new(),
       plan: false,
       chat: true,
-      worktree: true,
       favorites: Vec::new(),
       providers: BTreeMap::new(),
       accounts: Vec::new(),

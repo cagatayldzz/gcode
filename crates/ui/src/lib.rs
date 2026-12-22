@@ -22,7 +22,6 @@ pub fn palette_command_titles() -> Vec<&'static str> {
 }
 mod activity_state;
 mod assistants;
-mod branch_name;
 mod chat;
 /// The commit message settings dialog.
 mod commit_settings;
@@ -173,8 +172,6 @@ actions!(
     ToggleFullTerminal,
     // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
-    // Opens the repository's linked checkout manager.
-    ShowWorktrees,
     // Lists where HEAD has been, to recover commits.
     ShowReflog,
     // Shows every branch's commits with their lanes.

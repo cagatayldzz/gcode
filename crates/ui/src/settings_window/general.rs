@@ -33,17 +33,6 @@ impl SettingsWindow {
         &palette,
       )],
     );
-    let workspace = card(
-      &palette,
-      vec![self.switch_row(
-        "worktrees",
-        "Worktrees",
-        "Shows the Worktrees button in the branch menu and the Git: Manage Worktrees command, to work on several branches side by side.",
-        preferences.worktrees,
-        |preferences, value| preferences.worktrees = value,
-        cx,
-      )],
-    );
     let terminal = card(
       &palette,
       vec![
@@ -66,7 +55,7 @@ impl SettingsWindow {
         row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
       ],
     );
-    v_flex().gap_8().child(section("Language", language)).child(section("Projects", workspace)).child(section("Terminal", terminal))
+    v_flex().gap_8().child(section("Language", language)).child(section("Terminal", terminal))
   }
 
   /// Build the saving, minimap and committing settings of the editor.

@@ -39,7 +39,6 @@ impl Workspace {
     change(&mut self.projects);
     // A project that was opened stays in the navigator.
     self.projects.list_active();
-    self.refresh_worktree_parents();
     // Commit messages and pull request listings belong to the project that requested them.
     if self.projects.active != before {
       self.commit_generation = None;

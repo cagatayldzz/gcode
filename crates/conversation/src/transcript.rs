@@ -80,17 +80,6 @@ pub enum Item {
   Notice { text: String },
 }
 
-/// A branch that is only made once the conversation changes code. Until then its worktree has no branch.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingBranch {
-  /// The name the branch gets.
-  pub name: String,
-  /// The commit the worktree started from.
-  pub base: String,
-  /// The local changes right after the worktree was set up, so that what the setup command wrote does not count.
-  pub baseline: String,
-}
-
 /// A conversation: what is saved, and what only lasts while its process runs.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -120,8 +109,6 @@ pub struct Conversation {
   pub updated: u64,
   /// The assistant changed code at some point in this conversation.
   pub changed: bool,
-  /// The branch still to be made; `None` once it exists, or when the conversation never needed one.
-  pub pending_branch: Option<PendingBranch>,
   /// The status the user chose; `None` follows what the conversation is doing.
   pub status: Option<Status>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.

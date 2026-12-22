@@ -163,27 +163,9 @@ impl Workspace {
     self.open_composer(folder, window, cx);
   }
 
-  /// Reads which listed projects are linked worktrees of others: one small file each, when the list changes.
-  pub(super) fn refresh_worktree_parents(&mut self) {
-    self.worktree_parents = self
-      .projects
-      .projects
-      .iter()
-      .filter_map(|project| ws_git::worktree_parent(&project.path).map(|parent| (project.path.clone(), parent)))
-      .collect();
-  }
-
-  /// The project a folder is shown under: itself, or the listed project it is a worktree of.
-  pub(super) fn shown_as<'a>(&'a self, path: &'a Path) -> &'a Path {
-    match self.worktree_parents.get(path) {
-      Some(parent) if self.projects.projects.iter().any(|project| &project.path == parent) => parent,
-      _ => path,
-    }
-  }
-
   /// The listed projects, favorites first.
   pub(super) fn navigator_projects(&self) -> Vec<&Project> {
-    let mut projects: Vec<&Project> = self.open_projects().filter(|project| self.shown_as(&project.path) == project.path).collect();
+    let mut projects: Vec<&Project> = self.open_projects().collect();
     projects.sort_by_key(|project| !project.favorite);
     projects
   }

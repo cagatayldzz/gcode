@@ -4,7 +4,7 @@ Press `⌘,` or click the gear in the activity bar to open Settings. Choose a pa
 
 | Page | Contains |
 | --- | --- |
-| **General** | Language, worktrees, shell integration, the command finished notice and terminal history. |
+| **General** | Language, shell integration, the command finished notice and terminal history. |
 | **Appearance** | **Color scheme**: System (follows macOS), Light or Dark, each shown as a small picture of the window. **Themes**: the app's own (near-black and white with a blue accent), GitHub (the default) or Carbon (neutral grays), each with a light and a dark look. **Customize colors**. **Window opacity**. **Font**: GitHub (the system font and Menlo), Geist (the default) or Inter (with Geist Mono for code); it applies to the interface, the editor and the terminals. **Code → Font size** (9–24 px, 13 by default) for the editor and file changes; **Explorer → Font size** (14 px by default). The terminal keeps its own size. |
 | **Editor** | Auto Save and Conventional Commits. |
 | **Projects** | **Folder**: where new and cloned projects are created (the *Local Path* of the Add project dialog starts here). **Change…** chooses it; **Reset** returns to the default — the folder containing the open project, else your home folder. **Add all** adds every Git repository directly inside it. |
@@ -21,8 +21,7 @@ Press `⌘,` or click the gear in the activity bar to open Settings. Choose a pa
 The **⋯** menu makes an agent the default or switches it off, and the chevron opens its page: label, model, effort, command and the
 arguments for the first message and for resuming.
 
-**New sessions** sets the default agent, the permission mode, plan mode, whether an agent that can talk is shown as a chat, and whether
-it works in a new worktree or the project's folder. **Full** skips every approval and the sandbox: the agent can run any command without
+**New sessions** sets the default agent, the permission mode, plan mode, and whether an agent that can talk is shown as a chat. **Full** skips every approval and the sandbox: the agent can run any command without
 asking.
 
 **Accounts** (Claude Code and Codex) keeps each added account in its own folder under `agent-accounts/` in the data folder. **Add
@@ -31,8 +30,7 @@ choice of account beside the model; a conversation stays on the account it start
 the email it signed in with as its name. It has its own settings, skills and history, apart from the built-in one.
 Added accounts are not part of backups.
 
-**Automations** run while the app is open, only in trusted projects. Each run is a new conversation listed under its project, in a new
-worktree when new sessions get one. A time missed while the app was closed runs once when it opens.
+**Automations** run while the app is open, only in trusted projects. Each run is a new conversation listed under its project. A time missed while the app was closed runs once when it opens.
 
 ## Commit messages
 

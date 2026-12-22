@@ -250,8 +250,6 @@ pub struct Preferences {
   pub commit_instructions: Option<String>,
   /// Ask GitHub for a newer release when the app starts.
   pub check_updates: bool,
-  /// Offer the worktree manager (the Worktrees button of the branch menu and its palette command).
-  pub worktrees: bool,
   /// The welcome dialog was shown once; it is not offered again unprompted.
   pub welcome_shown: bool,
   /// The language of the interface as a tag (`en`, `tr`); empty is English. A tag with no translation falls back to English.
@@ -310,7 +308,6 @@ impl Default for Preferences {
       devices_ready: false,
       commit_instructions: None,
       check_updates: true,
-      worktrees: true,
       welcome_shown: false,
       locale: String::new(),
       terminal_scrollback: DEFAULT_TERMINAL_SCROLLBACK,
@@ -395,7 +392,6 @@ impl Preferences {
       devices_ready: root.get("devices_ready").and_then(Value::as_bool).unwrap_or(false),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
-      worktrees: root.get("worktrees").and_then(Value::as_bool).unwrap_or(true),
       welcome_shown: root.get("welcome_shown").and_then(Value::as_bool).unwrap_or(false),
       locale: root.get("locale").and_then(Value::as_str).unwrap_or_default().to_owned(),
       terminal_scrollback: root
@@ -444,7 +440,6 @@ impl Preferences {
       "devices_ready": self.devices_ready,
       "commit_instructions": self.commit_instructions,
       "check_updates": self.check_updates,
-      "worktrees": self.worktrees,
       "welcome_shown": self.welcome_shown,
       "locale": self.locale,
       "conventional_commits": self.conventional_commits,

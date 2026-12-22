@@ -251,8 +251,7 @@ impl Workspace {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
     sessions.retain(|session| {
-      let in_project = self.navigator_project_filter.is_empty()
-        || self.navigator_project_filter.iter().any(|project| self.shown_as(&session.root) == project.as_path());
+      let in_project = self.navigator_project_filter.is_empty() || self.navigator_project_filter.iter().any(|project| &session.root == project);
       // The tab chosen above the list: archived or active conversations.
       in_project
         && session.archived == self.navigator_archived
@@ -284,7 +283,7 @@ impl Workspace {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let hover = crate::theme::raised(palette.hover, cx);
-    let project = self.projects.projects.iter().find(|project| project.path == self.shown_as(&session.root));
+    let project = self.projects.projects.iter().find(|project| project.path == session.root);
     let look = project.map(|project| avatar_look(project, false, cx));
     let folder = match &session.target {
       Target::Chat(chat) => chat.read(cx).conversation.folder.clone(),

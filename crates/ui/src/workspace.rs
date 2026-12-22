@@ -132,7 +132,6 @@ mod search;
 mod snippets;
 mod terminals;
 mod trust;
-mod worktrees;
 
 use file_actions::FileActions;
 use helpers::*;
@@ -458,7 +457,6 @@ pub struct Workspace {
   composer_input: Entity<TextareaState>,
   /// The pictures dropped on the window of a new conversation, shown above its text until the conversation starts.
   composer_images: Vec<PathBuf>,
-  composer_branch_search: Entity<InputState>,
   /// The field that filters the models in the card of the model button of the new conversation.
   composer_model_search: Entity<InputState>,
   /// The conversations with assistants, the latest saved first, and the one on screen.
@@ -467,10 +465,6 @@ pub struct Workspace {
   _chat_subscriptions: Vec<Subscription>,
   /// Looks at the schedule of the automations once a minute.
   _automations: Option<Task<()>>,
-  /// Lines added and removed in each linked worktree, for the rows of the conversations running there.
-  worktree_changes: HashMap<PathBuf, (usize, usize)>,
-  /// Listed projects that are linked worktrees, with the repository each belongs to.
-  worktree_parents: HashMap<PathBuf, PathBuf>,
   /// The activity list has the main area, with what it is narrowed to.
   activity_open: bool,
   activity_search: Entity<InputState>,
@@ -543,8 +537,6 @@ pub struct Workspace {
   compare_epoch: u64,
   /// A branch is being merged into the current one.
   merge_task: Option<Task<()>>,
-  worktree_task: Option<Task<()>>,
-  worktree_list: Option<worktrees::WorktreeList>,
   stash_task: Option<Task<()>>,
   stage_task: Option<Task<()>>,
   merge_dialog: Option<(PathBuf, Entity<MergeDialog>, Subscription)>,
@@ -619,8 +611,6 @@ pub struct Workspace {
   history_filter: Entity<InputState>,
   /// What each project holds, read in the background for the navigator.
   project_status: HashMap<PathBuf, ProjectStatus>,
-  /// The linked worktrees of each project, read with the status.
-  project_worktrees: HashMap<PathBuf, Vec<ws_git::Worktree>>,
   /// When they were last read.
   project_status_read: Option<Instant>,
   /// Own the active commit message job so closing the workspace cancels it.
@@ -751,7 +741,6 @@ impl Workspace {
       let settings = settings.clone();
       |_| ChangeView::new(settings)
     });
-    let composer_branch_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
     let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
     let composer_input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask anything. @ files, $ skills, / commands"));
     let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
@@ -824,15 +813,12 @@ impl Workspace {
       composer: None,
       composer_input: composer_input.clone(),
       composer_images: Vec::new(),
-      composer_branch_search: composer_branch_search.clone(),
       composer_model_search: composer_model_search.clone(),
       chats: Vec::new(),
       shown_chat: None,
       _chat_subscriptions: Vec::new(),
       _automations: None,
-      worktree_changes: HashMap::new(),
       history_filter: history_filter.clone(),
-      worktree_parents: HashMap::new(),
       activity_open: false,
       activity_search: activity_search.clone(),
       navigator_search: navigator_search.clone(),
@@ -875,8 +861,6 @@ impl Workspace {
       compare_filter: compare_filter.clone(),
       compare_epoch: 0,
       merge_task: None,
-      worktree_task: None,
-      worktree_list: None,
       stash_task: None,
       stage_task: None,
       merge_dialog: None,
@@ -923,7 +907,6 @@ impl Workspace {
       first_maximized: false,
       second_device_active: false,
       project_status: HashMap::new(),
-      project_worktrees: HashMap::new(),
       project_status_read: None,
       commit_generation: None,
       remote_work: None,
@@ -982,11 +965,6 @@ impl Workspace {
         cx.observe(&project_filter, |_, _, cx| cx.notify()),
         // ⌘↩ in the message of a new conversation sends it.
         // Typing in the branch search filters the list as it is written.
-        cx.subscribe(&composer_branch_search, |_, _, event: &InputEvent, cx| {
-          if matches!(event, InputEvent::Change) {
-            cx.notify();
-          }
-        }),
         // Typing in the model search narrows the models of the card.
         cx.subscribe(&composer_model_search, |_, _, event: &InputEvent, cx| {
           if matches!(event, InputEvent::Change) {
@@ -1171,7 +1149,6 @@ impl Workspace {
     this.reload_project_config(window, cx);
     this.sync_projects(window, cx);
     // Worktrees among the projects are not rows of their own in the navigator.
-    this.refresh_worktree_parents();
     this.load_chats(window, cx);
     this._automations = Some(Self::watch_automations(window, cx));
     this.refresh_after_change(cx);
@@ -1738,7 +1715,6 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::new_thread))
       .on_action(cx.listener(Self::toggle_terminal_dock))
       .on_action(cx.listener(Self::show_project_scripts))
-      .on_action(cx.listener(Self::show_worktrees))
       .on_action(cx.listener(Self::show_reflog))
       .on_action(cx.listener(Self::show_commit_graph))
       .on_action(cx.listener(Self::show_stashes))
@@ -1788,7 +1764,6 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::stop_terminal_command))
       .on_action(cx.listener(Self::show_running_commands))
       .on_action(cx.listener(Self::show_git_policy))
-      .on_action(cx.listener(Self::manage_worktree))
       .on_action(cx.listener(Self::control_script))
       .on_action(cx.listener(Self::format_document))
       .on_action(cx.listener(Self::find_in_file))

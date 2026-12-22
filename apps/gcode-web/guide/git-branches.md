@@ -1,6 +1,6 @@
 # Git: Branches, sync & merging
 
-Open **Git** to find the current branch, the sync button and the **…** menu at the top of the panel. Use the branch menu to switch branches or create a worktree. The sync button chooses an action based on how the current branch compares with its remote.
+Open **Git** to find the current branch, the sync button and the **…** menu at the top of the panel. Use the branch menu to switch branches. The sync button chooses an action based on how the current branch compares with its remote.
 
 ## The sync button
 
@@ -71,20 +71,6 @@ IDs, including IDs that have already been shared.
 
 If the rebase stops on a conflict, resolve and stage the files, then use **Continue** in the Git panel. **Skip** leaves out
 the current commit. **Abort** restores the pre-rebase branch and discards the conflict resolutions.
-
-### Worktrees
-
-Turn the feature on or off in **Settings → General → Worktrees** (on by default). Off hides the button and the command.
-
-Choose **Worktrees** in the branch menu or **Git: Manage Worktrees** in the Command Palette. A worktree has its own working files
-and staging area and shares the repository's history and branches. If a branch is checked out in another worktree, open that
-worktree to make changes on the branch.
-
-- **Add Worktree** checks out an existing local branch or starts a new branch at the current HEAD. Enter an absolute path to a new
-  folder.
-- **Open Project** opens the worktree as a separate project with its own editor and terminal views.
-- **Remove…** deletes a clean linked working folder and keeps its branch. It also removes the deleted folder from the project
-  list. The current and main worktrees, locked worktrees, and worktrees with local changes or ignored files are protected.
 
 ### Pull requests
 
