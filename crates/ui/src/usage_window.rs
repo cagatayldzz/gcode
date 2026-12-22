@@ -1,0 +1,560 @@
+//! The usage window: how much of their limits the assistants have taken, and what the session logs of this computer say was used and
+//! would cost at list prices.
+
+use crate::components::{segmented, Segment};
+use crate::theme::{colors, FONT_SIZE_SM};
+use crate::workspace::Workspace;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+  component::{
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    scroll::ScrollableElement as _,
+    spinner::Spinner,
+    tooltip::Tooltip,
+    v_flex, ActiveTheme as _, Icon, Sizable as _,
+  },
+  *,
+};
+use std::{
+  collections::HashMap,
+  path::PathBuf,
+  rc::Rc,
+  sync::{Arc, Mutex},
+};
+use ws_conversation::{Agent, Cache, Entry, Report, Sum, Usage};
+
+/// The longest period that can be chosen; the logs are read once for it, so that choosing another is instant.
+const DAYS: [usize; 4] = [1, 7, 30, 90];
+
+/// How long the two limit windows are, in seconds.
+const FIVE_HOURS: u64 = 18_000;
+const WEEK: u64 = 604_800;
+
+/// An assistant the window tells about.
+pub(crate) struct Assistant {
+  pub agent: Agent,
+  pub id: String,
+  pub name: SharedString,
+  pub icon: SharedString,
+}
+
+/// What the window shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+  Limits,
+  Cost,
+  Tokens,
+}
+
+/// The sign-in folders the agents use by themselves, where their logs are.
+pub(crate) fn own_homes() -> Vec<(Agent, PathBuf)> {
+  let home = std::env::home_dir().unwrap_or_default();
+  let folder = |variable: &str, name: &str| std::env::var_os(variable).map_or_else(|| home.join(name), PathBuf::from);
+  vec![(Agent::Claude, folder("CLAUDE_CONFIG_DIR", ".claude")), (Agent::Codex, folder("CODEX_HOME", ".codex"))]
+}
+
+/// The content of the usage window.
+pub(crate) struct UsageView {
+  workspace: Entity<Workspace>,
+  assistants: Vec<Assistant>,
+  limits: HashMap<String, Usage>,
+  homes: Vec<(Agent, PathBuf)>,
+  logs: Arc<Mutex<Cache>>,
+  /// The replies of the last 90 days; `None` while they are first being read.
+  entries: Option<Arc<Vec<Entry>>>,
+  report: Report,
+  /// The place in [`DAYS`] of the chosen period.
+  period: usize,
+  page: Page,
+  by_day: bool,
+  _reading: Task<()>,
+  _limits: Subscription,
+}
+
+impl UsageView {
+  /// Opens on the limits and starts reading the logs off the interface thread.
+  pub(crate) fn new(
+    workspace: Entity<Workspace>,
+    assistants: Vec<Assistant>,
+    limits: HashMap<String, Usage>,
+    homes: Vec<(Agent, PathBuf)>,
+    logs: Arc<Mutex<Cache>>,
+    cx: &mut Context<Self>,
+  ) -> Self {
+    // New answers about the limits show while the window is open.
+    let heard = cx.observe(&workspace, |this, workspace, cx| {
+      this.limits = workspace.read(cx).usage_limits().clone();
+      cx.notify();
+    });
+    let mut view = Self {
+      workspace,
+      assistants,
+      limits,
+      homes,
+      logs,
+      entries: None,
+      report: Report::default(),
+      period: 1,
+      page: Page::Limits,
+      by_day: false,
+      _reading: Task::ready(()),
+      _limits: heard,
+    };
+    view.read(cx);
+    view
+  }
+
+  /// Reads the logs that changed since the last time.
+  fn read(&mut self, cx: &mut Context<Self>) {
+    let (homes, logs) = (self.homes.clone(), self.logs.clone());
+    let since = now().saturating_sub(DAYS[DAYS.len() - 1] as u64 * 86_400);
+    let work = cx.background_executor().spawn(async move {
+      let mut cache = logs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      ws_conversation::scan(&homes, since, &mut cache)
+    });
+    self._reading = cx.spawn(async move |this, cx| {
+      let entries = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.entries = Some(Arc::new(entries));
+        this.add_up();
+        cx.notify();
+      });
+    });
+  }
+
+  /// Adds the replies up for the chosen period: by the hour for one day, else by the day.
+  fn add_up(&mut self) {
+    let Some(entries) = &self.entries else { return };
+    let days = DAYS[self.period];
+    self.report = if days == 1 {
+      let since = now().saturating_sub(86_400);
+      ws_conversation::report(entries, 24, |at| at.checked_sub(since).map(|age| (age / 3_600) as usize))
+    } else {
+      let zone = jiff::tz::TimeZone::system();
+      let day = |at: u64| jiff::Timestamp::from_second(at as i64).ok().map(|moment| moment.to_zoned_datetime(zone.clone()).date());
+      let today = day(now());
+      ws_conversation::report(entries, days, |at| {
+        let ago = today?.since(day(at)?).ok()?.get_days();
+        usize::try_from(ago).ok().and_then(|ago| (days - 1).checked_sub(ago))
+      })
+    };
+  }
+
+  /// The name and mark of an assistant, and the color its figures are drawn in.
+  fn look(&self, agent: Agent, cx: &App) -> (SharedString, SharedString, Hsla) {
+    let color = match agent {
+      Agent::Claude => cx.theme().primary,
+      Agent::Codex => cx.theme().success,
+    };
+    let fallback = || (SharedString::from(if agent == Agent::Claude { "Claude" } else { "Codex" }), SharedString::from("icons/sparkles.svg"));
+    let (name, icon) =
+      self.assistants.iter().find(|assistant| assistant.agent == agent).map_or_else(fallback, |found| (found.name.clone(), found.icon.clone()));
+    (name, icon, color)
+  }
+
+  /// The row of choices over the content: the page, and for figures the period.
+  fn toolbar(&self, cx: &mut Context<Self>) -> Div {
+    let view = cx.entity();
+    let pages = [(Page::Limits, "Limits", "icons/gauge.svg"), (Page::Cost, "Cost", "icons/coins.svg"), (Page::Tokens, "Tokens", "icons/layers.svg")];
+    let chosen = pages.iter().position(|page| page.0 == self.page).unwrap_or(0);
+    let pick = view.clone();
+    let page = segmented(
+      "usage-page",
+      pages.iter().map(|(_, label, icon)| Segment { label, icon }).collect(),
+      chosen,
+      Rc::new(move |position, cx| {
+        pick.update(cx, |this, cx| {
+          this.page = [Page::Limits, Page::Cost, Page::Tokens][position];
+          cx.notify();
+        })
+      }),
+      cx,
+    );
+    let pick = view.clone();
+    let period = (self.page != Page::Limits).then(|| {
+      segmented(
+        "usage-period",
+        ["24 hours", "7 days", "30 days", "90 days"].into_iter().map(|label| Segment { label, icon: "icons/calendar.svg" }).collect(),
+        self.period,
+        Rc::new(move |position, cx| {
+          pick.update(cx, |this, cx| {
+            this.period = position;
+            this.add_up();
+            cx.notify();
+          })
+        }),
+        cx,
+      )
+    });
+    let refresh = Button::new("usage-refresh")
+      .ghost()
+      .small()
+      .size_7()
+      .rounded_md()
+      .icon(Icon::empty().path(crate::components::REFRESH_ICON))
+      .tooltip("Read again")
+      .on_click(move |_, _, cx| {
+        view.update(cx, |this, cx| {
+          this.read(cx);
+          this.workspace.update(cx, |workspace, cx| workspace.refresh_usage(cx));
+        })
+      });
+    h_flex().flex_none().gap_2().items_center().flex_wrap().child(page).child(div().flex_1()).children(period).child(refresh)
+  }
+
+  /// A column of limits for each assistant that has answered.
+  fn limits_page(&self, cx: &App) -> AnyElement {
+    let palette = colors(cx);
+    let now = now();
+    let columns: Vec<Div> = self
+      .assistants
+      .iter()
+      .filter_map(|assistant| {
+        let usage = self.limits.get(&assistant.id)?;
+        let color = self.look(assistant.agent, cx).2;
+        let windows = [
+          ("5-hour limit", FIVE_HOURS, usage.limits.five_hours, &usage.five_hours_resets),
+          ("Weekly limit", WEEK, usage.limits.week, &usage.week_resets),
+        ];
+        let cards = windows.into_iter().filter_map(|(title, length, limit, said)| {
+          let limit = limit?;
+          let again =
+            (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| said.as_deref().and_then(|text| ws_conversation::reset_time(text, now)));
+          Some(limit_card(title, limit.used, length, again, said.clone(), color, cx))
+        });
+        Some(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(
+              h_flex()
+                .gap_2()
+                .items_center()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(Icon::empty().path(assistant.icon.clone()).size_4())
+                .child(assistant.name.clone()),
+            )
+            .children(cards),
+        )
+      })
+      .collect();
+    if columns.is_empty() {
+      return div().py_8().text_color(palette.text_secondary).child("No assistant has told its limits yet.").into_any_element();
+    }
+    h_flex().items_start().gap_4().children(columns).into_any_element()
+  }
+
+  /// The figures of the period: totals, the chart over time, the kinds of tokens and the table.
+  fn figures_page(&self, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = palette.text_secondary;
+    if self.entries.is_none() {
+      return h_flex().py_8().gap_2().justify_center().text_color(muted).child(Spinner::new()).child("Reading the session logs…").into_any_element();
+    }
+    let report = &self.report;
+    let money_page = self.page == Page::Cost;
+    let total = &report.total;
+    let stat = |title: &'static str, value: String| {
+      v_flex()
+        .flex_1()
+        .min_w_0()
+        .p_3()
+        .gap_1()
+        .rounded_md()
+        .border_1()
+        .border_color(palette.border)
+        .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(title))
+        .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(value))
+    };
+    let stats = h_flex()
+      .gap_2()
+      .child(if money_page { stat("Cost estimate", money(total.cost.total())) } else { stat("Processed tokens", short(total.tokens.total())) })
+      .child(stat("Sessions", total.sessions().to_string()))
+      .child(stat("Cached input", short(total.tokens.cache_read)))
+      .child(stat("Output", short(total.tokens.output)))
+      .child(stat("Cache savings", money(total.cost.saved)));
+    let mut note = "Read from the session logs on this computer and priced at API list prices; a subscription is not billed this way.".to_string();
+    if total.unpriced > 0 {
+      note.push_str(&format!(" {} tokens of models without a listed price are not in the cost.", short(total.unpriced)));
+    }
+    v_flex()
+      .gap_4()
+      .child(stats)
+      .child(self.chart(cx))
+      .child(self.kinds(cx))
+      .child(self.table(cx))
+      .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(note))
+      .into_any_element()
+  }
+
+  /// A bar for each hour or day, split by assistant, over a legend with each one's share.
+  fn chart(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let muted = palette.text_secondary;
+    let money_page = self.page == Page::Cost;
+    let value = move |sum: &Sum| if money_page { sum.cost.total() } else { sum.tokens.total() as f64 };
+    let said = move |number: f64| if money_page { money(number) } else { short(number as u64) };
+    let report = &self.report;
+    let top = report.buckets.iter().map(|bucket| bucket.values().map(value).sum::<f64>()).fold(0., f64::max);
+    let count = report.buckets.len();
+    let bars = report.buckets.iter().enumerate().map(|(index, bucket)| {
+      let segments = bucket.iter().map(|(agent, sum)| {
+        let share = if top > 0. { (value(sum) / top) as f32 } else { 0. };
+        div().w_full().h(relative(share)).bg(self.look(*agent, cx).2.opacity(0.8))
+      });
+      let mut told = vec![bucket_name(index, count)];
+      told.extend(bucket.iter().map(|(agent, sum)| format!("{}: {}", self.look(*agent, cx).0, said(value(sum)))));
+      let told = SharedString::from(told.join("  ·  "));
+      v_flex()
+        .id(("usage-bar", index))
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .justify_end()
+        .rounded_sm()
+        .hover(|bar| bar.bg(palette.hover))
+        .tooltip(move |window, cx| Tooltip::new(told.clone()).build(window, cx))
+        .children(segments)
+    });
+    let legend = report.agents.iter().map(|(agent, sum)| {
+      let (name, icon, color) = self.look(*agent, cx);
+      let whole = value(&report.total);
+      let share = if whole > 0. { value(sum) / whole * 100. } else { 0. };
+      h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(div().size_2().rounded_full().bg(color))
+        .child(Icon::empty().path(icon).size_3())
+        .child(name)
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(said(value(sum))))
+        .child(div().text_color(muted).child(format!("{share:.1}% · {} sessions", sum.sessions())))
+    });
+    let title = match (money_page, count == 24 && DAYS[self.period] == 1) {
+      (true, true) => "Cost by hour",
+      (true, false) => "Cost by day",
+      (false, true) => "Tokens by hour",
+      (false, false) => "Tokens by day",
+    };
+    v_flex()
+      .p_3()
+      .gap_2()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .child(
+        h_flex()
+          .justify_between()
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+          .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(format!("Highest {}", said(top)))),
+      )
+      .child(h_flex().h_32().gap_px().items_end().border_b_1().border_color(palette.border).children(bars))
+      .child(
+        h_flex()
+          .justify_between()
+          .text_size(FONT_SIZE_SM)
+          .text_color(muted)
+          .child(bucket_name(0, count))
+          .child(bucket_name(count / 2, count))
+          .child(bucket_name(count.saturating_sub(1), count)),
+      )
+      .child(h_flex().flex_wrap().gap_4().text_size(FONT_SIZE_SM).children(legend))
+  }
+
+  /// One bar split by the kind of tokens, over what each kind came to.
+  fn kinds(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let (tokens, cost) = (self.report.total.tokens, self.report.total.cost);
+    let money_page = self.page == Page::Cost;
+    let strength = [1., 0.7, 0.45, 0.3, 0.18];
+    let kinds: Vec<(&'static str, f64)> = if money_page {
+      vec![("Input", cost.input), ("Cache write", cost.cache_write), ("Cache read", cost.cache_read), ("Output", cost.output)]
+    } else {
+      vec![
+        ("Input", tokens.input as f64),
+        ("Cache write", tokens.cache_write as f64),
+        ("Cache read", tokens.cache_read as f64),
+        ("Thinking", tokens.thinking as f64),
+        ("Other output", tokens.output.saturating_sub(tokens.thinking) as f64),
+      ]
+    };
+    let whole: f64 = kinds.iter().map(|kind| kind.1).sum();
+    let tint = |index: usize| cx.theme().foreground.opacity(strength[index]);
+    let bar = kinds.iter().enumerate().map(|(index, kind)| {
+      let share = if whole > 0. { (kind.1 / whole) as f32 } else { 0. };
+      div().h_full().w(relative(share)).bg(tint(index))
+    });
+    let legend = kinds.iter().enumerate().map(|(index, (name, number))| {
+      h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(div().size_2().rounded_sm().bg(tint(index)))
+        .child(div().text_color(palette.text_secondary).child(*name))
+        .child(if money_page { money(*number) } else { short(*number as u64) })
+    });
+    v_flex()
+      .gap_2()
+      .child(div().font_weight(FontWeight::SEMIBOLD).child(if money_page { "Cost by kind" } else { "Tokens by kind" }))
+      .child(h_flex().h_2().rounded_full().overflow_hidden().bg(palette.surface_alt).children(bar))
+      .child(h_flex().flex_wrap().gap_4().text_size(FONT_SIZE_SM).children(legend))
+  }
+
+  /// The figures by model or by hour or day, largest or newest first.
+  fn table(&self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let muted = palette.text_secondary;
+    let report = &self.report;
+    let money_page = self.page == Page::Cost;
+    let weight = move |sum: &Sum| if money_page { sum.cost.total() } else { sum.tokens.total() as f64 };
+    let rows: Vec<(SharedString, Option<Agent>, Sum)> = if self.by_day {
+      let count = report.buckets.len();
+      report
+        .buckets
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, bucket)| !bucket.is_empty())
+        .map(|(index, bucket)| {
+          let mut sum = Sum::default();
+          bucket.values().for_each(|part| sum.merge(part));
+          (bucket_name(index, count).into(), None, sum)
+        })
+        .collect()
+    } else {
+      let mut models: Vec<(SharedString, Option<Agent>, Sum)> =
+        report.models.iter().map(|((agent, model), sum)| (SharedString::from(model.clone()), Some(*agent), sum.clone())).collect();
+      models.sort_by(|first, second| weight(&second.2).total_cmp(&weight(&first.2)));
+      models
+    };
+    let whole = weight(&report.total);
+    let cells = |name: AnyElement, cost: String, share: String, tokens: String| {
+      h_flex()
+        .py_1p5()
+        .gap_3()
+        .border_b_1()
+        .border_color(palette.border)
+        .child(div().flex_1().min_w_0().child(name))
+        .child(h_flex().w_24().justify_end().child(cost))
+        .child(h_flex().w_16().justify_end().child(share))
+        .child(h_flex().w_16().justify_end().child(tokens))
+    };
+    let head = if self.by_day { "When" } else { "Model" };
+    let lines: Vec<Div> = rows
+      .into_iter()
+      .map(|(name, agent, sum)| {
+        let share = if whole > 0. { weight(&sum) / whole * 100. } else { 0. };
+        let mark = agent.map(|agent| Icon::empty().path(self.look(agent, cx).1).size_3());
+        let name = h_flex().gap_2().items_center().children(mark).child(div().truncate().child(name)).into_any_element();
+        let cost = if sum.unpriced > 0 && sum.cost.total() == 0. { "—".to_string() } else { money(sum.cost.total()) };
+        cells(name, cost, format!("{share:.1}%"), short(sum.tokens.total()))
+      })
+      .collect();
+    let view = cx.entity();
+    let choice = segmented(
+      "usage-table",
+      vec![Segment { label: "By model", icon: "icons/layers.svg" }, Segment { label: "By time", icon: "icons/calendar.svg" }],
+      usize::from(self.by_day),
+      Rc::new(move |position, cx| {
+        view.update(cx, |this, cx| {
+          this.by_day = position == 1;
+          cx.notify();
+        })
+      }),
+      cx,
+    );
+    v_flex()
+      .child(h_flex().pb_1().justify_between().items_center().child(div().font_weight(FontWeight::SEMIBOLD).child("Breakdown")).child(choice))
+      .child(cells(div().child(head).into_any_element(), "Cost".into(), "Share".into(), "Tokens".into()).text_size(FONT_SIZE_SM).text_color(muted))
+      .when(lines.is_empty(), |table| table.child(div().py_3().text_color(muted).child("Nothing was used in this period.")))
+      .children(lines)
+  }
+}
+
+impl Render for UsageView {
+  /// The toolbar, and under it the chosen page, which scrolls.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let page = match self.page {
+      Page::Limits => self.limits_page(cx),
+      Page::Cost | Page::Tokens => self.figures_page(cx),
+    };
+    v_flex().h(rems(34.)).gap_4().child(self.toolbar(cx)).child(div().flex_1().min_h_0().child(div().size_full().overflow_y_scrollbar().child(page)))
+  }
+}
+
+/// One limit: the share used in large figures, a bar with a mark where an even pace would be, and when it starts again.
+fn limit_card(title: &'static str, used: f64, length: u64, again: Option<u64>, said: Option<String>, color: Hsla, cx: &App) -> Div {
+  let palette = colors(cx);
+  let muted = palette.text_secondary;
+  let share = used.clamp(0., 1.) as f32;
+  let tint = match share {
+    share if share >= 0.85 => cx.theme().danger,
+    share if share >= 0.6 => cx.theme().warning,
+    _ => color,
+  };
+  // How much of the window has passed; only known when the time it starts again is.
+  let passed = again.map(|at| 1. - (at.saturating_sub(now()).min(length) as f32 / length as f32));
+  let pace = passed.map(|passed| if share > passed + 0.05 { "Ahead of an even pace" } else { "Within an even pace" });
+  let when = again.map(crate::chat::remaining).or_else(|| said.map(|text| format!("Resets {text}")));
+  v_flex()
+    .p_3()
+    .gap_2()
+    .rounded_md()
+    .border_1()
+    .border_color(palette.border)
+    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(title))
+    .child(
+      h_flex()
+        .gap_2()
+        .items_end()
+        .child(div().text_2xl().font_weight(FontWeight::BOLD).child(format!("{}%", (used * 100.).round())))
+        .child(div().pb_1().text_size(FONT_SIZE_SM).text_color(muted).child("used")),
+    )
+    .child(
+      div()
+        .relative()
+        .h_2()
+        .child(div().size_full().rounded_full().overflow_hidden().bg(palette.surface_alt).child(div().h_full().w(relative(share)).bg(tint)))
+        .children(
+          passed.map(|passed| div().absolute().top(rems(-0.25)).bottom(rems(-0.25)).left(relative(passed)).w_0p5().bg(cx.theme().foreground)),
+        ),
+    )
+    .child(h_flex().justify_between().gap_2().text_size(FONT_SIZE_SM).text_color(muted).children(when).children(pace))
+}
+
+/// The hour or day a bar stands for, counting back from now.
+fn bucket_name(index: usize, count: usize) -> String {
+  let ago = count.saturating_sub(index + 1) as i64;
+  let zone = jiff::tz::TimeZone::system();
+  // Twenty-four bars are the hours of one day; other periods have a bar for each day.
+  let (seconds, format) = if count == 24 { (3_600, "%H:00") } else { (86_400, "%b %-d") };
+  jiff::Timestamp::from_second(now() as i64 - ago * seconds)
+    .map_or_else(|_| String::new(), |moment| moment.to_zoned_datetime(zone).strftime(format).to_string())
+}
+
+/// Seconds since 1970.
+fn now() -> u64 {
+  std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |age| age.as_secs())
+}
+
+/// Dollars with cents and grouped thousands.
+fn money(value: f64) -> String {
+  let cents = (value * 100.).round() as u64;
+  let mut whole = (cents / 100).to_string();
+  let mut at = whole.len();
+  while at > 3 {
+    at -= 3;
+    whole.insert(at, ',');
+  }
+  format!("${whole}.{:02}", cents % 100)
+}
+
+/// A count in few characters.
+fn short(count: u64) -> String {
+  match count {
+    0..1_000 => count.to_string(),
+    1_000..1_000_000 => format!("{:.1}K", count as f64 / 1e3),
+    1_000_000..1_000_000_000 => format!("{:.1}M", count as f64 / 1e6),
+    _ => format!("{:.2}B", count as f64 / 1e9),
+  }
+}

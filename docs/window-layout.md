@@ -135,7 +135,11 @@ and opening a project starts one only when terminals are on screen. A shell is d
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
 
-**Usage.** At the foot of the thread column, the 5-hour and weekly limits of the accounts in use, asked every five minutes; hovering tells when they start again.
+**Usage** (`usage_window.rs`). One button at the foot of the thread column opens a window with three pages. *Limits*: the 5-hour
+and weekly limits of the accounts in use (asked every five minutes), with a mark where an even pace would be. *Cost* and *Tokens*:
+for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
+(`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
+anywhere and no message text is kept.
 
 **Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the
 conversation), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
