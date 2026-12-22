@@ -222,8 +222,7 @@ impl Workspace {
         .px_2p5()
         .rounded_md()
         .cursor_pointer()
-        // Raised at rest; filled like a chosen button of the rail while its menu is open.
-        .bg(crate::theme::raised(palette.surface_alt, cx))
+        // The title band's control gives the fill at rest; this half is filled like a chosen button of the rail while its menu is open.
         .when(open, |button| button.bg(palette.explorer_selected))
         .child(
           h_flex()

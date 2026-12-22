@@ -29,27 +29,45 @@ impl Workspace {
       )
   }
 
-  /// The title band beside the window buttons: the project selector and, after it, where its repository stands. The profile's mark
-  /// is at the bottom of the rail.
+  /// The title band beside the window buttons: one raised control holding the project selector and, after a divider, where its
+  /// repository stands. The profile's mark is at the bottom of the rail.
   pub(super) fn render_project_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    h_flex()
-      .h_full()
-      .flex_none()
-      .items_center()
-      .gap_2()
-      .child(div().h_full().flex().items_center().flex_none().child(self.render_project_filter(false, cx)))
-      // The branch beside the project; syncing it is the Git tab's main button.
-      .children(self.git.as_ref().map(|git| {
-        Button::new("title-branch")
-          .ghost()
-          .small()
-          .cursor_pointer()
-          .text_color(cx.theme().muted_foreground)
-          .icon(Icon::empty().path("icons/git-branch.svg"))
-          .label(git.branch.clone())
-          .tooltip("Show changes")
-          .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx))
-      }))
-      .pr_2()
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    // The branch half of the control; syncing the branch is the Git tab's main button.
+    let branch = self.git.as_ref().map(|git| {
+      let branch = SharedString::from(git.branch.clone());
+      Button::new("title-branch")
+        .ghost()
+        .h_7()
+        .max_w_64()
+        .px_2p5()
+        .rounded_md()
+        .cursor_pointer()
+        .child(
+          h_flex()
+            .min_w_0()
+            .gap_1p5()
+            .items_center()
+            .text_color(muted)
+            .child(Icon::empty().path("icons/git-branch.svg").size_4().flex_none())
+            // A long branch name is cut rather than pushing the tabs of the band away.
+            .child(div().min_w_0().truncate().child(branch)),
+        )
+        .tooltip("Show changes")
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx))
+    });
+    h_flex().h_full().flex_none().items_center().pr_2().child(
+      // The fill belongs to the pair, so that the project and its branch read as one thing while each keeps its own click.
+      h_flex()
+        .h_7()
+        .flex_none()
+        .items_center()
+        .rounded_md()
+        .bg(crate::theme::raised(palette.surface_alt, cx))
+        .child(self.render_project_filter(false, cx))
+        // A folder outside Git has no branch, and the control is then the project selector alone.
+        .children(branch.map(|branch| h_flex().items_center().child(div().w_px().h_4().flex_none().bg(palette.border)).child(branch))),
+    )
   }
 }
