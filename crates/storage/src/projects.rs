@@ -85,6 +85,21 @@ pub struct Project {
   /// Where the repository was cloned from, as it was last seen: what "Clone Again" uses when the folder is gone.
   pub remote_url: Option<String>,
   pub editor: ProjectEditorSettings,
+  /// Commands the user saved for this project. Kept here, not in the repository.
+  pub actions: Vec<ProjectAction>,
+}
+
+/// A saved command of a project, run from the title band or by its shortcut.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ProjectAction {
+  pub name: String,
+  /// The name of its icon; empty is the play mark.
+  pub icon: String,
+  /// One line or more for the shell, started in the project's folder.
+  pub command: String,
+  /// The shortcut as the keymap writes it, such as `cmd-shift-t`; empty for none.
+  pub key: String,
 }
 
 impl Project {
@@ -104,6 +119,7 @@ impl Project {
       bookmarked_commits: Vec::new(),
       remote_url: None,
       editor: ProjectEditorSettings::default(),
+      actions: Vec::new(),
     }
   }
 
@@ -186,6 +202,7 @@ impl ProjectList {
                   settings
                 })
                 .unwrap_or_default(),
+              actions: object.get("actions").cloned().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default(),
             })
           })
           .collect()
@@ -228,6 +245,7 @@ impl ProjectList {
           "bookmarked_commits": project.bookmarked_commits,
           "remote_url": project.remote_url,
           "editor": project.editor,
+          "actions": project.actions,
         })).collect::<Vec<_>>(),
       "categories": self.categories.iter().map(|category| json!({ "id": category.id, "name": category.name, "collapsed": category.collapsed })).collect::<Vec<_>>(),
       "active": self.active.as_ref().map(|path| path.to_string_lossy()),

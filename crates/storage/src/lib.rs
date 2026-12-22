@@ -66,7 +66,7 @@ pub use preferences::{
 };
 pub use profiles::{delete_profile_files, Profile, ProfileList, DEFAULT_PROFILE};
 pub use project_config::{config_folder, ConfigTask, EditorOverrides, ProjectConfig};
-pub use projects::{Category, LineEndings, Project, ProjectEditorSettings, ProjectList};
+pub use projects::{Category, LineEndings, Project, ProjectAction, ProjectEditorSettings, ProjectList};
 pub use recent::{RecentEntry, RecentList};
 pub use recovery::{Draft, RecoveryJournal};
 pub use restore_points::{

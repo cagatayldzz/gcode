@@ -150,8 +150,8 @@ impl Chat {
     }
 
     // The project script and the changes of the conversation.
-    let add_script = Self::summary_row("summary-add-script".into(), "icons/plus.svg", "Add project script".to_string(), cx)
-      .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::ShowProjectScripts), cx)));
+    let add_script = Self::summary_row("summary-add-script".into(), "icons/plus.svg", "Add action".to_string(), cx)
+      .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::AddProjectAction), cx)));
     let branch = Self::branch(&self.conversation.folder)
       .map(|branch| Self::summary_row("summary-branch".into(), "icons/git-branch.svg", branch.to_string(), cx));
     let top = v_flex().p_1p5().child(add_script);

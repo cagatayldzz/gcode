@@ -47,6 +47,7 @@ mod labels;
 mod language_servers;
 mod line_comments;
 mod line_edits;
+mod project_action_form;
 mod project_modal;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
@@ -172,6 +173,8 @@ actions!(
     ToggleFullTerminal,
     // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
+    // Opens the dialog that saves a command of the open project as an action.
+    AddProjectAction,
     // Lists where HEAD has been, to recover commits.
     ShowReflog,
     // Shows every branch's commits with their lanes.

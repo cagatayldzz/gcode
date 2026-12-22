@@ -375,8 +375,17 @@ impl Workspace {
     // A right click: the project's settings, and for a conversation its deletion.
     let menu = {
       let workspace = cx.entity();
+      // What can be copied of a conversation: its id names it to another one, which then reads it.
+      let copied = match &target {
+        Target::Chat(chat) => {
+          let conversation = &chat.read(cx).conversation;
+          Some((conversation.id.clone(), conversation.folder.display().to_string()))
+        }
+        Target::Terminal { .. } => None,
+      };
+      let copied_branch = branch.clone();
       let (settings_root, chat) = (root.clone(), if let Target::Chat(chat) = &target { Some(chat.clone()) } else { None });
-      move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+      move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
         let settings = workspace.clone();
         let settings_root = settings_root.clone();
         let menu = menu.item(
@@ -390,6 +399,22 @@ impl Workspace {
             let archive_chat = chat.clone();
             let archive_workspace = workspace.clone();
             // Archiving sets the conversation aside without deleting it; an archived one can be brought back.
+            let menu = match copied.clone() {
+              Some((id, path)) => {
+                let branch = copied_branch.clone();
+                menu.submenu_with_icon(Some(Icon::empty().path("icons/copy.svg")), "Copy", window, cx, move |menu, _, _| {
+                  let copy = |label: &'static str, text: String| {
+                    PopupMenuItem::new(label).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+                  };
+                  menu
+                    .item(copy("Thread ID", id.clone()))
+                    .separator()
+                    .when_some(branch.clone(), |menu, branch| menu.item(copy("Branch", branch.to_string())))
+                    .item(copy("Path", path.clone()))
+                })
+              }
+              None => menu,
+            };
             menu
               .item(
                 PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
@@ -399,7 +424,7 @@ impl Workspace {
               .separator()
               .item(
                 PopupMenuItem::new("Delete conversation")
-                  .icon(Icon::empty().path("icons/trash-2.svg"))
+                  .icon(Icon::empty().path("icons/trash.svg"))
                   .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_chat(chat.clone(), window, cx))),
               )
           }

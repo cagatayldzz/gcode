@@ -222,3 +222,20 @@ fn the_own_palette_round_trips_and_unknown_names_use_the_default() {
   std::fs::write(&file, r#"{"palette":"nothing-like-it"}"#).unwrap();
   assert_eq!(Preferences::load(&file).palette, PaletteChoice::default());
 }
+
+/// A project's actions are kept with it.
+#[test]
+fn project_actions_are_saved_with_the_project() {
+  let folder = tempfile::tempdir().expect("folder");
+  let path = folder.path().join("projects.json");
+  let mut list = ws_storage::ProjectList::default();
+  list.add("/project".into());
+  list.projects[0].actions.push(ws_storage::ProjectAction {
+    name: "Test".into(),
+    icon: "flask-conical".into(),
+    command: "bun test".into(),
+    key: "cmd-shift-t".into(),
+  });
+  list.save(&path).expect("save");
+  assert_eq!(ws_storage::ProjectList::load(&path).projects, list.projects);
+}

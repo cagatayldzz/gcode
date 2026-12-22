@@ -59,7 +59,8 @@ A message of the user has copy and edit (back into the box); an answer has copy 
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
 The header shows the title with the project, branch and assistant under it, then the status (a list that says what each one means) and the
 context meter in one frame, over the whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
-wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
+wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
+a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`).
 
 **Summary of a conversation** (`chat/summary.rs`). The button at the right of the header opens a panel beside the transcript: the assistant and
@@ -101,6 +102,9 @@ belong to no project; they fill the window and leave the project's terminals and
 In the Git panel, **History** is one of three views (**Uncommitted**, **Branch**, **History**); while a view with no change chosen is shown, the
 main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
 Explorer's title names the project; the search is opened with its key or from the menu.
+
+**Project actions** (`workspace/project_actions.rs`, `project_action_form.rs`). Commands saved for a project (in `projects.json`)
+stand beside it in the title band with a **+** that adds one; each runs in a terminal by its button or shortcut.
 
 **Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
 Git); syncing is the Git tab's main button. The path row over a
