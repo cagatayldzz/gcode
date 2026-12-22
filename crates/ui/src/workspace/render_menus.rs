@@ -193,16 +193,7 @@ impl Workspace {
                 .items_center()
                 .p_3()
                 .child(div().flex_1().child(crate::components::soft_input(&filter, cx)))
-                .child(new_branch)
-                .when(self.settings.read(cx).preferences.worktrees, |row| {
-                  let focus = self.focus_handle.clone();
-                  row.child(
-                    Button::new("branch-worktrees")
-                      .outline()
-                      .label("Worktrees")
-                      .on_click(move |_, window, cx| focus.dispatch_action(&crate::ShowWorktrees, window, cx)),
-                  )
-                }),
+                .child(new_branch),
             )
             // Let the Kit draw the scrollbar inside the list when the rows overflow.
             .child(

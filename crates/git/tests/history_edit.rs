@@ -102,39 +102,19 @@ fn conflicted_rebase_blocks_reset_and_can_be_aborted() {
   assert_eq!(fs::read_to_string(path.join("file.txt")).unwrap(), "topic edit");
 }
 
+/// A branch that another checkout of the repository holds is neither switched to nor deleted.
 #[test]
-fn worktrees_isolate_branches_and_keep_ignored_files_safe() {
+fn a_branch_held_by_another_worktree_is_left_alone() {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path().join("main tree");
   fs::create_dir(&root).unwrap();
   init(&root);
-  commit(&root, ".gitignore", "local.txt\n");
-  let linked = ws_git::add_worktree(&root, &dir.path().join("linked tree"), "feature/path").unwrap();
-  let list = ws_git::worktrees(&root).unwrap();
-  let tree = list.iter().find(|tree| tree.path == linked).unwrap();
-  assert_eq!(tree.branch.as_deref(), Some("feature/path"));
-  assert!(!tree.main);
-  assert!(list.iter().any(|tree| tree.main && tree.branch.as_deref() == Some("main")));
-  assert!(ws_git::switch_branch(&root, "feature/path").unwrap_err().contains("checked out"));
-  assert!(ws_git::switch_branch(&linked, "main").unwrap_err().contains("checked out"));
+  commit(&root, "file.txt", "content\n");
+  let linked = dir.path().join("linked tree");
+  git(&root, &["worktree", "add", "-b", "feature/path", linked.to_str().unwrap()]);
+  assert!(ws_git::switch_branch(&root, "feature/path").unwrap_err().contains("in use"));
+  assert!(ws_git::switch_branch(&linked, "main").unwrap_err().contains("in use"));
   assert!(ws_git::delete_branch(&root, "feature/path").is_err());
-  assert!(ws_git::remove_worktree(&linked, tree).is_err());
-  git(&root, &["worktree", "lock", linked.to_str().unwrap()]);
-  assert!(ws_git::remove_worktree(&root, tree).is_err());
-  git(&root, &["worktree", "unlock", linked.to_str().unwrap()]);
-
-  let ignored = linked.join("local.txt");
-  fs::write(&ignored, "private notes").unwrap();
-  assert!(ws_git::remove_worktree(&root, tree).unwrap_err().contains("local files"));
-  assert_eq!(fs::read_to_string(&ignored).unwrap(), "private notes");
-  fs::remove_file(ignored).unwrap();
-
-  ws_git::remove_worktree(&root, tree).unwrap();
-  assert!(!linked.exists());
-  assert_eq!(ws_git::worktrees(&root).unwrap().len(), 1);
-  let reopened = ws_git::add_worktree(&root, &dir.path().join("existing branch"), "feature/path").unwrap();
-  assert_eq!(git(&reopened, &["branch", "--show-current"]), "feature/path");
-  assert_eq!(git(&root, &["branch", "--show-current"]), "main");
 }
 
 /// Reordering and squashing preserve the final tree and keep unrelated refs intact.

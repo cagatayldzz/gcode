@@ -65,15 +65,11 @@ pub(crate) use history::commit_info;
 pub use history::{commit_detail, commit_file_diff, file_history, history, history_stamp, CommitDetail, CommitInfo};
 
 mod history_edit;
+mod linked;
 mod merge;
 mod operation;
 mod staging;
-mod worktrees;
 pub use staging::{change_index, change_index_hunks, staging_diff, HunkSpan, StageDiff, StageSide};
-pub use worktrees::{
-  add_detached_worktree, add_worktree, add_worktree_at_commit, branch_changes, branch_commit_id, head_commit_id, local_changes, remove_worktree,
-  worktree_parent, worktrees, Worktree,
-};
 
 pub use history_edit::{
   commit_sequence, history_head, rebase_onto, reset_to_commit, rewrite_commit_sequence, CommitSequence, HistoryHead, ResetMode, RewriteCommit,
@@ -90,7 +86,7 @@ pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchR
 
 // The working tree's state: what changed, what waits to be synchronized and what is ignored.
 mod status;
-pub use status::{line_counts, quick_status, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
+pub use status::{checked_out_branch, line_counts, quick_status, summary, Change, ChangeKind, IgnoreRules, Summary, Sync};
 
 // Patches and file versions of the working tree.
 mod diff;

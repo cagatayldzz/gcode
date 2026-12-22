@@ -16,7 +16,7 @@ fn an_added_project_stays_listed() {
   assert_eq!(ProjectList::load(&file), projects);
   // What the project's dialog keeps is saved with it.
   let kept = &mut projects.projects[1];
-  (kept.pinned, kept.worktree_setup, kept.worktree_teardown) = (true, "make deps".into(), "make stop".into());
+  kept.pinned = true;
   kept.disabled_assistants = vec!["other".into()];
   projects.save(&file).unwrap();
   assert_eq!(ProjectList::load(&file), projects);

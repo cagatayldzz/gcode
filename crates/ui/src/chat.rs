@@ -113,8 +113,6 @@ pub(crate) struct Chat {
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
   generation: u64,
   _reading: Option<Task<()>>,
-  /// Making the branch of a worktree whose code changed.
-  _branching: Option<Task<()>>,
   _input: Subscription,
   /// Typing in the model search redraws the card.
   _model_search: Subscription,
@@ -329,7 +327,6 @@ impl Chat {
       sources_all: false,
       generation: 0,
       _reading: None,
-      _branching: None,
       _input: subscription,
       _model_search: search_subscription,
     }
@@ -355,6 +352,16 @@ impl Chat {
   /// The name of an added account, while it is still set up.
   fn account_name(&self, id: &str, cx: &App) -> Option<String> {
     self.settings.read(cx).preferences.agents.account(id).map(|account| account.name.clone())
+  }
+
+  /// A conversation from a folder that is gone, such as a removed worktree, goes on in its project. The assistant's session was
+  /// tied to that folder, so a new one starts.
+  pub fn leave_missing_folder(&mut self) {
+    let conversation = &mut self.conversation;
+    if conversation.folder != conversation.project && !conversation.folder.is_dir() && conversation.project.is_dir() {
+      conversation.folder = conversation.project.clone();
+      conversation.session = None;
+    }
   }
 
   /// Sends what is written in the box.
@@ -425,7 +432,6 @@ impl Chat {
             return false;
           }
           let ended = matches!(event, Event::Closed(_));
-          let turn_over = matches!(event, Event::Finished { .. } | Event::Closed(_));
           // Only these change what the list of conversations shows.
           let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
           // A reader who scrolled up stays there.
@@ -434,9 +440,6 @@ impl Chat {
             this.process = None;
           }
           this.conversation.apply(event);
-          if turn_over {
-            this.branch_if_changed(cx);
-          }
           if follow {
             this.scroll.scroll_to_bottom();
           }
@@ -450,30 +453,6 @@ impl Chat {
           break;
         }
       }
-    }));
-  }
-
-  /// Gives a worktree that has no branch yet its branch, if the turn changed something. Git runs off the interface thread.
-  fn branch_if_changed(&mut self, cx: &mut Context<Self>) {
-    let Some(pending) = self.conversation.pending_branch.clone() else { return };
-    let (folder, written) = (self.conversation.folder.clone(), self.conversation.changed);
-    let work =
-      cx.background_executor().spawn(async move { ws_git::branch_changes(&folder, &pending.name, &pending.base, &pending.baseline, written) });
-    self._branching = Some(cx.spawn(async move |this, cx| {
-      let made = work.await;
-      let _ = this.update(cx, |this, cx| match made {
-        Ok(true) => {
-          this.conversation.pending_branch = None;
-          this.conversation.changed = true;
-          this.changed(cx);
-        }
-        Ok(false) => {}
-        // The branch stays pending, so the next turn tries again.
-        Err(error) => {
-          this.conversation.items.push(Item::Notice { text: format!("Could not create the branch: {error}") });
-          this.changed(cx);
-        }
-      });
     }));
   }
 

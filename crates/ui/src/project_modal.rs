@@ -74,14 +74,12 @@ impl ProjectModal {
     project
   }
 
-  /// Puts the project back to what a newly added one has, including which assistants it offers and its worktree commands.
+  /// Puts the project back to what a newly added one has, including which assistants it offers.
   fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     (self.draft.icon, self.draft.color) = (None, None);
     self.draft.disabled_assistants.clear();
     let folder = self.draft.folder_name();
     self.name.update(cx, |input, cx| input.set_value(folder, window, cx));
-    self.draft.worktree_setup.clear();
-    self.draft.worktree_teardown.clear();
     cx.notify();
   }
 
@@ -137,12 +135,8 @@ impl Render for ProjectModal {
     let edited = self.edited(cx);
     let changed = edited != self.saved;
     let defaults = Project { path: edited.path.clone(), ..Project::new(edited.path.clone()) };
-    let at_defaults = edited.name.is_none()
-      && edited.icon == defaults.icon
-      && edited.color == defaults.color
-      && edited.disabled_assistants.is_empty()
-      && edited.worktree_setup.is_empty()
-      && edited.worktree_teardown.is_empty();
+    let at_defaults =
+      edited.name.is_none() && edited.icon == defaults.icon && edited.color == defaults.color && edited.disabled_assistants.is_empty();
     let chip = |text: String| div().px_2().py_1().rounded_full().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(text);
     let card = || v_flex().rounded_lg().border_1().border_color(palette.border);
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
@@ -206,7 +200,7 @@ impl Render for ProjectModal {
               })),
           )
           .child(div().flex_1())
-          .child(note("Files and worktrees stay on disk")),
+          .child(note("Files stay on disk")),
       );
     v_flex()
       .child(

@@ -27,7 +27,7 @@ impl Render for ShortcutList {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let query = self.search.read(cx).value().trim().to_lowercase();
-    let rows: Vec<Div> = command_catalog::catalog(true)
+    let rows: Vec<Div> = command_catalog::catalog()
       .into_iter()
       .filter(|spec| query.is_empty() || spec.title.to_lowercase().contains(&query))
       .filter_map(|spec| {

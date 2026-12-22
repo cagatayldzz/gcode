@@ -93,14 +93,14 @@ fn entry(spec: Spec) -> Entry {
   }
 }
 
-/// The English titles of every palette command, with the worktree command included.
+/// The English titles of every palette command, as the catalog lists them.
 pub(crate) fn command_english_titles() -> Vec<&'static str> {
-  catalog(true).into_iter().filter(|spec| spec.palette).map(|spec| spec.title).collect()
+  catalog().into_iter().filter(|spec| spec.palette).map(|spec| spec.title).collect()
 }
 
 /// The commands the palette lists, as entries.
-fn commands(worktrees: bool) -> Vec<Entry> {
-  catalog(worktrees).into_iter().filter(|spec| spec.palette).map(entry).collect()
+fn commands() -> Vec<Entry> {
+  catalog().into_iter().filter(|spec| spec.palette).map(entry).collect()
 }
 
 impl CommandPalette {
@@ -108,7 +108,6 @@ impl CommandPalette {
   pub fn new(
     projects: Vec<(PathBuf, String)>,
     open: Option<&Path>,
-    worktrees: bool,
     favorites: Vec<String>,
     locale: crate::strings::Locale,
     window: &mut Window,
@@ -126,7 +125,7 @@ impl CommandPalette {
       })
       .collect();
     // The titles are shown in the interface language; the English ones are still found by typing them.
-    let mut commands = commands(worktrees);
+    let mut commands = commands();
     for entry in &mut commands {
       entry.label = crate::strings::command_title(locale, entry.english).into();
     }

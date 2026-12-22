@@ -69,7 +69,7 @@ pub(crate) fn spec(title: &'static str, keywords: &'static [&'static str], actio
 
 /// Every command, in the order the menus and the palette list them. The worktree command is left out while the Worktrees setting is
 /// off.
-pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
+pub(crate) fn catalog() -> Vec<Spec> {
   let mut commands = vec![
     spec("Go to File", &["open", "quick", "find file"], GoToFile).menu("File", "Go to File…", 1).key("cmd-p", None),
     spec("Search in Project", &["find", "grep", "replace"], SearchProject)
@@ -81,7 +81,6 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
     spec("New Thread", &["conversation", "chat", "session", "assistant"], crate::NewThread).key("cmd-shift-o", None),
     spec("Maximize Panel", &["split", "second", "side", "restore", "full"], crate::ToggleSplitMaximize).key("cmd-alt-e", None),
     spec("Expand Editor Group", &["split", "widen", "maximize", "narrow"], crate::ToggleSplitExpand).key("cmd-alt-enter", None),
-    spec("Git: Manage Worktrees", &["worktree", "branch", "project"], crate::ShowWorktrees),
     spec("Git: Search Commit Messages", &["log", "history", "find", "grep"], crate::SearchCommitMessages),
     spec("Git: Search Commit Changes", &["pickaxe", "history", "who added", "removed", "grep"], crate::SearchCommitChanges),
     spec("Git: Submodules", &["submodule", "vendor", "update", "init"], crate::ShowSubmodules),
@@ -192,16 +191,13 @@ pub(crate) fn catalog(worktrees: bool) -> Vec<Spec> {
   ]);
   commands.push(spec("Command Palette", &[], OpenCommandPalette).hidden().menu("View", "Command Palette…", 0).key("cmd-shift-p", None));
   commands.push(spec("Quit", &[], Quit).hidden().key("cmd-q", None));
-  if !worktrees {
-    commands.retain(|spec| spec.title != "Git: Manage Worktrees");
-  }
   commands
 }
 
 /// The items of one menu, in order, with a separator between groups.
 pub(crate) fn menu_items(menu: &str) -> Vec<MenuItem> {
   let mut slots: Vec<(Slot, Box<dyn Action>)> =
-    catalog(true).into_iter().filter_map(|spec| spec.menu.filter(|slot| slot.menu == menu).map(|slot| (slot, spec.action))).collect();
+    catalog().into_iter().filter_map(|spec| spec.menu.filter(|slot| slot.menu == menu).map(|slot| (slot, spec.action))).collect();
   // The sort is stable, so items of a group keep the order of the list.
   slots.sort_by_key(|(slot, _)| slot.group);
   let mut items = Vec::new();
@@ -226,7 +222,7 @@ pub struct ShippedKey {
 
 /// The keys the commands ship with.
 pub fn shipped_keys() -> Vec<ShippedKey> {
-  catalog(true)
+  catalog()
     .into_iter()
     .flat_map(|spec| spec.keys.into_iter().map(move |key| ShippedKey { keys: key.keys, context: key.context, action: spec.action.boxed_clone() }))
     .collect()
@@ -246,7 +242,7 @@ pub struct Summary {
 
 /// Every command in short form.
 pub fn summaries() -> Vec<Summary> {
-  catalog(true)
+  catalog()
     .into_iter()
     .map(|spec| Summary {
       title: spec.title,

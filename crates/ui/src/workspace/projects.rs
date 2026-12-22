@@ -289,8 +289,6 @@ impl Workspace {
       project.icon = edited.icon;
       project.color = edited.color;
       project.disabled_assistants = edited.disabled_assistants;
-      project.worktree_setup = edited.worktree_setup;
-      project.worktree_teardown = edited.worktree_teardown;
     }
     self.persist_projects(cx);
     cx.notify();
@@ -318,7 +316,6 @@ impl Workspace {
       crate::failures::save_failed("the environments", error, cx);
     }
     crate::recent::forget_project(&self.profile.id, path, cx);
-    self.refresh_worktree_parents();
     cx.notify();
   }
 
@@ -369,12 +366,9 @@ impl Workspace {
     self.activity_drawer = activity_drawer;
     self.shown_chat = shown_chat;
     if let Some(composer) = composer {
-      let starting = composer.progress.is_some();
       self.composer = Some(composer);
-      // A conversation that is starting keeps its project; a written one moves to the chosen project.
-      if !starting {
-        self.open_composer(path, window, cx);
-      }
+      // A written conversation moves to the chosen project.
+      self.open_composer(path, window, cx);
     }
     cx.notify();
   }

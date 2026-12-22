@@ -223,6 +223,13 @@ pub fn summary(path: &Path) -> Option<Summary> {
   Some(Summary { branch, changes, sync, operation: Operation::read(&repository), status_error })
 }
 
+/// The branch checked out in a folder; `None` outside a repository or while no branch is checked out.
+pub fn checked_out_branch(path: &Path) -> Option<String> {
+  let repository = Repository::discover(path).ok()?;
+  let head = repository.find_reference("HEAD").ok()?;
+  head.symbolic_target().ok().flatten()?.strip_prefix("refs/heads/").map(str::to_owned)
+}
+
 /// What the project menu shows beside a project: how many files have changes, and whether commits are waiting to be pushed
 /// (the branch is ahead of its remote, or was never published while the repository has a remote). `None` outside a repository, and
 /// when the state could not be read: no badge is better than a wrong "clean" one.
