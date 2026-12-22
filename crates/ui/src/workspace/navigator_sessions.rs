@@ -376,7 +376,9 @@ impl Workspace {
       Status::Draft | Status::Done => (Some(age.clone().into()), muted),
     };
     // The tile of the card: the project's letter, or a speech bubble for a conversation without a project.
-    let tile = div().size_8().flex().items_center().justify_center().rounded_lg().bg(crate::theme::raised(palette.surface_alt, cx));
+    // Framed, since its fill is the column's own color in the light themes.
+    let tile = div().size_8().flex().items_center().justify_center().rounded_lg().border_1().border_color(palette.border);
+    let tile = tile.bg(crate::theme::raised(palette.surface_alt, cx));
     let tile = match look.clone() {
       Some(look) => tile.font_weight(FontWeight::SEMIBOLD).text_color(look.text).when_some(look.fill, |tile, fill| tile.bg(fill)).child(look.letter),
       None => tile.child(Icon::empty().path("icons/message-square.svg").size_4().text_color(muted)),

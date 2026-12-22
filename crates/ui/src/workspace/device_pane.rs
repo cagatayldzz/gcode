@@ -133,6 +133,8 @@ impl Render for DeviceSetup {
             .child(
               div()
                 .flex_1()
+                // Without it a flex child is as wide as its text on one line, which ran out of the dialog.
+                .min_w_0()
                 .text_color(muted)
                 .child("Open simulators and emulators in the second editor group, whether they run here or on another machine."),
             )

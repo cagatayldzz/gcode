@@ -212,7 +212,7 @@ impl Workspace {
             let workspace = workspace.clone();
             Button::new("pull-requests-refresh")
               .outline()
-              .icon(Icon::empty().path("icons/refresh-cw.svg"))
+              .icon(Icon::empty().path("icons/rotate-cw.svg"))
               .tooltip("Refresh")
               .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.load_pull_requests(true, cx)))
           };

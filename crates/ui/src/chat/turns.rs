@@ -1,0 +1,471 @@
+//! The transcript: each message, answer, thought and the work between them.
+
+use super::*;
+
+/// One round of the dots that say the assistant is busy.
+pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
+
+/// Nine small dots that light up in turn while the assistant is busy.
+pub(super) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
+  div().flex_none().size_3().with_animation(id, Animation::new(DOTS_CYCLE).repeat(), move |grid, delta| {
+    let rows = (0..3).map(|row| {
+      let dots = (0..3).map(|column| {
+        // The light runs along the diagonals.
+        let phase = (delta - (row + column) as f32 / 6.).rem_euclid(1.);
+        div().size(rems(0.1875)).rounded_full().bg(color.opacity(0.25 + 0.75 * (1. - phase)))
+      });
+      h_flex().justify_between().children(dots)
+    });
+    grid.child(v_flex().size_full().justify_between().children(rows))
+  })
+}
+
+/// When something was said, as a person would say it: "today at 9:47 PM", "yesterday at 9:47 PM", or the date and the time.
+/// The second text is the full date, for a tooltip. The times are the computer's local time.
+pub(super) fn said_at(at: u64) -> (String, String) {
+  let zone = jiff::tz::TimeZone::system();
+  let Some(moment) = jiff::Timestamp::from_second(at as i64).ok().map(|stamp| stamp.to_zoned_datetime(zone.clone())) else {
+    return (age(Duration::from_secs(now().saturating_sub(at))), String::new());
+  };
+  let today = jiff::Timestamp::now().to_zoned_datetime(zone).date();
+  let time = moment.strftime("%-I:%M %p").to_string();
+  let text = match today.since(moment.date()).map(|span| span.get_days()) {
+    Ok(0) => format!("today at {time}"),
+    Ok(1) => format!("yesterday at {time}"),
+    _ if moment.year() == today.year() => format!("{} at {time}", moment.strftime("%-d %b")),
+    _ => format!("{} at {time}", moment.strftime("%-d %b %Y")),
+  };
+  (text, moment.strftime("%-I:%M %p, %-d %B %Y").to_string())
+}
+
+/// The time of a message at the end of its actions: a clock, the words, and the full date as a tooltip.
+pub(super) fn said(id: String, at: u64, cx: &App) -> Stateful<Div> {
+  let (text, full) = said_at(at);
+  let muted = cx.theme().muted_foreground;
+  h_flex()
+    .id(SharedString::from(id))
+    .gap_1()
+    .items_center()
+    .text_xs()
+    .text_color(muted)
+    .child(Icon::empty().path("icons/clock.svg").size_3().flex_none())
+    .child(text)
+    .when(!full.is_empty(), |row| row.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)))
+}
+
+/// How long the assistant worked, as a timer and the seconds.
+pub(super) fn took_for(id: String, seconds: u64, cx: &App) -> Stateful<Div> {
+  let muted = cx.theme().muted_foreground;
+  h_flex()
+    .id(SharedString::from(id))
+    .gap_1()
+    .items_center()
+    .text_xs()
+    .text_color(muted)
+    .child(Icon::empty().path("icons/timer.svg").size_3().flex_none())
+    .child(format!("{seconds}s"))
+    .tooltip(move |window, cx| Tooltip::new(format!("Worked for {seconds} seconds")).build(window, cx))
+}
+
+impl Chat {
+  /// A button that copies a message; a check stands in its place for a moment, as in the Git panel.
+  pub(super) fn copy_button(&self, id: String, text: String, cx: &mut Context<Self>) -> Button {
+    let id = SharedString::from(id);
+    let copied = self.copied.as_ref() == Some(&id);
+    let pressed = id.clone();
+    Button::new(id)
+      .ghost()
+      .xsmall()
+      .icon(Icon::empty().path(if copied { "icons/check.svg" } else { "icons/copy.svg" }))
+      .tooltip(if copied { "Copied" } else { "Copy" })
+      .on_click(cx.listener(move |this, _, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        this.copied = Some(pressed.clone());
+        // The copy icon comes back after a moment; the task is the chat's own, so a newer press replaces it.
+        this.copied_reset = Some(cx.spawn(async move |this, cx| {
+          cx.background_executor().timer(Duration::from_millis(1500)).await;
+          let _ = this.update(cx, |this, cx| {
+            this.copied = None;
+            cx.notify();
+          });
+        }));
+        cx.notify();
+      }))
+  }
+
+  /// Text of the assistant. Pictures are not fetched: a reply must not make the app contact an address. A finished selection is
+  /// offered for quoting, and a right click has the menu of selected text.
+  pub(super) fn markdown(id: String, text: String, cx: &mut Context<Self>) -> impl IntoElement {
+    let chat = cx.entity().downgrade();
+    // The Kit's base view: the component one does not report what is selected.
+    let view = gpui_kit::base::TextView::markdown(SharedString::from(id.clone()), text)
+      .selectable(true)
+      .image_source(|_| ImageSource::Resource(Resource::Path(PathBuf::new().into())))
+      .on_selection_change(move |selection, _, cx| {
+        let selected = selection.filter(|found| !found.text.is_empty()).and_then(|found| Some((found.text.clone(), found.position?)));
+        let _ = chat.update(cx, |chat, cx| {
+          chat.selected = selected;
+          cx.notify();
+        });
+      });
+    div().id(SharedString::from(format!("{id}-menu"))).child(view).context_menu(|menu, _, _| {
+      // An answer is only read, so cutting and pasting are shown but not offered.
+      menu
+        .item(PopupMenuItem::new("Cut").action(Box::new(Cut)).disabled(true))
+        .item(PopupMenuItem::new("Copy").action(Box::new(Copy)))
+        .item(PopupMenuItem::new("Paste").action(Box::new(Paste)).disabled(true))
+        .item(PopupMenuItem::new("Select All").action(Box::new(SelectAll)))
+    })
+  }
+
+  /// One turn: what the user said, what the assistant did and answered.
+  pub(super) fn render_turn(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let muted = cx.theme().muted_foreground;
+    let working = last && self.conversation.working;
+    let name = self.assistant(cx).map_or_else(|| "Assistant".to_string(), |assistant| assistant.name);
+    let tools: Vec<&Item> = items.iter().filter(|item| matches!(item, Item::Tool { .. })).collect();
+    let took = items.iter().find_map(|item| match item {
+      Item::Worked { milliseconds } => Some(*milliseconds / 1000),
+      _ => None,
+    });
+    let mut shown: Vec<AnyElement> = Vec::new();
+    // The answer's text and its actions form one block.
+    let mut answer: Vec<AnyElement> = Vec::new();
+    let mut replies = String::new();
+    let mut answered = 0;
+    let mut replied = 0;
+    let mut asked: Option<String> = None;
+    for (offset, item) in items.iter().enumerate() {
+      let at = start + offset;
+      match item {
+        Item::User { text, at: when } => {
+          asked = Some(text.clone());
+          let edited = text.clone();
+          // The pictures of the message show above its text instead of as `@path` words.
+          let (pictures, words) = split_pictures(text, &self.conversation.folder);
+          let gallery = self.render_gallery(at, pictures, cx);
+          let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
+            .ghost()
+            .xsmall()
+            .icon(Icon::empty().path("icons/pencil.svg"))
+            .tooltip("Edit and send again")
+            .on_click(cx.listener(move |this, _, window, cx| this.rewrite(edited.clone(), window, cx)));
+          let group = SharedString::from(format!("chat-message-{at}"));
+          shown.push(
+            v_flex()
+              .id(group.clone())
+              .group(group.clone())
+              .items_end()
+              .gap_1()
+              // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
+              .children(gallery)
+              .when(!words.is_empty(), |column| {
+                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_2xl().bg(cx.theme().primary.opacity(0.14)).child(
+                  v_flex().gap_1p5().children(cite::parts(&words).into_iter().map(|part| {
+                    match part {
+                      cite::Part::Words(words) => div().child(words),
+                      // A quote is a quiet line of its own above the words about it.
+                      cite::Part::Quote(quote) => div()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_md()
+                        .bg(cx.theme().foreground.opacity(0.08))
+                        .text_size(FONT_SIZE_SM)
+                        .text_color(muted)
+                        .truncate()
+                        .child(quote.split_whitespace().collect::<Vec<_>>().join(" ")),
+                    }
+                  })),
+                ))
+              })
+              .child(
+                h_flex()
+                  .gap_1()
+                  .items_center()
+                  .text_color(muted)
+                  // The actions stay out of the way until the message is pointed at.
+                  .opacity(0.)
+                  .group_hover(group, |row| row.opacity(1.))
+                  .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
+                  .child(edit)
+                  .child(said(format!("chat-said-{at}"), *when, cx)),
+              )
+              .into_any_element(),
+          );
+          // What the assistant did comes under the message, over its answer.
+          if !tools.is_empty() || took.is_some() || working {
+            shown.push(self.render_work(start, &name, &tools, took, working, cx));
+          }
+        }
+        Item::Thought { text } => answer.push(self.render_thought(at, text.clone(), false, cx)),
+        Item::Reply { text, at: when } => {
+          replied = *when;
+          replies.push_str(text);
+          replies.push_str("\n\n");
+          answered = at;
+          answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element());
+        }
+        Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
+        Item::Tool { .. } | Item::Worked { .. } => {}
+      }
+    }
+    if working && !self.conversation.pondering.is_empty() {
+      answer.push(self.render_thought(start, self.conversation.pondering.clone(), true, cx));
+    }
+    if working && !self.conversation.writing.is_empty() {
+      answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
+    }
+    if !working && !replies.is_empty() {
+      let retry = asked.map(|message| {
+        Button::new(SharedString::from(format!("chat-retry-{answered}")))
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path("icons/rotate-cw.svg"))
+          .tooltip("Ask again")
+          .disabled(self.conversation.working)
+          .on_click(cx.listener(move |this, _, _, cx| this.send(message.clone(), cx)))
+      });
+      // Replying puts this answer above the box; the next message quotes it.
+      let quoted = replies.trim_end().to_string();
+      let reply = Button::new(SharedString::from(format!("chat-reply-to-{answered}")))
+        .ghost()
+        .xsmall()
+        .icon(Icon::empty().path("icons/reply.svg"))
+        .tooltip("Reply to this response")
+        .on_click(cx.listener(move |this, _, window, cx| {
+          this.replying = Some(quoted.clone());
+          this.focus(window, cx);
+          cx.notify();
+        }));
+      // The newest answer keeps its actions in sight; older ones show them under the pointer.
+      let group = SharedString::from(format!("chat-answer-{start}"));
+      answer.push(
+        h_flex()
+          .gap_2()
+          .items_center()
+          .text_color(muted)
+          .when(!last, |row| row.opacity(0.).group_hover(group.clone(), |row| row.opacity(1.)))
+          .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
+          .children(retry)
+          .child(reply)
+          .children(took.map(|seconds| took_for(format!("chat-took-{answered}"), seconds, cx)))
+          .child(said(format!("chat-said-{answered}"), replied, cx))
+          .into_any_element(),
+      );
+      shown.push(v_flex().id(group.clone()).group(group).gap_3().children(std::mem::take(&mut answer)).into_any_element());
+    }
+    shown.extend(answer);
+    // What the turn changed, once it is over.
+    let written = written_in(items, &self.conversation.folder);
+    if !working && !written.is_empty() {
+      shown.push(self.render_written(start, written, cx));
+    }
+    shown
+  }
+
+  /// A summary of what the assistant thought, folded to its first line until clicked; while it arrives (`live`) all of it shows.
+  pub(super) fn render_thought(&self, at: usize, text: String, live: bool, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let open = live || self.open_thoughts.contains(&at);
+    let preview = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
+    let head = h_flex()
+      .id(SharedString::from(format!("chat-thought-{at}")))
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .child(Icon::empty().path("icons/brain.svg").size_3p5().flex_none())
+      .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(if live { "Thinking" } else { "Thought" }))
+      .when(live, |row| row.child(thinking_dots("chat-pondering", cx.theme().primary)))
+      .when(!open, |row| row.child(div().flex_1().min_w_0().truncate().child(preview)))
+      .when(!live, |row| {
+        row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5().flex_none()).cursor_pointer().on_click(
+          cx.listener(move |this, _, _, cx| {
+            // As with the list of tools, unfolding must not push its own line out of sight.
+            this.following = false;
+            if !this.open_thoughts.insert(at) {
+              this.open_thoughts.remove(&at);
+            }
+            cx.notify();
+          }),
+        )
+      });
+    v_flex()
+      .gap_1()
+      .child(head)
+      .when(open, |column| column.child(div().pl_6().text_size(FONT_SIZE_SM).text_color(muted).child(text)))
+      .into_any_element()
+  }
+
+  /// The line that says how long the assistant worked, opening to the tools it used.
+  pub(super) fn render_work(&self, turn: usize, name: &str, tools: &[&Item], took: Option<u64>, working: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    // The tools stay folded, also while the assistant works, so that the transcript does not move; a click opens them.
+    let open = self.open_turns.contains(&turn);
+    // Nothing has come of the turn yet: it is being thought about.
+    let thinking = working && tools.is_empty() && self.conversation.writing.is_empty() && self.conversation.pondering.is_empty();
+    let title = match took {
+      Some(seconds) if !working => format!("{name} worked for {seconds}s"),
+      _ if thinking => "Thinking…".to_string(),
+      _ if working => format!("{name} is working…"),
+      _ => format!("{name} worked"),
+    };
+    let header = h_flex()
+      .id(SharedString::from(format!("chat-work-{turn}")))
+      .h_7()
+      .px_3()
+      .gap_2()
+      .items_center()
+      .rounded_full()
+      .border_1()
+      .border_color(palette.border)
+      .bg(crate::theme::raised(palette.surface_alt, cx))
+      .cursor_pointer()
+      .hover(|row| row.bg(palette.hover))
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .map(|row| match working {
+        true => row.child(thinking_dots("chat-thinking", cx.theme().primary)),
+        false => row.child(Icon::empty().path("icons/sparkles.svg").size_3p5().flex_none().text_color(cx.theme().warning)),
+      })
+      .child(title)
+      .when(!tools.is_empty(), |row| row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5()))
+      .on_click(cx.listener(move |this, _, _, cx| {
+        // Opening the list at the end of the conversation must not push its own line out of sight.
+        this.following = false;
+        // Inserting reports whether the list was folded; if it was not, this click folds it again.
+        if !this.open_turns.insert(turn) {
+          this.open_turns.remove(&turn);
+        }
+        cx.notify();
+      }));
+    let rows = tools.iter().filter_map(|item| match item {
+      Item::Tool { name, summary, output, failed, .. } => Some(
+        h_flex()
+          .h_7()
+          .px_3()
+          .gap_2()
+          .items_center()
+          .text_size(FONT_SIZE_SM)
+          .child(div().size_3p5().flex_none().map(|mark| match (failed, output.is_some()) {
+            (true, _) => mark.child(Icon::new(IconName::Close).size_3p5().text_color(cx.theme().danger)),
+            (false, true) => mark.child(Icon::new(IconName::Check).size_3p5().text_color(cx.theme().success)),
+            (false, false) => mark,
+          }))
+          .child(Label::new(name.clone()).flex_none().font_weight(FontWeight::MEDIUM))
+          .child(Label::new(summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(muted)),
+      ),
+      _ => None,
+    });
+    v_flex()
+      .items_start()
+      .gap_2()
+      .child(header)
+      .when(open && !tools.is_empty(), |column| {
+        column.child(v_flex().w_full().py_1().rounded_lg().border_1().border_color(palette.border).children(rows))
+      })
+      .into_any_element()
+  }
+
+  /// The pictures of a sent message as one rounded block: a single picture is large, several sit side by side in rows of two or three.
+  /// A click on one shows it large.
+  pub(super) fn render_gallery(&self, at: usize, pictures: Vec<PathBuf>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if pictures.is_empty() {
+      return None;
+    }
+    let palette = colors(cx);
+    // The tile size follows the count, so that the block keeps a similar width however many pictures were sent.
+    let columns = match pictures.len() {
+      1 => 1,
+      2..=4 => 2,
+      _ => 3,
+    };
+    let (width, height) = match columns {
+      1 => (GALLERY_WIDTH, GALLERY_WIDTH * 0.7),
+      2 => (GALLERY_WIDTH / 2., GALLERY_WIDTH * 0.35),
+      _ => (GALLERY_WIDTH / 3., GALLERY_WIDTH * 0.3),
+    };
+    let rows: Vec<AnyElement> = pictures
+      .chunks(columns)
+      .enumerate()
+      .map(|(row, chunk)| {
+        let tiles = chunk.iter().map(|path| {
+          let shown = path.clone();
+          div()
+            .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
+            .w(rems(width))
+            .h(rems(height))
+            .flex_none()
+            .overflow_hidden()
+            .cursor_pointer()
+            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+              this.preview = Some(shown.clone());
+              cx.notify();
+            }))
+        });
+        h_flex().id(SharedString::from(format!("chat-sent-{at}-row-{row}"))).gap_px().bg(palette.border).children(tiles).into_any_element()
+      })
+      .collect();
+    // The hairlines between the tiles are the block's own border color showing through the gaps.
+    Some(
+      v_flex().gap_px().rounded_xl().overflow_hidden().border_1().border_color(palette.border).bg(palette.border).children(rows).into_any_element(),
+    )
+  }
+
+  /// Puts an earlier message back into the box, to be changed and sent as a new one.
+  pub(super) fn rewrite(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+    self.input.update(cx, |input, cx| input.set_value(message, window, cx));
+    self.focus(window, cx);
+    cx.notify();
+  }
+
+  /// The files a turn wrote, under its answer: each opens, and the changes of the folder can be reviewed.
+  pub(super) fn render_written(&self, turn: usize, files: Vec<PathBuf>, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let heading = format!("{} {} changed", files.len(), if files.len() == 1 { "file" } else { "files" });
+    let rows = files.into_iter().map(|path| {
+      let shown = path.strip_prefix(&self.conversation.folder).unwrap_or(&path).display().to_string();
+      h_flex()
+        .id(SharedString::from(format!("chat-written-{turn}-{}", path.display())))
+        .h_7()
+        .px_3()
+        .gap_2()
+        .items_center()
+        .cursor_pointer()
+        .hover(|row| row.bg(palette.hover))
+        .child(Icon::empty().path("icons/file.svg").size_3p5().flex_none().text_color(muted))
+        .child(div().min_w_0().truncate().child(shown))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(path.clone()))))
+    });
+    let rows: Vec<_> = rows.collect();
+    v_flex()
+      .rounded_lg()
+      .border_1()
+      .border_color(palette.border)
+      .overflow_hidden()
+      .text_size(FONT_SIZE_SM)
+      .child(
+        h_flex()
+          .h_8()
+          .pl_3()
+          .pr_1()
+          .items_center()
+          .justify_between()
+          .bg(crate::theme::raised(palette.surface_alt, cx))
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+          .child(
+            Button::new(SharedString::from(format!("chat-review-{turn}")))
+              .ghost()
+              .xsmall()
+              .cursor_pointer()
+              .label("Review changes")
+              .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
+          ),
+      )
+      .child(v_flex().py_1().children(rows))
+      .into_any_element()
+  }
+}
