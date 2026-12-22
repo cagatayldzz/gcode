@@ -54,7 +54,7 @@ impl Workspace {
       .into_iter()
       .map(|chat| {
         let before = chat.read(cx).chosen_status();
-        chat.update(cx, |chat, cx| chat.set_status(ws_conversation::Status::Done, cx));
+        chat.update(cx, |chat, cx| chat.set_status(chat.conversation.approved(), cx));
         (chat, UndoChange::Status(before))
       })
       .collect();
@@ -134,7 +134,7 @@ impl Workspace {
   }
 
   /// Opens the window for a new conversation in the project chosen in the project menu, else in the open project. With no project at
-  /// all it belongs to none, and so it does when "No project" is the one chosen.
+  /// all it belongs to none, and so it does when "No project" is the one chosen. The project is put on its main branch.
   pub(super) fn new_thread(&mut self, _: &crate::NewThread, window: &mut Window, cx: &mut Context<Self>) {
     // A single chosen project is the one; with several chosen, or none, the open project is.
     let chosen = match self.navigator_project_filter.as_slice() {
@@ -142,7 +142,10 @@ impl Workspace {
       _ => None,
     };
     match chosen.or_else(|| self.projects.active.clone()) {
-      Some(project) if project != threads_dir() => self.open_composer(project, window, cx),
+      Some(project) if project != threads_dir() => {
+        self.open_composer(project.clone(), window, cx);
+        self.switch_to_main(project, window, cx);
+      }
       _ => self.new_thread_without_project(window, cx),
     }
   }

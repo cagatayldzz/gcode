@@ -1,5 +1,6 @@
-//! The two statuses that change the repository: *On branch* commits the work of a conversation to a branch named after the project,
-//! *Merged* merges that branch once the user approves it. Both ask in a dialog first, and the status follows only when Git is done.
+//! The two statuses that change the repository: *On branch* commits the work of a conversation to a branch, *Merged* commits what is
+//! left of finished work and merges that branch into the main one. The branch is the checked-out one when that is not the main one,
+//! else a new one named after the project. Both ask in a dialog first, and the status follows only when Git is done.
 
 use super::commit_box::commit_key_store;
 use super::*;
@@ -24,6 +25,17 @@ struct BranchPlan {
   branch: String,
   base: String,
   offers: Vec<Offer>,
+  /// How many commits the branch already has that its base lacks.
+  commits: usize,
+}
+
+/// What follows once the work is committed to its branch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+  /// The conversation stands at *On branch*.
+  Wait,
+  /// The branch is merged at once: the user confirmed both together.
+  Merge,
 }
 
 /// The list of changed files in the dialog, with a box to tick for each.
@@ -78,33 +90,42 @@ fn settled(path: &Path) -> PathBuf {
   resolved.unwrap_or_else(|| path.to_owned())
 }
 
-/// Reads what can be committed: the changed files of the folder, those the conversation wrote (`own`) ticked. `others` are the files
+/// Reads what can be committed: the changed files of the folder that the branch lacks, those of the conversation (`own`) ticked. `others` are the files
 /// other open conversations of the same folder wrote.
 fn plan_branch(folder: &Path, open: Option<WorkBranch>, code: &str, own: &[PathBuf], others: &[PathBuf]) -> Result<BranchPlan, String> {
   let current = ws_git::checked_out_branch(folder).ok_or("Open a Git repository with a branch checked out first.")?;
   // Further work goes on top of the branch that still waits, unless somebody removed it.
   let open = open.filter(|open| ws_git::has_branch(folder, &open.name));
+  let main = ws_git::main_branch(folder).unwrap_or_else(|| current.clone());
   let (branch, base) = match open {
     Some(open) => (open.name, open.base),
-    None => (ws_git::next_work_branch(folder, code)?, current),
+    // A branch the user opened for the work is the branch of the work.
+    None if current != main => (current.clone(), main),
+    None => (ws_git::next_work_branch(folder, code)?, current.clone()),
   };
   let summary = ws_git::summary(folder).ok_or("The changes of the project could not be read.")?;
   if !summary.is_known() {
     return Err("The changes of the project could not be read. Refresh and try again.".into());
   }
-  if summary.changes.is_empty() {
-    return Err("There are no uncommitted changes to put on a branch.".into());
-  }
+  let exists = ws_git::has_branch(folder, &branch);
+  let commits = if exists { ws_git::review_branch(folder, &branch, &base)?.commits } else { 0 };
   let root = ws_git::repository_root(folder)?;
   let own: HashSet<PathBuf> = own.iter().map(|path| settled(path)).collect();
   let others: HashSet<PathBuf> = others.iter().map(|path| settled(path)).collect();
   // The same check as before a commit message is asked for; it reads the kind and the place, never the value.
-  let paths: Vec<PathBuf> = summary.changes.iter().map(|change| change.path.clone()).collect();
+  let mut paths: Vec<PathBuf> = summary.changes.iter().map(|change| change.path.clone()).collect();
+  // The folder still shows what was committed to a branch that is not checked out, and that needs no second commit.
+  if exists && branch != current {
+    let missing = ws_git::missing_on_branch(folder, &branch, &paths)?;
+    paths.retain(|path| missing.contains(path));
+  }
+  let kept: HashSet<PathBuf> = paths.iter().cloned().collect();
   let findings: HashSet<PathBuf> =
     ws_commitgen::scan_diff(&ws_git::diff_files(folder, &paths)?).into_iter().filter_map(|finding| finding.file).map(PathBuf::from).collect();
   let mut offers: Vec<Offer> = summary
     .changes
     .into_iter()
+    .filter(|change| kept.contains(&change.path))
     .map(|change| {
       let place = settled(&root.join(&change.path));
       let notes = [
@@ -117,7 +138,7 @@ fn plan_branch(folder: &Path, open: Option<WorkBranch>, code: &str, own: &[PathB
     .collect();
   // The conversation's own files come first; the rest are there for what it changed through commands.
   offers.sort_by_key(|offer| !offer.chosen);
-  Ok(BranchPlan { branch, base, offers })
+  Ok(BranchPlan { branch, base, offers, commits })
 }
 
 /// The number with its noun.
@@ -165,20 +186,47 @@ impl Workspace {
     self.branch_jobs.insert(id, job);
   }
 
+  /// Whether a commit message can be written; without a key it says so and opens the page where one is added.
+  fn can_write_message(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    if !self.settings.read(cx).commitgen.needs_api_key() {
+      return true;
+    }
+    window.push_notification(crate::failure("Add your API key to generate commit messages."), cx);
+    self.open_commit_settings(window, cx);
+    false
+  }
+
   /// Asks which files to commit to the branch of a conversation, and does it once the user confirms.
   pub(super) fn ask_to_branch(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
-    if !self.can_change_branch(&chat, window, cx) {
-      return;
-    }
     // Without a key there is no message, so this is settled before anything is asked.
-    if self.settings.read(cx).commitgen.needs_api_key() {
-      window.push_notification(crate::failure("Add your API key to generate commit messages."), cx);
-      self.open_commit_settings(window, cx);
+    if !self.can_change_branch(&chat, window, cx) || !self.can_write_message(window, cx) {
       return;
     }
+    self.plan_work(
+      chat,
+      |this, chat, plan, window, cx| {
+        if plan.offers.is_empty() {
+          window.push_notification(crate::failure("There are no uncommitted changes to put on a branch."), cx);
+        } else {
+          this.confirm_branch(chat, plan, After::Wait, window, cx);
+        }
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Reads in the background what the conversation has to commit and where to, and hands it to `done`.
+  fn plan_work(
+    &mut self,
+    chat: Entity<Chat>,
+    done: impl FnOnce(&mut Self, Entity<Chat>, BranchPlan, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
-    let (own, open) = (conversation.written_files(), conversation.open_branch().cloned());
+    let (own, open) = (conversation.own_files(), conversation.open_branch().cloned());
     let name = self.projects.projects.iter().find(|entry| entry.path == project).map_or_else(|| Project::new(project).name(), Project::name);
     // Files are committed whole, so the user is told when one also holds the unfinished work of another conversation.
     let others: Vec<PathBuf> = self
@@ -186,49 +234,75 @@ impl Workspace {
       .iter()
       .map(|other| &other.read(cx).conversation)
       .filter(|other| other.id != id && other.folder == folder && !other.archived)
-      .filter(|other| !matches!(other.board_status(), Status::Done | Status::Merged))
-      .flat_map(|other| other.written_files())
+      .filter(|other| other.board_status() != Status::Merged)
+      .flat_map(|other| other.own_files())
       .collect();
     self.run_branch_job(
       id,
       move || plan_branch(&folder, open, &ws_git::project_code(&name), &own, &others),
-      move |this, plan, window, cx| this.confirm_branch(chat, plan, window, cx),
+      move |this, plan, window, cx| done(this, chat, plan, window, cx),
       window,
       cx,
     );
   }
 
-  /// The dialog before work is committed to a branch.
-  fn confirm_branch(&mut self, chat: Entity<Chat>, plan: BranchPlan, window: &mut Window, cx: &mut Context<Self>) {
-    let BranchPlan { branch, base, offers } = plan;
-    let title = SharedString::from(format!("Commit this work to {branch}?"));
-    let description = SharedString::from(format!(
-      "The ticked files are committed to {branch} with a generated message; their changes are sent to your commit message service. \
-       {base} gets nothing until you approve the merge, and the files in the folder stay as they are."
-    ));
+  /// The dialog before work is committed to a branch, and with `After::Merge` also merged.
+  fn confirm_branch(&mut self, chat: Entity<Chat>, plan: BranchPlan, after: After, window: &mut Window, cx: &mut Context<Self>) {
+    let BranchPlan { branch, base, offers, commits } = plan;
+    let sent = "with a generated message; their changes are sent to your commit message service.";
+    let (title, description, action) = match after {
+      After::Wait => (
+        format!("Commit this work to {branch}?"),
+        format!("The ticked files are committed to {branch} {sent} {base} gets nothing until you merge."),
+        "Commit to branch",
+      ),
+      After::Merge => {
+        // Commits that are there already go along, whoever made them.
+        let along = if commits > 0 { format!(" {} already on {branch} will be merged too.", counted(commits, "commit")) } else { String::new() };
+        (
+          format!("Merge this work into {base}?"),
+          format!("The ticked files are committed to {branch} {sent} Then {branch} is merged into {base}.{along} Nothing is pushed."),
+          "Merge",
+        )
+      }
+    };
+    let (title, description) = (SharedString::from(title), SharedString::from(description));
     let files = cx.new(|_| FileChoice { offers });
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chat, files, branch, base) = (workspace.clone(), chat.clone(), files.clone(), branch.clone(), base.clone());
-      alert.centered_modal().title(title.clone()).description(description.clone()).child(files.clone()).confirm().ok_text("Commit to branch").on_ok(
+      alert.centered_modal().title(title.clone()).description(description.clone()).child(files.clone()).confirm().ok_text(action).on_ok(
         move |_, window, cx| {
           let chosen = files.read(cx).chosen();
+          let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false };
+          // What is on the branch already can be merged without another commit.
+          if chosen.is_empty() && after == After::Merge && commits > 0 {
+            workspace.update(cx, |this, cx| this.merge_conversation(chat.clone(), target, window, cx));
+            return true;
+          }
           // The dialog stays open until there is something to commit.
           if chosen.is_empty() {
             window.push_notification(crate::failure("Choose at least one file to commit."), cx);
             return false;
           }
-          let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false };
-          workspace.update(cx, |this, cx| this.commit_to_branch(chat.clone(), target, chosen, window, cx));
+          workspace.update(cx, |this, cx| this.commit_to_branch(chat.clone(), target, chosen, after, window, cx));
           true
         },
       )
     });
   }
 
-  /// Writes the message and commits the files to the branch, then moves the conversation to *On branch*.
-  fn commit_to_branch(&mut self, chat: Entity<Chat>, target: WorkBranch, files: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-    if !self.can_change_branch(&chat, window, cx) {
+  /// Writes the message and commits the files to the branch, then moves the conversation to *On branch* or goes on to merge it.
+  fn commit_to_branch(
+    &mut self,
+    chat: Entity<Chat>,
+    target: WorkBranch,
+    files: Vec<PathBuf>,
+    after: After,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    if !self.can_change_branch(&chat, window, cx) || !self.can_write_message(window, cx) {
       return;
     }
     let conversation = &chat.read(cx).conversation;
@@ -243,40 +317,80 @@ impl Workspace {
     self.run_branch_job(
       id,
       move || {
+        // The branch the folder shows takes an ordinary commit, which also keeps the folder in step with it.
+        if ws_git::checked_out_branch(&folder).as_deref() == Some(branch.as_str()) {
+          let diff = ws_git::diff_files(&folder, &files)?;
+          config.resolve_api_key(&store);
+          let (message, _) = ws_commitgen::generate_with_status(&config, &instructions, &diff, || false)?;
+          let outcome = ws_git::commit(&folder, &files, &message.summary, &message.description)?;
+          return Ok((message.summary, outcome.warning));
+        }
         // The files are read first, so that edits made while the message is written are not committed under it.
         let commit = ws_git::prepare_branch_commit(&folder, &branch, &files)?;
         // Reading the key starts a system program, so it happens here, off the interface thread.
         config.resolve_api_key(&store);
         let (message, _) = ws_commitgen::generate_with_status(&config, &instructions, &commit.diff, || false)?;
         commit.publish(&folder, &message.summary, &message.description)?;
-        Ok(message.summary)
+        Ok((message.summary, None))
       },
-      move |this, summary, window, cx| {
+      move |this, (summary, warning), window, cx| {
         window.push_notification(Notification::success(format!("Committed to {}: {summary}", target.name)), cx);
+        if let Some(warning) = warning {
+          window.push_notification(crate::failure(warning), cx);
+        }
         chat.update(cx, |chat, cx| {
-          chat.set_branch(target, cx);
+          chat.set_branch(target.clone(), cx);
           // A message sent meanwhile put the conversation back to work, and its new changes are not on the branch.
-          if !chat.conversation.working {
+          if after == After::Wait && !chat.conversation.working {
             chat.set_status(Status::Branched, cx);
           }
         });
         this.refresh_job_status(&project, cx);
+        if after == After::Merge {
+          this.merge_conversation(chat, target, window, cx);
+        }
       },
       window,
       cx,
     );
   }
 
-  /// Asks before the branch of a conversation is merged, and does it once the user confirms.
+  /// Asks before the work of a finished conversation is merged, and does it once the user confirms. Changes that are not committed
+  /// yet are offered in the same dialog.
   pub(super) fn ask_to_merge(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
-    let conversation = &chat.read(cx).conversation;
-    let Some(target) = conversation.open_branch().cloned() else {
-      window.push_notification(crate::failure("This conversation has no branch to merge. Move it to On branch first."), cx);
+    if !chat.read(cx).conversation.mergeable() {
+      window.push_notification(Notification::info("Mark the conversation as done before you merge its work."), cx);
       return;
-    };
+    }
+    self.plan_work(
+      chat,
+      |this, chat, plan, window, cx| {
+        let target = WorkBranch { name: plan.branch.clone(), base: plan.base.clone(), merged: false };
+        // The conversation's branch may also have been merged elsewhere, which only has to be noted.
+        let known = chat.read(cx).conversation.open_branch().is_some_and(|open| open.name == target.name);
+        if !plan.offers.is_empty() {
+          this.confirm_branch(chat, plan, After::Merge, window, cx);
+        } else if plan.commits > 0 || known {
+          this.review_merge(chat, target, window, cx);
+        } else {
+          let said = format!("There is nothing to merge: {} has all of this work and no file is uncommitted.", target.base);
+          window.push_notification(Notification::info(said), cx);
+        }
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Checks that a branch merges without conflicts, then asks for the merge.
+  fn review_merge(&mut self, chat: Entity<Chat>, target: WorkBranch, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    let conversation = &chat.read(cx).conversation;
     let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
     let (branch, base) = (target.name.clone(), target.base.clone());
     self.run_branch_job(
@@ -288,7 +402,7 @@ impl Workspace {
         }
         let files: Vec<String> = review.conflicts.iter().take(3).map(|file| file.display().to_string()).collect();
         let more = if review.conflicts.len() > files.len() { ", …" } else { "" };
-        Err(format!("{branch} conflicts with {base} in {}{more}. Bring {branch} up to date with {base}, then approve it again.", files.join(", ")))
+        Err(format!("{branch} conflicts with {base} in {}{more}. Bring {branch} up to date with {base}, then merge it again.", files.join(", ")))
       },
       move |this, review, window, cx| this.confirm_merge(chat, target, review, window, cx),
       window,
@@ -312,12 +426,10 @@ impl Workspace {
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chat, target) = (workspace.clone(), chat.clone(), target.clone());
-      alert.centered_modal().title(title.clone()).description(description.clone()).confirm().ok_text("Approve and merge").on_ok(
-        move |_, window, cx| {
-          workspace.update(cx, |this, cx| this.merge_conversation(chat.clone(), target.clone(), window, cx));
-          true
-        },
-      )
+      alert.centered_modal().title(title.clone()).description(description.clone()).confirm().ok_text("Merge").on_ok(move |_, window, cx| {
+        workspace.update(cx, |this, cx| this.merge_conversation(chat.clone(), target.clone(), window, cx));
+        true
+      })
     });
   }
 

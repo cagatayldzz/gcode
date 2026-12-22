@@ -30,19 +30,76 @@ impl Workspace {
       window.push_notification(crate::failure(format!("Cannot switch branch: {problem} Refresh and try again.")), cx);
       return;
     }
-    if git.changes.is_empty() {
-      self.run_switch(name, None, window, cx);
+    let Some(root) = self.projects.active.clone() else { return };
+    let (current, clean) = (git.branch.clone(), git.changes.is_empty());
+    self.switch_asking(root, current, clean, name, window, cx);
+  }
+
+  /// Switches the repository at `root` from `current` to `name`, asking first what to do with uncommitted changes unless it is `clean`.
+  fn switch_asking(&mut self, root: PathBuf, current: String, clean: bool, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    if clean {
+      self.run_switch(root, name, None, window, cx);
     } else {
       let target = name.clone();
       self.ask_changes(
         "Switch Branch",
         "Switch Branch",
+        current,
         name,
-        move |this, changes, window, cx| this.run_switch(target.clone(), Some(changes), window, cx),
+        move |this, changes, window, cx| this.run_switch(root.clone(), target.clone(), Some(changes), window, cx),
         window,
         cx,
       );
     }
+  }
+
+  /// Puts the project of a new conversation on its main branch, so that new work starts from there. The project may be another one
+  /// than the open one, so its state is read here, off the interface thread. Nothing happens in a folder without a repository or a
+  /// local main branch. While another conversation works in the repository the branch stays: a switch would change the files under it.
+  pub(super) fn switch_to_main(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.switching_branch.is_some() {
+      return;
+    }
+    let working: Vec<PathBuf> = self
+      .chats
+      .iter()
+      .map(|chat| &chat.read(cx).conversation)
+      .filter(|conversation| conversation.working || !conversation.waiting.is_empty())
+      .map(|conversation| conversation.project.clone())
+      .collect();
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move {
+        let main = ws_git::main_branch(&root)?;
+        let summary = ws_git::summary(&root).filter(|summary| summary.branch != main)?;
+        // Two projects can be folders of one repository, so the repositories are compared.
+        let repository = ws_git::repository_root(&root).ok()?;
+        let occupied = working.iter().any(|folder| ws_git::repository_root(folder).is_ok_and(|other| other == repository));
+        Some((main, summary, occupied))
+      }
+    });
+    // Asking for a new conversation again replaces the read that is still running.
+    self.main_branch_task = Some(cx.spawn_in(window, async move |this, cx| {
+      let Some((main, summary, occupied)) = work.await else { return };
+      let _ = this.update_in(cx, |this, window, cx| {
+        // The window of the new conversation may be gone or show another project by now, and an open dialog is answered first.
+        let shown = this.composer.as_ref().is_some_and(|composer| composer.project == root);
+        if !shown || this.switching_branch.is_some() || window.has_active_dialog(cx) {
+          return;
+        }
+        if occupied {
+          let message = format!("Stayed on {}: another conversation is working in this project. Switch to {main} when it is done.", summary.branch);
+          window.push_notification(Notification::info(message), cx);
+          return;
+        }
+        // An unread status must not be taken for a clean tree.
+        if let Some(problem) = &summary.status_error {
+          window.push_notification(crate::failure(format!("Cannot switch to {main}: {problem}")), cx);
+          return;
+        }
+        this.switch_asking(root, summary.branch, summary.changes.is_empty(), main, window, cx);
+      });
+    }));
   }
 
   /// Creates a branch and switches to it. With uncommitted changes it first asks what to do with them: they come along, or stay
@@ -64,13 +121,15 @@ impl Workspace {
       return;
     }
     window.close_dialog(cx);
-    if self.git.as_ref().is_some_and(|git| git.changes.is_empty()) {
+    let Some((current, clean)) = self.git.as_ref().map(|git| (git.branch.clone(), git.changes.is_empty())) else { return };
+    if clean {
       self.run_create(root, name, None, favorite, window, cx);
     } else {
       let target = name.clone();
       self.ask_changes(
         "Create a Branch",
         "Create Branch",
+        current,
         name,
         move |this, changes, window, cx| this.run_create(root.clone(), target.clone(), Some(changes), favorite, window, cx),
         window,
@@ -111,19 +170,19 @@ impl Workspace {
     .detach();
   }
 
-  /// Asks what to do with the uncommitted changes before moving to the branch `name` (an existing one, or one about to be made):
+  /// Asks what to do with the uncommitted changes on `current` before moving to the branch `name` (an existing one, or one about to be made):
   /// leave them on the current branch, or bring them along. `run` carries out the choice.
+  #[allow(clippy::too_many_arguments)]
   fn ask_changes(
     &mut self,
     title: &'static str,
     confirm: &'static str,
+    current: String,
     name: String,
     run: impl Fn(&mut Self, Changes, &mut Window, &mut Context<Self>) + 'static,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) {
-    let Some(git) = self.git.as_ref() else { return };
-    let current = git.branch.clone();
     let run = Rc::new(run);
     let workspace = cx.entity();
     // What the radio choice is now: it lives outside the dialog, which is built again every time it is drawn.
@@ -195,9 +254,8 @@ impl Workspace {
     });
   }
 
-  /// Dispatch the selected branch or stash handling strategy to the Git layer.
-  fn run_switch(&mut self, name: String, changes: Option<Changes>, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+  /// Dispatch the selected branch or stash handling strategy for the repository at `root` to the Git layer.
+  fn run_switch(&mut self, root: PathBuf, name: String, changes: Option<Changes>, window: &mut Window, cx: &mut Context<Self>) {
     if self.stash_task.is_some() {
       return;
     }

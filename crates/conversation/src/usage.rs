@@ -64,6 +64,38 @@ pub fn reset_time(text: &str, now: u64) -> Option<u64> {
   u64::try_from(seconds).ok()
 }
 
+/// How strongly the user is told that a usage window fills up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitAlert {
+  /// Half of the window is used: plain information.
+  Notice,
+  /// Three quarters are used: the user should notice it.
+  Warning,
+}
+
+// What a reading of a usage window means for the user.
+impl Limit {
+  /// The share used in whole percent, as it is shown.
+  pub fn percent(&self) -> u64 {
+    (self.used * 100.).round() as u64
+  }
+
+  /// The alert this reading calls for. It follows the shown percentage, so the text and the alert never disagree.
+  pub fn alert(&self) -> Option<LimitAlert> {
+    match self.percent() {
+      75.. => Some(LimitAlert::Warning),
+      50.. => Some(LimitAlert::Notice),
+      _ => None,
+    }
+  }
+}
+
+/// The reading that holds at `now` among several of the same window and account. One whose window has started over is out of date;
+/// within a window the use only grows, so the highest of the others is the newest.
+pub fn current_limit(readings: impl IntoIterator<Item = Limit>, now: u64) -> Option<Limit> {
+  readings.into_iter().filter(|limit| limit.resets_at == 0 || limit.resets_at > now).max_by(|first, second| first.used.total_cmp(&second.used))
+}
+
 /// The two windows of an account, and for an agent that only says it in words, when each starts again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {

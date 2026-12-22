@@ -69,13 +69,12 @@ impl Workspace {
     let visible: Vec<&Project> =
       self.navigator_projects().into_iter().filter(|project| query.is_empty() || project.name().to_lowercase().contains(&query)).collect();
     let (favorites, others): (Vec<&Project>, Vec<&Project>) = visible.into_iter().partition(|project| project.favorite);
-    // One row: the star, the name and, at the right, the folder the project is in.
+    // One row: the star, the avatar, the name and, at the right, the open issues and the settings.
     let make_row = |project: &Project| -> AnyElement {
       let path = project.path.clone();
       let selected = chosen.contains(&path);
       let look = crate::components::avatar_look(project, false, cx);
       let workspace = workspace.clone();
-      let folder = project.path.parent().map(crate::components::display_path).unwrap_or_default();
       let settings = workspace.clone();
       let settings_path = path.clone();
       h_flex()
@@ -126,18 +125,8 @@ impl Workspace {
             .child(count)
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(told.clone()).build(window, cx))
         }))
-        // The folder and the settings are the title band's menu only; the activity list's rows are a box, an avatar and a name.
-        .children((!from_column).then(|| {
-          Label::new(folder)
-            .max_w_40()
-            .text_size(FONT_SIZE_SM)
-            .text_color(theme.muted_foreground)
-            .flex_none()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
-        }))
-        // The project's settings, shown while the pointer is on the row.
+        // The project's settings, shown while the pointer is on the row. They are the title band's menu only; the activity list's rows are a
+        // box, an avatar and a name.
         .children((!from_column).then(|| {
           div().flex_none().invisible().group_hover("project-menu-row", |gear| gear.visible()).child(
             Button::new(SharedString::from(format!("project-menu-settings-{}", settings_path.display())))
@@ -267,7 +256,7 @@ impl Workspace {
       })
     };
     let panel = v_flex()
-      // Without the folders the activity list's menu needs less room.
+      // Without the search field, the issues and the settings the activity list's menu needs less room.
       .w(if from_column { px(240.) } else { MENU_WIDTH })
       .max_h(menu_height)
       // The search and the way to add a project belong to the title band's menu; the activity list's is only boxes to tick.

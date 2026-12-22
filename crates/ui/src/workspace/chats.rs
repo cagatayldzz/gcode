@@ -32,6 +32,7 @@ impl Workspace {
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::Changed => cx.notify(),
+      ChatEvent::Touched(files) => this.touched_by_chat(chat.clone(), files.clone(), cx),
       ChatEvent::Status(status) => this.judge_chat(chat.clone(), *status, window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::Card(request) => {
@@ -66,6 +67,18 @@ impl Workspace {
     self._chat_subscriptions.push(subscription);
     self.chats.push(chat.clone());
     chat
+  }
+
+  /// Gives a conversation the files that changed during its turn. Several conversations work in one folder, so a file that a tool of
+  /// another one wrote is left to that one, unless this one wrote it too.
+  fn touched_by_chat(&mut self, chat: Entity<Chat>, mut files: Vec<PathBuf>, cx: &mut Context<Self>) {
+    let own = chat.read(cx).conversation.written_files();
+    let others: HashSet<PathBuf> =
+      self.chats.iter().filter(|other| **other != chat).flat_map(|other| other.read(cx).conversation.written_files()).collect();
+    files.retain(|file| own.contains(file) || !others.contains(file));
+    if !files.is_empty() {
+      chat.update(cx, |chat, cx| chat.touch(files, cx));
+    }
   }
 
   /// Makes a conversation's project the open one without leaving what is on screen. A thread of no project changes nothing.

@@ -7,7 +7,9 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{merge_work_branch, next_work_branch, prepare_branch_commit, project_code, review_branch};
+use ws_git::{
+  changed_between, main_branch, merge_work_branch, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, review_branch, snapshot,
+};
 
 /// Runs Git in the repository and returns what it printed.
 fn git(path: &Path, args: &[&str]) -> String {
@@ -172,7 +174,67 @@ fn merging_keeps_newer_edits_uncommitted() {
   assert_eq!(git(root, &["status", "--porcelain"]), " M mine.txt");
 }
 
-/// Conflicts, content that is only staged and another checked-out branch stop the merge before anything changes.
+/// The branch that is open in the folder is merged into the main one without a checkout; uncommitted files stay.
+#[test]
+fn the_open_branch_is_merged_into_one_that_is_not_checked_out() {
+  let dir = repository();
+  let root = dir.path();
+  git(root, &["switch", "-c", "feature"]);
+  assert_eq!(main_branch(root).as_deref(), Some("main"));
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  git(root, &["commit", "-am", "Work"]);
+  fs::write(root.join("other.txt"), "someone else\n").unwrap();
+  assert_eq!(review_branch(root, "feature", "main").unwrap().commits, 1);
+
+  merge_work_branch(root, "feature", "main").unwrap();
+
+  assert_eq!(git(root, &["show", "main:mine.txt"]), "two");
+  assert_eq!(git(root, &["show", "main:other.txt"]), "one");
+  assert_eq!(git(root, &["branch", "--show-current"]), "feature");
+  assert_eq!(git(root, &["status", "--porcelain"]), " M other.txt");
+}
+
+/// Only files whose content the branch lacks need another commit.
+#[test]
+fn work_that_is_on_the_branch_is_not_missing() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  fs::write(root.join("new.txt"), "new\n").unwrap();
+  fs::remove_file(root.join("old/gone.txt")).unwrap();
+  let files = ["mine.txt", "new.txt", "old/gone.txt", "other.txt"].map(PathBuf::from);
+  to_branch(root, "gc-1", &["mine.txt", "new.txt", "old/gone.txt"]);
+  assert!(missing_on_branch(root, "gc-1", &files).unwrap().is_empty());
+  fs::write(root.join("mine.txt"), "three\n").unwrap();
+  fs::write(root.join("other.txt"), "two\n").unwrap();
+  let missing = missing_on_branch(root, "gc-1", &files).unwrap();
+  assert_eq!(missing, ["mine.txt", "other.txt"].map(PathBuf::from).into());
+}
+
+/// Two looks at a folder tell which files changed in between, committed ones too, and not those that were changed before.
+#[test]
+fn two_snapshots_tell_what_changed_between_them() {
+  let dir = repository();
+  let root = dir.path();
+  let names = |files: Vec<PathBuf>| files.iter().map(|file| file.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+  fs::write(root.join("other.txt"), "before\n").unwrap();
+  let start = snapshot(root).unwrap();
+  assert!(changed_between(&start, &snapshot(root).unwrap()).is_empty());
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  assert_eq!(names(changed_between(&start, &snapshot(root).unwrap())), ["mine.txt"]);
+  fs::write(root.join("other.txt"), "changed again\n").unwrap();
+  assert_eq!(names(changed_between(&start, &snapshot(root).unwrap())), ["mine.txt", "other.txt"]);
+  git(root, &["commit", "-m", "Work", "--", "mine.txt"]);
+  assert_eq!(names(changed_between(&start, &snapshot(root).unwrap())), ["mine.txt", "other.txt"]);
+  // Another branch without new work on top is not the work of anybody.
+  let start = snapshot(root).unwrap();
+  git(root, &["stash"]);
+  git(root, &["switch", "--detach", "HEAD~1"]);
+  assert!(changed_between(&start, &snapshot(root).unwrap()).is_empty());
+  assert!(snapshot(tempfile::tempdir().unwrap().path()).is_none());
+}
+
+/// Conflicts and content that is only staged stop the merge before anything changes.
 #[test]
 fn a_merge_that_cannot_be_done_changes_nothing() {
   let dir = repository();
@@ -196,6 +258,8 @@ fn a_merge_that_cannot_be_done_changes_nothing() {
   assert_eq!(git(root, &["rev-parse", "main"]), head);
   assert_eq!(git(root, &["status", "--porcelain"]), "");
 
+  // Nor when the branch it goes to is not checked out.
   git(root, &["switch", "-c", "elsewhere"]);
-  assert!(merge_work_branch(root, "gc-1", "main").unwrap_err().contains("Switch to main"));
+  assert!(merge_work_branch(root, "gc-1", "main").unwrap_err().contains("conflicts"));
+  assert_eq!(git(root, &["rev-parse", "main"]), head);
 }
