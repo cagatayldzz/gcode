@@ -1,5 +1,6 @@
 //! A project's settings, in a dialog: how it looks, where it stands and removing it. Nothing is kept until Save.
 
+use crate::menu::MenuButton as _;
 use crate::{
   components::{avatar_look, display_path, icon_path, PROJECT_ICONS},
   theme::{colors, FONT_SIZE_SM},
@@ -13,7 +14,7 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState},
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
@@ -88,24 +89,25 @@ impl ProjectModal {
     let look = avatar_look(&self.draft, false, cx);
     let modal = cx.entity();
     let current = self.draft.icon.clone();
-    let pencil = Button::new("project-icon").ghost().xsmall().icon(Icon::empty().path("icons/pencil.svg")).tooltip("Choose an icon").dropdown_menu(
-      move |mut menu, _, _| {
-        for (icon, label) in std::iter::once((None, "First letter")).chain(PROJECT_ICONS.iter().map(|icon| (Some(*icon), *icon))) {
-          let (modal, chosen) = (modal.clone(), icon.map(str::to_string));
-          let mut item = PopupMenuItem::new(label).checked(current.as_deref() == icon);
-          if let Some(path) = icon.and_then(icon_path) {
-            item = item.icon(Icon::empty().path(path));
+    let pencil =
+      Button::new("project-icon").ghost().xsmall().icon(Icon::empty().path("icons/pencil.svg")).tooltip("Choose an icon").native_dropdown_menu(
+        move |mut menu, _, _| {
+          for (icon, label) in std::iter::once((None, "First letter")).chain(PROJECT_ICONS.iter().map(|icon| (Some(*icon), *icon))) {
+            let (modal, chosen) = (modal.clone(), icon.map(str::to_string));
+            let mut item = PopupMenuItem::new(label).checked(current.as_deref() == icon);
+            if let Some(path) = icon.and_then(icon_path) {
+              item = item.icon(Icon::empty().path(path));
+            }
+            menu = menu.item(item.on_click(move |_, _, cx| {
+              modal.update(cx, |this, cx| {
+                this.draft.icon = chosen.clone();
+                cx.notify();
+              })
+            }));
           }
-          menu = menu.item(item.on_click(move |_, _, cx| {
-            modal.update(cx, |this, cx| {
-              this.draft.icon = chosen.clone();
-              cx.notify();
-            })
-          }));
-        }
-        menu
-      },
-    );
+          menu
+        },
+      );
     h_flex()
       .items_end()
       .gap_1()

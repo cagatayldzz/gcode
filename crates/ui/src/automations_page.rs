@@ -1,5 +1,6 @@
 //! Settings, Automations: prompts that an agent is given on a schedule while the app is open.
 
+use crate::menu::MenuButton as _;
 use crate::{
   agent_settings::update_agents,
   assistants::enabled,
@@ -15,7 +16,7 @@ use gpui_kit::{
     h_flex,
     input::{InputState, Textarea, TextareaState},
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     switch::Switch,
     v_flex, IconName, Sizable as _, WindowExt as _,
   },
@@ -96,7 +97,7 @@ impl AutomationsPage {
     let project_name = projects.iter().find(|(path, _)| *path == draft.project).map(|(_, name)| name.clone()).unwrap_or_default();
     let project = {
       let (page, current) = (page.clone(), draft.project.clone());
-      Button::new("automation-project").small().outline().label(project_name).dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+      Button::new("automation-project").small().outline().label(project_name).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
         for (path, name) in &projects {
           let (page, path) = (page.clone(), path.clone());
           menu = menu.item(PopupMenuItem::new(name.clone()).checked(current == path).on_click(move |_, _, cx| {
@@ -119,7 +120,7 @@ impl AutomationsPage {
     let agent_name = chats.iter().find(|(id, _)| *id == draft.agent).map(|(_, name)| name.clone()).unwrap_or_default();
     let agent = {
       let (page, current) = (page.clone(), draft.agent.clone());
-      Button::new("automation-agent").small().outline().label(agent_name).dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+      Button::new("automation-agent").small().outline().label(agent_name).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
         for (id, name) in &chats {
           let (page, id) = (page.clone(), id.clone());
           menu = menu.item(PopupMenuItem::new(name.clone()).checked(current == id).on_click(move |_, _, cx| {
@@ -136,7 +137,7 @@ impl AutomationsPage {
     };
     let every = {
       let current = draft.every;
-      Button::new("automation-every").small().outline().label(current.label()).dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+      Button::new("automation-every").small().outline().label(current.label()).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
         for every in Every::ALL {
           let page = page.clone();
           menu = menu.item(PopupMenuItem::new(every.label()).checked(current == every).on_click(move |_, _, cx| {

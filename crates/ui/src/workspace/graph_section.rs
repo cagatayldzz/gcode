@@ -3,6 +3,7 @@
 
 use super::commit_graph::{lane_drawing, lane_lines, ROW_HEIGHT};
 use super::*;
+use crate::menu::MenuOnRightClick as _;
 use gpui_kit::component::collapsible::Collapsible;
 
 /// The height of a commit's row: its message over who made it and when.
@@ -271,7 +272,7 @@ impl Workspace {
           .build(window, cx)
         })
         .on_click(cx.listener(move |this, _, _, cx| this.toggle_commit_files(id.clone(), cx)))
-        .context_menu(self.commit_menu(commit, cx));
+        .native_context_menu(self.commit_menu(commit, cx), cx);
       let entry = self.commit_files.get(&commit.id);
       let files = entry.and_then(|entry| entry.files.clone()).map(|files| {
         let whole = self.commit_files_heading(&commit.id, files.len(), cx);

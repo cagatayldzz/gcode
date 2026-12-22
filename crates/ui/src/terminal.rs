@@ -1,5 +1,6 @@
 //! A shell in a view: draws the screen of a [`Session`] and sends it keys, mouse events and pastes.
 
+use crate::menu::MenuOnRightClick as _;
 use crate::{
   selection::{extend_selection, move_endpoint, word_range},
   theme::colors,
@@ -9,7 +10,7 @@ use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
-    menu::{ContextMenuExt as _, PopupMenuItem},
+    menu::PopupMenuItem,
     scroll::{ScrollableElement as _, ScrollbarHandle},
     ActiveTheme as _,
   },
@@ -927,20 +928,28 @@ impl Render for Terminal {
         )
       })
       .when(has_scrollbar, |this| this.child(div().id("terminal-scrollbar").absolute().size_full().vertical_scrollbar(&scroll_handle)))
-      .context_menu(|menu, _, _| {
-        menu
-          .item(PopupMenuItem::new("New Tab").action(Box::new(NewTerminal)))
-          .separator()
-          .item(PopupMenuItem::new("Split Pane Vertically").action(Box::new(SplitRight)))
-          .item(PopupMenuItem::new("Split Pane Horizontally").action(Box::new(SplitDown)))
-          .separator()
-          .item(PopupMenuItem::new("Copy").action(Box::new(CopySelection)))
-          .item(PopupMenuItem::new("Paste").action(Box::new(PasteClipboard)))
-          .item(PopupMenuItem::new("Clear Buffer").action(Box::new(ClearBuffer)))
-          .separator()
-          .item(PopupMenuItem::new("Restart Session").action(Box::new(RestartPane)))
-          .item(PopupMenuItem::new("Close").action(Box::new(ClosePane)))
-      })
+      .native_context_menu(
+        {
+          let focus = self.focus_handle.clone();
+          move |menu, _, _| {
+            menu
+              // The rows act on the terminal that was right clicked.
+              .action_context(focus.clone())
+              .item(PopupMenuItem::new("New Tab").action(Box::new(NewTerminal)))
+              .separator()
+              .item(PopupMenuItem::new("Split Pane Vertically").action(Box::new(SplitRight)))
+              .item(PopupMenuItem::new("Split Pane Horizontally").action(Box::new(SplitDown)))
+              .separator()
+              .item(PopupMenuItem::new("Copy").action(Box::new(CopySelection)))
+              .item(PopupMenuItem::new("Paste").action(Box::new(PasteClipboard)))
+              .item(PopupMenuItem::new("Clear Buffer").action(Box::new(ClearBuffer)))
+              .separator()
+              .item(PopupMenuItem::new("Restart Session").action(Box::new(RestartPane)))
+              .item(PopupMenuItem::new("Close").action(Box::new(ClosePane)))
+          }
+        },
+        cx,
+      )
   }
 }
 

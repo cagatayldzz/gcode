@@ -3,6 +3,7 @@
 //! and the main area. A panel never touches the interface, so an extension that is switched off simply has no view any more.
 
 use crate::components::{SpinButton, REFRESH_ICON};
+use crate::menu::MenuOnRightClick as _;
 use crate::{
   components::{icon_tile, section_heading, soft_input, soft_textarea, CenteredModal as _},
   task_dialog::TaskDialog,
@@ -16,7 +17,7 @@ use gpui_kit::{
     h_flex,
     input::{InputEvent, InputState, TextareaState},
     label::Label,
-    menu::{ContextMenuExt as _, PopupMenuItem},
+    menu::PopupMenuItem,
     notification::Notification,
     scroll::ScrollableElement as _,
     skeleton::Skeleton,
@@ -773,19 +774,22 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         let (view, item, actions) = (view.downgrade(), id.clone(), menu.clone());
         let busy = data.slot.pending_row.is_some() || data.slot.busy;
         row
-          .context_menu(move |menu, _, _| {
-            actions.iter().fold(menu, |menu, action| {
-              let (view, item, action) = (view.clone(), item.clone(), action.clone());
-              let entry = PopupMenuItem::new(action.label.clone()).disabled(busy);
-              let entry = match &action.icon {
-                Some(icon) => entry.icon(Icon::empty().path(icon.clone())),
-                None => entry,
-              };
-              menu.item(entry.on_click(move |_, window, cx| {
-                let _ = view.update(cx, |this, cx| this.choose_action(&item, &action, window, cx));
-              }))
-            })
-          })
+          .native_context_menu(
+            move |menu, _, _| {
+              actions.iter().fold(menu, |menu, action| {
+                let (view, item, action) = (view.clone(), item.clone(), action.clone());
+                let entry = PopupMenuItem::new(action.label.clone()).disabled(busy);
+                let entry = match &action.icon {
+                  Some(icon) => entry.icon(Icon::empty().path(icon.clone())),
+                  None => entry,
+                };
+                menu.item(entry.on_click(move |_, window, cx| {
+                  let _ = view.update(cx, |this, cx| this.choose_action(&item, &action, window, cx));
+                }))
+              })
+            },
+            cx,
+          )
           .into_any_element()
       }
     }

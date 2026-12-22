@@ -1,13 +1,14 @@
 //! The message box that conversations and the window of a new conversation share: a soft card with the text, the attach button at
 //! the left, and the model button (see `model_card.rs`) and the send button at the right.
 
+use crate::menu::MenuButton as _;
 use crate::theme::colors;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Textarea, TextareaState},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
   prelude::*,
@@ -25,7 +26,7 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
     .small()
     .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
     .tooltip("Attach files or a folder")
-    .dropdown_menu_with_anchor(
+    .native_dropdown_menu_with_anchor(
       // The box sits at the bottom of the window, so the menu opens upward.
       Anchor::BottomLeft,
       move |menu, _, _| {

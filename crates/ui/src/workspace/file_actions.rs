@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::components::{OPEN_WITH_LABEL, REVEAL_LABEL, TRASH_NAME};
-use gpui_kit::component::menu::PopupMenu;
 use std::{fs, process::Command};
 
 /// Lists commands shared by the Explorer and file context menus.
@@ -84,7 +83,7 @@ impl Workspace {
     &self,
     target: Option<&explorer::Row>,
     cx: &Context<Self>,
-  ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+  ) -> impl Fn(crate::menu::Menu, &mut Window, &mut App) -> crate::menu::Menu + use<> {
     let root = self.projects.active.clone();
     let target = target.map(|row| (row.path.clone(), row.is_dir));
     let focus = self.focus_handle.clone();
@@ -538,7 +537,7 @@ impl Workspace {
 }
 
 /// Build the actions available for the target kind and clipboard state.
-fn file_menu(menu: PopupMenu, root: &Path, path: &Path, directory: bool, can_paste: bool) -> PopupMenu {
+fn file_menu(menu: crate::menu::Menu, root: &Path, path: &Path, directory: bool, can_paste: bool) -> crate::menu::Menu {
   use CommandKind::*;
   let item = |label, kind| PopupMenuItem::new(label).action(Box::new(FileCommand { kind, root: root.into(), path: path.into(), directory }));
   if directory {

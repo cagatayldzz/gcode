@@ -1,6 +1,7 @@
 //! Status bar, branch picker and repository switcher.
 
 use super::*;
+use crate::menu::MenuOnRightClick as _;
 
 impl Workspace {
   /// Give a menu list a scrollbar strip only when its content exceeds the viewport.
@@ -132,28 +133,31 @@ impl Workspace {
                 row.child(Label::new(ago_short(time)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).flex_none())
               })
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.switch_branch(name.clone(), window, cx)))
-              .context_menu(move |menu, _, _| {
-                let focus = focus.clone();
-                let rebase = rebase.clone();
-                let (rename_workspace, rename_name) = (menu_workspace.clone(), menu_name.clone());
-                let (delete_workspace, delete_name, delete_remote) = (menu_workspace.clone(), menu_name.clone(), menu_remote.clone());
-                menu
-                  .item(
-                    PopupMenuItem::new("Rebase Current Branch onto This…")
-                      .disabled(selected)
-                      .on_click(move |_, window, cx| focus.dispatch_action(&rebase, window, cx)),
-                  )
-                  .item(
-                    PopupMenuItem::new("Rename…")
-                      .icon(Icon::empty().path("icons/pencil.svg"))
-                      .disabled(menu_remote.is_some())
-                      .on_click(move |_, window, cx| rename_workspace.update(cx, |this, cx| this.rename_branch(rename_name.clone(), window, cx))),
-                  )
-                  .separator()
-                  .item(PopupMenuItem::new("Delete…").icon(Icon::empty().path("icons/trash.svg")).on_click(move |_, window, cx| {
-                    delete_workspace.update(cx, |this, cx| this.confirm_delete_branch(delete_name.clone(), delete_remote.clone(), window, cx))
-                  }))
-              })
+              .native_context_menu(
+                move |menu, _, _| {
+                  let focus = focus.clone();
+                  let rebase = rebase.clone();
+                  let (rename_workspace, rename_name) = (menu_workspace.clone(), menu_name.clone());
+                  let (delete_workspace, delete_name, delete_remote) = (menu_workspace.clone(), menu_name.clone(), menu_remote.clone());
+                  menu
+                    .item(
+                      PopupMenuItem::new("Rebase Current Branch onto This…")
+                        .disabled(selected)
+                        .on_click(move |_, window, cx| focus.dispatch_action(&rebase, window, cx)),
+                    )
+                    .item(
+                      PopupMenuItem::new("Rename…")
+                        .icon(Icon::empty().path("icons/pencil.svg"))
+                        .disabled(menu_remote.is_some())
+                        .on_click(move |_, window, cx| rename_workspace.update(cx, |this, cx| this.rename_branch(rename_name.clone(), window, cx))),
+                    )
+                    .separator()
+                    .item(PopupMenuItem::new("Delete…").icon(Icon::empty().path("icons/trash.svg")).on_click(move |_, window, cx| {
+                      delete_workspace.update(cx, |this, cx| this.confirm_delete_branch(delete_name.clone(), delete_remote.clone(), window, cx))
+                    }))
+                },
+                cx,
+              )
               .into_any_element()
           };
           let mut rows: Vec<AnyElement> = Vec::new();

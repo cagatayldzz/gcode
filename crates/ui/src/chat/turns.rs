@@ -1,6 +1,7 @@
 //! The transcript: each message, answer, thought and the work between them.
 
 use super::*;
+use crate::menu::MenuOnRightClick as _;
 
 /// One round of the dots that say the assistant is busy.
 pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
@@ -108,14 +109,17 @@ impl Chat {
           cx.notify();
         });
       });
-    div().id(SharedString::from(format!("{id}-menu"))).child(view).context_menu(|menu, _, _| {
-      // An answer is only read, so cutting and pasting are shown but not offered.
-      menu
-        .item(PopupMenuItem::new("Cut").action(Box::new(Cut)).disabled(true))
-        .item(PopupMenuItem::new("Copy").action(Box::new(Copy)))
-        .item(PopupMenuItem::new("Paste").action(Box::new(Paste)).disabled(true))
-        .item(PopupMenuItem::new("Select All").action(Box::new(SelectAll)))
-    })
+    div().id(SharedString::from(format!("{id}-menu"))).child(view).native_context_menu(
+      |menu, _, _| {
+        // An answer is only read, so cutting and pasting are shown but not offered.
+        menu
+          .item(PopupMenuItem::new("Cut").action(Box::new(Cut)).disabled(true))
+          .item(PopupMenuItem::new("Copy").action(Box::new(Copy)))
+          .item(PopupMenuItem::new("Paste").action(Box::new(Paste)).disabled(true))
+          .item(PopupMenuItem::new("Select All").action(Box::new(SelectAll)))
+      },
+      cx,
+    )
   }
 
   /// One turn: what the user said, what the assistant did and answered.

@@ -1,6 +1,7 @@
 //! Settings, Accounts under Agents: each agent's own sign-in and the ones added beside it, which account new conversations use,
 //! and how much of its limits it has used.
 
+use crate::menu::MenuButton as _;
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
@@ -15,7 +16,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     v_flex, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
@@ -250,7 +251,7 @@ impl AgentAccountsPage {
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
     let menu = {
       let (assistant, account) = (assistant.clone(), account.clone());
-      Button::new(SharedString::from(menu_id)).ghost().small().icon(IconName::Ellipsis).dropdown_menu(move |mut menu, _, _| {
+      Button::new(SharedString::from(menu_id)).ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(move |mut menu, _, _| {
         let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
         menu =
           menu.item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
@@ -353,7 +354,7 @@ impl Render for AgentAccountsPage {
       .gap_2()
       .justify_end()
       .child(Button::new("accounts-refresh").ghost().small().label("Refresh").on_click(cx.listener(|this, _, _, cx| this.check(cx))))
-      .child(Button::new("accounts-add").small().outline().label("Add account…").dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+      .child(Button::new("accounts-add").small().outline().label("Add account…").dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
         for assistant in &addable {
           let (page, assistant) = (page.clone(), assistant.clone());
           menu = menu.item(

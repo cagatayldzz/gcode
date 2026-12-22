@@ -48,6 +48,7 @@ mod labels;
 mod language_servers;
 mod line_comments;
 mod line_edits;
+mod menu;
 mod project_action_form;
 mod project_modal;
 mod touch_setup;
@@ -384,6 +385,11 @@ pub struct OpenRecentProject {
   pub profile: String,
   /// Root path recorded in the recent-project list.
   pub path: String,
+}
+
+/// Shows menus and drop-downs as the system's own menus. The application turns it on; tests keep the drawn ones.
+pub fn enable_native_menus(cx: &mut App) {
+  menu::use_system_menus(cx);
 }
 
 /// Moves data saved under the previous name, loads the bundled fonts and registers editor highlighting.

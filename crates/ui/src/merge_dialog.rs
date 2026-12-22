@@ -1,6 +1,7 @@
 //! The file-by-file controls for a pending Git merge.
 
 use crate::components::CenteredModal as _;
+use crate::menu::MenuButton as _;
 use crate::merge_compare::MergeCompare;
 use crate::{theme::colors, ToggleTerminal};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,7 +10,7 @@ use gpui_kit::{
     button::{Button, ButtonVariant, ButtonVariants as _},
     h_flex,
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     scroll::ScrollableElement as _,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
@@ -207,7 +208,7 @@ impl MergeDialog {
         .label("Resolve")
         .dropdown_caret(true)
         .disabled(busy)
-        .dropdown_menu(move |menu, _, _| {
+        .native_dropdown_menu(move |menu, _, _| {
           let (keep_view, keep_path) = (keep_view.clone(), keep_path.clone());
           let (drop_view, drop_path) = (drop_view.clone(), drop_path.clone());
           menu
@@ -282,7 +283,7 @@ impl MergeDialog {
             .disabled(busy)
             .icon(IconName::Ellipsis)
             .accessibility_label("More options")
-            .dropdown_menu(move |menu, _, _| {
+            .native_dropdown_menu(move |menu, _, _| {
               let (compare_root, compare_file) = (workspace.clone(), menu_path.clone());
               let (current, incoming) = compare_branches.clone();
               let open_root = workspace.clone();

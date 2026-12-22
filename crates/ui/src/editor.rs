@@ -6,6 +6,7 @@ use crate::editor_budget::{may_evict, over_budget};
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
 use crate::markdown_safety;
+use crate::menu::MenuOnRightClick as _;
 use crate::minimap::{line_styles, Minimap};
 use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
 use crate::occurrences::{next_occurrence, word_at};
@@ -20,7 +21,7 @@ use gpui_kit::{
     dock::{BasePanel, Panel, PanelControl, PanelEvent},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     input::{Editor, EditorState, InputEvent},
-    menu::{ContextMenuExt as _, PopupMenuItem},
+    menu::PopupMenuItem,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
@@ -1713,37 +1714,40 @@ impl EditorPanel {
             this.keep_tab_open(index, cx);
           }
         }))
-        .context_menu(move |menu, _, cx| {
-          let Some(panel) = panel.upgrade() else { return menu };
-          let panel = panel.read(cx);
-          let Some(index) = panel.tabs.items.iter().position(|path| *path == target) else { return menu };
-          let close = |label, command| {
-            PopupMenuItem::new(label)
-              .action(Box::new(EditorTabAction(command, target.clone())))
-              .disabled(panel.matching_tabs(command, index).next().is_none() && !panel.closes_search_report(command))
-          };
-          let location = |label, command| PopupMenuItem::new(label).action(Box::new(FileLocation(command, target.clone())));
-          let keep_open = PopupMenuItem::new("Keep Open")
-            .action(Box::new(EditorTabAction(TabCommand::KeepOpen, target.clone())))
-            .disabled(panel.tabs.preview.as_ref() != Some(&target));
-          let (pin_label, pin_command) = if panel.tabs.pinned.contains(&target) { ("Unpin", TabCommand::Unpin) } else { ("Pin", TabCommand::Pin) };
-          menu
-            .action_context(focus.clone())
-            .item(close("Close", TabCommand::Close))
-            .item(close("Close Others", TabCommand::CloseOthers))
-            .item(close("Close to the Right", TabCommand::CloseToRight))
-            .item(close("Close Saved", TabCommand::CloseSaved))
-            .item(close("Close All", TabCommand::CloseAll))
-            .separator()
-            .item(location("Copy Path", FileLocationCommand::CopyPath))
-            .item(location("Copy Relative Path", FileLocationCommand::CopyRelativePath))
-            .separator()
-            .item(location(crate::components::REVEAL_LABEL, FileLocationCommand::RevealInFinder))
-            .item(location("Reveal in Explorer View", FileLocationCommand::RevealInExplorer))
-            .separator()
-            .item(keep_open)
-            .item(PopupMenuItem::new(pin_label).action(Box::new(EditorTabAction(pin_command, target.clone()))))
-        })
+        .native_context_menu(
+          move |menu, _, cx| {
+            let Some(panel) = panel.upgrade() else { return menu };
+            let panel = panel.read(cx);
+            let Some(index) = panel.tabs.items.iter().position(|path| *path == target) else { return menu };
+            let close = |label, command| {
+              PopupMenuItem::new(label)
+                .action(Box::new(EditorTabAction(command, target.clone())))
+                .disabled(panel.matching_tabs(command, index).next().is_none() && !panel.closes_search_report(command))
+            };
+            let location = |label, command| PopupMenuItem::new(label).action(Box::new(FileLocation(command, target.clone())));
+            let keep_open = PopupMenuItem::new("Keep Open")
+              .action(Box::new(EditorTabAction(TabCommand::KeepOpen, target.clone())))
+              .disabled(panel.tabs.preview.as_ref() != Some(&target));
+            let (pin_label, pin_command) = if panel.tabs.pinned.contains(&target) { ("Unpin", TabCommand::Unpin) } else { ("Pin", TabCommand::Pin) };
+            menu
+              .action_context(focus.clone())
+              .item(close("Close", TabCommand::Close))
+              .item(close("Close Others", TabCommand::CloseOthers))
+              .item(close("Close to the Right", TabCommand::CloseToRight))
+              .item(close("Close Saved", TabCommand::CloseSaved))
+              .item(close("Close All", TabCommand::CloseAll))
+              .separator()
+              .item(location("Copy Path", FileLocationCommand::CopyPath))
+              .item(location("Copy Relative Path", FileLocationCommand::CopyRelativePath))
+              .separator()
+              .item(location(crate::components::REVEAL_LABEL, FileLocationCommand::RevealInFinder))
+              .item(location("Reveal in Explorer View", FileLocationCommand::RevealInExplorer))
+              .separator()
+              .item(keep_open)
+              .item(PopupMenuItem::new(pin_label).action(Box::new(EditorTabAction(pin_command, target.clone()))))
+          },
+          cx,
+        )
     });
     let report = self.search_report.as_ref().map(|(title, _)| {
       let panel = cx.entity().downgrade();

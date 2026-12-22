@@ -1,6 +1,7 @@
 //! The secrets list in Settings: values and files kept in the Keychain, grouped by category, and handed as environment
 //! variables to the programs that were given access to them.
 
+use crate::menu::MenuButton as _;
 use crate::{
   components::{icon_tile, soft_input, CenteredModal as _},
   settings::SettingsModel,
@@ -14,7 +15,7 @@ use gpui_kit::{
     h_flex,
     input::{InputEvent, InputState},
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     notification::Notification,
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
@@ -646,7 +647,7 @@ impl SecretsList {
                 .xsmall()
                 .icon(Icon::empty().path("icons/chevron-down.svg"))
                 .tooltip("Pick an existing category")
-                .dropdown_menu(move |menu, _, _| {
+                .native_dropdown_menu(move |menu, _, _| {
                   let mut menu = menu;
                   for category in &categories {
                     let (list, category) = (list.clone(), category.clone());
@@ -780,7 +781,7 @@ impl SecretsList {
           .xsmall()
           .icon(Icon::empty().path("icons/ellipsis.svg"))
           .tooltip("Actions")
-          .dropdown_menu(move |menu, _, cx| {
+          .native_dropdown_menu(move |menu, _, cx| {
             let (rename, replace, delete) = (menu_list.clone(), menu_list.clone(), menu_list.clone());
             let (n1, n2, n3, n4, n5) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
             let (describe, n6) = (menu_list.clone(), name.clone());
@@ -910,7 +911,7 @@ impl SecretsList {
       .small()
       .outline()
       .disabled(self.working || names.is_empty())
-      .dropdown_menu(move |menu, _, _| {
+      .native_dropdown_menu(move |menu, _, _| {
         let (env, bundle, sealed) = (list.clone(), list.clone(), list.clone());
         let (env_names, bundle_names, sealed_names) = (names.clone(), names.clone(), names.clone());
         menu
@@ -1037,18 +1038,20 @@ impl SecretsList {
       .border_1()
       .border_color(palette.border)
       .child(div().flex_1().child(Label::new(format!("{} selected", names.len())).text_color(theme.muted_foreground)))
-      .child(Button::new("secret-bulk-move").label("Move to").icon(Icon::empty().path("icons/folder-input.svg")).small().outline().dropdown_menu(
-        move |menu, _, _| {
-          let mut menu = menu;
-          for category in &categories {
-            let (list, names, target) = (list.clone(), move_names.clone(), category.clone());
-            menu = menu
-              .item(PopupMenuItem::new(category.clone()).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, &target, cx))));
-          }
-          let (list, names) = (list.clone(), move_names.clone());
-          menu.item(PopupMenuItem::new("No category").on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, "", cx))))
-        },
-      ))
+      .child(
+        Button::new("secret-bulk-move").label("Move to").icon(Icon::empty().path("icons/folder-input.svg")).small().outline().native_dropdown_menu(
+          move |menu, _, _| {
+            let mut menu = menu;
+            for category in &categories {
+              let (list, names, target) = (list.clone(), move_names.clone(), category.clone());
+              menu = menu
+                .item(PopupMenuItem::new(category.clone()).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, &target, cx))));
+            }
+            let (list, names) = (list.clone(), move_names.clone());
+            menu.item(PopupMenuItem::new("No category").on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, "", cx))))
+          },
+        ),
+      )
       .child(self.export_menu("secret-bulk-export", "Export", names, cx))
       .child(
         Button::new("secret-bulk-delete")

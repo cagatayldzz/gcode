@@ -378,6 +378,7 @@ impl Workspace {
       .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
       .on_click(cx.listener(|this, _, _, cx| {
         this.second_device_active = true;
+        this.browser_on_screen = false;
         cx.notify();
       }))
       .child(Icon::empty().path("icons/smartphone.svg").size_4())
@@ -395,12 +396,8 @@ impl Workspace {
     if !side_open {
       return chat.into_any_element();
     }
-    // The panel shows the devices once they are chosen, and otherwise the conversation's list of what can open.
-    let content = match self.render_browser_surface(cx) {
-      Some(browser) => browser,
-      None if self.device_pane => self.render_split_device(cx),
-      None => chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element()),
-    };
+    let picker = chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element());
+    let content = self.render_side_panel(picker, cx);
     let toggle = chat.clone();
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
     let panel = div().relative().size_full().child(content).child(
@@ -441,22 +438,28 @@ impl Workspace {
         (!tabs.is_empty())
           .then(|| h_flex().flex_none().h_10().px_2().gap_1().items_center().border_b_1().border_color(palette.border).children(tabs)),
       )
-      .child(div().flex_1().min_h_0().w_full().map(|content| {
-        let first = self.device_screen.as_ref().map(|(screen, _)| screen.clone());
-        let second = self.device_second.as_ref().map(|(screen, _)| screen.clone());
-        match (first, self.device_split) {
-          (Some(screen), false) => content.child(screen),
-          (None, _) => content.children(self.device_page()),
-          // Side by side: the second half lists the devices until one is chosen for it.
-          (Some(screen), true) => content.child(h_flex().size_full().child(div().flex_1().min_w_0().h_full().child(screen)).child(
-            div().flex_1().min_w_0().h_full().border_l_1().border_color(palette.border).map(|half| match second {
-              Some(screen) => half.child(screen),
-              None => half.children(self.device_page()),
-            }),
-          )),
-        }
-      }))
+      .child(div().flex_1().min_h_0().w_full().child(self.render_devices(cx)))
       .into_any_element()
+  }
+
+  /// The screens of the devices, or the list to choose one from.
+  pub(super) fn render_devices(&self, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let first = self.device_screen.as_ref().map(|(screen, _)| screen.clone());
+    let second = self.device_second.as_ref().map(|(screen, _)| screen.clone());
+    let content = div().size_full();
+    match (first, self.device_split) {
+      (Some(screen), false) => content.child(screen),
+      (None, _) => content.children(self.device_page()),
+      // Side by side: the second half lists the devices until one is chosen for it.
+      (Some(screen), true) => content.child(h_flex().size_full().child(div().flex_1().min_w_0().h_full().child(screen)).child(
+        div().flex_1().min_w_0().h_full().border_l_1().border_color(palette.border).map(|half| match second {
+          Some(screen) => half.child(screen),
+          None => half.children(self.device_page()),
+        }),
+      )),
+    }
+    .into_any_element()
   }
 
   /// The tabs of what fills the second group, in the order they were opened: the terminals, the devices, or both. The one on screen is

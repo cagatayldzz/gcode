@@ -30,7 +30,7 @@ use gpui_kit::{
     h_flex,
     input::{Copy, Cut, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, Paste, SelectAll, TextareaState},
     label::Label,
-    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     progress::Progress,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     tooltip::Tooltip,
@@ -84,6 +84,8 @@ pub(crate) struct Chat {
   queued: Vec<String>,
   input: Entity<TextareaState>,
   scroll: ScrollHandle,
+  /// The smooth scroll to the end, while it runs.
+  glide: Option<Task<()>>,
   /// Whether the list stays at its end as it grows, and where it was scrolled when last drawn (see `follow.rs`).
   following: bool,
   last_offset: Pixels,
@@ -266,6 +268,7 @@ impl Chat {
       queued: Vec::new(),
       input,
       scroll,
+      glide: None,
       following: true,
       last_offset: Pixels::ZERO,
       open_turns: HashSet::new(),
@@ -455,6 +458,34 @@ impl Chat {
   }
 }
 
+/// How many frames the scroll to the end takes.
+const GLIDE_STEPS: u32 = 18;
+
+impl Chat {
+  /// Scrolls to the end over a few frames, fast at first and slowing as it arrives, and then follows the end again.
+  fn glide_to_end(&mut self, cx: &mut Context<Self>) {
+    let from = self.scroll.offset().y;
+    self.glide = Some(cx.spawn(async move |this, cx| {
+      for step in 1..=GLIDE_STEPS {
+        cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+        let kept = this.update(cx, |this, cx| {
+          let left = 1. - step as f32 / GLIDE_STEPS as f32;
+          // The end is read each frame: the list may grow while it scrolls.
+          let end = -this.scroll.max_offset().y;
+          this.scroll.set_offset(point(this.scroll.offset().x, from + (end - from) * (1. - left.powi(3))));
+          if step == GLIDE_STEPS {
+            this.stick_to_end();
+          }
+          cx.notify();
+        });
+        if kept.is_err() {
+          return;
+        }
+      }
+    }));
+  }
+}
+
 impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let items = self.conversation.items.clone();
@@ -491,10 +522,7 @@ impl Render for Chat {
         .outline()
         .icon(Icon::empty().path("icons/chevron-down.svg"))
         .label("Scroll to end")
-        .on_click(cx.listener(|this, _, _, cx| {
-          this.stick_to_end();
-          cx.notify();
-        }))
+        .on_click(cx.listener(|this, _, _, cx| this.glide_to_end(cx)))
     });
     // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.
     let to_end = to_end.map(|button| div().rounded_md().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
@@ -515,6 +543,8 @@ impl Render for Chat {
             // The button follows the scroll.
             // A bar left at the pointer would no longer be beside its text.
             .on_scroll(cx.listener(|this, _, _, cx| {
+              // The user's own scrolling wins over the glide to the end.
+              this.glide = None;
               this.selected = None;
               cx.notify();
             }))

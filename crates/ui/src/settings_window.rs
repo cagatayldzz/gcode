@@ -2,6 +2,7 @@
 //! it), and on the right the chosen page as titled cards of rows. A row is a setting's name and description with its control at the
 //! right. It looks like the project settings view and uses the app's own text size.
 
+use crate::menu::MenuButton as _;
 use crate::{
   agent_accounts::AgentAccountsPage,
   agent_settings::AgentSettings,
@@ -26,7 +27,7 @@ use gpui_kit::{
     h_flex,
     input::{InputEvent, InputState},
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
@@ -517,7 +518,7 @@ impl SettingsWindow {
     let store = self.store.clone();
     let names = [(FontChoice::Geist, "Geist"), (FontChoice::Inter, "Inter"), (FontChoice::GitHub, "System")];
     let label = names.iter().find(|(choice, _)| *choice == current).map_or("Geist", |(_, name)| *name);
-    Button::new("interface-font").small().outline().label(label).dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+    Button::new("interface-font").small().outline().label(label).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
       for (choice, name) in names {
         let store = store.clone();
         menu = menu.item(
@@ -535,7 +536,7 @@ impl SettingsWindow {
     let follows = preferences.font.mono_family();
     let store = self.store.clone();
     let label = if current.is_empty() { follows.to_string() } else { current.clone() };
-    Button::new("code-font").small().outline().label(label).dropdown_caret(true).dropdown_menu(move |mut menu, _, _| {
+    Button::new("code-font").small().outline().label(label).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
       for family in ["Geist Mono", "Menlo", "Monaco"] {
         let store = store.clone();
         let chosen = if current.is_empty() { family == follows } else { family == current };

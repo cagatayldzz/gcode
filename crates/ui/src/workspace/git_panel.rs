@@ -2,7 +2,8 @@
 //! branch, the commit box, the changed files; the comparison and the graph of commits are its other views.
 
 use super::*;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use crate::menu::MenuButton as _;
+use gpui_kit::component::menu::PopupMenuItem;
 
 /// One row of the changed files: in the tree view a folder heads the files in it.
 pub(super) enum ChangeRow<'a> {
@@ -201,9 +202,9 @@ impl Workspace {
     let branch = git.branch.clone();
     let (changed, all_changes) = (git.changed(), self.all_changes_open);
     let busy = self.committing || self.discarding;
-    Button::new("git-more").ghost().small().icon(IconName::Ellipsis).tooltip("More Git actions").dropdown_menu_with_anchor(
+    Button::new("git-more").ghost().small().icon(IconName::Ellipsis).tooltip("More Git actions").native_dropdown_menu_with_anchor(
       Anchor::TopRight,
-      move |mut menu: PopupMenu, _, _| {
+      move |mut menu: crate::menu::Menu, _, _| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label).icon(Icon::empty().path(icon)).on_click(move |_, window, cx| {
@@ -395,7 +396,7 @@ impl Workspace {
       .when(filled, |button| button.primary())
       .dropdown_caret(true)
       .accessibility_label("Other ways to commit")
-      .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, window, cx| {
+      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label)

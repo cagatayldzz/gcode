@@ -1,6 +1,7 @@
 //! Workspace actions for the AI commit message generator.
 
 use super::*;
+use crate::menu::MenuOnRightClick as _;
 use gpui_kit::component::dialog::DialogFooter;
 use std::{
   sync::{
@@ -88,14 +89,17 @@ impl Workspace {
             })),
         )
         // Right click: the settings of the generator.
-        .context_menu(move |menu, _, _| {
-          let settings = workspace.clone();
-          menu.item(
-            PopupMenuItem::new("Settings")
-              .icon(Icon::empty().path("icons/settings-2.svg"))
-              .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_commit_settings(window, cx))),
-          )
-        })
+        .native_context_menu(
+          move |menu, _, _| {
+            let settings = workspace.clone();
+            menu.item(
+              PopupMenuItem::new("Settings")
+                .icon(Icon::empty().path("icons/settings-2.svg"))
+                .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_commit_settings(window, cx))),
+            )
+          },
+          cx,
+        )
         .into_any_element(),
     )
   }

@@ -1,8 +1,9 @@
 //! The Git toolbar and the Changes list.
 
 use super::*;
+use crate::menu::MenuOnRightClick as _;
 use crate::{SelectNextRow, SelectPreviousRow};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenuItem;
 
 /// The fixed height of a line in the Changes list: the virtualized list needs every row's height before it draws.
 const COMPACT_CHANGE_ROW_HEIGHT: Pixels = px(28.);
@@ -124,7 +125,7 @@ impl Workspace {
   }
 
   /// The right-click menu of several chosen files: what can be done to all of them at once.
-  fn chosen_menu(menu: PopupMenu, workspace: &Entity<Self>, files: &[PathBuf], busy: bool) -> PopupMenu {
+  fn chosen_menu(menu: crate::menu::Menu, workspace: &Entity<Self>, files: &[PathBuf], busy: bool) -> crate::menu::Menu {
     let count = files.len();
     let extensions: HashSet<String> =
       files.iter().filter_map(|file| file.extension().map(|extension| extension.to_string_lossy().into_owned())).collect();
@@ -296,66 +297,69 @@ impl Workspace {
             }
           })),
       )
-      .context_menu({
-        let (workspace, deleted) = (workspace.clone(), change.kind == ws_git::ChangeKind::Deleted);
-        let root = root.clone();
-        let busy = self.committing || self.discarding;
-        let ignore_folder = file.parent().map(|parent| parent.display().to_string()).filter(|parent| !parent.is_empty());
-        let ignore_extension = file.extension().map(|extension| extension.to_string_lossy().into_owned());
-        move |menu, _, _| {
-          if let Some(files) = &chosen {
-            return Self::chosen_menu(menu, &workspace, files, busy);
+      .native_context_menu(
+        {
+          let (workspace, deleted) = (workspace.clone(), change.kind == ws_git::ChangeKind::Deleted);
+          let root = root.clone();
+          let busy = self.committing || self.discarding;
+          let ignore_folder = file.parent().map(|parent| parent.display().to_string()).filter(|parent| !parent.is_empty());
+          let ignore_extension = file.extension().map(|extension| extension.to_string_lossy().into_owned());
+          move |menu, _, _| {
+            if let Some(files) = &chosen {
+              return Self::chosen_menu(menu, &workspace, files, busy);
+            }
+            let ignore_workspace = workspace.clone();
+            let ignore_file = file.clone();
+            let (ignore_folder, ignore_extension) = (ignore_folder.clone(), ignore_extension.clone());
+            let (open_workspace, open_file) = (workspace.clone(), file.clone());
+            let (discard_workspace, discard_file) = (workspace.clone(), file.clone());
+            let (finder_root, finder_file) = (root.clone(), file.clone());
+            let copy_path = file.to_string_lossy().into_owned();
+            menu
+              .item(
+                PopupMenuItem::new("Open in Editor")
+                  .icon(Icon::empty().path("icons/file-pen-line.svg"))
+                  .disabled(deleted)
+                  .on_click(move |_, window, cx| open_workspace.update(cx, |this, cx| this.open_change_in_editor(&open_file, window, cx))),
+              )
+              .item(
+                PopupMenuItem::new(if deleted { "Open Containing Folder" } else { crate::components::REVEAL_LABEL })
+                  .icon(Icon::empty().path("icons/folder-open.svg"))
+                  .on_click(move |_, window, cx| Self::show_change_in_finder(finder_root.clone(), finder_file.clone(), window, cx)),
+              )
+              .item(
+                PopupMenuItem::new("Copy Relative Path")
+                  .icon(Icon::empty().path("icons/copy.svg"))
+                  .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()))),
+              )
+              .separator()
+              .item(PopupMenuItem::new("Ignore File (Add to .gitignore)").icon(Icon::empty().path("icons/eye-off.svg")).on_click({
+                let (workspace, pattern) = (ignore_workspace.clone(), format!("/{}", ignore_file.display()));
+                move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![pattern.clone()], window, cx))
+              }))
+              .when_some(ignore_folder, |menu, folder| {
+                let workspace = ignore_workspace.clone();
+                menu.item(
+                  PopupMenuItem::new("Ignore Folder (Add to .gitignore)")
+                    .icon(Icon::empty().path("icons/eye-off.svg"))
+                    .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![format!("/{folder}/")], window, cx))),
+                )
+              })
+              .when_some(ignore_extension, |menu, extension| {
+                let workspace = ignore_workspace.clone();
+                menu.item(
+                  PopupMenuItem::new(format!("Ignore All .{extension} Files (Add to .gitignore)"))
+                    .icon(Icon::empty().path("icons/eye-off.svg"))
+                    .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![format!("*.{extension}")], window, cx))),
+                )
+              })
+              .separator()
+              .item(PopupMenuItem::new("Discard Changes…").icon(Icon::empty().path("icons/trash.svg")).disabled(busy).on_click(
+                move |_, window, cx| discard_workspace.update(cx, |this, cx| this.confirm_discard_changes(vec![discard_file.clone()], window, cx)),
+              ))
           }
-          let ignore_workspace = workspace.clone();
-          let ignore_file = file.clone();
-          let (ignore_folder, ignore_extension) = (ignore_folder.clone(), ignore_extension.clone());
-          let (open_workspace, open_file) = (workspace.clone(), file.clone());
-          let (discard_workspace, discard_file) = (workspace.clone(), file.clone());
-          let (finder_root, finder_file) = (root.clone(), file.clone());
-          let copy_path = file.to_string_lossy().into_owned();
-          menu
-            .item(
-              PopupMenuItem::new("Open in Editor")
-                .icon(Icon::empty().path("icons/file-pen-line.svg"))
-                .disabled(deleted)
-                .on_click(move |_, window, cx| open_workspace.update(cx, |this, cx| this.open_change_in_editor(&open_file, window, cx))),
-            )
-            .item(
-              PopupMenuItem::new(if deleted { "Open Containing Folder" } else { crate::components::REVEAL_LABEL })
-                .icon(Icon::empty().path("icons/folder-open.svg"))
-                .on_click(move |_, window, cx| Self::show_change_in_finder(finder_root.clone(), finder_file.clone(), window, cx)),
-            )
-            .item(
-              PopupMenuItem::new("Copy Relative Path")
-                .icon(Icon::empty().path("icons/copy.svg"))
-                .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()))),
-            )
-            .separator()
-            .item(PopupMenuItem::new("Ignore File (Add to .gitignore)").icon(Icon::empty().path("icons/eye-off.svg")).on_click({
-              let (workspace, pattern) = (ignore_workspace.clone(), format!("/{}", ignore_file.display()));
-              move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![pattern.clone()], window, cx))
-            }))
-            .when_some(ignore_folder, |menu, folder| {
-              let workspace = ignore_workspace.clone();
-              menu.item(
-                PopupMenuItem::new("Ignore Folder (Add to .gitignore)")
-                  .icon(Icon::empty().path("icons/eye-off.svg"))
-                  .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![format!("/{folder}/")], window, cx))),
-              )
-            })
-            .when_some(ignore_extension, |menu, extension| {
-              let workspace = ignore_workspace.clone();
-              menu.item(
-                PopupMenuItem::new(format!("Ignore All .{extension} Files (Add to .gitignore)"))
-                  .icon(Icon::empty().path("icons/eye-off.svg"))
-                  .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![format!("*.{extension}")], window, cx))),
-              )
-            })
-            .separator()
-            .item(PopupMenuItem::new("Discard Changes…").icon(Icon::empty().path("icons/trash.svg")).disabled(busy).on_click(move |_, window, cx| {
-              discard_workspace.update(cx, |this, cx| this.confirm_discard_changes(vec![discard_file.clone()], window, cx))
-            }))
-        }
-      })
+        },
+        cx,
+      )
   }
 }

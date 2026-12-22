@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::components::{action_rows, layout_switch, server_rows, surface_picker, CardAct, Surface};
+use crate::menu::MenuButton as _;
 use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
   options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
@@ -350,7 +351,7 @@ impl Workspace {
       true => Button::new("composer-project").ghost().small().label("Choose a project").text_color(muted),
       false => Button::new("composer-project").ghost().h_auto().px_1().child(div().text_3xl().font_weight(FontWeight::SEMIBOLD).child(name)),
     };
-    let picker = trigger.cursor_pointer().tooltip("Change the project").dropdown_menu({
+    let picker = trigger.cursor_pointer().tooltip("Change the project").native_dropdown_menu({
       let current = composer.project.clone();
       move |mut menu, _, _| {
         for (path, name) in &projects {
@@ -420,7 +421,7 @@ impl Workspace {
         .label(label)
         .dropdown_caret(true)
         .tooltip("Account")
-        .dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
+        .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
           for (id, name) in &choices {
             let (workspace, id, picked) = (workspace.clone(), id.clone(), *id == chosen);
             menu = menu.item(PopupMenuItem::new(name.clone()).checked(picked).on_click(move |_, _, cx| {
@@ -619,12 +620,8 @@ impl Workspace {
       .children(card.map(|card| div().flex_none().w(rems(17.)).pt(rems(3.25)).pr_3().child(card)))
       .into_any_element();
     let above = if side_open {
-      // The devices once they are chosen, and otherwise the list of what can open.
-      let panel = match self.render_browser_surface(cx) {
-        Some(browser) => browser,
-        None if self.device_pane => self.render_split_device(cx),
-        None => self.render_composer_side(cx),
-      };
+      let picker = self.render_composer_side(cx);
+      let panel = self.render_side_panel(picker, cx);
       h_resizable("composer-side-split")
         .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
         .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))

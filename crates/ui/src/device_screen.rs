@@ -1,6 +1,7 @@
 //! The screen of an iOS simulator or an Android emulator inside the window: its pictures one after the other, which take clicks and
 //! drags as touches, and a strip of buttons for its keys, its look, its text size, a picture to keep and its power.
 
+use crate::menu::MenuButton as _;
 use crate::{components::CenteredModal as _, theme::colors};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -8,7 +9,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     notification::Notification,
     spinner::Spinner,
     v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
@@ -402,7 +403,7 @@ impl Render for DeviceScreen {
           move |_, window, cx| this.update(cx, |this, cx| this.toggle_appearance(window, cx))
         }),
       )
-      .child(Self::strip_button("device-text-size", "icons/type.svg", "Device text size").dropdown_menu(move |menu, _, _| {
+      .child(Self::strip_button("device-text-size", "icons/type.svg", "Device text size").native_dropdown_menu(move |menu, _, _| {
         TextSize::ALL.into_iter().fold(menu, |menu, size| {
           let sizes = sizes.clone();
           menu.item(
@@ -420,7 +421,7 @@ impl Render for DeviceScreen {
         let this = this.clone();
         move |_, _, cx| this.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Split))
       }))
-      .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").dropdown_menu(move |menu, _, _| {
+      .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").native_dropdown_menu(move |menu, _, _| {
         let (off, back) = (off.clone(), back.clone());
         menu
           .item(

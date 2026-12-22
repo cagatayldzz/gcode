@@ -1,5 +1,6 @@
 //! The working tree's changes in one virtualized Kit diff. Each file's header carries the review controls.
 
+use crate::menu::MenuButton as _;
 use crate::{
   diff_view::{visit_patch_lines, ShownDiff},
   settings::{code_font_size, SettingsModel},
@@ -14,7 +15,7 @@ use gpui_kit::{
     diff::{DiffFile, DiffGutterMarker, DiffLinePosition, DiffState},
     h_flex,
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     progress::ProgressCircle,
     scroll::Scrollbar,
     spinner::Spinner,
@@ -187,7 +188,7 @@ impl AllChanges {
       .icon(Icon::empty().path("icons/files.svg"))
       .label("Jump to file")
       .child(Icon::new(IconName::ChevronDown).size_3())
-      .dropdown_menu(move |menu, _, _| {
+      .native_dropdown_menu(move |menu, _, _| {
         files.iter().fold(menu.scrollable(true).max_h(px(360.)), |menu, (path, added, removed)| {
           let (target, state) = (path.clone(), menu_state.clone());
           menu.item(PopupMenuItem::new(format!("{path}   +{added} −{removed}")).checked(reviewed.contains(path)).on_click(move |_, _, cx| {

@@ -1,6 +1,7 @@
 //! Settings, Agents: the coding agents with a switch each, how a new conversation starts, and one agent's own defaults and
 //! command line.
 
+use crate::menu::MenuButton as _;
 use crate::{
   assistants::{assistants, configured, Assistant, Choice},
   components::soft_input,
@@ -16,7 +17,7 @@ use gpui_kit::{
     h_flex,
     input::{InputEvent, InputState},
     label::Label,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     switch::Switch,
     v_flex, Icon, IconName, Sizable as _,
   },
@@ -160,7 +161,7 @@ impl AgentSettings {
       .outline()
       .label(label)
       .dropdown_caret(true)
-      .dropdown_menu(move |mut menu, _, _| {
+      .native_dropdown_menu(move |mut menu, _, _| {
         for name in &names {
           let (store, set, value) = (store.clone(), set.clone(), name.clone());
           menu = menu.item(
@@ -212,7 +213,7 @@ impl AgentSettings {
     let page = cx.entity();
     let menu = {
       let (store, id, page) = (store.clone(), id.clone(), page.clone());
-      Button::new(SharedString::from(format!("agent-menu-{id}"))).ghost().small().icon(IconName::Ellipsis).dropdown_menu(move |menu, _, _| {
+      Button::new(SharedString::from(format!("agent-menu-{id}"))).ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(move |menu, _, _| {
         let (make, flip, open) = ((store.clone(), id.clone()), (store.clone(), id.clone()), (page.clone(), id.clone()));
         menu
           .item(PopupMenuItem::new("Make default").disabled(default || off).on_click(move |_, _, cx| {
@@ -282,7 +283,7 @@ impl AgentSettings {
       .outline()
       .label(default.map_or_else(|| "None".to_string(), |assistant| assistant.name.clone()))
       .dropdown_caret(true)
-      .dropdown_menu(move |mut menu, _, _| {
+      .native_dropdown_menu(move |mut menu, _, _| {
         for (id, name) in &choices {
           let (store, id) = (store.clone(), id.clone());
           menu = menu.item(PopupMenuItem::new(name.clone()).checked(current == id).on_click(move |_, _, cx| {

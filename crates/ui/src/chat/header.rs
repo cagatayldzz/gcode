@@ -2,6 +2,7 @@
 
 use super::{turns::thinking_dots, *};
 use crate::components::layout_switch;
+use crate::menu::MenuButton as _;
 
 /// What a status means, under its name in the status list.
 pub(super) fn status_meaning(status: Status) -> &'static str {
@@ -118,11 +119,12 @@ impl Chat {
       .icon(Icon::empty().path(icon).text_color(tint))
       .label(status.title())
       .dropdown_caret(true)
-      .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
         menu = menu.label("Set status");
         // Working is what the assistant does, not something to pick.
         for (choice, (icon, tint)) in looks.into_iter().filter(|(choice, _)| *choice != Status::Working) {
           let chat = chat.clone();
+          let native = crate::menu::are_system_menus(cx);
           menu = menu.item(
             // Each choice says what it means; the current one is ticked at the right, so that the rows stay aligned.
             PopupMenuItem::element(move |_, cx| {
@@ -151,7 +153,10 @@ impl Chat {
                 )
                 .when(choice == status, |row| row.child(Icon::new(IconName::Check).size_4().flex_none().text_color(cx.theme().primary)))
             })
-            .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice)))),
+            .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice))))
+            // A system menu shows the name and ticks the current one itself; the drawn row has its own tick.
+            .accessibility_label(choice.title())
+            .checked(native && choice == status),
           );
         }
         menu

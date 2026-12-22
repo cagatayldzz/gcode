@@ -161,6 +161,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `job_board.rs` | the register of background jobs: owner, kind, progress, state (running, succeeded, failed, cancelled, superseded). Its stop request is the `ws_process::CancelToken`, so one request ends the job and the programs it runs. Remote Git work and project search are on it; closing a project cancels its jobs and quitting cancels all |
 | `labels.rs` | short texts for numbers: "5m ago", sizes |
 | `syntax.rs` | upstream Tree-sitter registrations for resources GPUI Kit does not load |
+| `menu.rs` | right-click and drop-down menus, native in the application |
 | `theme.rs` | light and dark palettes, fonts, applying them to the Kit theme |
 | `components.rs`, `assets.rs` | shared components (soft inputs, the blue "chosen" button); Kit icons |
 

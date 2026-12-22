@@ -2,6 +2,7 @@
 //! with a rule beside each line-number column, a band of folded lines with expand arrows in the number columns, and the words that
 //! changed (never the indentation) emphasized. The lines come from [`crate::diff_model`]; this file is only the drawing.
 
+use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::{
   diff_model::{self, Edge, Expansion, Layout, LineKind, Patch, Row},
   diff_view::{highlight_theme, set_wraps, styles_of, wraps},
@@ -17,7 +18,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     highlighter::HighlightTheme,
-    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     scroll::{ScrollableMask, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode},
     tooltip::Tooltip,
     ActiveTheme as _, Icon, IconName, Sizable as _, Theme,
@@ -577,14 +578,17 @@ impl DiffTable {
           this.extend_text(ix, at(&layout, event.position), cx);
         })
       })
-      .context_menu(move |menu, _, _| {
-        let table = table.clone();
-        menu.item(PopupMenuItem::new("Copy").icon(Icon::empty().path("icons/copy.svg")).on_click(move |_, _, cx| {
-          if let Some(text) = table.read(cx).copy_text(Some(ix)) {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
-          }
-        }))
-      })
+      .native_context_menu(
+        move |menu, _, _| {
+          let table = table.clone();
+          menu.item(PopupMenuItem::new("Copy").icon(Icon::empty().path("icons/copy.svg")).on_click(move |_, _, cx| {
+            if let Some(text) = table.read(cx).copy_text(Some(ix)) {
+              cx.write_to_clipboard(ClipboardItem::new_string(text));
+            }
+          }))
+        },
+        cx,
+      )
       .into_any_element()
   }
 
@@ -817,7 +821,7 @@ pub(crate) fn table_controls(table: &Entity<DiffTable>) -> impl IntoElement {
         .icon(Icon::empty().path("icons/settings-2.svg"))
         .tooltip("Diff options")
         .accessibility_label("Diff options")
-        .dropdown_menu(move |menu, _, cx| {
+        .native_dropdown_menu(move |menu, _, cx| {
           let (split, emphasis) = {
             let table = options.read(cx);
             (table.split, table.emphasis)
