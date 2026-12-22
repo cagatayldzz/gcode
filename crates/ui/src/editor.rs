@@ -644,7 +644,9 @@ impl EditorPanel {
       .id("breadcrumb")
       .flex_none()
       .h_6()
-      .px_4()
+      // The steps are buttons with a padding of their own; with it, the first icon stands under the icon of the first tab.
+      .pl_3()
+      .pr_4()
       .gap_1()
       .items_center()
       .overflow_hidden()

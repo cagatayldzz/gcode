@@ -4,6 +4,7 @@ use super::*;
 use crate::browser::{Browser, BrowserEvent};
 use crate::menu::{Menu, MenuButton as _};
 use gpui_kit::component::menu::PopupMenuItem;
+use std::collections::HashSet;
 
 /// One open page and where it is shown: a native view can only be in one place.
 pub(super) struct BrowserTab {
@@ -13,6 +14,25 @@ pub(super) struct BrowserTab {
   pub drawer: bool,
   /// Hears what the page asks of the window.
   _heard: Subscription,
+  /// The shells that were already open when the page was: their tabs stand before its tab.
+  before: HashSet<EntityId>,
+}
+
+/// The tabs of one row in the order they were opened. Each shell tab comes with its shells and every other tab with what was open
+/// before it, so that a shell opened later stands after it, however the shell was opened.
+fn in_opening_order<T>(shells: Vec<(Vec<EntityId>, T)>, others: Vec<(&HashSet<EntityId>, T)>) -> Vec<T> {
+  let mut shells: Vec<Option<(Vec<EntityId>, T)>> = shells.into_iter().map(Some).collect();
+  let mut row = Vec::new();
+  for (before, tab) in others {
+    for slot in &mut shells {
+      if slot.as_ref().is_some_and(|(ids, _)| ids.iter().any(|id| before.contains(id))) {
+        row.extend(slot.take().map(|(_, shell)| shell));
+      }
+    }
+    row.push(tab);
+  }
+  row.extend(shells.into_iter().flatten().map(|(_, shell)| shell));
+  row
 }
 
 /// One tab of the panel or of the drawer: a mark, a name and whatever closes it. The caller adds what a click does.
@@ -59,8 +79,33 @@ impl Workspace {
       this.attach_to_message(path.clone(), note.clone(), window, cx);
     });
     let id = browser.entity_id();
-    self.browsers.push(BrowserTab { view: browser, drawer, _heard: heard });
+    self.browsers.push(BrowserTab { view: browser, drawer, _heard: heard, before: self.open_shells() });
     self.select_browser(id, drawer, cx);
+  }
+
+  /// Every shell that has a tab, in the panel or the drawer.
+  pub(super) fn open_shells(&self) -> HashSet<EntityId> {
+    let drawer = self.terminal_tabs.values().flat_map(|arrangement| &arrangement.tabs).flat_map(|tab| tab.panes());
+    self.side_shells.iter().map(|(_, terminal)| terminal).chain(drawer).map(|terminal| terminal.entity_id()).collect()
+  }
+
+  /// The row of tabs of the panel or the drawer. The devices stand among the pages where they were opened.
+  pub(super) fn surface_row(
+    &self,
+    shells: Vec<(Vec<EntityId>, AnyElement)>,
+    drawer: bool,
+    page: Option<EntityId>,
+    device: Option<AnyElement>,
+    cx: &mut Context<Self>,
+  ) -> Vec<AnyElement> {
+    let pages: Vec<&BrowserTab> = self.browsers.iter().filter(|tab| tab.drawer == drawer).collect();
+    let mut others: Vec<(&HashSet<EntityId>, AnyElement)> =
+      pages.iter().map(|tab| (&tab.before, self.browser_tab(tab, page == Some(tab.view.entity_id()), cx))).collect();
+    if let Some(device) = device {
+      let at = pages.iter().rposition(|tab| self.device_before.contains(&tab.view.entity_id())).map_or(0, |last| last + 1);
+      others.insert(at, (&self.device_before, device));
+    }
+    in_opening_order(shells, others)
   }
 
   /// Opens the panel at the right; `false` where there is no conversation to have one.
@@ -143,12 +188,13 @@ impl Workspace {
   /// One page's tab, in the panel or the drawer.
   pub(super) fn browser_tab(&self, tab: &BrowserTab, active: bool, cx: &mut Context<Self>) -> AnyElement {
     let (id, drawer) = (tab.view.entity_id(), tab.drawer);
-    let close = Button::new("browser-tab-close").ghost().xsmall().icon(IconName::Close).accessibility_label("Close the tab").on_click(cx.listener(
-      move |this, _, _, cx| {
-        cx.stop_propagation();
-        this.close_browser(id, cx);
-      },
-    ));
+    let close =
+      Button::new("browser-tab-close").ghost().xsmall().cursor_pointer().icon(IconName::Close).accessibility_label("Close the tab").on_click(
+        cx.listener(move |this, _, _, cx| {
+          cx.stop_propagation();
+          this.close_browser(id, cx);
+        }),
+      );
     surface_tab(("browser-tab", id), "icons/globe.svg", tab.view.read(cx).title(), active, close, cx)
       .on_click(cx.listener(move |this, _, _, cx| this.select_browser(id, drawer, cx)))
       .into_any_element()
@@ -184,14 +230,10 @@ impl Workspace {
     let palette = colors(cx);
     let shell = self.shown_side_shell(cx);
     let page = self.side_browser.filter(|_| shell.is_none());
-    let mut tabs = self.side_shell_tabs(cx);
-    for tab in self.browsers.iter().filter(|tab| !tab.drawer) {
-      tabs.push(self.browser_tab(tab, page == Some(tab.view.entity_id()), cx));
-    }
+    let shells = self.side_shell_tabs(cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
-    if self.device_pane {
-      tabs.push(self.split_device_tab(shell.is_none() && shown.is_none(), cx).into_any_element());
-    }
+    let device = self.device_pane.then(|| self.split_device_tab(shell.is_none() && shown.is_none(), cx).into_any_element());
+    let tabs = self.surface_row(shells, false, page, device, cx);
     let content = match (shell, shown) {
       (Some(terminal), _) => self.render_pane(&terminal, false, false, cx),
       (None, Some(tab)) => tab.view.clone().into_any_element(),

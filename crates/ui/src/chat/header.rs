@@ -65,7 +65,7 @@ impl Chat {
           .flex_none()
           .gap_2()
           .items_center()
-          // The status and the context share one frame, like the project and branch of the title band.
+          // The status stands in a frame, like the project and branch of the title band.
           .child(
             h_flex()
               .h_8()
@@ -77,11 +77,10 @@ impl Chat {
               .bg(crate::theme::raised(palette.surface_alt, cx))
               .child(self.status_button(cx))
               // The verdict on the work is given beside the status it changes.
-              .children(self.render_approval(cx))
-              .children(
-                self.render_session(cx).map(|context| h_flex().items_center().child(div().mx_0p5().w_px().h_4().bg(palette.border)).child(context)),
-              ),
+              .children(self.render_approval(cx)),
           )
+          // In the drawer the title band's switches are not there, so the details have their own here.
+          .children(self.drawer_actions.is_some().then(|| self.details_switch(cx)))
           .children(self.drawer_actions.as_ref().map(|actions| actions())),
       )
   }
@@ -163,11 +162,21 @@ impl Chat {
       })
   }
 
-  /// The two switches of the terminal drawer and of the panel at the right, which the window shows at the end of its title band.
+  /// Opens and closes the thread details at the right: actions, repository, the session and its context.
+  fn details_switch(&self, cx: &mut Context<Self>) -> Button {
+    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open, "Toggle thread details").on_click(cx.listener(|this, _, _, cx| {
+      this.summary_open = !this.summary_open;
+      cx.notify();
+    }))
+  }
+
+  /// The switches of the thread details, the terminal drawer and the panel at the right, which the window shows at the end of its
+  /// title band.
   pub(crate) fn layout_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
       .gap_1()
       .items_center()
+      .child(self.details_switch(cx))
       .child(layout_switch("chat-terminal-button", "icons/panel-bottom.svg", self.terminal_open, "Toggle terminal drawer").on_click(cx.listener(
         |this, _, _, cx| {
           this.terminal_open = !this.terminal_open;

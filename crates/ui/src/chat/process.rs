@@ -11,6 +11,7 @@ impl Chat {
       self.process = None;
       self.commands.clear();
     }
+    ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
@@ -53,6 +54,7 @@ impl Chat {
       Ok(started) => started,
       Err(error) => return self.failed(format!("Could not start the assistant: {error}"), cx),
     };
+    ws_activity::record("chat", || "the assistant started".to_string());
     self.generation += 1;
     self.process = Some(process);
     self.program_version = self.updates_seen(cx);
@@ -64,6 +66,7 @@ impl Chat {
 
   /// The message could not be delivered: the transcript says why.
   pub fn failed(&mut self, reason: String, cx: &mut Context<Self>) {
+    ws_activity::error("chat", || reason.clone());
     self.queued.clear();
     self.conversation.apply(Event::Closed(reason));
     self.changed(cx);

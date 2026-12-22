@@ -57,13 +57,14 @@ Each is saved as `conversations/<id>.json` in the data directory, listed under i
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
-The header shows the title with the project, branch and assistant under it, then the status (a list that says what each one means) and the
-context meter in one frame, over the whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
+The header shows the title with the project, branch and assistant under it, then the status (a list that says what each one means), over the
+whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`).
 
-**Summary of a conversation** (`chat/summary.rs`). The button at the right of the header opens a panel beside the transcript: the assistant and
+**Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
+conversation is in the drawer), opens a panel beside the transcript: the project's actions, the assistant and
 its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes, the files the
 assistant wrote and the files attached with `@` (pictures as thumbnails that open large).
 

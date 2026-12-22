@@ -295,6 +295,10 @@ impl Workspace {
     // The terminals stay as a tab beside the devices, which are the one on screen now.
     self.contributed_tab = Some(id);
     self.sync_contributed(cx);
+    // The devices' tab stands after what is open now.
+    if !self.device_pane {
+      self.device_before = self.open_shells().into_iter().chain(self.browsers.iter().map(|tab| tab.view.entity_id())).collect();
+    }
     self.device_pane = true;
     self.second_device_active = true;
     (self.side_browser, self.side_shell) = (None, None);

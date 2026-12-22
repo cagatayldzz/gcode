@@ -41,7 +41,7 @@ impl Workspace {
   }
 
   /// The tabs of the panel's shells for the project in view.
-  pub(super) fn side_shell_tabs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+  pub(super) fn side_shell_tabs(&self, cx: &mut Context<Self>) -> Vec<(Vec<EntityId>, AnyElement)> {
     let Some(project) = self.surface_project(cx) else { return Vec::new() };
     let shells: Vec<Entity<Terminal>> = self.side_shells.iter().filter(|(root, _)| *root == project).map(|(_, terminal)| terminal.clone()).collect();
     shells
@@ -55,13 +55,14 @@ impl Workspace {
             this.close_pane(closed.clone(), window, cx);
           }),
         );
-        surface_tab(("side-shell", id), "icons/terminal.svg", terminal.read(cx).title(), self.side_shell == Some(id), close, cx)
+        let tab = surface_tab(("side-shell", id), "icons/terminal.svg", terminal.read(cx).title(), self.side_shell == Some(id), close, cx)
           .on_click(cx.listener(move |this, _, window, cx| {
             this.side_shell = Some(chosen.entity_id());
             this.focus_pane(&chosen, window, cx);
             cx.notify();
           }))
-          .into_any_element()
+          .into_any_element();
+        (vec![id], tab)
       })
       .collect()
   }
@@ -173,31 +174,35 @@ impl Workspace {
     let palette = colors(cx);
     let page = self.drawer_page();
     let node = self.arrangement().and_then(Arrangement::current).cloned();
-    let mut tabs: Vec<AnyElement> = Vec::new();
+    let mut shells: Vec<(Vec<EntityId>, AnyElement)> = Vec::new();
     if let Some(arrangement) = self.arrangement() {
       for (index, tab) in arrangement.tabs.iter().enumerate() {
         let Some(first) = tab.panes().first().map(|terminal| (*terminal).clone()) else { continue };
         let id = first.entity_id();
-        let close = Button::new("drawer-shell-close").ghost().xsmall().icon(IconName::Close).accessibility_label("Close the terminal").on_click(
-          cx.listener(move |this, _, window, cx| {
+        let close = Button::new("drawer-shell-close")
+          .ghost()
+          .xsmall()
+          .cursor_pointer()
+          .icon(IconName::Close)
+          .accessibility_label("Close the terminal")
+          .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.close_terminal_tab(index, window, cx);
-          }),
-        );
+          }));
         let active = page.is_none() && index == arrangement.active;
-        tabs.push(
+        let panes = tab.panes().iter().map(|terminal| terminal.entity_id()).collect();
+        shells.push((
+          panes,
           surface_tab(("drawer-shell", id), "icons/terminal.svg", first.read(cx).title(), active, close, cx)
             .on_click(cx.listener(move |this, _, window, cx| {
               this.drawer_browser = None;
               this.select_terminal_tab(index, window, cx);
             }))
             .into_any_element(),
-        );
+        ));
       }
     }
-    for tab in self.browsers.iter().filter(|tab| tab.drawer) {
-      tabs.push(self.browser_tab(tab, page == Some(tab.view.entity_id()), cx));
-    }
+    let tabs = self.surface_row(shells, true, page, None, cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
     let content = match (shown, node, self.terminal_root()) {
       (Some(tab), ..) => tab.view.clone().into_any_element(),

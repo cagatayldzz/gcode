@@ -34,6 +34,9 @@ const ANNOTATE: &str = include_str!("browser/annotate.js");
 /// Takes the toolbar of the marks out of the picture.
 const HIDE_MARKS_BAR: &str = include_str!("browser/hide-marks-bar.js");
 
+/// The white background a page without one of its own expects.
+const CANVAS: &str = include_str!("browser/canvas.js");
+
 /// Thin scrollbars for every page, like the window's own.
 const SCROLLBAR: &str = include_str!("browser/scrollbar.js");
 
@@ -107,7 +110,7 @@ impl Browser {
       }
     });
     let (sender, mut receiver) = unbounded();
-    let view = View::build(&url, sender, window).map(Rc::new);
+    let view = View::build(&url, sender, cx.theme().background, window).map(Rc::new);
     let view = match view {
       Ok(view) => Some(view),
       Err(error) => {
@@ -180,6 +183,13 @@ impl Browser {
   pub fn set_visible(&self, visible: bool) {
     if let Some(view) = &self.view {
       view.set_visible(visible);
+    }
+  }
+
+  /// Takes the keyboard back from the page. A click the application receives is outside the page, so typing belongs to it again.
+  pub fn release_keyboard(&self) {
+    if let Some(view) = &self.view {
+      view.release_keyboard();
     }
   }
 
@@ -483,7 +493,7 @@ use native::View;
 #[cfg(target_os = "macos")]
 mod native {
   use super::{PageEvent, UnboundedSender};
-  use gpui_kit::{App, Bounds, Pixels, Window};
+  use gpui_kit::{App, Bounds, Hsla, Pixels, Window};
   use wry::{
     dpi::{LogicalPosition, LogicalSize},
     PageLoadEvent, Rect, WebView, WebViewBuilder,
@@ -493,15 +503,23 @@ mod native {
   pub(super) struct View {
     web: WebView,
     at: std::cell::Cell<Bounds<Pixels>>,
+    shown: std::cell::Cell<bool>,
   }
 
   impl View {
     /// A hidden view over `window`, loading `url`; it shows once it has been given its place.
-    pub fn build(url: &str, events: UnboundedSender<PageEvent>, window: &mut Window) -> Result<Self, String> {
+    pub fn build(url: &str, events: UnboundedSender<PageEvent>, background: Hsla, window: &mut Window) -> Result<Self, String> {
       let titled = events.clone();
+      let color = gpui_kit::Rgba::from(background);
+      let byte = |value: f32| (value * 255.).round() as u8;
       let web = WebViewBuilder::new()
         .with_url(url)
         .with_initialization_script(super::SCROLLBAR)
+        .with_initialization_script(super::CANVAS)
+        // Shown until the page paints and at the edge while the window is resized, instead of white.
+        .with_background_color((byte(color.r), byte(color.g), byte(color.b), 255))
+        // A view that takes the keyboard when it is made keeps it even while hidden, and nothing else can be typed in.
+        .with_focused(false)
         .with_visible(false)
         .with_devtools(true)
         // Pages only: a link must not hand a file or another program's address to the system.
@@ -516,7 +534,8 @@ mod native {
         })
         .build_as_child(window)
         .map_err(|error| format!("Could not open the browser: {error}"))?;
-      Ok(Self { web, at: Default::default() })
+      ws_activity::record("browser", || format!("opened {url}"));
+      Ok(Self { web, at: Default::default(), shown: Default::default() })
     }
 
     /// Loads an address.
@@ -546,7 +565,24 @@ mod native {
 
     /// Shows or hides the view. A failure leaves it as it was, which the next frame tries again.
     pub fn set_visible(&self, visible: bool) {
-      let _ = self.web.set_visible(visible);
+      if let Err(error) = self.web.set_visible(visible) {
+        ws_activity::error("browser", || format!("could not show or hide the page: {error}"));
+        return;
+      }
+      if self.shown.replace(visible) != visible {
+        ws_activity::record("browser", || format!("page {}", if visible { "shown" } else { "hidden" }));
+        // A page that had the keyboard does not give it up by being hidden.
+        if !visible {
+          self.release_keyboard();
+        }
+      }
+    }
+
+    /// Gives the keyboard to the window's own view.
+    pub fn release_keyboard(&self) {
+      if let Err(error) = self.web.focus_parent() {
+        ws_activity::error("browser", || format!("could not take the keyboard back from the page: {error}"));
+      }
     }
 
     /// Puts the view over `bounds` of the window.
@@ -578,7 +614,7 @@ struct View;
 #[cfg(not(target_os = "macos"))]
 impl View {
   /// There is none to build.
-  fn build(_: &str, _: UnboundedSender<PageEvent>, _: &mut Window) -> Result<Self, String> {
+  fn build(_: &str, _: UnboundedSender<PageEvent>, _: Hsla, _: &mut Window) -> Result<Self, String> {
     Err("The built-in browser is available on macOS. Open the address in your own browser.".to_string())
   }
 
@@ -607,6 +643,9 @@ impl View {
 
   /// Nothing to show.
   fn set_visible(&self, _: bool) {}
+
+  /// No keyboard to give back.
+  fn release_keyboard(&self) {}
 
   /// Nothing to place.
   fn set_bounds(&self, _: Bounds<Pixels>) {}
