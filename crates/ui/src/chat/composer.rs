@@ -323,14 +323,9 @@ impl Chat {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let written = !self.input.read(cx).value().trim().is_empty() || !self.images.is_empty() || !self.attachments.is_empty();
-    // Gray while there is nothing to send, filled once there is.
+    // Red to stop the agent while it works; otherwise gray while there is nothing to send and blue once there is.
     let send = if self.conversation.working && !written {
-      Button::new("chat-stop")
-        .small()
-        .rounded_md()
-        .icon(Icon::empty().path("icons/square.svg"))
-        .tooltip("Stop")
-        .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+      crate::message_box::stop_button("chat-stop", cx.listener(|this, _, _, cx| this.stop(cx)), cx)
     } else {
       crate::message_box::send_button("chat-send", written, "Send", cx.listener(|this, _, window, cx| this.submit(window, cx)), cx)
     };

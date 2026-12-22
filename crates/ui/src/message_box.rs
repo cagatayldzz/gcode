@@ -5,7 +5,7 @@ use crate::menu::MenuButton as _;
 use crate::theme::colors;
 use gpui_kit::{
   component::{
-    button::{Button, ButtonVariants as _},
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
     input::{Textarea, TextareaState},
     menu::PopupMenuItem,
@@ -66,6 +66,30 @@ pub(crate) fn message_card_with(
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
 }
 
+/// How much of its color a filled button of the message box keeps under the pointer.
+const HOVER_OPACITY: f32 = 0.8;
+
+/// Fills a button of the message box with `color`, which fades a little under the pointer and while pressed.
+fn filled(button: Button, color: Hsla, cx: &App) -> Button {
+  let faded = color.opacity(HOVER_OPACITY);
+  button
+    .custom(ButtonCustomVariant::new(cx).color(color).foreground(colors(cx).on_accent).hover(faded).active(faded))
+    // The kit only tints a custom button at rest, so the full color is set here; its hover color still applies over it.
+    .bg(color)
+}
+
+/// The stop button, in the place of the send button while the agent works and nothing is written: red, as it ends the work.
+pub(crate) fn stop_button(id: &'static str, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, cx: &App) -> Button {
+  filled(Button::new(id), cx.theme().danger, cx)
+    .cursor_pointer()
+    .small()
+    .size_7()
+    .rounded_md()
+    .icon(Icon::empty().path("icons/square.svg"))
+    .tooltip("Stop")
+    .on_click(on_click)
+}
+
 /// The send button of the message box, the same in a conversation and in the window of a new one: gray but filled while there
 /// is nothing to send, so that it reads as a button even then, and accent-colored once there is.
 pub(crate) fn send_button(
@@ -80,7 +104,8 @@ pub(crate) fn send_button(
     .small()
     .size_7()
     .rounded_md()
-    .when(written, |button| button.primary())
+    // The accent and not the primary color, which is green in some themes.
+    .when(written, |button| filled(button, colors(cx).accent, cx))
     .when(!written, |button| button.ghost().bg(crate::theme::raised(colors(cx).hover, cx)))
     .icon(Icon::empty().path("icons/arrow-up.svg"))
     .tooltip(tooltip)

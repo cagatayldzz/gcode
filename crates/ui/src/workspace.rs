@@ -105,7 +105,8 @@ mod graph_section;
 mod issue_counts;
 mod patches;
 mod templates;
-mod usage_foot;
+mod usage_button;
+mod work_branches;
 // The reflog and the signing dialog.
 mod backup_actions;
 mod backup_restore;
@@ -419,6 +420,10 @@ pub struct Workspace {
   usage: std::collections::HashMap<String, ws_conversation::Usage>,
   /// Asks the assistants again every few minutes.
   _usage: Task<()>,
+  /// The full name behind each agent sign-in that says it, by the agent's id and the id of an added account.
+  account_names: std::collections::HashMap<crate::agent_accounts::Key, String>,
+  /// Reads the names again; a newer reading replaces it.
+  _account_names: Task<()>,
   /// The session logs the usage window has read, kept so that it opens at once the next time.
   usage_logs: std::sync::Arc<std::sync::Mutex<ws_conversation::Cache>>,
   /// The file in the Explorer the pointer is on.
@@ -504,7 +509,7 @@ pub struct Workspace {
   navigator_project_filter: Vec<PathBuf>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
-  /// The last change of a conversation's place, offered at the foot of the thread column to be taken back for a few seconds.
+  /// The last change of a conversation's place, offered in a notification to be taken back for a few seconds.
   navigator_undo: Option<navigator::Undo>,
   _navigator_undo_expiry: Option<Task<()>>,
   activity_projects: HashSet<PathBuf>,
@@ -643,6 +648,8 @@ pub struct Workspace {
   project_status_read: Option<Instant>,
   /// Own the active commit message job so closing the workspace cancels it.
   commit_generation: Option<commit_box::CommitGeneration>,
+  /// The conversations whose work is being committed to a branch or merged, by id, with the job.
+  branch_jobs: HashMap<String, Task<()>>,
   /// The push, pull or fetch that is running.
   remote_work: Option<RemoteWork>,
   /// Owns the active remote operation and its progress ticker.
@@ -820,7 +827,9 @@ impl Workspace {
       device_second: None,
       device_split: false,
       usage: Default::default(),
-      _usage: Self::watch_usage(usage_foot::FIRST, cx),
+      _usage: Self::watch_usage(usage_button::FIRST, cx),
+      account_names: Default::default(),
+      _account_names: Task::ready(()),
       usage_logs: Default::default(),
       hovered_file: None,
       hovered_folder: None,
@@ -963,6 +972,7 @@ impl Workspace {
       project_status: HashMap::new(),
       project_status_read: None,
       commit_generation: None,
+      branch_jobs: HashMap::new(),
       remote_work: None,
       remote_task: None,
       remote_finish: None,
@@ -1059,6 +1069,10 @@ impl Workspace {
           this.announce_update(window, cx);
           this.report_rail_update(window, cx);
           let preferences = settings.read(cx).preferences.clone();
+          // An account may have been added, removed or signed in while a new conversation is being written.
+          if this.composer.is_some() {
+            this.read_account_names(cx);
+          }
           // Turning Auto Save off cancels every write that is still waiting on a timer.
           if !preferences.auto_save {
             this.editor_autosaves.clear();

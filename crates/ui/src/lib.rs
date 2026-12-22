@@ -1,5 +1,6 @@
 //! The interface: projects, editor, terminal and Git in one window, built with GPUI Kit.
 
+mod account_names;
 mod activity_panel;
 mod agent_accounts;
 mod agent_settings;

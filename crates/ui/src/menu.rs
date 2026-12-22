@@ -7,19 +7,26 @@ use gpui_kit::{
     button::Button,
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     native_menu::NativeMenu,
-    Icon, Side,
+    ElementExt as _, Icon, Side,
   },
   prelude::{FluentBuilder, *},
 };
 use gpui_kit::{
-  px, Action, Anchor, AnyElement, App, ClickEvent, Context, FocusHandle, Global, IntoElement, MouseButton, Pixels, Point, SharedString, Window,
+  div, point, px, Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, Global, IntoElement, MouseButton, Pixels, Point,
+  SharedString, Window,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{
+  cell::{Cell, RefCell},
+  rc::Rc,
+};
 
 /// The measures of the system's menus, which give no way to ask how tall one will be.
 const SYSTEM_ROW: Pixels = px(24.);
 const SYSTEM_LINE: Pixels = px(11.);
 const SYSTEM_PADDING: Pixels = px(5.);
+
+/// The space between a button and the system menu that opens above it.
+const SYSTEM_GAP: Pixels = px(4.);
 
 /// What runs when a row without an action of its own is chosen.
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -297,20 +304,27 @@ impl RenderOnce for DropdownButton {
   fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
     let build = self.build;
     if cx.has_global::<SystemMenus>() {
-      // The system hangs a menu down from the point it is given, so one that belongs above its button starts its own height higher.
-      let above = matches!(self.anchor, Anchor::BottomLeft | Anchor::BottomRight);
-      return self
-        .button
-        .on_click(move |event, window, cx| {
-          let menu = build(Menu::default(), window, cx);
-          let mut position = event.position();
-          if above {
-            // Past the half of the button that may be over the click.
-            position.y -= menu.system_height() + SYSTEM_ROW;
-          }
-          menu.show(position, window, cx)
-        })
-        .into_any_element();
+      // A menu that hangs down opens at the click, where the system puts it.
+      if !matches!(self.anchor, Anchor::BottomLeft | Anchor::BottomRight) {
+        return self
+          .button
+          .on_click(move |event, window, cx| build(Menu::default(), window, cx).show(event.position(), window, cx))
+          .into_any_element();
+      }
+      // One that belongs above its button is placed by the button's own edges, so it opens at the same spot wherever the button is
+      // pressed. The frame around the button records them, because a child of the button would change how the Kit lays it out.
+      let bounds = Rc::new(Cell::new(Bounds::default()));
+      let (measured, align_left) = (bounds.clone(), self.anchor == Anchor::BottomLeft);
+      let button = self.button.on_click(move |event, window, cx| {
+        let menu = build(Menu::default(), window, cx);
+        let button = bounds.get();
+        // The system does not tell how wide a menu will be, so only a left edge can be lined up; the other kind stays at the click.
+        let x = if align_left { button.left() } else { event.position().x };
+        // The system hangs a menu down from the point it is given, so this one starts its own height above the button.
+        let y = button.top() - menu.system_height() - SYSTEM_GAP;
+        menu.show(point(x, y), window, cx)
+      });
+      return div().flex().flex_none().child(button).on_prepaint(move |bounds, _, _| measured.set(bounds)).into_any_element();
     }
     self
       .button

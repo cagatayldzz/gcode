@@ -2,7 +2,7 @@
 
 use futures::{executor::block_on, StreamExt as _};
 use std::path::PathBuf;
-use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Start, Status};
+use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Start, Status, WorkBranch};
 
 /// The message is answered, the tool waits for permission and runs, and the transcript says all of it.
 #[test]
@@ -74,6 +74,24 @@ fn a_conversation_waits_for_approval_once_answered() {
   assert_eq!(conversation.board_status(), Status::Done);
   conversation.said("One more thing");
   assert_eq!(conversation.board_status(), Status::Working);
+}
+
+/// Work on a branch waits for the user, whose approval merges it; the branch is kept with the conversation until then.
+#[test]
+fn work_on_a_branch_waits_to_be_merged() {
+  assert!(Status::Branched.awaits_user() && !Status::Merged.awaits_user());
+  assert_eq!((Status::Branched.approved(), Status::Changed.approved()), (Status::Merged, Status::Done));
+  let folder = tempfile::tempdir().unwrap();
+  let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
+  assert!(conversation.open_branch().is_none());
+  conversation.status = Some(Status::Branched);
+  conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false });
+  save(folder.path(), &conversation).unwrap();
+  let mut loaded = load_all(folder.path()).remove(0);
+  assert_eq!(loaded.board_status(), Status::Branched);
+  assert_eq!(loaded.open_branch().map(|branch| branch.name.as_str()), Some("ab-1"));
+  loaded.branch.as_mut().unwrap().merged = true;
+  assert!(loaded.open_branch().is_none());
 }
 
 /// An archived conversation stays archived after it is saved and loaded, and a file saved before archiving existed loads as active.

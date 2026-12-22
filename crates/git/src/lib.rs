@@ -59,6 +59,13 @@ pub use commit_actions::{add_to_gitignore, branch_from_commit, cherry_pick, reve
 
 mod compare;
 
+// Work of a conversation on a branch of its own, made and merged without a checkout.
+mod work_branch;
+pub use work_branch::{
+  has_branch, merge_work_branch, next_work_branch, prepare_branch_commit, project_code, repository_root, review_branch, BranchCommit, BranchMerge,
+  BranchReview,
+};
+
 // A HEAD that names a missing branch, and what puts it right.
 mod head_repair;
 pub use head_repair::{head_repair, repair_head, HeadRepair};

@@ -1,0 +1,365 @@
+//! Work done in the shared folder, committed to a branch of its own and later merged back, without ever checking that branch out:
+//! several conversations work in one folder, and a checkout would change the files under all of them.
+
+use crate::commit::{confined, literal, run, validate_paths, Head, IndexTransaction};
+use git2::{BranchType, Index, IndexEntry, Oid, Repository, Tree};
+use std::{
+  collections::HashSet,
+  ffi::{OsStr, OsString},
+  fs,
+  path::{Path, PathBuf},
+};
+
+/// The branch a new commit starts from when it does not exist yet, as `git update-ref` writes it.
+const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
+
+/// The chosen files as they were when they were read, ready to be committed to a branch once there is a message for them.
+#[derive(Clone, Debug)]
+pub struct BranchCommit {
+  /// The branch it goes to.
+  pub branch: String,
+  /// What the commit changes, for whoever writes its message.
+  pub diff: String,
+  tree: Oid,
+  parent: Oid,
+  /// The branch is there already and gets one more commit.
+  exists: bool,
+}
+
+/// What merging a branch would bring.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BranchReview {
+  pub commits: usize,
+  /// The files it changes, relative to the repository.
+  pub files: Vec<PathBuf>,
+  /// The files both sides changed in ways Git cannot combine.
+  pub conflicts: Vec<PathBuf>,
+}
+
+/// A finished merge.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BranchMerge {
+  /// Files with newer edits in the folder: they were left as they are, and stay uncommitted.
+  pub kept: Vec<PathBuf>,
+  /// The merge is done, but something after it needs the user.
+  pub warning: Option<String>,
+}
+
+/// The text of a libgit2 error.
+fn message(error: git2::Error) -> String {
+  error.message().to_owned()
+}
+
+/// The short code of a project, which its work branches start with: the first letters of the words of its name (`gCode` and
+/// `great-code` are both `gc`), or the first two letters of a single word.
+pub fn project_code(name: &str) -> String {
+  let mut initials = String::new();
+  let mut letters = String::new();
+  let mut before: Option<char> = None;
+  for letter in name.chars() {
+    if letter.is_ascii_alphanumeric() {
+      // A word starts after a separator, and at a capital that follows a small letter.
+      let starts = before.is_none_or(|before| !before.is_ascii_alphanumeric() || (before.is_ascii_lowercase() && letter.is_ascii_uppercase()));
+      if starts {
+        initials.push(letter.to_ascii_lowercase());
+      }
+      letters.push(letter.to_ascii_lowercase());
+    }
+    before = Some(letter);
+  }
+  let code: String = if initials.len() > 1 { initials.chars().take(4).collect() } else { letters.chars().take(2).collect() };
+  // A name without a single plain letter still needs a branch.
+  if code.is_empty() {
+    "work".into()
+  } else {
+    code
+  }
+}
+
+/// The next free branch of a project: its code and the number after the highest one used here or on a remote.
+pub fn next_work_branch(path: &Path, code: &str) -> Result<String, String> {
+  let repository = Repository::discover(path).map_err(message)?;
+  let mut highest = 0_u64;
+  for branch in repository.branches(None).map_err(message)? {
+    let (branch, kind) = branch.map_err(message)?;
+    let Some(name) = branch.name().ok().map(str::to_owned) else { continue };
+    // The name of a remote branch starts with the remote.
+    let name = if kind == BranchType::Remote { name.split_once('/').map_or(name.as_str(), |(_, name)| name) } else { name.as_str() };
+    let number = name.strip_prefix(code).and_then(|rest| rest.strip_prefix('-')).and_then(|number| number.parse::<u64>().ok());
+    highest = highest.max(number.unwrap_or(0));
+  }
+  Ok(format!("{code}-{}", highest.saturating_add(1)))
+}
+
+/// The top folder of the repository that holds `path`: what the paths of its changes start from.
+pub fn repository_root(path: &Path) -> Result<PathBuf, String> {
+  let repository = Repository::discover(path).map_err(message)?;
+  repository.workdir().map(Path::to_owned).ok_or_else(|| "The repository has no working folder.".into())
+}
+
+/// Whether there is a local branch of this name.
+pub fn has_branch(path: &Path, name: &str) -> bool {
+  Repository::discover(path).is_ok_and(|repository| repository.find_branch(name, BranchType::Local).is_ok())
+}
+
+/// Reads `files` (relative to the repository) as they are in the folder into a commit for `branch`. A branch that exists gets the
+/// commit on top; a new one starts at the current commit. Neither the folder, the index nor any branch changes.
+pub fn prepare_branch_commit(path: &Path, branch: &str, files: &[PathBuf]) -> Result<BranchCommit, String> {
+  if files.is_empty() {
+    return Err("Choose at least one file to commit.".into());
+  }
+  validate_paths(files)?;
+  let repository = Repository::discover(path).map_err(message)?;
+  let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
+  crate::operation::require_idle(&repository)?;
+  let head = Head::read(&repository)?.tip.ok_or("Make a first commit before moving work to a branch.")?;
+  let existing = repository.find_branch(branch, BranchType::Local).ok();
+  let parent = match &existing {
+    Some(existing) => {
+      // Committing to a branch under a folder that has it checked out would leave that folder behind its own branch.
+      if existing.is_head() {
+        return Err(format!("{branch} is checked out here. Switch to the branch it should be merged into first."));
+      }
+      crate::linked::require_branch_available(&repository, branch)?;
+      existing.get().peel_to_commit().map_err(message)?.id()
+    }
+    None => {
+      crate::check_new_branch(path, branch)?;
+      head
+    }
+  };
+  // An index of its own keeps what the user staged out of the commit, and the commit out of the index.
+  let scratch = tempfile::Builder::new().prefix("branch-").tempdir_in(repository.path()).map_err(|error| error.to_string())?;
+  let index = scratch.path().join("index");
+  run(workdir, &index, "read-tree", [parent.to_string()])?;
+  add_from_folder(workdir, &index, files)?;
+  let tree = write_tree(workdir, &index)?;
+  let parent_tree = repository.find_commit(parent).and_then(|commit| commit.tree()).map_err(message)?;
+  if tree == parent_tree.id() {
+    return Err(format!("The chosen files hold nothing that is not already on {}.", if existing.is_some() { branch } else { "this branch" }));
+  }
+  let new_tree = repository.find_tree(tree).map_err(message)?;
+  let diff = repository.diff_tree_to_tree(Some(&parent_tree), Some(&new_tree), None).map_err(message)?;
+  Ok(BranchCommit { branch: branch.to_owned(), diff: crate::patch_text(&diff)?, tree, parent, exists: existing.is_some() })
+}
+
+impl BranchCommit {
+  /// Commits it with this message and moves (or creates) the branch. Fails without a trace when the branch changed meanwhile.
+  pub fn publish(&self, path: &Path, summary: &str, description: &str) -> Result<(), String> {
+    let (summary, description) = (summary.trim(), description.trim());
+    if summary.is_empty() {
+      return Err("Write a summary for the commit.".into());
+    }
+    let text = if description.is_empty() { summary.to_owned() } else { format!("{summary}\n\n{description}") };
+    let repository = Repository::discover(path).map_err(message)?;
+    let id = commit_tree(&repository, path, self.tree, &[self.parent], &text)?;
+    let before = if self.exists { self.parent.to_string() } else { NO_COMMIT.to_owned() };
+    move_branch(&repository, &self.branch, id, &before, summary)
+  }
+}
+
+/// Reads what merging `branch` into the checked-out branch `base` would do; nothing changes.
+pub fn review_branch(path: &Path, branch: &str, base: &str) -> Result<BranchReview, String> {
+  let repository = Repository::discover(path).map_err(message)?;
+  let (head, other) = merge_sides(&repository, branch, base)?;
+  let (commits, _) = repository.graph_ahead_behind(other, head).map_err(message)?;
+  let (head, other) = (repository.find_commit(head).map_err(message)?, repository.find_commit(other).map_err(message)?);
+  let mut merged = repository.merge_commits(&head, &other, None).map_err(message)?;
+  let conflicts = conflicting(&merged)?;
+  let files = if conflicts.is_empty() {
+    let tree = merged.write_tree_to(&repository).and_then(|id| repository.find_tree(id)).map_err(message)?;
+    changed_files(&repository, &head.tree().map_err(message)?, &tree)?
+  } else {
+    conflicts.clone()
+  };
+  Ok(BranchReview { commits, files, conflicts })
+}
+
+/// Merges `branch` into the checked-out branch `base` with a merge commit. The folder usually still holds the merged work as
+/// uncommitted changes, which `git merge` refuses to touch; here a file that already has the merged content becomes committed, one
+/// that is as it was before gets the merged content, and one with newer edits is left alone. Conflicts change nothing.
+pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<BranchMerge, String> {
+  let repository = Repository::discover(path).map_err(message)?;
+  let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
+  let index = IndexTransaction::open(&repository, workdir)?;
+  crate::operation::require_idle(&repository)?;
+  let (head, other) = merge_sides(&repository, branch, base)?;
+  // The branch was merged elsewhere already, for example in a terminal.
+  if repository.graph_descendant_of(head, other).map_err(message)? || head == other {
+    return Ok(BranchMerge::default());
+  }
+  let (ours, theirs) = (repository.find_commit(head).map_err(message)?, repository.find_commit(other).map_err(message)?);
+  let mut merged = repository.merge_commits(&ours, &theirs, None).map_err(message)?;
+  let conflicts = conflicting(&merged)?;
+  if !conflicts.is_empty() {
+    return Err(format!("{branch} conflicts with {base} in {}. Nothing was changed.", names(&conflicts)));
+  }
+  let old = ours.tree().map_err(message)?;
+  let tree = merged.write_tree_to(&repository).and_then(|id| repository.find_tree(id)).map_err(message)?;
+  let files = changed_files(&repository, &old, &tree)?;
+
+  // What the folder holds now, read through Git's own filters into a copy of the index.
+  let folder = index.scratch.path().join("folder");
+  fs::copy(&index.shadow, &folder).map_err(|error| format!("Could not copy Git's index: {error}"))?;
+  add_from_folder(workdir, &folder, &files)?;
+  let (folder, staged) = (Index::open(&folder).map_err(message)?, Index::open(&index.shadow).map_err(message)?);
+  let (mut update, mut kept) = (Vec::new(), Vec::new());
+  for file in &files {
+    let (before, after) = (in_tree(&old, file), in_tree(&tree, file));
+    let (here, stage) = (in_index(&folder, file), in_index(&staged, file));
+    // Content that is only in the index would be lost when the index moves to the merge.
+    if stage != before && stage != after && stage != here {
+      return Err(format!("{} has staged changes that differ from the folder. Commit or unstage them first.", file.display()));
+    }
+    if here == after {
+      continue;
+    }
+    if here == before {
+      update.push(file.clone());
+    } else {
+      kept.push(file.clone());
+    }
+  }
+
+  let title = format!("Merge branch '{branch}'");
+  let id = commit_tree(&repository, path, tree.id(), &[head, other], &title)?;
+  move_branch(&repository, base, id, &head.to_string(), &title)?;
+  // The merge stands from here on: what goes wrong now is told, not taken back.
+  let result = (|| {
+    if !files.is_empty() {
+      let specs = files.iter().map(|file| literal(file.as_os_str()));
+      let arguments = [OsString::from("--quiet"), id.to_string().into(), "--".into()].into_iter().chain(specs);
+      run(workdir, &index.shadow, "reset", arguments)?;
+    }
+    for file in &update {
+      write_merged(workdir, &index.shadow, file, in_tree(&tree, file).is_some())?;
+    }
+    index.publish()
+  })();
+  let warning = result.err().map(|error| format!("{branch} was merged, but the folder could not be brought up to date. Review its changes. {error}"));
+  Ok(BranchMerge { kept, warning })
+}
+
+/// The commits of a merge: that of the checked-out branch, which has to be `base`, and that of `branch`.
+fn merge_sides(repository: &Repository, branch: &str, base: &str) -> Result<(Oid, Oid), String> {
+  let head = repository.head().map_err(message)?;
+  if !head.is_branch() || head.shorthand().ok() != Some(base) {
+    return Err(format!("{branch} is merged into {base}, which is not checked out here. Switch to {base} first."));
+  }
+  let other = repository.find_branch(branch, BranchType::Local).map_err(|_| format!("There is no local branch named {branch}."))?;
+  Ok((head.peel_to_commit().map_err(message)?.id(), other.get().peel_to_commit().map_err(message)?.id()))
+}
+
+/// Takes the files as they are in the folder into `index`; one that is gone from the folder leaves it.
+fn add_from_folder(workdir: &Path, index: &Path, files: &[PathBuf]) -> Result<(), String> {
+  let known = Index::open(index).map_err(message)?;
+  let mut specs = Vec::new();
+  for file in files {
+    // Git refuses a path that is neither in the folder nor in the index, and there is nothing to take in for it.
+    let there = confined(workdir, file)?.symlink_metadata().is_ok();
+    if there || known.get_path(file, 0).is_some() {
+      specs.push(literal(file.as_os_str()));
+    }
+  }
+  if specs.is_empty() {
+    return Ok(());
+  }
+  // Forced, since a tracked file may match an ignore rule.
+  let arguments = ["--all", "--force", "--"].into_iter().map(OsString::from).chain(specs);
+  run(workdir, index, "add", arguments).map(|_| ())
+}
+
+/// Writes the tree of an index and returns its id.
+fn write_tree(workdir: &Path, index: &Path) -> Result<Oid, String> {
+  let output = run(workdir, index, "write-tree", [] as [&OsStr; 0])?;
+  Oid::from_str(String::from_utf8_lossy(&output.stdout).trim()).map_err(message)
+}
+
+/// Makes a commit of a tree with the user's identity, signed when the repository signs its commits. No branch moves.
+fn commit_tree(repository: &Repository, path: &Path, tree: Oid, parents: &[Oid], text: &str) -> Result<Oid, String> {
+  let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
+  let scratch = tempfile::Builder::new().prefix("message-").tempdir_in(repository.path()).map_err(|error| error.to_string())?;
+  let file = scratch.path().join("message");
+  fs::write(&file, text).map_err(|error| format!("Could not prepare the commit message: {error}"))?;
+  let mut arguments: Vec<OsString> = Vec::new();
+  // `git commit-tree` does not follow `commit.gpgsign` by itself.
+  if crate::signing(path)?.enabled {
+    arguments.push("-S".into());
+  }
+  for parent in parents {
+    arguments.extend(["-p".into(), parent.to_string().into()]);
+  }
+  arguments.extend(["-F".into(), file.into_os_string(), tree.to_string().into()]);
+  let output = run(workdir, &scratch.path().join("index"), "commit-tree", arguments)?;
+  Oid::from_str(String::from_utf8_lossy(&output.stdout).trim()).map_err(message)
+}
+
+/// Moves a branch from the commit it was read at; Git refuses when it moved meanwhile.
+fn move_branch(repository: &Repository, branch: &str, to: Oid, from: &str, reason: &str) -> Result<(), String> {
+  let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
+  let output = crate::commit_actions::git(workdir, &["update-ref", "-m", reason, &format!("refs/heads/{branch}"), &to.to_string(), from])?;
+  if output.status.success() {
+    Ok(())
+  } else {
+    Err(crate::commit_actions::failure(&output, "Git could not move the branch."))
+  }
+}
+
+/// Brings one file of the folder to its merged content, or removes it with the folders that become empty.
+fn write_merged(workdir: &Path, index: &Path, file: &Path, exists: bool) -> Result<(), String> {
+  if exists {
+    return run(workdir, index, "checkout-index", [OsStr::new("--force"), OsStr::new("--"), file.as_os_str()]).map(|_| ());
+  }
+  let place = confined(workdir, file)?;
+  if place.symlink_metadata().is_ok() {
+    fs::remove_file(&place).map_err(|error| format!("Could not remove {}: {error}", file.display()))?;
+  }
+  // Removing a folder that still holds something fails, which ends the walk.
+  let mut parent = place.parent();
+  while let Some(folder) = parent.filter(|folder| *folder != workdir && fs::remove_dir(folder).is_ok()) {
+    parent = folder.parent();
+  }
+  Ok(())
+}
+
+/// The files that differ between two trees; a renamed file is there under both names.
+fn changed_files(repository: &Repository, old: &Tree, new: &Tree) -> Result<Vec<PathBuf>, String> {
+  let diff = repository.diff_tree_to_tree(Some(old), Some(new), None).map_err(message)?;
+  Ok(diff.deltas().filter_map(|delta| delta.new_file().path().or(delta.old_file().path()).map(Path::to_owned)).collect())
+}
+
+/// The files a prospective merge could not combine, each once.
+fn conflicting(index: &Index) -> Result<Vec<PathBuf>, String> {
+  let mut found = Vec::new();
+  let mut seen = HashSet::new();
+  for conflict in index.conflicts().map_err(message)? {
+    let conflict = conflict.map_err(message)?;
+    for entry in [conflict.our, conflict.their, conflict.ancestor].into_iter().flatten() {
+      if let Some(path) = crate::commit::git_path(&entry.path).map(PathBuf::from).filter(|path| seen.insert(path.clone())) {
+        found.push(path);
+      }
+    }
+  }
+  Ok(found)
+}
+
+/// The content and mode of a file in a tree.
+fn in_tree(tree: &Tree, file: &Path) -> Option<(Oid, u32)> {
+  tree.get_path(file).ok().map(|entry| (entry.id(), entry.filemode() as u32))
+}
+
+/// The content and mode of a file in an index.
+fn in_index(index: &Index, file: &Path) -> Option<(Oid, u32)> {
+  index.get_path(file, 0).map(|IndexEntry { id, mode, .. }| (id, mode))
+}
+
+/// The first few files by name, for a message.
+fn names(files: &[PathBuf]) -> String {
+  let shown: Vec<String> = files.iter().take(3).map(|file| file.display().to_string()).collect();
+  let further = files.len().saturating_sub(shown.len());
+  if further > 0 {
+    format!("{} and {further} more", shown.join(", "))
+  } else {
+    shown.join(", ")
+  }
+}

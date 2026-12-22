@@ -533,6 +533,8 @@ pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'stati
     // Orange, apart from the blue of a waiting answer.
     Status::Changed => ("status/changed.svg", colors(cx).conflicted),
     Status::Approval => ("status/in-review.svg", theme.primary),
+    Status::Branched => ("status/branched.svg", theme.info),
+    Status::Merged => ("status/merged.svg", colors(cx).renamed),
     Status::Done => ("status/done.svg", theme.success),
   }
 }

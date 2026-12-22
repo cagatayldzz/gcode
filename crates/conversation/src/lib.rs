@@ -14,5 +14,5 @@ pub use protocol::{
   Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
 pub use reference::with_references;
-pub use transcript::{load_all, remove, save, written_in, Conversation, Item, Status};
+pub use transcript::{load_all, remove, save, written_in, Conversation, Item, Status, WorkBranch};
 pub use usage::{parse_claude, parse_codex, read_claude, read_codex, reset_time, Usage, CLAUDE_ARGUMENTS};

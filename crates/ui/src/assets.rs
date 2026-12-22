@@ -19,6 +19,8 @@ const STATUS_SVGS: &[(&str, &[u8])] = &[
   ("status/in-progress.svg", include_bytes!("../assets/status/in-progress.svg")),
   ("status/changed.svg", include_bytes!("../assets/status/changed.svg")),
   ("status/in-review.svg", include_bytes!("../assets/status/in-review.svg")),
+  ("status/branched.svg", include_bytes!("../assets/status/branched.svg")),
+  ("status/merged.svg", include_bytes!("../assets/status/merged.svg")),
   ("status/done.svg", include_bytes!("../assets/status/done.svg")),
   ("assistants/claude.svg", include_bytes!("../assets/assistants/claude.svg")),
   ("panel/summary.svg", include_bytes!("../assets/panel/summary.svg")),
