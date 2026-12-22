@@ -1,9 +1,10 @@
 //! The screen of one conversation: the messages, the requests waiting for an answer, and the box the next message is written in.
 
 mod completion;
+mod follow;
 mod summary;
 
-use crate::mentions::{is_picture, split_pictures};
+use crate::mentions::{is_picture, readable_title, split_pictures};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
@@ -36,7 +37,7 @@ use std::{
   rc::Rc,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use ws_conversation::{allow_line, deny_line, interrupt_line, save, user_line, written_in, Conversation, Event, Item, Limit, Process, Start, Status};
+use ws_conversation::{allow_line, deny_line, interrupt_line, save, user_line, written_in, Conversation, Event, Item, Process, Start, Status};
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
@@ -68,6 +69,9 @@ pub(crate) struct Chat {
   queued: Vec<String>,
   input: Entity<TextareaState>,
   scroll: ScrollHandle,
+  /// Whether the list stays at its end as it grows, and where it was scrolled when last drawn (see `follow.rs`).
+  following: bool,
+  last_offset: Pixels,
   /// The turns whose tool calls the user unfolded, by the position of their first entry.
   open_turns: HashSet<usize>,
   options_open: bool,
@@ -152,6 +156,17 @@ struct Completion {
   trigger: completion::Trigger,
   entries: Vec<completion::Entry>,
   active: usize,
+}
+
+/// What a status means, under its name in the status list.
+fn status_meaning(status: Status) -> &'static str {
+  match status {
+    Status::Draft => "Nothing sent yet",
+    Status::Working => "The assistant is at work",
+    Status::Changed => "Code was changed, to be reviewed",
+    Status::Approval => "Waiting for your answer",
+    Status::Done => "Approved and finished",
+  }
 }
 
 /// The width, in rems, of the block that shows the pictures of a sent message.
@@ -288,6 +303,8 @@ impl Chat {
       queued: Vec::new(),
       input,
       scroll,
+      following: true,
+      last_offset: Pixels::ZERO,
       open_turns: HashSet::new(),
       options_open: false,
       card: CardView::default(),
@@ -321,6 +338,13 @@ impl Chat {
   /// The keyboard goes to the message box.
   pub fn focus(&self, window: &mut Window, cx: &mut App) {
     self.input.read(cx).focus_handle(cx).focus(window, cx);
+  }
+
+  /// Shows the newest message: the list goes to its end and stays there while late content, such as a long reply, is laid out.
+  pub fn stick_to_end(&mut self) {
+    self.following = true;
+    self.last_offset = self.scroll.offset().y;
+    self.scroll.scroll_to_bottom();
   }
 
   /// The assistant this conversation is with.
@@ -646,7 +670,6 @@ impl Chat {
 
   /// One turn: what the user said, what the assistant did and answered.
   fn render_turn(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-    let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let working = last && self.conversation.working;
     let name = self.assistant(cx).map_or_else(|| "Assistant".to_string(), |assistant| assistant.name);
@@ -680,29 +703,23 @@ impl Chat {
           let group = SharedString::from(format!("chat-message-{at}"));
           shown.push(
             v_flex()
-              .id(group)
+              .id(group.clone())
+              .group(group.clone())
               .items_end()
               .gap_1()
               // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
               .children(gallery)
               .when(!words.is_empty(), |column| {
-                column.child(
-                  div()
-                    .max_w(rems(32.))
-                    .px_4()
-                    .py_2()
-                    .rounded_xl()
-                    .border_1()
-                    .border_color(palette.border)
-                    .bg(crate::theme::raised(palette.surface_alt, cx))
-                    .child(words),
-                )
+                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_2xl().bg(cx.theme().primary.opacity(0.14)).child(words))
               })
               .child(
                 h_flex()
                   .gap_1()
                   .items_center()
                   .text_color(muted)
+                  // The actions stay out of the way until the message is pointed at.
+                  .opacity(0.)
+                  .group_hover(group, |row| row.opacity(1.))
                   .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
                   .child(edit)
                   .child(said(format!("chat-said-{at}"), *when, cx)),
@@ -750,11 +767,14 @@ impl Chat {
           this.focus(window, cx);
           cx.notify();
         }));
+      // The newest answer keeps its actions in sight; older ones show them under the pointer.
+      let group = SharedString::from(format!("chat-answer-{start}"));
       answer.push(
         h_flex()
           .gap_2()
           .items_center()
           .text_color(muted)
+          .when(!last, |row| row.opacity(0.).group_hover(group.clone(), |row| row.opacity(1.)))
           .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
           .children(retry)
           .child(reply)
@@ -762,7 +782,7 @@ impl Chat {
           .child(said(format!("chat-said-{answered}"), replied, cx))
           .into_any_element(),
       );
-      shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(std::mem::take(&mut answer)).into_any_element());
+      shown.push(v_flex().id(group.clone()).group(group).gap_3().children(std::mem::take(&mut answer)).into_any_element());
     }
     shown.extend(answer);
     // What the turn changed, once it is over.
@@ -1146,17 +1166,27 @@ impl Chat {
     };
     let header = h_flex()
       .id(SharedString::from(format!("chat-work-{turn}")))
+      .h_7()
+      .px_3()
       .gap_2()
       .items_center()
+      .rounded_full()
+      .border_1()
+      .border_color(palette.border)
+      .bg(crate::theme::raised(palette.surface_alt, cx))
       .cursor_pointer()
+      .hover(|row| row.bg(palette.hover))
+      .text_size(FONT_SIZE_SM)
       .text_color(muted)
       .map(|row| match working {
         true => row.child(thinking_dots("chat-thinking", cx.theme().primary)),
-        false => row.child(Icon::empty().path("icons/sparkles.svg").size_4().flex_none().text_color(cx.theme().warning)),
+        false => row.child(Icon::empty().path("icons/sparkles.svg").size_3p5().flex_none().text_color(cx.theme().warning)),
       })
-      .child(Label::new(title))
+      .child(title)
       .when(!tools.is_empty(), |row| row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5()))
       .on_click(cx.listener(move |this, _, _, cx| {
+        // Opening the list at the end of the conversation must not push its own line out of sight.
+        this.following = false;
         // Inserting reports whether the list was folded; if it was not, this click folds it again.
         if !this.open_turns.insert(turn) {
           this.open_turns.remove(&turn);
@@ -1166,20 +1196,28 @@ impl Chat {
     let rows = tools.iter().filter_map(|item| match item {
       Item::Tool { name, summary, output, failed, .. } => Some(
         h_flex()
+          .h_7()
+          .px_3()
           .gap_2()
           .items_center()
           .text_size(FONT_SIZE_SM)
-          .child(Label::new(name.clone()).font_weight(FontWeight::MEDIUM))
-          .child(Label::new(summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(muted))
-          .when(*failed, |row| row.child(Icon::new(IconName::Close).size_3p5().text_color(cx.theme().danger)))
-          .when(output.is_some() && !failed, |row| row.child(Icon::new(IconName::Check).size_3p5().text_color(muted))),
+          .child(div().size_3p5().flex_none().map(|mark| match (failed, output.is_some()) {
+            (true, _) => mark.child(Icon::new(IconName::Close).size_3p5().text_color(cx.theme().danger)),
+            (false, true) => mark.child(Icon::new(IconName::Check).size_3p5().text_color(cx.theme().success)),
+            (false, false) => mark,
+          }))
+          .child(Label::new(name.clone()).flex_none().font_weight(FontWeight::MEDIUM))
+          .child(Label::new(summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(muted)),
       ),
       _ => None,
     });
     v_flex()
+      .items_start()
       .gap_2()
       .child(header)
-      .when(open && !tools.is_empty(), |column| column.child(v_flex().gap_1().pl_4().border_l_1().border_color(palette.border).children(rows)))
+      .when(open && !tools.is_empty(), |column| {
+        column.child(v_flex().w_full().py_1().rounded_lg().border_1().border_color(palette.border).children(rows))
+      })
       .into_any_element()
   }
 
@@ -1225,15 +1263,27 @@ impl Chat {
       .collect()
   }
 
-  /// One usage window: how much is used and when it starts over.
-  fn usage_row(id: &'static str, title: &'static str, limit: Limit, cx: &App) -> Div {
+  /// One line of the session card: what is measured, how full it is and the figure; the rest is told under the pointer.
+  fn meter(id: &'static str, title: &'static str, percent: u64, tint: Hsla, detail: String, cx: &App) -> Stateful<Div> {
     let muted = cx.theme().muted_foreground;
-    let used = (limit.used * 100.).round();
-    v_flex()
-      .gap_1()
-      .child(h_flex().justify_between().child(Label::new(title)).child(Label::new(format!("{used}% used"))))
-      .child(Progress::new(id).value(used as f32))
-      .child(h_flex().justify_between().text_xs().text_color(muted).child(format!("{}% remaining", 100. - used)).child(remaining(limit.resets_at)))
+    h_flex()
+      .id(SharedString::from(format!("{id}-row")))
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .child(div().w_16().flex_none().text_color(muted).child(title))
+      .child(div().flex_1().min_w_0().child(Progress::new(id).value(percent as f32).color(tint)))
+      .child(h_flex().w_9().flex_none().justify_end().child(format!("{percent}%")))
+      .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
+  }
+
+  /// The color of a meter, which warms up as the room runs out.
+  fn meter_tint(percent: u64, cx: &App) -> Hsla {
+    match percent {
+      90.. => cx.theme().danger,
+      70.. => cx.theme().warning,
+      _ => cx.theme().primary,
+    }
   }
 
   /// The pill at the right of the header: how full the context is, opening to the card about the session.
@@ -1248,13 +1298,19 @@ impl Chat {
     };
     let muted = cx.theme().muted_foreground;
     let arrow = if self.summary_open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
-    let trigger = Button::new("chat-context-button").ghost().h_7().rounded_md().px_2p5().cursor_pointer().child(
+    let trigger = Button::new("chat-context-button").ghost().h_7().rounded_full().px_3().cursor_pointer().child(
       h_flex()
         .gap_2()
         .items_center()
         // Before anything is known the figure is left out, but the button stays: it still opens the details.
-        .children(percent.map(|percent| div().font_weight(FontWeight::SEMIBOLD).child(format!("{percent}%"))))
-        .child(Icon::empty().path("icons/monitor.svg").size_4().text_color(muted))
+        .children(percent.map(|percent| {
+          h_flex()
+            .gap_1p5()
+            .items_center()
+            .child(div().w_8().child(Progress::new("chat-context-bar").value(percent as f32).color(Self::meter_tint(percent, cx))))
+            .child(div().text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).child(format!("{percent}%")))
+        }))
+        .when(percent.is_none(), |row| row.child(Icon::empty().path("icons/monitor.svg").size_4().text_color(muted)))
         .child(Icon::empty().path(arrow).size_3p5().text_color(muted)),
     );
     // The figure opens and closes the thread details at the right, which hold the session and the context.
@@ -1273,7 +1329,6 @@ impl Chat {
 
   /// Who the conversation is with and on which branch, the room left in the context and the account's usage windows.
   pub(super) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
@@ -1282,57 +1337,33 @@ impl Chat {
     // The assistant's own logo, in its accent color; a generic mark when it has none.
     let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
     let spark = || Icon::empty().path(logo.clone()).size_4().flex_none().text_color(cx.theme().warning);
-    let branch = Self::branch(&self.conversation.folder).map(|branch| {
-      let chip = div().min_w_0().px_2().rounded_md().bg(crate::theme::raised(palette.surface_alt, cx)).text_size(FONT_SIZE_SM);
-      chip.font_family(mono.clone()).overflow_hidden().whitespace_nowrap().text_ellipsis().child(branch)
-    });
-    // Compact: a thin padding and a small gap between the lines of a section.
-    let section = || v_flex().px_3().py_2().gap_1p5().border_color(palette.border);
-    let head = section().gap_1().child(h_flex().justify_between().child(Label::new("Session").font_weight(FontWeight::SEMIBOLD))).child(
-      h_flex()
-        .gap_2()
-        .items_center()
-        .text_color(muted)
-        .child(spark())
-        .child(div().flex_none().child(name))
-        .children(branch.map(|branch| h_flex().min_w_0().gap_2().child("·").child(branch))),
-    );
-    let context = (window > 0).then(|| {
-      let percent = (used.saturating_mul(100) / window).min(100);
-      let model = self.conversation.reported_model.as_str();
-      // The figure warms up as the room runs out.
-      let fill = if percent >= 90 {
-        cx.theme().danger
-      } else if percent >= 70 {
-        cx.theme().warning
-      } else {
-        muted
-      };
-      section()
-        .border_t_1()
-        .child(h_flex().justify_between().child("Context").child(div().font_family(mono.clone()).child(format!(
+    let model = self.conversation.reported_model.as_str();
+    // Who answers, with which model; how much of the context is taken stands at the right.
+    let head = h_flex()
+      .gap_2()
+      .items_center()
+      .child(spark())
+      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(name))
+      .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(model_name(model)))
+      .when(window > 0, |row| {
+        row.child(div().flex_none().font_family(mono.clone()).text_xs().text_color(muted).child(format!(
           "{} / {}",
           thousands(used),
           thousands(window)
-        ))))
-        .child(Progress::new("context-used").value(percent as f32))
-        .child(
-          h_flex()
-            .justify_between()
-            .text_size(FONT_SIZE_SM)
-            .text_color(muted)
-            .child(div().text_color(fill).child(format!("{percent}% used · {} left", thousands(window.saturating_sub(used)))))
-            .when(!model.is_empty(), |row| row.child(h_flex().gap_1p5().items_center().child(spark()).child(model_name(model)))),
-        )
+        )))
+      });
+    let context = (window > 0).then(|| {
+      let percent = (used.saturating_mul(100) / window).min(100);
+      let detail = format!("{} tokens left", thousands(window.saturating_sub(used)));
+      Self::meter("context-used", "Context", percent, Self::meter_tint(percent, cx), detail, cx)
     });
-    let usage = (limits.five_hours.is_some() || limits.week.is_some()).then(|| {
-      section()
-        .border_t_1()
-        .gap_3()
-        .children(limits.five_hours.map(|limit| Self::usage_row("usage-five-hours", "5-hour limit", limit, cx)))
-        .children(limits.week.map(|limit| Self::usage_row("usage-week", "Weekly limit", limit, cx)))
-    });
-    v_flex().w_full().child(head).children(context).children(usage)
+    let usage =
+      [("usage-five-hours", "5 hours", limits.five_hours), ("usage-week", "Week", limits.week)].into_iter().filter_map(|(id, title, limit)| {
+        let limit = limit?;
+        let percent = (limit.used * 100.).round() as u64;
+        Some(Self::meter(id, title, percent, Self::meter_tint(percent, cx), remaining(limit.resets_at), cx))
+      });
+    v_flex().w_full().px_3().py_2p5().gap_1p5().child(head).children(context).children(usage)
   }
 
   /// The branch checked out where the conversation works.
@@ -1446,55 +1477,48 @@ impl Chat {
       )
   }
 
-  /// The header: the title with where it works under it, then the status, the context figure and, in the drawer, its buttons.
+  /// The header: the title with where it works under it, and at the right the verdict, the context figure and, in the drawer, its
+  /// buttons.
   fn render_header(&self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let project = self.conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { self.conversation.title.clone() };
+    let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { readable_title(&self.conversation.title) };
     let mut assistant = self.assistant(cx).map_or_else(|| self.conversation.assistant.clone(), |assistant| assistant.name);
     // A conversation on an added account says which one.
     if let Some(account) = self.conversation.account.as_deref().and_then(|id| self.account_name(id, cx)) {
       assistant = format!("{assistant} · {account}");
     }
     let fact = |icon: &'static str, text: SharedString| {
-      h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3p5().flex_none()).child(div().min_w_0().truncate().child(text))
+      h_flex().min_w_0().gap_1().items_center().child(Icon::empty().path(icon).size_3().flex_none()).child(div().min_w_0().truncate().child(text))
     };
-    // No line under the header: the messages start right below it. Two rows: the name over the facts and the verdict, which wraps to a
-    // line of its own when the column is narrow, so that neither is ever squeezed out.
-    v_flex()
+    // A narrow column wraps the controls to a line of their own, so that neither side is squeezed out.
+    h_flex()
       .flex_none()
+      .flex_wrap()
       .w_full()
+      .min_h(rems(3.5))
       .px_4()
-      .py_1p5()
-      .gap_1()
+      .py_2()
+      .gap_3()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
       .child(
-        h_flex()
-          .w_full()
-          .gap_2()
-          .items_center()
+        v_flex()
+          .flex_1()
+          .min_w_48()
+          .gap_0p5()
           .child(
             h_flex()
-              .flex_1()
-              .min_w_0()
               .gap_2()
               .items_center()
               .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
               .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
           )
-          // While the details are open they hold the figure at their top, above their own column.
-          .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
-          .children(self.drawer_actions.as_ref().map(|actions| actions())),
-      )
-      .child(
-        h_flex()
-          .w_full()
-          .flex_wrap()
-          .gap_2()
-          .items_center()
           .child(
             h_flex()
-              .flex_1()
-              .min_w_48()
+              .min_w_0()
               .gap_3()
               .items_center()
               .text_xs()
@@ -1502,9 +1526,19 @@ impl Chat {
               .child(fact("icons/folder.svg", project.into()))
               .children(Self::branch(&self.conversation.folder).map(|branch| fact("icons/git-branch.svg", branch)))
               .child(fact("icons/bot.svg", assistant.into())),
-          )
+          ),
+      )
+      .child(
+        h_flex()
+          .flex_none()
+          .gap_2()
+          .items_center()
           // The verdict on the work is given where it is read.
-          .child(h_flex().flex_none().gap_2().items_center().children(self.render_approval(cx)).child(self.status_button(cx))),
+          .children(self.render_approval(cx))
+          .child(self.status_button(cx))
+          // While the details are open they hold the figure at their top, above their own column.
+          .children((!self.summary_open).then(|| self.render_session(cx)).flatten())
+          .children(self.drawer_actions.as_ref().map(|actions| actions())),
       )
   }
 
@@ -1532,20 +1566,46 @@ impl Chat {
     Button::new("chat-status")
       .ghost()
       .small()
+      .rounded_full()
+      .bg(tint.opacity(0.12))
       .cursor_pointer()
       .icon(Icon::empty().path(icon).text_color(tint))
       .label(status.title())
       .dropdown_caret(true)
       .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-        menu = menu.label("Status");
+        menu = menu.label("Set status");
         // Working is what the assistant does, not something to pick.
         for (choice, (icon, tint)) in looks.into_iter().filter(|(choice, _)| *choice != Status::Working) {
           let chat = chat.clone();
           menu = menu.item(
-            PopupMenuItem::new(choice.title())
-              .icon(Icon::empty().path(icon).text_color(tint))
-              .checked(choice == status)
-              .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice)))),
+            // Each choice says what it means; the current one is ticked at the right, so that the rows stay aligned.
+            PopupMenuItem::element(move |_, cx| {
+              h_flex()
+                .w(rems(15.))
+                .py_1()
+                .gap_2p5()
+                .items_center()
+                .child(
+                  div()
+                    .size_7()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .bg(tint.opacity(0.14))
+                    .child(Icon::empty().path(icon).size_4().text_color(tint)),
+                )
+                .child(
+                  v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().font_weight(FontWeight::MEDIUM).child(choice.title()))
+                    .child(div().text_xs().text_color(cx.theme().muted_foreground).child(status_meaning(choice))),
+                )
+                .when(choice == status, |row| row.child(Icon::new(IconName::Check).size_4().flex_none().text_color(cx.theme().primary)))
+            })
+            .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice)))),
           );
         }
         menu
@@ -1643,13 +1703,20 @@ impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let items = self.conversation.items.clone();
     let starts: Vec<usize> = (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect();
+    // Asking the handle here, in the same frame the content is laid out, shows the end without a jump.
+    let (offset, max) = (self.scroll.offset().y, self.scroll.max_offset().y);
+    self.following = follow::follows_end(self.following, self.last_offset.into(), offset.into(), max.into());
+    self.last_offset = offset;
+    if self.following {
+      self.scroll.scroll_to_bottom();
+    }
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     // Each turn is one child of the scrolled column.
     let mut turns: Vec<AnyElement> = Vec::new();
     for (number, &start) in starts.iter().enumerate() {
       let end = starts.get(number + 1).copied().unwrap_or(items.len());
       let shown = self.render_turn(start, &items[start..end], number + 1 == starts.len(), cx);
-      turns.push(column().py_2().gap_3().children(shown).into_any_element());
+      turns.push(column().py_3().gap_4().children(shown).into_any_element());
     }
     let requests = self.render_requests(cx);
     if !requests.is_empty() {
@@ -1660,7 +1727,7 @@ impl Render for Chat {
     // last one can be read.
     let room = rems(if self.images.is_empty() { 11. } else { 16. });
     let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(2.).to_pixels(FONT_SIZE);
-    let to_end = (!at_end).then(|| {
+    let to_end = (!at_end && !self.following).then(|| {
       Button::new("chat-scroll-end")
         .cursor_pointer()
         .small()
@@ -1670,7 +1737,7 @@ impl Render for Chat {
         .icon(Icon::empty().path("icons/chevron-down.svg"))
         .label("Scroll to end")
         .on_click(cx.listener(|this, _, _, cx| {
-          this.scroll.scroll_to_bottom();
+          this.stick_to_end();
           cx.notify();
         }))
     });

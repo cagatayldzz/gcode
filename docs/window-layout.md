@@ -32,7 +32,7 @@ new conversation) is drawn over the band through `terminal_overlay`, opaque, so 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (in a row under the Threads and Archived tabs, the funnel at the left and the new-thread button at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first; one at work shows a spinner. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel at the left and the new-thread button at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card has its project's tile with the mark of what the conversation is doing, and one at work shows a spinner. The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status offers an Undo line at the foot of the column for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
@@ -60,11 +60,14 @@ context in use and the account's usage. It starts only in a trusted project, wit
 Each is saved as `conversations/<id>.json` in the data directory, listed under its project and in Activity, and goes on with the
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
-title. With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
+title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
+The header shows the title with the project, branch and assistant under it, then the status (a list that says what each one means) and the
+context meter. With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`).
 
-**Summary of a conversation** (`chat/summary.rs`). The button at the right of the header opens a panel beside the transcript: the project
-and branch (opens Changes for the folder), the files the assistant wrote and the files attached with `@`.
+**Summary of a conversation** (`chat/summary.rs`). The button at the right of the header opens a panel beside the transcript: the assistant and
+its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes, the files the
+assistant wrote and the files attached with `@` (pictures as thumbnails that open large).
 
 **Second group.** **+** at the end of the tab row (*Open in this pane*) opens the project's **Terminal** or the **Simulator** in the place of the
 second editor; the tab sits in the title band left of **+**. With a second group open, **Maximize Panel** (`⌥⌘E`, `ToggleSplitMaximize`)

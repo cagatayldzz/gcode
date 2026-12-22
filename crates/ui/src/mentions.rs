@@ -27,6 +27,15 @@ pub(crate) fn mentions(text: &str) -> Vec<String> {
   found
 }
 
+/// A conversation's title as it is read: a mentioned file shows as its name, not its whole path.
+pub(crate) fn readable_title(title: &str) -> String {
+  mentions(title).into_iter().fold(title.to_string(), |text, path| {
+    let Some(name) = std::path::Path::new(&path).file_name().map(|name| format!("@{}", name.to_string_lossy())) else { return text };
+    // The closing quote is missing when the title was cut inside the path.
+    text.replace(&format!("@\"{path}\""), &name).replace(&format!("@\"{path}"), &name).replace(&format!("@{path}"), &name)
+  })
+}
+
 /// Copies a picture into `folder` and returns the copy. A picture dragged from a screenshot's temporary folder or from the clipboard's
 /// cache is gone soon after, and a conversation that only named its file would show an empty box.
 pub(crate) fn keep_picture(path: &std::path::Path, folder: &std::path::Path) -> std::io::Result<std::path::PathBuf> {

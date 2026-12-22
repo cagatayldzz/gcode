@@ -10,6 +10,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
+    tooltip::Tooltip,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
   },
   *,
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 use ws_conversation::Item;
 
 /// How many sources show before "View all".
-const SOURCES_SHOWN: usize = 3;
+const SOURCES_SHOWN: usize = 8;
 
 impl Chat {
   /// The files attached to the messages, and to the one being written, each once.
@@ -59,6 +60,30 @@ impl Chat {
     let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
     let id = SharedString::from(format!("{list}:{}", path.display()));
     Self::summary_row(id, icon, name, cx).on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(path.clone())))).into_any_element()
+  }
+
+  /// A picture among the sources, as a small thumbnail; a click shows it large.
+  fn source_thumbnail(path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let name = SharedString::from(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    let shown = path.clone();
+    div()
+      .id(SharedString::from(format!("source:{}", path.display())))
+      .size_12()
+      .flex_none()
+      .rounded_md()
+      .overflow_hidden()
+      .border_1()
+      .border_color(palette.border)
+      .cursor_pointer()
+      .hover(|tile| tile.border_color(palette.accent))
+      .child(img(path).size_full().object_fit(ObjectFit::Cover))
+      .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+      .on_click(cx.listener(move |this, _, _, cx| {
+        this.preview = Some(shown.clone());
+        cx.notify();
+      }))
+      .into_any_element()
   }
 
   /// The panel.
@@ -107,10 +132,13 @@ impl Chat {
     if total == 0 {
       sources = sources.child(note("No files attached yet."));
     }
-    sources = sources.children(given.into_iter().take(shown).map(|path| {
-      let icon = if is_image(&path) { "icons/image.svg" } else { "icons/file.svg" };
-      self.file_row("source", path, icon, cx)
-    }));
+    // Pictures show as thumbnails in a row of their own, other files as lines under them.
+    let (pictures, others): (Vec<_>, Vec<_>) = given.into_iter().take(shown).partition(|path| is_image(path));
+    if !pictures.is_empty() {
+      let tiles = pictures.into_iter().map(|path| Self::source_thumbnail(path, cx));
+      sources = sources.child(h_flex().flex_wrap().gap_1p5().px_2().pb_1().children(tiles));
+    }
+    sources = sources.children(others.into_iter().map(|path| self.file_row("source", path, "icons/file.svg", cx)));
     if total > SOURCES_SHOWN {
       let label = if self.sources_all { "View less" } else { "View all" };
       sources = sources.child(Self::summary_row("summary-all".into(), "icons/link.svg", label.to_string(), cx).text_color(muted).on_click(
@@ -158,7 +186,7 @@ impl Chat {
       .pl_1()
       .w(rems(20.))
       // A little left of the edge and lower, so that the figure sits over the card's own corner.
-      .child(h_flex().h(rems(3.)).flex_none().items_center().justify_end().pr_1().pt_1().children(figure))
+      .child(h_flex().h(rems(3.5)).flex_none().items_center().justify_end().pr_1().pt_1().children(figure))
       .child(
         v_flex()
           .w_full()

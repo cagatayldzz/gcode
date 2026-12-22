@@ -4,6 +4,7 @@
 use super::activity::{Session, Target};
 use super::*;
 use crate::components::status_look;
+use crate::mentions::readable_title;
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
@@ -258,10 +259,27 @@ impl Workspace {
         && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
     });
     sessions.sort_by_key(|session| session.idle);
-    sessions.into_iter().map(|session| self.render_session_card(session, cx)).collect()
+    // A heading opens each stretch of time, so that the list can be scanned.
+    let muted = cx.theme().muted_foreground;
+    let mut shown = None;
+    let mut cards = Vec::new();
+    for session in sessions {
+      let period = match session.idle {
+        0..86_400 => "Last 24 hours",
+        86_400..604_800 => "Last 7 days",
+        _ => "Older",
+      };
+      if shown != Some(period) {
+        shown = Some(period);
+        let heading = div().px_2().pt_2().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(muted);
+        cards.push(heading.child(period).into_any_element());
+      }
+      cards.push(self.render_session_card(session, cx));
+    }
+    cards
   }
 
-  /// One session: its project and age, its title, and where it runs with the mark of what it is doing. On hover a card with the details comes up.
+  /// One session: its project's tile with the mark of what it is doing, then its title and age over its project and branch. On hover a card with the details comes up.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -287,6 +305,7 @@ impl Workspace {
     };
     let Session { root, target, project: project_name, title, program, state, status, age, archived, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
+    let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
     // icons as the Activity page and the conversation's header.
     let mark = match state {
@@ -304,22 +323,15 @@ impl Workspace {
       Status::Changed | Status::Approval => (Some("Review".into()), cx.theme().primary),
       Status::Draft | Status::Done => (Some(age.clone().into()), muted),
     };
-    let avatar = |look: Option<crate::components::AvatarLook>| {
-      look.map(|look| {
-        div()
-          .size_4()
-          .flex()
-          .flex_none()
-          .items_center()
-          .justify_center()
-          .rounded_sm()
-          .text_xs()
-          .bg(crate::theme::raised(palette.surface_alt, cx))
-          .text_color(look.text)
-          .when_some(look.fill, |avatar, fill| avatar.bg(fill))
-          .child(look.letter)
-      })
+    // The tile of the card: the project's letter, or a speech bubble for a conversation without a project.
+    let tile = div().size_8().flex().items_center().justify_center().rounded_lg().bg(crate::theme::raised(palette.surface_alt, cx));
+    let tile = match look.clone() {
+      Some(look) => tile.font_weight(FontWeight::SEMIBOLD).text_color(look.text).when_some(look.fill, |tile, fill| tile.bg(fill)).child(look.letter),
+      None => tile.child(Icon::empty().path("icons/message-square.svg").size_4().text_color(muted)),
     };
+    // The mark sits on the tile's corner, on a disc of the column's color that cuts it out of the tile.
+    let badge =
+      div().absolute().right_neg_1().bottom_neg_1().size_4().flex().items_center().justify_center().rounded_full().bg(palette.rail).child(mark);
     // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
     let detail = {
       let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look.clone());
@@ -397,48 +409,45 @@ impl Workspace {
       }
     };
     let place: Rc<Cell<Bounds<Pixels>>> = Rc::default();
-    let card = v_flex()
+    let card = h_flex()
       .id(id.clone())
       .test_support()
       .relative()
       .group("session-card")
       .w_full()
-      // Compact: a thin padding, and rows that sit close together.
-      .px_2p5()
+      .px_2()
       .py_2()
-      .gap_1()
+      .gap_2p5()
+      .items_center()
       .rounded_lg()
       .cursor_pointer()
-      // No frame: the open conversation is filled, and the pointer fills the one it is on.
-      .when(here, |card| card.bg(hover))
+      // No frame: the open conversation is filled and marked at its edge, and the pointer fills the one it is on.
+      .when(here, |card| card.bg(hover).child(div().absolute().left_0().top_3().bottom_3().w_0p5().rounded_full().bg(cx.theme().primary)))
       .hover(|card| card.bg(hover))
-      // The mark and the title first, with the age after them.
+      .child(div().relative().flex_none().child(tile).child(badge))
       .child(
-        h_flex()
-          .gap_2()
-          .items_center()
-          .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
-          .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
-          .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
-      )
-      // Under it the project with its letter, then the branch, so that it is clear which project a thread belongs to.
-      .child(
-        h_flex()
-          // Indented to start under the title.
-          .pl_6()
-          .gap_2()
-          .items_center()
-          .text_xs()
-          .text_color(muted)
-          .child(h_flex().min_w_0().gap_1p5().items_center().children(avatar(look)).child(div().min_w_0().truncate().child(project_name)))
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_0p5()
+          // The title first, with the age after it.
           .child(
             h_flex()
-              .flex_1()
-              .min_w_0()
-              .gap_1()
+              .gap_2()
               .items_center()
-              .child(Icon::empty().path(if branch.is_some() { "icons/git-branch.svg" } else { "icons/laptop.svg" }).size_3p5().flex_none())
-              .child(div().min_w_0().truncate().child(branch.unwrap_or(program))),
+              .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
+              .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
+          )
+          // Under it the project, then the branch, or the program where there is none.
+          .child(
+            h_flex()
+              .gap_1p5()
+              .items_center()
+              .text_xs()
+              .text_color(muted)
+              .child(div().flex_none().max_w_24().truncate().child(project_name))
+              .child("·")
+              .child(div().flex_1().min_w_0().truncate().child(branch.unwrap_or(program))),
           ),
       )
       .on_click(cx.listener(move |this, _, window, cx| match &open_target {
