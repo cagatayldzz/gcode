@@ -174,19 +174,15 @@ impl Chat {
     });
     // The session and the context come first, as the figure in the header promises.
     let session = self.render_session_card(cx);
-    // The figure of the header moves here while the details are open: the band above the card is the header's own height.
-    let figure = self.render_session(cx);
     div()
       .id("chat-summary")
-      // A column at the right of the conversation, which gives up that width; under the header (as tall as `header_bar`), so that
-      // the card never covers its buttons.
+      // A column at the right of the conversation, under the header, which gives up that width.
       .flex_none()
       .h_full()
       .pr_3()
       .pl_1()
+      .pt_2()
       .w(rems(20.))
-      // A little left of the edge and lower, so that the figure sits over the card's own corner.
-      .child(h_flex().h(rems(3.5)).flex_none().items_center().justify_end().pr_1().pt_1().children(figure))
       .child(
         v_flex()
           .w_full()
