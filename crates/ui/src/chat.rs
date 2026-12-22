@@ -52,6 +52,10 @@ use ws_conversation::{
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
+  /// The browser was chosen for the panel at the right.
+  Browse,
+  /// A row of the project card was used.
+  Card(crate::components::CardRequest),
   /// A message waits and there is no process: the workspace decides how to start one.
   Connect,
   /// The user asked to see the changes of the folder the conversation works in.
@@ -87,6 +91,10 @@ pub(crate) struct Chat {
   open_turns: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
+  /// Draws the conversation every second while the assistant works, so that the time it has taken moves.
+  _ticking: Option<Task<()>>,
+  /// The project the conversation is listed under, for its mark in the header.
+  pub(crate) project: Option<ws_storage::Project>,
   /// The commands the running assistant listed.
   commands: Vec<Command>,
   /// Messages written while the assistant was at work, sent one at a time as it finishes.
@@ -112,6 +120,9 @@ pub(crate) struct Chat {
   cites: Vec<cite::Cite>,
   /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
   summary_open: bool,
+  /// The project's actions and local servers, as the window hands them over for the card.
+  pub(crate) actions: Vec<ws_storage::ProjectAction>,
+  pub(crate) servers: Vec<ws_process::Server>,
   /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.
   copied: Option<SharedString>,
   copied_reset: Option<Task<()>>,
@@ -259,6 +270,8 @@ impl Chat {
       last_offset: Pixels::ZERO,
       open_turns: HashSet::new(),
       open_thoughts: HashSet::new(),
+      _ticking: None,
+      project: None,
       commands: Vec::new(),
       later: Vec::new(),
       picks: HashSet::new(),
@@ -273,6 +286,8 @@ impl Chat {
       _comment: comment_subscription,
       cites: Vec::new(),
       summary_open: false,
+      actions: Vec::new(),
+      servers: Vec::new(),
       copied: None,
       copied_reset: None,
       images: Vec::new(),
@@ -311,11 +326,6 @@ impl Chat {
   /// The assistant this conversation is with.
   pub fn assistant(&self, cx: &App) -> Option<Assistant> {
     configured(&self.settings.read(cx).preferences.agents).into_iter().find(|assistant| assistant.id == self.conversation.assistant)
-  }
-
-  /// The name of an added account, while it is still set up.
-  fn account_name(&self, id: &str, cx: &App) -> Option<String> {
-    self.settings.read(cx).preferences.agents.account(id).map(|account| account.name.clone())
   }
 
   /// A conversation from a folder that is gone, such as a removed worktree, goes on in its project. The assistant's session was
@@ -479,7 +489,6 @@ impl Render for Chat {
         .small()
         .rounded_md()
         .outline()
-        .bg(cx.theme().background)
         .icon(Icon::empty().path("icons/chevron-down.svg"))
         .label("Scroll to end")
         .on_click(cx.listener(|this, _, _, cx| {
@@ -487,6 +496,8 @@ impl Render for Chat {
           cx.notify();
         }))
     });
+    // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.
+    let to_end = to_end.map(|button| div().rounded_md().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
     let conversation = v_flex().flex_1().min_w_0().h_full().child(
       div()
         .relative()

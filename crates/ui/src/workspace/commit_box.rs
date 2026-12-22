@@ -124,7 +124,7 @@ impl Workspace {
       });
       window.close_dialog(cx);
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("commit message settings").width(px(600.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("commit message settings").p_5().child(form.clone()));
   }
 
   /// Capture the current patch and provider settings before requesting a message in the background.
@@ -268,6 +268,7 @@ impl Workspace {
         );
       let (send, leave_out, files) = (workspace.clone(), workspace.clone(), files.clone());
       alert
+        .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title("Possible credentials in the changes")
         .description(SharedString::from(

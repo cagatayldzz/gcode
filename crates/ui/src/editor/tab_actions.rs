@@ -20,9 +20,6 @@ actions!(
   ]
 );
 
-/// The width of the open editor picker.
-const OPENED_EDITORS_WIDTH: Pixels = px(520.);
-
 impl EditorPanel {
   /// Fit file and report tabs flush into the strip; the close control keeps its space even when its icon is hidden.
   pub(super) fn editor_tab(&self, id: SharedString, label: impl IntoElement, active: bool, close: impl IntoElement, cx: &App) -> Stateful<Div> {
@@ -175,7 +172,9 @@ impl EditorPanel {
       let changes = cx.observe(&panel, |_, _, cx| cx.notify());
       OpenedEditors { panel: panel.downgrade(), state: state.clone(), _changes: changes }
     });
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("Opened Editors").width(OPENED_EDITORS_WIDTH).p_3().child(picker.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog.text_size(crate::theme::FONT_SIZE).title("Opened Editors").width(crate::components::PICKER_WIDTH).p_3().child(picker.clone())
+    });
     window.defer(cx, move |window, cx| state.update(cx, |state, cx| state.focus(window, cx)));
   }
 }

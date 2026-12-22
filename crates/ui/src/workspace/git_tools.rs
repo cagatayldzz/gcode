@@ -215,7 +215,7 @@ impl Workspace {
             let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
           }))
       });
-      dialog.centered_modal().title("Reflog").width(px(640.)).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Reflog").width(crate::components::MODAL_WIDE).p_5().child(
         v_flex()
           .id("reflog")
           .max_h_96()
@@ -242,7 +242,7 @@ impl Workspace {
           .child(Label::new(format!("{} · {}", commit.short, commit.author)).text_size(FONT_SIZE_SM).text_color(muted))
       });
       let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
-      dialog.centered_modal().title("A branch here brings back").width(px(560.)).p_5().child(
+      dialog.centered_modal().title("A branch here brings back").p_5().child(
         v_flex().gap_3().child(v_flex().id("recovery-preview").max_h_80().overflow_y_scroll().children(rows)).child(
           Button::new("recovery-branch").primary().small().label("Create Branch…").on_click(move |_, window, cx| {
             window.close_dialog(cx);
@@ -293,12 +293,14 @@ impl Workspace {
       let accounts = self.settings.read(cx).accounts.clone();
       form.update(cx, |form, cx| form.load_protection(accounts, url, branch.to_string(), cx));
     }
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Signing, hooks and health").width(px(480.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Signing, hooks and health").p_5().child(form.clone()));
   }
 
   /// List the failures that were shown. Each can be dismissed, and all of them cleared; the list outlives restarts.
   pub(super) fn show_notifications(&mut self, _: &crate::ShowNotifications, window: &mut Window, cx: &mut Context<Self>) {
-    window.open_dialog(cx, move |dialog, _, cx| dialog.centered_modal().title("Notifications").width(px(640.)).p_5().child(notifications_body(cx)));
+    window.open_dialog(cx, move |dialog, _, cx| {
+      dialog.centered_modal().title("Notifications").width(crate::components::MODAL_WIDE).p_5().child(notifications_body(cx))
+    });
   }
 
   /// Open the workflow runs of the repository, when a connected account serves it.
@@ -309,20 +311,22 @@ impl Workspace {
     };
     let accounts = self.settings.read(cx).accounts.clone();
     let view = cx.new(|cx| crate::workflow_runs::WorkflowRuns::new(accounts, url, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Workflow runs").width(px(720.)).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog.centered_modal().title("Workflow runs").width(crate::components::MODAL_WIDE).p_5().child(view.clone())
+    });
   }
 
   /// Open the custom color editor.
   pub(super) fn edit_theme_colors(&mut self, _: &crate::EditThemeColors, window: &mut Window, cx: &mut Context<Self>) {
     let settings = self.settings.clone();
     let view = cx.new(|cx| crate::theme_editor::ThemeEditor::new(settings, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Custom colors").width(px(520.)).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Custom colors").p_5().child(view.clone()));
   }
 
   /// Open the editor in which a command's keys are searched, changed and checked for conflicts.
   pub(super) fn edit_shortcuts(&mut self, _: &crate::EditShortcuts, window: &mut Window, cx: &mut Context<Self>) {
     let view = cx.new(|cx| crate::shortcut_editor::ShortcutEditor::new(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Edit keyboard shortcuts").width(px(560.)).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Edit keyboard shortcuts").p_5().child(view.clone()));
   }
 
   /// Lists the packages of the open project, found by reading manifests off the interface thread, and shows the chosen one in the
@@ -368,9 +372,9 @@ impl Workspace {
               })
           });
           dialog
+            .text_size(crate::theme::FONT_SIZE)
             .centered_modal()
             .title("Go to package")
-            .width(px(480.))
             .p_5()
             .child(v_flex().id("packages").max_h_96().overflow_y_scroll().children(rows))
         });
@@ -392,7 +396,7 @@ impl Workspace {
       // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
       window.defer(cx, move |window, cx| {
         window.open_dialog(cx, move |dialog, _, _| {
-          dialog.centered_modal().title(format!("Pull request #{number}")).width(px(760.)).p_5().child(view.clone())
+          dialog.centered_modal().title(format!("Pull request #{number}")).width(crate::components::MODAL_WIDE).p_5().child(view.clone())
         });
       });
       Ok(())
@@ -521,7 +525,6 @@ impl Workspace {
       dialog
         .centered_modal()
         .title(format!("Rename: {total} edit(s) in {} file(s)", shown.previews.len()))
-        .width(px(520.))
         .p_5()
         .child(v_flex().gap_2().id("rename-files").max_h_96().overflow_y_scroll().children(rows))
         .child(Button::new("apply-rename").label("Apply").on_click(move |_, window, cx| {
@@ -679,14 +682,20 @@ impl Workspace {
             let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
           }))
       });
-      dialog.centered_modal().title(format!("Commits for \"{query}\"")).width(px(640.)).p_5().child(
-        v_flex()
-          .id("commit-search")
-          .max_h_96()
-          .overflow_y_scroll()
-          .children(rows)
-          .when(found.is_empty(), |list| list.child(Label::new("No commit matches.").text_color(muted))),
-      )
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .centered_modal()
+        .title(format!("Commits for \"{query}\""))
+        .width(crate::components::MODAL_WIDE)
+        .p_5()
+        .child(
+          v_flex()
+            .id("commit-search")
+            .max_h_96()
+            .overflow_y_scroll()
+            .children(rows)
+            .when(found.is_empty(), |list| list.child(Label::new("No commit matches.").text_color(muted))),
+        )
     });
   }
 
@@ -716,7 +725,7 @@ impl Workspace {
           .child(Label::new(format!("{state} · {}", module.url)).text_size(FONT_SIZE_SM).text_color(muted))
       });
       let (workspace, root) = (workspace.clone(), root.clone());
-      dialog.centered_modal().title("Submodules").width(px(560.)).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Submodules").p_5().child(
         v_flex()
           .gap_2()
           .children(rows)

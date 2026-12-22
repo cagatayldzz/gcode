@@ -4,10 +4,10 @@
 use crate::{
   backup_service::{BackupEvent, BackupService},
   components::{display_path, size_label},
+  components::{icon_tile, segmented, Segment},
   settings_window::{card, row},
   theme::{colors, FONT_SIZE_SM},
 };
-use gpui_kit::base::Selectable as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -19,6 +19,7 @@ use gpui_kit::{
   },
   *,
 };
+use std::rc::Rc;
 use ws_hosting::secrets_backup::{forget_schedule_password, remember_schedule_password, schedule_password, schedule_store};
 use ws_storage::{data_dir, estimate_extras, BackupSettings, BackupState, Extras, Health, Interval};
 
@@ -240,6 +241,11 @@ impl BackupPage {
 
   /// The line that opens and closes a section, with a few words on what it holds.
   fn section(&self, id: &'static str, title: &'static str, summary: String, cx: &mut Context<Self>) -> impl IntoElement {
+    let icon = match id {
+      "backup-options" => "icons/settings-2.svg",
+      "backup-included" => "icons/list-checks.svg",
+      _ => "icons/cloud.svg",
+    };
     let muted = cx.theme().muted_foreground;
     let chevron = if self.open.contains(id) { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
     h_flex()
@@ -251,6 +257,7 @@ impl BackupPage {
       .gap_3()
       .items_center()
       .cursor_pointer()
+      .child(icon_tile(icon, None, &colors(cx)))
       .child(Label::new(title).flex_none().font_weight(FontWeight::SEMIBOLD))
       .child(div().flex_1().min_w_0().truncate().text_right().text_size(FONT_SIZE_SM).text_color(muted).child(summary))
       .child(Icon::empty().path(chevron).size_4().flex_none().text_color(muted))
@@ -293,7 +300,13 @@ impl Render for BackupPage {
     };
     let headline = if self.state.last_backup.is_some() { format!("Last backup {last}") } else { "Not backed up yet".to_owned() };
     let facts = self.state.last_size.map(|size| format!("{} · {place}", size_label(size)));
-    let link = |id: &'static str, label: &'static str| Button::new(id).small().ghost().label(label);
+    let link =
+      |id: &'static str, label: &'static str, icon: &'static str| Button::new(id).small().outline().label(label).icon(Icon::empty().path(icon));
+    let (mark, tint) = match &warning {
+      Some(_) => ("icons/shield-alert.svg", cx.theme().danger),
+      None if self.state.last_backup.is_some() => ("icons/shield-check.svg", cx.theme().success),
+      None => ("icons/database-backup.svg", muted),
+    };
     let hero = v_flex()
       .px_4()
       .py_4()
@@ -301,7 +314,8 @@ impl Render for BackupPage {
       .child(
         h_flex()
           .gap_3()
-          .items_center()
+          .items_start()
+          .child(icon_tile(mark, Some(tint), &palette))
           .child(
             v_flex()
               .flex_1()
@@ -320,23 +334,44 @@ impl Render for BackupPage {
       )
       .child(
         h_flex()
-          .gap_1()
-          .child(link("backup-restore", "Restore…").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::RestoreFromBackup), cx)))
-          .child(link("backup-verify", "Verify…").on_click(|_, window, cx| window.dispatch_action(Box::new(crate::VerifyBackup), cx)))
-          .child(link("backup-open", "Open folder").disabled(self.settings.destination.is_none()).on_click(cx.listener(|this, _, _, cx| {
-            if let Some(destination) = &this.settings.destination {
-              cx.reveal_path(destination);
-            }
-          }))),
+          .gap_2()
+          .child(
+            link("backup-restore", "Restore…", "icons/rotate-ccw.svg")
+              .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::RestoreFromBackup), cx)),
+          )
+          .child(
+            link("backup-verify", "Verify…", "icons/circle-check.svg")
+              .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::VerifyBackup), cx)),
+          )
+          .child(link("backup-open", "Open folder", "icons/folder-open.svg").disabled(self.settings.destination.is_none()).on_click(cx.listener(
+            |this, _, _, cx| {
+              if let Some(destination) = &this.settings.destination {
+                cx.reveal_path(destination);
+              }
+            },
+          ))),
       );
     let destination = self.settings.destination.as_deref().map_or("No folder chosen".to_owned(), display_path);
-    let interval = self.settings.interval;
-    let pick = |id: &'static str, label: &'static str, value: Option<Interval>, cx: &mut Context<Self>| {
-      Button::new(id).small().label(label).selected(interval == value).outline().on_click(cx.listener(move |this, _, _, cx| {
-        this.settings.interval = value;
+    let choices = [None, Some(Interval::Daily), Some(Interval::Weekly)];
+    let chosen = choices.iter().position(|choice| *choice == self.settings.interval).unwrap_or(0);
+    let page = cx.entity();
+    let pick = Rc::new(move |position: usize, cx: &mut App| {
+      page.update(cx, |this, cx| {
+        this.settings.interval = choices[position];
         this.changed(cx);
-      }))
-    };
+      })
+    });
+    let interval = segmented(
+      "backup-interval",
+      vec![
+        Segment { label: "Off", icon: "icons/circle-off.svg" },
+        Segment { label: "Daily", icon: "icons/calendar-clock.svg" },
+        Segment { label: "Weekly", icon: "icons/calendar-days.svg" },
+      ],
+      chosen,
+      pick,
+      cx,
+    );
     let schedule = vec![
       row(
         "Destination",
@@ -358,17 +393,7 @@ impl Render for BackupPage {
           ))),
         &palette,
       ),
-      row(
-        "Schedule",
-        self.next_run(),
-        h_flex().gap_1().child(pick("backup-off", "Off", None, cx)).child(pick("backup-daily", "Daily", Some(Interval::Daily), cx)).child(pick(
-          "backup-weekly",
-          "Weekly",
-          Some(Interval::Weekly),
-          cx,
-        )),
-        &palette,
-      ),
+      row("Schedule", self.next_run(), interval, &palette),
     ];
     let mut options = vec![
       row(

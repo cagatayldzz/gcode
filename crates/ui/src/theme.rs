@@ -616,6 +616,9 @@ pub(crate) fn surface(color: Hsla, cx: &App) -> Hsla {
 /// is not a part of the window's surface, so it keeps a solid fill whatever the opacity. Set whenever the theme is applied.
 static MODAL_FILL: std::sync::Mutex<Option<Hsla>> = std::sync::Mutex::new(None);
 
+/// How much the window behind a modal is darkened.
+pub(crate) const MODAL_SHADE: f32 = 0.55;
+
 /// The solid background a dialog is drawn with, once a theme has been applied.
 pub(crate) fn modal_fill() -> Option<Hsla> {
   *MODAL_FILL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -701,6 +704,8 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     colors.sidebar_primary_foreground = c.on_accent;
     colors.border = c.border;
     colors.input = c.control_border;
+    // Every modal dims the window as much as the settings do.
+    colors.overlay = gpui_kit::black().opacity(MODAL_SHADE);
     colors.title_bar = c.rail;
     colors.title_bar_border = c.border;
     colors.status_bar = c.rail;

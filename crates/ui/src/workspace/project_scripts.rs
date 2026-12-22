@@ -105,6 +105,7 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     let focus = self.focus_handle.clone();
     window.open_alert_dialog(cx, move |dialog, _, cx| {
+      let dialog = dialog.text_size(crate::theme::FONT_SIZE);
       let mut rows = v_flex().gap_2();
       if scripts.is_empty() {
         rows = rows.child(Label::new("No project scripts were found."));
@@ -167,9 +168,15 @@ impl Workspace {
         window.close_dialog(cx);
         focus.dispatch_action(&crate::AddProjectAction, window, cx);
       });
-      dialog.centered_modal().title("Project Scripts").w(rems(44.)).confirm().child(rows.max_h_80().overflow_y_scrollbar()).footer(
-        DialogFooter::new().child(add).child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
-      )
+      dialog
+        .centered_modal()
+        .title("Project Scripts")
+        .width(crate::components::MODAL_WIDE)
+        .confirm()
+        .child(rows.max_h_80().overflow_y_scrollbar())
+        .footer(
+          DialogFooter::new().child(add).child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
+        )
     });
   }
 
@@ -263,6 +270,26 @@ impl Workspace {
     let Some(index) = tabs.tabs.iter().position(|tab| tab.contains(&terminal)) else { return };
     tabs.select(index);
     self.system_terminal = false;
+    // Under a conversation, or one being written, the output opens in the drawer and the page stays.
+    let drawer = match (self.shown_chat.clone(), &mut self.composer) {
+      (Some(chat), _) => {
+        chat.update(cx, |chat, cx| {
+          chat.terminal_open = true;
+          cx.notify();
+        });
+        true
+      }
+      (None, Some(composer)) => {
+        composer.terminal_open = true;
+        true
+      }
+      (None, None) => false,
+    };
+    if drawer {
+      self.focus_pane(&terminal, window, cx);
+      cx.notify();
+      return;
+    }
     if !self.terminal_open {
       self.terminal_place = TerminalPlace::Bottom;
     }

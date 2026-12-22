@@ -168,9 +168,6 @@ impl Workspace {
   }
 }
 
-/// The width needed to show a commit subject and the sequence controls.
-const SEQUENCE_WIDTH: Pixels = px(620.);
-
 /// Identifies a dragged commit without depending on its current position.
 #[derive(Clone)]
 struct DragCommit(String);
@@ -307,7 +304,7 @@ impl Workspace {
             let workspace = cx.entity().downgrade();
             let editor = cx.new(|_| SequenceEditor { workspace, root, original, rows });
             window.open_dialog(cx, move |dialog, _, _| {
-              dialog.centered_modal().title("Reorder or Squash Commits").width(SEQUENCE_WIDTH).p_4().child(editor.clone())
+              dialog.centered_modal().title("Reorder or Squash Commits").width(crate::components::MODAL_WIDE).p_4().child(editor.clone())
             });
           }
           Ok(_) => window.push_notification(Notification::info("Choose an older commit to include at least two commits."), cx),

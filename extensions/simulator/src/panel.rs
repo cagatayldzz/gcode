@@ -30,8 +30,12 @@ pub trait Backend: Send + Sync {
   fn apk_runner(&self) -> bool {
     false
   }
-  /// Starts apksim with no app in it.
-  fn run_apksim(&self) -> Result<(), String> {
+  /// Whether `apksim` still has to be downloaded.
+  fn apk_needs_setup(&self) -> bool {
+    false
+  }
+  /// The dialog job that downloads `apksim` and then runs `apk`, when one is given.
+  fn apk_task(&self, _apk: Option<&Path>) -> Result<Arc<dyn Task>, String> {
     Err("apksim is not available on this machine.".into())
   }
   /// Runs one APK without an emulator.
@@ -72,9 +76,13 @@ impl Backend for System {
     apksim::command_line_tool().is_some()
   }
 
-  fn run_apksim(&self) -> Result<(), String> {
+  fn apk_needs_setup(&self) -> bool {
+    !apksim::downloaded()
+  }
+
+  fn apk_task(&self, apk: Option<&Path>) -> Result<Arc<dyn Task>, String> {
     let tool = apksim::command_line_tool().ok_or("The Android command-line tool (`android`) was not found.")?;
-    apksim::open(&tool)
+    Ok(Arc::new(apksim::Prepare { tool, apk: apk.map(Path::to_path_buf) }))
   }
 
   fn run_apk(&self, apk: &Path) -> Result<(), String> {
@@ -110,8 +118,8 @@ const DELETE_PREFIX: &str = "delete:";
 /// The id of the button that asks for an APK, and of the file that is chosen for it.
 const APK: &str = "apk";
 
-/// The button that starts apksim with no app.
-const APK_EMPTY: &str = "apksim-open";
+/// The button that downloads apksim, shown until it has been.
+const APK_SETUP: &str = "apksim-setup";
 
 /// The state of the picker.
 pub struct SimulatorPanel {
@@ -180,12 +188,14 @@ impl SimulatorPanel {
     }
   }
 
-  /// What a button of the device page does. An iOS device is shown in the app's own window, which boots it there; an Android one is
-  /// started in its emulator, as ever.
+  /// What a button of the device page does: the device is shown in the app's own window, which starts it there.
   fn show(&mut self, id: &str) -> Vec<Effect> {
-    if id.starts_with(ANDROID_PREFIX) {
-      self.open(id);
-      return Vec::new();
+    if let Some(name) = id.strip_prefix(ANDROID_PREFIX) {
+      if !self.android.iter().any(|device| device == name) {
+        return Vec::new();
+      }
+      self.selected = id.to_string();
+      return vec![Effect::ShowDevice { id: id.to_string(), name: name.to_string(), detail: "This machine · Android".into() }];
     }
     match self.ios.iter().find(|device| device.id == id) {
       Some(device) => {
@@ -273,16 +283,22 @@ impl SimulatorPanel {
     Node::row([Node::column([Node::text(name).style(TextStyle::Bold), detail]).gap(Gap::None), Node::row(buttons).gap(Gap::Small)]).between()
   }
 
-  /// The row that runs one APK without any virtual device.
-  fn apk_row() -> Node {
+  /// The row that runs one APK without any virtual device; until apksim is there, it also offers to fetch it.
+  fn apk_row(needs_setup: bool) -> Node {
+    let mut buttons = Vec::new();
+    if needs_setup {
+      buttons.push(
+        Node::button(APK_SETUP)
+          .label("Set up")
+          .tooltip("Download apksim (about 600 MB) and follow it step by step")
+          .button_style(ButtonStyle::Outline),
+      );
+    }
+    buttons.push(Node::button(APK).label("Choose APK…").tooltip("Experimental: runs one app without an emulator").button_style(ButtonStyle::Outline));
     Node::row([
       Node::column([Node::text("Run an APK").style(TextStyle::Bold), Node::text("No emulator · apksim").style(TextStyle::Small).tone(Tone::Muted)])
         .gap(Gap::None),
-      Node::row([
-        Node::button(APK_EMPTY).label("Open").tooltip("Start apksim without an app. Experimental.").button_style(ButtonStyle::Outline),
-        Node::button(APK).label("Choose…").tooltip("Experimental. The first run downloads about 600 MB.").button_style(ButtonStyle::Outline),
-      ])
-      .gap(Gap::Small),
+      Node::row(buttons).gap(Gap::Small),
     ])
     .between()
   }
@@ -332,7 +348,7 @@ impl SimulatorPanel {
     ));
     let mut android: Vec<Node> = Vec::new();
     if self.apk_runner {
-      android.push(Self::apk_row());
+      android.push(Self::apk_row(self.backend.apk_needs_setup()));
     }
     if !self.android_error.is_empty() {
       android.push(Self::status("Android Emulator unavailable", &self.android_error, true));
@@ -413,17 +429,24 @@ impl Panel for SimulatorPanel {
       Event::Menu { item, action } if action == "delete" => return self.delete(item),
       Event::Click(id) if id.starts_with(DELETE_PREFIX) => return self.delete(&id[DELETE_PREFIX.len()..]),
       Event::Click(id) if id == APK => return vec![Effect::PickFile { id: APK.into(), prompt: "Run".into() }],
-      Event::Click(id) if id == APK_EMPTY => {
-        return vec![match self.backend.run_apksim() {
-          Ok(()) => Effect::Notify("Starting apksim. The first run downloads about 600 MB and takes longer.".into()),
+      Event::Click(id) if id == APK_SETUP => {
+        return vec![match self.backend.apk_task(None) {
+          Ok(task) => Effect::Task(task),
           Err(message) => Effect::Error(message),
         }]
       }
       Event::File { id, path } if id == APK => {
+        // The first run downloads apksim, which is followed in a dialog; after that the app starts at once.
+        if self.backend.apk_needs_setup() {
+          return vec![match self.backend.apk_task(Some(path)) {
+            Ok(task) => Effect::Task(task),
+            Err(message) => Effect::Error(message),
+          }];
+        }
         return vec![match self.backend.run_apk(path) {
-          Ok(()) => Effect::Notify("Starting the app. The first run downloads about 600 MB and takes longer.".into()),
+          Ok(()) => Effect::Notify("Starting the app…".into()),
           Err(message) => Effect::Error(message),
-        }]
+        }];
       }
       _ => {}
     }

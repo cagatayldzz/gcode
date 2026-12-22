@@ -155,9 +155,9 @@ impl Workspace {
       };
       let (switch_workspace, switch_run, switch_choice) = (workspace.clone(), run.clone(), choice.clone());
       dialog
+        .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title(title)
-        .width(px(480.))
         .p_5()
         .child(
           v_flex()
@@ -295,6 +295,7 @@ impl Workspace {
           .child(button("Discard", false))
       });
       dialog
+        .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title("Stashed changes")
         .description(description.clone())
@@ -403,9 +404,9 @@ impl Workspace {
         }
       };
       dialog
+        .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title(format!("Delete {name}?"))
-        .width(px(480.))
         .p_5()
         .child(v_flex().gap_4().child(Label::new(description).text_color(muted)).child(buttons))
     });
@@ -461,7 +462,6 @@ impl Workspace {
         .centered_modal()
         .title(format!("Revert {short}?"))
         .description("A new commit is added that undoes the changes of this one. Nothing is rewritten.")
-        .width(px(430.))
         .confirm()
         .ok_text("Revert")
         .on_ok(move |_, window, cx| {

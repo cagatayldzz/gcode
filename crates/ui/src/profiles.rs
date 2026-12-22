@@ -318,21 +318,19 @@ impl Render for ProfileManager {
       let is_open = is_current || open_elsewhere.contains(&id);
       let (open, rename, delete) = (id.clone(), id.clone(), id.clone());
       let initial: SharedString = profile.name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
-      let summary = match self.stats.get(&id) {
-        Some(stats) => format!("{} · {}", count(stats.projects, "project"), count(stats.accounts, "connected account")),
-        None => String::new(),
-      };
+      let summary = self.stats.get(&id).map(|stats| {
+        [("icons/folder-git-2.svg", count(stats.projects, "project")), ("icons/user-round.svg", count(stats.accounts, "connected account"))]
+      });
       h_flex()
         .id(SharedString::from(format!("profile-{id}")))
         .gap_3()
-        .px_3()
-        .py_2p5()
+        .p_4()
         .items_center()
         .rounded_md()
         .border_1()
-        .border_color(if is_current { theme.primary } else { palette.border })
-        .bg(palette.surface_alt)
-        .child(Avatar::new().name(initial).small().size(PROFILE_CARD_AVATAR))
+        .border_color(if is_current { theme.primary.opacity(0.6) } else { palette.border })
+        .bg(palette.surface)
+        .child(Avatar::new().name(initial).size(PROFILE_CARD_AVATAR))
         .child(
           v_flex()
             .flex_1()
@@ -347,7 +345,14 @@ impl Render for ProfileManager {
                 .when(is_open && !is_current, |row| row.child(chip("Open", palette.new)))
                 .when(profile.is_default(), |row| row.child(chip("Default", theme.muted_foreground))),
             )
-            .child(Label::new(summary).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
+            .child(
+              h_flex().gap_4().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).children(
+                summary
+                  .into_iter()
+                  .flatten()
+                  .map(|(icon, text)| h_flex().gap_1p5().items_center().child(Icon::empty().path(icon).size_3p5()).child(text)),
+              ),
+            ),
         )
         .when(!is_current, |row| {
           row.child(
@@ -384,18 +389,27 @@ impl Render for ProfileManager {
           )
         })
     });
-    v_flex().gap_2().children(cards).child(
-      h_flex().pt_1().child(
-        Button::new("profile-add")
-          .label("Add profile…")
-          .icon(Icon::empty().path("icons/plus.svg"))
-          .small()
-          .outline()
-          .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AddProfile), cx)),
-      ),
-    )
+    // The last card adds one, drawn as an empty place.
+    let add = h_flex()
+      .id("profile-add")
+      .test_support()
+      .h_12()
+      .gap_2()
+      .items_center()
+      .justify_center()
+      .rounded_md()
+      .border_1()
+      .border_dashed()
+      .border_color(palette.border)
+      .cursor_pointer()
+      .text_color(theme.muted_foreground)
+      .hover(|tile| tile.bg(palette.hover))
+      .child(Icon::empty().path("icons/plus.svg").size_4())
+      .child("Add profile…")
+      .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AddProfile), cx));
+    v_flex().gap_2().children(cards).child(add)
   }
 }
 
 /// The avatar of a profile card: the Kit's small avatar (24 px) stretched, as in the activity bar, to sit beside two lines of text.
-const PROFILE_CARD_AVATAR: Pixels = px(32.);
+const PROFILE_CARD_AVATAR: Pixels = px(40.);

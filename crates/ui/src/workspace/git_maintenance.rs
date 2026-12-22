@@ -283,7 +283,7 @@ impl Workspace {
     };
     let workspace = cx.entity().downgrade();
     let view = cx.new(|cx| RepositoryTool::new(tool, root, workspace, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).width(px(640.)).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).width(crate::components::MODAL_WIDE).p_5().child(view.clone()));
   }
 
   /// List every stash with its actions.

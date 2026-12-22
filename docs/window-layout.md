@@ -72,15 +72,20 @@ second editor; the tab sits in the title band left of **+**. With a second group
 gives it the whole main area while the sidebar stays, and *Toggle Split Editor* closes it. The buttons dispatch their actions through the
 window, so they work while the second group is not drawn.
 
-**Devices.** The device list is a page of the Simulator extension (`extensions/simulator`): the iOS simulators and the Android emulators as
-rows of a card, each with icon buttons to start or show it, to turn a running iOS device off and to delete it (after a question). Where
-Google's Android CLI is installed (Apple Silicon macOS, x86_64 Linux), the Android card starts with **Run an APK**, which hands a chosen
-file to the CLI's experimental `apksim` (`apksim.rs`); no virtual device is involved. The first time, a dialog sets the
-devices up in steps (`devices_ready` in the preferences remembers it). Choosing an iOS simulator boots it and draws its screen in the pane
-(`ws-devices`: a picture from `simctl` about twice a second, fitted by hand into the room measured while drawing), with a strip of
-buttons: Home and Rotate (the Device menu of the Simulator application, through `osascript`; macOS asks once for the Accessibility
-permission), light or dark look, text size, a screenshot and a menu with *Close device panel* and *Power off device*. Touches are not
-forwarded, since `simctl` cannot send them.
+**Devices.** The device list is a page of the Simulator extension (`extensions/simulator`): the iOS simulators and the Android
+emulators as rows of a card, each with icon buttons to start or show it, to turn a running iOS device off and to delete it (after a
+question). Where Google's Android CLI is installed, the Android card starts with **Run an APK**, which hands a chosen file to the
+CLI's experimental `apksim` (`apksim.rs`); the first run downloads it in a dialog. Long jobs (the Android setup, `apksim`, AXe) list
+their steps, with the one at work showing its progress and latest output.
+
+A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side.
+
+- **Android** runs without a window, sound, boot animation or cameras. Its picture is written by the emulator's console; touches,
+  keys, look and text size go through `adb`.
+- **iOS** is booted headless. Clicks and drags need [AXe](https://github.com/cameroncooke/AXe), installed from the screen's **Set
+  up** button; with it the picture is also its live stream, without it `simctl` screenshots about twice a second. A simulator the app
+  itself boots has search, Siri, media analysis and similar background services stopped until it is turned off
+  (`slim_services.txt`). Rotate uses the Simulator application's menu, which asks once for the Accessibility permission.
 
 **Panel beside a conversation.** The line between the conversation and the panel at its right can be dragged.
 
@@ -104,7 +109,8 @@ main area asks for one. The open files keep their tabs over the main area there,
 Explorer's title names the project; the search is opened with its key or from the menu.
 
 **Project actions** (`workspace/project_actions.rs`, `project_action_form.rs`). Commands saved for a project (in `projects.json`)
-stand beside it in the title band with a **+** that adds one; each runs in a terminal by its button or shortcut.
+are listed on the card beside a conversation, with a row that adds one; each runs in a terminal by a click, and is changed or
+deleted from its menu.
 
 **Assistant updates** (`tool_updates.rs`). When a newer version of an assistant program is published (asked of the npm
 registry every six hours), a button at the foot of the thread column installs it with the program's own `update` command.
@@ -114,8 +120,21 @@ registry every six hours), a button at the foot of the thread column installs it
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued.
 
-**Surface picker** (`components::surface_picker`). An empty second pane, and the pane beside a conversation, list what can be
-opened in them as one framed row each.
+**Surface picker** (`components::surface_picker`). An empty second pane, and the pane beside a conversation, show what can be
+opened in them as a row of small tiles.
+
+**Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
+Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
+for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
+
+**Usage.** At the foot of the thread column, the 5-hour and weekly limits of the accounts in use, asked every five minutes.
+
+**Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the
+conversation), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
+
+**Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, on macOS: the system's WebKit view as a native child
+of the window, so it is hidden whenever a dialog or another page is shown, and its menu is a native menu. Its page scripts are in
+`browser/`. Screenshots are taken with `screencapture`, which needs the screen recording permission.
 
 **Permission requests.** "Always allow" lets that tool run without asking for the rest of the conversation; the choice is saved
 with the conversation. A conversation's id is a UUID, which "Copy > Thread ID" hands out.

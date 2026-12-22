@@ -857,7 +857,7 @@ impl Workspace {
         this.flag_account_issue(&url, IssueKind::PullRequests, cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Create a pull request").width(px(600.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Create a pull request").p_5().child(form.clone()));
   }
 
   /// Opens or closes the branch menu; opening reads the local branches and clears the filter.
@@ -911,7 +911,6 @@ impl Workspace {
       dialog
         .centered_modal()
         .title("Create a Branch")
-        .width(px(480.))
         .p_5()
         .child(
           v_flex()

@@ -153,7 +153,7 @@ impl Workspace {
     self._clone_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &CloneRequested, window, cx| {
       this.start_clones(event.urls.clone(), event.parent.clone(), window, cx);
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().p_0().width(px(560.)).child(setup.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().p_0().child(setup.clone()));
   }
 
   /// Accept one clone batch and give the first repository the existing progress view.
@@ -262,7 +262,6 @@ impl Workspace {
         .centered_modal()
         .title(title.clone())
         .description("The project leaves the list and its terminals stop. The folder and its files stay on disk.")
-        .width(px(430.))
         .confirm()
         .ok_text("Remove")
         .ok_variant(ButtonVariant::Danger)
@@ -279,7 +278,7 @@ impl Workspace {
     let workspace = cx.weak_entity();
     let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, workspace, window, cx));
     // The content has its own close button beside its heading.
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().close_button(false).p_0().width(px(480.)).child(modal.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().close_button(false).p_0().child(modal.clone()));
   }
 
   /// Keeps what was chosen in the project's settings dialog.

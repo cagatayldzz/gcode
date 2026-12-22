@@ -274,8 +274,7 @@ impl Workspace {
   pub(super) fn open_device_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.weak_entity();
     let setup = cx.new(|_| DeviceSetup::new(workspace));
-    let width = window.rem_size() * 36.;
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Set up devices").width(width).p_5().child(setup.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Set up devices").p_5().child(setup.clone()));
   }
 
   /// Remembers that the setup is done and opens the device pane the user asked for.
@@ -298,26 +297,56 @@ impl Workspace {
     self.sync_contributed(cx);
     self.device_pane = true;
     self.second_device_active = true;
+    self.browser_on_screen = false;
     cx.notify();
     true
   }
 
-  /// Shows the screen of an iOS simulator in the place of the list of devices; the list comes back when the screen is left.
+  /// Shows the screen of a device in the place of the list of devices; the list comes back when the screen is left. With two halves,
+  /// a device that is not on screen yet takes the empty one, or else the second.
   pub(super) fn show_device(&mut self, id: String, name: SharedString, detail: SharedString, window: &mut Window, cx: &mut Context<Self>) {
     if !self.device_hosted(cx) {
       return;
     }
+    // The same screen is never taken twice.
+    if [&self.device_screen, &self.device_second].into_iter().flatten().any(|(screen, _)| screen.read(cx).id() == id) {
+      return;
+    }
+    let second = self.device_split && self.device_screen.is_some();
     let screen = cx.new(|cx| crate::device_screen::DeviceScreen::new(id, name, detail, window, cx));
-    // The screen says when the device was turned off or the pane closed; the window follows.
-    let subscription = cx.subscribe(&screen, |this, _, event: &crate::device_screen::DeviceScreenEvent, cx| {
-      if matches!(event, crate::device_screen::DeviceScreenEvent::Close) {
-        this.device_pane = false;
+    // The screen says when the device was turned off, the pane closed or a second one asked for; the window follows.
+    let subscription = cx.subscribe(&screen, |this, screen, event: &crate::device_screen::DeviceScreenEvent, cx| {
+      use crate::device_screen::DeviceScreenEvent as Said;
+      match event {
+        Said::Split => this.device_split = !this.device_split,
+        Said::Back | Said::Close => {
+          if matches!(event, Said::Close) {
+            this.device_pane = false;
+          }
+          this.drop_screen(screen.entity_id());
+        }
       }
-      this.device_screen = None;
+      // One alone again keeps the first.
+      if !this.device_split {
+        this.device_second = None;
+      }
       cx.notify();
     });
-    self.device_screen = Some((screen, subscription));
+    if second {
+      self.device_second = Some((screen, subscription));
+    } else {
+      self.device_screen = Some((screen, subscription));
+    }
     cx.notify();
+  }
+
+  /// Takes a screen off; the other one, if any, moves to the first half.
+  fn drop_screen(&mut self, which: EntityId) {
+    if self.device_second.as_ref().is_some_and(|(screen, _)| screen.entity_id() == which) {
+      self.device_second = None;
+    } else if self.device_screen.as_ref().is_some_and(|(screen, _)| screen.entity_id() == which) {
+      self.device_screen = self.device_second.take();
+    }
   }
 
   /// The tab of the devices chosen into the second group: the mark, the name and a cross. With a device on screen the tab carries its
@@ -328,9 +357,11 @@ impl Workspace {
     let close =
       Button::new("split-device-close").ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)).tooltip("Close the devices").on_click(
         cx.listener(|this, _, _, cx| {
-          if this.device_screen.take().is_none() {
+          // The cross leaves the screens first and the pane after them.
+          if this.device_screen.is_none() {
             this.device_pane = false;
           }
+          (this.device_screen, this.device_second, this.device_split) = (None, None, false);
           cx.notify();
         }),
       );
@@ -365,7 +396,11 @@ impl Workspace {
       return chat.into_any_element();
     }
     // The panel shows the devices once they are chosen, and otherwise the conversation's list of what can open.
-    let content = if self.device_pane { self.render_split_device(cx) } else { chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element()) };
+    let content = match self.render_browser_surface(cx) {
+      Some(browser) => browser,
+      None if self.device_pane => self.render_split_device(cx),
+      None => chat.update(cx, |chat, cx| chat.render_side(cx).into_any_element()),
+    };
     let toggle = chat.clone();
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
     let panel = div().relative().size_full().child(content).child(
@@ -406,9 +441,20 @@ impl Workspace {
         (!tabs.is_empty())
           .then(|| h_flex().flex_none().h_10().px_2().gap_1().items_center().border_b_1().border_color(palette.border).children(tabs)),
       )
-      .child(div().flex_1().min_h_0().w_full().map(|content| match self.device_screen.as_ref() {
-        Some((screen, _)) => content.child(screen.clone()),
-        None => content.children(self.device_page()),
+      .child(div().flex_1().min_h_0().w_full().map(|content| {
+        let first = self.device_screen.as_ref().map(|(screen, _)| screen.clone());
+        let second = self.device_second.as_ref().map(|(screen, _)| screen.clone());
+        match (first, self.device_split) {
+          (Some(screen), false) => content.child(screen),
+          (None, _) => content.children(self.device_page()),
+          // Side by side: the second half lists the devices until one is chosen for it.
+          (Some(screen), true) => content.child(h_flex().size_full().child(div().flex_1().min_w_0().h_full().child(screen)).child(
+            div().flex_1().min_w_0().h_full().border_l_1().border_color(palette.border).map(|half| match second {
+              Some(screen) => half.child(screen),
+              None => half.children(self.device_page()),
+            }),
+          )),
+        }
       }))
       .into_any_element()
   }

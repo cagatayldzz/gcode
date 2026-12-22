@@ -3,8 +3,10 @@
 
 use crate::{
   components::display_path,
+  components::icon_tile,
   editor::problems::server_settings,
   settings::{SettingsModel, Store},
+  settings_window::card,
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -15,7 +17,7 @@ use gpui_kit::{
     h_flex,
     label::Label,
     switch::Switch,
-    v_flex, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
   *,
 };
@@ -98,11 +100,16 @@ impl LanguageServers {
     let store = Store(self.model.clone());
     let reset = Store(self.model.clone());
     h_flex()
-      .gap_6()
+      .gap_3()
       .px_4()
       .py_3()
       .items_center()
-      .justify_between()
+      // Green while it is on and found, gray otherwise.
+      .child(icon_tile(
+        "icons/code.svg",
+        Some(if enabled && matches!(found, Some(Some(_))) { cx.theme().success } else { palette.text_secondary }),
+        &palette,
+      ))
       .child(
         v_flex()
           .gap_0p5()
@@ -117,17 +124,23 @@ impl LanguageServers {
           .flex_none()
           .gap_2()
           .items_center()
-          .child(
-            Button::new(SharedString::from(format!("server-copy-{family}")))
-              .small()
-              .ghost()
-              .label("Copy install command")
-              .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(adapter.install.to_owned()))),
-          )
+          // Only a program that was not found needs its install command.
+          .when(matches!(found, Some(None)), |actions| {
+            actions.child(
+              Button::new(SharedString::from(format!("server-copy-{family}")))
+                .small()
+                .ghost()
+                .icon(Icon::empty().path("icons/copy.svg"))
+                .tooltip("Copy install command")
+                .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(adapter.install.to_owned()))),
+            )
+          })
           .child(
             Button::new(SharedString::from(format!("server-choose-{family}")))
               .small()
-              .label("Choose program…")
+              .ghost()
+              .icon(Icon::empty().path("icons/folder-open.svg"))
+              .tooltip("Choose program…")
               .on_click(cx.listener(move |this, _, _, cx| this.choose_program(family, cx))),
           )
           .when(chosen.is_some(), |actions| {
@@ -157,23 +170,26 @@ impl Render for LanguageServers {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let running = self.workspace.read(cx).running_language_servers(cx);
-    let last = ADAPTERS.len() - 1;
     let rows: Vec<Div> = ADAPTERS
       .iter()
-      .enumerate()
-      .map(|(index, adapter)| {
+      .map(|adapter| {
         let count = running.iter().filter(|(_, family)| *family == adapter.family).count();
-        self.row(adapter, count, cx).when(index < last, |row| row.border_b_1().border_color(palette.border))
+        self.row(adapter, count, cx)
       })
       .collect();
     let workspace = self.workspace.clone();
-    v_flex().gap_3().child(v_flex().w_full().rounded_md().border_1().border_color(palette.border).overflow_hidden().children(rows)).child(
-      h_flex().child(Button::new("restart-language-servers").small().label("Restart language servers").on_click(cx.listener(
-        move |this, _, window, cx| {
-          workspace.update(cx, |workspace, cx| workspace.restart_language_servers(window, cx));
-          this.look_up(cx);
-        },
-      ))),
+    v_flex().gap_3().child(card(&palette, rows)).child(
+      h_flex().child(
+        Button::new("restart-language-servers")
+          .small()
+          .outline()
+          .icon(Icon::empty().path("icons/refresh-cw.svg"))
+          .label("Restart language servers")
+          .on_click(cx.listener(move |this, _, window, cx| {
+            workspace.update(cx, |workspace, cx| workspace.restart_language_servers(window, cx));
+            this.look_up(cx);
+          })),
+      ),
     )
   }
 }

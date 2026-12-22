@@ -91,6 +91,7 @@ What the app protects, from whom, and what it assumes. It is deliberately short;
 | An extension | reach the network, processes or files without being asked | extensions ask `Host`, which answers by capability and trust; requests are limited to the open repository ([extensions](./extensions.md#trust-and-capabilities)) |
 | A hosting service or a network attacker | receive a token on the wrong host, read it in transit, redirect a request | https only (loopback excepted), no credentials in addresses, redirects only within the same origin ([transport security](./hosting.md#transport-security-transport)) |
 | A model service | receive secrets or code that should stay local | diffs are redacted before they are sent; the key is in the system's credential store |
+| A page shown in the built-in browser | run scripts, lead to another program | the web view has no bridge to the app, and follows `http` and `https` addresses only |
 | A malicious or tampered update | replace the app | updates are checked before they are installed ([updates](./updates.md)) |
 | A dependency with a vulnerability | whatever the vulnerability allows | the checks above; `unsafe` is denied in the workspace; sources are limited to crates.io |
 

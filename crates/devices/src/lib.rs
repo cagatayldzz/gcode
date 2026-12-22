@@ -1,11 +1,36 @@
-//! The part of an iOS simulator the window shows and controls itself: a picture of its screen, its light or dark look, the size of its
-//! text, and its power. Everything goes through Apple's `simctl`, with arguments fixed here; a device is only named by its UDID.
+//! The devices the window shows and controls itself. An iOS simulator goes through Apple's `simctl` (and AXe for touches), an
+//! Android emulator through `adb`, with arguments fixed here; a device is only named by its UDID or its virtual device name.
+
+mod android;
+mod device;
+mod stream;
+mod touch;
+
+pub use android::Android;
+pub use device::{Device, Picture, ANDROID_PREFIX};
+pub use stream::{next_picture, Stream};
+pub use touch::Axe;
 
 use std::{
   path::{Path, PathBuf},
   process::{Command, Stdio},
   time::Duration,
 };
+
+/// The services [`Simctl::slim`] stops, one on a line.
+const SLIM_SERVICES: &str = include_str!("slim_services.txt");
+
+/// The scale of the built-in screen, wherever the device's description keeps it.
+fn screen_scale(value: &serde_json::Value) -> Option<f32> {
+  match value {
+    serde_json::Value::Object(fields) => {
+      let found = fields.get("ArtworkDeviceScaleFactor").or_else(|| fields.get("main-screen-scale")).and_then(serde_json::Value::as_f64);
+      found.map(|scale| scale as f32).or_else(|| fields.values().find_map(screen_scale))
+    }
+    serde_json::Value::Array(items) => items.iter().find_map(screen_scale),
+    _ => None,
+  }
+}
 
 /// How long a quick question to a simulator may take.
 const SHORT: Duration = Duration::from_secs(20);
@@ -168,6 +193,48 @@ impl Simctl {
   pub fn set_text_size(&self, id: &str, size: TextSize) -> Result<(), String> {
     check_id(id)?;
     self.run(&["ui", id, "content_size", size.word()], SHORT, "Could not change the text size of the device").map(|_| ())
+  }
+
+  /// Stops the background services a development device does not need (search, Siri, photo analysis, news and the like), so that it
+  /// takes less of the computer. It lasts until the device is turned off. A service this system does not have is passed over.
+  pub fn slim(&self, id: &str) -> Result<(), String> {
+    check_id(id)?;
+    for service in SLIM_SERVICES.lines().filter(|line| !line.trim().is_empty()) {
+      let _ = self.run(&["spawn", id, "launchctl", "bootout", &format!("system/{}", service.trim())], SHORT, "Could not stop a service");
+    }
+    Ok(())
+  }
+
+  /// Whether the device is running already.
+  pub fn booted(&self, id: &str) -> bool {
+    self.run(&["list", "devices", "booted"], SHORT, "Could not list the devices").is_ok_and(|listing| listing.contains(id))
+  }
+
+  /// The pixels of the device's screen that make one point, which is what touches are given in.
+  pub fn scale(&self, id: &str) -> Result<f32, String> {
+    check_id(id)?;
+    let listing = self.run(&["list", "-j"], SHORT, "Could not read the devices")?;
+    let listing: serde_json::Value = serde_json::from_str(&listing).map_err(|error| format!("Could not read the devices: {error}"))?;
+    let text = |value: &serde_json::Value, key: &str| value.get(key).and_then(|value| value.as_str()).map(str::to_owned);
+    let kind = listing["devices"]
+      .as_object()
+      .into_iter()
+      .flat_map(|runtimes| runtimes.values())
+      .filter_map(|devices| devices.as_array())
+      .flatten()
+      .find(|device| text(device, "udid").as_deref() == Some(id))
+      .and_then(|device| text(device, "deviceTypeIdentifier"))
+      .ok_or("The device is not listed.")?;
+    let bundle = listing["devicetypes"]
+      .as_array()
+      .and_then(|types| types.iter().find(|one| text(one, "identifier").as_deref() == Some(kind.as_str())))
+      .and_then(|one| text(one, "bundlePath"))
+      .ok_or("The kind of the device is not listed.")?;
+    let file = format!("{bundle}/Contents/Resources/capabilities.plist");
+    let invocation = ws_process::Invocation::new("plutil").args(["-convert", "json", "-o", "-", &file]).timeout(SHORT);
+    let output = ws_process::run(&invocation, None).map_err(|failure| failure.detail())?;
+    let capabilities: serde_json::Value = serde_json::from_str(&output.stdout).map_err(|error| format!("Could not read the screen: {error}"))?;
+    screen_scale(&capabilities).ok_or_else(|| "The device does not say how its screen is scaled.".to_owned())
   }
 
   /// Turns the device off.

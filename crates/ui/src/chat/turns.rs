@@ -122,31 +122,35 @@ impl Chat {
   pub(super) fn render_turn(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let muted = cx.theme().muted_foreground;
     let working = last && self.conversation.working;
-    let name = self.assistant(cx).map_or_else(|| "Assistant".to_string(), |assistant| assistant.name);
-    let tools: Vec<&Item> = items.iter().filter(|item| matches!(item, Item::Tool { .. })).collect();
     let took = items.iter().find_map(|item| match item {
       Item::Worked { milliseconds } => Some(*milliseconds / 1000),
       _ => None,
     });
+    // Once the turn is over, its last reply is the answer and stays; everything before it folds under "Worked for".
+    let answer_at = (!working).then(|| items.iter().rposition(|item| matches!(item, Item::Reply { .. }))).flatten();
+    let open = working || self.open_turns.contains(&start);
     let mut shown: Vec<AnyElement> = Vec::new();
-    // The answer's text and its actions form one block.
+    // What happened on the way, the answer's text, and the actions under them.
+    let mut work: Vec<AnyElement> = Vec::new();
     let mut answer: Vec<AnyElement> = Vec::new();
     let mut replies = String::new();
     let mut answered = 0;
     let mut replied = 0;
     let mut asked: Option<String> = None;
-    // Thoughts that follow each other are one quiet line; the index of the first names it.
-    let mut thoughts: Vec<String> = Vec::new();
-    let mut thought_at = start;
+    let mut asked_at = 0;
+    // Tools used one after the other are one group, named by the index of the first.
+    let mut tools: Vec<&Item> = Vec::new();
+    let mut tools_at = start;
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
-      // Something said ends a run of thoughts. The tools are listed elsewhere, so they do not.
-      if matches!(item, Item::User { .. } | Item::Reply { .. } | Item::Notice { .. }) && !thoughts.is_empty() {
-        answer.push(self.render_thought(thought_at, std::mem::take(&mut thoughts), false, cx));
+      // Anything else ends a run of tools.
+      if !matches!(item, Item::Tool { .. } | Item::Worked { .. }) && !tools.is_empty() {
+        work.push(self.render_tools(tools_at, &std::mem::take(&mut tools), cx));
       }
       match item {
         Item::User { text, at: when } => {
           asked = Some(text.clone());
+          asked_at = *when;
           let edited = text.clone();
           // The pictures of the message show above its text instead of as `@path` words.
           let (pictures, words) = split_pictures(text, &self.conversation.folder);
@@ -197,36 +201,39 @@ impl Chat {
               )
               .into_any_element(),
           );
-          // What the assistant did comes under the message, over its answer.
-          if !tools.is_empty() || took.is_some() || working {
-            shown.push(self.render_work(start, &name, &tools, took, working, cx));
-          }
         }
-        Item::Thought { text } => {
-          if thoughts.is_empty() {
-            thought_at = at;
-          }
-          thoughts.push(text.clone());
-        }
+        Item::Thought { text } => work.push(self.render_thought(at, text.clone(), false, cx)),
         Item::Reply { text, at: when } => {
           replied = *when;
           replies.push_str(text);
           replies.push_str("\n\n");
           answered = at;
-          answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element());
+          let view = Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element();
+          match answer_at == Some(offset) {
+            true => answer.push(view),
+            false => work.push(view),
+          }
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
-        Item::Tool { .. } | Item::Worked { .. } => {}
+        Item::Tool { .. } => {
+          if tools.is_empty() {
+            tools_at = at;
+          }
+          tools.push(item);
+        }
+        Item::Worked { .. } => {}
       }
     }
-    if !thoughts.is_empty() {
-      answer.push(self.render_thought(thought_at, thoughts, false, cx));
+    if !tools.is_empty() {
+      work.push(self.render_tools(tools_at, &tools, cx));
     }
     if working && !self.conversation.pondering.is_empty() {
-      answer.push(self.render_thought(start, vec![self.conversation.pondering.clone()], true, cx));
+      work.push(self.render_thought(start, self.conversation.pondering.clone(), true, cx));
     }
     if working && !self.conversation.writing.is_empty() {
-      answer.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
+      work.push(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element());
+    } else if working && self.conversation.pondering.is_empty() {
+      work.push(self.render_thinking(cx));
     }
     if !working && !replies.is_empty() {
       let retry = asked.map(|message| {
@@ -265,9 +272,17 @@ impl Chat {
           .child(div().pl_1().child(said(format!("chat-said-{answered}"), replied, cx)))
           .into_any_element(),
       );
-      shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(std::mem::take(&mut answer)).into_any_element());
     }
-    shown.extend(answer);
+    // The work first, under its own line, then the answer.
+    if working || took.is_some() || !work.is_empty() {
+      shown.push(self.render_work(start, asked_at, replied, took, working, !work.is_empty(), cx));
+    }
+    if open {
+      shown.append(&mut work);
+    }
+    if !answer.is_empty() {
+      shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element());
+    }
     // What the turn changed, once it is over.
     let written = written_in(items, &self.conversation.folder);
     if !working && !written.is_empty() {
@@ -276,135 +291,144 @@ impl Chat {
     shown
   }
 
-  /// What the assistant thought, as one small quiet line: the first words of the latest thought, unfolding to all of them beside a
-  /// thin rule. While it arrives (`live`) all of it shows.
-  pub(super) fn render_thought(&self, at: usize, thoughts: Vec<String>, live: bool, cx: &mut Context<Self>) -> AnyElement {
+  /// A quiet line that can be unfolded: a mark, words and, when pointed at, a fill. The caller says what a click does.
+  fn fold_line(id: SharedString, icon: &'static str, cx: &App) -> Stateful<Div> {
     let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    let open = live || self.open_thoughts.contains(&at);
-    let preview = thoughts.last().and_then(|text| text.lines().find(|line| !line.trim().is_empty())).unwrap_or_default().to_string();
-    let title: SharedString = match (live, thoughts.len()) {
-      (true, _) => "Thinking".into(),
-      (false, 1) => "Thought".into(),
-      (false, steps) => format!("Thought · {steps} steps").into(),
-    };
-    let head = h_flex()
-      .id(SharedString::from(format!("chat-thought-{at}")))
-      .h_6()
-      // Pulled out by its own padding, so that its mark lines up with the answer and the fill under the pointer reaches past it.
+    h_flex()
+      .id(id)
+      .min_h_6()
+      // Pulled out by its own padding, so that its mark lines up with the answer and the fill reaches past it.
       .px_1p5()
       .ml(rems(-0.375))
-      .gap_1p5()
-      .items_center()
-      .rounded_md()
-      .text_xs()
-      .text_color(muted)
-      .child(Icon::empty().path("icons/brain.svg").size_3().flex_none())
-      .child(div().flex_none().child(title))
-      .when(live, |row| row.child(thinking_dots("chat-pondering", cx.theme().primary)))
-      .when(!live, |row| {
-        row
-          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
-          .when(!open, |row| row.child(div().flex_1().min_w_0().pl_1().truncate().opacity(0.6).child(preview)))
-          .cursor_pointer()
-          .hover(|row| row.bg(palette.hover))
-          .on_click(cx.listener(move |this, _, _, cx| {
-            // As with the list of tools, unfolding must not push its own line out of sight.
-            this.following = false;
-            if !this.open_thoughts.insert(at) {
-              this.open_thoughts.remove(&at);
-            }
-            cx.notify();
-          }))
-      });
-    v_flex()
-      .gap_1()
-      .child(head)
-      .when(open, |column| {
-        column.child(
-          v_flex()
-            .ml_1p5()
-            .pl_3()
-            .gap_2()
-            .border_l_1()
-            .border_color(palette.border)
-            .text_xs()
-            .text_color(muted)
-            .children(thoughts.into_iter().map(|text| div().child(text))),
-        )
-      })
-      .into_any_element()
-  }
-
-  /// The line that says how long the assistant worked, opening to the tools it used.
-  pub(super) fn render_work(&self, turn: usize, name: &str, tools: &[&Item], took: Option<u64>, working: bool, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    // The tools stay folded, also while the assistant works, so that the transcript does not move; a click opens them.
-    let open = self.open_turns.contains(&turn);
-    // Nothing has come of the turn yet: it is being thought about.
-    let thinking = working && tools.is_empty() && self.conversation.writing.is_empty() && self.conversation.pondering.is_empty();
-    let title = match took {
-      Some(seconds) if !working => format!("{name} worked for {seconds}s"),
-      _ if thinking => "Thinking…".to_string(),
-      _ if working => format!("{name} is working…"),
-      _ => format!("{name} worked"),
-    };
-    let header = h_flex()
-      .id(SharedString::from(format!("chat-work-{turn}")))
-      .h_7()
-      .px_3()
       .gap_2()
       .items_center()
       .rounded_md()
-      .border_1()
-      .border_color(palette.border)
-      .bg(crate::theme::raised(palette.surface_alt, cx))
       .cursor_pointer()
       .hover(|row| row.bg(palette.hover))
       .text_size(FONT_SIZE_SM)
-      .text_color(muted)
-      .map(|row| match working {
-        true => row.child(thinking_dots("chat-thinking", cx.theme().primary)),
-        false => row.child(Icon::empty().path("icons/sparkles.svg").size_3p5().flex_none().text_color(cx.theme().warning)),
-      })
-      .child(title)
-      .when(!tools.is_empty(), |row| row.child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3p5()))
-      .on_click(cx.listener(move |this, _, _, cx| {
-        // Opening the list at the end of the conversation must not push its own line out of sight.
-        this.following = false;
-        // Inserting reports whether the list was folded; if it was not, this click folds it again.
-        if !this.open_turns.insert(turn) {
-          this.open_turns.remove(&turn);
-        }
-        cx.notify();
-      }));
+      .text_color(cx.theme().muted_foreground)
+      .child(Icon::empty().path(icon).size_3p5().flex_none())
+  }
+
+  /// Folds or unfolds the group or thought at `at`.
+  fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
+    // Unfolding must not push its own line out of sight.
+    self.following = false;
+    if !self.open_thoughts.insert(at) {
+      self.open_thoughts.remove(&at);
+    }
+    cx.notify();
+  }
+
+  /// What the assistant thought: its first line, unfolding to all of it. While it arrives (`live`) all of it shows.
+  pub(super) fn render_thought(&self, at: usize, text: String, live: bool, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let open = live || self.open_thoughts.contains(&at);
+    let preview = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
+    let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), "icons/brain.svg", cx)
+      .child(div().flex_1().min_w_0().truncate().child(if open { "Thought".to_string() } else { preview }))
+      .when(!live, |row| row.on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx))));
+    v_flex()
+      .gap_1()
+      .child(head)
+      .when(open, |column| column.child(div().pl(rems(1.375)).text_size(FONT_SIZE_SM).text_color(muted).child(text)))
+      .into_any_element()
+  }
+
+  /// The line at the end of running work, while nothing is being written.
+  pub(super) fn render_thinking(&self, cx: &mut Context<Self>) -> AnyElement {
+    h_flex()
+      .min_h_6()
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .text_color(cx.theme().muted_foreground)
+      .child(Icon::empty().path("icons/brain.svg").size_3p5().flex_none())
+      .child("Thinking")
+      .child(thinking_dots("chat-thinking", cx.theme().primary))
+      .into_any_element()
+  }
+
+  /// Tools used one after the other: one line saying how many, unfolding to what each was asked to do.
+  pub(super) fn render_tools(&self, at: usize, tools: &[&Item], cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let open = self.open_thoughts.contains(&at);
+    let commands = tools.iter().all(|item| matches!(item, Item::Tool { name, .. } if name == "Bash"));
+    let what = match (commands, tools.len()) {
+      (true, 1) => "Ran 1 command".to_string(),
+      (true, count) => format!("Ran {count} commands"),
+      (false, 1) => "Used 1 tool".to_string(),
+      (false, count) => format!("Used {count} tools"),
+    };
+    let head = Self::fold_line(SharedString::from(format!("chat-tools-{at}")), "icons/terminal.svg", cx)
+      .child(what)
+      .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
     let rows = tools.iter().filter_map(|item| match item {
-      Item::Tool { name, summary, output, failed, .. } => Some(
+      Item::Tool { name, summary, failed, .. } => Some(
         h_flex()
-          .h_7()
-          .px_3()
+          .min_h_6()
+          .pl(rems(1.375))
           .gap_2()
           .items_center()
           .text_size(FONT_SIZE_SM)
-          .child(div().size_3p5().flex_none().map(|mark| match (failed, output.is_some()) {
-            (true, _) => mark.child(Icon::new(IconName::Close).size_3p5().text_color(cx.theme().danger)),
-            (false, true) => mark.child(Icon::new(IconName::Check).size_3p5().text_color(cx.theme().success)),
-            (false, false) => mark,
-          }))
-          .child(Label::new(name.clone()).flex_none().font_weight(FontWeight::MEDIUM))
-          .child(Label::new(summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(muted)),
+          .text_color(if *failed { cx.theme().danger } else { muted })
+          .children((name != "Bash").then(|| div().flex_none().font_weight(FontWeight::MEDIUM).child(name.clone())))
+          .child(div().flex_1().min_w_0().truncate().child(summary.split_whitespace().collect::<Vec<_>>().join(" "))),
       ),
       _ => None,
     });
-    v_flex()
-      .items_start()
-      .gap_2()
-      .child(header)
-      .when(open && !tools.is_empty(), |column| {
-        column.child(v_flex().w_full().py_1().rounded_md().border_1().border_color(palette.border).children(rows))
+    v_flex().child(head).when(open, |column| column.children(rows)).into_any_element()
+  }
+
+  /// The line over the work of a turn, ruled off below: how long it has been working, or how long it worked, which unfolds what it
+  /// did on the way.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn render_work(
+    &self,
+    turn: usize,
+    asked_at: u64,
+    replied_at: u64,
+    took: Option<u64>,
+    working: bool,
+    folds: bool,
+    cx: &mut Context<Self>,
+  ) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let open = self.open_turns.contains(&turn);
+    let title = match (working, took) {
+      (true, _) => format!("Working for {}s", now().saturating_sub(asked_at)),
+      (false, Some(seconds)) => format!("Worked for {seconds}s"),
+      (false, None) => "Stopped".to_string(),
+    };
+    let header = h_flex()
+      .id(SharedString::from(format!("chat-work-{turn}")))
+      .h_8()
+      .gap_1()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .child(title)
+      .when(!working && folds, |row| {
+        row
+          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
+          .cursor_pointer()
+          .hover(|row| row.text_color(palette.text))
+          .on_click(cx.listener(move |this, _, _, cx| {
+            this.following = false;
+            // Inserting reports whether the work was folded; if it was not, this click folds it again.
+            if !this.open_turns.insert(turn) {
+              this.open_turns.remove(&turn);
+            }
+            cx.notify();
+          }))
       })
-      .into_any_element()
+      .child(div().flex_1())
+      .children((!working && replied_at > 0).then(|| div().text_xs().child(said_at(replied_at).0)));
+    header.into_any_element()
   }
 
   /// The pictures of a sent message as one rounded block: a single picture is large, several sit side by side in rows of two or three.

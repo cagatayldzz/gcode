@@ -163,6 +163,11 @@ pub trait Task: Send + Sync {
     None
   }
 
+  /// The steps of the job in order, each a name and what it does; empty for a job that is not shown in steps.
+  fn steps(&self) -> Vec<(String, String)> {
+    Vec::new()
+  }
+
   /// Does the work. Returns the message to show when it failed.
   fn run(&self, io: &mut dyn TaskIo) -> Result<(), String>;
 }
@@ -171,6 +176,9 @@ pub trait Task: Send + Sync {
 pub trait TaskIo {
   /// Adds a line to the details of the job.
   fn log(&mut self, line: &str);
+
+  /// Says which of [`Task::steps`] the job has reached, counted from 0; the steps before it are done.
+  fn step(&mut self, _index: usize) {}
 
   /// Reports how far the job is (`None` while that is not known) and what it is doing.
   fn progress(&mut self, percent: Option<f32>, step: &str);

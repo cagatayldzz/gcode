@@ -4,6 +4,7 @@
 use crate::{
   assistants::{assistants, configured, Assistant, Choice},
   components::soft_input,
+  components::{segmented, Segment},
   settings::{SettingsModel, Store},
   settings_window::{card, group, row},
   theme::{colors, Colors, FONT_SIZE_SM},
@@ -17,10 +18,11 @@ use gpui_kit::{
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
     switch::Switch,
-    v_flex, Icon, IconName, Selectable as _, Sizable as _,
+    v_flex, Icon, IconName, Sizable as _,
   },
   *,
 };
+use std::rc::Rc;
 use std::{collections::HashSet, process::Command};
 use ws_conversation::Start;
 use ws_storage::{AgentPreferences, AgentProvider};
@@ -290,26 +292,35 @@ impl AgentSettings {
         }
         menu
       });
-    let mode = h_flex().gap_1().children(MODES.map(|(label, value)| {
-      let store = self.store.clone();
-      Button::new(SharedString::from(format!("agent-mode-{label}")))
-        .label(label)
-        .small()
-        .ghost()
-        .selected(agents.mode == value)
-        .on_click(move |_, _, cx| update_agents(&store, cx, |agents| agents.mode = value.to_string()))
-    }));
+    let mode_store = self.store.clone();
+    let chosen = MODES.iter().position(|(_, value)| agents.mode == *value).unwrap_or(0);
+    let icons = ["icons/settings-2.svg", "icons/hand.svg", "icons/pencil.svg", "icons/wand-sparkles.svg", "icons/shield-alert.svg"];
+    let segments = MODES.iter().zip(icons).map(|((label, _), icon)| Segment { label, icon }).collect();
+    let pick = Rc::new(move |position: usize, cx: &mut App| {
+      let value = MODES[position].1;
+      update_agents(&mode_store, cx, |agents| agents.mode = value.to_string())
+    });
+    // Five named choices are wider than the space beside their explanation, so they take a row of their own under it.
+    let mode = v_flex()
+      .gap_2()
+      .px_4()
+      .py_3()
+      .child(
+        v_flex().gap_0p5().child(Label::new("Permission mode").font_weight(FontWeight::MEDIUM)).child(
+          Label::new(
+            "Agent's settings uses the agent's own setup. Full skips every approval and the sandbox. An agent without the chosen mode keeps its own.",
+          )
+          .text_size(FONT_SIZE_SM)
+          .text_color(palette.text_secondary),
+        ),
+      )
+      .child(segmented("agent-mode", segments, chosen, pick, cx));
     let (plan_store, chat_store) = (self.store.clone(), self.store.clone());
     let sessions = card(
       &palette,
       vec![
         row("Default agent", "Starts new conversations.", default_picker, &palette),
-        row(
-          "Permission mode",
-          "Agent's settings uses the agent's own setup. Full skips every approval and the sandbox. An agent without the chosen mode keeps its own.",
-          mode,
-          &palette,
-        ),
+        mode,
         row(
           "Start in plan mode",
           "For agents that have a plan mode.",

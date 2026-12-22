@@ -1,7 +1,7 @@
 //! The trust page of Settings: the projects the user trusts and the secrets each may receive, with a button to take either back.
 
 use crate::{
-  components::display_path,
+  components::{display_path, icon_tile},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
@@ -69,8 +69,9 @@ impl Render for TrustList {
       };
       let header = h_flex()
         .gap_3()
+        .p_4()
         .items_center()
-        .child(Icon::empty().path("icons/shield-check.svg").size_5().text_color(theme.success))
+        .child(icon_tile("icons/shield-check.svg", Some(theme.success), &palette))
         .child(
           v_flex()
             .flex_1()
@@ -78,27 +79,44 @@ impl Render for TrustList {
             .child(Label::new(folder).font_weight(FontWeight::SEMIBOLD))
             .child(Label::new(display_path(project)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
         )
+        .child(div().flex_none().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(match access.len() {
+          0 => "No secrets".to_owned(),
+          1 => "1 secret".to_owned(),
+          count => format!("{count} secrets"),
+        }))
         .child(
           Button::new(SharedString::from(format!("trust-revoke-{}", project.display()))).label("Revoke trust").small().outline().on_click(revoke_all),
         );
-      let rows = access.iter().map(|entry| {
-        let model = self.model.clone();
-        let grant_project = project.clone();
-        let secret = entry.secret.clone();
-        let mut row = h_flex().gap_2().items_center().pl_8().child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(Label::new(entry.secret.clone()).text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM))
-            .child(Label::new(format!("Given to {}", describe_kinds(&entry.kinds))).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
-        );
-        // Only the grants made for this project alone are taken back here; the others belong to the secret and are changed in Secrets.
-        if entry.project_grant {
-          row = row.child(
+      // The secrets are chips under a line for each way of receiving them, so that many of them stay short.
+      let mut kinds: Vec<String> = access.iter().map(|entry| describe_kinds(&entry.kinds)).collect();
+      kinds.sort();
+      kinds.dedup();
+      let groups = kinds.into_iter().map(|kind| {
+        let chips = access.iter().filter(|entry| describe_kinds(&entry.kinds) == kind).map(|entry| {
+          let model = self.model.clone();
+          let grant_project = project.clone();
+          let secret = entry.secret.clone();
+          let chip = h_flex()
+            .h_6()
+            .pl_2()
+            .pr_1()
+            .gap_1()
+            .items_center()
+            .rounded_md()
+            .border_1()
+            .border_color(palette.border)
+            .bg(palette.surface_alt)
+            .child(div().text_size(FONT_SIZE_SM).child(entry.secret.clone()));
+          // Only the grants made for this project alone are taken back here; the others belong to the secret and are changed in Secrets.
+          if !entry.project_grant {
+            return chip.pr_2().child(Icon::empty().path("icons/lock.svg").size_3().text_color(theme.muted_foreground));
+          }
+          chip.child(
             Button::new(SharedString::from(format!("trust-remove-{}-{}", project.display(), entry.secret)))
-              .label("Remove access")
-              .small()
               .ghost()
+              .xsmall()
+              .icon(Icon::empty().path("icons/x.svg"))
+              .tooltip("Remove access")
               .on_click(move |_, _, cx| {
                 let result = model.update(cx, |model, cx| {
                   model.change_trust(
@@ -120,23 +138,25 @@ impl Render for TrustList {
                   crate::failures::save_failed("the trust settings", error, cx);
                 }
               }),
-          );
-        } else {
-          row = row.child(Label::new("Set in Secrets").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground));
-        }
-        row
+          )
+        });
+        v_flex()
+          .gap_1p5()
+          .px_4()
+          .py_3()
+          .border_t_1()
+          .border_color(palette.border)
+          .child(div().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(format!("Given to {kind}")))
+          .child(h_flex().flex_wrap().gap_1p5().children(chips))
       });
       v_flex()
         .id(SharedString::from(format!("trusted-project-{}", project.display())))
-        .gap_2()
-        .p_3()
         .rounded_md()
-        .bg(palette.surface_alt)
+        .border_1()
+        .border_color(palette.border)
+        .bg(palette.surface)
         .child(header)
-        .children(rows)
-        .when(access.is_empty(), |block| {
-          block.child(Label::new("No secret is given to this project.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).pl_8())
-        })
+        .children(groups)
     });
     v_flex().gap_2().children(blocks).when(trust.projects.is_empty(), |list: Div| {
       list.child(

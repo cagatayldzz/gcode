@@ -131,7 +131,6 @@ impl Workspace {
         .centered_modal()
         .title(title.clone())
         .description(description.clone())
-        .width(px(430.))
         .confirm()
         .ok_text("Discard")
         .ok_variant(ButtonVariant::Danger)

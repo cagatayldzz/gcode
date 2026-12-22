@@ -80,7 +80,9 @@ mod activity;
 mod approvals;
 mod automations;
 mod branches;
+mod browser_pane;
 mod changes;
+mod chat_titles;
 mod chats;
 mod command_palette;
 mod commit;
@@ -101,6 +103,7 @@ mod git_panel;
 mod graph_section;
 mod patches;
 mod templates;
+mod usage_foot;
 // The reflog and the signing dialog.
 mod backup_actions;
 mod backup_restore;
@@ -115,6 +118,7 @@ mod navigator;
 mod navigator_sessions;
 mod profiles;
 mod project_actions;
+mod project_card;
 mod project_categories;
 mod project_config;
 mod project_menu;
@@ -402,6 +406,14 @@ pub struct Workspace {
   device_pane: bool,
   /// The screen of the iOS simulator that was chosen in the device list, while it is shown.
   device_screen: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
+  /// The device beside the first one, while two are shown.
+  device_second: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
+  /// Two devices stand side by side; the empty half lists the devices to choose from.
+  device_split: bool,
+  /// What each assistant said it has used of its limits, by its id.
+  usage: std::collections::HashMap<String, ws_conversation::Usage>,
+  /// Asks the assistants again every few minutes.
+  _usage: Task<()>,
   /// The file in the Explorer the pointer is on.
   hovered_file: Option<PathBuf>,
   hovered_folder: Option<(PathBuf, usize)>,
@@ -594,6 +606,8 @@ pub struct Workspace {
   /// How tall the activity log panel is, as the user dragged it.
   activity_log_height: Pixels,
   terminal_open: bool,
+  /// The terminal drawer under a conversation takes the whole height, until it is restored or hidden.
+  drawer_maximized: bool,
   terminal_place: TerminalPlace,
   /// The computer's own terminal (in the home folder, not the project's) is on screen.
   system_terminal: bool,
@@ -696,10 +710,14 @@ pub struct Workspace {
   terminal_tabs: HashMap<PathBuf, Arrangement<Entity<Terminal>>>,
   script_runs: HashMap<project_scripts::ScriptKey, project_scripts::ScriptRun>,
   scripts_discovery: Option<Task<()>>,
+  /// The local servers of the project whose card is on screen, and the task that keeps looking for them.
+  servers: Vec<ws_process::Server>,
+  _servers: Task<()>,
+  /// The browser of the right panel, and whether it is the surface on screen there.
+  browser: Option<(Entity<crate::browser::Browser>, Subscription)>,
+  browser_on_screen: bool,
   /// The status chosen in the list of the Activity page; `None` shows every one.
   activity_status: Option<ws_conversation::Status>,
-  /// Hears the shortcuts of the project's actions before anything else does.
-  _action_keys: Subscription,
   _terminal_subscriptions: Vec<Subscription>,
   /// The welcome screen is drawn instead of the workspace.
   welcome_open: bool,
@@ -777,6 +795,10 @@ impl Workspace {
       terminal_pane_tab: false,
       device_pane: false,
       device_screen: None,
+      device_second: None,
+      device_split: false,
+      usage: Default::default(),
+      _usage: Self::watch_usage(cx),
       hovered_file: None,
       hovered_folder: None,
       retained: Retained::default(),
@@ -903,6 +925,7 @@ impl Workspace {
       activity_log: None,
       activity_log_height: ACTIVITY_LOG_HEIGHT,
       terminal_open: false,
+      drawer_maximized: false,
       system_terminal: false,
       terminal_place: settings.read(cx).preferences.terminal_dock,
       right_panel_width: RIGHT_PANEL_WIDTH,
@@ -1050,21 +1073,11 @@ impl Workspace {
       terminal_tabs: HashMap::new(),
       script_runs: HashMap::new(),
       scripts_discovery: None,
+      servers: Vec::new(),
+      _servers: Self::watch_servers(cx),
+      browser: None,
+      browser_on_screen: false,
       activity_status: None,
-      _action_keys: {
-        let workspace = cx.entity().downgrade();
-        let own = window.window_handle();
-        cx.intercept_keystrokes(move |event, window, cx| {
-          if window.window_handle() != own {
-            return;
-          }
-          let _ = workspace.update(cx, |this, cx| {
-            if this.action_key(&event.keystroke, window, cx) {
-              cx.stop_propagation();
-            }
-          });
-        })
-      },
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
         let preferences = this.settings.read(cx).preferences.clone();
@@ -1503,6 +1516,8 @@ impl Render for Workspace {
     // The menu and the page of the settings view that is open, taken from its entity; they are drawn in a modal over the window.
     let settings_parts =
       if let Some(settings) = self.app_settings.clone() { Some(settings.update(cx, |settings, cx| settings.parts(window, cx))) } else { None };
+    // The browser's view is native and lies over everything drawn here, so each frame says whether it may show.
+    self.sync_browser(window, cx);
     let content = h_flex()
       .flex_1()
       .min_h_0()
@@ -1521,16 +1536,8 @@ impl Render for Workspace {
               if let Some(chat) = self.shown_chat.clone() {
                 // The terminal drawer is under the conversation, with a line between them.
                 let drawer = chat.read(cx).terminal_open;
-                let line = palette.border;
-                v_flex()
-                  .flex_1()
-                  .min_w_0()
-                  .h_full()
-                  .child(div().flex_1().min_h_0().w_full().child(self.render_chat_with_side(chat, window.rem_size(), cx)))
-                  .when(drawer, |column| {
-                    column.child(div().flex_none().w_full().h(rems(18.)).border_t_1().border_color(line).child(self.render_terminal_area(cx)))
-                  })
-                  .into_any_element()
+                let above = self.render_chat_with_side(chat, window.rem_size(), cx);
+                div().flex_1().min_w_0().h_full().child(self.with_terminal_drawer(above, drawer, window.rem_size(), cx)).into_any_element()
               } else if self.composer.is_some() {
                 let composer = self.render_composer_with_panels(window, cx);
                 div().flex_1().min_w_0().h_full().child(composer).into_any_element()
@@ -1865,7 +1872,6 @@ impl Render for Workspace {
                   .relative()
                   .items_center()
                   .child(keep(div().h_full().flex_none()).child(self.render_project_switcher(cx)))
-                  .children(self.render_project_actions(cx).map(|actions| keep(div().min_w_0()).child(actions)))
                   .children(layout.map(|layout| keep(div()).absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
@@ -2041,7 +2047,7 @@ impl Workspace {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(gpui_kit::black().opacity(0.45))
+            .bg(gpui_kit::black().opacity(crate::theme::MODAL_SHADE))
             .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))),
         )
         .child(

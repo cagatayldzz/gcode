@@ -2,6 +2,7 @@
 
 use super::{mention_files, Chat, ChatEvent};
 use crate::{
+  components::{action_rows, server_rows, CardAct},
   mentions::mentions,
   theme::{colors, FONT_SIZE_SM},
 };
@@ -149,13 +150,18 @@ impl Chat {
       ));
     }
 
-    // The project script and the changes of the conversation.
-    let add_script = Self::summary_row("summary-add-script".into(), "icons/plus.svg", "Add action".to_string(), cx)
-      .on_click(cx.listener(|_, _, window, cx| window.dispatch_action(Box::new(crate::AddProjectAction), cx)));
+    // The project's actions and servers, and the changes of the conversation.
+    let chat = cx.entity().downgrade();
+    let act: CardAct = std::rc::Rc::new(move |request, _, cx| {
+      let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Card(request)));
+    });
+    let servers = server_rows(&self.servers, act.clone(), cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows));
     let branch = Self::branch(&self.conversation.folder)
       .map(|branch| Self::summary_row("summary-branch".into(), "icons/git-branch.svg", branch.to_string(), cx));
-    let top = v_flex().p_1p5().child(add_script);
-    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).children(branch).child(
+    // Each group of rows stands under a quiet word for what it is.
+    let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
+    let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Actions")).children(action_rows(&self.actions, act, cx));
+    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(branch).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
     );
@@ -182,17 +188,18 @@ impl Chat {
       .pr_3()
       .pl_1()
       .pt_2()
-      .w(rems(20.))
+      .w(rems(17.))
       .child(
         v_flex()
           .w_full()
           .rounded_md()
           .border_1()
           .border_color(palette.border)
-          .bg(cx.theme().background)
+          .bg(palette.surface)
           .child(session)
           .child(top)
           .child(middle)
+          .children(servers)
           .children(files),
       )
       .into_any_element()

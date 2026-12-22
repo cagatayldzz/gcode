@@ -9,6 +9,7 @@ mod automations_page;
 mod backup_page;
 mod backup_r2;
 mod backup_service;
+mod browser;
 mod change_view;
 mod close_order;
 mod command_catalog;
@@ -49,6 +50,7 @@ mod line_comments;
 mod line_edits;
 mod project_action_form;
 mod project_modal;
+mod touch_setup;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
 pub mod job_board;

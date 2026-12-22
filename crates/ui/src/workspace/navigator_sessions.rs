@@ -31,6 +31,7 @@ impl Workspace {
       .child(self.render_threads_toolbar(cx))
       .child(div().id("navigator-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().child(list))
       .children(self.render_undo_offer(cx))
+      .children(self.render_usage_foot(cx))
       .children(self.render_tool_updates(cx))
   }
 

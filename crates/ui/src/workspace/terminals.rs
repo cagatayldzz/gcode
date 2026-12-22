@@ -234,7 +234,12 @@ impl Workspace {
             }
           }))
       });
-      dialog.centered_modal().title("Running commands").width(px(560.)).p_5().child(v_flex().max_h_96().overflow_y_scrollbar().children(rows))
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .centered_modal()
+        .title("Running commands")
+        .p_5()
+        .child(v_flex().max_h_96().overflow_y_scrollbar().children(rows))
     });
   }
 
@@ -533,7 +538,9 @@ impl Workspace {
       return;
     };
     let view = cx.new(|cx| crate::command_history::CommandHistory::new(&terminal, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Command history").width(px(720.)).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog.centered_modal().title("Command history").width(crate::components::MODAL_WIDE).p_5().child(view.clone())
+    });
   }
 
   /// Show the focused terminal's output with secrets removed, and save it where the user says.
@@ -551,7 +558,7 @@ impl Workspace {
       let list = uniform_list("export-lines", lines.len(), move |range, _, _| {
         range.map(|line| div().whitespace_nowrap().child(lines[line].clone())).collect()
       });
-      dialog.centered_modal().title("Export terminal output").width(px(720.)).p_5().child(
+      dialog.centered_modal().title("Export terminal output").width(crate::components::MODAL_WIDE).p_5().child(
         v_flex()
           .gap_3()
           .child(Label::new("Known secrets and token-like text are replaced with [redacted]. Read it through before you share it.").text_color(muted))
@@ -596,8 +603,31 @@ impl Workspace {
     }
   }
 
+  /// `above` with the terminals in a drawer under it while `open`. The line between them can be dragged, and a maximized drawer takes
+  /// the whole height.
+  pub(super) fn with_terminal_drawer(&self, above: AnyElement, open: bool, rem: Pixels, cx: &mut Context<Self>) -> AnyElement {
+    if !open {
+      return above;
+    }
+    let drawer = div().size_full().child(self.render_terminal_area(cx));
+    if self.drawer_maximized {
+      return drawer.into_any_element();
+    }
+    v_resizable("terminal-drawer-split")
+      .child(resizable_panel().size_range(rem * 14.0..Pixels::MAX).child(above))
+      .child(resizable_panel().size(rem * 18.).size_range(rem * 8.0..Pixels::MAX).child(drawer))
+      .into_any_element()
+  }
+
+  /// Whether the terminals are in a drawer, under a conversation or under one being started.
+  pub(super) fn drawer_shown(&self, cx: &App) -> bool {
+    self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).terminal_open) || self.composer.as_ref().is_some_and(|composer| composer.terminal_open)
+  }
+
   /// Hides the terminals; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
   pub(crate) fn hide_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // The next drawer opens at its usual height.
+    self.drawer_maximized = false;
     // Under a conversation the terminal is a drawer: hiding it closes the drawer and leaves the conversation where it is.
     if let Some(chat) = self.shown_chat.clone().filter(|chat| chat.read(cx).terminal_open) {
       chat.update(cx, |chat, cx| {
@@ -710,7 +740,7 @@ impl Workspace {
         ("Show or hide the terminal", &ToggleTerminal),
         ("Settings", &OpenSettings),
       ];
-      dialog.centered_modal().title("Keyboard shortcuts").width(px(440.)).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Keyboard shortcuts").p_5().child(
         v_flex().gap_4().child(shortcut_section("In the terminal", &terminal, Some("Terminal"), &palette, window)).child(shortcut_section(
           "Everywhere",
           &general,
@@ -742,7 +772,7 @@ impl Workspace {
       this.focus_pane(&terminal, window, cx);
     }));
     let shown = picker.clone();
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Mention projects").width(px(440.)).p_5().child(shown.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Mention projects").p_5().child(shown.clone()));
     let focus = picker.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));
   }

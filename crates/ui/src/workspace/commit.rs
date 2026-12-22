@@ -138,7 +138,7 @@ impl Workspace {
         window.push_notification(Notification::info(format!("Connected {described}.")), cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).width(px(580.)).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).p_5().child(form.clone()));
   }
 
   /// Disconnects an account: it leaves the list and its token leaves the Keychain.

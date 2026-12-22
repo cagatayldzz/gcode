@@ -731,6 +731,18 @@ impl Workspace {
         tool("new", "icons/plus.svg", "New Terminal (⌘T)")
           .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
       )
+      // A drawer can take the whole height and give it back.
+      .when(self.drawer_shown(cx), |group| {
+        let maximized = self.drawer_maximized;
+        let owner = workspace.clone();
+        let (icon, tip) = if maximized { ("icons/minimize-2.svg", "Restore Terminal") } else { ("icons/maximize-2.svg", "Maximize Terminal") };
+        group.child(divider()).child(tool("maximize", icon, tip).on_click(move |_, _, cx| {
+          owner.update(cx, |this, cx| {
+            this.drawer_maximized = !maximized;
+            cx.notify();
+          })
+        }))
+      })
       .child(divider())
       .child(
         tool("close", "icons/trash.svg", "Close Terminal")
@@ -754,7 +766,6 @@ impl Workspace {
         .centered_modal()
         .title(format!("Close terminal \"{title}\"?"))
         .description("This stops the running process and clears its history.")
-        .width(px(430.))
         .confirm()
         .ok_text("Confirm")
         .ok_variant(ButtonVariant::Danger)

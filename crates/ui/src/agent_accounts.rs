@@ -4,20 +4,18 @@
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
-  components::CenteredModal as _,
+  components::{usage_meter, CenteredModal as _},
   settings::{SettingsModel, Store},
   settings_window::{card, row},
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
     menu::{DropdownMenu as _, PopupMenuItem},
-    progress::Progress,
     v_flex, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
@@ -42,7 +40,7 @@ struct Status {
 type Key = (String, Option<String>);
 
 /// Asks an agent how much of its limits one account has used; only the built-in agents that can say it are asked.
-fn read_usage(agent: &str, program: &str, variable: &str, folder: Option<std::path::PathBuf>) -> Option<Usage> {
+pub(crate) fn read_usage(agent: &str, program: &str, variable: &str, folder: Option<std::path::PathBuf>) -> Option<Usage> {
   let arguments: Vec<String> = match agent {
     "claude" => ws_conversation::CLAUDE_ARGUMENTS.map(str::to_owned).to_vec(),
     "codex" => vec!["app-server".to_owned()],
@@ -237,51 +235,25 @@ impl AgentAccountsPage {
       .flatten()
       .unwrap_or_else(|| Usage { limits: self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx), ..Usage::default() });
     let windows = [("5-hour", usage.limits.five_hours, usage.five_hours_resets), ("Weekly", usage.limits.week, usage.week_resets)];
-    let bars: Vec<Div> = windows
+    let meters: Vec<Div> = windows
       .into_iter()
       .filter_map(|(title, limit, resets)| {
         let limit = limit?;
-        let used = (limit.used * 100.).round();
         let resets = resets.map(|at| format!("resets {at}")).or_else(|| (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at)));
-        let id = SharedString::from(format!("account-{}-{}-{title}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
-        Some(
-          v_flex()
-            .gap_1()
-            .child(
-              h_flex()
-                .gap_2()
-                .text_size(FONT_SIZE_SM)
-                .child(div().flex_none().child(title))
-                .child(div().flex_1().min_w_0().truncate().text_color(palette.text_secondary).children(resets))
-                .child(div().flex_none().child(format!("{used}% used"))),
-            )
-            .child(Progress::new(id).value(used as f32)),
-        )
+        Some(usage_meter(title, limit.used, resets, cx).flex_1())
       })
       .collect();
-    // A line in place of the bars while the answer is awaited, so that the row does not look finished without them.
-    let waiting = bars.is_empty() && asked.is_none() && matches!(assistant.id.as_str(), "claude" | "codex");
+    // A line in place of the bars while the answer is awaited, so that the card does not look finished without them.
+    let waiting = meters.is_empty() && asked.is_none() && matches!(assistant.id.as_str(), "claude" | "codex");
     let page = cx.entity();
     let signed_in = status.is_some_and(|status| status.signed_in);
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
     let menu = {
-      let (assistant, account, store) = (assistant.clone(), account.clone(), self.store.clone());
+      let (assistant, account) = (assistant.clone(), account.clone());
       Button::new(SharedString::from(menu_id)).ghost().small().icon(IconName::Ellipsis).dropdown_menu(move |mut menu, _, _| {
-        let (store, id, value) = (store.clone(), assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
-        menu = menu.item(PopupMenuItem::new("Use for new agents").disabled(chosen).on_click(move |_, _, cx| {
-          let (id, value) = (id.clone(), value.clone());
-          update_agents(&store, cx, |agents| match value {
-            Some(value) => {
-              agents.selected.insert(id, value);
-            }
-            None => {
-              agents.selected.remove(&id);
-            }
-          });
-        }));
         let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
         menu =
-          menu.separator().item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
+          menu.item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
             page_sign.update(cx, |this, cx| this.sign(&sign_assistant, sign_account.as_ref(), !signed_in, window, cx))
           }));
         if let Some(account) = account.clone() {
@@ -293,28 +265,80 @@ impl AgentAccountsPage {
         menu
       })
     };
-    let mark = if chosen { "icons/circle-check.svg" } else { "icons/circle.svg" };
+    let initial: String = who.chars().next().into_iter().flat_map(char::to_uppercase).collect();
+    let use_id = SharedString::from(format!("account-use-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
+    let (use_store, use_agent, use_account) = (self.store.clone(), assistant.id.clone(), key.1.clone());
     let head = h_flex()
       .gap_3()
       .items_center()
-      .child(Icon::empty().path(mark).size_4().when(chosen, |icon| icon.text_color(palette.accent)))
+      .child(
+        div()
+          .size_9()
+          .flex_none()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded_full()
+          .bg(palette.accent.opacity(0.14))
+          .text_color(palette.accent)
+          .font_weight(FontWeight::SEMIBOLD)
+          .child(initial),
+      )
       .child(
         v_flex()
           .flex_1()
           .min_w_0()
-          .child(Label::new(who).font_weight(FontWeight::MEDIUM))
+          .child(Label::new(who).font_weight(FontWeight::SEMIBOLD))
           .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
+      // The account new conversations use says so; each other one offers to become it.
+      .child(if chosen {
+        h_flex()
+          .gap_1()
+          .items_center()
+          .px_2()
+          .py_0p5()
+          .rounded_md()
+          .bg(palette.accent.opacity(0.14))
+          .text_color(palette.accent)
+          .text_size(FONT_SIZE_SM)
+          .font_weight(FontWeight::MEDIUM)
+          .child(Icon::empty().path("icons/check.svg").size_3p5())
+          .child("In use")
+          .into_any_element()
+      } else {
+        Button::new(use_id)
+          .small()
+          .outline()
+          .label("Use")
+          .on_click(move |_, _, cx| use_for_new(&use_store, use_agent.clone(), use_account.clone(), cx))
+          .into_any_element()
+      })
       .child(menu);
-    // The bars take the width of the row, under the name.
     v_flex()
+      .w_full()
       .gap_3()
-      .px_4()
-      .py_3()
+      .p_4()
+      .rounded_md()
+      .border_1()
+      .border_color(if chosen { palette.accent.opacity(0.5) } else { palette.border })
+      .bg(palette.surface)
       .child(head)
-      .children((!bars.is_empty()).then(|| v_flex().pl_7().gap_2().children(bars)))
-      .children(waiting.then(|| div().pl_7().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child("Reading usage…")))
+      .children((!meters.is_empty()).then(|| h_flex().gap_6().items_start().children(meters)))
+      .children(waiting.then(|| div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child("Reading usage…")))
   }
+}
+
+/// Makes `account` of `agent` the one new conversations use; `None` is the agent's own sign-in.
+fn use_for_new(store: &Store, agent: String, account: Option<String>, cx: &mut App) {
+  update_agents(store, cx, |agents| match account {
+    Some(account) => {
+      agents.selected.insert(agent, account);
+    }
+    None => {
+      agents.selected.remove(&agent);
+    }
+  });
 }
 
 // Draw the toolbar and the accounts.
@@ -342,12 +366,12 @@ impl Render for AgentAccountsPage {
     let list = if rows.is_empty() {
       card(&palette, vec![row("No accounts", "Turn on an agent with accounts on the Agents page.", div(), &palette)])
     } else {
-      card(&palette, rows)
+      v_flex().gap_2().children(rows)
     };
     v_flex()
       .gap_3()
       .child(toolbar)
       .child(list)
-      .child(Label::new("New conversations start on the marked account.").text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+      .child(Label::new("New conversations start on the account in use.").text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
   }
 }

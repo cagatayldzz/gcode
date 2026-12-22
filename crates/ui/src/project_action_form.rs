@@ -1,17 +1,16 @@
-//! The dialog that adds or changes a project's action: its icon and name, a shortcut, and the command, typed or picked from the
-//! scripts the project already has.
+//! The dialog that adds or changes a project's action: its icon and name, and the command, typed or picked from the scripts the
+//! project already has.
 
-use crate::theme::{colors, FONT_SIZE_SM};
+use crate::theme::FONT_SIZE_SM;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputState, TextareaState},
-    kbd::Kbd,
     label::Label,
     popover::Popover,
     select::{Select, SelectEvent, SelectState},
-    v_flex, ActiveTheme as _, Icon, Selectable as _, WindowExt as _,
+    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _, WindowExt as _,
   },
   prelude::*,
   *,
@@ -37,15 +36,10 @@ pub(crate) struct ActionForm {
   command: Entity<TextareaState>,
   icon: String,
   icons_open: bool,
-  /// The shortcut as GPUI writes it; empty for none.
-  key: String,
-  /// Holds the keyboard while a shortcut is being recorded.
-  key_focus: FocusHandle,
   /// The project's scripts as names and command lines, and the box that picks one.
   scripts: Vec<(String, String)>,
   script: Entity<SelectState<Vec<SharedString>>>,
   _picked: Subscription,
-  _recording: Subscription,
 }
 
 impl EventEmitter<ActionSaved> for ActionForm {}
@@ -66,31 +60,7 @@ impl ActionForm {
       }
       cx.notify();
     });
-    let key_focus = cx.focus_handle();
-    // Keys are taken before the app's own shortcuts see them, so that a shortcut already in use can be recorded as well.
-    let form = cx.entity().downgrade();
-    let own = window.window_handle();
-    let recording = cx.intercept_keystrokes(move |event, window, cx| {
-      if window.window_handle() != own {
-        return;
-      }
-      let _ = form.update(cx, |form, cx| {
-        let stroke = &event.keystroke;
-        if !form.key_focus.is_focused(window) || matches!(stroke.key.as_str(), "tab" | "escape") {
-          return;
-        }
-        let modifiers = stroke.modifiers;
-        if stroke.key == "backspace" && !modifiers.modified() {
-          form.key.clear();
-        } else if modifiers.platform || modifiers.control || modifiers.alt {
-          // A plain letter would take typing away everywhere, so a shortcut needs one of these.
-          form.key = stroke.unparse(cx.platform_info().os);
-        }
-        cx.stop_propagation();
-        cx.notify();
-      });
-    });
-    Self { name, command, icon: action.icon, icons_open: false, key: action.key, key_focus, scripts, script, _picked: picked, _recording: recording }
+    Self { name, command, icon: action.icon, icons_open: false, scripts, script, _picked: picked }
   }
 
   /// Hands the filled form over and closes the dialog; a name and a command are needed.
@@ -101,7 +71,7 @@ impl ActionForm {
       window.push_notification(crate::failure("An action needs a name and a command."), cx);
       return;
     }
-    cx.emit(ActionSaved(ProjectAction { name, icon: self.icon.clone(), command, key: self.key.clone() }));
+    cx.emit(ActionSaved(ProjectAction { name, icon: self.icon.clone(), command }));
     window.close_dialog(cx);
   }
 
@@ -139,51 +109,30 @@ impl ActionForm {
 }
 
 impl Render for ActionForm {
-  /// The name with its icon, the shortcut, the command and the buttons.
-  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
+  /// The name with its icon, the command and the buttons.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let field = |title: &'static str| v_flex().gap_1p5().child(Label::new(title).font_weight(FontWeight::SEMIBOLD));
+    let field = |title: &'static str| v_flex().gap_1().child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD));
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
-    let recording = self.key_focus.is_focused(window);
-    let stroke = (!self.key.is_empty()).then(|| Keystroke::parse_with_os(&self.key, cx.platform_info().os).ok()).flatten();
-    let shortcut = h_flex()
-      .id("action-key")
-      .track_focus(&self.key_focus)
-      .h_8()
-      .px_3()
-      .items_center()
-      .rounded_md()
-      .border_1()
-      .border_color(if recording { cx.theme().ring } else { palette.border })
-      .cursor_pointer()
-      .on_click(cx.listener(|this, _, window, cx| {
-        this.key_focus.focus(window, cx);
-        cx.notify();
-      }))
-      .map(|row| match stroke {
-        Some(stroke) => row.child(Kbd::new(stroke)),
-        None => row.text_color(muted).child(if recording { "Press the keys…" } else { "Press shortcut" }),
-      });
     v_flex()
-      .gap_4()
-      .child(note("Actions are this project's own commands, run from the title band or with a shortcut."))
+      .gap_3()
+      .child(note("A command of this project, run from the card beside a conversation."))
       .child(
         field("Name").child(h_flex().gap_2().child(self.icon_picker(cx)).child(div().flex_1().child(crate::components::soft_input(&self.name, cx)))),
       )
-      .child(field("Keybinding").child(shortcut).child(note("Use ⌘, ⌃ or ⌥ with a key. Backspace clears it.")))
       .child(
         field("Command")
           .child(Select::new(&self.script).placeholder("Choose from the project's scripts…").disabled(self.scripts.is_empty()))
-          .child(crate::components::soft_textarea(&self.command, cx))
-          .child(note("Pick a script above or type the command.")),
+          .child(crate::components::soft_textarea(&self.command, cx)),
       )
       .child(
         h_flex()
           .justify_end()
           .gap_2()
-          .child(Button::new("action-cancel").outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-          .child(Button::new("action-save").primary().label("Save action").on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))),
+          .child(Button::new("action-cancel").small().outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(
+            Button::new("action-save").small().primary().label("Save action").on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+          ),
       )
   }
 }

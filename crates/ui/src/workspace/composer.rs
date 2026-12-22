@@ -2,7 +2,7 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
-use crate::components::{layout_switch, surface_picker, Surface};
+use crate::components::{action_rows, layout_switch, server_rows, surface_picker, CardAct, Surface};
 use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
   options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
@@ -42,6 +42,8 @@ pub(super) struct Composer {
   /// The terminal drawer under the box and the panel at the right, as a conversation has them; they go along into it.
   pub terminal_open: bool,
   pub side_open: bool,
+  /// The card with the project's actions, branch and servers, at the right of the box.
+  pub card_open: bool,
 }
 
 impl Workspace {
@@ -63,6 +65,7 @@ impl Workspace {
     let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
     // Another project is chosen without closing what is open around the box; the drawer's shells belong to the project, so it closes.
     let side_open = self.composer.as_ref().is_some_and(|composer| composer.side_open);
+    let card_open = self.composer.as_ref().is_none_or(|composer| composer.card_open);
     let agents = self.settings.read(cx).preferences.agents.clone();
     crate::model_discovery::refresh(&agents, cx);
     let offered = self.enabled_assistants(&project, cx);
@@ -85,6 +88,7 @@ impl Workspace {
       account: None,
       terminal_open: false,
       side_open,
+      card_open,
     });
     let input = self.composer_input.clone();
     window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
@@ -556,6 +560,14 @@ impl Workspace {
       h_flex()
         .gap_1()
         .items_center()
+        .child(layout_switch("composer-card-button", "icons/layout-list.svg", composer.card_open, "Toggle project card").on_click(cx.listener(
+          |this, _, _, cx| {
+            if let Some(composer) = &mut this.composer {
+              composer.card_open = !composer.card_open;
+              cx.notify();
+            }
+          },
+        )))
         .child(
           layout_switch("composer-terminal-button", "icons/panel-bottom.svg", composer.terminal_open, "Toggle terminal drawer")
             .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
@@ -597,12 +609,22 @@ impl Workspace {
   pub(super) fn render_composer_with_panels(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     let (terminal_open, side_open) = (composer.terminal_open, composer.side_open);
-    let line = colors(cx).border;
     let rem = window.rem_size();
-    let page = self.render_composer(window, cx);
+    let card = self.render_composer_card(cx);
+    let page = h_flex()
+      .size_full()
+      .items_start()
+      .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
+      // Under the row that names the new conversation.
+      .children(card.map(|card| div().flex_none().w(rems(17.)).pt(rems(3.25)).pr_3().child(card)))
+      .into_any_element();
     let above = if side_open {
       // The devices once they are chosen, and otherwise the list of what can open.
-      let panel = if self.device_pane { self.render_split_device(cx) } else { self.render_composer_side(cx) };
+      let panel = match self.render_browser_surface(cx) {
+        Some(browser) => browser,
+        None if self.device_pane => self.render_split_device(cx),
+        None => self.render_composer_side(cx),
+      };
       h_resizable("composer-side-split")
         .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
         .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
@@ -610,18 +632,50 @@ impl Workspace {
     } else {
       page
     };
-    v_flex()
-      .size_full()
-      .child(div().flex_1().min_h_0().w_full().child(above))
-      .when(terminal_open, |column| {
-        column.child(div().flex_none().w_full().h(rems(18.)).border_t_1().border_color(line).child(self.render_terminal_area(cx)))
-      })
-      .into_any_element()
+    self.with_terminal_drawer(above, terminal_open, rem, cx)
+  }
+
+  /// The project's actions, branch and servers beside a new conversation; `None` without a project or while it is closed.
+  fn render_composer_card(&self, cx: &mut Context<Self>) -> Option<Div> {
+    let composer = self.composer.as_ref().filter(|composer| composer.card_open)?;
+    let root = composer.project.clone();
+    self.projects.projects.iter().find(|project| project.path == root)?;
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let workspace = cx.entity().downgrade();
+    let project = root.clone();
+    let act: CardAct = Rc::new(move |request, window, cx| {
+      let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), request, window, cx));
+    });
+    let branch = crate::chat::Chat::branch(&root).map(|branch| {
+      h_flex()
+        .gap_2p5()
+        .px_2()
+        .py_0p5()
+        .items_center()
+        .child(Icon::empty().path("icons/git-branch.svg").size_4().flex_none().text_color(muted))
+        .child(div().min_w_0().truncate().child(branch))
+    });
+    let section = |title: &'static str| {
+      v_flex().p_1p5().border_color(palette.border).child(div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title))
+    };
+    Some(
+      v_flex()
+        .w_full()
+        .rounded_md()
+        .border_1()
+        .border_color(palette.border)
+        .bg(palette.surface)
+        .child(section("Actions").children(action_rows(self.actions_of(&root), act.clone(), cx)))
+        .children(branch.map(|branch| section("Repository").border_t_1().child(branch)))
+        .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
+    )
   }
 
   /// What can be opened beside a new conversation.
   fn render_composer_side(&self, cx: &mut Context<Self>) -> AnyElement {
     let workspace = cx.entity();
+    let browse = cx.entity();
     let surfaces = vec![
       Surface {
         id: "composer-surface-terminal",
@@ -635,6 +689,13 @@ impl Workspace {
             }
           })
         }),
+      },
+      Surface {
+        id: "composer-surface-browser",
+        title: "Browser",
+        about: "A page, such as your local server",
+        icon: "icons/globe.svg",
+        open: Box::new(move |window, cx| browse.update(cx, |this, cx| this.open_browser_home(window, cx))),
       },
       Surface {
         id: "composer-surface-device",

@@ -1,16 +1,14 @@
-//! A project's actions: the commands the user saved for it, shown in the title band, run by their shortcut and in a terminal.
+//! A project's actions: the commands the user saved for it, listed on the card of a conversation and run in a terminal.
 
 use super::*;
-use crate::project_action_form::{action_icon, ActionForm, ActionSaved};
-use gpui_kit::component::menu::PopupMenuItem;
+use crate::project_action_form::{ActionForm, ActionSaved};
 use ws_storage::ProjectAction;
 use ws_terminal::project_scripts::{discover, Script};
 
 impl Workspace {
-  /// The actions of the open project.
-  fn actions_here(&self) -> &[ProjectAction] {
-    let active = self.projects.active.as_ref();
-    self.projects.projects.iter().find(|project| Some(&project.path) == active).map_or(&[], |project| project.actions.as_slice())
+  /// The actions of the project at `root`.
+  pub(super) fn actions_of(&self, root: &Path) -> &[ProjectAction] {
+    self.projects.projects.iter().find(|project| project.path == root).map_or(&[], |project| project.actions.as_slice())
   }
 
   /// Opens the dialog for a new action.
@@ -19,12 +17,12 @@ impl Workspace {
   }
 
   /// Opens the dialog for the action at `index`, or for a new one. The project's scripts are read first, off the interface thread.
-  fn edit_project_action(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn edit_project_action(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
       window.push_notification(Notification::info("Open a project to add an action to it."), cx);
       return;
     };
-    let action = index.and_then(|index| self.actions_here().get(index).cloned()).unwrap_or_default();
+    let action = index.and_then(|index| self.actions_of(&root).get(index).cloned()).unwrap_or_default();
     let work = cx.background_executor().spawn({
       let root = root.clone();
       async move {
@@ -50,101 +48,38 @@ impl Workspace {
           let saved = saved.0.clone();
           this.change_actions(
             &root,
-            |actions| match index.and_then(|index| actions.get_mut(index)) {
-              Some(known) => *known = saved,
-              None => actions.push(saved),
+            |actions| {
+              // The same command under the same name is not listed twice.
+              let listed = actions.iter().any(|known| known.name == saved.name && known.command == saved.command);
+              match index.and_then(|index| actions.get_mut(index)) {
+                Some(known) => *known = saved,
+                None if listed => {}
+                None => actions.push(saved),
+              }
             },
             cx,
           );
         }));
-        window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).width(px(520.)).p_5().child(form.clone()));
+        window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).p_4().child(form.clone()));
       });
     })
     .detach();
   }
 
   /// Changes the actions of a project and saves the list of projects.
-  fn change_actions(&mut self, root: &Path, change: impl FnOnce(&mut Vec<ProjectAction>), cx: &mut Context<Self>) {
+  pub(super) fn change_actions(&mut self, root: &Path, change: impl FnOnce(&mut Vec<ProjectAction>), cx: &mut Context<Self>) {
     let Some(project) = self.projects.projects.iter_mut().find(|project| project.path == root) else { return };
     change(&mut project.actions);
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
       crate::failures::save_failed("the project's actions", error.to_string(), cx);
     }
+    self.sync_card(cx);
     cx.notify();
   }
 
   /// Runs an action in a terminal of its own, or shows the one it is already running in.
-  fn run_project_action(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-    let (Some(root), Some(action)) = (self.projects.active.clone(), self.actions_here().get(index).cloned()) else { return };
+  pub(super) fn run_project_action(&mut self, root: PathBuf, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(action) = self.actions_of(&root).get(index).cloned() else { return };
     self.run_script(root, Script::shell_command("actions", action.name, action.command), window, cx);
-  }
-
-  /// Runs the action whose shortcut was pressed. Returns whether there was one.
-  pub(super) fn action_key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-    // A dialog has the keyboard to itself.
-    if window.has_active_dialog(cx) || !stroke.modifiers.modified() {
-      return false;
-    }
-    let pressed = stroke.unparse(cx.platform_info().os);
-    let Some(index) = self.actions_here().iter().position(|action| action.key == pressed) else { return false };
-    self.run_project_action(index, window, cx);
-    true
-  }
-
-  /// The open project's actions beside its name in the title band, each with a menu to change or delete it, and the button that
-  /// adds one.
-  pub(super) fn render_project_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    self.projects.active.as_ref()?;
-    let muted = cx.theme().muted_foreground;
-    let workspace = cx.entity();
-    let os = cx.platform_info().os;
-    let buttons = self.actions_here().iter().enumerate().map(|(index, action)| {
-      let shortcut = Keystroke::parse_with_os(&action.key, os).ok().filter(|_| !action.key.is_empty());
-      let tooltip = shortcut.map_or_else(|| action.command.clone(), |stroke| format!("{} ({})", action.command, stroke.display(os)));
-      let button = Button::new(SharedString::from(format!("project-action-{}", action.name)))
-        .ghost()
-        .small()
-        .h_7()
-        .cursor_pointer()
-        .icon(Icon::empty().path(action_icon(&action.icon)).text_color(muted))
-        .label(action.name.clone())
-        .tooltip(tooltip)
-        .on_click(cx.listener(move |this, _, window, cx| this.run_project_action(index, window, cx)));
-      let workspace = workspace.clone();
-      div().id(("project-action-menu", index)).child(button).context_menu(move |menu, _, _| {
-        let (edit, delete) = (workspace.clone(), workspace.clone());
-        menu
-          .item(
-            PopupMenuItem::new("Edit…")
-              .icon(Icon::empty().path("icons/pencil.svg"))
-              .on_click(move |_, window, cx| edit.update(cx, |this, cx| this.edit_project_action(Some(index), window, cx))),
-          )
-          .item(PopupMenuItem::new("Delete").icon(Icon::empty().path("icons/trash.svg")).on_click(move |_, _, cx| {
-            delete.update(cx, |this, cx| {
-              let Some(root) = this.projects.active.clone() else { return };
-              this.change_actions(
-                &root,
-                |actions| {
-                  if index < actions.len() {
-                    actions.remove(index);
-                  }
-                },
-                cx,
-              );
-            })
-          }))
-      })
-    });
-    let buttons: Vec<_> = buttons.collect();
-    let add = Button::new("project-action-add")
-      .ghost()
-      .small()
-      .h_7()
-      .cursor_pointer()
-      .icon(Icon::new(IconName::Plus).text_color(muted))
-      .tooltip("Add an action")
-      .accessibility_label("Add an action")
-      .on_click(cx.listener(|this, _, window, cx| this.edit_project_action(None, window, cx)));
-    Some(h_flex().min_w_0().overflow_hidden().gap_1().items_center().children(buttons).child(add).into_any_element())
   }
 }

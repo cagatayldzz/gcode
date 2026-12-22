@@ -230,6 +230,7 @@ impl Workspace {
         .child(save_as.flex_none())
         .child(overwrite.flex_none());
       alert
+        .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title(title)
         .description(description.clone())

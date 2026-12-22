@@ -7,9 +7,6 @@ use crate::{
 };
 use gpui_kit::{component::WindowExt as _, *};
 
-/// The width of the command palette dialog.
-const DIALOG_WIDTH: Pixels = px(640.);
-
 impl Workspace {
   /// Attach the command and project list to the active workspace when opening the palette.
   pub fn open_command_palette(&mut self, _: &OpenCommandPalette, window: &mut Window, cx: &mut Context<Self>) {
@@ -43,7 +40,16 @@ impl Workspace {
       });
     }));
     let shown = palette.clone();
-    window.open_dialog(cx, move |dialog, _, _| dialog.close_button(false).width(DIALOG_WIDTH).p_0().overflow_hidden().child(shown.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .text_size(crate::theme::FONT_SIZE)
+        .close_button(false)
+        .width(crate::components::PICKER_WIDTH)
+        .p_0()
+        .overflow_hidden()
+        .child(shown.clone())
+    });
     window.defer(cx, move |window, cx| palette.update(cx, |palette, cx| palette.focus(window, cx)));
   }
 }
