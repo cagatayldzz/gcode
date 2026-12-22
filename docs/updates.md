@@ -110,9 +110,17 @@ Check where a download came from with `gh attestation verify <file> --repo <owne
 
 ### Jobs that get no runner
 
-Hosted macOS runners are short at times: a job waits about a quarter of an hour, is cancelled and says *not acquired by Runner*.
-`retry.yml` runs such jobs of **CI** and **Release** again, at most three times; anything that really failed is left alone. The release
-asks for one macOS runner only, for the build: the tests on macOS are those of **CI**, which the release requires.
+Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and **Release** in two ways:
+
+- **Watch** (`release.sh watch`) follows each run from its start. When a job has waited more than six minutes for a runner, it cancels the
+  run and starts the unfinished jobs again, at most ten times; jobs that passed are kept. The limit is six minutes, not five, because
+  GitHub hands out late runners just after five. It does not cancel while another job of the run is running, after a job really failed, or
+  while a newer run waits for the same branch.
+- **Run again what got no runner** (`release.sh retry`) covers the rest: after about a quarter of an hour GitHub itself cancels the job
+  and says *not acquired by Runner*. Such jobs are run again, at most three times; anything that really failed is left alone.
+
+A run cancelled by hand stays cancelled. The release asks for one macOS runner only, for the build: the tests on macOS are those of
+**CI**, which the release requires.
 
 ### Build caches
 

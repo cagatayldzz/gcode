@@ -6,6 +6,7 @@
 #   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
 #   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
 #   scripts/release/release.sh retry      (CI) run a workflow's failed jobs again when GitHub never gave them a runner
+#   scripts/release/release.sh watch      (CI) follow a run and start its jobs again when they wait too long for a runner
 #   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
 #                                              and record its checksum beside it
 #   scripts/release/release.sh finalize   (CI) check the assets against those checksums and write dist/SHA256SUMS.txt
@@ -18,11 +19,17 @@
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [priority|gate|retry|prepare|notes|package|finalize|sbom|sign|publish]"
+usage="Usage: scripts/release/release.sh [priority|gate|retry|watch|prepare|notes|package|finalize|sbom|sign|publish]"
 # The workflows that must have succeeded on a commit before it can be released.
 required_workflows=("ci.yml" "security.yml")
 # The workflows that give up their runners to a release. The website and the security checks are short and stay.
 yielding_workflows=("ci.yml" "platforms.yml" "quality.yml")
+# How long a job may wait for a runner before it is queued again. GitHub hands out late runners about every five minutes (jobs start
+# 5:03 to 5:06 after they were queued), so a limit of exactly five minutes would give up seconds before one arrives.
+runner_wait_seconds=360
+# How often a watched run is read, and how many times its jobs are queued again before GitHub's own limit applies.
+watch_poll_seconds=30
+watch_max_reruns=10
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product's name, from product.toml.
@@ -258,6 +265,67 @@ retry() {
   echo "Run $run is running again."
 }
 
+# Follow one run until it ends, and queue its jobs again when they wait too long for a runner. GitHub cancels whole runs only, so
+# nothing is cancelled while another job still runs, after a real failure (running again would repeat that job too), or while a newer
+# run waits for the same branch (the repeated run would push it out of the queue). `retry` covers what is left to GitHub's own limit.
+watch() {
+  require_ci
+  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" run="${RUN_ID:?RUN_ID is required}"
+  local attempt=1 reruns=0 cancelled="" tries=0 state status current workflow branch jobs newer
+  while true; do
+    sleep "$watch_poll_seconds"
+    # A read that fails is repeated at the next turn; the time limit of the job ends a watch that never succeeds.
+    state="$(gh api "repos/$repository/actions/runs/$run" --jq '"\(.status) \(.run_attempt) \(.workflow_id) \(.head_branch)"')" || continue
+    read -r status current workflow branch <<<"$state"
+    # Right after a rerun GitHub may still describe the attempt before it.
+    [[ "$current" -ge "$attempt" ]] || continue
+    # Someone else already started the next attempt, so there is nothing left to run again.
+    [[ "$current" == "$attempt" ]] || cancelled=""
+    attempt="$current"
+
+    if [[ "$status" == completed ]]; then
+      if [[ -z "$cancelled" ]]; then
+        echo "Run $run has ended."
+        return
+      fi
+      # Only a completed run can be started again, which is why this waits for the cancel to finish.
+      if gh run rerun "$run" --failed --repo "$repository"; then
+        reruns=$((reruns + 1)) attempt=$((attempt + 1)) cancelled="" tries=0
+        echo "Run $run is queued again ($reruns of $watch_max_reruns)."
+      else
+        tries=$((tries + 1))
+        [[ "$tries" -lt 5 ]] || fail "Could not run the jobs of run $run again."
+      fi
+      continue
+    fi
+    [[ -z "$cancelled" && "$reruns" -lt "$watch_max_reruns" ]] || continue
+
+    # One "<status> <conclusion> <seconds since it was queued>" line per job.
+    jobs="$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" \
+      --jq '.jobs[] | "\(.status) \(.conclusion) \(now - (.created_at | fromdateiso8601) | floor)"')" || continue
+    waits_too_long "$runner_wait_seconds" <<<"$jobs" || continue
+    newer="$(gh api -X GET "repos/$repository/actions/workflows/$workflow/runs" -f branch="$branch" -f status=pending --jq .total_count)" || continue
+    [[ "$newer" == 0 ]] || continue
+    if gh run cancel "$run" --repo "$repository"; then
+      cancelled=1
+      echo "Run $run got no runner in $runner_wait_seconds seconds."
+    fi
+  done
+}
+
+# waits_too_long <seconds>: whether, of the jobs on stdin, one waits longer than this and none is running or has failed.
+waits_too_long() {
+  local limit="$1" status conclusion age late=1
+  while read -r status conclusion age; do
+    case "$status/$conclusion" in
+      completed/success | completed/skipped | completed/neutral | /) ;;
+      queued/*) [[ "$age" -le "$limit" ]] || late=0 ;;
+      *) return 1 ;;
+    esac
+  done
+  return "$late"
+}
+
 # write_sbom <tag> <output>: a CycloneDX list of every crate the lockfile resolves, with its version and license.
 write_sbom() {
   local tag="$1" output="$2"
@@ -452,6 +520,7 @@ main() {
   case "${1:-}" in
     "") request_release ;;
     retry) retry ;;
+    watch) watch ;;
     priority) priority ;;
     gate) gate ;;
     prepare) prepare ;;
