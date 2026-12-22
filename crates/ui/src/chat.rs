@@ -109,6 +109,8 @@ pub(crate) struct Chat {
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
   generation: u64,
   _reading: Option<Task<()>>,
+  /// Making the branch of a worktree whose code changed.
+  _branching: Option<Task<()>>,
   _input: Subscription,
   /// Typing in the model search redraws the card.
   _model_search: Subscription,
@@ -310,6 +312,7 @@ impl Chat {
       sources_all: false,
       generation: 0,
       _reading: None,
+      _branching: None,
       _input: subscription,
       _model_search: search_subscription,
     }
@@ -398,6 +401,7 @@ impl Chat {
             return false;
           }
           let ended = matches!(event, Event::Closed(_));
+          let turn_over = matches!(event, Event::Finished { .. } | Event::Closed(_));
           // Only these change what the list of conversations shows.
           let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
           // A reader who scrolled up stays there.
@@ -406,6 +410,9 @@ impl Chat {
             this.process = None;
           }
           this.conversation.apply(event);
+          if turn_over {
+            this.branch_if_changed(cx);
+          }
           if follow {
             this.scroll.scroll_to_bottom();
           }
@@ -419,6 +426,30 @@ impl Chat {
           break;
         }
       }
+    }));
+  }
+
+  /// Gives a worktree that has no branch yet its branch, if the turn changed something. Git runs off the interface thread.
+  fn branch_if_changed(&mut self, cx: &mut Context<Self>) {
+    let Some(pending) = self.conversation.pending_branch.clone() else { return };
+    let (folder, written) = (self.conversation.folder.clone(), self.conversation.changed);
+    let work =
+      cx.background_executor().spawn(async move { ws_git::branch_changes(&folder, &pending.name, &pending.base, &pending.baseline, written) });
+    self._branching = Some(cx.spawn(async move |this, cx| {
+      let made = work.await;
+      let _ = this.update(cx, |this, cx| match made {
+        Ok(true) => {
+          this.conversation.pending_branch = None;
+          this.conversation.changed = true;
+          this.changed(cx);
+        }
+        Ok(false) => {}
+        // The branch stays pending, so the next turn tries again.
+        Err(error) => {
+          this.conversation.items.push(Item::Notice { text: format!("Could not create the branch: {error}") });
+          this.changed(cx);
+        }
+      });
     }));
   }
 
@@ -1317,7 +1348,7 @@ impl Chat {
   }
 
   /// The message box: the field, the paperclip, the model and the send button; above it the answer being replied to.
-  fn render_box(&self, cx: &mut Context<Self>) -> Div {
+  fn render_box(&self, window: &Window, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let written = !self.input.read(cx).value().trim().is_empty() || !self.images.is_empty() || !self.attachments.is_empty();
@@ -1406,6 +1437,7 @@ impl Chat {
           &self.input,
           attach,
           h_flex().gap_1().items_center().children(self.model_button(cx)).child(send),
+          window,
           cx,
         )
         // The theme's own background is see-through, so the box is filled with the same color made solid: the messages must not show
@@ -1478,7 +1510,7 @@ impl Chat {
 
   /// The button that approves an answered conversation.
   fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let approvable = self.conversation.board_status() == Status::Approval && self.conversation.waiting.is_empty();
+    let approvable = self.conversation.board_status().awaits_user() && self.conversation.waiting.is_empty();
     approvable.then(|| {
       Button::new("chat-approve")
         .primary()
@@ -1608,7 +1640,7 @@ impl Chat {
 }
 
 impl Render for Chat {
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let items = self.conversation.items.clone();
     let starts: Vec<usize> = (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect();
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
@@ -1661,7 +1693,16 @@ impl Render for Chat {
             .children(turns),
         )
         .child(
-          v_flex().absolute().bottom_0().left_0().right_0().items_center().gap_2().pb_6().children(to_end).child(column().child(self.render_box(cx))),
+          v_flex()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .items_center()
+            .gap_2()
+            .pb_6()
+            .children(to_end)
+            .child(column().child(self.render_box(window, cx))),
         ),
     );
     // The details are a card over the messages, under the header's button; the panel at the right edge has its own column.

@@ -81,14 +81,69 @@ pub fn add_worktree_at_commit(root: &Path, path: &Path, branch: &str, base: &str
   create_worktree(root, path, branch, Some(base))
 }
 
-/// Validate the destination and pass branch creation or checkout arguments to Git.
-fn create_worktree(root: &Path, path: &Path, branch: &str, base: Option<&str>) -> Result<PathBuf, String> {
+/// Start a linked checkout at a commit without a branch; `branch_changes` makes one once there is something to keep.
+pub fn add_detached_worktree(root: &Path, path: &Path, base: &str) -> Result<PathBuf, String> {
+  require_new_folder(path)?;
+  let repository = Repository::discover(root).map_err(|error| error.to_string())?;
+  crate::operation::require_idle(&repository)?;
+  let id = Oid::from_str(base).map_err(|error| error.to_string())?;
+  let start = repository.find_commit(id).map_err(|error| error.to_string())?.id().to_string();
+  let output = git(root, &["worktree".as_ref(), "add".as_ref(), "--detach".as_ref(), "--".as_ref(), path.as_os_str(), start.as_ref()])?;
+  if !output.status.success() {
+    return Err(failure(&output, "Git could not create the worktree."));
+  }
+  Ok(path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+}
+
+/// The local changes of a checkout as Git lists them, to tell later whether anything was touched.
+pub fn local_changes(folder: &Path) -> Result<String, String> {
+  let output = git(folder, &["status", "--porcelain", "--untracked-files=all"])?;
+  if !output.status.success() {
+    return Err(failure(&output, "Git could not check the worktree."));
+  }
+  Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Puts a detached worktree on a new branch if it moved away from where it started: a new commit, other local changes than
+/// `baseline`, or `written` says files were edited. Returns whether the worktree is on a branch now. A taken name gets a number.
+pub fn branch_changes(folder: &Path, name: &str, base: &str, baseline: &str, written: bool) -> Result<bool, String> {
+  let repository = Repository::open(folder).map_err(|error| error.to_string())?;
+  // The assistant, or the user in a terminal, may have made a branch already.
+  if !repository.head_detached().map_err(|error| error.to_string())? {
+    return Ok(true);
+  }
+  let head = head_commit_id(folder)?;
+  if !written && head == base && local_changes(folder)? == baseline {
+    return Ok(false);
+  }
+  let mut branch = name.to_string();
+  let mut number = 1;
+  while repository.find_branch(&branch, git2::BranchType::Local).is_ok() {
+    number += 1;
+    branch = format!("{name}-{number}");
+  }
+  // Switching to a new branch at the same commit keeps every local change in place.
+  let output = git(folder, &["switch", "--create", &branch])?;
+  if !output.status.success() {
+    return Err(failure(&output, "Git could not create the branch."));
+  }
+  Ok(true)
+}
+
+/// A worktree needs an absolute folder that does not exist yet.
+fn require_new_folder(path: &Path) -> Result<(), String> {
   if !path.is_absolute() || path.file_name().is_none() {
     return Err("Enter an absolute path to a new worktree folder.".into());
   }
   if path.symlink_metadata().is_ok() {
     return Err("The worktree folder already exists. Choose a new folder.".into());
   }
+  Ok(())
+}
+
+/// Validate the destination and pass branch creation or checkout arguments to Git.
+fn create_worktree(root: &Path, path: &Path, branch: &str, base: Option<&str>) -> Result<PathBuf, String> {
+  require_new_folder(path)?;
   if !git2::Branch::name_is_valid(branch).unwrap_or(false) || branch.starts_with('-') {
     return Err("Enter a valid local branch name.".into());
   }

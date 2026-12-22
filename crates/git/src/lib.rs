@@ -70,7 +70,10 @@ mod operation;
 mod staging;
 mod worktrees;
 pub use staging::{change_index, change_index_hunks, staging_diff, HunkSpan, StageDiff, StageSide};
-pub use worktrees::{add_worktree, add_worktree_at_commit, branch_commit_id, head_commit_id, remove_worktree, worktree_parent, worktrees, Worktree};
+pub use worktrees::{
+  add_detached_worktree, add_worktree, add_worktree_at_commit, branch_changes, branch_commit_id, head_commit_id, local_changes, remove_worktree,
+  worktree_parent, worktrees, Worktree,
+};
 
 pub use history_edit::{
   commit_sequence, history_head, rebase_onto, reset_to_commit, rewrite_commit_sequence, CommitSequence, HistoryHead, ResetMode, RewriteCommit,

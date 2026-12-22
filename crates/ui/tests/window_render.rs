@@ -552,6 +552,16 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
   })
   .unwrap();
   draw_every_window(cx);
+  // The title band's branch button opens the same menu: close the Git bar's one and open it from there.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.press("escape", cx);
+    window.render_frame(cx);
+    assert!(window.try_find("branch-topic").is_none(), "Escape closed the menu");
+    window.click("title-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| window.click("branch-topic", cx)).unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {

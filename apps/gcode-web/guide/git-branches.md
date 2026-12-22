@@ -22,7 +22,7 @@ One button does whatever the branch needs, in this order:
 
 ## The branch menu
 
-Click the current branch. The menu has two tabs: **Branches** and, when a connected account serves the repository's host,
+Click the current branch, in the title band or in the Changes bar. The menu has two tabs: **Branches** and, when a connected account serves the repository's host,
 **Pull Requests**.
 
 ### Branches

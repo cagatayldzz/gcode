@@ -38,22 +38,25 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
 }
 
 /// The card around the field: the text above, with a row of attached pictures over it when there are any, and below it `left` and
-/// `right` in one row. A faint frame keeps it light on the page.
+/// `right` in one row. A faint frame keeps it light on the page; while the field has the keyboard, the frame takes the focus color.
 pub(crate) fn message_card_with(
   top: Option<AnyElement>,
   input: &Entity<TextareaState>,
   left: impl IntoElement,
   right: impl IntoElement,
+  window: &Window,
   cx: &App,
 ) -> Div {
   let palette = colors(cx);
+  // The field is drawn without its own frame, so the card shows the focus the way other fields of the app do.
+  let frame = if input.read(cx).focus_handle(cx).is_focused(window) { cx.theme().ring } else { palette.border };
   v_flex()
     .w_full()
     .p_2()
     .gap_1()
     .rounded_2xl()
     .border_1()
-    .border_color(palette.border)
+    .border_color(frame)
     .bg(crate::theme::raised(palette.surface, cx))
     .children(top)
     .child(Textarea::new(input).h(rems(4.)).appearance(false))

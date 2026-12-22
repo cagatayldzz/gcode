@@ -230,23 +230,37 @@ impl Workspace {
               Some(base) => ws_git::branch_commit_id(&project, base)?,
               None => ws_git::head_commit_id(&project)?,
             };
-            let path = ws_git::add_worktree_at_commit(&project, &target, &branch, &head)?;
+            // A conversation gets its branch only once it changes code. A terminal cannot tell when that happens, so it has one at once.
+            let path = if chat_setup.is_some() {
+              ws_git::add_detached_worktree(&project, &target, &head)?
+            } else {
+              ws_git::add_worktree_at_commit(&project, &target, &branch, &head)?
+            };
             // A terminal runs the setup itself; a conversation has none, so it runs here. A failure is reported and the work goes on.
-            let problem = chat_setup.and_then(|command| super::worktrees::run_worktree_command(&command, &path).err());
-            Ok((path, problem))
+            let problem = chat_setup.as_ref().and_then(|command| super::worktrees::run_worktree_command(command, &path).err());
+            // Read after the setup, so that what it wrote is not taken for the assistant's work.
+            let pending = match chat_setup {
+              Some(_) => Some(ws_conversation::PendingBranch { name: branch, base: head, baseline: ws_git::local_changes(&path)? }),
+              None => None,
+            };
+            Ok((path, problem, pending))
           });
           step(&this, cx, work).await
         }
         Err(error) => Err(error),
       };
       let _ = this.update_in(cx, |this, window, cx| match made {
-        Ok((path, problem)) => {
+        Ok((path, problem, pending)) => {
           if let Some(problem) = problem {
             window.push_notification(crate::failure(format!("The worktree's setup command failed: {problem}")), cx);
           }
+          // In the background: the conversation does not wait for the copy.
+          let folder = path.clone();
+          cx.background_executor().spawn(async move { share_build_cache(&folder) }).detach();
           match conversation {
             Some(mut conversation) => {
               conversation.folder = path;
+              conversation.pending_branch = pending;
               this.clear_composer(window, cx);
               this.refresh_worktree_parents();
               this.load_project_status(cx);
@@ -560,7 +574,7 @@ impl Workspace {
   }
 
   /// The whole window of a new conversation: the question, the message box with the model and its options, and where it starts.
-  pub(super) fn render_composer(&self, cx: &mut Context<Self>) -> AnyElement {
+  pub(super) fn render_composer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     if let Some(progress) = &composer.progress {
       return render_progress(progress, cx);
@@ -629,6 +643,7 @@ impl Workspace {
       &self.composer_input,
       attach,
       h_flex().gap_1().items_center().children(self.account_picker(composer, cx)).children(model).child(send),
+      window,
       cx,
     ));
     div()
@@ -660,6 +675,14 @@ fn composer_account<'a>(composer: &Composer, agents: &'a AgentPreferences, assis
     // An account picked before the assistant was changed does not belong to it.
     Some(picked) => picked.as_deref().and_then(|id| agents.account(id)).filter(|account| account.agent == assistant),
   }
+}
+
+/// Copies the main checkout's build cache into a new worktree. It only saves time, so a failure leaves a normal cold build.
+fn share_build_cache(worktree: &Path) {
+  let invocation =
+    ws_process::Invocation::new("bash").args(["-c", include_str!("share_build_cache.sh")]).current_dir(worktree).timeout(Duration::from_secs(600));
+  // The run is written to the activity log, where a failure can be read.
+  let _ = ws_process::run(&invocation, None);
 }
 
 /// The next branch of a project's code (`gc-3`), counting the branches it has and the worktree folders beside them.

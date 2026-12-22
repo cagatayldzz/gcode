@@ -873,6 +873,9 @@ impl Workspace {
         input.set_placeholder("Find or create a branch", window, cx);
         input.set_value("", window, cx);
       });
+      // The filter takes the keyboard, as the project menu's does; its field is made on the next frame.
+      let filter = self.branch_filter.clone();
+      window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
     }
     cx.notify();
   }

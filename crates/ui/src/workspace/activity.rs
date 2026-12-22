@@ -98,7 +98,7 @@ impl Workspace {
   /// The rail button, with the number of conversations that wait for the user.
   pub(super) fn render_sessions_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let waiting = self.sessions(cx).iter().filter(|session| !session.archived && session.status == Status::Approval).count();
+    let waiting = self.sessions(cx).iter().filter(|session| !session.archived && session.status.awaits_user()).count();
     let workspace = cx.entity();
     let button = activity_tab(
       "activity-toggle",

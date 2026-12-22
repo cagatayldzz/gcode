@@ -48,7 +48,7 @@ impl Workspace {
   /// The sessions that wait for the user, in the order shown.
   fn approval_queue(&self, cx: &App) -> Vec<Session> {
     let mut queue = self.board_sessions(cx);
-    queue.retain(|session| session.status == Status::Approval);
+    queue.retain(|session| session.status.awaits_user());
     queue
   }
 
@@ -354,7 +354,7 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     let all: Vec<Session> = self.sessions(cx).into_iter().filter(|session| !session.archived).collect();
     let total = all.len();
-    let waiting = all.iter().filter(|session| session.status == Status::Approval).count();
+    let waiting = all.iter().filter(|session| session.status.awaits_user()).count();
     let filters = self.activity_filters(&all, cx);
     // The drawer's conversation is looked up among all of them: a filter hides its card, not the drawer.
     let drawer = self.activity_drawer.clone().and_then(|id| {
@@ -372,7 +372,8 @@ impl Workspace {
     } else if shown.is_empty() {
       content.push(note("activity-no-match", "No conversation matches the search or the filters."));
     } else {
-      let queue = of(Status::Approval);
+      // Changed code and plain answers both wait for the user, so they share the queue.
+      let queue: Vec<Session> = shown.iter().filter(|session| session.status.awaits_user()).cloned().collect();
       let chosen = self.selected_at(&queue);
       let approvable: Vec<Entity<Chat>> = queue
         .iter()

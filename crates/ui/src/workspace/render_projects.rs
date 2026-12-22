@@ -37,6 +37,7 @@ impl Workspace {
     // The branch half of the control; syncing the branch is the Git tab's main button.
     let branch = self.git.as_ref().map(|git| {
       let branch = SharedString::from(git.branch.clone());
+      let open = self.branch_menu_open && self.branch_menu_from_title;
       Button::new("title-branch")
         .ghost()
         .h_7()
@@ -44,6 +45,8 @@ impl Workspace {
         .px_2p5()
         .rounded_md()
         .cursor_pointer()
+        .selected(open)
+        .disabled(self.switching_branch.is_some())
         .child(
           h_flex()
             .min_w_0()
@@ -52,11 +55,17 @@ impl Workspace {
             .text_color(muted)
             .child(Icon::empty().path("icons/git-branch.svg").size_4().flex_none())
             // A long branch name is cut rather than pushing the tabs of the band away.
-            .child(div().min_w_0().truncate().child(branch)),
+            .child(div().min_w_0().truncate().child(branch))
+            .child(Icon::empty().path("icons/chevron-down.svg").size_3p5().flex_none()),
         )
-        .tooltip("Show changes")
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx))
+        .tooltip("Switch branch")
+        .on_click(cx.listener(move |this, _, window, cx| {
+          this.branch_menu_from_title = true;
+          this.set_branch_menu(!open, window, cx);
+        }))
     });
+    // The menu hangs from where the button was drawn.
+    let slot = self.title_branch_bounds.clone();
     h_flex().h_full().flex_none().items_center().pr_2().child(
       // The fill belongs to the pair, so that the project and its branch read as one thing while each keeps its own click.
       h_flex()
@@ -67,7 +76,15 @@ impl Workspace {
         .bg(crate::theme::raised(palette.surface_alt, cx))
         .child(self.render_project_filter(false, cx))
         // A folder outside Git has no branch, and the control is then the project selector alone.
-        .children(branch.map(|branch| h_flex().items_center().child(div().w_px().h_4().flex_none().bg(palette.border)).child(branch))),
+        .children(branch.map(|branch| {
+          h_flex().items_center().child(div().w_px().h_4().flex_none().bg(palette.border)).child(div().child(branch).on_children_prepainted(
+            move |bounds, _, _| {
+              if let Some(bounds) = bounds.first() {
+                slot.set(*bounds)
+              }
+            },
+          ))
+        })),
     )
   }
 }

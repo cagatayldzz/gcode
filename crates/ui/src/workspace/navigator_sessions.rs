@@ -301,7 +301,7 @@ impl Workspace {
     // spinner says so by itself.
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       Status::Working => (None, muted),
-      Status::Approval => (Some("Review".into()), cx.theme().primary),
+      Status::Changed | Status::Approval => (Some("Review".into()), cx.theme().primary),
       Status::Draft | Status::Done => (Some(age.clone().into()), muted),
     };
     let avatar = |look: Option<crate::components::AvatarLook>| {
