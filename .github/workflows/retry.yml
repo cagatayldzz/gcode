@@ -1,20 +1,38 @@
-# GitHub is at times out of hosted macOS runners: a job waits a quarter of an hour, gets none and is cancelled. This runs such jobs
-# again, at most three more times. A job that really failed, or a run cancelled by hand, is left alone (`release.sh retry`).
+# GitHub is at times out of hosted macOS runners: a job waits a quarter of an hour, gets none and is cancelled. `watch` follows a run
+# from its start and queues such jobs again after a few minutes. `retry` runs again, at most three more times, what GitHub cancelled
+# itself. A job that really failed, or a run cancelled by hand, is left alone (`release.sh watch` and `release.sh retry`).
 
 name: Retry
 
 on:
   workflow_run:
     workflows: [CI, Release]
-    types: [completed]
+    types: [requested, completed]
 
 permissions:
   contents: read
 
 jobs:
+  # GitHub sends `requested` for the first attempt only, so one watcher follows a run through all of its attempts.
+  watch:
+    name: Watch for a runner
+    if: github.event.action == 'requested'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Queue jobs again that wait too long
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash scripts/release/release.sh watch
+
   retry:
     name: Run again what got no runner
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    if: github.event.action == 'completed' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

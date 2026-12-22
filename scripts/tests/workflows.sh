@@ -39,6 +39,8 @@ assert_contains "needs: prepare" "$release" "platform builds wait for preparatio
 assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
 assert_not_contains "macos" "$test_job" "release asks for no macOS runner to repeat the tests CI already ran"
 assert_contains "workflows: [CI, Release]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
+assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
+assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
 assert_contains "scripts/ci/test-workspace.sh" "$test_job" "release and CI share Rust test selection"
 assert_contains "bash scripts/tests/run.sh" "$test_job" "the release tests run the release automation tests"
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
