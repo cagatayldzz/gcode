@@ -23,13 +23,39 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
-use ws_devices::{Appearance, Device, Picture, TextSize};
+use ws_devices::{Appearance, Device, Picture, Place, TextSize};
 
 /// How far the pointer may move between pressing and letting go for it to count as a tap, in points.
 const TAP_SLACK: f32 = 8.;
 
-/// How long to wait before looking again at a screen that did not change.
-const IDLE: Duration = Duration::from_millis(60);
+/// How long to wait before looking again at a screen that did not change, and after one that did.
+const IDLE: Duration = Duration::from_millis(25);
+const BETWEEN: Duration = Duration::from_millis(8);
+
+/// Takes the device's picture and makes it ready to draw; `None` for the picture when it is the one `last` marks.
+fn drawn(device: &Device, scratch: &std::path::Path, renderer: SvgRenderer, last: u64) -> Result<(u64, Option<Arc<RenderImage>>), String> {
+  let (format, bytes) = match device.frame(scratch)? {
+    Picture::Bgra { number, width, height, pixels } => {
+      if number == last {
+        return Ok((number, None));
+      }
+      // The pixels are in the order the window draws them, so they go to it as they are.
+      let buffer = image::RgbaImage::from_raw(width, height, pixels.as_ref().clone()).ok_or("The device sent a picture that is cut short.")?;
+      return Ok((number, Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))));
+    }
+    Picture::Jpeg(bytes) => (ImageFormat::Jpeg, bytes),
+    Picture::Png(bytes) => (ImageFormat::Png, bytes),
+  };
+  let mut hasher = std::collections::hash_map::DefaultHasher::new();
+  bytes.hash(&mut hasher);
+  let mark = hasher.finish();
+  // A screen that stands still is not decoded or drawn again.
+  if mark == last {
+    return Ok((mark, None));
+  }
+  let image = Image::from_bytes(format, bytes).to_image_data(renderer).map_err(|error| error.to_string())?;
+  Ok((mark, Some(image)))
+}
 
 /// What the screen tells the window that holds it.
 pub(crate) enum DeviceScreenEvent {
@@ -118,25 +144,7 @@ impl DeviceScreen {
         // device is read again each time, because installing the touch program gives it a faster picture.
         let Ok(Some(device)) = this.update(cx, |this, _| this.device.clone()) else { break };
         let (scratch, renderer) = (scratch.clone(), renderer.clone());
-        let picture = cx
-          .background_executor()
-          .spawn(async move {
-            let (format, bytes) = device.frame(&scratch)?;
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            bytes.hash(&mut hasher);
-            let mark = hasher.finish();
-            // A screen that stands still is not decoded or drawn again.
-            if mark == last {
-              return Ok((mark, None));
-            }
-            let format = match format {
-              Picture::Jpeg => ImageFormat::Jpeg,
-              Picture::Png => ImageFormat::Png,
-            };
-            let image = Image::from_bytes(format, bytes).to_image_data(renderer).map_err(|error| error.to_string())?;
-            Ok::<_, String>((mark, Some(image)))
-          })
-          .await;
+        let picture = cx.background_executor().spawn(async move { drawn(&device, &scratch, renderer, last) }).await;
         let kept = this.update_in(cx, |this, window, cx| match picture {
           Ok((mark, image)) => {
             let still = image.is_none();
@@ -157,9 +165,8 @@ impl DeviceScreen {
         });
         let Ok(Some((mark, still))) = kept else { break };
         last = mark;
-        if still {
-          cx.background_executor().timer(IDLE).await;
-        }
+        // Waiting a little between looks keeps the live picture to the screen's own pace.
+        cx.background_executor().timer(if still { IDLE } else { BETWEEN }).await;
       }
     });
     Self {
@@ -183,24 +190,24 @@ impl DeviceScreen {
     &self.id
   }
 
-  /// Where on the device's picture a point of the window is.
-  fn on_device(&self, at: Point<Pixels>) -> Option<(f32, f32)> {
+  /// Where on the device's picture a point of the window is, across and down from 0 to 1, and the size of that picture.
+  fn on_device(&self, at: Point<Pixels>) -> Option<(Place, (u32, u32))> {
     let (bounds, size) = (self.picture.get(), self.frame.as_ref()?.size(0));
-    let along =
-      |at: Pixels, from: Pixels, length: Pixels, pixels: i32| (f32::from(at - from) / f32::from(length).max(1.)).clamp(0., 1.) * pixels as f32;
-    Some((along(at.x, bounds.origin.x, bounds.size.width, size.width.0), along(at.y, bounds.origin.y, bounds.size.height, size.height.0)))
+    let along = |at: Pixels, from: Pixels, length: Pixels| (f32::from(at - from) / f32::from(length).max(1.)).clamp(0., 1.);
+    let place = (along(at.x, bounds.origin.x, bounds.size.width), along(at.y, bounds.origin.y, bounds.size.height));
+    Some((place, (size.width.0 as u32, size.height.0 as u32)))
   }
 
-  /// Sends what the pointer did since it was pressed: a tap where it stayed, a swipe where it moved.
+  /// Sends what the pointer did since it was pressed: a tap or a long press where it stayed, a swipe where it moved.
   fn release(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
     let Some((from, since)) = self.pressed.take() else { return };
     if !self.device.as_ref().is_some_and(Device::touchable) {
       return;
     }
-    let (Some(start), Some(end)) = (self.on_device(from), self.on_device(at)) else { return };
+    let (Some((start, size)), Some((end, _))) = (self.on_device(from), self.on_device(at)) else { return };
     let moved = f32::from(at.x - from.x).hypot(f32::from(at.y - from.y));
     let millis = since.elapsed().as_millis() as u64;
-    self.act(window, cx, move |device| if moved <= TAP_SLACK { device.tap(start.0, start.1) } else { device.swipe(start, end, millis) });
+    self.act(window, cx, move |device| if moved <= TAP_SLACK { device.press(start, size, millis) } else { device.swipe(start, end, size, millis) });
   }
 
   /// The name of the device, for the tab.

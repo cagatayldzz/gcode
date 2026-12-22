@@ -504,6 +504,15 @@ impl Panel for SimulatorPanel {
     .page(Some(self.page()))
   }
 
+  /// The row the work concerns: for a button of the device page, the button itself, which the window finds its row by.
+  fn pending_row(&self, event: &Event) -> Option<String> {
+    match event {
+      Event::Click(id) if [OPEN_PREFIX, STOP_PREFIX, DELETE_PREFIX].iter().any(|prefix| id.starts_with(prefix)) => Some(id.clone()),
+      Event::Select(id) | Event::Menu { item: id, .. } => Some(id.clone()),
+      _ => None,
+    }
+  }
+
   /// Shows what is happening on the row of a device: its emulator booting, a simulator opening, or the device being deleted.
   fn pending(&self, event: &Event) -> Option<&'static str> {
     match event {

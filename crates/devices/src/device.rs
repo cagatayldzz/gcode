@@ -1,17 +1,28 @@
-//! One device the window shows, iOS or Android, behind the same calls. Positions are in pixels of its pictures.
+//! One device the window shows, iOS or Android, behind the same calls. Positions are given as a place in its picture, from 0 to 1
+//! across and down, with the size of that picture.
 
-use super::{Android, Appearance, Axe, Hardware, Simctl, Stream, TextSize};
+use super::{Android, Appearance, Axe, Geometry, Hardware, Simctl, Stream, TextSize};
 use std::{path::Path, sync::Arc};
 
 /// What the id of an Android virtual device starts with, to tell it from the UDID of an iOS simulator.
 pub const ANDROID_PREFIX: &str = "android:";
 
-/// The format of a picture of a screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A picture of a screen.
+#[derive(Clone, Debug)]
 pub enum Picture {
-  Jpeg,
-  Png,
+  Jpeg(Vec<u8>),
+  Png(Vec<u8>),
+  /// Raw pixels, four bytes each, of the live stream; `number` changes when the picture does.
+  Bgra {
+    number: u64,
+    width: u32,
+    height: u32,
+    pixels: Arc<Vec<u8>>,
+  },
 }
+
+/// Where a finger is in a picture: across and down, each from 0 to 1.
+pub type Place = (f32, f32);
 
 /// A running device and the tools that reach it.
 #[derive(Clone, Debug)]
@@ -19,7 +30,8 @@ pub enum Device {
   Ios {
     tool: Simctl,
     id: String,
-    /// Pixels of the screen that make one point.
+    /// The size of the screen in points, and the pixels in a point.
+    points: (u32, u32),
     scale: f32,
     /// What sends touches; `None` while it is not installed.
     touch: Option<Axe>,
@@ -33,8 +45,8 @@ pub enum Device {
 }
 
 impl Device {
-  /// Starts the device `id` names and waits until its screen can be taken. A simulator that this starts also has the services a
-  /// development device does not need stopped.
+  /// Starts the device `id` names and waits until its screen can be taken. A simulator also has the services a development device
+  /// does not need stopped, while the screen already shows.
   pub fn open(id: &str) -> Result<Device, String> {
     if let Some(name) = id.strip_prefix(ANDROID_PREFIX) {
       let tool = Android::find()?;
@@ -42,14 +54,13 @@ impl Device {
       return Ok(Device::Android { tool, serial });
     }
     let tool = Simctl::default();
-    // One that was running before is someone else's session and is left as it is.
-    let started_here = !tool.booted(id);
     tool.boot(id)?;
-    if started_here {
-      tool.slim(id)?;
-    }
+    let (slimmed, device_id) = (tool.clone(), id.to_owned());
+    std::thread::spawn(move || {
+      let _ = slimmed.slim(&device_id);
+    });
     let scale = tool.scale(id).unwrap_or(3.);
-    let mut device = Device::Ios { tool, id: id.to_owned(), scale, touch: None, stream: None };
+    let mut device = Device::Ios { tool, id: id.to_owned(), points: (0, 0), scale, touch: None, stream: None };
     device.find_touch();
     Ok(device)
   }
@@ -66,42 +77,52 @@ impl Device {
 
   /// Looks for the touch program, at the start and again after it was installed.
   pub fn find_touch(&mut self) {
-    if let Device::Ios { id, touch, stream, .. } = self {
+    if let Device::Ios { id, points, scale, touch, stream, .. } = self {
       *touch = Axe::find();
-      *stream = touch.as_ref().and_then(|axe| Stream::start(axe.program(), id)).map(Arc::new);
+      let Some(axe) = touch else { return };
+      // The program tells the size of the screen, which the places of touches and the live picture are counted by.
+      let Some((width, height, pixels)) = axe.screen(id) else { return };
+      (*points, *scale) = ((width, height), pixels);
+      *stream = Stream::start(axe.program(), id, Geometry::of(width, height, pixels)).map(Arc::new);
     }
   }
 
   /// A picture of the screen.
-  pub fn frame(&self, scratch: &Path) -> Result<(Picture, Vec<u8>), String> {
+  pub fn frame(&self, scratch: &Path) -> Result<Picture, String> {
     match self {
-      Device::Ios { tool, id, stream, .. } => match stream.as_ref().and_then(|stream| stream.latest()) {
-        Some(bytes) => Ok((Picture::Jpeg, bytes)),
-        None => tool.frame(id, scratch).map(|bytes| (Picture::Jpeg, bytes)),
+      Device::Ios { tool, id, stream, .. } => match stream.as_ref().and_then(|stream| Some((stream.geometry(), stream.latest()?))) {
+        Some((shape, (number, pixels))) => Ok(Picture::Bgra { number, width: shape.width, height: shape.height, pixels }),
+        None => tool.frame(id, scratch).map(Picture::Jpeg),
       },
-      Device::Android { tool, serial } => tool.frame(serial, scratch).map(|bytes| (Picture::Png, bytes)),
+      Device::Android { tool, serial } => tool.frame(serial, scratch).map(Picture::Png),
     }
   }
 
-  /// Touches one point.
-  pub fn tap(&self, x: f32, y: f32) -> Result<(), String> {
+  /// Keeps a finger on a place for `millis` milliseconds; a short time is a tap, a long one a long press.
+  pub fn press(&self, at: Place, size: (u32, u32), millis: u64) -> Result<(), String> {
     match self {
-      Device::Ios { id, scale, touch, .. } => touch.as_ref().ok_or(NO_TOUCH)?.tap(id, (x / scale).round() as u32, (y / scale).round() as u32),
-      Device::Android { tool, serial } => tool.tap(serial, x.round() as u32, y.round() as u32),
-    }
-  }
-
-  /// Drags from one point to another; `millis` is how long the drag took.
-  pub fn swipe(&self, from: (f32, f32), to: (f32, f32), millis: u64) -> Result<(), String> {
-    match self {
-      Device::Ios { id, scale, touch, .. } => {
-        let point = |(x, y): (f32, f32)| ((x / scale).round() as u32, (y / scale).round() as u32);
-        touch.as_ref().ok_or(NO_TOUCH)?.swipe(id, point(from), point(to))
+      Device::Ios { id, points, touch, .. } => {
+        let axe = touch.as_ref().ok_or(NO_TOUCH)?;
+        let (x, y) = place(at, *points);
+        if millis < LONG_PRESS {
+          axe.tap(id, x, y)
+        } else {
+          axe.hold(id, x, y, millis.min(3_000))
+        }
       }
       Device::Android { tool, serial } => {
-        let point = |(x, y): (f32, f32)| (x.round() as u32, y.round() as u32);
-        tool.swipe(serial, point(from), point(to), millis.clamp(50, 2_000))
+        let held = if millis < LONG_PRESS { 30 } else { millis.min(3_000) };
+        tool.hold(serial, place(at, size), held, size.0 > size.1)
       }
+    }
+  }
+
+  /// Drags from one place to another; `millis` is how long the drag took.
+  pub fn swipe(&self, from: Place, to: Place, size: (u32, u32), millis: u64) -> Result<(), String> {
+    let millis = millis.clamp(60, 1_000);
+    match self {
+      Device::Ios { id, points, touch, .. } => touch.as_ref().ok_or(NO_TOUCH)?.swipe(id, place(from, *points), place(to, *points), millis),
+      Device::Android { tool, serial } => tool.swipe(serial, place(from, size), place(to, size), millis, size.0 > size.1),
     }
   }
 
@@ -178,6 +199,14 @@ impl Device {
       Device::Android { tool, serial } => tool.shutdown(serial),
     }
   }
+}
+
+/// From how long a finger that stays put is a long press, in milliseconds.
+const LONG_PRESS: u64 = 450;
+
+/// The point of a screen of `size` that a place is.
+fn place(at: Place, size: (u32, u32)) -> (u32, u32) {
+  ((at.0.clamp(0., 1.) * size.0 as f32).round() as u32, (at.1.clamp(0., 1.) * size.1 as f32).round() as u32)
 }
 
 /// What is answered to a touch that cannot be sent.

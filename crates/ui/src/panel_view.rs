@@ -19,6 +19,7 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     notification::Notification,
+    progress::Progress,
     scroll::ScrollableElement as _,
     skeleton::Skeleton,
     spinner::Spinner,
@@ -576,6 +577,13 @@ fn tone_color(tone: Tone, cx: &App) -> Option<Hsla> {
   }
 }
 
+/// Whether `node` or something in it is the button `id`.
+fn holds_button(node: &Node, id: &str) -> bool {
+  let mut found = false;
+  node.walk(&mut |inner| found |= matches!(inner, Node::Button { id: button, .. } if button == id));
+  found
+}
+
 /// Draws one element of a view.
 fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> AnyElement {
   let palette = colors(cx);
@@ -616,7 +624,23 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         Gap::Medium => row.gap_3(),
         Gap::Large => row.gap_4(),
       };
-      row.when(*between, |row| row.justify_between()).when(*center, |row| row.justify_center()).when(*wrap, |row| row.flex_wrap()).into_any_element()
+      let row = row.when(*between, |row| row.justify_between()).when(*center, |row| row.justify_center()).when(*wrap, |row| row.flex_wrap());
+      // A list row with a button whose work is running fades, and says what is being done over a moving bar.
+      let working = data.slot.pending_row.as_ref().filter(|(id, label)| *between && !label.is_empty() && holds_button(node, id));
+      match working {
+        Some((id, label)) => v_flex()
+          .gap_1p5()
+          .child(row.opacity(0.4))
+          .child(
+            h_flex()
+              .gap_2()
+              .items_center()
+              .child(div().flex_1().child(Progress::new(SharedString::from(format!("working-{id}"))).loading(true).xsmall()))
+              .child(div().flex_none().text_xs().text_color(colors(cx).text_secondary).child(*label)),
+          )
+          .into_any_element(),
+        None => row.into_any_element(),
+      }
     }
     Node::Text { text, style, tone } => {
       let label = Label::new(text.clone());
