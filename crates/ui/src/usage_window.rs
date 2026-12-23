@@ -1,6 +1,7 @@
 //! The usage window: how much of their limits the assistants have taken, and what the session logs of this computer say was used and
 //! would cost at list prices.
 
+use crate::agent_accounts::Key;
 use crate::components::{segmented, Segment};
 use crate::theme::{colors, FONT_SIZE_SM};
 use crate::workspace::Workspace;
@@ -31,10 +32,14 @@ const DAYS: [usize; 4] = [1, 7, 30, 90];
 const FIVE_HOURS: u64 = 18_000;
 const WEEK: u64 = 604_800;
 
-/// An assistant the window tells about.
+/// One account of an assistant the window tells about.
 pub(crate) struct Assistant {
   pub agent: Agent,
   pub id: String,
+  /// The added account; `None` is the assistant's own sign-in.
+  pub account: Option<String>,
+  /// Which account this is, when the assistant has more than one.
+  pub label: Option<SharedString>,
   pub name: SharedString,
   pub icon: SharedString,
 }
@@ -68,7 +73,7 @@ pub(crate) fn own_homes() -> Vec<(Agent, PathBuf)> {
 pub(crate) struct UsageView {
   workspace: Entity<Workspace>,
   assistants: Vec<Assistant>,
-  limits: HashMap<String, Answer>,
+  limits: HashMap<Key, Answer>,
   homes: Vec<(Agent, PathBuf)>,
   logs: Arc<Mutex<Cache>>,
   /// The replies of the last 90 days; `None` while they are first being read.
@@ -87,7 +92,7 @@ impl UsageView {
   pub(crate) fn new(
     workspace: Entity<Workspace>,
     assistants: Vec<Assistant>,
-    limits: HashMap<String, Answer>,
+    limits: HashMap<Key, Answer>,
     homes: Vec<(Agent, PathBuf)>,
     logs: Arc<Mutex<Cache>>,
     cx: &mut Context<Self>,
@@ -213,7 +218,7 @@ impl UsageView {
     h_flex().flex_none().gap_2().items_center().flex_wrap().child(page).child(div().flex_1()).children(period).child(refresh)
   }
 
-  /// A card for each assistant that has answered, with a line for each of its limits.
+  /// A card for each account of the assistants, with a line for each of its limits.
   fn limits_page(&self, cx: &App) -> AnyElement {
     let palette = colors(cx);
     let now = now();
@@ -226,14 +231,17 @@ impl UsageView {
           .items_center()
           .font_weight(FontWeight::SEMIBOLD)
           .child(Icon::empty().path(assistant.icon.clone()).size_4())
-          .child(assistant.name.clone());
+          .child(assistant.name.clone())
+          .children(assistant.label.clone().map(|label| div().font_weight(FontWeight::NORMAL).text_color(palette.text_secondary).child(label)));
+        // The assistant's own sign-in goes by the assistant's id alone, an added account by both.
+        let of = assistant.account.as_ref().map_or_else(|| assistant.id.clone(), |account| format!("{}-{account}", assistant.id));
         let card = v_flex().px_3().py_2p5().gap_2().rounded_md().border_1().border_color(palette.border).child(head);
         // Without figures the card says why, so that an account that is signed in does not look forgotten.
         let note = |id: &str, text: &'static str| {
-          let id = SharedString::from(format!("limit-{id}-{}", assistant.id));
+          let id = SharedString::from(format!("limit-{id}-{of}"));
           div().id(id).test_support().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(text)
         };
-        let usage = match self.limits.get(&assistant.id)? {
+        let usage = match self.limits.get(&(assistant.id.clone(), assistant.account.clone()))? {
           Answer::Said(usage) => usage,
           Answer::Waiting => return Some(card.child(note("waiting", "Reading the limits…"))),
           Answer::Silent => {
@@ -247,7 +255,7 @@ impl UsageView {
           let limit = limit?;
           let again =
             (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| said.as_deref().and_then(|text| ws_conversation::reset_time(text, now)));
-          Some(limit_row(SharedString::from(format!("limit-{}-{title}", assistant.id)), title, limit.used, length, again, said.clone(), color, cx))
+          Some(limit_row(SharedString::from(format!("limit-{of}-{title}")), title, limit.used, length, again, said.clone(), color, cx))
         });
         Some(card.children(rows))
       })

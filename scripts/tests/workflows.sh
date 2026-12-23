@@ -12,11 +12,11 @@ assert_contains "pull_request:" "$ci" "CI runs on pull requests"
 for job in Lint "Test \${{ matrix.shard }}" Interface; do
   assert_contains "name: $job" "$ci" "CI exposes the $job check"
 done
-assert_contains "bash scripts/ci/test-workspace.sh full" "$ci" "CI runs the full workspace on macOS"
+assert_contains "bash scripts/ci/test-workspace.sh interface check" "$ci" "CI compiles the interface and its tests"
 # Catch configuration fragments that would violate the release workflow contract.
 assert_not_contains() { if [[ "$2" == *"$1"* ]]; then echo "FAIL: $3" >&2; failures=$((failures + 1)); fi; }
-assert_contains "runs-on: macos-15" "$ci" "CI builds the interface on macOS 15, the oldest system the app supports (LSMinimumSystemVersion), whose runners are plentiful"
-assert_contains "runs-on: ubuntu-24.04" "$ci" "CI lints and tests the core crates on Linux, where runners start at once"
+assert_not_contains "runs-on: macos" "$ci" "no commit waits for a macOS runner"
+assert_contains "runs-on: ubuntu-24.04" "$ci" "CI runs on Linux, where runners start at once"
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"
 assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
 assert_not_contains "rust-cache" "$(cat .github/workflows/platforms.yml .github/workflows/quality.yml)" \
@@ -36,8 +36,11 @@ assert_contains "github.ref_name == github.event.repository.default_branch" "$te
 prepare_job="$(sed -n '/^  prepare:$/,/^  release:$/p' <<<"$release")"
 assert_not_contains "needs:" "$prepare_job" "preparation runs beside the tests"
 assert_contains "needs: prepare" "$release" "platform builds wait for preparation only; publishing waits for the tests"
-assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
-assert_not_contains "macos" "$test_job" "release asks for no macOS runner to repeat the tests CI already ran"
+assert_contains "needs: [prepare, test, macos, platforms, release]" "$release" "publishing waits for the version, every test and every platform build"
+macos_job="$(sed -n '/^  macos:$/,/^  platforms:$/p' <<<"$release")"
+assert_contains "runs-on: macos-15" "$macos_job" "the release tests on macOS 15, the oldest system the app supports (LSMinimumSystemVersion)"
+assert_contains "bash scripts/ci/test-workspace.sh full" "$macos_job" "the release runs the full workspace, interface included"
+assert_contains "uses: ./.github/workflows/platforms.yml" "$release" "the release tests the platform behaviour on Linux and Windows"
 assert_contains "workflows: [CI, Release]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
 assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
@@ -106,6 +109,7 @@ assert_not_contains "pull_request:" "$quality" "coverage and fuzzing do not run 
 assert_not_contains "push:" "$quality" "coverage and fuzzing do not run per push"
 
 platforms="$(cat .github/workflows/platforms.yml)"
+assert_contains "workflow_call:" "$platforms" "the release can run the platform tests"
 assert_contains "runs-on: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"
 assert_contains "platform_smoke" "$platforms" "the terminal is exercised on ConPTY"
 assert_contains "test-linux-desktop.sh" "$platforms" "Linux is started under X11 and Wayland"

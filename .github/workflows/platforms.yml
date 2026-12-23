@@ -1,5 +1,5 @@
 # The parts that differ between systems, on Windows and Linux: the pseudo-terminal, the credential store, paths and processes, and
-# whether the app starts at all. macOS is covered in full by ci.yml. The release does not wait for this workflow; what is not
+# whether the app starts at all. macOS is covered in full by release.yml, which also calls this workflow; what is not
 # validated is listed in apps/gcode-web/guide/platforms.md.
 #
 # No Rust cache here on purpose: the repository has 10 GB of cache and drops the oldest entries beyond that. These builds are
@@ -8,9 +8,10 @@
 name: Platforms
 
 # Not run per change: with no cache a run takes 15 to 25 minutes, and the checks of a commit are meant to be done in one to two
-# minutes. It runs once a week, and from the Actions tab (Run workflow) before a release or after a change to the terminal, the
-# credential store or the start of the app.
+# minutes. It runs as part of every release, once a week, and from the Actions tab (Run workflow) after a change to the terminal,
+# the credential store or the start of the app.
 on:
+  workflow_call:
   schedule:
     - cron: "11 4 * * 3"
   workflow_dispatch:
@@ -21,7 +22,7 @@ permissions:
 concurrency:
   group: platforms-${{ github.workflow }}-${{ github.ref }}
   # A newer run replaces the older one, pushes to main included: these jobs are slow, and one that hangs must not keep the next
-  # commit waiting. The release does not depend on this workflow, so a cancelled run blocks nothing.
+  # commit waiting. A release calls this workflow under its own name, so it is in a group of its own.
   cancel-in-progress: true
 
 env:
@@ -36,11 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install the desktop libraries and test services
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake pkg-config libasound2-dev libfontconfig-dev libvulkan-dev \
-            libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev \
-            xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
+        run: bash scripts/ci/install-linux-libraries.sh xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
       - run: rustup toolchain install
       - name: Do not optimize the dependencies
         run: |

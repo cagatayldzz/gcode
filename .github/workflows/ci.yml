@@ -1,5 +1,5 @@
 # Keep independent lint, test and interface results visible on each change. Lint also runs the release-script and formatting checks,
-# which fail within seconds. Only the interface job needs a macOS runner.
+# which fail within seconds. Every job runs on Linux, where runners start at once; what needs a particular system is tested by the release.
 
 name: CI
 
@@ -64,21 +64,20 @@ jobs:
       - name: Test core packages
         run: bash scripts/ci/test-workspace.sh core test ${{ matrix.shard }}
 
-  # The interface needs the platform's graphics stack, so it is the one job that waits for a macOS runner. It is kept whole: splitting
-  # it made every part compile the same dependencies again, which is most of the time, and queued more jobs on the few macOS runners.
+  # The interface is only compiled here, with its tests: they are written for macOS keys and behavior, so the release runs them there.
   interface:
     name: Interface
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - name: Install the desktop libraries
+        run: bash scripts/ci/install-linux-libraries.sh
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: core-macos
+          shared-key: ci-interface-linux
           cache-on-failure: true
-          # The workspace's own crates are left out of the cache: restoring them took longer than building them.
-          cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test the full workspace, including the headless interface
-        run: bash scripts/ci/test-workspace.sh full
+      - name: Compile the interface and its tests
+        run: bash scripts/ci/test-workspace.sh interface check

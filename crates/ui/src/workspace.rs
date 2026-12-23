@@ -424,6 +424,8 @@ pub struct Workspace {
   usage: std::collections::HashMap<crate::agent_accounts::Key, Option<ws_conversation::Usage>>,
   /// Asks the assistants again every few minutes.
   _usage: Task<()>,
+  /// The questions about every account that the usage window asked for.
+  _usage_now: Task<()>,
   /// The full name behind each agent sign-in that says it, by the agent's id and the id of an added account.
   account_names: std::collections::HashMap<crate::agent_accounts::Key, String>,
   /// Reads the names again; a newer reading replaces it.
@@ -854,6 +856,7 @@ impl Workspace {
       device_split: false,
       usage: Default::default(),
       _usage: Self::watch_usage(usage_button::FIRST, cx),
+      _usage_now: Task::ready(()),
       account_names: Default::default(),
       _account_names: Task::ready(()),
       usage_logs: Default::default(),

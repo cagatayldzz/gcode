@@ -31,9 +31,34 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/release/release.sh priority
 
-  # Test the core packages beside preparation and the platform builds; nothing is published until they pass. The full workspace,
-  # interface included, is not tested again here: `prepare` refuses a commit whose CI has not passed it on macOS, and macOS runners
-  # are too scarce to ask for one twice.
+  # What depends on the system is tested here and not on every commit: the full workspace, interface included, on macOS, and the
+  # platform behavior on Linux and Windows. Nothing is published until all of it passes.
+  macos:
+    name: Tests / macOS
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CI_CARGO_FLAGS: --locked --config profile.dev.package."*".opt-level=0 --config profile.dev.package."*".debug=false
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: core-macos
+          cache-on-failure: true
+          # The workspace's own crates are left out of the cache: restoring them took longer than building them.
+          cache-workspace-crates: false
+      - name: Test the full workspace, including the headless interface
+        run: bash scripts/ci/test-workspace.sh full
+
+  platforms:
+    name: Tests / platforms
+    if: github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/platforms.yml
+
+  # Test the core packages beside preparation and the platform builds.
   test:
     name: Tests / core
     if: github.ref_name == github.event.repository.default_branch
@@ -156,7 +181,7 @@ jobs:
   # Check every archive, write the checksums, then create the GitHub release.
   publish:
     name: Verify and publish
-    needs: [prepare, test, release]
+    needs: [prepare, test, macos, platforms, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Creating the release and its tag writes to the repository; the attestation is signed with the workflow's identity.

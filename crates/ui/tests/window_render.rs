@@ -2381,6 +2381,16 @@ fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("limit-silent-claude").is_some(), "the card of the own sign-in was asked");
     assert!(window.try_find("limit-silent-claude-2").is_some(), "the card of the added account was asked");
+    fs::write(data.path().join("used"), "42").unwrap();
+    window.click("usage-refresh", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The rows of figures cannot be looked up, so the notes going away is what shows that each account got its figures.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_none(), "the figures of the own sign-in");
+    assert!(window.try_find("limit-silent-claude-2").is_none(), "the figures of the added account");
   })
   .unwrap();
 }

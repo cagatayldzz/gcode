@@ -2,14 +2,19 @@
 # Run the same Rust coverage in CI and release. New workspace members are included by default.
 set -euo pipefail
 
-# The Linux core runner lacks the native GUI dependencies. The macOS workspace job covers these packages.
+# The core runners lack the native GUI dependencies, so these packages have their own selection.
+interface=(ws-app ws-desktop ws-simulations ws-ui)
 excluded=()
 case "$1" in
-  core) excluded=(ws-app ws-desktop ws-simulations ws-ui) ;;
-  full) ;;
-  *) echo "Expected core or full workspace coverage." >&2; exit 2 ;;
+  core) excluded=("${interface[@]}") ;;
+  full | interface) ;;
+  *) echo "Expected core, interface or full workspace coverage." >&2; exit 2 ;;
 esac
 selection=(--workspace)
+if [[ "$1" == interface ]]; then
+  selection=()
+  for name in "${interface[@]}"; do selection+=(-p "$name"); done
+fi
 # An empty array is unbound in the Bash 3.2 that macOS ships, so expand it only when it has elements.
 for name in ${excluded[@]+"${excluded[@]}"}; do selection+=(--exclude "$name"); done
 
@@ -37,6 +42,7 @@ fi
 # Split CI's profile overrides into flags without evaluating them as shell code.
 read -r -a flags <<<"${CI_CARGO_FLAGS:---locked}"
 case "${2:-test}" in
+  check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
   lint) cargo clippy "${flags[@]}" "${selection[@]}" --all-targets -- -D warnings ;;
   test) cargo test "${flags[@]}" "${selection[@]}" ;;
   # Only that it compiles: what the oldest supported compiler is asked.
