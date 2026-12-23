@@ -82,10 +82,8 @@ pub struct Sync {
 fn has_work_for_default(repository: &Repository, remote: &str, head: Option<&git2::Reference>) -> bool {
   let prefix = format!("refs/remotes/{remote}/");
   // A clone records the default branch in the remote's HEAD; a remote added by hand has none, hence the usual names.
-  let pointed = repository
-    .find_reference(&format!("{prefix}HEAD"))
-    .ok()
-    .and_then(|reference| reference.symbolic_target().ok().flatten().map(str::to_string));
+  let pointed =
+    repository.find_reference(&format!("{prefix}HEAD")).ok().and_then(|reference| reference.symbolic_target().ok().flatten().map(str::to_string));
   let base = pointed
     .into_iter()
     .chain(["main", "master", "develop"].map(|name| format!("{prefix}{name}")))

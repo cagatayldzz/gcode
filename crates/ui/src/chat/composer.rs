@@ -243,11 +243,8 @@ impl Chat {
 
   /// What a click on an attachment does: a picture shows large here, a video and a folder open in the system, a file in the app.
   pub(super) fn open_attachment(&self, path: PathBuf, cx: &mut Context<Self>) -> crate::attachment_view::TileAction {
-    Rc::new(cx.listener(move |this, _, _, cx| match Kind::of(&path) {
-      Kind::Image => {
-        this.preview = Some(path.clone());
-        cx.notify();
-      }
+    Rc::new(cx.listener(move |_, _, _, cx| match Kind::of(&path) {
+      Kind::Image => cx.emit(ChatEvent::ShowImage(path.clone())),
       Kind::Video => cx.open_with_system(&path),
       Kind::File => cx.emit(ChatEvent::Open(path.clone())),
       Kind::Folder => cx.reveal_path(&path),
