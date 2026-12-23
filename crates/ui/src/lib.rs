@@ -115,7 +115,7 @@ mod theme;
 mod theme_editor;
 pub use theme::{contrast_of, contrast_ratio, palette_contrast};
 mod tool_updates;
-pub use tool_updates::enable_tool_updates;
+pub use tool_updates::{enable_tool_updates, update_summary};
 mod trust_list;
 mod turn_files;
 mod updates;

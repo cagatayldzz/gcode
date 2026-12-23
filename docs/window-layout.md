@@ -151,8 +151,10 @@ are listed on the card beside a conversation, with a row that adds one; each run
 deleted from its menu.
 
 **Assistant updates** (`tool_updates.rs`). When a newer version of an assistant program is published (asked of the npm
-registry every six hours), a round blue badge on the rail above the profile (the program's mark, as the app's own update badge) installs
-it with the program's own `update` command, showing a spinner meanwhile.
+registry every six hours), an "Agent updates" card stands under the list of sessions (`workspace/tool_update_card.rs`). A click
+opens the offers over it: each with its versions and command, an Update button, "Update all" and "Skip these versions" (saved in the
+preferences). The programs install with their own `update` command. Closing the card hides those offers until the next start or a
+newer version. In views without the list, a round blue badge on the rail above the profile stands for each offer instead.
 
 **Activity statuses.** The list at the right of the Activity page has them in the order of the flow (Draft, Working, Needs approval, Code changed, Merged, Done), counts the conversations of each and shows one alone.
 
@@ -224,8 +226,11 @@ stays while another conversation works in the same repository.
 
 **Conversation view** (`chat.rs` and `chat/`): `process`, `turns`, `requests`, `composer`, `header`, `session`.
 
-**Messages and pictures.** A dropped, chosen or captured picture waits as a numbered thumbnail, and its `[Image #N]` mark is typed
-at the cursor (`image_marks.rs`). Every message and answer can be replied to. The last message can be taken back (*Undo send*)
+**Messages and attachments** (`attachment_view.rs`). Everything dropped, chosen or captured (pictures, videos, files and
+folders) waits as a numbered tile, and its `[Image #N]`, `[Video #N]`, `[File #N]` or `[Folder #N]` mark is typed at the cursor
+(`attachment_marks.rs`). The marks are underlined inline tokens in the box and underlined text in a sent message; resting on one
+shows a small preview. A video's still picture is made by Quick Look on macOS; elsewhere it shows its icon. A sent message lists
+what is attached as `@path` mentions in its last paragraph, in the order of the marks. Every message and answer can be replied to. The last message can be taken back (*Undo send*)
 until a tool runs for it: the assistant's process is ended and the message returns to the box. A session with earlier messages is
 told with the next one that the message was withdrawn.
 

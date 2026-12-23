@@ -35,6 +35,8 @@ impl Workspace {
       .child(self.render_threads_toolbar(cx))
       // The shared row fills itself with the content color; this column has the color of the rail.
       .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx).bg(rail))
+      // Under the list, so that it stays in view however far the sessions are scrolled.
+      .children(self.render_tool_update_card(cx))
   }
 
   /// What the column shows when no thread is listed: the reason (nothing archived, a search or project without a match, no thread yet)

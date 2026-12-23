@@ -23,7 +23,8 @@ Everything gCode owns lives in one data directory:
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
-├── attachments/<time>-<name>   copies of the pictures dropped on a message box, so that a sent message still shows them after the dropped file is gone
+├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone
+├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
 ├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)
 ├── backup_settings.json     the destination, schedule, retention and options of automatic backups (see backup.md)

@@ -111,7 +111,7 @@ pub(crate) fn toggle_favorite(favorites: &mut Vec<String>, key: String) {
 }
 
 /// The logo of an assistant: its own in the accent color, else a plain mark in a quiet one.
-fn agent_icon(icon: Option<&str>, cx: &App) -> Icon {
+pub(crate) fn agent_icon(icon: Option<&str>, cx: &App) -> Icon {
   let color = if icon.is_some_and(|icon| icon.starts_with("assistants/")) { cx.theme().warning } else { cx.theme().muted_foreground };
   Icon::empty().path(icon.unwrap_or("icons/bot.svg").to_string()).text_color(color)
 }

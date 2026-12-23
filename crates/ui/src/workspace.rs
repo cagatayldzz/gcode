@@ -146,6 +146,8 @@ mod search;
 mod side_views;
 mod snippets;
 mod terminals;
+// The card under the list of sessions that offers newer assistant programs.
+mod tool_update_card;
 mod trust;
 
 use file_actions::FileActions;

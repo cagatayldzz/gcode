@@ -2,7 +2,7 @@
 
 use gpui_kit::{
   component::{h_flex, ActiveTheme as _, Icon},
-  App, Div, Hsla, ParentElement as _, Styled as _,
+  rems, App, Div, Hsla, ParentElement as _, Rems, Styled as _,
 };
 use serde::Deserialize;
 use std::{collections::HashMap, path::Path, sync::LazyLock};
@@ -124,12 +124,18 @@ fn svg_for(name: &str) -> Option<&'static str> {
 
 /// Draw the SVG in the shared file slot used by the Explorer, breadcrumb, and editor tabs.
 pub(crate) fn render(path: &Path, cx: &App) -> Div {
+  sized(path, rems(1.), cx)
+}
+
+/// The same icon in a slot of another size, such as the middle of an attachment tile.
+pub(crate) fn sized(path: &Path, size: Rems, cx: &App) -> Div {
   let theme = cx.theme();
-  let slot = h_flex().size_4().flex_none().justify_center().items_center();
+  let slot = h_flex().size(size).flex_none().justify_center().items_center();
   let name = path.file_name().and_then(|name| name.to_str()).map(str::to_ascii_lowercase);
   let svg = name.as_deref().and_then(svg_for);
   let Some(svg) = svg else {
-    return slot.child(Icon::empty().path("icons/file-text.svg").size_3().text_color(theme.muted_foreground));
+    // The plain page is drawn a little smaller than the file-type marks, which have room around them.
+    return slot.child(Icon::empty().path("icons/file-text.svg").size(size * 0.75).text_color(theme.muted_foreground));
   };
   // SVG masks receive the same appearance-aware colors in every file list.
   let color = if svg == "file-icons/astro.svg" {
@@ -137,5 +143,5 @@ pub(crate) fn render(path: &Path, cx: &App) -> Div {
   } else {
     name.as_deref().and_then(|name| color_for(path, name, theme.is_dark())).unwrap_or(theme.muted_foreground)
   };
-  slot.child(Icon::empty().path(svg).size_4().text_color(color))
+  slot.child(Icon::empty().path(svg).size(size).text_color(color))
 }
