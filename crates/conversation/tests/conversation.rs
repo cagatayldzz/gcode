@@ -78,31 +78,31 @@ fn a_conversation_goes_from_draft_to_done() {
   assert_eq!(conversation.board_status(), Status::Draft);
   conversation.said("do it");
   assert_eq!(conversation.board_status(), Status::Working);
-  assert!(!conversation.mergeable() && !conversation.awaits_user());
+  assert!(!conversation.approvable() && !conversation.awaits_user());
   // A question in the middle of the turn waits for the user, and the answer lets the work go on.
   let request = Request { id: "1".into(), tool: "Bash".into(), summary: "ls".into(), input: Default::default(), suggestions: Default::default() };
   conversation.apply(Event::Permission(request));
   assert_eq!(conversation.board_status(), Status::Approval);
-  assert!(conversation.awaits_user() && !conversation.mergeable(), "answering is not approving the work");
+  assert!(conversation.awaits_user() && !conversation.approvable(), "answering is not approving the work");
   conversation.waiting.clear();
   assert_eq!(conversation.board_status(), Status::Working);
   turn(&mut conversation, Some("a.rs"));
   assert_eq!(conversation.board_status(), Status::Changed);
-  assert!(conversation.mergeable() && conversation.awaits_user());
+  assert!(conversation.approvable() && conversation.awaits_user());
   // Talking about it does not approve it.
   turn(&mut conversation, None);
   assert_eq!(conversation.board_status(), Status::Changed);
-  conversation.merging = true;
-  assert_eq!(conversation.board_status(), Status::Merged);
-  assert!(!conversation.mergeable() && !conversation.awaits_user(), "it is approved once");
-  conversation.merging = false;
+  conversation.pushing = true;
+  assert_eq!(conversation.board_status(), Status::PullRequest);
+  assert!(!conversation.approvable() && !conversation.awaits_user(), "it is approved once");
+  conversation.pushing = false;
   conversation.said("more");
   conversation.settle();
   assert!(conversation.changed && conversation.board_status() == Status::Working, "work that goes on is not done");
   conversation.working = false;
   conversation.settle();
   assert_eq!(conversation.board_status(), Status::Done);
-  assert!(!conversation.mergeable() && conversation.loose_files().is_empty());
+  assert!(!conversation.approvable() && conversation.loose_files().is_empty());
   turn(&mut conversation, None);
   assert_eq!(conversation.board_status(), Status::Done, "talk leaves nothing to approve");
   turn(&mut conversation, Some("a.rs"));
@@ -179,7 +179,7 @@ fn work_on_a_branch_waits_to_be_merged() {
   conversation.branch_name = Some("ab-7".into());
   assert_eq!(conversation.own_branch(), Some("ab-7"));
   assert!(conversation.open_branch().is_none());
-  conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false });
+  conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false, pushed: false, pull_request: None });
   save(folder.path(), &conversation).unwrap();
   let mut loaded = load_all(folder.path()).remove(0);
   assert_eq!(loaded.board_status(), Status::Changed);

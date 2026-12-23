@@ -53,6 +53,33 @@ pub fn push(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
   })
 }
 
+/// Pushes one local branch to `origin` and makes that its upstream, whether or not the folder shows it. Nothing is checked out.
+/// Credentials and progress work as in [`push`].
+pub fn push_branch(path: &Path, branch: &str, credentials: Option<&Credentials>, mut on_progress: impl FnMut(&str)) -> Result<String, String> {
+  // The full name keeps a branch called like an option or a tag from being read as one.
+  let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+  with_login(path, credentials, |credentials| {
+    finish(run_git(path, &["push", "--set-upstream", "origin", &refspec], credentials, &mut on_progress)?, "git push failed.")
+  })
+}
+
+/// Whether `origin`, as last fetched, has the work of `branch` in `base` or in its default branch: by a merge, or by a squash or
+/// rebase, after which merging the branch again would bring nothing.
+pub fn merged_on_remote(path: &Path, branch: &str, base: &str) -> bool {
+  let Ok(repository) = Repository::discover(path) else { return false };
+  let tip = repository.find_branch(branch, git2::BranchType::Local).and_then(|branch| branch.get().peel_to_commit());
+  let Ok(tip) = tip else { return false };
+  [format!("refs/remotes/origin/{base}"), "refs/remotes/origin/HEAD".to_string()].iter().any(|name| {
+    let Ok(target) = repository.find_reference(name).and_then(|reference| reference.peel_to_commit()) else { return false };
+    if target.id() == tip.id() || repository.graph_descendant_of(target.id(), tip.id()).unwrap_or(false) {
+      return true;
+    }
+    // A squash leaves no trace in the history, so the content is compared instead.
+    let Ok(mut merged) = repository.merge_commits(&target, &tip, None) else { return false };
+    !merged.has_conflicts() && merged.write_tree_to(&repository).is_ok_and(|tree| tree == target.tree_id())
+  })
+}
+
 /// Fetches the remote of the current branch (`git fetch`). Changes nothing in the working tree.
 pub fn fetch(path: &Path, credentials: Option<&Credentials>, mut on_progress: impl FnMut(&str)) -> Result<String, String> {
   with_login(path, credentials, |credentials| finish(run_git(path, &["fetch"], credentials, &mut on_progress)?, "git fetch failed."))

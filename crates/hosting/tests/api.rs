@@ -7,8 +7,8 @@ use std::{
   thread,
 };
 use ws_hosting::{
-  branch_protection, check_access, create_pull_request, current_name, default_branch, pull_requests, repositories, repository_request, verify,
-  Account, Connection, NewPullRequest, Provider, RepoRef, TokenAccess,
+  branch_protection, check_access, create_pull_request, current_name, default_branch, merge_pull_request, pull_requests, repositories,
+  repository_request, verify, Account, Connection, NewPullRequest, Provider, RepoRef, TokenAccess,
 };
 
 struct Request {
@@ -767,4 +767,24 @@ fn a_review_the_token_may_not_send_says_so_and_a_removed_line_is_on_the_left() {
   assert_eq!(body["comments"][0]["side"], "LEFT");
   let azure = connection(Provider::AzureDevOps, "http://127.0.0.1:9", Some("octo"));
   assert!(ws_hosting::pull_request_diff(&azure, &github_repo(), 7).unwrap_err().message.contains("not available"));
+}
+
+/// A merge asks for one commit of the pushed head, and falls back to a merge commit where squashing is turned off.
+#[test]
+fn github_merges_a_pull_request_at_the_pushed_commit() {
+  let tries = std::sync::atomic::AtomicUsize::new(0);
+  let (base, requests) = serve(move |method, target| match (method, target) {
+    ("PUT", "/api/v3/repos/octo/app/pulls/8/merge") => match tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+      0 => (405, r#"{"message":"Squash merges are not allowed on this repository."}"#.into()),
+      _ => (200, r#"{"merged":true}"#.into()),
+    },
+    _ => (404, "{}".into()),
+  });
+  let github = connection(Provider::GitHub, &base, None);
+
+  merge_pull_request(&github, &github_repo(), 8, "abc123").unwrap();
+
+  let (first, second) = (requests.recv().unwrap(), requests.recv().unwrap());
+  assert!(first.body.contains(r#""merge_method":"squash""#) && first.body.contains(r#""sha":"abc123""#), "{}", first.body);
+  assert!(second.body.contains(r#""merge_method":"merge""#), "{}", second.body);
 }

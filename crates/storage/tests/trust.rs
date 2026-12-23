@@ -183,3 +183,18 @@ fn a_grant_written_by_hand_counts_when_the_file_is_read_again() {
   assert!(trust.allows("TOKEN", Path::new("/work/app"), ProcessKind::Shell));
   assert!(!trust.allows("TOKEN", Path::new("/work/app"), ProcessKind::Script));
 }
+
+/// The confirmation of full access is kept, and goes with the trust of its project.
+#[test]
+fn full_access_is_confirmed_once_and_forgotten_with_trust() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("trust.json");
+  let mut trust = ws_storage::Trust::default();
+  trust.trust(std::path::Path::new("/work"));
+  trust.confirm_full_access(std::path::Path::new("/work"));
+  trust.save(&file).unwrap();
+  let mut saved = ws_storage::Trust::load(&file);
+  assert!(saved.full_access_confirmed(std::path::Path::new("/work")));
+  saved.distrust(std::path::Path::new("/work"));
+  assert!(!saved.full_access_confirmed(std::path::Path::new("/work")));
+}

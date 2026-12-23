@@ -74,8 +74,9 @@ the ordered migrations (`migrations[n]` turns version `n` into `n + 1`) and the 
 - When a migration changes the content, the original is copied to `<name>.v<old>.bak` first, once.
 - If a corrupt primary was moved aside, reopening before the next save reads the last backup again. The repair keeps unknown
   top-level keys from that backup.
-- A save keeps the top-level keys this build does not know, and never lowers the version, so a newer build loses nothing. Keys inside
-  nested objects are not preserved.
+- A save keeps the keys this build does not know, at the top and inside nested objects, and never lowers the version, so a newer
+  build loses nothing. Each `Schema` declares the layout of its nested values (`nested`, `ws_storage::Shape`); a new field of a nested
+  object must be added there too, or a value the app removes would come back.
 - `secrets.json` (a list at its root) is not versioned, so builds from before versions can still read it. Editor recovery snapshots,
   the index cache and the config folder of a project are not versioned either.
 
@@ -334,3 +335,10 @@ Terminals are not restored: a project opens with one new shell. Earlier versions
 (`ws_storage::TerminalLayouts`); the file is no longer read or written, and a backup still carries an existing one when the terminals
 section is chosen. The live arrangement is bounded (12 tabs, 24 panes, 4 levels of splits): a new tab or split beyond that is refused
 with a notification.
+
+## Conversations
+
+Each conversation is one file, `conversations/<id>.json` (mode 0600), with its format in `version` (`TRANSCRIPT_VERSION`). It is written
+through a temporary file of its own that is synced before it takes the file's place. Fields a newer build added are kept. A file that
+is damaged or of a newer format is left as it is and reported in a notification; a newer one is never replaced, and one that was
+damaged while its conversation was open is renamed to `<id>.damaged-<time>.json` before the conversation is saved again.

@@ -16,7 +16,7 @@ use crate::mentions::{is_picture, readable_title, split_pictures};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
-  components::status_look,
+  components::{approval_look, status_look},
   message_box::{attach_button, message_card_with},
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
@@ -402,10 +402,10 @@ impl Chat {
     }
   }
 
-  /// Shows that the approved work is on its way to the base, or that this ended.
-  pub fn set_merging(&mut self, merging: bool, cx: &mut Context<Self>) {
-    if self.conversation.merging != merging {
-      self.conversation.merging = merging;
+  /// Shows that the approved work is on its way to the remote, or that this ended.
+  pub fn set_pushing(&mut self, pushing: bool, cx: &mut Context<Self>) {
+    if self.conversation.pushing != pushing {
+      self.conversation.pushing = pushing;
       cx.notify();
     }
   }
@@ -427,7 +427,21 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// The work is merged, or there was none: the conversation is done by itself.
+  /// The branch of the work is on the remote.
+  pub fn mark_pushed(&mut self, cx: &mut Context<Self>) {
+    self.conversation.pushed();
+    self.changed(cx);
+  }
+
+  /// Remembers the pull request that was opened for its branch.
+  pub fn set_pull_request(&mut self, number: u64, cx: &mut Context<Self>) {
+    if let Some(branch) = &mut self.conversation.branch {
+      branch.pull_request = Some(number);
+      self.changed(cx);
+    }
+  }
+
+  /// The work is merged, or there was none: nothing waits any longer.
   pub fn settle(&mut self, cx: &mut Context<Self>) {
     self.conversation.settle();
     if !self.conversation.working {
@@ -437,7 +451,7 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Remembers the branch the work was committed to, or that it was merged.
+  /// Remembers the branch the work was committed to.
   pub fn set_branch(&mut self, branch: ws_conversation::WorkBranch, cx: &mut Context<Self>) {
     self.conversation.branch = Some(branch);
     self.changed(cx);

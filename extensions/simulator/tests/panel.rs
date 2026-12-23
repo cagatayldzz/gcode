@@ -21,13 +21,14 @@ impl Host for NoHost {
 /// Devices that exist only in memory; what was opened and deleted is recorded.
 struct Devices {
   android_available: bool,
+  android_running: bool,
   log: Mutex<Vec<String>>,
 }
 
 impl Devices {
   /// A stand-in with one iOS device and, when `android_available`, one Android device.
   fn new(android_available: bool) -> Arc<Self> {
-    Arc::new(Self { android_available, log: Mutex::default() })
+    Arc::new(Self { android_available, android_running: false, log: Mutex::default() })
   }
 
   /// What was done so far.
@@ -71,6 +72,19 @@ impl Backend for Devices {
 
   fn open_android(&self, name: &str) -> Result<(), String> {
     self.log.lock().unwrap().push(format!("open android:{name}"));
+    Ok(())
+  }
+
+  fn running_android(&self) -> Vec<String> {
+    if self.android_running {
+      vec!["Pixel_API_35".into()]
+    } else {
+      Vec::new()
+    }
+  }
+
+  fn stop_android(&self, name: &str) -> Result<(), String> {
+    self.log.lock().unwrap().push(format!("stop android:{name}"));
     Ok(())
   }
 
@@ -229,4 +243,25 @@ fn a_device_button_marks_its_row_while_it_works() {
   assert_eq!(panel.pending_row(&delete).as_deref(), Some("delete:android:Pixel_API_35"));
   assert_eq!(panel.pending(&delete), Some("Deleting…"));
   assert_eq!(panel.pending_row(&Event::Click("refresh".into())), None);
+}
+
+/// A running Android device can be stopped and restarted from its row, and is not offered for deletion.
+#[test]
+fn a_running_android_device_is_stopped_and_restarted() {
+  let devices = Arc::new(Devices { android_available: true, android_running: true, log: Mutex::default() });
+  let mut panel = SimulatorPanel::new(devices.clone());
+  send(&mut panel, Event::Init);
+  let mut buttons = Vec::new();
+  panel.view().page.expect("the panel has a page").walk(&mut |node| {
+    if let Node::Button { id, .. } = node {
+      buttons.push(id.clone());
+    }
+  });
+  assert!(buttons.contains(&"stop:android:Pixel_API_35".into()) && buttons.contains(&"restart:android:Pixel_API_35".into()));
+  assert!(!buttons.contains(&"delete:android:Pixel_API_35".into()));
+  send(&mut panel, Event::Click("stop:android:Pixel_API_35".into()));
+  // A restart turns the device off and then shows it, which starts it again.
+  let effects = send(&mut panel, Event::Click("restart:android:Pixel_API_35".into()));
+  assert!(matches!(effects.as_slice(), [Effect::ShowDevice { id, .. }] if id == "android:Pixel_API_35"));
+  assert_eq!(devices.log(), ["stop android:Pixel_API_35", "stop android:Pixel_API_35"]);
 }

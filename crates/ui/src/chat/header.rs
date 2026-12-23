@@ -62,17 +62,18 @@ impl Chat {
       )
   }
 
-  /// The button that approves the changed code and has it merged. It is there only while the code waits for that.
+  /// The button that approves the changed code or its pull request. It is there only while one of them waits for that.
   pub(super) fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    self.conversation.mergeable().then(|| {
+    self.conversation.approvable().then(|| {
+      let (label, icon) = approval_look(&self.conversation);
       Button::new("chat-approve")
         .outline()
         .small()
         .h_7()
         .rounded_md()
         .cursor_pointer()
-        .icon(Icon::empty().path("icons/git-merge.svg").text_color(cx.theme().success))
-        .label("Approve and merge")
+        .icon(Icon::empty().path(icon).text_color(cx.theme().success))
+        .label(label)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve)))
         .into_any_element()
     })
