@@ -129,9 +129,10 @@ pub(crate) struct Chat {
   scroll: ScrollHandle,
   /// The smooth scroll to the end, while it runs.
   glide: Option<Task<()>>,
-  /// Whether the list stays at its end as it grows, and where it was scrolled when last drawn (see `follow.rs`).
+  /// Whether the list stays at its end as it grows, and where it was scrolled when last laid out (see `follow.rs`). The drawing of the
+  /// list writes the latter, after it has moved to the end.
   following: bool,
-  last_offset: Pixels,
+  last_offset: std::rc::Rc<std::cell::Cell<Pixels>>,
   /// The turns whose tool calls the user unfolded, by the position of their first entry.
   open_turns: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
@@ -337,7 +338,7 @@ impl Chat {
       scroll,
       glide: None,
       following: true,
-      last_offset: Pixels::ZERO,
+      last_offset: Default::default(),
       open_turns: HashSet::new(),
       open_thoughts: HashSet::new(),
       heard: Instant::now(),
@@ -397,7 +398,7 @@ impl Chat {
   /// Shows the newest message: the list goes to its end and stays there while late content, such as a long reply, is laid out.
   pub fn stick_to_end(&mut self) {
     self.following = true;
-    self.last_offset = self.scroll.offset().y;
+    self.last_offset.set(self.scroll.offset().y);
     self.scroll.scroll_to_bottom();
   }
 
@@ -423,6 +424,8 @@ impl Chat {
     let nothing = message.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
     // While a question waits, what is written is the answer to it, as in the terminal.
     if self.answer_in_words(&message, window, cx) {
+      // What the user sends is shown, wherever they were reading.
+      self.stick_to_end();
       return;
     }
     if nothing {
@@ -433,6 +436,8 @@ impl Chat {
       cx.emit(ChatEvent::Elsewhere(String::new()));
       return;
     }
+    // What the user sends is shown, wherever they were reading, also when it waits for the running turn.
+    self.stick_to_end();
     // What is attached goes as mentions of the files, after the text.
     message = with_attachments(message, &std::mem::take(&mut self.attachments), &self.conversation.folder);
     self.input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -513,7 +518,7 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Keeps a name for the branch of the work. Nothing was said or done, so the messages stay where they are scrolled to.
+  /// Keeps a name for the branch of the work. The lists that show the conversation have nothing new to read.
   pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
     self.conversation.branch_name = Some(name);
     if let Err(error) = save(&self.store, &self.conversation) {
@@ -525,8 +530,7 @@ impl Chat {
   /// Names the branch of its work as the user asked.
   pub fn name_branch(&mut self, name: &str, cx: &mut Context<Self>) {
     self.conversation.name_branch(name);
-    // Nothing was said or done, so the messages stay where they are scrolled to.
-    self.rename(cx);
+    self.changed(cx);
   }
 
   /// Sets the conversation aside, or brings it back to the active list.
@@ -535,12 +539,12 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Saves, and tells the lists that show the conversation.
-  fn changed(&mut self, cx: &mut Context<Self>) {
+  /// Saves, and tells the lists that show the conversation. The messages stay where they are scrolled to: only `following`, which the
+  /// user's own scrolling and sending decide, moves the list to its end.
+  pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = save(&self.store, &self.conversation) {
       crate::failures::save_failed("the conversation", error, cx);
     }
-    self.scroll.scroll_to_bottom();
     cx.emit(ChatEvent::Changed);
     cx.notify();
   }
@@ -624,8 +628,7 @@ impl Render for Chat {
     let starts: Vec<usize> = (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect();
     // Asking the handle here, in the same frame the content is laid out, shows the end without a jump.
     let (offset, max) = (self.scroll.offset().y, self.scroll.max_offset().y);
-    self.following = follow::follows_end(self.following, self.last_offset.into(), offset.into(), max.into());
-    self.last_offset = offset;
+    self.following = follow::follows_end(self.following, self.last_offset.get().into(), offset.into(), max.into());
     if self.following {
       self.scroll.scroll_to_bottom();
     }
@@ -672,6 +675,9 @@ impl Render for Chat {
     });
     // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.
     let to_end = to_end.map(|button| div().rounded_md().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
+    // Where the list is once laid out, which may be further down than when this drawing began: a scroll up is measured from there, so
+    // that one smaller than what the list just grew by is still seen as one.
+    let (laid_out, handle) = (self.last_offset.clone(), self.scroll.clone());
     let conversation = v_flex().flex_1().min_w_0().h_full().child(
       div()
         .relative()
@@ -679,6 +685,7 @@ impl Render for Chat {
         .min_h_0()
         .child(
           v_flex()
+            .on_children_prepainted(move |_, _, _| laid_out.set(handle.offset().y))
             .id("chat-messages")
             .size_full()
             .items_center()

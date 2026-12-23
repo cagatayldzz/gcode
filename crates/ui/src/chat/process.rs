@@ -99,16 +99,6 @@ impl Chat {
     }));
   }
 
-  /// Saves the conversation and redraws what lists it, after its title was changed.
-  pub(crate) fn rename(&mut self, cx: &mut Context<Self>) {
-    // Unlike other changes this one leaves the reader where they are.
-    if let Err(error) = save(&self.store, &self.conversation) {
-      crate::failures::save_failed("the conversation", error, cx);
-    }
-    cx.emit(ChatEvent::Changed);
-    cx.notify();
-  }
-
   /// Starts the process the workspace decided on and hands it what waits.
   pub fn connect(&mut self, start: Result<Start, String>, cx: &mut Context<Self>) {
     let (process, events) = match start.and_then(|start| Process::start(&start)) {
@@ -183,8 +173,6 @@ impl Chat {
     let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
     // Other running apps read the saved file, so the progress of a turn is written now and then.
     let progress = matches!(event, Event::Reply(_) | Event::Tool { .. } | Event::Output { .. });
-    // A reader who scrolled up stays there.
-    let follow = self.scroll.max_offset().y + self.scroll.offset().y < rems(4.).to_pixels(FONT_SIZE);
     if ended {
       self.process = None;
     }
@@ -229,9 +217,6 @@ impl Chat {
     if goes_on && !self.later.is_empty() {
       let next = self.later.remove(0);
       self.send(next, cx);
-    }
-    if follow {
-      self.scroll.scroll_to_bottom();
     }
     if listed {
       self.changed(cx);

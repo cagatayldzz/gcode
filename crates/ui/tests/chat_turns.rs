@@ -1,5 +1,5 @@
-//! What happens when a turn of a conversation ends: when queued messages are sent, and that a turn that began also ends. A script
-//! stands in for the assistant.
+//! What a conversation does around its turns: where the list stays, when queued messages are sent and that a turn that began also
+//! ends. A script stands in for the assistant.
 
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
@@ -171,6 +171,47 @@ fn a_failed_turn_holds_the_queue(cx: &mut TestAppContext) {
   settle(cx);
   assert_eq!(desk.received(), 1);
   assert!(offers_held(&desk, cx));
+}
+
+/// Where the first message of the conversation is drawn, taken from the button under it.
+fn first_message_top(desk: &Desk, cx: &mut TestAppContext) -> gpui_kit::Pixels {
+  cx.update_window(desk.handle(), |_, window, cx| {
+    window.render_frame(cx);
+    window.find("chat-copy-0").bounds().origin.y
+  })
+  .unwrap()
+}
+
+/// Scrolling up a little during a reply stays put while more arrives and when the turn ends.
+#[gpui_kit::test]
+fn reading_back_is_not_undone_by_the_reply_or_the_end_of_the_turn(cx: &mut TestAppContext) {
+  let mut desk = Desk::new(&stand_in());
+  desk.open(cx);
+  cx.dispatch_action(desk.handle(), ws_ui::NewThread);
+  draw(cx);
+  desk.say("longreply", cx);
+  wait(cx, "a reply longer than the window", |cx| first_message_top(&desk, cx) < gpui_kit::Pixels::ZERO);
+  let at_end = first_message_top(&desk, cx);
+  cx.update_window(desk.handle(), |_, window, cx| {
+    use gpui_kit::InputEvent as _;
+
+    window.render_frame(cx);
+    // Above the message box, where only the messages are.
+    let below = window.find("message-box").bounds();
+    let position = gpui_kit::point(below.center().x, below.origin.y - gpui_kit::px(100.));
+    window.pointer_move(position, None, cx);
+    let up = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::Pixels::ZERO, gpui_kit::px(10.)));
+    window.dispatch_event(gpui_kit::ScrollWheelEvent { position, delta: up, ..Default::default() }.to_platform_input(), cx);
+    window.render_frame(cx);
+  })
+  .unwrap();
+  draw(cx);
+  let read = first_message_top(&desk, cx);
+  assert!(read > at_end, "the list moved toward its start");
+  fs::write(desk.project.join("go"), "").unwrap();
+  wait(cx, "the end of the turn", |_| desk.transcript_has("Worked"));
+  settle(cx);
+  assert_eq!(first_message_top(&desk, cx), read);
 }
 
 /// A project with a change that a conversation has not committed yet, so that the end of its next turn commits it to a branch.

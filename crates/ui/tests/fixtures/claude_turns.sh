@@ -35,6 +35,14 @@ while read -r line; do
         *holdon*) ;;
         *refuse*) await go; result true ;;
         *gated*) await go; result false ;;
+        *longreply*)
+          text=""
+          for number in $(seq 1 60); do text="${text}paragraph $number\\n\\n"; done
+          reply "$text"
+          await go
+          reply "$text the end"
+          result false
+          ;;
         *) result false ;;
       esac
       ;;
