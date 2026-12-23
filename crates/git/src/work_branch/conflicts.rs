@@ -115,12 +115,25 @@ fn clear(workdir: &Path, folder: &Path) -> Result<(), String> {
   Ok(())
 }
 
+/// The commits a pull request combines: the base as `origin` has it (the local one without that), and the branch.
+fn against_remote(repository: &Repository, branch: &str, base: &str) -> Result<(Oid, Oid), String> {
+  let (local, branch) = merge_sides(repository, branch, base)?;
+  Ok((remote_tip(repository, base).unwrap_or(local), branch))
+}
+
+/// The files that keep the pull request of `branch` from merging into `base`, going by what was last fetched.
+pub fn remote_conflicts(path: &Path, branch: &str, base: &str) -> Result<Vec<PathBuf>, String> {
+  let repository = Repository::discover(path).map_err(message)?;
+  let (base_tip, branch_tip) = against_remote(&repository, branch, base)?;
+  conflicting(&merged_index(&repository, branch_tip, base_tip)?)
+}
+
 /// Writes the files that `branch` and `base` changed in ways Git cannot combine into a folder of their own. No branch, no index and
 /// none of the project's files change. `None` when there is no conflict.
 pub fn prepare_resolution(path: &Path, branch: &str, base: &str) -> Result<Option<Resolution>, String> {
   let repository = Repository::discover(path).map_err(message)?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
-  let (base_tip, branch_tip) = merge_sides(&repository, branch, base)?;
+  let (base_tip, branch_tip) = against_remote(&repository, branch, base)?;
   let conflicts = sides(&merged_index(&repository, branch_tip, base_tip)?)?;
   if conflicts.is_empty() {
     return Ok(None);

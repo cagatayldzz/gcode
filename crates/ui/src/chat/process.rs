@@ -26,6 +26,11 @@ impl Chat {
         return;
       }
     }
+    // The assistant must find its earlier work in the folder. Combining conflicts happens in copies and needs none of it.
+    if self.resolving.is_none() && self.conversation.open_branch().is_some_and(|branch| branch.aside) {
+      cx.emit(ChatEvent::Aside(message));
+      return;
+    }
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
     cx.emit(ChatEvent::TurnBegan);

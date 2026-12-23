@@ -5,7 +5,7 @@ use gpui_kit::{component::h_flex, *};
 use std::collections::HashMap;
 use ws_commitgen::Config;
 use ws_hosting::Accounts;
-use ws_storage::{Preferences, Profile};
+use ws_storage::{Preferences, Profile, ProfileList};
 
 /// The settings of one profile, shared by every window that shows it. Changing `preferences` and notifying makes each of those
 /// windows save them and redraw.
@@ -74,6 +74,8 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
   // The Keychain is read in the background so the first terminal starts without waiting for it.
   if first {
     ws_hosting::warm_secrets(crate::secrets_list::secrets_path());
+    // Accounts that other profiles added for themselves become everybody's before any profile is read.
+    gather_agent_accounts(cx);
   }
   // Keep simulator accounts in a separate keychain namespace as well as separate files.
   let simulated = ws_simulations::is_active(cx);
@@ -84,7 +86,8 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     crate::failures::report(format!("Could not move the language server approvals to the trusted projects: {error}"), cx);
   }
   let mut preferences = Preferences::load(&profile.preferences_path());
-  // The appearance is the same in every profile: a profile other than the default takes it from the default one, which keeps it.
+  // The appearance and the agents are the same in every profile: a profile other than the default takes them from the default one,
+  // which keeps them.
   if !profile.is_default() {
     let default = Profile::default_profile();
     let shared = cx
@@ -93,6 +96,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
       .map(|model| model.read(cx).preferences.clone())
       .unwrap_or_else(|| Preferences::load(&default.preferences_path()));
     preferences.adopt_appearance(&shared);
+    preferences.agents.adopt_shared(&shared.agents);
   }
   let model = cx.new(|_| SettingsModel {
     profile: profile.clone(),
@@ -125,9 +129,38 @@ fn publish_trust(profile_id: &str, trust: &ws_storage::Trust) {
   ws_git::set_trusted_projects(profile_id, trust.projects.clone());
 }
 
-/// Makes every other profile's settings show the appearance that `source` has: a change of theme, colors, fonts or opacity in one
-/// profile is a change in all. The profile that is not shown has its file written here, since no window will save it.
-pub(crate) fn share_appearance(source: &Entity<SettingsModel>, cx: &mut App) {
+/// Lists in the default profile every account that another profile's file still holds, so that it is offered everywhere.
+fn gather_agent_accounts(cx: &mut App) {
+  let default = Profile::default_profile();
+  let mut stored = Preferences::load(&default.preferences_path());
+  let before = stored.agents.accounts.len();
+  for profile in ProfileList::load(&ProfileList::default_path()).profiles.iter().filter(|profile| !profile.is_default()) {
+    let other = Preferences::load(&profile.preferences_path());
+    stored.agents.gather_accounts(&other.agents, |account| account.folder().is_dir());
+  }
+  // The file is only written when there was something to take over.
+  if stored.agents.accounts.len() != before {
+    if let Err(error) = stored.save(&default.preferences_path()) {
+      crate::failures::save_failed("the shared agent accounts", error, cx);
+    }
+  }
+}
+
+/// Whether two profiles show the same of everything they have in common.
+fn same_shared(one: &Preferences, other: &Preferences) -> bool {
+  one.same_appearance(other) && one.agents.same_shared(&other.agents)
+}
+
+/// Gives `preferences` everything profiles have in common, as `source` has it.
+fn adopt_shared(preferences: &mut Preferences, source: &Preferences) {
+  preferences.adopt_appearance(source);
+  preferences.agents.adopt_shared(&source.agents);
+}
+
+/// Makes every other profile's settings show the appearance and the agents that `source` has: a change of theme, colors, fonts,
+/// opacity, agents or their accounts in one profile is a change in all. The default profile has its file written here when it is
+/// not shown, since no window will save it.
+pub(crate) fn share_across_profiles(source: &Entity<SettingsModel>, cx: &mut App) {
   let (shown, source_id) = {
     let model = source.read(cx);
     (model.preferences.clone(), model.profile.id.clone())
@@ -137,23 +170,23 @@ pub(crate) fn share_appearance(source: &Entity<SettingsModel>, cx: &mut App) {
     .map(|registry| registry.models.iter().filter(|(id, _)| **id != source_id).map(|(_, model)| model.clone()).collect())
     .unwrap_or_default();
   for model in others {
-    if !model.read(cx).preferences.same_appearance(&shown) {
+    if !same_shared(&model.read(cx).preferences, &shown) {
       // The window of that profile saves and applies it, as it does for any change of its settings.
       model.update(cx, |model, cx| {
-        model.preferences.adopt_appearance(&shown);
+        adopt_shared(&mut model.preferences, &shown);
         cx.notify();
       });
     }
   }
-  // The default profile keeps the shared appearance for profiles that open later; when no window has it, its file is written here.
+  // The default profile keeps the shared settings for profiles that open later; when no window has it, its file is written here.
   let default = Profile::default_profile();
   let loaded = cx.try_global::<SettingsRegistry>().is_some_and(|registry| registry.models.contains_key(&default.id));
   if source_id != default.id && !loaded {
     let mut stored = Preferences::load(&default.preferences_path());
-    if !stored.same_appearance(&shown) {
-      stored.adopt_appearance(&shown);
+    if !same_shared(&stored, &shown) {
+      adopt_shared(&mut stored, &shown);
       if let Err(error) = stored.save(&default.preferences_path()) {
-        crate::failures::save_failed("the shared appearance", error, cx);
+        crate::failures::save_failed("the shared settings", error, cx);
       }
     }
   }

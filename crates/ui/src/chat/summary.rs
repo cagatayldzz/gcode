@@ -112,9 +112,8 @@ impl Chat {
       .hover(|tile| tile.border_color(palette.accent))
       .child(img(path).size_full().object_fit(ObjectFit::Cover))
       .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
-      .on_click(cx.listener(move |this, _, _, cx| {
-        this.preview = Some(shown.clone());
-        cx.notify();
+      .on_click(cx.listener(move |_, _, _, cx| {
+        cx.emit(ChatEvent::ShowImage(shown.clone()));
       }))
       .into_any_element()
   }
