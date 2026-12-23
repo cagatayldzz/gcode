@@ -2,14 +2,24 @@
 
 #![cfg(unix)]
 
-use std::time::{Duration, Instant};
+use std::{
+  path::{Path, PathBuf},
+  time::{Duration, Instant},
+};
 use ws_devices::{Axe, Device, Finger, Geometry, Simctl, Stroke};
+
+/// Puts the stand-in for AXe into a folder, where it keeps its commands. It is a link and not a copy, because Linux refuses to
+/// run a file that another test, starting a program at that moment, may still hold open for writing.
+fn stand_in(folder: &Path) -> PathBuf {
+  let program = folder.join("axe.sh");
+  std::os::unix::fs::symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/axe.sh"), &program).expect("link the stand-in");
+  program
+}
 
 #[test]
 fn touches_share_one_session_and_an_error_is_told() {
   let folder = tempfile::tempdir().expect("temporary folder");
-  let program = folder.path().join("axe.sh");
-  std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/axe.sh"), &program).expect("copy the stand-in");
+  let program = stand_in(folder.path());
   let axe = Axe::with_program(&program);
   let id = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE";
   axe.down(id, 1, 2).expect("press");
@@ -23,8 +33,7 @@ fn touches_share_one_session_and_an_error_is_told() {
 #[test]
 fn a_finger_follows_in_order_and_is_lifted_when_it_goes_away() {
   let folder = tempfile::tempdir().expect("temporary folder");
-  let program = folder.path().join("axe.sh");
-  std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/axe.sh"), &program).expect("copy the stand-in");
+  let program = stand_in(folder.path());
   let device = Device::Ios {
     tool: Simctl::default(),
     id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(),
