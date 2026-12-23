@@ -171,9 +171,8 @@ pub fn group(scripts: &[Script]) -> Vec<ScriptGroup> {
   let prefix = |script: &Script| script.name.split_once(':').map(|(prefix, _)| prefix.to_owned()).filter(|prefix| !prefix.is_empty());
   let mut members = std::collections::BTreeMap::<(&str, String), usize>::new();
   for script in scripts {
-    if let Some(prefix) = prefix(script) {
-      *members.entry((script.source, prefix)).or_default() += 1;
-    }
+    // A name without a colon counts for itself, so that `build` and `build:web` make a pair.
+    *members.entry((script.source, prefix(script).unwrap_or_else(|| script.name.clone()))).or_default() += 1;
   }
   // Sources keep the order they arrive in; inside one, the scripts without a group come first (`None` sorts before a prefix).
   let mut sources = Vec::new();

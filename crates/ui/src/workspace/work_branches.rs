@@ -1,6 +1,7 @@
 //! The branch of a conversation, from its first commit to the merge. Every conversation has a branch of its own, whose name (after the
 //! project) is kept for it from the start. When a turn ends its work is committed there, unless the preference `branch_after_turn` is
-//! off. The user approves twice. First the changed code: what is left is committed, the branch is pushed to `origin` and a pull
+//! off. With `merge_after_turn` the commit is pushed, its pull request opened and merged without being asked. Otherwise the user
+//! approves twice. First the changed code: what is left is committed, the branch is pushed to `origin` and a pull
 //! request is opened. Then the pull request, which the hosting service merges into the base. The app never commits to the local base.
 //! A dialog asks only about files that cannot be told apart from the work of others or may hold a secret.
 
@@ -12,6 +13,12 @@ use std::time::{Duration, Instant};
 use ws_commitgen::DEFAULT_INSTRUCTIONS;
 use ws_conversation::{Status, WorkBranch};
 use ws_git::Part;
+
+/// The warning of a file that is never committed without the user.
+const SECRET: &str = "May contain a key, token or password";
+
+/// How often in a row the assistant is asked by itself to fix conflicts before the user is.
+const AUTOMATIC_FIXES: u8 = 3;
 
 /// One changed file the dialog offers to commit.
 struct Offer {
@@ -96,6 +103,8 @@ enum After {
   Push,
   /// The status stays as it is: the end of a turn made the commit, and new code still needs the user's approval.
   Stay,
+  /// The branch is pushed and its pull request merged at once: the user switched that on for every turn.
+  Merge,
 }
 
 /// The list of changed files in the dialog, with a box to tick for each.
@@ -208,7 +217,7 @@ fn plan_branch(
   if !whole.is_empty() {
     findings.extend(secrets(&ws_git::diff_files(folder, &whole.iter().map(|change| change.path.clone()).collect::<Vec<_>>())?));
   }
-  let secret = |path: &PathBuf| findings.contains(path).then_some("May contain a key, token or password");
+  let secret = |path: &PathBuf| findings.contains(path).then_some(SECRET);
   let mut offers: Vec<Offer> =
     exact.into_iter().map(|path| Offer { notes: secret(&path).into_iter().collect(), path, from: None, whole: false, chosen: true }).collect();
   offers.extend(whole.into_iter().map(|change| {
@@ -428,19 +437,29 @@ impl Workspace {
         if chat.read(cx).conversation.working {
           return;
         }
+        // A branch that is its own base has nothing a pull request could merge.
+        let merge = this.merges_by_itself(cx) && plan.branch != plan.base;
+        // Merging by itself takes files shared with other conversations along; a possible secret always waits for the user.
+        let doubtful = plan.offers.iter().any(|offer| if merge { offer.notes.contains(&SECRET) } else { !offer.notes.is_empty() });
         if plan.offers.is_empty() {
           // The branch has all of it already, or the changes were taken back.
           chat.update(cx, |chat, cx| chat.place(&plan.files, &plan.parts, cx));
-        } else if plan.offers.iter().any(|offer| !offer.notes.is_empty()) {
+        } else if doubtful {
           // Without the doubtful files the commit would be incomplete, so the user decides about all of them.
           this.offer_turn_review(chat, &plan.branch, window, cx);
         } else {
-          this.commit_plan(chat, plan, After::Stay, window, cx);
+          this.commit_plan(chat, plan, if merge { After::Merge } else { After::Stay }, window, cx);
         }
       },
       window,
       cx,
     );
+  }
+
+  /// Whether the work of a turn goes all the way into the base without the user. Committing each turn is the first step of that.
+  pub(super) fn merges_by_itself(&self, cx: &App) -> bool {
+    let preferences = &self.settings.read(cx).preferences;
+    preferences.branch_after_turn && preferences.merge_after_turn
   }
 
   /// Commits everything a plan offers.
@@ -516,7 +535,7 @@ impl Workspace {
       "with a generated message; their changes are sent to your commit message service."
     };
     let (title, description, action) = match after {
-      After::Wait | After::Stay => (
+      After::Wait | After::Stay | After::Merge => (
         format!("Commit this work to {branch}?"),
         format!("The ticked files are committed to {branch} {sent} {base} gets no commit."),
         "Commit to branch",
@@ -545,7 +564,7 @@ impl Workspace {
           let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false, pushed: false, pull_request: None, aside: false };
           // What is on the branch already can be pushed without another commit.
           if nothing && after == After::Push && commits > 0 {
-            workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, window, cx));
+            workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, false, window, cx));
             return true;
           }
           // The dialog stays open until there is something to commit.
@@ -606,7 +625,8 @@ impl Workspace {
         });
         this.refresh_job_status(&project, cx);
         match after {
-          After::Push => this.push_conversation(chat, target, window, cx),
+          After::Push => this.push_conversation(chat, target, false, window, cx),
+          After::Merge => this.push_conversation(chat, target, true, window, cx),
           // A turn that ended while the message was written found the branch busy.
           After::Stay => this.branch_turn(chat, window, cx),
           After::Wait => {}
@@ -628,7 +648,7 @@ impl Workspace {
     if let Some(branch) = conversation.open_branch().filter(|_| conversation.board_status() == Status::PullRequest).cloned() {
       match branch.pull_request {
         Some(number) => self.merge_request(chat, branch, number, window, cx),
-        None => self.open_request(chat, branch, window, cx),
+        None => self.open_request(chat, branch, false, window, cx),
       }
       return;
     }
@@ -655,6 +675,7 @@ impl Workspace {
           this.push_conversation(
             chat,
             WorkBranch { name: plan.branch, base: plan.base, merged: false, pushed: false, pull_request: None, aside: false },
+            false,
             window,
             cx,
           );
@@ -668,8 +689,8 @@ impl Workspace {
     );
   }
 
-  /// Pushes the branch to `origin` and goes on to open its pull request. The base is left as it is.
-  fn push_conversation(&mut self, chat: Entity<Chat>, target: WorkBranch, window: &mut Window, cx: &mut Context<Self>) {
+  /// Pushes the branch to `origin` and goes on to open its pull request, which `merge` has merged right after.
+  fn push_conversation(&mut self, chat: Entity<Chat>, target: WorkBranch, merge: bool, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
@@ -693,7 +714,7 @@ impl Workspace {
         this.refresh_job_status(&project, cx);
         // A turn that began meanwhile has changes to push first.
         if chat.read(cx).conversation.board_status() == Status::PullRequest {
-          this.open_request(chat, target, window, cx);
+          this.open_request(chat, target, merge, window, cx);
         }
       },
       window,
@@ -702,7 +723,7 @@ impl Workspace {
   }
 
   /// Opens the pull request of a pushed branch, or takes the open one it has already: further commits went into that one.
-  fn open_request(&mut self, chat: Entity<Chat>, target: WorkBranch, window: &mut Window, cx: &mut Context<Self>) {
+  fn open_request(&mut self, chat: Entity<Chat>, target: WorkBranch, merge: bool, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
@@ -728,7 +749,8 @@ impl Workspace {
       },
       move |this, number, window, cx| {
         chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
-        this.set_aside(chat, window, cx);
+        // The work leaves the folder before the merge, so that the base can be brought forward over it afterwards.
+        this.set_aside(chat, merge.then_some((target, number)), window, cx);
       },
       window,
       cx,
@@ -736,7 +758,7 @@ impl Workspace {
   }
 
   /// Has the hosting service merge the pull request into the base, after which the conversation is done.
-  fn merge_request(&mut self, chat: Entity<Chat>, target: WorkBranch, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn merge_request(&mut self, chat: Entity<Chat>, target: WorkBranch, number: u64, window: &mut Window, cx: &mut Context<Self>) {
     chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
@@ -762,11 +784,23 @@ impl Workspace {
       },
       move |this, merged, window, cx| {
         if !merged {
-          let said = format!("Pull request #{number} has merge conflicts with {}.", target.base);
-          this.offer_fix(chat, said, window, cx);
+          // Merging by itself hands the conflicts to the assistant, a few times before the user is asked.
+          if this.merges_by_itself(cx) && chat.read(cx).fixes < AUTOMATIC_FIXES {
+            chat.update(cx, |chat, _| chat.fixes += 1);
+            this.fix_conflicts(chat, window, cx);
+          } else {
+            let said = format!("Pull request #{number} has merge conflicts with {}.", target.base);
+            this.offer_fix(chat, said, window, cx);
+          }
           return;
         }
-        chat.update(cx, |chat, cx| chat.settle(cx));
+        chat.update(cx, |chat, cx| {
+          chat.fixes = 0;
+          chat.settle(cx);
+        });
+        if this.merges_by_itself(cx) {
+          this.catch_up(&chat, target.base.clone(), window, cx);
+        }
         this.refresh_job_status(&project, cx);
       },
       window,

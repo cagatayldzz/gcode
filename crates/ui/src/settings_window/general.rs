@@ -97,9 +97,17 @@ impl SettingsWindow {
       self.switch_row(
         "branch-after-turn",
         "Commit each turn to its branch",
-        "When an assistant finishes a turn, commit the files it changed to the conversation's own branch. From a file that other conversations change too, only its own lines are taken. With an API key the changes are sent to your commit message service; without one the message names the changed files. Changes that may hold a secret or cannot be told apart wait for your review. Nothing is merged or pushed.",
+        "When an assistant finishes a turn, commit the files it changed to the conversation's own branch. From a file that other conversations change too, only its own lines are taken. With an API key the changes are sent to your commit message service; without one the message names the changed files. Changes that may hold a secret or cannot be told apart wait for your review. Nothing is merged or pushed unless the next switch is on.",
         preferences.branch_after_turn,
         |preferences, value| preferences.branch_after_turn = value,
+        cx,
+      ),
+      self.switch_row(
+        "merge-after-turn",
+        "Merge each turn by itself",
+        "After that commit, push the branch, open its pull request and merge it without asking or waiting for checks, then bring the checked-out base forward. Files shared with other conversations are merged along. You are asked only about a possible secret, or conflicts the assistant could not fix. Needs the switch above.",
+        preferences.merge_after_turn,
+        |preferences, value| preferences.merge_after_turn = value,
         cx,
       )],
     );

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{chat::Chat, connections::credentials_for_repository};
+use ws_conversation::WorkBranch;
 
 /// The first few files by name, for a message.
 fn listed(files: &[PathBuf]) -> String {
@@ -35,8 +36,8 @@ fn request(resolution: &ws_git::Resolution, root: &Path) -> String {
 
 // Moving the work of an open pull request, and fixing its conflicts.
 impl Workspace {
-  /// Takes the work of a conversation whose pull request is open out of the folder.
-  pub(super) fn set_aside(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+  /// Takes the work of a conversation whose pull request is open out of the folder, then merges the request `merge` names.
+  pub(super) fn set_aside(&mut self, chat: Entity<Chat>, merge: Option<(WorkBranch, u64)>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
     // A turn that began meanwhile works on these files.
     if conversation.working || self.branch_jobs.contains_key(&conversation.id) {
@@ -45,6 +46,10 @@ impl Workspace {
     let Some(branch) = conversation.open_branch().cloned() else { return };
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     if ws_git::checked_out_branch(&folder).as_deref() != Some(branch.base.as_str()) {
+      // The folder shows another branch, so there is nothing to move before the merge.
+      if let Some((target, number)) = merge {
+        self.merge_request(chat, target, number, window, cx);
+      }
       return;
     }
     // Other jobs of this conversation wait until the files are moved.
@@ -71,7 +76,29 @@ impl Workspace {
           Err(error) => window.push_notification(crate::failure(format!("The work stays in the folder. {error}")), cx),
         }
         this.refresh_job_status(&project, cx);
+        if let Some((target, number)) = merge {
+          this.merge_request(chat, target, number, window, cx);
+        }
         cx.notify();
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Brings the checked-out base up to the merge that just happened, so that the folder shows the merged work.
+  pub(super) fn catch_up(&mut self, chat: &Entity<Chat>, base: String, window: &mut Window, cx: &mut Context<Self>) {
+    let conversation = &chat.read(cx).conversation;
+    let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
+    // In line with the tools of the folder, so that no conversation is given the merged files as its own change.
+    self.move_in_folder(
+      chat,
+      move || ws_git::fast_forward(&folder, &base),
+      move |this, result, window, cx| {
+        if let Err(error) = result {
+          window.push_notification(crate::failure(format!("The work is merged, but the folder was not updated. {error}")), cx);
+        }
+        this.refresh_job_status(&project, cx);
       },
       window,
       cx,
@@ -147,7 +174,7 @@ impl Workspace {
   }
 
   /// Writes out the files that conflict with the base on `origin` and asks the conversation's assistant to combine them.
-  fn fix_conflicts(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn fix_conflicts(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
@@ -209,9 +236,14 @@ impl Workspace {
         match result {
           Ok(warning) => {
             chat.update(cx, |chat, cx| chat.mark_pushed(cx));
-            window.push_notification(Notification::success(format!("Fixed the conflicts of {done}. Merge the pull request again.")), cx);
             if let Some(warning) = warning {
               window.push_notification(crate::failure(warning), cx);
+            }
+            // Merging by itself goes on with the fixed branch; otherwise the user approves the merge again.
+            let open = chat.read(cx).conversation.open_branch().cloned().and_then(|branch| Some((branch.pull_request?, branch)));
+            match open.filter(|_| this.merges_by_itself(cx)) {
+              Some((number, target)) => this.merge_request(chat, target, number, window, cx),
+              None => window.push_notification(Notification::success(format!("Fixed the conflicts of {done}. Merge the pull request again.")), cx),
             }
           }
           Err(error) => this.offer_fix(chat, error, window, cx),
