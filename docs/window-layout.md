@@ -203,7 +203,7 @@ conversation, or in the panel at the right when the action says so), its branch 
 commands of its `tasks.json` (see [persistence](./persistence.md)); a saved action replaces a command of the same name, and only saved
 ones are edited or deleted from the card.
 
-**Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, on macOS: the system's WebKit view as a native child
+**Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, the drawer and the second editor group, on macOS: the system's WebKit view as a native child
 of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the
 line that resizes it stays reachable. Its page scripts are in `browser/`, thin scrollbars among them. A screenshot (taken with
 `screencapture`, which needs the screen recording permission) offers *Copy path*, *Reveal in Finder* and *Attach to chat*; marking
@@ -215,7 +215,8 @@ that the window's focus leaves whatever field had it; cut, copy, paste and selec
 **Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per project: the working tree's changes, and
 a read-only editor with a file search. The main area is not changed by them. **+** opens
 another terminal, page, device or view beside them and closes nothing. Its shells belong to the project in view and are not those of the
-drawer; a page is a tab of the panel or of the drawer, never of both.
+drawer; a page is a tab of the panel, the drawer or the second editor group,
+never of two.
 
 **Menus** (`menu.rs`). Right-click menus and drop-down buttons are written as a `Menu`. The application shows them as the
 system's own menus (`enable_native_menus`); tests and other systems draw the same entries with the Kit.
