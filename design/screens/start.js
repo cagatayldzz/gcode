@@ -2,7 +2,7 @@
 screen('Start', 'Welcome', () => `<div class="win"><div class="col center grow"><div class="xl">Hi. Let's set up your workspace.</div><div class="muted">${APP} keeps your projects, terminals and coding agents in one window.</div>${tabs(['English', 'Türkçe'])}${btn('!Get started')}</div></div>`);
 screen('Start', 'Safe start', () => app({ main: empty('shield', 'storefront did not finish starting the last time', 'No project was opened. Pick a project to continue. Crash reports are in the logs folder of the data directory.', 'Choose a project') }));
 screen('Start', 'No project chosen', () => app({ side: muted('Open a project to search its files.'), main: empty('folder', 'Choose a project', '', '!Add project') }));
-screen('Start', 'Missing project folder', () => app({ main: empty('folder', "Can't find “storefront”", 'It was last seen at ~/Projects/storefront', '!Locate…') + btns('Check again.', 'Clone Again', 'Remove') }));
+screen('Start', 'Missing project folder', () => app({ main: `<div class="col grow center">${icon('folder')}<b>Can't find “storefront”</b>${muted('It was last seen at ~/Projects/storefront')}${btns('!Locate…', 'Check again.', 'Clone Again', 'Remove')}</div>` }));
 screen('Start', 'Cloning repository', () => app({ main: empty('refresh', 'Cloning repository', 'The project will open when the clone is complete.', 'Cancel') }));
 screen('Start', 'Profiles menu', () => app({ side: EXPLORER, band: editorTabs(), main: editorPage(), over: menu(['✓ Default', 'Work', 'Add profile…', '-', 'Manage Profiles…', 'Settings', 'Log out'], 56, 700) }));
 

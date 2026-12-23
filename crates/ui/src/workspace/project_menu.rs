@@ -2,7 +2,31 @@
 //! each and a way to add a project. It floats under the button like the branch menu.
 
 use super::*;
+use crate::theme::Colors;
 use gpui_kit::component::checkbox::Checkbox;
+
+/// A row of a filter's choices: a box to tick and what follows it. It is shared by the activity list's two filters, the projects and
+/// the statuses, which stay open while boxes are ticked.
+pub(super) fn filter_row(
+  id: impl Into<SharedString>,
+  checked: bool,
+  palette: &Colors,
+) -> impl StatefulInteractiveElement + ParentElement + IntoElement {
+  let id: SharedString = id.into();
+  let (selected, selected_hover, hover) = (palette.selected, palette.selected_hover, palette.hover);
+  h_flex()
+    .id(id.clone())
+    .test_support()
+    .min_h_8()
+    .gap_2()
+    .px_3()
+    .py_0p5()
+    .items_center()
+    .cursor_pointer()
+    .when(checked, |row| row.bg(selected))
+    .hover(move |row| row.bg(if checked { selected_hover } else { hover }))
+    .child(Checkbox::new(SharedString::from(format!("{id}-check"))).checked(checked))
+}
 
 /// The star of a project row: it stars the project or takes its star away without choosing the row.
 fn project_favorite_button(path: &Path, favorite: bool, cx: &Context<Workspace>) -> Button {
@@ -173,18 +197,7 @@ impl Workspace {
       let workspace = workspace.clone();
       let selected = none_chosen;
       rows.push(
-        h_flex()
-          .id("project-menu-all")
-          .test_support()
-          .min_h_8()
-          .gap_2()
-          .px_3()
-          .py_0p5()
-          .items_center()
-          .cursor_pointer()
-          .when(selected, |row| row.bg(palette.selected))
-          .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-          .child(Checkbox::new("project-menu-all-check").checked(selected))
+        filter_row("project-menu-all", selected, &palette)
           .child(Label::new("All projects").flex_1().min_w_0())
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
@@ -200,18 +213,7 @@ impl Workspace {
       let workspace = workspace.clone();
       let selected = without_project;
       rows.push(
-        h_flex()
-          .id("project-menu-none")
-          .test_support()
-          .min_h_8()
-          .gap_2()
-          .px_3()
-          .py_0p5()
-          .items_center()
-          .cursor_pointer()
-          .when(selected, |row| row.bg(palette.selected))
-          .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-          .child(Checkbox::new("project-menu-none-check").checked(selected))
+        filter_row("project-menu-none", selected, &palette)
           .child(Icon::empty().path("icons/square-dashed.svg").size_4().text_color(theme.muted_foreground).flex_none())
           .child(Label::new("No project").flex_1().min_w_0())
           .on_click(move |_, _, cx| {

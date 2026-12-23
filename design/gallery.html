@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Screen catalog</title>
+  <style>
+    body{margin:0;background:#1b1d21;color:#ddd;font:14px -apple-system,sans-serif}
+    header{position:sticky;top:0;background:#1b1d21ee;padding:12px 24px;display:flex;gap:12px;align-items:center;border-bottom:1px solid #fff2}
+    h2{padding:20px 24px 0;margin:0;font-size:18px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,360px);gap:24px;padding:16px 24px}
+    figure{margin:0;cursor:zoom-in}
+    img{width:100%;display:block;border-radius:8px;border:1px solid #fff2}
+    figcaption{padding-top:6px;color:#aaa}
+    dialog{border:0;padding:0;background:none;max-width:96vw;max-height:96vh;color:#ddd}
+    dialog img{max-width:96vw;max-height:90vh;width:auto}
+    dialog::backdrop{background:#000d}
+  </style>
+</head>
+<body>
+  <header><b>Screen catalog</b><span id="count"></span><input id="filter" placeholder="Filter screens"></header>
+  <main></main>
+  <dialog><p></p><img alt=""></dialog>
+  <script src="manifest.js"></script>
+  <script>
+    // Group the captured screens in the order the capture lists them.
+    const main = document.querySelector('main');
+    const groups = [...new Set(SCREENS.map((s) => s.group))];
+    main.innerHTML = groups.map((g) => `<section><h2>${g}</h2><div class="grid">${SCREENS.map((s, i) => (s.group === g ? `<figure data-i="${i}"><img loading="lazy" src="${s.file}" alt=""><figcaption>${s.title}</figcaption></figure>` : '')).join('')}</div></section>`).join('');
+    document.getElementById('count').textContent = `${SCREENS.length} screens`;
+    document.getElementById('filter').addEventListener('input', (event) => {
+      const wanted = event.target.value.toLowerCase();
+      document.querySelectorAll('section').forEach((section) => {
+        section.querySelectorAll('figure').forEach((figure) => {
+          const s = SCREENS[figure.dataset.i];
+          figure.hidden = !`${s.group} ${s.title}`.toLowerCase().includes(wanted);
+        });
+        section.hidden = !section.querySelector('figure:not([hidden])');
+      });
+    });
+    // The large view: arrow keys walk the screens; Escape or a click closes it.
+    const dialog = document.querySelector('dialog');
+    let open = 0;
+    const show = (i) => {
+      open = (i + SCREENS.length) % SCREENS.length;
+      dialog.querySelector('p').textContent = `${SCREENS[open].group} · ${SCREENS[open].title}`;
+      dialog.querySelector('img').src = SCREENS[open].file;
+      if (!dialog.open) dialog.showModal();
+    };
+    main.addEventListener('click', (event) => {
+      const figure = event.target.closest('figure');
+      if (figure) show(Number(figure.dataset.i));
+    });
+    dialog.addEventListener('click', () => dialog.close());
+    addEventListener('keydown', (event) => {
+      if (!dialog.open) return;
+      if (event.key === 'ArrowRight') show(open + 1);
+      if (event.key === 'ArrowLeft') show(open - 1);
+    });
+  </script>
+</body>
+</html>

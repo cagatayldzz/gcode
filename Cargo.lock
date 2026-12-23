@@ -10398,7 +10398,9 @@ dependencies = [
 name = "ws-app"
 version = "0.1.0"
 dependencies = [
+ "gpui-fast-platform",
  "gpui-kit",
+ "serde_json",
  "tempfile",
  "ws-activity",
  "ws-conversation",
@@ -10609,6 +10611,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "fs4",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
  "sha2",

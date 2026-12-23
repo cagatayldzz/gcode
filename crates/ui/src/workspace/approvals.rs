@@ -16,6 +16,10 @@ use ws_conversation::Status;
 /// right has the statuses in the order a conversation goes through them.
 const SECTIONS: [Status; 6] = [Status::Approval, Status::Changed, Status::PullRequest, Status::Working, Status::Draft, Status::Done];
 
+/// How many finished conversations the page lists at first, and how many more each press of the button under them adds. The finished
+/// ones only pile up, and the latest are the ones looked for.
+pub(super) const DONE_PAGE: usize = 10;
+
 // The page, its queue and the actions on it.
 impl Workspace {
   /// The sessions the page lists: not archived, and left by its search field and filters, newest first.
@@ -40,6 +44,12 @@ impl Workspace {
       .retain(|session| session.awaits && !self.activity_folded.contains(&session.status) && Self::in_status(session.status, self.activity_status));
     // Stable, so that the newest stay first in each section.
     queue.sort_by_key(|session| SECTIONS.iter().position(|status| *status == session.status));
+    // The keys also leave out the finished ones past those listed. Waiting rows head their section, so the first ones are those shown.
+    let mut done = 0;
+    queue.retain(|session| {
+      done += usize::from(session.status == Status::Done);
+      session.status != Status::Done || done <= self.activity_done_shown
+    });
     queue
   }
 
@@ -242,11 +252,25 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// A section of the page as one card: its heading, and its rows unless it is folded.
-  fn render_section(&self, status: Status, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+  /// A section of the page as one card: its heading, and its rows unless it is folded. The finished ones are listed a page at a time.
+  fn render_section(&self, status: Status, mut rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let open = !self.activity_folded.contains(&status);
+    // The heading counts all of them, listed or not.
     let heading = self.render_section_heading(status, rows.len(), cx);
+    // The rows past the limit are left out, and a button under the others brings the next page.
+    let hidden = if status == Status::Done { rows.len().saturating_sub(self.activity_done_shown) } else { 0 };
+    if hidden > 0 {
+      rows.truncate(self.activity_done_shown);
+      let more =
+        Button::new("activity-done-more").small().ghost().w_full().cursor_pointer().label(format!("View {} more", hidden.min(DONE_PAGE))).on_click(
+          cx.listener(|this, _, _, cx| {
+            this.activity_done_shown += DONE_PAGE;
+            cx.notify();
+          }),
+        );
+      rows.push(more.into_any_element());
+    }
     v_flex()
       .flex_none()
       .rounded_md()

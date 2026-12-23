@@ -3,7 +3,10 @@
 //! Run by hand: `SCREENS_OUT=<folder> cargo test -p ws-app --test screen_capture -- --ignored --nocapture`.
 //! `SCREENS_ONLY=<text>` limits the run to matching names and `SCREENS_IDS=1` prints the element ids of each screen.
 
-use gpui_kit::{test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _}, AnyWindowHandle, App, ElementId, HeadlessAppContext, KeyBinding, KeyBindingContextPredicate};
+use gpui_kit::{
+  test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _},
+  AnyWindowHandle, App, HeadlessAppContext, KeyBinding, KeyBindingContextPredicate,
+};
 use std::{
   fs,
   path::{Path, PathBuf},
@@ -25,6 +28,10 @@ enum Step {
   Menu(&'static str),
   /// Presses one key.
   Key(&'static str),
+  /// Clicks a point of the window, for the parts that have no id.
+  At(f32, f32),
+  /// Right-clicks a point of the window.
+  MenuAt(f32, f32),
 }
 
 /// The data a screen starts with.
@@ -154,6 +161,14 @@ fn ids(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> Vec<String> {
   .unwrap()
 }
 
+/// Presses and releases a mouse button at a point.
+fn press(window: &mut gpui_kit::Window, point: gpui_kit::Point<gpui_kit::Pixels>, right: bool, cx: &mut App) {
+  let button = if right { gpui_kit::MouseButton::Right } else { gpui_kit::MouseButton::Left };
+  window.pointer_move(point, None, cx);
+  window.pointer_down(point, button, cx);
+  window.pointer_up(point, button, cx);
+}
+
 /// Does one step, or says why it cannot.
 fn run_step(cx: &mut HeadlessAppContext, window: AnyWindowHandle, step: Step) -> Result<(), String> {
   cx.update_window(window, |_, window, cx| {
@@ -166,18 +181,19 @@ fn run_step(cx: &mut HeadlessAppContext, window: AnyWindowHandle, step: Step) ->
         window.dispatch_keystroke(gpui_kit::Keystroke::parse(key).map_err(|error| error.to_string())?, cx);
       }
       Step::Click(id) | Step::Menu(id) => {
-        let wanted = ElementId::from(gpui_kit::SharedString::from(id));
-        let point = window
-          .elements()
-          .into_iter()
-          .find(|element| element.path().last() == Some(&wanted) || element.path().last().is_some_and(|last| last.to_string().ends_with(id)))
-          .ok_or_else(|| format!("no element {id}"))?
-          .bounds()
-          .center();
-        let button = if matches!(step, Step::Menu(_)) { gpui_kit::MouseButton::Right } else { gpui_kit::MouseButton::Left };
-        window.pointer_move(point, None, cx);
-        window.pointer_down(point, button, cx);
-        window.pointer_up(point, button, cx);
+        // A trailing `*` names the start of an id that goes on with a number or a path.
+        let found = window.elements().into_iter().find(|element| {
+          element.path().last().is_some_and(|last| {
+            let last = last.to_string();
+            id.strip_suffix('*').map_or(last == id, |start| last.starts_with(start))
+          })
+        });
+        let point = found.ok_or_else(|| format!("no element {id}"))?.bounds().center();
+        press(window, point, matches!(step, Step::Menu(_)), cx);
+      }
+      Step::At(x, y) | Step::MenuAt(x, y) => {
+        let point = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+        press(window, point, matches!(step, Step::MenuAt(..)), cx);
       }
     }
     Ok(())
@@ -193,11 +209,14 @@ fn capture(out: &Path, name: &str, start: Start, steps: &[Step]) -> Result<(), S
   std::env::set_var("HOME", &root);
   std::env::set_var("ANDROID_HOME", root.join("android"));
   seed(&root, start);
-  let mut cx = HeadlessAppContext::with_platform(
-    gpui_platform::current_text_system(),
-    Arc::new(ws_ui::Assets),
-    gpui_platform::current_headless_renderer,
-  );
+  // Terminals run a stand-in shell, and `login` stays quiet, so nothing about this computer is printed in them.
+  let shell = root.join("zsh");
+  fs::write(&shell, include_str!("fixtures/capture_shell.sh")).unwrap();
+  Command::new("chmod").arg("+x").arg(&shell).status().expect("make the shell executable");
+  fs::write(root.join(".hushlogin"), "").unwrap();
+  std::env::set_var("SHELL", &shell);
+  let mut cx =
+    HeadlessAppContext::with_platform(gpui_platform::current_text_system(), Arc::new(ws_ui::Assets), gpui_platform::current_headless_renderer);
   cx.allow_parking();
   cx.update(|cx| {
     gpui_kit::init(cx);
@@ -208,7 +227,6 @@ fn capture(out: &Path, name: &str, start: Start, steps: &[Step]) -> Result<(), S
   });
   cx.run_until_parked();
   let window = cx.update(|cx| cx.windows()[0]);
-  cx.update_window(window, |_, window, _| window.resize(gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)))).unwrap();
   settle(&mut cx, window);
   let mut failed = None;
   for step in steps {
@@ -223,7 +241,9 @@ fn capture(out: &Path, name: &str, start: Start, steps: &[Step]) -> Result<(), S
   }
   match failed {
     Some(error) => Err(error),
-    None => cx.capture_screenshot(window).map_err(|error| error.to_string())?.save(out.join(format!("{name}.png"))).map_err(|error| error.to_string()),
+    None => {
+      cx.capture_screenshot(window).map_err(|error| error.to_string())?.save(out.join(format!("{name}.png"))).map_err(|error| error.to_string())
+    }
   }
 }
 

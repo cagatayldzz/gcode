@@ -19,10 +19,15 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
-The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
+The buttons are Activity, Automations, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
+
+**Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list.
+It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
+saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation in Activity's drawer, a
+scheduled one leaves the window as it is. Every window looks at the schedule once a minute.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
 the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a diff's or a conversation's header (`band_slot`), or the second
@@ -32,7 +37,7 @@ new conversation) is drawn over the band through `terminal_overlay`, opaque, so 
 **Activity** (`workspace/activity.rs`). The page, the sidebar and the count on the rail button take only the sessions of the profile's projects (those the project menu lists) and those of no project; conversations and drafts are saved in folders all profiles share, so this is what keeps another profile's out. The sidebar lists these sessions as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (in a row under the Threads and Archived tabs, the funnel and the status button at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. The status button beside the funnel limits the list to any number of statuses: its menu ticks them, each with its count under the tab, search and projects in force, and "All statuses" clears the choice; the icon is tinted while a choice is in force. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). The drawer of a conversation opens with a row of its status (shown only), project, assistant and branch. Archiving a conversation shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel and the status button at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. The status button beside the funnel limits the list to any number of statuses: it opens a panel of boxes like the funnel's, one per status with its count under the tab, search and projects in force, which stays open while boxes are ticked, and "All statuses" clears the choice; the icon is tinted while a choice is in force. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). The drawer of a conversation opens with a row of its status (shown only), project, assistant and branch. Archiving a conversation shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
@@ -62,7 +67,7 @@ A conversation's assistant is told the same when it starts
 Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.
 Waiting rows have the button of their next approval; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
 choose a waiting row (not in a folded card), `A` approves, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
-A conversation's header has the same button beside its status.
+A conversation's header shows its status and this button as one control: while something waits for approval, the button carries the status's icon and color and names the next step (the status's name is in its tooltip); otherwise the control shows the status's name and cannot be clicked.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
@@ -132,10 +137,10 @@ rows. *General* holds the language and terminals; *Editor* saving, the minimap a
 command with its key as the keymap has it. *Backup* shows the last backup and **Back up now**, then the folder and schedule;
 the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance and Editor offer **Restore defaults** while something differs.
 
-**Agents in Settings.** *Agents*, *Accounts* and *Automations* are pages under their own heading; the hosting accounts are *Git
+**Agents in Settings.** *Agents* and *Accounts* are pages under their own heading; the hosting accounts are *Git
 accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
-of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. Every window looks at the automations once a minute.
+of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. 
 
 **Project settings** (`project_modal.rs`). A dialog: icon and name, reset and removal. Nothing is kept until Save. The assistants switched off
 for a project stay in `projects.json` and are still honored; the dialog no longer edits them, and reset clears them.
@@ -233,7 +238,7 @@ stays while another conversation works in the same repository.
 **Messages and attachments** (`attachment_view.rs`). Everything dropped, chosen or captured (pictures, videos, files and
 folders) waits as a numbered tile, and its `[Image #N]`, `[Video #N]`, `[File #N]` or `[Folder #N]` mark is typed at the cursor
 (`attachment_marks.rs`). The marks are underlined inline tokens in the box and underlined text in a sent message; resting on one
-shows a small preview. A click on a picture (a tile, a source, a file named in the summary or in an answer, or a tile of a new
+shows a small preview, in a message box only after a short wait. A click on a picture (a tile, a source, a file named in the summary or in an answer, or a tile of a new
 conversation) shows it over the whole window in a box of 80% of the window's width and height (`workspace/image_preview.rs`);
 Escape, the cross or a click puts it away. A video's still picture is made by Quick Look on macOS; elsewhere it shows its icon. A sent message lists
 what is attached as `@path` mentions in its last paragraph, in the order of the marks. Every message and answer can be replied to. The last message can be taken back (*Undo send*)
