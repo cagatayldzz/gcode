@@ -3656,7 +3656,16 @@ fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContex
 // The rail opens the Automations page, which offers the ready-made automations.
 #[gpui_kit::test]
 fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project_trust(cx, true);
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  // The rail has no Automations button until its extension is switched on.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automations-toggle").is_none());
+  })
+  .unwrap();
+  enable_extensions(&data, &[ws_automations::ID]);
+  cx.update(|cx| ws_ui::use_extensions(ws_extensions::Registry::new([ws_automations::extension()]), cx));
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     window.click("automations-toggle", cx);

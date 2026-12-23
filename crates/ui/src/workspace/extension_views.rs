@@ -62,6 +62,10 @@ impl Workspace {
       self.sidebar_tab = SidebarTab::Explorer;
       self.contributed_tab = None;
     }
+    // The Automations page is not a contributed view, so it leaves the main area here when its extension goes.
+    if !Self::automations_enabled(cx) {
+      self.automations_open = false;
+    }
     // A view that was just made starts at once, so its count is there before its button is pressed.
     self.sync_contributed(cx);
     cx.notify();
