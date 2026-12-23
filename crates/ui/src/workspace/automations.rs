@@ -12,6 +12,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ws_conversation::{Conversation, Limits};
 use ws_storage::Automation;
 
+/// The id of the extension in `extensions/automations` that switches this feature on.
+const EXTENSION: &str = "automations";
+
 /// How often the schedule is looked at.
 const TICK: Duration = Duration::from_secs(60);
 
@@ -59,7 +62,7 @@ impl Workspace {
 
   /// Whether the Automations extension is switched on.
   pub(super) fn automations_enabled(cx: &App) -> bool {
-    crate::extensions::is_active(ws_automations::ID, cx)
+    crate::extensions::is_active(EXTENSION, cx)
   }
 
   /// The rail button of the Automations page.

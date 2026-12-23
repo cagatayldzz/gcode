@@ -4,12 +4,10 @@
 use std::sync::Arc;
 use ws_extensions::{Extension, Info};
 
-/// The id the interface asks for to know whether automations are switched on.
-pub const ID: &str = "automations";
-
 /// What the Extensions view says about the extension.
 const INFO: Info = Info::new(
-  ID,
+  // The interface asks for this id to know whether automations are switched on.
+  "automations",
   "Automations",
   "Ready-made and scheduled tasks that run in your coding agents.",
   "gcode",

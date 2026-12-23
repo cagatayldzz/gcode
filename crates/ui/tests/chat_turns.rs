@@ -173,11 +173,11 @@ fn a_failed_turn_holds_the_queue(cx: &mut TestAppContext) {
   assert!(offers_held(&desk, cx));
 }
 
-/// Where the first message of the conversation is drawn, taken from the button under it.
+/// Where the first message of the conversation is drawn.
 fn first_message_top(desk: &Desk, cx: &mut TestAppContext) -> gpui_kit::Pixels {
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    window.find("chat-copy-0").bounds().origin.y
+    window.find("chat-message-0").bounds().origin.y
   })
   .unwrap()
 }
@@ -194,8 +194,7 @@ fn reading_back_is_not_undone_by_the_reply_or_the_end_of_the_turn(cx: &mut TestA
   let at_end = first_message_top(&desk, cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     let up = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::Pixels::ZERO, gpui_kit::px(10.)));
-    // The messages fill the middle of the view.
-    window.scroll("chat-view", up, cx);
+    window.scroll("chat-messages", up, cx);
   })
   .unwrap();
   draw(cx);
@@ -227,48 +226,19 @@ fn with_an_uncommitted_change(command: &Path) -> Desk {
   desk
 }
 
-/// Clicks a point of the window.
-fn click_at(window: &mut gpui_kit::Window, point: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut gpui_kit::App) {
-  window.pointer_move(point, None, cx);
-  window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-  window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-}
-
-/// Opens a window on a saved conversation whose change still waits, from its card on the Activity page.
+/// Opens a window on a saved conversation whose change still waits, from its row in the column of threads.
 fn open_with_claimed_change(desk: &mut Desk, cx: &mut TestAppContext) {
   let mut conversation = ws_conversation::Conversation::new(desk.project.clone(), desk.project.clone(), "claude");
-  // Only a conversation with something said is listed.
-  conversation.said("earlier");
-  conversation.apply(ws_conversation::Event::Finished { milliseconds: 1, window: None, error: None });
   conversation.touch(vec![desk.project.join("a.txt")]);
   ws_conversation::save(&desk.data.path().join("conversations"), &conversation).unwrap();
   desk.open(cx);
-  cx.dispatch_action(desk.handle(), ws_ui::ToggleFullTerminal);
-  draw(cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    // Activity is the first button of the rail, which is plain elements and so is clicked by position.
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
-    click_at(window, point, cx);
-  })
-  .unwrap();
-  draw(cx);
-  cx.update_window(desk.handle(), |_, window, cx| {
-    window.render_frame(cx);
-    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-"));
-    let point = card.expect("the card of the conversation").bounds().center();
-    click_at(window, point, cx);
-  })
-  .unwrap();
-  draw(cx);
-  // Until the drawer has slid in, its box is outside the window.
-  cx.executor().advance_clock(Duration::from_millis(250));
-  draw(cx);
-  cx.update_window(desk.handle(), |_, window, cx| {
-    window.render_frame(cx);
-    window.click("message-box", cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
+    let point = row.expect("the row of the conversation").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
   })
   .unwrap();
   draw(cx);

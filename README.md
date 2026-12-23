@@ -205,7 +205,7 @@ bun run dev
 
 ## License
 
-[Apache License 2.0](LICENSE). Fonts, icons and dependencies keep their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+[MIT License](LICENSE). Fonts, icons and dependencies keep their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 <div align="center">
   <br>
