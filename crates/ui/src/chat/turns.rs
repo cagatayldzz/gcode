@@ -535,6 +535,7 @@ impl Chat {
 
   /// Puts an earlier message back into the box, to be changed and sent as a new one.
   pub(super) fn rewrite(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+    let message = crate::pasted::folded(&message, &mut self.pasted);
     self.input.update(cx, |input, cx| input.set_value(message, window, cx));
     self.focus(window, cx);
     cx.notify();

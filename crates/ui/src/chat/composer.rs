@@ -36,6 +36,8 @@ impl Chat {
     let (mut pictures, _) = split_pictures(message, &folder);
     // Only the mentions of the pictures are cut out; the rest stays as it was written, its spacing too.
     let mut text = pictures.iter().fold(message.to_string(), |text, path| text.replace(&mention_of(path, &folder), "")).trim_end().to_string();
+    // Long pastes go back behind their marks, so that the box does not lay all of them out.
+    text = crate::pasted::folded(&text, &mut self.pasted);
     let written = self.input.read(cx).value().to_string();
     if !written.is_empty() {
       text = format!("{text}\n{}", crate::image_marks::shifted(&written, pictures.len()));
@@ -338,6 +340,11 @@ impl Chat {
       },
       cx,
     );
+    let pasting = cx.entity().downgrade();
+    let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
+      let folded = pasting.update(cx, |chat, cx| crate::message_box::fold_paste(clipboard, &chat.input, &mut chat.pasted, window, cx));
+      folded.unwrap_or(false)
+    };
     // What waits to be sent once the assistant is done, each of which can be taken back.
     let later = self.later.iter().enumerate().map(|(at, message)| {
       h_flex()
@@ -430,6 +437,7 @@ impl Chat {
           &self.input,
           attach,
           h_flex().gap_1().items_center().children(self.model_button(cx)).child(send),
+          on_paste,
           window,
           cx,
         )
