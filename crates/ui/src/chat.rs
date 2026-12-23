@@ -188,6 +188,8 @@ pub(crate) struct Chat {
   completion_scroll: ScrollHandle,
   /// The conflicts the assistant was asked to combine; the end of its turn takes the result to the branch.
   pub(crate) resolving: Option<ws_git::Resolution>,
+  /// How often in a row the app asked for such a fix by itself, so that one which never succeeds reaches the user.
+  pub(crate) fixes: u8,
   /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
   pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
   outputs_open: bool,
@@ -359,6 +361,7 @@ impl Chat {
       _scan: None,
       completion_scroll: ScrollHandle::new(),
       resolving: None,
+      fixes: 0,
       drawer_actions: None,
       outputs_open: false,
       sources_all: false,

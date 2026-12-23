@@ -163,6 +163,7 @@ editor as an unsaved edit.
   "hide_minimap": false,
   "commit_instructions": null,
   "branch_after_turn": true,
+  "merge_after_turn": false,
   "check_updates": true,
   "conventional_commits": false,
   "terminal_scrollback": 10000,

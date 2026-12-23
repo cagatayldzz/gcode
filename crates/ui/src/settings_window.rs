@@ -736,6 +736,7 @@ impl SettingsWindow {
         preferences.hide_minimap = defaults.hide_minimap;
         preferences.conventional_commits = defaults.conventional_commits;
         preferences.branch_after_turn = defaults.branch_after_turn;
+        preferences.merge_after_turn = defaults.merge_after_turn;
       },
       _ => return None,
     };

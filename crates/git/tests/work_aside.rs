@@ -7,7 +7,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{bring_work_back, prepare_branch_commit, set_work_aside, FolderWatch};
+use ws_git::{bring_work_back, fast_forward, prepare_branch_commit, set_work_aside, FolderWatch};
 
 /// Runs `git` in the folder and fails the test when it does.
 fn git(root: &Path, arguments: &[&str]) {
@@ -79,4 +79,25 @@ fn a_folder_that_shows_another_branch_is_left_alone() {
   git(root, &["switch", "-qc", "elsewhere"]);
   assert!(set_work_aside(root, "gc-1", "main").unwrap().files.is_empty());
   assert!(root.join("new.txt").exists());
+}
+
+#[test]
+fn a_base_moves_forward_over_the_merged_work_and_keeps_other_edits() {
+  let folder = repository();
+  let root = folder.path();
+  fs::write(root.join("shared.txt"), lines(&[(2, "work"), (9, "other")])).unwrap();
+  set_work_aside(root, "gc-1", "main").unwrap();
+  // Stands for what a fetch reads after the service merged the branch.
+  git(root, &["update-ref", "refs/remotes/origin/main", "gc-1"]);
+
+  // An edit of a file the merge changes is not overwritten, and the base stays where it is.
+  assert!(fast_forward(root, "main").is_err());
+  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(9, "other")]));
+
+  git(root, &["checkout", "--", "shared.txt"]);
+  fs::write(root.join("unrelated.txt"), "mine\n").unwrap();
+  let moved = fast_forward(root, "main").unwrap();
+  assert_eq!(moved.files.len(), 2);
+  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(2, "work")]));
+  assert_eq!(fs::read_to_string(root.join("unrelated.txt")).unwrap(), "mine\n");
 }
