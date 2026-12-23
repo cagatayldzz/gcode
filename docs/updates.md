@@ -110,10 +110,6 @@ after it; publication waits for all of them. **CI** runs on Linux only and compi
 CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-<tag>-macos-arm64.zip` (signed and notarized),
 `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip` (unsigned), `-sbom.cdx.json` and `SHA256SUMS.txt`.
 
-The first failure ends the release: the **Stop on failure** job (`release.sh guard`) reads the jobs of the run and cancels it as soon
-as one of them fails or runs out of time. The run then shows as cancelled, and the job that failed stays marked as failed. A job that
-never got a runner does not count (see below).
-
 Check where a download came from with `gh attestation verify <file> --repo <owner>/<repository>`.
 
 ### Warnings become issues
