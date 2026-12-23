@@ -34,7 +34,7 @@ impl Script {
     }
   }
 
-  /// The program and arguments that run this command: through the login shell for its `PATH`, or through `cmd.exe` on Windows.
+  /// The program and arguments that run this command: through the interactive login shell for its `PATH`, or through `cmd.exe` on Windows.
   pub fn invocation(&self, shell: String) -> (String, Vec<String>) {
     self.invocation_for(cfg!(windows), shell)
   }
@@ -51,7 +51,9 @@ impl Script {
       return ("cmd.exe".into(), vec!["/d".into(), "/c".into(), line]);
     }
     // Every script name stays a single literal argument: the login shell only runs `exec` with the words it is given.
-    let mut arguments = vec!["-lc".into(), "exec \"$@\"".into(), "project-script".into(), self.program.into()];
+    // The shell is interactive as well as login: many people set their `PATH` in the interactive file (`.zshrc`, `.bashrc`), and a
+    // script has to find the same programs as a terminal does.
+    let mut arguments = vec!["-ilc".into(), "exec \"$@\"".into(), "project-script".into(), self.program.into()];
     arguments.extend(self.arguments.clone());
     (shell, arguments)
   }
