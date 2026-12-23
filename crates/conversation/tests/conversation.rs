@@ -9,7 +9,7 @@ use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversatio
 fn a_turn_with_a_permission_is_followed_to_its_end() {
   let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assistant.sh");
   let folder = tempfile::tempdir().unwrap();
-  let start = Start { program: ("/bin/sh".into(), vec![script.display().to_string()]), folder: folder.path().into(), environment: Vec::new() };
+  let start = Start { program: ("/bin/sh".into(), vec![script.display().to_string()]), folder: folder.path().into(), environment: Vec::new(), relay: None };
   let (mut process, mut events) = Process::start(&start).unwrap();
   let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
   conversation.said("list the files\nplease");

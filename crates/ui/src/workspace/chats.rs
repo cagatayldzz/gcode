@@ -210,7 +210,8 @@ impl Workspace {
       environment.push((commands.variable.clone(), account.folder().to_string_lossy().into_owned()));
     }
     let program = program.ok_or("There is nothing to run.")?;
-    Ok(Start { program, folder: conversation.folder.clone(), environment })
+    let relay = cx.try_global::<crate::background_chats::BackgroundChats>().map(|background| background.relayed(&conversation.id));
+    Ok(Start { program, folder: conversation.folder.clone(), environment, relay })
   }
 
   /// Asks before deleting a conversation.

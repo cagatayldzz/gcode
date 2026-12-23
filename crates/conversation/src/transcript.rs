@@ -416,6 +416,11 @@ impl Conversation {
           }
         }
       }
+      // The events of one line of a relayed run, taken in together.
+      Event::Line(events, _) => {
+        events.into_iter().for_each(|event| self.apply(event));
+        return;
+      }
       // Kept by whoever offers them; nothing of the conversation changes.
       Event::Commands(_) => return,
       Event::Permission(request) => self.waiting.push(request),
@@ -502,6 +507,11 @@ fn renumber(folder: &Path, mut conversation: Conversation) -> Conversation {
 /// Writes a conversation to its file in `folder`, readable by the user only, replacing it whole.
 pub fn save(folder: &Path, conversation: &Conversation) -> Result<(), String> {
   crate::store::write(folder, conversation)
+}
+
+/// Reads one saved conversation, such as one another running app has just changed.
+pub fn load(folder: &Path, id: &str) -> Option<Conversation> {
+  crate::store::read(&folder.join(format!("{id}.json"))).ok()
 }
 
 /// Every saved conversation of `folder` that can be read, the latest first. [`load_reporting`] also tells about the others.

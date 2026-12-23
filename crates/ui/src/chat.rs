@@ -42,17 +42,19 @@ use std::{
   collections::HashSet,
   path::{Path, PathBuf},
   rc::Rc,
-  time::{Duration, SystemTime, UNIX_EPOCH},
+  time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, questions_of, save, user_line, with_references,
-  written_in, Command, Conversation, Event, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
+  written_in, owned, set_busy, Command, Conversation, Event, Handoff, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
   /// A row of the project card was used.
   Card(crate::components::CardRequest),
+  /// A message was written while another running app drives the conversation; it was not added to it.
+  Elsewhere(String),
   /// A message waits and there is no process: the workspace decides how to start one.
   Connect,
   /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
@@ -90,6 +92,11 @@ pub(crate) struct Chat {
   /// The profile's settings, for what the user changed on the assistant.
   settings: Entity<SettingsModel>,
   process: Option<Process>,
+  /// The relay folder of the running process, and how much of its output is taken in.
+  relay: Option<PathBuf>,
+  position: u64,
+  /// When the progress of a turn was last written.
+  saved: Instant,
   /// Messages sent before the process was there.
   queued: Vec<String>,
   input: Entity<TextareaState>,
@@ -285,6 +292,9 @@ impl Chat {
       store,
       settings,
       process: None,
+      relay: None,
+      position: 0,
+      saved: Instant::now(),
       queued: Vec::new(),
       input,
       pasted: Vec::new(),

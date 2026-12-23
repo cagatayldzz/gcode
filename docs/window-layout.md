@@ -86,7 +86,8 @@ The header shows the title with the project, branch and assistant under it, then
 whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
-box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls.
+box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls. A paste longer than that shows as a mark such as
+`[Pasted text #1 +561 lines]` (`pasted.rs`), so the box never lays all of it out; sending puts the text back, and a draft keeps it.
 
 **Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
 conversation is in the drawer), opens a panel beside the transcript: the project's actions, the assistant and
@@ -187,7 +188,9 @@ Between the project filter and the gauge, a note (`usage_button.rs`) tells how m
 written, else the default one.
 
 **Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the
-conversation, or in the panel at the right when the action says so), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`).
+conversation, or in the panel at the right when the action says so), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`). The actions are the ones the user saved for the project, then the
+commands of its `tasks.json` (see [persistence](./persistence.md)); a saved action replaces a command of the same name, and only saved
+ones are edited or deleted from the card.
 
 **Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, on macOS: the system's WebKit view as a native child
 of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the

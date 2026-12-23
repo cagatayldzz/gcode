@@ -2,9 +2,17 @@
 
 use super::*;
 
+/// How often the progress of a turn is written for other running apps.
+const PROGRESS_SAVE: Duration = Duration::from_secs(2);
+
 impl Chat {
   /// Puts a message in the transcript and hands it to the assistant.
   pub fn send(&mut self, message: String, cx: &mut Context<Self>) {
+    // Two running apps must not drive one conversation: the message waits in the box of this one.
+    if self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| owned(&folder)) {
+      cx.emit(ChatEvent::Elsewhere(message));
+      return;
+    }
     // A process of the program as it was before an update is replaced; the session goes on in the new one.
     if self.process.is_some() && self.program_version != self.updates_seen(cx) {
       self.generation += 1;
@@ -32,6 +40,7 @@ impl Chat {
     }
     self.queued.push(user_line(&outgoing));
     if self.process.is_some() {
+      self.mark_busy(true);
       self.flush(cx);
     } else {
       cx.emit(ChatEvent::Connect);
@@ -57,6 +66,7 @@ impl Chat {
       return;
     }
     let Some(message) = self.conversation.withdraw() else { return };
+    self.mark_busy(false);
     // The process goes at once, so that nothing more of its answer arrives; the next message starts another.
     self.generation += 1;
     self.process = None;
@@ -66,7 +76,7 @@ impl Chat {
   }
 
   /// Redraws every second until the turn ends.
-  fn tick(&mut self, cx: &mut Context<Self>) {
+  pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
     self._ticking = Some(cx.spawn(async move |this, cx| loop {
       cx.background_executor().timer(Duration::from_secs(1)).await;
       let working = this.update(cx, |this, cx| {
@@ -98,6 +108,10 @@ impl Chat {
     ws_activity::record("chat", || "the assistant started".to_string());
     self.generation += 1;
     self.process = Some(process);
+    self.relay = self.relay_folder(cx);
+    self.position = 0;
+    // A process started only for the list of commands has no turn to show.
+    self.mark_busy(self.conversation.working);
     self.program_version = self.updates_seen(cx);
     self.read(events, self.generation, cx);
     // Asked first, so that the commands are known whether or not a message follows.
@@ -109,6 +123,7 @@ impl Chat {
   pub fn failed(&mut self, reason: String, cx: &mut Context<Self>) {
     ws_activity::error("chat", || reason.clone());
     self.queued.clear();
+    self.mark_busy(false);
     self.conversation.apply(Event::Closed(reason));
     self.changed(cx);
   }
@@ -121,54 +136,140 @@ impl Chat {
           if this.generation != generation {
             return false;
           }
-          let ended = matches!(event, Event::Closed(_));
-          // Only these change what the list of conversations shows.
-          let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
-          // A reader who scrolled up stays there.
-          let follow = this.scroll.max_offset().y + this.scroll.offset().y < rems(4.).to_pixels(FONT_SIZE);
-          if ended {
-            this.process = None;
+          // A relayed run reports a line at a time, with how far it is read.
+          match event {
+            Event::Line(events, position) => {
+              this.position = position;
+              events.into_iter().fold(true, |alive, event| this.take_in(event, cx) && alive)
+            }
+            event => this.take_in(event, cx),
           }
-          let finished = matches!(event, Event::Finished { .. });
-          // A process that closes between turns ends none.
-          let turn_ended = (finished || ended) && this.conversation.working;
-          let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
-          if let Event::Commands(commands) = event {
-            this.commands = commands;
-            this.refresh_completion(cx);
-          } else if let Some(line) = this.allowed_line(&event) {
-            // The user already said this tool may always run, so the request is answered without a card.
-            this.write(&line, cx);
-          } else {
-            this.conversation.apply(event);
-          }
-          // The folder is looked at right after each tool, before another conversation changes more.
-          if let Some(reach) = answered.and_then(|id| this.conversation.reach(&id)) {
-            cx.emit(ChatEvent::ToolFinished(reach));
-          }
-          // Before a waiting message starts the next turn.
-          if turn_ended {
-            cx.emit(ChatEvent::TurnEnded);
-          }
-          // A process that died leaves the queue to the next one.
-          if (finished || ended) && !this.later.is_empty() {
-            let next = this.later.remove(0);
-            this.send(next, cx);
-          }
-          if follow {
-            this.scroll.scroll_to_bottom();
-          }
-          if listed {
-            this.changed(cx);
-          }
-          cx.notify();
-          !ended
         });
         if !matches!(alive, Ok(true)) {
           break;
         }
       }
     }));
+  }
+
+  /// Takes in one event; returns whether the process goes on.
+  fn take_in(&mut self, event: Event, cx: &mut Context<Self>) -> bool {
+    let ended = matches!(event, Event::Closed(_));
+    // Only these change what the list of conversations shows.
+    let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
+    // Other running apps read the saved file, so the progress of a turn is written now and then.
+    let progress = matches!(event, Event::Reply(_) | Event::Tool { .. } | Event::Output { .. });
+    // A reader who scrolled up stays there.
+    let follow = self.scroll.max_offset().y + self.scroll.offset().y < rems(4.).to_pixels(FONT_SIZE);
+    if ended {
+      self.process = None;
+    }
+    let finished = matches!(event, Event::Finished { .. });
+    // A process that closes between turns ends none.
+    let turn_ended = (finished || ended) && self.conversation.working;
+    let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
+    if let Event::Commands(commands) = event {
+      self.commands = commands;
+      self.refresh_completion(cx);
+    } else if let Some(line) = self.allowed_line(&event) {
+      // The user already said this tool may always run, so the request is answered without a card.
+      self.write(&line, cx);
+    } else {
+      self.conversation.apply(event);
+    }
+    // The folder is looked at right after each tool, before another conversation changes more.
+    if let Some(reach) = answered.and_then(|id| self.conversation.reach(&id)) {
+      cx.emit(ChatEvent::ToolFinished(reach));
+    }
+    // Before a waiting message starts the next turn.
+    if turn_ended {
+      self.mark_busy(false);
+      cx.emit(ChatEvent::TurnEnded);
+    }
+    // A process that died leaves the queue to the next one.
+    if (finished || ended) && !self.later.is_empty() {
+      let next = self.later.remove(0);
+      self.send(next, cx);
+    }
+    if follow {
+      self.scroll.scroll_to_bottom();
+    }
+    if listed {
+      self.changed(cx);
+    } else if progress && self.saved.elapsed() >= PROGRESS_SAVE {
+      self.saved = Instant::now();
+      if let Err(error) = save(&self.store, &self.conversation) {
+        crate::failures::save_failed("the conversation", error, cx);
+      }
+    }
+    cx.notify();
+    !ended
+  }
+
+  /// The relay folder of this conversation, when assistants outlive the app.
+  pub(crate) fn relay_folder(&self, cx: &App) -> Option<PathBuf> {
+    cx.try_global::<crate::background_chats::BackgroundChats>().map(|background| background.folder(&self.conversation.id))
+  }
+
+  /// Tells other running apps whether a turn runs here.
+  fn mark_busy(&self, busy: bool) {
+    if let Some(folder) = &self.relay {
+      set_busy(folder, busy);
+    }
+  }
+
+  /// Takes over the turn an earlier version of the app left running, if there is one.
+  pub(crate) fn resume(&mut self, cx: &mut Context<Self>) {
+    let Some(folder) = self.relay_folder(cx) else { return };
+    let Some((process, events, handoff)) = Process::attach(&folder) else { return };
+    ws_activity::record("chat", || "a running turn was taken over".to_string());
+    self.generation += 1;
+    self.process = Some(process);
+    self.relay = Some(folder);
+    self.program_version = self.updates_seen(cx);
+    self.position = handoff.position;
+    self.later = handoff.later;
+    let conversation = &mut self.conversation;
+    (conversation.working, conversation.writing, conversation.pondering, conversation.waiting) =
+      (true, handoff.writing, handoff.pondering, handoff.waiting);
+    self.mark_busy(true);
+    cx.emit(ChatEvent::TurnBegan);
+    self.tick(cx);
+    self.read(events, self.generation, cx);
+    cx.emit(ChatEvent::Changed);
+  }
+
+  /// Leaves a running turn to the next version of the app. Every other process ends with this one.
+  pub(crate) fn hand_over(&mut self, cx: &mut Context<Self>) {
+    if !self.conversation.working {
+      self.end_process();
+      return;
+    }
+    let Some(process) = self.process.take() else { return };
+    self.generation += 1;
+    let conversation = &self.conversation;
+    let handoff = Handoff {
+      run: String::new(),
+      position: self.position,
+      writing: conversation.writing.clone(),
+      pondering: conversation.pondering.clone(),
+      waiting: conversation.waiting.clone(),
+      later: self.later.clone(),
+    };
+    // The transcript and the position are written together, so that the next version repeats and loses nothing.
+    let left = save(&self.store, conversation).and_then(|()| process.hand_over(handoff));
+    if let Err(error) = left {
+      ws_activity::error("chat", || format!("a running turn could not be handed over: {error}"));
+      crate::failures::save_failed("the running conversation", error, cx);
+    }
+  }
+
+  /// Ends the assistant, unless it was handed over.
+  pub(crate) fn end_process(&mut self) {
+    if self.process.take().is_some() {
+      self.generation += 1;
+      self.mark_busy(false);
+    }
   }
 
   /// How often the assistant's program was updated while the app ran.

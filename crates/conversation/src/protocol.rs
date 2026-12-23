@@ -20,7 +20,7 @@ pub struct Limits {
 }
 
 /// A tool waiting for the user's permission.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Request {
   pub id: String,
   pub tool: String,
@@ -98,6 +98,9 @@ pub enum Event {
   Finished { milliseconds: u64, window: Option<u64>, error: Option<String> },
   /// The process ended; the text is what it said on its error output.
   Closed(String),
+  /// What one line of a relayed run reported, and how much of its output is read with it. They are taken in at once, so that a
+  /// hand over never splits a line.
+  Line(Vec<Event>, u64),
 }
 
 /// The text of a field, or nothing.
