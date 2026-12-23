@@ -426,27 +426,10 @@ fn an_activity_card_opens_its_conversation_in_a_drawer(cx: &mut TestAppContext) 
 
 /// A sent message shows what was attached to it as tiles; editing it puts them back above the box, where taking one away moves
 /// the numbers of the others down.
-#[gpui_kit::test]
-fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContext) {
+/// Opens the only saved conversation of an open window from the Activity page, in its drawer, and returns the window.
+fn open_saved_conversation_in_drawer(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-  let data = scratch_data_dir();
-  let project = data.path().join("project");
-  fs::create_dir(&project).unwrap();
-  fs::write(project.join("notes.txt"), "notes").unwrap();
-  fs::write(project.join("plan.txt"), "plan").unwrap();
-  let mut projects = ws_storage::ProjectList::default();
-  projects.add(project.clone());
-  projects.save(&data.path().join("projects.json")).unwrap();
-  let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
-  let text = "see [File #1] and [File #2]\n\n@notes.txt @plan.txt".to_string();
-  conversation.items.push(ws_conversation::Item::User { text, at: 0 });
-  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
-  allow_shell_threads(cx);
-  cx.update(|cx| {
-    gpui_kit::init(cx);
-    ws_ui::init(cx);
-    ws_ui::open_window(Profile::default_profile(), cx);
-  });
+
   draw_every_window(cx);
   let handle = cx.windows()[0];
   cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
@@ -476,7 +459,87 @@ fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContex
   // Until the drawer has slid in, its buttons are outside the window.
   cx.executor().advance_clock(std::time::Duration::from_millis(250));
   draw_every_window(cx);
+  handle
+}
+
+#[gpui_kit::test]
+fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  // Only the name has to be a picture's: what is checked is the box around it.
+  fs::write(project.join("shot.png"), "").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  let text = "see [Image #1]\n\n@shot.png".to_string();
+  conversation.items.push(ws_conversation::Item::User { text, at: 0 });
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    // The application binds the key; the interface alone has no bindings.
+    cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::CloseImagePreview, Some("ImagePreview"))]);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
+  let shown = |window: &mut gpui_kit::Window| window.elements().iter().any(|element| format!("{:?}", element.path()).contains("image-preview"));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tile = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("chat-sent-0-attachment-"));
+    let center = tile.expect("the tile of the picture").bounds().center();
+    window.pointer_move(center, None, cx);
+    window.pointer_down(center, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(center, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(shown(window), "the picture is shown over the window");
+    window.dispatch_keystroke(gpui_kit::Keystroke::parse("escape").unwrap(), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!shown(window), "Escape puts the picture away");
+  })
+  .unwrap();
+}
+
+#[gpui_kit::test]
+fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  fs::write(project.join("notes.txt"), "notes").unwrap();
+  fs::write(project.join("plan.txt"), "plan").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  let text = "see [File #1] and [File #2]\n\n@notes.txt @plan.txt".to_string();
+  conversation.items.push(ws_conversation::Item::User { text, at: 0 });
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
   let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+  let click = |window: &mut gpui_kit::Window, point, cx: &mut gpui_kit::App| {
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  };
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(drawn(window, "chat-sent-0-attachment-"), "the message shows its files as tiles");

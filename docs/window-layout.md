@@ -231,7 +231,9 @@ stays while another conversation works in the same repository.
 **Messages and attachments** (`attachment_view.rs`). Everything dropped, chosen or captured (pictures, videos, files and
 folders) waits as a numbered tile, and its `[Image #N]`, `[Video #N]`, `[File #N]` or `[Folder #N]` mark is typed at the cursor
 (`attachment_marks.rs`). The marks are underlined inline tokens in the box and underlined text in a sent message; resting on one
-shows a small preview. A video's still picture is made by Quick Look on macOS; elsewhere it shows its icon. A sent message lists
+shows a small preview. A click on a picture (a tile, a source, a file named in the summary or in an answer, or a tile of a new
+conversation) shows it over the whole window in a box of 80% of the window's width and height (`workspace/image_preview.rs`);
+Escape, the cross or a click puts it away. A video's still picture is made by Quick Look on macOS; elsewhere it shows its icon. A sent message lists
 what is attached as `@path` mentions in its last paragraph, in the order of the marks. Every message and answer can be replied to. The last message can be taken back (*Undo send*)
 until a tool runs for it: the assistant's process is ended and the message returns to the box. A session with earlier messages is
 told with the next one that the message was withdrawn.

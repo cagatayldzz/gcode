@@ -9,8 +9,8 @@ pub use shortcuts::platform_binding;
 use std::sync::Arc;
 use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
-  ApproveConversation, Assets, ClearBuffer, CloseDrawer, CopySelection, CutEditorText, MentionProjects, NextApproval, OpenApproval,
-  OpenSearchResults, PasteClipboard, PreviousApproval, Quit, SelectNextRow, SelectPreviousRow,
+  ApproveConversation, Assets, ClearBuffer, CloseDrawer, CloseImagePreview, CopySelection, CutEditorText, MentionProjects, NextApproval,
+  OpenApproval, OpenSearchResults, PasteClipboard, PreviousApproval, Quit, SelectNextRow, SelectPreviousRow,
 };
 
 /// How long a window must stay up before the launch counts as finished.
