@@ -227,6 +227,8 @@ impl Workspace {
         window.defer(cx, move |window, cx| pane.read(cx).focus_handle(cx).focus(window, cx));
       }
       Target::Chat(chat) => {
+        // Its card lists what its own project has.
+        self.sync_card(cx);
         // Its card may still be open from before.
         self.watch_card_changes(chat, cx);
         let chat = chat.clone();

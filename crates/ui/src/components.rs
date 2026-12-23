@@ -649,8 +649,9 @@ fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
     .child(Icon::empty().path(icon).size_4().flex_none().text_color(cx.theme().muted_foreground))
 }
 
-/// The project's actions, each run by a click and changed or deleted from its menu, and the row that adds one.
-pub(crate) fn action_rows(actions: &[ProjectAction], act: CardAct, cx: &App) -> Vec<AnyElement> {
+/// The project's actions, each run by a click, and the row that adds one. The first `saved` are the user's own, changed or deleted
+/// from their menu; the others come from the project's `tasks.json` and show their command under the pointer.
+pub(crate) fn action_rows(actions: &[ProjectAction], saved: usize, act: CardAct, cx: &App) -> Vec<AnyElement> {
   let mut rows: Vec<AnyElement> = actions
     .iter()
     .enumerate()
@@ -659,9 +660,14 @@ pub(crate) fn action_rows(actions: &[ProjectAction], act: CardAct, cx: &App) -> 
       let (run, menu) = (act.clone(), act.clone());
       let row = card_row(id.clone(), crate::project_action_form::action_icon(&action.icon), cx)
         .child(Label::new(action.name.clone()).flex_1().min_w_0().truncate())
-        .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx))
-        // A plain element is seen by the headless tests only when it says so.
-        .test_support();
+        .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx));
+      // The file is not edited from here, and what it runs was not typed by this user, so it is shown before the click.
+      if index >= saved {
+        let command = SharedString::from(action.command.clone());
+        return row.tooltip(move |window, cx| Tooltip::new(command.clone()).build(window, cx)).test_support().into_any_element();
+      }
+      // A plain element is seen by the headless tests only when it says so.
+      let row = row.test_support();
       div()
         .id(SharedString::from(format!("{id}-menu")))
         .child(row)

@@ -83,6 +83,7 @@ mod automations;
 mod branches;
 mod browser_pane;
 mod changes;
+mod chat_sync;
 mod chat_titles;
 mod chats;
 mod command_palette;
@@ -513,6 +514,8 @@ pub struct Workspace {
   chats: Vec<Entity<crate::chat::Chat>>,
   shown_chat: Option<Entity<crate::chat::Chat>>,
   _chat_subscriptions: Vec<Subscription>,
+  /// Takes in what other running apps save about conversations.
+  _chat_sync: Option<Task<()>>,
   /// Looks at the schedule of the automations once a minute.
   _automations: Option<Task<()>>,
   /// The activity list has the main area, with what it is narrowed to.
@@ -774,6 +777,8 @@ pub struct Workspace {
   /// The local servers of the project whose card is on screen, and the task that keeps looking for them.
   servers: Vec<ws_process::Server>,
   _servers: Task<()>,
+  /// The commands of each project's `tasks.json`, as last read for its card.
+  shared_actions: HashMap<PathBuf, Vec<ws_storage::ProjectAction>>,
   /// Counts the changed lines for the card on screen; replaced when another card opens.
   card_changes: Option<Task<()>>,
   /// The browser of the right panel, and whether it is the surface on screen there.
@@ -927,6 +932,7 @@ impl Workspace {
       chats: Vec::new(),
       shown_chat: None,
       _chat_subscriptions: Vec::new(),
+      _chat_sync: None,
       _automations: None,
       history_filter: history_filter.clone(),
       activity_open: false,
@@ -1178,6 +1184,7 @@ impl Workspace {
       scripts_discovery: None,
       servers: Vec::new(),
       _servers: Self::watch_servers(cx),
+      shared_actions: HashMap::new(),
       card_changes: None,
       browsers: Vec::new(),
       side_browser: None,

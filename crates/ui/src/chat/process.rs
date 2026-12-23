@@ -9,7 +9,7 @@ impl Chat {
   /// Puts a message in the transcript and hands it to the assistant.
   pub fn send(&mut self, message: String, cx: &mut Context<Self>) {
     // Two running apps must not drive one conversation: the message waits in the box of this one.
-    if self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| owned(&folder)) {
+    if self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| busy_elsewhere(&folder)) {
       cx.emit(ChatEvent::Elsewhere(message));
       return;
     }
@@ -140,7 +140,12 @@ impl Chat {
           match event {
             Event::Line(events, position) => {
               this.position = position;
-              events.into_iter().fold(true, |alive, event| this.take_in(event, cx) && alive)
+              // Every one of them is taken in, also after one that ends the process.
+              let mut alive = true;
+              for event in events {
+                alive &= this.take_in(event, cx);
+              }
+              alive
             }
             event => this.take_in(event, cx),
           }
@@ -268,7 +273,46 @@ impl Chat {
   pub(crate) fn end_process(&mut self) {
     if self.process.take().is_some() {
       self.generation += 1;
-      self.mark_busy(false);
+      // The mark of an idle conversation may be another app's.
+      if self.conversation.working {
+        self.mark_busy(false);
+      }
+    }
+  }
+
+  /// Whether another running app drives the turn that shows here.
+  pub(super) fn works_elsewhere(&self) -> bool {
+    self.conversation.working && self.process.is_none() && self.queued.is_empty()
+  }
+
+  /// Takes in the saved conversation after another running app changed it. A turn that runs here is left alone.
+  pub(crate) fn refresh(&mut self, mut saved: Conversation, cx: &mut Context<Self>) {
+    let current = &self.conversation;
+    let ours = self.process.is_some() && current.working;
+    // An older file than what is held is a read that lost a race with a save from here.
+    if ours || !self.queued.is_empty() || current.pushing || saved.updated < current.updated {
+      return;
+    }
+    if serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok() {
+      return;
+    }
+    // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew.
+    self.end_process();
+    let current = &self.conversation;
+    (saved.unseen, saved.limits, saved.working) = (current.unseen, current.limits, current.working);
+    self.unclear = saved.loose_files();
+    self.turn_parts = Default::default();
+    self.conversation = saved;
+    cx.emit(ChatEvent::Changed);
+    cx.notify();
+  }
+
+  /// Shows whether another running app is at work in this conversation.
+  pub(crate) fn set_elsewhere(&mut self, busy: bool, cx: &mut Context<Self>) {
+    if self.process.is_none() && self.queued.is_empty() && self.conversation.working != busy {
+      self.conversation.working = busy;
+      cx.emit(ChatEvent::Changed);
+      cx.notify();
     }
   }
 

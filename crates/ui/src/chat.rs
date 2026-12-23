@@ -45,15 +45,16 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, questions_of, save, user_line, with_references,
-  written_in, owned, set_busy, Command, Conversation, Event, Handoff, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
+  allow_always_line, allow_line, answers_line, busy_elsewhere, deny_line, initialize_line, interrupt_line, owned, questions_of, save, set_busy,
+  user_line, with_references, written_in, Command, Conversation, Event, Handoff, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
   /// A row of the project card was used.
   Card(crate::components::CardRequest),
-  /// A message was written while another running app drives the conversation; it was not added to it.
+  /// A message was written while another running app drives the conversation; it was not added to it. The text is empty when it
+  /// is still in the box.
   Elsewhere(String),
   /// A message waits and there is no process: the workspace decides how to start one.
   Connect,
@@ -148,6 +149,8 @@ pub(crate) struct Chat {
   pub(crate) changed_lines: Option<(usize, usize)>,
   /// The project's actions and local servers, as the window hands them over for the card.
   pub(crate) actions: Vec<ws_storage::ProjectAction>,
+  /// How many of `actions`, from the front, the user saved: the others come from the project's `tasks.json`.
+  pub(crate) saved_actions: usize,
   pub(crate) servers: Vec<ws_process::Server>,
   /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.
   copied: Option<SharedString>,
@@ -323,6 +326,7 @@ impl Chat {
       summary_open: false,
       changed_lines: None,
       actions: Vec::new(),
+      saved_actions: 0,
       servers: Vec::new(),
       copied: None,
       copied_reset: None,
@@ -383,6 +387,11 @@ impl Chat {
       return;
     }
     if nothing {
+      return;
+    }
+    // The text stays in the box while the turn belongs to another running app.
+    if self.works_elsewhere() {
+      cx.emit(ChatEvent::Elsewhere(String::new()));
       return;
     }
     // The pictures go as mentions of their files, after the text.

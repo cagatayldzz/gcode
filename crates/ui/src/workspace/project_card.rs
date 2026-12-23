@@ -21,9 +21,16 @@ fn changed_lines(folder: &Path) -> Option<(usize, usize)> {
 }
 
 impl Workspace {
-  /// The project of the card on screen: that of the open conversation, or of the one being written.
+  /// The conversation whose card can be on screen: the one in the drawer of the activity page, or the one in its own place.
+  fn card_chat(&self) -> Option<Entity<Chat>> {
+    let drawer = self.activity_drawer.as_ref();
+    let beside = drawer.and_then(|id| self.chats.iter().find(|chat| Self::session_id(&Target::Chat((*chat).clone())) == *id));
+    beside.or(self.shown_chat.as_ref()).cloned()
+  }
+
+  /// The project of the card on screen: that of the conversation, or of the one being written.
   fn card_project(&self, cx: &App) -> Option<PathBuf> {
-    match (&self.shown_chat, &self.composer) {
+    match (self.card_chat(), &self.composer) {
       (Some(chat), _) => Some(chat.read(cx).conversation.project.clone()),
       (None, Some(composer)) => Some(composer.project.clone()),
       (None, None) => None,
@@ -33,8 +40,13 @@ impl Workspace {
 
   /// Hands the open conversation the actions and servers its card lists.
   pub(super) fn sync_card(&mut self, cx: &mut Context<Self>) {
-    let Some(chat) = self.shown_chat.clone() else { return };
-    let actions = self.card_project(cx).map_or_else(Vec::new, |project| self.actions_of(&project).to_vec());
+    let Some(chat) = self.card_chat() else { return };
+    let project = self.card_project(cx);
+    // The file may have changed since the card was last filled.
+    if let Some(project) = project.clone() {
+      self.read_shared_actions(project, cx);
+    }
+    let (actions, saved) = project.map_or_else(Default::default, |project| self.actions_of(&project));
     let servers = self.servers.clone();
     let entry = self.card_project(cx).and_then(|path| self.projects.projects.iter().find(|entry| entry.path == path)).cloned();
     chat.update(cx, |chat, cx| {
@@ -42,8 +54,8 @@ impl Workspace {
         chat.project = entry;
         cx.notify();
       }
-      if chat.actions != actions || chat.servers != servers {
-        (chat.actions, chat.servers) = (actions, servers);
+      if chat.actions != actions || chat.saved_actions != saved || chat.servers != servers {
+        (chat.actions, chat.saved_actions, chat.servers) = (actions, saved, servers);
         cx.notify();
       }
     });
@@ -54,6 +66,12 @@ impl Workspace {
     cx.spawn(async move |this, cx| loop {
       cx.background_executor().timer(LOOK_EVERY).await;
       let Ok(project) = this.update(cx, |this, cx| this.card_project(cx)) else { return };
+      // An edit of the project's `tasks.json` reaches the card without opening the conversation again.
+      if let Some(project) = project.clone() {
+        if this.update(cx, |this, cx| this.read_shared_actions(project, cx)).is_err() {
+          return;
+        }
+      }
       let servers = match project {
         Some(project) => cx.background_executor().spawn(async move { ws_process::listening(&project) }).await,
         None => Vec::new(),
