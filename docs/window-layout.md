@@ -19,15 +19,15 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
-The buttons are Activity, Automations, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
+The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts (Automations, Issues, Notes);
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
-**Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list.
+**Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
 It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
 saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation in Activity's drawer, a
-scheduled one leaves the window as it is. Every window looks at the schedule once a minute.
+scheduled one leaves the window as it is. Every window looks at the schedule once a minute and starts nothing while the extension is off.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
 the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a diff's or a conversation's header (`band_slot`), or the second
