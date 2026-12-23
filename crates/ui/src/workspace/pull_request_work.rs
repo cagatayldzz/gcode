@@ -88,15 +88,34 @@ impl Workspace {
 
   /// Brings the checked-out base up to the merge that just happened, so that the folder shows the merged work.
   pub(super) fn catch_up(&mut self, chat: &Entity<Chat>, base: String, window: &mut Window, cx: &mut Context<Self>) {
+    let (chat, target) = (chat.clone(), base.clone());
     let conversation = &chat.read(cx).conversation;
     let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
     // In line with the tools of the folder, so that no conversation is given the merged files as its own change.
     self.move_in_folder(
-      chat,
-      move || ws_git::fast_forward(&folder, &base),
+      &chat.clone(),
+      move || ws_git::fast_forward(&folder, &target),
       move |this, result, window, cx| {
-        if let Err(error) = result {
-          window.push_notification(crate::failure(format!("The work is merged, but the folder was not updated. {error}")), cx);
+        match result {
+          // Changes in the folder overlap the merge, so nothing moved: the user clears them and asks again.
+          Ok(moved) if !moved.kept.is_empty() => {
+            let said = format!("The work is merged, but `{base}` stays behind: uncommitted or staged changes overlap it in {}.", listed(&moved.kept));
+            let chat = chat.downgrade();
+            this.offer(
+              said,
+              "Try again",
+              move |workspace, window, cx| {
+                // The conversation may have been deleted while the notification stood there.
+                if let Some(chat) = chat.upgrade() {
+                  workspace.catch_up(&chat, base.clone(), window, cx);
+                }
+              },
+              window,
+              cx,
+            );
+          }
+          Ok(_) => {}
+          Err(error) => window.push_notification(crate::failure(format!("The work is merged, but the folder was not updated. {error}")), cx),
         }
         this.refresh_job_status(&project, cx);
       },
@@ -156,17 +175,39 @@ impl Workspace {
 
   /// Says that a pull request cannot be merged, with a button that has the assistant fix it.
   pub(super) fn offer_fix(&self, chat: Entity<Chat>, said: String, window: &mut Window, cx: &mut Context<Self>) {
-    let (workspace, chat) = (cx.entity().downgrade(), chat.downgrade());
+    let chat = chat.downgrade();
+    self.offer(
+      said,
+      "Fix",
+      move |workspace, window, cx| {
+        // The conversation may have been deleted while the notification stood there.
+        if let Some(chat) = chat.upgrade() {
+          workspace.fix_conflicts(chat, window, cx);
+        }
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// A warning that stays until it is closed or its one button, which runs `action`, is pressed.
+  fn offer(
+    &self,
+    said: String,
+    label: &'static str,
+    action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let (workspace, action) = (cx.entity().downgrade(), std::rc::Rc::new(action));
     // As content the button sits under the message instead of squeezing it.
     let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
-      let (workspace, chat) = (workspace.clone(), chat.clone());
+      let (workspace, action) = (workspace.clone(), action.clone());
       h_flex()
         .pt_2()
-        .child(Button::new("fix-conflicts").label("Fix").small().primary().on_click(cx.listener(move |this, _, window, cx| {
+        .child(Button::new("offered-action").label(label).small().primary().on_click(cx.listener(move |this, _, window, cx| {
           this.dismiss(window, cx);
-          // The conversation may have been deleted while the notification stood there.
-          let Some(chat) = chat.upgrade() else { return };
-          let _ = workspace.update(cx, |workspace, cx| workspace.fix_conflicts(chat, window, cx));
+          let _ = workspace.update(cx, |workspace, cx| action(workspace, window, cx));
         })))
         .into_any_element()
     });

@@ -93,6 +93,17 @@ pub(crate) enum ChatEvent {
   Favorite(String),
 }
 
+/// What the user asked of the running turn.
+#[derive(Clone, Copy, PartialEq)]
+enum Stop {
+  /// Nothing: the turn runs to its own end.
+  No,
+  /// To stop it, so what is queued waits for the user.
+  ByUser,
+  /// To stop the step it is stuck on and go on with what is queued.
+  ToContinue,
+}
+
 /// One conversation and its process.
 pub(crate) struct Chat {
   pub conversation: Conversation,
@@ -136,8 +147,11 @@ pub(crate) struct Chat {
   pub(crate) project: Option<ws_storage::Project>,
   /// The commands the running assistant listed.
   commands: Vec<Command>,
-  /// Messages written while the assistant was at work, sent one at a time as it finishes.
+  /// Messages written while the assistant was at work, sent one at a time after each turn that completes. After a turn that was
+  /// stopped or failed they are held until the user sends or discards them.
   pub(crate) later: Vec<String>,
+  /// Whether the user asked the running turn to stop, which decides if the queue goes on after it.
+  stop: Stop,
   /// The options picked for the questions of a request, by request and question.
   picks: HashSet<(String, usize, usize)>,
   /// How tall the message box was when it was last drawn, for the room the messages leave it.
@@ -333,6 +347,7 @@ impl Chat {
       project: None,
       commands: Vec::new(),
       later: Vec::new(),
+      stop: Stop::No,
       picks: HashSet::new(),
       box_height: std::rc::Rc::default(),
       program_version: 0,
