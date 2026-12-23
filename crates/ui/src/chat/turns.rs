@@ -315,7 +315,11 @@ impl Chat {
           .icon(Icon::empty().path("icons/rotate-cw.svg"))
           .tooltip("Ask again")
           .disabled(self.conversation.working)
-          .on_click(cx.listener(move |this, _, _, cx| this.send(message.clone(), cx)))
+          .on_click(cx.listener(move |this, _, _, cx| {
+            // Asking again is sending, so the list goes to where the new turn is.
+            this.stick_to_end();
+            this.send(message.clone(), cx)
+          }))
       });
       let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), "Reply to this response", cx);
       // Every answer keeps its actions in sight, as faint as those of a message.
