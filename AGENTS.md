@@ -44,6 +44,8 @@ Read and change this repository's issues with `cargo run -q -p ws-cli -- issues 
 
 # Git
 
+Text that goes into a repository or to a hosting service (commit messages, pull request titles and descriptions) is English, describes the change and is never taken from a conversation: not its title and nothing the user typed.
+
 `git2` for reading state and creating repositories; the `git` program for `clone`, so the user's own credentials apply. Never run a Git command that changes the user's repository (commit, checkout, reset) from the interface without an explicit user action.
 
 # Privacy

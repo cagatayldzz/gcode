@@ -1,6 +1,6 @@
 //! The assistant's process: lines written to it, events read from it.
 
-use crate::{parse, relay, Event, Request};
+use crate::{is_heartbeat, parse, relay, Event, Request};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -71,6 +71,9 @@ pub struct Handoff {
   pub waiting: Vec<Request>,
   /// Messages that wait for the turn to end.
   pub later: Vec<String>,
+  /// The files the turn has to itself, and the tools that wait for theirs as request and file.
+  pub held: Vec<PathBuf>,
+  pub blocked: Vec<(String, PathBuf)>,
 }
 
 /// A running assistant. Dropping it ends the process, unless it was handed over.
@@ -118,10 +121,10 @@ impl Process {
     });
     std::thread::spawn(move || {
       for line in BufReader::new(output).lines().map_while(Result::ok) {
-        for event in parse(&line) {
-          if sender.unbounded_send(event).is_err() {
-            return;
-          }
+        // Every line is passed on, also one that shows nothing: the app tells from them that the turn still moves. The position
+        // only matters to a relayed run.
+        if !is_heartbeat(&line) && sender.unbounded_send(Event::Line(parse(&line), 0)).is_err() {
+          return;
         }
       }
       let _ = sender.unbounded_send(Event::Closed(said.join().unwrap_or_default().trim().to_string()));
@@ -229,8 +232,9 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Ev
       Ok(_) if line.last() != Some(&b'\n') => {}
       Ok(_) => {
         position += line.len() as u64;
-        let events = parse(String::from_utf8_lossy(&line).trim_end());
-        if sender.unbounded_send(Event::Line(events, position)).is_err() {
+        let text = String::from_utf8_lossy(&line);
+        // A heartbeat is not passed on, or a stuck turn would look busy; the next line's position covers it.
+        if !is_heartbeat(text.trim_end()) && sender.unbounded_send(Event::Line(parse(text.trim_end()), position)).is_err() {
           return;
         }
         line.clear();

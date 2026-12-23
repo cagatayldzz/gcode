@@ -23,6 +23,7 @@ Everything gCode owns lives in one data directory:
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
+├── edits/                   which conversation has which file, and who waits for it (see Conversations)
 ├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone
 ├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
@@ -354,6 +355,12 @@ development build) for each running turn, with how much of the output is in the 
 (the reply being written, waiting permission requests, queued messages). The next version takes it over and reads on from there.
 Any other quit, closing a window or deleting the conversation ends the assistant; a relay that no app is attached to for ten
 minutes ends it too. Only turns started by a version with relays survive an update.
+
+Conversations take turns on files (`ws-conversation` `edits.rs`, `chat/edit_queue.rs`). The app asks the assistant, with a
+`PreToolUse` hook in its first request, to wait before `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. The first conversation
+to change a file keeps it until its turn ends; the others wait in the order they asked, and are then told to read the file again
+and build on what is there. The line is kept in `edits/` with file locks, so it spans windows and apps and a crash frees what
+it held. Two conversations that would wait for each other are not held. Files changed by shell commands are not covered.
 
 ### Several running apps
 

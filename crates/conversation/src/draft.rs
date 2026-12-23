@@ -1,4 +1,4 @@
-//! Conversations that were written but not started: the message with its pictures and choices, one JSON file each.
+//! Conversations that were written but not started: the message with its attachments and choices, one JSON file each.
 
 use crate::{
   store::write_file,
@@ -15,8 +15,10 @@ pub struct ThreadDraft {
   /// The project the conversation will start in.
   pub project: PathBuf,
   pub text: String,
-  /// The pictures above the text, in the order their marks are numbered.
-  pub images: Vec<PathBuf>,
+  /// What is attached to it, in the order their marks are numbered. Drafts saved before other files than pictures were kept
+  /// here call it `images`.
+  #[serde(alias = "images")]
+  pub attachments: Vec<PathBuf>,
   /// The long pastes behind the `[Pasted text #N …]` marks of the text, in the order of their numbers.
   pub pasted: Vec<String>,
   pub assistant: String,
@@ -36,9 +38,9 @@ impl ThreadDraft {
     Self { id: new_id(), updated: now(), ..Self::default() }
   }
 
-  /// Whether there is nothing in it worth keeping: no text and no picture.
+  /// Whether there is nothing in it worth keeping: no text and nothing attached.
   pub fn is_empty(&self) -> bool {
-    self.text.trim().is_empty() && self.images.is_empty()
+    self.text.trim().is_empty() && self.attachments.is_empty()
   }
 
   /// The name it is listed under: its first written line, as a started conversation is named.

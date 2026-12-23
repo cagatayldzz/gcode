@@ -39,6 +39,8 @@ impl Asset for VideoFrame {
   type Output = Option<PathBuf>;
 
   /// Runs on a background thread, so the wait for the system stops nothing.
+  // An `async fn` would borrow the `App`, which the future must outlive.
+  #[allow(clippy::manual_async_fn)]
   fn load(source: Self::Source, _: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
     async move { video_frame(&source) }
   }
@@ -202,7 +204,7 @@ pub(crate) fn tile(
   remove: Option<TileAction>,
   open: Option<TileAction>,
   cx: &App,
-) -> Stateful<Div> {
+) -> impl IntoElement {
   let id = SharedString::from(format!("{id_prefix}-attachment-{}", path.display()));
   let group = id.clone();
   let kind = Kind::of(path);
@@ -237,6 +239,7 @@ pub(crate) fn tile(
   });
   div()
     .id(id)
+    .test_support()
     .group(group)
     .relative()
     .size_16()

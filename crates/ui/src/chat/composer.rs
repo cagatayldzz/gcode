@@ -1,30 +1,26 @@
-//! The message box: what is typed, attached and suggested, and the pictures that wait to be sent.
+//! The message box: what is typed, attached and suggested.
 
 use super::*;
+use crate::attachment_marks::Kind;
+use gpui_kit::component::input::InlineTokenHoverEvent;
 
 impl Chat {
-  /// Puts a picture above the text, once, and types its mark where the cursor is.
-  pub(crate) fn attach_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    if self.images.contains(&path) {
+  /// Puts a file or folder above the text, once, and types its mark where the cursor is.
+  pub(crate) fn attach(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.attachments.contains(&path) {
       return;
     }
-    self.images.push(path);
-    let number = self.images.len();
-    self.input.update(cx, |input, cx| {
-      let value = input.value();
-      let before = value.get(..input.cursor()).unwrap_or(&value);
-      let typed = crate::image_marks::insertion(before, number);
-      input.insert(typed, window, cx);
-    });
+    self.attachments.push(path.clone());
+    crate::attachment_view::type_mark(&self.input, &path, self.attachments.len(), window, cx);
     cx.notify();
   }
 
-  /// Takes a waiting picture away with its mark; the marks after it are renumbered with their thumbnails.
-  fn remove_picture(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(at) = self.images.iter().position(|image| image == path) else { return };
-    self.images.remove(at);
+  /// Takes a waiting attachment away with its mark; the marks after it are renumbered with their tiles.
+  fn remove_attachment(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(at) = self.attachments.iter().position(|known| known == path) else { return };
+    self.attachments.remove(at);
     self.input.update(cx, |input, cx| {
-      let text = crate::image_marks::removed(&input.value(), at + 1);
+      let text = crate::attachment_marks::removed(&input.value(), at + 1);
       input.set_value(text, window, cx);
     });
     cx.notify();
@@ -32,18 +28,15 @@ impl Chat {
 
   /// Puts a message that was sent back into the box, in front of what was written since.
   pub(crate) fn restore_to_box(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
-    let folder = self.conversation.folder.clone();
-    let (mut pictures, _) = split_pictures(message, &folder);
-    // Only the mentions of the pictures are cut out; the rest stays as it was written, its spacing too.
-    let mut text = pictures.iter().fold(message.to_string(), |text, path| text.replace(&mention_of(path, &folder), "")).trim_end().to_string();
+    let (mut attachments, words) = split_attachments(message, &self.conversation.folder);
     // Long pastes go back behind their marks, so that the box does not lay all of them out.
-    text = crate::pasted::folded(&text, &mut self.pasted);
+    let mut text = crate::pasted::folded(&words, &mut self.pasted);
     let written = self.input.read(cx).value().to_string();
     if !written.is_empty() {
-      text = format!("{text}\n{}", crate::image_marks::shifted(&written, pictures.len()));
+      text = format!("{text}\n{}", crate::attachment_marks::shifted(&written, attachments.len()));
     }
-    pictures.append(&mut self.images);
-    self.images = pictures;
+    attachments.append(&mut self.attachments);
+    self.attachments = attachments;
     self.input.update(cx, |input, cx| input.set_value(text, window, cx));
     self.focus(window, cx);
     cx.notify();
@@ -58,38 +51,20 @@ impl Chat {
     cx.notify();
   }
 
-  /// Takes what was dropped on the conversation: pictures wait as thumbnails, other files and folders become chips.
+  /// Takes what was dropped on the conversation: everything waits above the text in the order it came.
   pub(super) fn dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-    let mut pictures = Vec::new();
-    for path in paths {
-      if is_picture(path) {
-        pictures.push(path.clone());
-      } else {
-        self.attach(path.clone());
-      }
-    }
-    // The pictures wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the message is read.
-    if !pictures.is_empty() {
-      let kept = crate::message_box::keep_pictures(pictures, cx);
-      cx.spawn_in(window, async move |this, cx| {
-        let kept = kept.await;
-        let _ = this.update_in(cx, |this, window, cx| {
-          for path in kept {
-            this.attach_picture(path, window, cx);
-          }
-        });
-      })
-      .detach();
-    }
-    cx.notify();
-  }
-
-  /// Adds a file or folder to the chips above the text, once.
-  pub(super) fn attach(&mut self, path: PathBuf) {
-    if self.attachments.iter().all(|(known, _)| known != &path) {
-      let directory = path.is_dir();
-      self.attachments.push((path, directory));
-    }
+    // Pictures and videos wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the
+    // message is read.
+    let kept = crate::attachment_view::keep_media(paths.to_vec(), cx);
+    cx.spawn_in(window, async move |this, cx| {
+      let kept = kept.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        for path in kept {
+          this.attach(path, window, cx);
+        }
+      });
+    })
+    .detach();
   }
 
   /// Asks for files or a folder and attaches what is chosen.
@@ -97,7 +72,7 @@ impl Chat {
     let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = chosen.await else { return };
-      // Chosen pictures wait as thumbnails too, like dropped ones.
+      // Chosen files wait like dropped ones.
       let _ = this.update_in(cx, |this, window, cx| this.dropped(&paths, window, cx));
     })
     .detach();
@@ -156,15 +131,17 @@ impl Chat {
       (input.value().to_string(), input.cursor().min(input.value().len()))
     };
     let (before, after) = (&text[..menu.trigger.start.min(cursor)], &text[cursor..]);
-    let replacement = match &entry.path {
-      Some(path) => {
-        self.attach(self.conversation.folder.join(path));
-        String::new()
-      }
-      None => entry.insert.clone(),
-    };
+    // A file takes the place of the word typed as an attachment, whose mark goes where the cursor was.
+    let replacement = if entry.path.is_some() { String::new() } else { entry.insert.clone() };
+    let cursor = before.len() + replacement.len();
     let text = format!("{before}{replacement}{after}");
-    self.input.update(cx, |input, cx| input.set_value(text, window, cx));
+    self.input.update(cx, |input, cx| {
+      input.set_value(text, window, cx);
+      input.set_selected_range(cursor..cursor, cx);
+    });
+    if let Some(path) = &entry.path {
+      self.attach(self.conversation.folder.join(path), window, cx);
+    }
     cx.notify();
   }
 
@@ -239,73 +216,42 @@ impl Chat {
     )
   }
 
-  /// The thumbnails above the text: a cross takes one away, and a click shows it large.
-  pub(super) fn render_images(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty() {
+  /// The tiles above the text: a cross takes one away, and a click shows what it holds.
+  pub(super) fn render_attachments(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if self.attachments.is_empty() && self.cites.is_empty() {
       return None;
     }
-    let palette = colors(cx);
-    let link = cx.theme().link;
-    // A file or folder is a chip with its name as a link; the whole path shows when the pointer rests on it.
-    let chips: Vec<AnyElement> = self
+    let tiles: Vec<_> = self
       .attachments
       .iter()
-      .map(|(path, directory)| {
+      .enumerate()
+      .map(|(at, path)| {
         let removed = path.clone();
-        let full = SharedString::from(path.display().to_string());
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let lead = if *directory {
-          Icon::empty().path("icons/folder.svg").size_4().text_color(cx.theme().muted_foreground).into_any_element()
-        } else {
-          crate::file_icons::render(path, cx).into_any_element()
-        };
-        h_flex()
-          .id(SharedString::from(format!("chat-attachment-{}", path.display())))
-          .h_8()
-          .pl_2()
-          .pr_1()
-          .gap_1p5()
-          .items_center()
-          .rounded_md()
-          .border_1()
-          .border_color(palette.border)
-          .child(lead)
-          .child(div().text_sm().text_color(link).underline().child(name))
-          .child(
-            Button::new(SharedString::from(format!("chat-attachment-remove-{}", removed.display())))
-              .ghost()
-              .xsmall()
-              .rounded_md()
-              .icon(IconName::Close)
-              .tooltip("Remove")
-              .on_click(cx.listener(move |this, _, _, cx| {
-                this.attachments.retain(|(path, _)| path != &removed);
-                cx.notify();
-              })),
-          )
-          .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-          .into_any_element()
+        crate::attachment_view::tile(
+          "chat",
+          path,
+          Some(at + 1),
+          Some(Rc::new(cx.listener(move |this, _, window, cx| this.remove_attachment(&removed, window, cx)))),
+          Some(self.open_attachment(path.clone(), cx)),
+          cx,
+        )
       })
       .collect();
-    let thumbs = self.images.iter().enumerate().map(|(at, path)| {
-      let (shown, removed) = (path.clone(), path.clone());
-      crate::message_box::picture_tile(
-        "chat",
-        path,
-        at + 1,
-        cx.listener(move |this, _, window, cx| this.remove_picture(&removed, window, cx)),
-        // A click shows the picture large.
-        Some(Rc::new(cx.listener(move |this, _, _, cx| {
-          this.preview = Some(shown.clone());
-          cx.notify();
-        }))),
-        cx,
-      )
-    });
-    // Collected first: drawing the quotes needs the context the thumbnails still borrow.
-    let thumbs: Vec<_> = thumbs.collect();
     let cites = self.render_cites(cx);
-    Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(cites).children(thumbs).children(chips).into_any_element())
+    Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(cites).children(tiles).into_any_element())
+  }
+
+  /// What a click on an attachment does: a picture shows large here, a video and a folder open in the system, a file in the app.
+  pub(super) fn open_attachment(&self, path: PathBuf, cx: &mut Context<Self>) -> crate::attachment_view::TileAction {
+    Rc::new(cx.listener(move |this, _, _, cx| match Kind::of(&path) {
+      Kind::Image => {
+        this.preview = Some(path.clone());
+        cx.notify();
+      }
+      Kind::Video => cx.open_with_system(&path),
+      Kind::File => cx.emit(ChatEvent::Open(path.clone())),
+      Kind::Folder => cx.reveal_path(&path),
+    }))
   }
 
   /// The branch checked out where the conversation works.
@@ -322,7 +268,7 @@ impl Chat {
 
   /// The message box: the field, the paperclip, the model and the send button; above it the answer being replied to.
   pub(super) fn render_box(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-    let written = !self.input.read(cx).value().trim().is_empty() || !self.images.is_empty() || !self.attachments.is_empty();
+    let written = !self.input.read(cx).value().trim().is_empty() || !self.attachments.is_empty();
     // Red to stop the agent while it works; otherwise gray while there is nothing to send and blue once there is.
     let send = if self.conversation.working && !written {
       crate::message_box::stop_button("chat-stop", cx.listener(|this, _, _, cx| this.stop(cx)), cx)
@@ -342,6 +288,13 @@ impl Chat {
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded = pasting.update(cx, |chat, cx| crate::message_box::fold_paste(clipboard, &chat.input, &mut chat.pasted, window, cx));
       folded.unwrap_or(false)
+    };
+    let hovering = cx.entity().downgrade();
+    let on_mark_hover = move |event: &InlineTokenHoverEvent, _: &mut Window, cx: &mut App| {
+      let _ = hovering.update(cx, |chat, cx| {
+        chat.hovered_mark = crate::attachment_view::hovered_after(&chat.hovered_mark, event);
+        cx.notify();
+      });
     };
     // What waits to be sent once the assistant is done, each of which can be taken back.
     let later = self.later.iter().enumerate().map(|(at, message)| {
@@ -397,16 +350,18 @@ impl Chat {
           cx.stop_propagation();
         }
       }))
+      .children(crate::attachment_view::hover_card(&self.hovered_mark, &self.input, cx))
       .children(self.render_completion(cx))
       .children(later)
       .children(reply)
       .child(
         message_card_with(
-          self.render_images(cx),
+          self.render_attachments(cx),
           &self.input,
           attach,
           h_flex().gap_1().items_center().children(self.model_button(cx)).child(send),
           on_paste,
+          on_mark_hover,
           window,
           cx,
         )

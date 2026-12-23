@@ -6,6 +6,8 @@ mod agent_accounts;
 mod agent_settings;
 mod all_changes;
 mod assets;
+mod attachment_marks;
+mod attachment_view;
 mod automations_page;
 mod backup_page;
 mod backup_r2;
@@ -77,7 +79,6 @@ mod notification_log;
 // The workflow runs dialog.
 mod workflow_runs;
 // Folds bursts of repository reads into one follow-up.
-mod image_marks;
 mod mention_picker;
 mod mentions;
 mod menus;

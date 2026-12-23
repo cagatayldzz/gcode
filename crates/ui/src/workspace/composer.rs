@@ -15,6 +15,7 @@ use crate::{
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
 };
+use gpui_kit::component::input::InlineTokenHoverEvent;
 use gpui_kit::component::{
   menu::PopupMenuItem,
   popover::Popover,
@@ -141,14 +142,9 @@ impl Workspace {
       self.ask_permission(permission, |this, window, cx| this.start_conversation(window, cx), window, cx);
       return;
     }
-    // The pictures go as mentions of their files, after the text, as in a conversation.
-    let mut message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
-    for image in &self.composer_images {
-      if !message.is_empty() {
-        message.push(' ');
-      }
-      message.push_str(&crate::chat::mention_of(image, &project));
-    }
+    // What is attached goes as mentions of the files, after the text, as in a conversation.
+    let message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
+    let message = crate::chat::with_attachments(message, &self.composer_attachments, &project);
     // A terminal gets the chosen account as a variable in front of the program.
     let prefix = account
       .as_ref()
@@ -201,69 +197,54 @@ impl Workspace {
     terminal.update(cx, |terminal, cx| terminal.run_line(&line, cx));
   }
 
-  /// Puts a picture above the message of a new conversation, once, and types its mark where the cursor is.
-  pub(super) fn add_composer_picture(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    if self.composer_images.contains(&path) {
+  /// Puts a file or folder above the message of a new conversation, once, and types its mark where the cursor is.
+  pub(super) fn add_composer_attachment(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.composer_attachments.contains(&path) {
       return;
     }
-    self.composer_images.push(path);
-    let number = self.composer_images.len();
-    self.composer_input.update(cx, |input, cx| {
-      let value = input.value();
-      let before = value.get(..input.cursor()).unwrap_or(&value);
-      let typed = crate::image_marks::insertion(before, number);
-      input.insert(typed, window, cx);
-    });
+    self.composer_attachments.push(path.clone());
+    crate::attachment_view::type_mark(&self.composer_input, &path, self.composer_attachments.len(), window, cx);
     cx.notify();
   }
 
-  /// Takes a waiting picture of a new conversation away with its mark.
-  fn remove_composer_picture(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(at) = self.composer_images.iter().position(|image| image == path) else { return };
-    self.composer_images.remove(at);
+  /// Takes a waiting attachment of a new conversation away with its mark.
+  fn remove_composer_attachment(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(at) = self.composer_attachments.iter().position(|known| known == path) else { return };
+    self.composer_attachments.remove(at);
     self.composer_input.update(cx, |input, cx| {
-      let text = crate::image_marks::removed(&input.value(), at + 1);
+      let text = crate::attachment_marks::removed(&input.value(), at + 1);
       input.set_value(text, window, cx);
     });
     cx.notify();
   }
 
-  /// Takes what was dropped on the window of a new conversation: pictures become thumbnails, other paths become mentions in the text.
+  /// Takes what was dropped on the window of a new conversation: everything waits above the text in the order it came.
   fn drop_on_composer(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-    let Some(folder) = self.composer.as_ref().map(|composer| composer.project.clone()) else { return };
-    let mut mentions: Vec<String> = Vec::new();
-    let mut pictures: Vec<PathBuf> = Vec::new();
-    for path in paths {
-      if crate::mentions::is_picture(path) {
-        pictures.push(path.clone());
-      } else {
-        mentions.push(crate::chat::mention_of(path, &folder));
-      }
+    if self.composer.is_none() {
+      return;
     }
-    // The pictures wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the message is read.
-    if !pictures.is_empty() {
-      let kept = crate::message_box::keep_pictures(pictures, cx);
-      cx.spawn_in(window, async move |this, cx| {
-        let kept = kept.await;
-        let _ = this.update_in(cx, |this, window, cx| {
-          for path in kept {
-            this.add_composer_picture(path, window, cx);
-          }
-        });
-      })
-      .detach();
-    }
-    if !mentions.is_empty() {
-      self.composer_input.update(cx, |input, cx| {
-        let mut text = input.value().trim_end().to_string();
-        if !text.is_empty() {
-          text.push(' ');
+    // Pictures and videos wait as copies kept by the app: the dropped files may be temporary ones that are gone by the time the
+    // message is read.
+    let kept = crate::attachment_view::keep_media(paths.to_vec(), cx);
+    cx.spawn_in(window, async move |this, cx| {
+      let kept = kept.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        for path in kept {
+          this.add_composer_attachment(path, window, cx);
         }
-        text.push_str(&mentions.join(" "));
-        input.set_value(text, window, cx);
       });
-    }
-    cx.notify();
+    })
+    .detach();
+  }
+
+  /// Asks for files or a folder and attaches what is chosen to the message of a new conversation.
+  fn pick_composer_attachments(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
+    cx.spawn_in(window, async move |this, cx| {
+      let Ok(Ok(Some(paths))) = chosen.await else { return };
+      let _ = this.update_in(cx, |this, window, cx| this.drop_on_composer(&paths, window, cx));
+    })
+    .detach();
   }
 
   /// Leaves the window of a new conversation, whose message was sent: its draft has become the conversation.
@@ -538,7 +519,7 @@ impl Workspace {
   pub(super) fn render_composer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     let workspace = cx.entity();
-    let written = !self.composer_input.read(cx).value().trim().is_empty() || !self.composer_images.is_empty();
+    let written = !self.composer_input.read(cx).value().trim().is_empty() || !self.composer_attachments.is_empty();
     // The model button with its card, then the send button; the paperclip is at the left.
     let model = self.composer_options(composer, cx).map(|options| {
       let (opened, content) = (workspace.downgrade(), workspace.clone());
@@ -565,11 +546,12 @@ impl Workspace {
         cx,
       )
     });
-    let folder = composer.project.clone();
-    let input = self.composer_input.clone();
+    let attaching = workspace.downgrade();
     let attach = attach_button(
       "composer-attach",
-      move |directories, window, cx| crate::chat::mention_files(input.clone(), folder.clone(), directories, window, cx),
+      move |directories, window, cx| {
+        let _ = attaching.update(cx, |this, cx| this.pick_composer_attachments(directories, window, cx));
+      },
       cx,
     );
     let send = crate::message_box::send_button(
@@ -579,21 +561,27 @@ impl Workspace {
       cx.listener(|this, _, window, cx| this.start_conversation(window, cx)),
       cx,
     );
-    // The dropped pictures wait above the text as thumbnails, each with a cross.
-    let pictures = (!self.composer_images.is_empty()).then(|| {
-      let tiles = self.composer_images.iter().enumerate().map(|(at, path)| {
-        let removed = path.clone();
-        crate::message_box::picture_tile(
-          "composer",
-          path,
-          at + 1,
-          cx.listener(move |this, _, window, cx| this.remove_composer_picture(&removed, window, cx)),
-          None,
-          cx,
-        )
-      });
+    // What is attached waits above the text as tiles, each with a cross.
+    let attached = (!self.composer_attachments.is_empty()).then(|| {
+      let tiles: Vec<_> = self
+        .composer_attachments
+        .iter()
+        .enumerate()
+        .map(|(at, path)| {
+          let removed = path.clone();
+          let remove = cx.listener(move |this, _, window, cx| this.remove_composer_attachment(&removed, window, cx));
+          crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), None, cx)
+        })
+        .collect();
       h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()
     });
+    let hovering = cx.entity().downgrade();
+    let on_mark_hover = move |event: &InlineTokenHoverEvent, _: &mut Window, cx: &mut App| {
+      let _ = hovering.update(cx, |this, cx| {
+        this.composer_hovered_mark = crate::attachment_view::hovered_after(&this.composer_hovered_mark, event);
+        cx.notify();
+      });
+    };
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded =
@@ -601,11 +589,12 @@ impl Workspace {
       folded.unwrap_or(false)
     };
     let message = div().w_full().max_w(rems(46.)).child(message_card_with(
-      pictures,
+      attached,
       &self.composer_input,
       attach,
       h_flex().gap_1().items_center().children(self.account_picker(composer, cx)).children(model).child(send),
       on_paste,
+      on_mark_hover,
       window,
       cx,
     ));
@@ -613,7 +602,7 @@ impl Workspace {
       .id("composer-view")
       .size_full()
       .overflow_hidden()
-      // Pictures dropped on the window wait above the text; other files and folders become mentions in it.
+      // What is dropped on the window waits above the text.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.drop_on_composer(paths.paths(), window, cx)))
       .child(
         v_flex()
@@ -628,6 +617,7 @@ impl Workspace {
           .child(message)
           .child(self.render_places(composer, cx)),
       )
+      .children(crate::attachment_view::hover_card(&self.composer_hovered_mark, &self.composer_input, cx))
       .into_any_element()
   }
 }

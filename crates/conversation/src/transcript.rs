@@ -423,6 +423,8 @@ impl Conversation {
       }
       // Kept by whoever offers them; nothing of the conversation changes.
       Event::Commands(_) => return,
+      // Answered by whoever keeps the line for the files.
+      Event::EditRequest { .. } => return,
       Event::Permission(request) => self.waiting.push(request),
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
       Event::Context(tokens) => self.context_used = tokens,
@@ -447,6 +449,14 @@ impl Conversation {
       }
     }
     self.updated = now();
+  }
+
+  /// The latest tool call of the current turn that has not returned, as its name and what it does.
+  pub fn running_tool(&self) -> Option<(&str, &str)> {
+    self.last_turn().iter().rev().find_map(|item| match item {
+      Item::Tool { name, summary, output: None, .. } => Some((name.as_str(), summary.as_str())),
+      _ => None,
+    })
   }
 
   /// Nothing is being written or waited for any more; text that arrived is kept.

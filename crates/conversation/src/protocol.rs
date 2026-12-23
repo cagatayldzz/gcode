@@ -1,6 +1,7 @@
 //! The lines an assistant writes, read as events, and the lines written back to it.
 
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
 /// The most of a tool's output that is kept, in characters.
 const OUTPUT_LIMIT: usize = 4_000;
@@ -43,6 +44,15 @@ pub const QUESTION_TOOL: &str = "AskUserQuestion";
 
 /// The tool by which the assistant hands over its plan in plan mode.
 pub const PLAN_TOOL: &str = "ExitPlanMode";
+
+/// The name under which the app is asked before a tool changes a file.
+const EDIT_GATE: &str = "edit-gate";
+
+/// The tools that are held until it is this conversation's turn on their file.
+const EDIT_TOOLS: &str = "Edit|MultiEdit|Write|NotebookEdit";
+
+/// How long, in seconds, the assistant waits for the answer. The line for a file takes as long as the turns ahead of it.
+const EDIT_WAIT_LIMIT: u64 = 24 * 60 * 60;
 
 /// One question of a `QUESTION_TOOL` request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +98,8 @@ pub enum Event {
   Commands(Vec<Command>),
   /// A tool waits for permission.
   Permission(Request),
+  /// A tool is about to change a file and waits to be let through.
+  EditRequest { id: String, file: PathBuf },
   /// The assistant no longer waits for an answer to a request.
   Withdrawn(String),
   /// The tokens the conversation now takes of the model's context.
@@ -182,6 +194,11 @@ pub fn parse(line: &str) -> Vec<Event> {
         failed: block.get("is_error").and_then(Value::as_bool).unwrap_or(false),
       })
       .collect(),
+    "control_request" if value.pointer("/request/callback_id").and_then(Value::as_str) == Some(EDIT_GATE) => {
+      let input = value.pointer("/request/input/tool_input").cloned().unwrap_or_default();
+      let file = ["file_path", "notebook_path"].iter().find_map(|key| input.get(key).and_then(Value::as_str)).unwrap_or_default();
+      vec![Event::EditRequest { id: text(&value, "request_id"), file: file.into() }]
+    }
     "control_request" => {
       let Some(request) = value.get("request").filter(|request| text(request, "subtype") == "can_use_tool") else { return Vec::new() };
       let input = request.get("input").cloned().unwrap_or_else(|| json!({}));
@@ -222,6 +239,12 @@ pub fn parse(line: &str) -> Vec<Event> {
   }
 }
 
+/// Whether a line only says that the assistant's program is still there. It is no progress of the turn, so a turn that reports
+/// nothing else counts as quiet.
+pub fn is_heartbeat(line: &str) -> bool {
+  serde_json::from_str::<Value>(line).is_ok_and(|value| matches!(text(&value, "type").as_str(), "keep_alive" | "tool_progress"))
+}
+
 /// A message of the user.
 pub fn user_line(message: &str) -> String {
   json!({ "type": "user", "message": { "role": "user", "content": message } }).to_string()
@@ -252,9 +275,27 @@ pub fn answers_line(request: &Request, answers: &[(String, String)]) -> String {
   answer(&request.id, json!({ "behavior": "allow", "updatedInput": input }))
 }
 
-/// Asks what the assistant offers, its commands among it, before any message.
+/// Asks what the assistant offers, its commands among it, before any message, and to be asked before a file is changed.
 pub fn initialize_line() -> String {
-  json!({ "type": "control_request", "request_id": "initialize", "request": { "subtype": "initialize" } }).to_string()
+  let gate = json!([{ "matcher": EDIT_TOOLS, "hookCallbackIds": [EDIT_GATE], "timeout": EDIT_WAIT_LIMIT }]);
+  json!({ "type": "control_request", "request_id": "initialize", "request": { "subtype": "initialize", "hooks": { "PreToolUse": gate } } })
+    .to_string()
+}
+
+/// Lets the held tool go on as it would have without being held.
+pub fn proceed_line(id: &str) -> String {
+  answer(id, json!({}))
+}
+
+/// Turns the held tool down after a wait: the file is not as the assistant last read it, so it reads it again and makes its change
+/// on top of the other conversation's.
+pub fn reread_line(id: &str, file: &Path) -> String {
+  let reason = format!(
+    "Another conversation was changing {} and has finished now. Read the file again, then make your change on top of what is there. \
+     Keep the other conversation's changes; if yours contradicts them, combine both and tell the user.",
+    file.display()
+  );
+  answer(id, json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } }))
 }
 
 /// Refuses the tool of a request.

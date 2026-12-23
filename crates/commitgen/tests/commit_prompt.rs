@@ -82,3 +82,12 @@ fn shortening_keeps_the_start_of_each_file_and_marks_the_cut() {
   let short = ws_commitgen::shorten_files(diff, 3);
   assert_eq!(short, "diff --git a/a b/a\n1\n2\n[2 more lines left out]\ndiff --git a/b b/b\n1\n");
 }
+
+// Without a generated message the commit is named after its files, never after anything the user typed.
+#[test]
+fn the_fallback_message_names_the_changed_files() {
+  let one = "diff --git a/src/a.rs b/src/a.rs\n+x\n";
+  assert_eq!(ws_commitgen::fallback_message(one).summary, "chore: update src/a.rs");
+  let two = ws_commitgen::fallback_message(&format!("{one}diff --git a/b.md b/b.md\n+y\n"));
+  assert_eq!((two.summary.as_str(), two.description.as_str()), ("chore: update 2 files", "- src/a.rs\n- b.md"));
+}

@@ -1,6 +1,6 @@
 //! The panel at the right of a conversation: where it works, the files the assistant wrote and the files it was given.
 
-use super::{mention_files, Chat, ChatEvent};
+use super::{Chat, ChatEvent};
 use crate::{
   components::{action_rows, server_rows, side_card, CardAct},
   mentions::mentions,
@@ -152,7 +152,6 @@ impl Chat {
     }
 
     let given = self.sources(cx);
-    let (input, folder) = (self.input.clone(), self.conversation.folder.clone());
     let add = Button::new("summary-attach")
       .ghost()
       .small()
@@ -160,7 +159,7 @@ impl Chat {
       // Pulled out by the room around its icon, so that the plus and not the empty button ends level with the rows.
       .mr_neg_1p5()
       .tooltip("Attach files")
-      .on_click(cx.listener(move |_, _, window, cx| mention_files(input.clone(), folder.clone(), false, window, cx)));
+      .on_click(cx.listener(|this, _, window, cx| this.pick_attachments(false, window, cx)));
     let total = given.len();
     let shown = if self.sources_all { total } else { SOURCES_SHOWN.min(total) };
     let mut sources = v_flex().child(heading("Sources").child(add));

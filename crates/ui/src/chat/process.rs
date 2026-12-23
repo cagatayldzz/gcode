@@ -77,9 +77,12 @@ impl Chat {
 
   /// Redraws every second until the turn ends.
   pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
+    self.moved();
     self._ticking = Some(cx.spawn(async move |this, cx| loop {
       cx.background_executor().timer(Duration::from_secs(1)).await;
       let working = this.update(cx, |this, cx| {
+        this.retry_edits(cx);
+        this.watch_stall(cx);
         cx.notify();
         this.conversation.working
       });
@@ -136,7 +139,9 @@ impl Chat {
           if this.generation != generation {
             return false;
           }
-          // A relayed run reports a line at a time, with how far it is read.
+          // Whatever arrives shows that the turn moves.
+          this.moved();
+          // A run reports a line at a time, with how far it is read.
           match event {
             Event::Line(events, position) => {
               this.position = position;
@@ -173,7 +178,12 @@ impl Chat {
     // A process that closes between turns ends none.
     let turn_ended = (finished || ended) && self.conversation.working;
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
-    if let Event::Commands(commands) = event {
+    if let Event::Withdrawn(id) = &event {
+      self.withdraw_edit(id);
+    }
+    if let Event::EditRequest { id, file } = event {
+      self.edit_requested(id, file, cx);
+    } else if let Event::Commands(commands) = event {
       self.commands = commands;
       self.refresh_completion(cx);
     } else if let Some(line) = self.allowed_line(&event) {
@@ -188,6 +198,8 @@ impl Chat {
     }
     // Before a waiting message starts the next turn.
     if turn_ended {
+      // The turn stopped on its own, so the assistant need not be ended.
+      self._stopping = None;
       self.mark_busy(false);
       cx.emit(ChatEvent::TurnEnded);
     }
@@ -216,8 +228,11 @@ impl Chat {
     cx.try_global::<crate::background_chats::BackgroundChats>().map(|background| background.folder(&self.conversation.id))
   }
 
-  /// Tells other running apps whether a turn runs here.
-  fn mark_busy(&self, busy: bool) {
+  /// Tells other running apps whether a turn runs here. A turn that ends gives its files to the next in line.
+  pub(super) fn mark_busy(&mut self, busy: bool) {
+    if !busy {
+      self.release_edits();
+    }
     if let Some(folder) = &self.relay {
       set_busy(folder, busy);
     }
@@ -234,6 +249,7 @@ impl Chat {
     self.program_version = self.updates_seen(cx);
     self.position = handoff.position;
     self.later = handoff.later;
+    self.restore_edits(handoff.held, handoff.blocked);
     let conversation = &mut self.conversation;
     (conversation.working, conversation.writing, conversation.pondering, conversation.waiting) =
       (true, handoff.writing, handoff.pondering, handoff.waiting);
@@ -260,6 +276,8 @@ impl Chat {
       pondering: conversation.pondering.clone(),
       waiting: conversation.waiting.clone(),
       later: self.later.clone(),
+      held: self.edits.held(),
+      blocked: self.blocked_edits(),
     };
     // The transcript and the position are written together, so that the next version repeats and loses nothing.
     let left = save(&self.store, conversation).and_then(|()| process.hand_over(handoff));
@@ -267,6 +285,8 @@ impl Chat {
       ws_activity::error("chat", || format!("a running turn could not be handed over: {error}"));
       crate::failures::save_failed("the running conversation", error, cx);
     }
+    // The next version takes the files again.
+    self.release_edits();
   }
 
   /// Ends the assistant, unless it was handed over.
@@ -331,6 +351,8 @@ impl Chat {
 
   /// Writes one line to the process; a broken pipe ends the turn with the reason.
   pub(super) fn write(&mut self, line: &str, cx: &mut Context<Self>) {
+    // The quiet time starts over: the assistant was just given something to do, such as an answer it had waited long for.
+    self.moved();
     let Some(process) = self.process.as_mut() else { return };
     if let Err(error) = process.send(line) {
       self.process = None;

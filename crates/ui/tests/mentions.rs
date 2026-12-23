@@ -1,5 +1,8 @@
 //! The files a message names with `@`.
 
+#[path = "../src/attachment_marks.rs"]
+#[allow(dead_code)]
+mod attachment_marks;
 #[path = "../src/mentions.rs"]
 mod mentions;
 
@@ -17,12 +20,34 @@ fn the_files_named_in_a_message_are_found() {
 #[test]
 fn sent_pictures_are_split_from_the_text() {
   let folder = std::path::Path::new("/project");
-  let (pictures, words) = mentions::split_pictures("look @shots/a.png and @\"my shots/b one.jpg\" @src/lib.rs now", folder);
+  let (pictures, words) = mentions::split_attachments("look @shots/a.png and @\"my shots/b one.jpg\" @src/lib.rs now", folder);
   assert_eq!(pictures, [folder.join("shots/a.png"), folder.join("my shots/b one.jpg")]);
   assert_eq!(words, "look and @src/lib.rs now");
-  let (pictures, words) = mentions::split_pictures("@/tmp/shot.png", folder);
+  let (pictures, words) = mentions::split_attachments("@/tmp/shot.png", folder);
   assert_eq!(pictures, [std::path::PathBuf::from("/tmp/shot.png")]);
   assert_eq!(words, "");
+}
+
+/// The last paragraph of mentions is what was attached, of every kind and in the order of the marks; the words stay as written.
+#[test]
+fn attachments_of_every_kind_are_read_from_the_last_paragraph() {
+  let folder = std::path::Path::new("/project");
+  let (files, words) = mentions::split_attachments("see  [Video #1] and [File #2]\n\n@\"/tmp/a b.mov\" @notes.txt", folder);
+  assert_eq!(files, [std::path::PathBuf::from("/tmp/a b.mov"), folder.join("notes.txt")]);
+  assert_eq!(words, "see  [Video #1] and [File #2]");
+  let (files, words) = mentions::split_attachments("two  spaces @src/lib.rs stay", folder);
+  assert!(files.is_empty());
+  assert_eq!(words, "two  spaces @src/lib.rs stay");
+}
+
+/// An earlier message named its videos among the words; they are taken out too, after the pictures that its marks number.
+#[test]
+fn videos_of_earlier_messages_are_split_from_the_text() {
+  let folder = std::path::Path::new("/project");
+  let text = "see [Image #1] now. @\"/tmp/Screen Recording.mov\" @a.png";
+  let (files, words) = mentions::split_attachments(text, folder);
+  assert_eq!(files, [folder.join("a.png"), std::path::PathBuf::from("/tmp/Screen Recording.mov")]);
+  assert_eq!(words, "see [Image #1] now.");
 }
 
 /// A kept picture is a copy with the same bytes, still there after the original is removed, and two of the same name stay apart.
@@ -32,8 +57,8 @@ fn a_kept_picture_outlives_its_original() {
   let original = temporary.path().join("Screenshot.png");
   std::fs::write(&original, b"pixels").unwrap();
   let folder = temporary.path().join("attachments");
-  let first = mentions::keep_picture(&original, &folder).unwrap();
-  let second = mentions::keep_picture(&original, &folder).unwrap();
+  let first = mentions::keep_copy(&original, &folder).unwrap();
+  let second = mentions::keep_copy(&original, &folder).unwrap();
   std::fs::remove_file(&original).unwrap();
   assert_ne!(first, second);
   assert_eq!(std::fs::read(&first).unwrap(), b"pixels");
