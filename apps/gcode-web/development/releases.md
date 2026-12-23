@@ -83,7 +83,7 @@ Checks are grouped by workflow, so a check reads as `category / job`:
 | **Website** (`docs.yml`) | *Build*, *Publish* | a push to `main` that changes the site, and by hand |
 | **Quality** (`quality.yml`) | *Coverage*, *Fuzz* | weekly and by hand |
 
-The release workflow also lints and tests the full workspace on macOS.
+The release workflow also tests macOS (the full workspace), Linux, Windows and the core packages in one **Tests** matrix.
 
 ## Documentation site
 

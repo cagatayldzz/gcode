@@ -7,6 +7,7 @@ source scripts/tests/lib.sh
 ci="$(cat .github/workflows/ci.yml)"
 release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
+tests="$(cat .github/actions/test/action.yml)"
 
 assert_contains "pull_request:" "$ci" "CI runs on pull requests"
 for job in Lint "Test \${{ matrix.shard }}" Interface; do
@@ -36,16 +37,18 @@ assert_contains "github.ref_name == github.event.repository.default_branch" "$te
 prepare_job="$(sed -n '/^  prepare:$/,/^  release:$/p' <<<"$release")"
 assert_not_contains "needs:" "$prepare_job" "preparation runs beside the tests"
 assert_contains "needs: prepare" "$release" "platform builds wait for preparation only; publishing waits for the tests"
-assert_contains "needs: [prepare, test, macos, platforms, release]" "$release" "publishing waits for the version, every test and every platform build"
-macos_job="$(sed -n '/^  macos:$/,/^  platforms:$/p' <<<"$release")"
-assert_contains "runs-on: macos-15" "$macos_job" "the release tests on macOS 15, the oldest system the app supports (LSMinimumSystemVersion)"
-assert_contains "bash scripts/ci/test-workspace.sh full" "$macos_job" "the release runs the full workspace, interface included"
-assert_contains "uses: ./.github/workflows/platforms.yml" "$release" "the release tests the platform behaviour on Linux and Windows"
+assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
+assert_contains "target: macos, runner: macos-15" "$test_job" "the release tests on macOS 15, the oldest system the app supports (LSMinimumSystemVersion)"
+assert_contains "bash scripts/ci/test-workspace.sh full" "$tests" "the release runs the full workspace, interface included"
+for target in linux windows core; do
+  assert_contains "target: $target," "$test_job" "the release tests $target"
+done
+assert_contains "uses: ./.github/actions/test" "$test_job" "the release runs the shared test steps"
 assert_contains "workflows: [CI, Release]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
 assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
-assert_contains "scripts/ci/test-workspace.sh" "$test_job" "release and CI share Rust test selection"
-assert_contains "bash scripts/tests/run.sh" "$test_job" "the release tests run the release automation tests"
+assert_contains "scripts/ci/test-workspace.sh core" "$tests" "release and CI share Rust test selection"
+assert_contains "bash scripts/tests/run.sh" "$tests" "the release tests run the release automation tests"
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
   assert_contains "platform: $platform" "$release" "the release matrix builds $platform"
 done
@@ -109,10 +112,10 @@ assert_not_contains "pull_request:" "$quality" "coverage and fuzzing do not run 
 assert_not_contains "push:" "$quality" "coverage and fuzzing do not run per push"
 
 platforms="$(cat .github/workflows/platforms.yml)"
-assert_contains "workflow_call:" "$platforms" "the release can run the platform tests"
-assert_contains "runs-on: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"
-assert_contains "platform_smoke" "$platforms" "the terminal is exercised on ConPTY"
-assert_contains "test-linux-desktop.sh" "$platforms" "Linux is started under X11 and Wayland"
+assert_contains "uses: ./.github/actions/test" "$platforms" "the weekly platform run and the release share the test steps"
+assert_contains "runner: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"
+assert_contains "platform_smoke" "$tests" "the terminal is exercised on ConPTY"
+assert_contains "test-linux-desktop.sh" "$tests" "Linux is started under X11 and Wayland"
 assert_contains "cancel-in-progress: true" "$platforms" "a hung platform run does not keep the next commit waiting"
 
 finish

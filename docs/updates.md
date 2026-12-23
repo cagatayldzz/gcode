@@ -101,8 +101,8 @@ A release goes first: its **Free runners** job (`release.sh priority`) cancels t
 **Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
 
 `release.yml` is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
-for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The core **Tests**, **Tests / macOS** (the
-full workspace, interface included), **Tests / platforms** (`platforms.yml` on Linux and Windows) and the **Build** matrix run beside and
+for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
+interface included; *Linux* and *Windows*: the same steps as `platforms.yml`; *core*) and the **Build** matrix run beside and
 after it; publication waits for all of them. **CI** runs on Linux only and compiles the interface without running its tests. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
 CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-<tag>-macos-arm64.zip` (signed and notarized),
 `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip` (unsigned), `-sbom.cdx.json` and `SHA256SUMS.txt`.
@@ -133,8 +133,7 @@ A run cancelled by hand stays cancelled. Only the release asks for macOS runners
 
 A release build takes a few minutes with its Rust cache and about a quarter of an hour without. GitHub keeps 10 GB of cache per
 repository and drops the least recently used entries beyond that, and entries unused for seven days. So only **CI** and the release
-builds keep a cache; **Platforms** and **Quality** compile from scratch, so they do not run per change: **Platforms** runs with each release,
-weekly and by hand (Actions → Platforms → Run workflow), **Quality** weekly and by hand.
+builds keep a cache; **Platforms** and **Quality** compile from scratch, so they do not run per change: **Platforms** runs weekly and by hand (Actions → Platforms → Run workflow) (each release runs the same tests), **Quality** weekly and by hand.
 
 ### Failures and retries
 

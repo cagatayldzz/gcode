@@ -9,7 +9,7 @@ Choose the archive for your system from the [latest release](https://github.com/
 | Windows | x86-64, built on Windows Server 2025 runners | `windows-x86_64.zip` | The executable builds and packages in release automation. Desktop features and minimum client Windows versions have no validated support baseline. | In-app, in releases signed with the publisher's update key; otherwise download and extract a new archive |
 
 The macOS workspace suite covers editor, Git, terminal, hosting, and AI commit generation behavior. Linux desktop builds use native graphics
-and window-system libraries. The **Platforms** workflow runs on Windows and Linux before each release:
+and window-system libraries. Each release, and the weekly **Platforms** workflow, run these tests on Windows and Linux:
 
 | Checked | Windows | Linux |
 | --- | --- | --- |
