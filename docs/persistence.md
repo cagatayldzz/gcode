@@ -91,6 +91,10 @@ profiles do not.
 
 - `open_window` refuses a second window for the same profile, so no path can open one.
 - The **default** profile (`default`) keeps its files directly in the data directory, so nothing moved when profiles were added.
+- The **appearance** (theme, palette, colors, fonts, opacity) and the **agents** (the `agents` object of `preferences.json`: their
+  settings and added accounts, but not the automations) are the same in every profile. The default profile's file keeps them for
+  profiles that open later (`share_across_profiles`). At start, accounts still listed only in another profile's file are added to
+  it if their `agent-accounts/<id>` folder exists.
 - A profile with an open window cannot be deleted. Deleting removes its files (`delete_profile_files`) and its Keychain entries.
 
 ## Files shared by every profile

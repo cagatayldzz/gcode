@@ -570,7 +570,12 @@ impl Workspace {
         .map(|(at, path)| {
           let removed = path.clone();
           let remove = cx.listener(move |this, _, window, cx| this.remove_composer_attachment(&removed, window, cx));
-          crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), None, cx)
+          // A click on a picture shows it large; the other kinds only wait to be sent.
+          let open = (crate::attachment_marks::Kind::of(path) == crate::attachment_marks::Kind::Image).then(|| {
+            let shown = path.clone();
+            Rc::new(cx.listener(move |this, _, window, cx| this.show_image(shown.clone(), window, cx))) as crate::attachment_view::TileAction
+          });
+          crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), open, cx)
         })
         .collect();
       h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()
