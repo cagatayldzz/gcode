@@ -62,7 +62,7 @@ A conversation's assistant is told the same when it starts
 Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.
 Waiting rows have the button of their next approval; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
 choose a waiting row (not in a folded card), `A` approves, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
-A conversation's header has the same button beside its status.
+A conversation's header shows its status and this button as one control: while something waits for approval, the button carries the status's icon and color and names the next step (the status's name is in its tooltip); otherwise the control shows the status's name and cannot be clicked.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
