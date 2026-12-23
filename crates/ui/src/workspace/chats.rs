@@ -78,6 +78,7 @@ impl Workspace {
       ChatEvent::TurnBegan => this.turn_began(chat, window, cx),
       ChatEvent::ToolFinished(reach) => this.tool_finished(chat, reach.clone(), window, cx),
       ChatEvent::TurnEnded => this.turn_ended(chat, window, cx),
+      ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::Card(request) => {

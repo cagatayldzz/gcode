@@ -47,29 +47,31 @@ struct Chosen {
   settled: Vec<PathBuf>,
 }
 
-/// What a commit message is written with: the generator's settings, its instructions and the message used without it.
+/// What a commit message is written with: the generator's settings and its instructions. It deliberately knows nothing of the
+/// conversation, so that no title or message of the user's can become text of the repository.
 struct MessageWriter {
   config: ws_commitgen::Config,
   instructions: String,
-  title: String,
 }
 
 impl MessageWriter {
-  /// The summary and description for these changes. Without a key, or when the service fails, the conversation's title says what the
-  /// work is, since a commit nobody waits for should not depend on a service.
+  /// The summary and description for these changes. Without a key, or when the service fails, they are made from the changed files,
+  /// since a commit nobody waits for should not depend on a service.
   fn write(mut self, store: &impl ws_hosting::TokenStore, diff: &str) -> (String, String) {
-    if self.config.needs_api_key() {
-      return (self.title, String::new());
-    }
     // Reading the key starts a system program, so this belongs off the interface thread.
-    self.config.resolve_api_key(store);
-    match ws_commitgen::generate_with_status(&self.config, &self.instructions, diff, || false) {
-      Ok((message, _)) => (message.summary, message.description),
-      Err(error) => {
-        ws_activity::error("git", || format!("no commit message was generated, the title is used: {error}"));
-        (self.title, String::new())
+    let generated = (!self.config.needs_api_key()).then(|| {
+      self.config.resolve_api_key(store);
+      ws_commitgen::generate_with_status(&self.config, &self.instructions, diff, || false)
+    });
+    let message = match generated {
+      Some(Ok((message, _))) => message,
+      Some(Err(error)) => {
+        ws_activity::error("git", || format!("no commit message was generated, the changed files are named: {error}"));
+        ws_commitgen::fallback_message(diff)
       }
-    }
+      None => ws_commitgen::fallback_message(diff),
+    };
+    (message.summary, message.description)
   }
 }
 
@@ -231,9 +233,6 @@ fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_h
 
 /// How often coming back to the window asks the remote about pushed branches.
 const MERGE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
-
-/// How much of a conversation's title fits the first line of a commit message.
-const TITLE_LENGTH: usize = 72;
 
 /// The number with its noun.
 fn counted(count: usize, noun: &str) -> String {
@@ -507,7 +506,7 @@ impl Workspace {
   fn confirm_branch(&mut self, chat: Entity<Chat>, plan: BranchPlan, after: After, window: &mut Window, cx: &mut Context<Self>) {
     let BranchPlan { branch, base, offers, commits, files: asked, parts, root } = plan;
     let sent = if self.settings.read(cx).commitgen.needs_api_key() {
-      "with the conversation's title as message."
+      "with a message that names the changed files."
     } else {
       "with a generated message; their changes are sent to your commit message service."
     };
@@ -567,13 +566,11 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let store = commit_key_store(cx);
-    let title = conversation.title.chars().take(TITLE_LENGTH).collect::<String>().trim().to_owned();
     let writer = {
       let model = self.settings.read(cx);
       MessageWriter {
         config: model.commitgen.clone(),
         instructions: model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()),
-        title: if title.is_empty() { format!("Work on {}", target.name) } else { title },
       }
     };
     // Only somebody who asked for the commit waits for it.

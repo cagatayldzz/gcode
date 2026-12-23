@@ -49,8 +49,8 @@ The panel beside the conversation lists it under *Repository*; a click, or **Edi
 has commits), and the next message tells the assistant. A name that another branch or conversation has is refused.
 When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Editor, on by default) and the work waits for approval. From a file
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
-secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. The generated commit message falls back to
-the conversation's title. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
+secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. Without a generated message, the commit is
+named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
 pull request into its base, titled by the branch's commits rather than the conversation (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
 repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
 conversations work in the same folder, whose files stay as they are. Without a connected account for `origin` the branch is pushed, the failure is
@@ -159,7 +159,9 @@ newer version. In views without the list, a round blue badge on the rail above t
 **Activity statuses.** The list at the right of the Activity page has them in the order of the flow (Draft, Working, Needs approval, Code changed, Merged, Done), counts the conversations of each and shows one alone.
 
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
-questions and plans are answered in the transcript, and messages written while it works are queued.
+questions and plans are answered in the transcript, and messages written while it works are queued. A turn that prints
+nothing for five minutes shows a card naming its running step, with *Keep waiting* and *Stop and continue*; a notification
+says so too, also as a system notification (macOS) while the window is in the background.
 
 **Surface picker** (`components::surface_picker`). An empty second pane, the pane beside a conversation and the drawer under it
 show what can be opened in them as a row of small tiles. The pane beside a conversation is tall, so there they are a column

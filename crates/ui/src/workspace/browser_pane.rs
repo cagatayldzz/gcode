@@ -163,13 +163,13 @@ impl Workspace {
   fn attach_to_message(&mut self, path: PathBuf, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(chat) = self.shown_chat.clone() {
       chat.update(cx, |chat, cx| {
-        chat.attach_picture(path, window, cx);
+        chat.attach(path, window, cx);
         if let Some(note) = note {
           chat.add_to_message(&note, window, cx);
         }
       });
     } else if self.composer.is_some() {
-      self.add_composer_picture(path, window, cx);
+      self.add_composer_attachment(path, window, cx);
       if let Some(note) = note {
         self.composer_input.update(cx, |input, cx| {
           let text = crate::components::with_line(&input.value(), &note);

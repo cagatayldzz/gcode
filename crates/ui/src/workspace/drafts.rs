@@ -46,7 +46,7 @@ impl Workspace {
     let mut written = ThreadDraft {
       project: composer.project.clone(),
       text: self.composer_input.read(cx).value().to_string(),
-      images: self.composer_images.clone(),
+      attachments: self.composer_attachments.clone(),
       pasted: self.composer_pasted.clone(),
       assistant: composer.assistant.clone(),
       account: composer.account.clone().map(Option::unwrap_or_default),
@@ -141,7 +141,7 @@ impl Workspace {
 
   /// Empties the message box of a new conversation. The caller has let go of its draft, which would be emptied with it.
   pub(super) fn empty_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.composer_images.clear();
+    self.composer_attachments.clear();
     self.composer_pasted.clear();
     self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
   }
@@ -154,7 +154,7 @@ impl Workspace {
     }
   }
 
-  /// Goes on with a draft: its message, pictures and choices come back into the window of a new conversation.
+  /// Goes on with a draft: its message, attachments and choices come back into the window of a new conversation.
   pub(super) fn open_draft(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(draft) = self.thread_drafts.iter().find(|draft| draft.id == id).cloned() else { return };
     // Another message being written stays as its own draft.
@@ -173,7 +173,7 @@ impl Workspace {
       composer.account = draft.account.map(|account| (!account.is_empty()).then_some(account));
       composer.assistant = assistant.id;
     }
-    self.composer_images = draft.images;
+    self.composer_attachments = draft.attachments;
     // Before the text, which holds their marks: changing it saves the draft again.
     self.composer_pasted = draft.pasted;
     self.composer_input.update(cx, |input, cx| input.set_value(draft.text, window, cx));

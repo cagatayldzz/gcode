@@ -80,15 +80,6 @@ pub(crate) fn join(folder: &Path) -> std::io::Result<File> {
   Ok(file)
 }
 
-/// Attaches to a conversation to run a turn in it; `None` while another app runs one there.
-pub(crate) fn own(folder: &Path) -> Option<File> {
-  // Attaching is shared, so only a running turn keeps another app out.
-  if busy_elsewhere(folder) {
-    return None;
-  }
-  join(folder).ok()
-}
-
 /// Whether a lock file is held by somebody.
 fn held(path: &Path) -> bool {
   let Ok(file) = OpenOptions::new().read(true).open(path) else { return false };
@@ -116,11 +107,6 @@ pub fn set_busy(folder: &Path, busy: bool) {
 /// Whether another app is running a turn of this conversation right now.
 pub fn busy_elsewhere(folder: &Path) -> bool {
   folder.join(BUSY).exists() && attached_app(&folder.join(OWNER))
-}
-
-/// Whether the conversation is taken: an app that is merely attached does not take it, only a running turn does.
-pub fn owned(folder: &Path) -> bool {
-  busy_elsewhere(folder)
 }
 
 /// A new folder for one run of the assistant, after the ones of finished runs were removed.

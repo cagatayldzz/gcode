@@ -140,3 +140,18 @@ pub fn shorten_files(diff: &str, max_lines: usize) -> String {
   }
   out
 }
+
+/// The message for a change nothing could be generated for. It is made from the changed files alone: a commit message is read by
+/// others, so nothing the user typed may end up in it.
+pub fn fallback_message(diff: &str) -> Message {
+  // Each file of a patch starts with this line, which ends with the path the file has now.
+  let files: Vec<&str> = diff.lines().filter_map(|line| line.strip_prefix("diff --git ")?.rsplit_once(" b/").map(|(_, path)| path)).collect();
+  match files.as_slice() {
+    [] => Message { summary: "chore: update files".into(), description: String::new() },
+    [file] => Message { summary: format!("chore: update {file}"), description: String::new() },
+    files => Message {
+      summary: format!("chore: update {} files", files.len()),
+      description: files.iter().map(|file| format!("- {file}")).collect::<Vec<_>>().join("\n"),
+    },
+  }
+}

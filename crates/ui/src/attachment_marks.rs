@@ -1,0 +1,105 @@
+//! The `[Image #N]`, `[Video #N]`, `[File #N]` and `[Folder #N]` marks that stand in a message for what is attached to it. All kinds
+//! share one numbering, the same as on the tiles above the box, so a number names exactly one attachment.
+
+use std::ops::Range;
+use std::path::Path;
+
+/// What an attached path is, which decides the word of its mark and how it is previewed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+  Image,
+  Video,
+  File,
+  Folder,
+}
+
+impl Kind {
+  /// Every kind, for looking for their marks.
+  const ALL: [Kind; 4] = [Kind::Image, Kind::Video, Kind::File, Kind::Folder];
+
+  /// Reads the kind from the extension; only a path without a known one is asked from the disk whether it is a folder.
+  pub fn of(path: &Path) -> Self {
+    let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+      Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp") => Kind::Image,
+      Some("mov" | "mp4" | "m4v" | "webm" | "mkv" | "avi") => Kind::Video,
+      _ if path.is_dir() => Kind::Folder,
+      _ => Kind::File,
+    }
+  }
+
+  /// The word inside the mark.
+  fn word(self) -> &'static str {
+    match self {
+      Kind::Image => "Image",
+      Kind::Video => "Video",
+      Kind::File => "File",
+      Kind::Folder => "Folder",
+    }
+  }
+}
+
+/// One mark found in a text: where it is, what it says it stands for and its number, counted from one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+  pub range: Range<usize>,
+  pub kind: Kind,
+  pub number: usize,
+}
+
+/// The mark of the attachment with this number.
+pub fn mark(kind: Kind, number: usize) -> String {
+  format!("[{} #{number}]", kind.word())
+}
+
+/// What is typed at the cursor for a new attachment: its mark, apart from the word before it and from what follows.
+pub fn insertion(before: &str, kind: Kind, number: usize) -> String {
+  let gap = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
+  format!("{gap}{} ", mark(kind, number))
+}
+
+/// The marks of a text in order. Words that only look like the start of a mark are not one.
+pub fn find(text: &str) -> Vec<Mark> {
+  text
+    .match_indices('[')
+    .filter_map(|(start, _)| {
+      let rest = &text[start + 1..];
+      let (kind, after) = Kind::ALL.iter().find_map(|kind| Some((*kind, rest.strip_prefix(kind.word())?.strip_prefix(" #")?)))?;
+      let (digits, _) = after.split_once(']')?;
+      let number = digits.parse::<usize>().ok().filter(|number| *number > 0)?;
+      let end = text.len() - after.len() + digits.len() + 1;
+      Some(Mark { range: start..end, kind, number })
+    })
+    .collect()
+}
+
+/// The text without the mark of an attachment that was taken away; the later ones move down by one.
+pub fn removed(text: &str, number: usize) -> String {
+  renumbered(text, |found| match found.cmp(&number) {
+    std::cmp::Ordering::Less => Some(found),
+    std::cmp::Ordering::Equal => None,
+    std::cmp::Ordering::Greater => Some(found - 1),
+  })
+}
+
+/// The text with every mark moved up by `by`, for when other attachments are put in front of its own.
+pub fn shifted(text: &str, by: usize) -> String {
+  renumbered(text, |found| Some(found + by))
+}
+
+/// Rewrites every mark with the number `renumber` gives it; `None` drops the mark and the space after it.
+fn renumbered(text: &str, renumber: impl Fn(usize) -> Option<usize>) -> String {
+  let mut out = String::new();
+  let mut copied = 0;
+  for found in find(text) {
+    out.push_str(&text[copied..found.range.start]);
+    copied = found.range.end;
+    match renumber(found.number) {
+      Some(number) => out.push_str(&mark(found.kind, number)),
+      None if text[copied..].starts_with(' ') => copied += 1,
+      None => {}
+    }
+  }
+  out.push_str(&text[copied..]);
+  out
+}
