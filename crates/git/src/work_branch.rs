@@ -11,9 +11,11 @@ use std::{
   path::{Path, PathBuf},
 };
 
+mod aside;
 mod conflicts;
 
-pub use conflicts::{prepare_resolution, Resolution};
+pub use aside::{bring_work_back, set_work_aside, MovedWork};
+pub use conflicts::{prepare_resolution, remote_conflicts, Resolution};
 
 /// The branch a new commit starts from when it does not exist yet, as `git update-ref` writes it.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
@@ -48,6 +50,12 @@ pub struct BranchMerge {
   pub kept: Vec<PathBuf>,
   /// The merge is done, but something after it needs the user.
   pub warning: Option<String>,
+}
+
+/// The commit the base is at on `origin`, as last fetched.
+fn remote_tip(repository: &Repository, base: &str) -> Option<Oid> {
+  let remote = repository.find_branch(&format!("origin/{base}"), BranchType::Remote).ok()?;
+  remote.get().peel_to_commit().ok().map(|commit| commit.id())
 }
 
 /// The content and mode of a file; `None` for one that is not there.

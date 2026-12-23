@@ -106,6 +106,7 @@ impl Workspace {
         this.enter_chat_project(project, window, cx);
         this.select_sidebar_tab(SidebarTab::Git, window, cx);
       }
+      ChatEvent::Aside(message) => this.bring_back(chat.clone(), message.clone(), window, cx),
       ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),
       ChatEvent::Open(path) => {
         let (project, path) = (chat.read(cx).conversation.project.clone(), path.clone());

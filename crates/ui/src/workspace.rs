@@ -135,6 +135,7 @@ mod project_menu;
 mod project_refresh;
 mod project_scripts;
 mod projects;
+mod pull_request_work;
 mod quick_open;
 mod render_git;
 mod render_history;
@@ -694,6 +695,8 @@ pub struct Workspace {
   commit_generation: Option<commit_box::CommitGeneration>,
   /// The conversations whose work is being committed to a branch or pushed, by id, with the job.
   branch_jobs: HashMap<String, Task<()>>,
+  /// The conversations whose work is on its way back into the folder, with a message waiting for it.
+  returning_work: HashSet<String>,
   /// Tells apart what the conversations of each folder change in it.
   folder_claims: HashMap<PathBuf, folder_claims::FolderClaims>,
   /// Looks for pushed branches that were merged on the remote; `None` while nothing is looked for.
@@ -1044,6 +1047,7 @@ impl Workspace {
       project_status_read: None,
       commit_generation: None,
       branch_jobs: HashMap::new(),
+      returning_work: HashSet::new(),
       folder_claims: HashMap::new(),
       merge_check: None,
       merge_checked: None,

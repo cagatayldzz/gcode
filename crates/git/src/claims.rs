@@ -66,6 +66,16 @@ impl FolderWatch {
     Ok((tree, repository.head().ok().and_then(|head| head.target())))
   }
 
+  /// Counts these files (relative to the repository) as seen the way they are now, after the app itself changed them, so that no
+  /// conversation is given that change.
+  pub fn forget(&mut self, files: &[PathBuf]) -> Result<(), String> {
+    let repository = Repository::open(&self.workdir).map_err(message)?;
+    let (now, _) = self.look(&repository)?;
+    let (old, new) = (repository.find_tree(self.seen).map_err(message)?, repository.find_tree(now).map_err(message)?);
+    self.seen = updated(&repository, &old, files.iter().map(|file| (file.as_path(), in_tree(&new, file))))?;
+    Ok(())
+  }
+
   /// Takes what changed since the last look: in `file` (absolute) only, or everywhere when a command ran that names no file. What is
   /// left stays for whoever made it.
   pub fn claim(&mut self, file: Option<&Path>) -> Result<Vec<Part>, String> {
