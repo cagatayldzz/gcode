@@ -28,6 +28,10 @@ impl Workspace {
       let conversation = &chat.conversation;
       (conversation.project.clone(), conversation.folder.clone(), assistant, conversation.title.clone())
     };
+    // Naming it starts the assistant in the project too.
+    if chat.read(cx).permission_needed(cx).is_some() {
+      return;
+    }
     let asked: String = message.chars().take(MESSAGE_LIMIT).collect();
     // The question stands right after `-p`: `--tools` takes every word that follows it.
     let question = format!("{ASK}\n\n<message>\n{asked}\n</message>");

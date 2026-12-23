@@ -199,7 +199,7 @@ impl Workspace {
           .on_click(cx.listener(move |this, _, window, cx| {
             // The row under the button must not open.
             cx.stop_propagation();
-            this.ask_to_merge(chat.clone(), window, cx);
+            this.approve(chat.clone(), window, cx);
           }))
           .into_any_element(),
       );

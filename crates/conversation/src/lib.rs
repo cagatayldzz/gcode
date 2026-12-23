@@ -5,6 +5,7 @@ mod history;
 mod process;
 mod protocol;
 mod reference;
+mod store;
 mod transcript;
 mod usage;
 
@@ -16,5 +17,6 @@ pub use protocol::{
   Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
 pub use reference::with_references;
-pub use transcript::{load_all, remove, save, written_in, Conversation, Item, Reach, Status, WorkBranch};
+pub use store::{Unreadable, TRANSCRIPT_VERSION};
+pub use transcript::{load_all, load_reporting, remove, save, written_in, Conversation, Item, Reach, Status, WorkBranch};
 pub use usage::{current_limit, parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};

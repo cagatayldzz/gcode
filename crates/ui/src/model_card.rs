@@ -157,6 +157,7 @@ pub(crate) fn permissions_panel(options: &Options, on_action: OnAction, cx: &App
       .on_click(move |_, window, cx| on_action(CardAction::Mode(value.clone()), window, cx))
   });
   let (title, meaning) = mode_text(&options.modes, options.mode.as_deref());
+  let warning = crate::assistants::unrestricted(&options.modes, options.mode.as_deref()).then(|| cx.theme().warning);
   v_flex()
     .w_72()
     .p_2()
@@ -164,20 +165,27 @@ pub(crate) fn permissions_panel(options: &Options, on_action: OnAction, cx: &App
     .text_size(FONT_SIZE_SM)
     .child(div().text_xs().text_color(muted).child("Permissions"))
     .child(h_flex().p_0p5().gap_0p5().rounded_md().bg(crate::theme::raised(palette.surface_alt, cx)).children(segments))
-    .child(v_flex().gap_1().child(Label::new(title)).child(div().text_xs().text_color(muted).child(meaning)))
+    .child(
+      v_flex()
+        .gap_1()
+        .child(Label::new(title).when_some(warning, |label, color| label.text_color(color)))
+        .child(div().text_xs().text_color(warning.unwrap_or(muted)).child(meaning)),
+    )
 }
 
 /// The button that names the current permissions, with their icon.
 pub(crate) fn permissions_trigger(id: &'static str, options: &Options, cx: &App) -> Button {
-  let muted = cx.theme().muted_foreground;
+  // A mode that acts without asking stands out from the quiet ones.
+  let unrestricted = crate::assistants::unrestricted(&options.modes, options.mode.as_deref());
+  let color = if unrestricted { cx.theme().warning } else { cx.theme().muted_foreground };
   let (title, _) = mode_text(&options.modes, options.mode.as_deref());
   Button::new(id)
     .ghost()
     .small()
     .cursor_pointer()
-    .icon(Icon::empty().path(mode_icon(options.mode.as_deref())).text_color(muted))
+    .icon(Icon::empty().path(mode_icon(options.mode.as_deref())).text_color(color))
     .label(title)
-    .text_color(muted)
+    .text_color(color)
 }
 
 /// The rail: favorites, every assistant and, where more can be set up, a plus at the bottom.

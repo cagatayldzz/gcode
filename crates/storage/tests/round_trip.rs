@@ -17,7 +17,8 @@ const MAPS: [&str; 5] = ["providers", "selected", "theme_colors", "language_serv
 fn add_future_fields(value: &mut Value, key: &str) {
   match value {
     Value::Object(object) => {
-      let is_map = MAPS.contains(&key);
+      // The `projects` of layouts and environments is keyed by folder, unlike the list of the same name.
+      let is_map = MAPS.contains(&key) || (key == "projects" && object.keys().all(|name| name.starts_with('/')));
       for (name, inner) in object.iter_mut() {
         add_future_fields(inner, name);
       }
@@ -108,11 +109,13 @@ fn the_other_documents_keep_nested_future_fields() {
   survives(newer(json!({ "bindings": [{ "action": "a::B", "keys": "cmd-b" }] })), |file| KeyOverrides::load(file).save(file));
   survives(newer(json!({ "profiles": [{ "name": "box", "host": "example.org", "port": 22 }] })), |file| SshProfiles::load(file).save(file));
   survives(newer(json!({ "x": 1.0, "y": 2.0, "width": 800.0, "height": 600.0 })), |file| WindowPlacement::load(file).unwrap().save(file));
-  survives(newer(json!({ "projects": { "/work": { "active": "default", "profiles": { "default": {} } } } })), |file| {
-    Environments::load(file).save(file)
-  });
+  // The profiles and their variables are data, so only the project's own entry gets a field.
+  let environments = json!({ "projects": { "/work": { "active": "default", "profiles": { "default": {} }, "from_the_future": 1 } } });
+  survives(environments, |file| Environments::load(file).save(file));
   survives(
-    newer(json!({ "projects": { "/work": { "active": 0, "tabs": [{ "columns": true, "first": { "directory": "/a" }, "second": { "directory": "/b" } }] } } })),
+    newer(
+      json!({ "projects": { "/work": { "active": 0, "tabs": [{ "columns": true, "first": { "directory": "/a" }, "second": { "directory": "/b" } }] } } }),
+    ),
     |file| TerminalLayouts::load(file).save(file),
   );
   survives(newer(json!({ "accounts": [{ "provider": "github", "host": "github.com" }] })), |file| {

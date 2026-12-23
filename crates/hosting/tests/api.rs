@@ -785,6 +785,6 @@ fn github_merges_a_pull_request_at_the_pushed_commit() {
   merge_pull_request(&github, &github_repo(), 8, "abc123").unwrap();
 
   let (first, second) = (requests.recv().unwrap(), requests.recv().unwrap());
-  assert!(first.body.contains(r#""merge_method":"squash""#) && first.body.contains(r#""sha":"abc123""#), "{}", first.body);
-  assert!(second.body.contains(r#""merge_method":"merge""#), "{}", second.body);
+  assert!(first.body.contains(r#""merge_method": "squash""#) && first.body.contains(r#""sha": "abc123""#), "{}", first.body);
+  assert!(second.body.contains(r#""merge_method": "merge""#), "{}", second.body);
 }

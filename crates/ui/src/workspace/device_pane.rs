@@ -328,9 +328,17 @@ impl Workspace {
       return;
     }
     // The same screen is never taken twice.
-    if [&self.device_screen, &self.device_second].into_iter().flatten().any(|(screen, _)| screen.read(cx).id() == id) {
+    if [&self.device_screen, &self.device_second].into_iter().flatten().any(|(screen, _)| screen.read(cx).id() == id && !screen.read(cx).failed()) {
       return;
     }
+    // One that failed makes way for a new start.
+    let failed: Vec<EntityId> = [&self.device_screen, &self.device_second]
+      .into_iter()
+      .flatten()
+      .filter(|(screen, _)| screen.read(cx).id() == id)
+      .map(|(screen, _)| screen.entity_id())
+      .collect();
+    failed.into_iter().for_each(|screen| self.drop_screen(screen));
     let second = self.device_split && self.device_screen.is_some();
     let screen = cx.new(|cx| crate::device_screen::DeviceScreen::new(id, name, detail, window, cx));
     // The screen says when the device was turned off, the pane closed or a second one asked for; the window follows.

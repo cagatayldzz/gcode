@@ -77,6 +77,7 @@ pub use history::{commit_detail, commit_file_diff, file_history, history, histor
 
 mod history_edit;
 mod linked;
+pub use linked::main_checkout;
 mod merge;
 mod operation;
 mod staging;

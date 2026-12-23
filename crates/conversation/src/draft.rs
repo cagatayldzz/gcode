@@ -1,6 +1,9 @@
 //! Conversations that were written but not started: the message with its pictures and choices, one JSON file each.
 
-use crate::transcript::{new_id, now, title_of, write_file};
+use crate::{
+  store::write_file,
+  transcript::{new_id, now, title_of},
+};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 

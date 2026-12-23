@@ -1,7 +1,7 @@
 //! One device the window shows, iOS or Android, behind the same calls. Positions are given as a place in its picture, from 0 to 1
 //! across and down, with the size of that picture.
 
-use super::{Android, Appearance, Axe, Geometry, Hardware, Simctl, Stream, TextSize};
+use super::{Android, Appearance, Axe, CancelToken, Geometry, Hardware, Simctl, Stream, TextSize};
 use std::{path::Path, sync::Arc};
 
 /// What the id of an Android virtual device starts with, to tell it from the UDID of an iOS simulator.
@@ -47,14 +47,14 @@ pub enum Device {
 impl Device {
   /// Starts the device `id` names and waits until its screen can be taken. A simulator also has the services a development device
   /// does not need stopped, while the screen already shows.
-  pub fn open(id: &str) -> Result<Device, String> {
+  pub fn open(id: &str, cancel: &CancelToken, progress: &dyn Fn(&str)) -> Result<Device, String> {
     if let Some(name) = id.strip_prefix(ANDROID_PREFIX) {
       let tool = Android::find()?;
-      let serial = tool.start(name)?;
+      let serial = tool.start(name, cancel, progress)?;
       return Ok(Device::Android { tool, serial });
     }
     let tool = Simctl::default();
-    tool.boot(id)?;
+    tool.boot(id, cancel, progress)?;
     let (slimmed, device_id) = (tool.clone(), id.to_owned());
     std::thread::spawn(move || {
       let _ = slimmed.slim(&device_id);

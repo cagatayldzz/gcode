@@ -18,12 +18,12 @@ pub(super) type LaunchParts = (Option<(String, Vec<String>)>, Vec<(String, Strin
 impl Workspace {
   /// The folder trust and grants are recorded under: the canonical path, so a link or a changed spelling never reads as another project.
   pub(crate) fn trust_key(root: &Path) -> PathBuf {
-    root.canonicalize().unwrap_or_else(|_| root.to_owned())
+    crate::trust_gate::key(root)
   }
 
   /// Whether the user trusts the project at `root` to run its own tasks, scripts and agent instructions.
   pub(crate) fn project_trusted(&self, root: &Path, cx: &App) -> bool {
-    self.settings.read(cx).trust.is_trusted(&Self::trust_key(root))
+    crate::trust_gate::trusted(&self.settings.read(cx).trust, root)
   }
 
   /// The credentials a process may receive: only the secrets granted for this project and kind, and none in an untrusted project.

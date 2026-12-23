@@ -31,7 +31,7 @@ impl Chat {
   }
 
   /// Puts a message that was sent back into the box, in front of what was written since.
-  pub(super) fn restore_to_box(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+  pub(crate) fn restore_to_box(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
     let folder = self.conversation.folder.clone();
     let (mut pictures, _) = split_pictures(message, &folder);
     // Only the mentions of the pictures are cut out; the rest stays as it was written, its spacing too.

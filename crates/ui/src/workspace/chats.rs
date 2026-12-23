@@ -1,21 +1,44 @@
 //! The conversations of the window: opening them, starting their processes and removing them.
 
 use super::*;
-use crate::chat::{Chat, ChatEvent};
-use ws_conversation::{load_all, remove, Conversation, Start};
+use crate::{
+  chat::{Chat, ChatEvent},
+  trust_gate::Permission,
+};
+use ws_conversation::{load_reporting, remove, Conversation, Start, Unreadable};
 
 /// Where conversations are saved.
 pub(super) fn conversations_dir() -> PathBuf {
   ws_storage::data_dir().join("conversations")
 }
 
+/// How many unreadable files are named one by one.
+const NAMED: usize = 3;
+
+/// What to say about the transcripts that cannot be read; `None` when there are none.
+fn unreadable_message(unreadable: &[Unreadable]) -> Option<String> {
+  let count = unreadable.len();
+  let heading = match count {
+    0 => return None,
+    1 => "A saved conversation could not be read.".to_string(),
+    _ => format!("{count} saved conversations could not be read."),
+  };
+  let named = unreadable.iter().take(NAMED).map(|file| format!("{}: {}", file.path.display(), file.reason)).collect::<Vec<_>>().join("\n");
+  let more = if count > NAMED { format!("\nAnd {} more.", count - NAMED) } else { String::new() };
+  Some(format!("{heading} Nothing was changed or removed.\n{named}{more}"))
+}
+
 impl Workspace {
   /// Reads the saved conversations in the background and lists them.
   pub(super) fn load_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let work = cx.background_executor().spawn(async { load_all(&conversations_dir()) });
+    let work = cx.background_executor().spawn(async { load_reporting(&conversations_dir()) });
     cx.spawn_in(window, async move |this, cx| {
-      let saved = work.await;
+      let (saved, unreadable) = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
+        // A conversation that cannot be read is told about, never just left out of the list.
+        if let Some(message) = unreadable_message(&unreadable) {
+          window.push_notification(crate::failure(message), cx);
+        }
         for conversation in saved {
           this.add_chat(conversation, window, cx);
         }
@@ -32,6 +55,7 @@ impl Workspace {
     let chat = cx.new(|cx| Chat::new(conversation, conversations_dir(), settings, window, cx));
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
+      ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
         cx.notify();
@@ -129,9 +153,24 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Starts the process of a conversation. Trust is asked once, when a project is added, never when a conversation starts.
+  /// Puts a message that may not be sent yet back into its box, and asks for what is missing. Agreeing sends it.
+  fn hold_message(&mut self, chat: Entity<Chat>, message: &str, permission: Permission, window: &mut Window, cx: &mut Context<Self>) {
+    chat.update(cx, |chat, cx| chat.restore_to_box(message, window, cx));
+    self.ask_permission(permission, move |_, window, cx| chat.update(cx, |chat, cx| chat.submit(window, cx)), window, cx);
+  }
+
+  /// Starts the process of a conversation, only with what the user agreed to.
   fn connect_chat(&mut self, chat: Entity<Chat>, _: &mut Window, cx: &mut Context<Self>) {
     chat.update(cx, |chat, _| chat.leave_missing_folder());
+    // Messages are held before they get here; this covers a start without one, such as for the list of commands.
+    if chat.read(cx).permission_needed(cx).is_some() {
+      chat.update(cx, |chat, cx| {
+        if chat.has_queued() {
+          chat.failed("Send the message again to allow the assistant to start.".into(), cx);
+        }
+      });
+      return;
+    }
     let start = self.chat_start(&chat, cx);
     chat.update(cx, |chat, cx| chat.connect(start, cx));
   }

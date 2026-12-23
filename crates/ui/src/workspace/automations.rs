@@ -2,7 +2,10 @@
 //! taking over the window.
 
 use super::*;
-use crate::assistants::{default_mode, enabled, named};
+use crate::{
+  assistants::{default_mode, enabled, named, unrestricted},
+  trust_gate::Permission,
+};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ws_conversation::{Conversation, Limits};
 use ws_storage::Automation;
@@ -52,17 +55,21 @@ impl Workspace {
       window.push_notification(failed("its agent is switched off."), cx);
       return;
     };
-    // Nobody may be looking, so a missing trust is reported instead of asked for.
-    if !self.project_trusted(&automation.project, cx) {
-      window.push_notification(failed("trust its project first."), cx);
-      return;
-    }
     let provider = agents.provider(&assistant.id);
     let name_of = |choices: &[crate::assistants::Choice], name: &str| named(choices, name).map(|at| choices[at].name.clone());
     let mut conversation = Conversation::new(automation.project.clone(), automation.project.clone(), &assistant.id);
     conversation.model = name_of(&assistant.models, &provider.model);
     conversation.effort = name_of(&assistant.efforts, &provider.effort);
     conversation.mode = default_mode(&assistant, &agents).map(|at| assistant.modes[at].name.clone());
+    // Nobody may be looking, so what was not agreed to is reported instead of asked for.
+    let unrestricted = unrestricted(&assistant.modes, conversation.mode.as_deref());
+    match crate::trust_gate::needed(&self.settings.read(cx).trust, &automation.project, &automation.project, unrestricted) {
+      Some(Permission::Trust(_)) => return window.push_notification(failed("trust its project first."), cx),
+      Some(Permission::FullAccess(_)) => {
+        return window.push_notification(failed("start a conversation with full access in its project once to confirm it."), cx);
+      }
+      None => {}
+    }
     conversation.account = agents.selected_account(&assistant.id).map(|account| account.id.clone());
     self.start_quietly(conversation, automation.prompt, window, cx);
   }

@@ -34,15 +34,6 @@ const ANNOTATE: &str = include_str!("browser/annotate.js");
 /// Takes the toolbar of the marks out of the picture.
 const HIDE_MARKS_BAR: &str = include_str!("browser/hide-marks-bar.js");
 
-/// The white background a page without one of its own expects.
-const CANVAS: &str = include_str!("browser/canvas.js");
-
-/// Thin scrollbars for every page, like the window's own.
-const SCROLLBAR: &str = include_str!("browser/scrollbar.js");
-
-/// Reports each press on the page, so that the window's focus can follow it there.
-const PRESSED: &str = include_str!("browser/pressed.js");
-
 /// The widths of the device toolbar: a phone and a tablet held upright.
 const PHONE_WIDTH: f32 = 390.;
 const TABLET_WIDTH: f32 = 820.;
@@ -59,6 +50,8 @@ pub(crate) enum BrowserEvent {
 }
 
 /// What the page tells about itself.
+// Only the macOS web view reports these; without one the variants are matched but never made.
+#[cfg_attr(not(target_os = "macos"), expect(dead_code))]
 enum PageEvent {
   Address(String),
   Title(String),
@@ -507,6 +500,15 @@ mod native {
     PageLoadEvent, Rect, WebView, WebViewBuilder,
   };
 
+  /// The white background a page without one of its own expects.
+  const CANVAS: &str = include_str!("browser/canvas.js");
+
+  /// Thin scrollbars for every page, like the window's own.
+  const SCROLLBAR: &str = include_str!("browser/scrollbar.js");
+
+  /// Reports each press on the page, so that the window's focus can follow it there.
+  const PRESSED: &str = include_str!("browser/pressed.js");
+
   /// The view and where it was last put, in the window's coordinates.
   pub(super) struct View {
     web: WebView,
@@ -523,10 +525,10 @@ mod native {
       let byte = |value: f32| (value * 255.).round() as u8;
       let web = WebViewBuilder::new()
         .with_url(url)
-        .with_initialization_script(super::SCROLLBAR)
-        .with_initialization_script(super::CANVAS)
+        .with_initialization_script(SCROLLBAR)
+        .with_initialization_script(CANVAS)
         // In frames too: a press inside one gives the page the keyboard just the same.
-        .with_initialization_script_for_main_only(super::PRESSED, false)
+        .with_initialization_script_for_main_only(PRESSED, false)
         // The only message a page can send is that it was pressed, whatever it says.
         .with_ipc_handler(move |_| {
           let _ = pressed.unbounded_send(PageEvent::Pressed);

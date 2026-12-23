@@ -1,6 +1,6 @@
-//! What a conversation holds and how it is kept: one JSON file per conversation.
+//! What a conversation holds. It is kept in one JSON file per conversation (see `store`).
 
-use crate::{Event, Limits, Request};
+use crate::{Event, Limits, Request, Unreadable};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::{
@@ -501,45 +501,38 @@ fn renumber(folder: &Path, mut conversation: Conversation) -> Conversation {
 
 /// Writes a conversation to its file in `folder`, readable by the user only, replacing it whole.
 pub fn save(folder: &Path, conversation: &Conversation) -> Result<(), String> {
-  write_file(folder, &conversation.id, conversation)
+  crate::store::write(folder, conversation)
 }
 
-/// Writes `value` to the file named after `id`: first beside the target, then in its place, so that a file is never half written.
-pub(crate) fn write_file(folder: &Path, id: &str, value: &impl Serialize) -> Result<(), String> {
-  let write = || -> std::io::Result<()> {
-    std::fs::create_dir_all(folder)?;
-    let target = folder.join(format!("{id}.json"));
-    let partial = target.with_extension("partial");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(&partial)?, &serde_json::to_vec(value)?)?;
-    std::fs::rename(partial, target)
-  };
-  write().map_err(|error| error.to_string())
-}
-
-/// Every saved conversation of `folder`, the latest first. A file that cannot be read is left alone.
+/// Every saved conversation of `folder` that can be read, the latest first. [`load_reporting`] also tells about the others.
 pub fn load_all(folder: &Path) -> Vec<Conversation> {
-  let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
-  let mut found: Vec<Conversation> = entries
-    .filter_map(Result::ok)
-    .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
-    .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
-    .collect::<Vec<_>>()
-    // The folder is read before any file is renamed, so that a renamed one is not met twice.
-    .into_iter()
-    .map(|mut conversation: Conversation| {
-      // Versions before kept merged work marked as changed and told it by the status.
-      if conversation.earlier_status.take().as_deref() == Some("merged") {
-        conversation.settle();
+  load_reporting(folder).0
+}
+
+/// Every saved conversation of `folder`, the latest first, and the files that cannot be read, which are left alone.
+pub fn load_reporting(folder: &Path) -> (Vec<Conversation>, Vec<Unreadable>) {
+  let mut unreadable = Vec::new();
+  let entries = match std::fs::read_dir(folder) {
+    Ok(entries) => entries,
+    Err(error) => {
+      // A folder that is not there yet holds no conversations.
+      if error.kind() != std::io::ErrorKind::NotFound {
+        unreadable.push(Unreadable { path: folder.to_path_buf(), reason: format!("The folder cannot be read: {error}.") });
       }
-      renumber(folder, conversation)
-    })
+      return (Vec::new(), unreadable);
+    }
+  };
+  // The folder is read before any file is renamed, so that a renamed one is not met twice.
+  let read: Vec<Conversation> = entries
+    .filter_map(Result::ok)
+    .map(|entry| entry.path())
+    .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+    .filter_map(|path| crate::store::read(&path).map_err(|reason| unreadable.push(Unreadable { path, reason })).ok())
     .collect();
+  let mut found: Vec<Conversation> = read.into_iter().map(|conversation| renumber(folder, conversation)).collect();
   found.sort_by_key(|conversation| std::cmp::Reverse(conversation.updated));
-  found
+  unreadable.sort_by(|first, second| first.path.cmp(&second.path));
+  (found, unreadable)
 }
 
 /// Deletes a conversation's file.

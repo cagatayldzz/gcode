@@ -22,6 +22,14 @@ pub trait Backend: Send + Sync {
   fn android_devices(&self) -> Result<Vec<String>, String>;
   /// Starts an Android virtual device and waits until it has booted.
   fn open_android(&self, name: &str) -> Result<(), String>;
+  /// The names of the Android virtual devices that run now.
+  fn running_android(&self) -> Vec<String> {
+    Vec::new()
+  }
+  /// Turns a running Android virtual device off.
+  fn stop_android(&self, _name: &str) -> Result<(), String> {
+    Err("Turning Android devices off is not available on this machine.".into())
+  }
   /// Deletes a stopped Android virtual device.
   fn delete_android(&self, name: &str) -> Result<(), String>;
   /// The job that sets up the Android emulator.
@@ -72,6 +80,14 @@ impl Backend for System {
     android::open(&android::emulator_path(), name)
   }
 
+  fn running_android(&self) -> Vec<String> {
+    android::running(&android::emulator_path())
+  }
+
+  fn stop_android(&self, name: &str) -> Result<(), String> {
+    android::stop(&android::emulator_path(), name)
+  }
+
   fn apk_runner(&self) -> bool {
     apksim::command_line_tool().is_some()
   }
@@ -112,6 +128,9 @@ const OPEN_PREFIX: &str = "open:";
 /// The prefix of the id of a button on the device page that turns the device of the row off.
 const STOP_PREFIX: &str = "stop:";
 
+/// The prefix of the id of a button on the device page that turns the device of the row off and on again.
+const RESTART_PREFIX: &str = "restart:";
+
 /// The prefix of the id of the button that deletes the device of a row of the page.
 const DELETE_PREFIX: &str = "delete:";
 
@@ -126,6 +145,8 @@ pub struct SimulatorPanel {
   backend: Arc<dyn Backend>,
   ios: Vec<IosDevice>,
   android: Vec<String>,
+  /// The Android devices that run now.
+  android_running: Vec<String>,
   error: String,
   android_error: String,
   loaded: bool,
@@ -142,6 +163,7 @@ impl SimulatorPanel {
       backend,
       ios: Vec::new(),
       android: Vec::new(),
+      android_running: Vec::new(),
       error: String::new(),
       android_error: String::new(),
       loaded: false,
@@ -162,6 +184,8 @@ impl SimulatorPanel {
       Ok(devices) => (devices, String::new()),
       Err(message) => (Vec::new(), message),
     };
+    // Without devices there is nothing to ask about.
+    self.android_running = if self.android.is_empty() { Vec::new() } else { self.backend.running_android() };
   }
 
   /// Opens the device whose row was chosen, only if the list that was read has it.
@@ -206,13 +230,35 @@ impl SimulatorPanel {
     }
   }
 
-  /// Turns a running iOS device off and reads the list again, so that its row says it is stopped.
+  /// Turns a running device off and reads the list again, so that its row says it is stopped.
   fn stop(&mut self, id: &str) -> Vec<Effect> {
-    let result = self.backend.stop_ios(id);
+    let result = self.turn_off(id);
     self.load();
     match result {
       Ok(()) => vec![Effect::Notify("Device turned off.".into())],
       Err(message) => vec![Effect::Error(message)],
+    }
+  }
+
+  /// Turns a running device off and shows it again, which starts it.
+  fn restart(&mut self, id: &str) -> Vec<Effect> {
+    match self.turn_off(id) {
+      Ok(()) => {
+        self.load();
+        self.show(id)
+      }
+      Err(message) => {
+        self.load();
+        vec![Effect::Error(message)]
+      }
+    }
+  }
+
+  /// Turns the device of a row off.
+  fn turn_off(&self, id: &str) -> Result<(), String> {
+    match id.strip_prefix(ANDROID_PREFIX) {
+      Some(name) => self.backend.stop_android(name),
+      None => self.backend.stop_ios(id),
     }
   }
 
@@ -260,6 +306,9 @@ impl SimulatorPanel {
   fn page_row(id: &str, name: &str, detail: String, running: bool, stoppable: bool, deletable: bool) -> Node {
     let mut buttons = Vec::new();
     if running && stoppable {
+      buttons.push(
+        Node::button(format!("{RESTART_PREFIX}{id}")).icon("icons/rotate-ccw.svg").tooltip("Restart the device").button_style(ButtonStyle::Ghost),
+      );
       buttons
         .push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/power.svg").tooltip("Turn the device off").button_style(ButtonStyle::Ghost));
     }
@@ -358,9 +407,12 @@ impl SimulatorPanel {
       if !self.android.iter().any(|name| name == setup::DEVICE_NAME) {
         android.push(Self::api_row());
       }
-      android.extend(
-        self.android.iter().map(|name| Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, "Virtual device".into(), false, false, true)),
-      );
+      android.extend(self.android.iter().map(|name| {
+        let running = self.android_running.contains(name);
+        let detail = if running { "Running · Virtual device" } else { "Virtual device" };
+        // A running device is turned off before it can be deleted.
+        Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, detail.into(), running, true, !running)
+      }));
     }
     sections.push(Self::page_group(Self::page_section("Android", self.android.len(), self.loaded && self.android_error.is_empty()), android));
     Node::scroll("device-page", [Node::column(sections).gap(Gap::Large).pad()])
@@ -426,6 +478,7 @@ impl Panel for SimulatorPanel {
       // The device page's buttons: "open:<row id>" starts the device the row names, as choosing it in the sidebar does.
       Event::Click(id) if id.starts_with(OPEN_PREFIX) => return self.show(&id[OPEN_PREFIX.len()..]),
       Event::Click(id) if id.starts_with(STOP_PREFIX) => return self.stop(&id[STOP_PREFIX.len()..]),
+      Event::Click(id) if id.starts_with(RESTART_PREFIX) => return self.restart(&id[RESTART_PREFIX.len()..]),
       Event::Menu { item, action } if action == "delete" => return self.delete(item),
       Event::Click(id) if id.starts_with(DELETE_PREFIX) => return self.delete(&id[DELETE_PREFIX.len()..]),
       Event::Click(id) if id == APK => return vec![Effect::PickFile { id: APK.into(), prompt: "Run".into() }],
@@ -507,7 +560,7 @@ impl Panel for SimulatorPanel {
   /// The row the work concerns: for a button of the device page, the button itself, which the window finds its row by.
   fn pending_row(&self, event: &Event) -> Option<String> {
     match event {
-      Event::Click(id) if [OPEN_PREFIX, STOP_PREFIX, DELETE_PREFIX].iter().any(|prefix| id.starts_with(prefix)) => Some(id.clone()),
+      Event::Click(id) if [OPEN_PREFIX, STOP_PREFIX, RESTART_PREFIX, DELETE_PREFIX].iter().any(|prefix| id.starts_with(prefix)) => Some(id.clone()),
       Event::Select(id) | Event::Menu { item: id, .. } => Some(id.clone()),
       _ => None,
     }
@@ -519,6 +572,7 @@ impl Panel for SimulatorPanel {
       Event::Select(id) if id.starts_with(ANDROID_PREFIX) => Some("Starting…"),
       Event::Click(id) if id.starts_with(OPEN_PREFIX) => Some("Opening…"),
       Event::Click(id) if id.starts_with(STOP_PREFIX) => Some("Turning off…"),
+      Event::Click(id) if id.starts_with(RESTART_PREFIX) => Some("Restarting…"),
       Event::Click(id) if id.starts_with(DELETE_PREFIX) => Some("Deleting…"),
       Event::Select(_) => Some("Opening…"),
       Event::Menu { action, .. } if action == "delete" => Some("Deleting…"),

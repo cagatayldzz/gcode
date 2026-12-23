@@ -16,10 +16,14 @@ impl Workspace {
       window.push_notification(Notification::info("Language servers enabled for this project."), cx);
       return;
     }
+    let asked = project.clone();
     self.ask_to_trust(
       project,
       "run its code",
-      |this, window, cx| {
+      move |this, window, cx| {
+        if this.projects.active.as_ref() != Some(&asked) {
+          return;
+        }
         // Replace the permission prompt with confirmation once trust is saved.
         window.remove_notification::<EnableProjectLanguageServers>(cx);
         window.push_notification(Notification::info("Language servers enabled for this project."), cx);

@@ -115,13 +115,8 @@ const HOSTING_FIELDS: Shape = Shape::Fields(&[
 ]);
 const NOTICE_FIELDS: Shape = Shape::Fields(&[("time", Shape::Value), ("message", Shape::Value)]);
 const BINDING_FIELDS: Shape = Shape::Fields(&[("action", Shape::Value), ("keys", Shape::Value)]);
-const SSH_FIELDS: Shape = Shape::Fields(&[
-  ("name", Shape::Value),
-  ("host", Shape::Value),
-  ("user", Shape::Value),
-  ("port", Shape::Value),
-  ("identity_file", Shape::Value),
-]);
+const SSH_FIELDS: Shape =
+  Shape::Fields(&[("name", Shape::Value), ("host", Shape::Value), ("user", Shape::Value), ("port", Shape::Value), ("identity_file", Shape::Value)]);
 const ENVIRONMENT_FIELDS: Shape = Shape::Fields(&[("active", Shape::Value), ("profiles", Shape::Value)]);
 // A node is a pane or a split, and a split holds two more nodes, so the layout refers to itself.
 static NODE_FIELDS: Shape = Shape::Fields(&[
@@ -133,31 +128,66 @@ static NODE_FIELDS: Shape = Shape::Fields(&[
 const LAYOUT_FIELDS: Shape = Shape::Fields(&[("active", Shape::Value), ("tabs", Shape::Items(&[], &Shape::Same(&NODE_FIELDS)))]);
 
 /// `preferences.json`.
-pub const PREFERENCES: Schema = Schema { name: "preferences.json", migrations: &[stamp_only], retired: &[], nested: &[("agents", AGENT_FIELDS), ("theme_colors", Shape::Known(crate::theme_colors::is_key))] };
+pub const PREFERENCES: Schema = Schema {
+  name: "preferences.json",
+  migrations: &[stamp_only],
+  retired: &[],
+  nested: &[("agents", AGENT_FIELDS), ("theme_colors", Shape::Known(crate::theme_colors::is_key))],
+};
 /// `projects.json`.
-pub const PROJECTS: Schema = Schema { name: "projects.json", migrations: &[projects_as_objects], retired: &[], nested: &[("projects", Shape::Items(&["path"], &PROJECT_FIELDS)), ("categories", Shape::Items(&["id"], &CATEGORY_FIELDS))] };
+pub const PROJECTS: Schema = Schema {
+  name: "projects.json",
+  migrations: &[projects_as_objects],
+  retired: &[],
+  nested: &[("projects", Shape::Items(&["path"], &PROJECT_FIELDS)), ("categories", Shape::Items(&["id"], &CATEGORY_FIELDS))],
+};
 /// `profiles.json`.
-pub const PROFILES: Schema = Schema { name: "profiles.json", migrations: &[stamp_only], retired: &[], nested: &[("profiles", Shape::Items(&["id"], &PROFILE_FIELDS))] };
+pub const PROFILES: Schema =
+  Schema { name: "profiles.json", migrations: &[stamp_only], retired: &[], nested: &[("profiles", Shape::Items(&["id"], &PROFILE_FIELDS))] };
 /// `window.json`.
 pub const WINDOW: Schema = Schema { name: "window.json", migrations: &[stamp_only], retired: &[], nested: &[] };
 /// `recent.json`.
-pub const RECENT: Schema = Schema { name: "recent.json", migrations: &[stamp_only], retired: &[], nested: &[("files", Shape::Items(&["profile", "path"], &RECENT_FIELDS)), ("projects", Shape::Items(&["profile", "path"], &RECENT_FIELDS))] };
+pub const RECENT: Schema = Schema {
+  name: "recent.json",
+  migrations: &[stamp_only],
+  retired: &[],
+  nested: &[("files", Shape::Items(&["profile", "path"], &RECENT_FIELDS)), ("projects", Shape::Items(&["profile", "path"], &RECENT_FIELDS))],
+};
 /// `trust.json`.
-pub const TRUST: Schema = Schema { name: "trust.json", migrations: &[stamp_only], retired: &[], nested: &[("grants", Shape::Items(&["secret", "project", "process"], &GRANT_FIELDS))] };
+pub const TRUST: Schema = Schema {
+  name: "trust.json",
+  migrations: &[stamp_only],
+  retired: &[],
+  nested: &[("grants", Shape::Items(&["secret", "project", "process"], &GRANT_FIELDS))],
+};
 /// `accounts.json`.
-pub const ACCOUNTS: Schema = Schema { name: "accounts.json", migrations: &[stamp_only], retired: &[], nested: &[("accounts", Shape::Items(&["provider", "host", "organization"], &HOSTING_FIELDS))] };
+pub const ACCOUNTS: Schema = Schema {
+  name: "accounts.json",
+  migrations: &[stamp_only],
+  retired: &[],
+  nested: &[("accounts", Shape::Items(&["provider", "host", "organization"], &HOSTING_FIELDS))],
+};
 /// `extensions.json`.
 pub const EXTENSIONS: Schema = Schema { name: "extensions.json", migrations: &[stamp_only], retired: &[], nested: &[] };
 /// `notifications.json`.
-pub const NOTIFICATIONS: Schema = Schema { name: "notifications.json", migrations: &[stamp_only], retired: &[], nested: &[("notices", Shape::Items(&["time", "message"], &NOTICE_FIELDS))] };
+pub const NOTIFICATIONS: Schema = Schema {
+  name: "notifications.json",
+  migrations: &[stamp_only],
+  retired: &[],
+  nested: &[("notices", Shape::Items(&["time", "message"], &NOTICE_FIELDS))],
+};
 /// `keybindings.json`.
-pub const KEYBINDINGS: Schema = Schema { name: "keybindings.json", migrations: &[stamp_only], retired: &[], nested: &[("bindings", Shape::Items(&["action"], &BINDING_FIELDS))] };
+pub const KEYBINDINGS: Schema =
+  Schema { name: "keybindings.json", migrations: &[stamp_only], retired: &[], nested: &[("bindings", Shape::Items(&["action"], &BINDING_FIELDS))] };
 /// `ssh_profiles.json`.
-pub const SSH_PROFILES: Schema = Schema { name: "ssh_profiles.json", migrations: &[stamp_only], retired: &[], nested: &[("profiles", Shape::Items(&["name"], &SSH_FIELDS))] };
+pub const SSH_PROFILES: Schema =
+  Schema { name: "ssh_profiles.json", migrations: &[stamp_only], retired: &[], nested: &[("profiles", Shape::Items(&["name"], &SSH_FIELDS))] };
 /// `environments.json`.
-pub const ENVIRONMENTS: Schema = Schema { name: "environments.json", migrations: &[stamp_only], retired: &[], nested: &[("projects", Shape::Entries(&ENVIRONMENT_FIELDS))] };
+pub const ENVIRONMENTS: Schema =
+  Schema { name: "environments.json", migrations: &[stamp_only], retired: &[], nested: &[("projects", Shape::Entries(&ENVIRONMENT_FIELDS))] };
 /// `terminal_layouts.json`.
-pub const TERMINAL_LAYOUTS: Schema = Schema { name: "terminal_layouts.json", migrations: &[stamp_only], retired: &[], nested: &[("projects", Shape::Entries(&LAYOUT_FIELDS))] };
+pub const TERMINAL_LAYOUTS: Schema =
+  Schema { name: "terminal_layouts.json", migrations: &[stamp_only], retired: &[], nested: &[("projects", Shape::Entries(&LAYOUT_FIELDS))] };
 /// `commit.json`. The plain-text key of earlier versions is retired: it lives in the credential store.
 pub const COMMIT: Schema = Schema { name: "commit.json", migrations: &[stamp_only], retired: &["api_key"], nested: &[] };
 

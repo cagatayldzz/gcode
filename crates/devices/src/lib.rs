@@ -4,14 +4,18 @@
 mod android;
 mod console;
 mod device;
+mod lifecycle;
+mod run;
 mod stream;
 mod touch;
 
 pub use android::{smaller_screen, Android};
 pub use console::Console;
 pub use device::{Device, Picture, Place, ANDROID_PREFIX};
+pub use lifecycle::Boot;
 pub use stream::{Geometry, Stream, STREAM_SCALE};
 pub use touch::Axe;
+pub use ws_process::{CancelToken, CANCELLED};
 
 use std::{
   path::{Path, PathBuf},
@@ -125,22 +129,46 @@ impl Simctl {
 
   /// Runs one `simctl` command and answers what it printed. A command that fails or is too slow is described after `doing`.
   fn run(&self, arguments: &[&str], limit: Duration, doing: &str) -> Result<String, String> {
+    self.run_until(arguments, limit, doing, None)
+  }
+
+  /// Like [`Self::run`], and stops the command when asked to.
+  fn run_until(&self, arguments: &[&str], limit: Duration, doing: &str, cancel: Option<&CancelToken>) -> Result<String, String> {
     let invocation = ws_process::Invocation::new(self.program.to_string_lossy().into_owned())
       .args(std::iter::once("simctl").chain(arguments.iter().copied()))
       .timeout(limit);
-    match ws_process::run(&invocation, None) {
+    match ws_process::run(&invocation, cancel) {
       Ok(output) if output.success => Ok(output.stdout),
       Ok(output) => Err(format!("{doing}: {}", output.stderr.trim())),
       Err(failure) => Err(format!("{doing}: {}", failure.detail())),
     }
   }
 
-  /// Boots the device if it is not running and waits until it is ready, so that its screen can be taken.
-  pub fn boot(&self, id: &str) -> Result<(), String> {
+  /// Boots the device if it is not running and waits until it is ready, so that its screen can be taken. `progress` is told each
+  /// new stage. A start that is given up turns the device off again only when this start turned it on.
+  pub fn boot(&self, id: &str, cancel: &CancelToken, progress: &dyn Fn(&str)) -> Result<(), String> {
     check_id(id)?;
-    // A device that is already running answers the boot with an error that means nothing here.
-    let _ = self.run(&["boot", id], LONG, "Could not start the device");
-    self.run(&["bootstatus", id], LONG, "Could not wait for the device to start").map(|_| ())
+    let was_running = self.booted(id);
+    let result = (|| {
+      if !was_running {
+        progress("Starting the simulator…");
+        // A device that is already running answers the boot with an error; the wait below says whether it is up.
+        let started = self.run_until(&["boot", id], LONG, "Could not start the device", Some(cancel));
+        match started {
+          Err(error) if !error.contains("current state: Booted") => return Err(error),
+          _ => {}
+        }
+      }
+      progress("Waiting for iOS to finish starting…");
+      self.run_until(&["bootstatus", id], LONG, "Could not wait for the device to start", Some(cancel)).map(|_| ())
+    })();
+    if cancel.is_cancelled() {
+      if !was_running {
+        let _ = self.shutdown(id);
+      }
+      return Err(CANCELLED.into());
+    }
+    result
   }
 
   /// A picture of the device's screen, as the bytes of a JPEG. It is written to a file of its own and read back, because `simctl` does
