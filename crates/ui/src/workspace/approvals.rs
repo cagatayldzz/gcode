@@ -7,14 +7,14 @@ use super::*;
 use crate::{
   activity_state::SessionState,
   chat::Chat,
-  components::{avatar_look, status_look},
+  components::{approval_look, avatar_look, status_look},
   theme::FONT_SIZE_SM,
 };
 use ws_conversation::Status;
 
 /// The sections of the page from top to bottom: what waits for the user, what is under way, then what is finished. The list at the
 /// right has the statuses in the order a conversation goes through them.
-const SECTIONS: [Status; 6] = [Status::Approval, Status::Changed, Status::Working, Status::Merged, Status::Draft, Status::Done];
+const SECTIONS: [Status; 6] = [Status::Approval, Status::Changed, Status::PullRequest, Status::Working, Status::Draft, Status::Done];
 
 // The page, its queue and the actions on it.
 impl Workspace {
@@ -67,7 +67,7 @@ impl Workspace {
     self.move_approval(-1, cx);
   }
 
-  /// Approves the chosen row, which merges its work, and moves to the one after it.
+  /// Approves the chosen row, which takes its work one step on, and moves to the one after it.
   pub(super) fn approve_selected(&mut self, _: &crate::ApproveConversation, window: &mut Window, cx: &mut Context<Self>) {
     let queue = self.approval_queue(cx);
     let at = self.selected_at(&queue);
@@ -78,7 +78,7 @@ impl Workspace {
     }
     let next = queue.get(at + 1).or_else(|| at.checked_sub(1).and_then(|before| queue.get(before)));
     self.activity_selected = next.map(|session| Self::session_id(&session.target));
-    self.ask_to_merge(chat.clone(), window, cx);
+    self.approve(chat.clone(), window, cx);
   }
 
   /// Puts the drawer away with its key.
@@ -192,7 +192,8 @@ impl Workspace {
     // A question for permission is answered under the row: approving the conversation would not answer it.
     if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(Icon::empty().path("icons/git-merge.svg")).label("Approve and merge");
+      let (label, icon) = approval_look(&chat.read(cx).conversation);
+      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(Icon::empty().path(icon)).label(label);
       extra.push(
         approve
           .on_click(cx.listener(move |this, _, window, cx| {

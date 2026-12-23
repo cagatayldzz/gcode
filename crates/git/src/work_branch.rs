@@ -122,6 +122,13 @@ pub fn has_branch(path: &Path, name: &str) -> bool {
   Repository::discover(path).is_ok_and(|repository| repository.find_branch(name, BranchType::Local).is_ok())
 }
 
+/// The commit a local branch is at.
+pub fn branch_tip(path: &Path, name: &str) -> Option<String> {
+  let repository = Repository::discover(path).ok()?;
+  let branch = repository.find_branch(name, BranchType::Local).ok()?;
+  branch.get().peel_to_commit().ok().map(|commit| commit.id().to_string())
+}
+
 /// The branch finished work goes to: the repository's default one, when it is there locally.
 pub fn main_branch(path: &Path) -> Option<String> {
   let entries = crate::branch_entries(path).ok()?;

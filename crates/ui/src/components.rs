@@ -532,8 +532,18 @@ pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'stati
     Status::Working => ("status/in-progress.svg", theme.warning),
     Status::Approval => ("status/in-review.svg", theme.primary),
     Status::Changed => ("status/changed.svg", colors(cx).conflicted),
-    Status::Merged => ("status/merged.svg", colors(cx).renamed),
+    Status::PullRequest => ("status/pull-request.svg", colors(cx).renamed),
     Status::Done => ("status/done.svg", theme.success),
+  }
+}
+
+/// What approving a conversation does next, as the name and the icon of its button.
+pub(crate) fn approval_look(conversation: &ws_conversation::Conversation) -> (&'static str, &'static str) {
+  match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {
+    Some(branch) if branch.pull_request.is_some() => ("Merge pull request", "icons/git-merge.svg"),
+    // Opening it failed, so the button tries again.
+    Some(_) => ("Open pull request", "icons/arrow-up.svg"),
+    None => ("Commit & push", "icons/arrow-up.svg"),
   }
 }
 

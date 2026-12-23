@@ -38,8 +38,8 @@ conversation.
 
 The main area is the approval queue (`workspace/approvals.rs`). The status follows from what happens to a conversation;
 nobody sets it by hand. A message that was written but not sent is a **Draft**. While the assistant is busy the conversation is
-**Working**, and at **Needs approval** when it asks for permission in between; the answer puts it back to work. A turn that changed code leaves it at **Code changed**, where it waits for the user's approval. Approved work is **Merged** while it goes to
-the base, and **Done** once it is there. Talk that changed no code is **Done** as well, and a new message starts over. Work that earlier versions called done
+**Working**, and at **Needs approval** when it asks for permission in between; the answer puts it back to work. A turn that changed code leaves it at **Code changed**, where it waits for the user's approval. Approving pushes its branch and opens a pull request, and it stands at **Pull request**,
+where it waits for a second approval that merges it; then it is **Done**. Talk that changed no code is **Done**, and a new message starts over. Work that earlier versions called done
 without merging it stands at **Code changed** again. What a turn changed is told by looking at the folder after each tool call
 (`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody
 has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.
@@ -50,18 +50,17 @@ has commits), and the next message tells the assistant. A name that another bran
 When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Editor, on by default) and the work waits for approval. From a file
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
 secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. The generated commit message falls back to
-the conversation's title. **Approve and merge** is the only approval: what is left is committed, the branch is merged into its base as a single commit whose
-message lists the summaries of several, and the conversation is **Done**. Nothing is ever pushed by this, and no branch is checked out: other conversations work
-in the same folder, whose files stay as they are, and newer edits stay uncommitted. A conversation's assistant is told the same when it starts
+the conversation's title. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
+pull request into its base (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
+repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
+conversations work in the same folder, whose files stay as they are. Without a connected account for `origin` the branch is pushed, the failure is
+told and the button reads **Open pull request**. A pull request merged elsewhere is found as well: coming back to the window fetches (at most once
+a minute) for conversations at **Pull request**, and a push, pull or fetch of the user's looks again.
+A conversation's assistant is told the same when it starts
 (`assets/shared_folder.md`): it keeps the checked-out branch and leaves its work uncommitted for the app. Commit hooks run only for commits to the checked-out branch.
-When the branch conflicts with its base, nothing is merged (`workspace/branch_conflicts.rs`, `ws-git`'s `work_branch/conflicts.rs`). Copies of
-the conflicting files with markers go to `.merge-conflicts/<branch>` in the repository, a folder that ignores itself, and the conversation's
-assistant is asked to combine both sides there (`assets/resolve_conflicts.md`). When its turn ends the app checks that no file is missing and no
-marker is left, commits the result to the conversation's branch as a merge of the base, and puts the conversation back at **Code changed**; the
-base changes only once the user approves and merges again. A file that one side removed and the other changed is kept.
-Each status is a card that can be folded: questions for permission and changed code on top, then the working ones, those being merged, the drafts and the finished ones.
-Waiting rows have an **Approve and merge** button; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
-choose a waiting row (not in a folded card), `A` approves and so merges, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
+Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.
+Waiting rows have the button of their next approval; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
+choose a waiting row (not in a folded card), `A` approves, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
 A conversation's header has the same button beside its status.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
@@ -105,6 +104,10 @@ emulators as rows of a card, each with icon buttons to start or show it, to turn
 question). Where Google's Android CLI is installed, the Android card starts with **Run an APK**, which hands a chosen file to the
 CLI's experimental `apksim` (`apksim.rs`); the first run downloads it in a dialog. Long jobs (the Android setup, `apksim`, AXe) list
 their steps, with the one at work showing its progress and latest output.
+
+Starting a device says what it is doing and can be cancelled, which ends only an emulator that start launched; an Android device that
+runs already is used as it is. A failed start tells the emulator's own reason. Running devices can be restarted or turned off, and the
+devices the user made are never reconfigured.
 
 A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side.
 
@@ -312,4 +315,4 @@ reason; malformed saved entries are ignored.
 the terminals. Only what is drawn changes, so open files and shells are untouched. The hidden sidebar and the terminal side are saved
 (`sidebar_hidden`, `terminal_dock` in the preferences); Zen Mode is not.
 
-Notifications stack at the top right, starting below the title band and the conversation's header, so they never cover the header's buttons such as **Approve and merge**.
+Notifications stack at the top right, starting below the title band and the conversation's header, so they never cover the header's buttons such as **Commit & push**.

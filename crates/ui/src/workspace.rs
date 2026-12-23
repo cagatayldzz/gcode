@@ -80,7 +80,6 @@ mod accounts;
 mod activity;
 mod approvals;
 mod automations;
-mod branch_conflicts;
 mod branches;
 mod browser_pane;
 mod changes;
@@ -122,6 +121,8 @@ mod lifecycle;
 mod missing_project;
 mod navigation;
 mod navigator;
+// The trust gate counts the folder of the threads as the app's own.
+pub(crate) use navigator::threads_dir;
 mod navigator_sessions;
 mod profiles;
 mod project_actions;
@@ -665,12 +666,14 @@ pub struct Workspace {
   project_status_read: Option<Instant>,
   /// Own the active commit message job so closing the workspace cancels it.
   commit_generation: Option<commit_box::CommitGeneration>,
-  /// The conversations whose work is being committed to a branch or merged, by id, with the job.
+  /// The conversations whose work is being committed to a branch or pushed, by id, with the job.
   branch_jobs: HashMap<String, Task<()>>,
   /// Tells apart what the conversations of each folder change in it.
   folder_claims: HashMap<PathBuf, folder_claims::FolderClaims>,
-  /// The merge conflicts that assistants are combining, by the id of the conversation.
-  branch_conflicts: HashMap<String, branch_conflicts::PendingConflicts>,
+  /// Looks for pushed branches that were merged on the remote; `None` while nothing is looked for.
+  merge_check: Option<Task<()>>,
+  /// When the remote was last asked for that.
+  merge_checked: Option<Instant>,
   /// Finds a branch name for each conversation that has none; `None` while all have one.
   naming_branches: Option<Task<()>>,
   /// The push, pull or fetch that is running.
@@ -1009,7 +1012,8 @@ impl Workspace {
       commit_generation: None,
       branch_jobs: HashMap::new(),
       folder_claims: HashMap::new(),
-      branch_conflicts: HashMap::new(),
+      merge_check: None,
+      merge_checked: None,
       naming_branches: None,
       remote_work: None,
       remote_task: None,
@@ -1217,6 +1221,8 @@ impl Workspace {
           this.announce_update(window, cx);
           this.refresh_in_background(cx);
           this.sync_projects(window, cx);
+          // A pushed branch may have been merged in the browser meanwhile.
+          this.check_merged(true, cx);
           // What the services say may have changed while another window was in front.
           this.refresh_panels(cx);
         }

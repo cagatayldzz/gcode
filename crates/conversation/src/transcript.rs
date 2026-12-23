@@ -24,8 +24,8 @@ pub enum Status {
   Approval,
   /// It changed code, and the user's approval is awaited.
   Changed,
-  /// The user approved the code, and it is being merged.
-  Merged,
+  /// Its branch is on the remote: a pull request brings it to the base once the user approves that too.
+  PullRequest,
   /// Its work was merged, or it was talk that changed no code. A new message starts over.
   Done,
 }
@@ -33,7 +33,7 @@ pub enum Status {
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 6] = [Self::Draft, Self::Working, Self::Approval, Self::Changed, Self::Merged, Self::Done];
+  pub const ALL: [Self; 6] = [Self::Draft, Self::Working, Self::Approval, Self::Changed, Self::PullRequest, Self::Done];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
@@ -42,7 +42,7 @@ impl Status {
       Self::Working => "Working",
       Self::Approval => "Needs approval",
       Self::Changed => "Code changed",
-      Self::Merged => "Merged",
+      Self::PullRequest => "Pull request",
       Self::Done => "Done",
     }
   }
@@ -57,6 +57,12 @@ pub struct WorkBranch {
   /// It was merged, so further work gets a new branch.
   #[serde(default)]
   pub merged: bool,
+  /// Its commits are on the remote, where it waits to be merged. A further commit clears this.
+  #[serde(default)]
+  pub pushed: bool,
+  /// The pull request that brings it to the base, once one is open.
+  #[serde(default)]
+  pub pull_request: Option<u64>,
 }
 
 /// The tools that write a file; their one-line summary is the file's path.
@@ -157,9 +163,9 @@ pub struct Conversation {
   pub allowed_tools: BTreeSet<String>,
   #[serde(skip)]
   pub working: bool,
-  /// The user approved the work and it is on its way to the base.
+  /// The user approved the work and it is on its way to the remote.
   #[serde(skip)]
-  pub merging: bool,
+  pub pushing: bool,
   /// The reply as far as it has arrived.
   #[serde(skip)]
   pub writing: String,
@@ -226,7 +232,8 @@ impl Conversation {
   /// further work goes to the new name.
   pub fn name_branch(&mut self, name: &str) {
     match &mut self.branch {
-      Some(branch) if !branch.merged => branch.name = name.to_string(),
+      // The remote only knows the old name, so a pushed branch has to be pushed again and gets a pull request of its own.
+      Some(branch) if !branch.merged => (branch.name, branch.pushed, branch.pull_request) = (name.to_string(), false, None),
       _ => self.branch = None,
     }
     self.branch_name = Some(name.to_string());
@@ -252,10 +259,12 @@ impl Conversation {
       Status::Approval
     } else if self.working {
       Status::Working
-    } else if self.merging {
-      Status::Merged
-    } else if self.unmerged() {
+    } else if self.pushing {
+      Status::PullRequest
+    } else if self.changed || self.open_branch().is_some_and(|branch| !branch.pushed) {
       Status::Changed
+    } else if self.open_branch().is_some() {
+      Status::PullRequest
     } else if self.items.is_empty() {
       Status::Draft
     } else {
@@ -263,9 +272,9 @@ impl Conversation {
     }
   }
 
-  /// Whether the user has to act: to approve changed code, or to answer a question for permission.
+  /// Whether the user has to act: to approve changed code or its pull request, or to answer a question for permission.
   pub fn awaits_user(&self) -> bool {
-    matches!(self.board_status(), Status::Approval | Status::Changed)
+    self.board_status() == Status::Approval || self.approvable()
   }
 
   /// Whether it has work that was not merged.
@@ -273,12 +282,23 @@ impl Conversation {
     self.changed || self.open_branch().is_some()
   }
 
-  /// Whether the user can approve its work, which merges it.
-  pub fn mergeable(&self) -> bool {
-    self.board_status() == Status::Changed
+  /// Whether the user can approve its work: changed code, which is then pushed, or its pull request, which is then merged.
+  pub fn approvable(&self) -> bool {
+    !self.pushing && matches!(self.board_status(), Status::Changed | Status::PullRequest)
   }
 
-  /// Its work is merged, or there was nothing to merge: the conversation is done. One that went on meanwhile stays at work, and only
+  /// Its branch is on the remote. What was left out of the commit no longer waits, unless it went on working meanwhile.
+  pub fn pushed(&mut self) {
+    if let Some(branch) = &mut self.branch {
+      branch.pushed = true;
+    }
+    if !self.working {
+      self.changed = false;
+      self.loose = Some(Vec::new());
+    }
+  }
+
+  /// Its work is merged, or there was nothing to push: nothing waits any longer. One that went on meanwhile stays at work, and only
   /// its branch is closed.
   pub fn settle(&mut self) {
     if let Some(branch) = &mut self.branch {

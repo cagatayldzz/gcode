@@ -255,6 +255,8 @@ impl Workspace {
         }
         // The window may show another project by now: settle the one the work was for, and say which it was.
         this.settle_job(&root, cx);
+        // A pull or fetch may have brought the merge of a pushed branch.
+        this.check_merged(false, cx);
         match result {
           Ok(_) => {}
           // The user asked for this, so it is not a failure. A stopped pull may still report what it left behind.

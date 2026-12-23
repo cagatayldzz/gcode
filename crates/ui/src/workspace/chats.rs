@@ -34,13 +34,12 @@ impl Workspace {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
-        this.follow_conflicts(chat, window, cx);
         cx.notify();
       }
       ChatEvent::TurnBegan => this.turn_began(chat, window, cx),
       ChatEvent::ToolFinished(reach) => this.tool_finished(chat, reach.clone(), window, cx),
       ChatEvent::TurnEnded => this.turn_ended(chat, window, cx),
-      ChatEvent::Approve => this.ask_to_merge(chat.clone(), window, cx),
+      ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::Card(request) => {
         let project = chat.read(cx).conversation.project.clone();

@@ -34,6 +34,15 @@ fn scratch_data_dir() -> Scratch {
   Scratch { dir, _turn: turn }
 }
 
+/// Records that the profile trusts `project`, as after the user approved it.
+fn trust(data: &Scratch, project: &Path) {
+  // Trust is recorded under the canonical folder, which differs from the temporary path on macOS.
+  let canonical = project.canonicalize().expect("canonical project folder");
+  let mut trust = ws_storage::Trust::default();
+  trust.trust(&canonical);
+  trust.save(&data.path().join("trust.json")).expect("write trust");
+}
+
 /// A window with a project starts a real shell, and its PTY thread wakes the foreground executor from outside the test thread.
 /// The test scheduler reports that as non-determinism unless it is told that other threads are expected.
 fn allow_shell_threads(cx: &TestAppContext) {
@@ -2629,9 +2638,10 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   assert_eq!(saved[0].board_status(), ws_conversation::Status::Done);
 }
 
-/// Approving merges: the branch is merged without a dialog, and the conversation is done by itself and stays so.
+/// Approving pushes the branch without a dialog and leaves the base alone; with no account to open the pull request the button stays,
+/// and once the remote has the work the conversation is done.
 #[gpui_kit::test]
-fn merged_work_is_done_by_itself(cx: &mut TestAppContext) {
+fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   use gpui_kit::component::WindowExt as _;
   use gpui_kit::test::TestQueryExt as _;
 
@@ -2651,6 +2661,11 @@ fn merged_work_is_done_by_itself(cx: &mut TestAppContext) {
   fs::write(project.join("a.txt"), "one\n").unwrap();
   git(&["add", "."]);
   git(&["commit", "-m", "First"]);
+  let remote = data.path().join("remote.git").display().to_string();
+  git(&["init", "--bare", "--initial-branch=main", &remote]);
+  git(&["remote", "add", "origin", &remote]);
+  git(&["push", "--set-upstream", "origin", "main"]);
+  let main = git(&["rev-parse", "main"]);
   // The work is on the branch and, uncommitted, still in the folder.
   fs::write(project.join("a.txt"), "two\n").unwrap();
   ws_git::prepare_branch_commit(&project, "pr-1", &["a.txt".into()]).unwrap().publish(&project, "feat: two", "").unwrap();
@@ -2671,7 +2686,7 @@ fn merged_work_is_done_by_itself(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
-  // Its row opens the conversation, whose header offers the merge.
+  // Its row opens the conversation, whose header offers the push.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     let row = window
@@ -2705,118 +2720,29 @@ fn merged_work_is_done_by_itself(cx: &mut TestAppContext) {
   .unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx), "nothing is left to ask")).unwrap();
-  assert_eq!(git(&["show", "main:a.txt"]), "two");
-  assert_eq!(git(&["status", "--porcelain"]), "");
-  // With everything committed the next count leaves the row without numbers.
-  cx.executor().advance_clock(std::time::Duration::from_secs(4));
-  draw_every_window(cx);
+  assert_eq!(git(&["rev-parse", "main"]), main, "the base gets no commit");
+  assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]).split_whitespace().next(), Some(main.as_str()));
+  assert_eq!(git(&["rev-parse", "origin/pr-1"]), git(&["rev-parse", "pr-1"]), "the branch is on the remote");
+  let load = || ws_conversation::load_all(&data.path().join("conversations")).remove(0);
+  assert_eq!(load().board_status(), ws_conversation::Status::PullRequest);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("summary-changed-lines").is_none(), "nothing is uncommitted any more");
-    assert!(window.try_find("chat-approve").is_none(), "no step is left");
+    assert!(window.try_find("chat-approve").is_some(), "the pull request still waits for the user");
   })
   .unwrap();
-  let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/8.json")).unwrap()).unwrap();
-  assert_eq!(kept["branch"]["merged"], serde_json::json!(true));
-  let saved = ws_conversation::load_all(&data.path().join("conversations"));
-  assert_eq!(saved[0].board_status(), ws_conversation::Status::Done);
+
+  // Somebody merges it on the remote, and coming back to the window finds out.
+  git(&["push", "origin", "pr-1:main"]);
+  let mut window = gpui_kit::VisualTestContext::from_window(handle, cx);
+  window.deactivate_window();
+  window.update(|window, _| window.activate_window());
+  draw_every_window(cx);
+  assert_eq!(load().board_status(), ws_conversation::Status::Done);
+  assert_eq!(git(&["rev-parse", "main"]), main, "the base still gets no commit");
 }
 
-/// A merge with conflicts goes to the assistant; the result is on the conversation's branch only and waits for approval.
-#[gpui_kit::test]
-fn conflicts_are_combined_by_the_assistant_and_need_approval(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
-  let data = scratch_data_dir();
-  let project = data.path().join("project");
-  fs::create_dir_all(data.path().join("conversations")).unwrap();
-  fs::create_dir_all(&project).unwrap();
-  let git = |args: &[&str]| {
-    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
-    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
-  };
-  git(&["init", "--initial-branch=main"]);
-  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
-    git(&["config", key, value]);
-  }
-  fs::write(project.join("a.txt"), "one\n").unwrap();
-  git(&["add", "."]);
-  git(&["commit", "-m", "First"]);
-  // Both branches change the same line.
-  fs::write(project.join("a.txt"), "from the branch\n").unwrap();
-  ws_git::prepare_branch_commit(&project, "pr-1", &["a.txt".into()]).unwrap().publish(&project, "feat: branch", "").unwrap();
-  fs::write(project.join("a.txt"), "from main\n").unwrap();
-  git(&["commit", "--all", "-m", "Second"]);
-  let main = git(&["rev-parse", "main"]);
-
-  // Only the stand-in is asked, never a program of this computer.
-  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_conflicts.sh");
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
-  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
-  preferences.agents.providers.insert("claude".into(), claude);
-  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
-  preferences.save(&data.path().join("preferences.json")).unwrap();
-  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
-  let saved = serde_json::json!({
-    "id": "8", "project": project, "folder": project, "title": "Say it", "assistant": "claude", "status": "done",
-    "branch": { "name": "pr-1", "base": "main" },
-    "items": [{ "kind": "user", "text": "Say it", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
-  });
-  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
-  allow_shell_threads(cx);
-  cx.update(|cx| {
-    gpui_kit::init(cx);
-    ws_ui::init(cx);
-    ws_ui::open_window(Profile::default_profile(), cx);
-  });
-  draw_every_window(cx);
-  let handle = cx.windows()[0];
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  draw_every_window(cx);
-  // Its row opens the conversation, whose header offers the merge.
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let row = window
-      .elements()
-      .into_iter()
-      .find(|element| format!("{:?}", element.path()).contains("activity-chat-"))
-      .expect("finished work is listed")
-      .bounds()
-      .center();
-    window.pointer_move(row, None, cx);
-    window.pointer_down(row, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(row, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.executor().advance_clock(std::time::Duration::from_millis(500));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("chat-approve", cx);
-  })
-  .unwrap();
-
-  // The assistant is a real process, so its answer takes real time.
-  let read = || serde_json::from_str::<serde_json::Value>(&fs::read_to_string(data.path().join("conversations/8.json")).unwrap()).unwrap();
-  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-  while git(&["show", "pr-1:a.txt"]) != "from the branch\nfrom main" {
-    assert!(std::time::Instant::now() < deadline, "the conflicts were not resolved: {}", read());
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    draw_every_window(cx);
-  }
-  assert_eq!(git(&["show", "pr-1:a.txt"]), "from the branch\nfrom main");
-  assert_eq!(git(&["rev-parse", "main"]), main, "the base waits for the approval");
-  assert_eq!(git(&["status", "--porcelain"]), "");
-  draw_every_window(cx);
-  // The work was not merged, so it waits for the approval again.
-  let saved = ws_conversation::load_all(&data.path().join("conversations"));
-  assert!(saved[0].open_branch().is_some() && saved[0].board_status() == ws_conversation::Status::Changed);
-}
-
-/// When a turn ends its work is on the conversation's branch, without the lines others changed in the same file. The merge brings only
-/// that work to the base.
+/// When a turn ends its work is on the conversation's branch, without the lines others changed in the same file. The push brings only
+/// that work to the remote.
 #[gpui_kit::test]
 fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   use gpui_kit::component::WindowExt as _;
@@ -2853,6 +2779,7 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   preferences.agents.providers.insert("claude".into(), claude);
   preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
   preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
   allow_shell_threads(cx);
   cx.update(|cx| {
     gpui_kit::init(cx);
@@ -2892,11 +2819,11 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   .unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx))).unwrap();
-  assert_eq!(git(&["show", "main:a.txt"]), "by the assistant\n2\n3\n4\n5\n6");
-  assert_eq!(git(&["rev-list", "--count", "origin/main..main"]), "1", "the work is a single commit");
-  assert_eq!(git(&["ls-remote", "origin"]), pushed, "nothing is ever pushed, neither the base nor the branch");
+  assert_eq!(git(&["rev-list", "--count", &format!("main..origin/{branch}")]), "1", "the work is a single commit on the remote");
+  assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]), pushed.lines().find(|line| line.ends_with("refs/heads/main")).unwrap());
+  assert_eq!(git(&["show", "main:a.txt"]), "1\n2\n3\n4\n5\n6", "the base gets no commit");
   assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "by the assistant\n2\n3\n4\n5\nby another\n");
-  assert_eq!(saved()[0].board_status(), ws_conversation::Status::Done);
+  assert_eq!(saved()[0].board_status(), ws_conversation::Status::PullRequest);
 }
 
 /// A file of the user's that cannot be written while the app starts is told in the first window.
@@ -3349,6 +3276,7 @@ fn a_sent_draft_becomes_a_conversation(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir(&project).unwrap();
+  trust(&data, &project);
   let mut projects = ws_storage::ProjectList::default();
   projects.add(project);
   projects.save(&data.path().join("projects.json")).unwrap();
@@ -3387,4 +3315,51 @@ fn a_sent_draft_becomes_a_conversation(cx: &mut TestAppContext) {
     assert!(listed("nav-session-chat-") && !listed("nav-session-draft-"), "the conversation took its place");
   })
   .unwrap();
+}
+
+/// Sending a message in a project the user has not trusted starts no assistant process; trusting it starts one.
+#[gpui_kit::test]
+fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  // The stand-in leaves a mark in the folder it was started in.
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_marks.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "fix");
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  // A process would take real time to leave its mark, so it is given some.
+  std::thread::sleep(std::time::Duration::from_secs(1));
+  assert!(!project.join("started").exists(), "no process before the project is trusted");
+  assert!(ws_conversation::load_all(&data.path().join("conversations")).is_empty());
+  cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx), "trust is asked for")).unwrap();
+
+  cx.simulate_keystrokes(handle, "enter");
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while !project.join("started").exists() {
+    assert!(std::time::Instant::now() < deadline, "the trusted project did not start the assistant");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
 }

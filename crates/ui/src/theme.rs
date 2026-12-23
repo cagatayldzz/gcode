@@ -669,7 +669,7 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     theme.focus_ring = false;
     theme.notification.width = px(360.);
     // Notifications start below the title band and the conversation's header, so they never cover the header's buttons, such as
-    // "Approve and merge".
+    // "Commit & push".
     theme.notification.margins.top = crate::workspace::TOOLBAR_HEIGHT + NOTIFICATION_HEADER_CLEARANCE;
     let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
     // Over the glass the editor paints no fill of its own; its text is clipped beside the line numbers, not hidden under them.

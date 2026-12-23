@@ -100,3 +100,9 @@ of scope. Tokens carry the permissions the user gave them; the app asks for what
 
 **Known gaps:** the Linux and Windows archives have no system code signature, so their updates rest on the publisher's signing key, which
 the repository owner has to set up ([updates](./updates.md#linux-and-windows)); the fuzz tests are not coverage-guided.
+## Starting an assistant
+
+No assistant process starts in a project the user has not trusted: a message is held in its box until the project is trusted, and an
+automation reports it instead. A linked worktree of a trusted repository counts as trusted when both ends of the link agree. A mode
+that acts without asking ("Full access") is shown in the warning color and confirmed once per project (`full_access` in `trust.json`);
+revoking trust forgets the confirmation.
