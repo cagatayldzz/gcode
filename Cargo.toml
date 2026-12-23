@@ -63,6 +63,8 @@ ws-git = { path = "crates/git" }
 ws-disk = { path = "crates/disk" }
 ws-commitgen = { path = "crates/commitgen" }
 ws-conversation = { path = "crates/conversation" }
+ws-automations = { path = "extensions/automations" }
+ws-issues = { path = "extensions/issues" }
 ws-notes = { path = "extensions/notes" }
 ws-simulator = { path = "extensions/simulator" }
 ws-language = { path = "crates/language" }

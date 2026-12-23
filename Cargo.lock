@@ -10403,14 +10403,23 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ws-activity",
+ "ws-automations",
  "ws-conversation",
  "ws-extensions",
+ "ws-issues",
  "ws-notes",
  "ws-product",
  "ws-simulator",
  "ws-storage",
  "ws-ui",
  "ws-updater",
+]
+
+[[package]]
+name = "ws-automations"
+version = "0.1.0"
+dependencies = [
+ "ws-extensions",
 ]
 
 [[package]]
@@ -10683,6 +10692,7 @@ dependencies = [
  "unicode-width",
  "wry",
  "ws-activity",
+ "ws-automations",
  "ws-commitgen",
  "ws-conversation",
  "ws-devices",
