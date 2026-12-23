@@ -159,7 +159,9 @@ newer version. In views without the list, a round blue badge on the rail above t
 **Activity statuses.** The list at the right of the Activity page has them in the order of the flow (Draft, Working, Needs approval, Code changed, Merged, Done), counts the conversations of each and shows one alone.
 
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
-questions and plans are answered in the transcript, and messages written while it works are queued.
+questions and plans are answered in the transcript, and messages written while it works are queued. A turn that prints
+nothing for five minutes shows a card naming its running step, with *Keep waiting* and *Stop and continue*; a notification
+says so too, also as a system notification (macOS) while the window is in the background.
 
 **Surface picker** (`components::surface_picker`). An empty second pane, the pane beside a conversation and the drawer under it
 show what can be opened in them as a row of small tiles. The pane beside a conversation is tall, so there they are a column
