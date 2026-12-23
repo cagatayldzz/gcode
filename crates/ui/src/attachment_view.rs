@@ -17,6 +17,9 @@ use gpui_kit::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+/// How long the pointer rests on a mark of a message box before its card shows, so that passing over it opens nothing.
+const CARD_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// The mark under the pointer in a message box: the attachment it names and where it starts on the screen.
 pub(crate) type HoveredMark = Option<(PathBuf, Point<Pixels>)>;
 
@@ -172,6 +175,39 @@ impl RenderOnce for PreviewCard {
   }
 }
 
+/// Whether the pointer has rested on a mark long enough, and the wait for it.
+struct CardWait {
+  ready: bool,
+  _timer: Task<()>,
+}
+
+/// A card that appears only after [`CARD_DELAY`].
+#[derive(IntoElement)]
+struct DelayedCard {
+  path: PathBuf,
+}
+
+impl RenderOnce for DelayedCard {
+  /// Draws nothing until the wait is over. The wait lives as long as the card is asked for on every frame: leaving the mark drops it
+  /// with its timer, and the next visit waits anew.
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let key = SharedString::from(format!("mark-card-{}", self.path.display()));
+    let wait = window.use_keyed_state(key, cx, |_, cx| CardWait {
+      ready: false,
+      _timer: cx.spawn(async move |wait, cx| {
+        cx.background_executor().timer(CARD_DELAY).await;
+        // The state is gone if the pointer left in the meantime.
+        let _ = wait.update(cx, |wait: &mut CardWait, cx| {
+          wait.ready = true;
+          cx.notify();
+        });
+      }),
+    });
+    let ready = wait.read(cx).ready;
+    div().when(ready, |card| card.pb_1().child(PreviewCard { path: self.path }))
+  }
+}
+
 /// The card as a view of its own, which the tooltip of a sent message asks for.
 struct CardView(PathBuf);
 
@@ -308,14 +344,14 @@ pub(crate) fn hovered_after(hovered: &HoveredMark, event: &InlineTokenHoverEvent
   hovered.clone().filter(|(shown, _)| shown != &path)
 }
 
-/// The card over the mark under the pointer; nothing once that mark is gone from the box.
+/// The card over the mark under the pointer, after a short rest on it; nothing once that mark is gone from the box.
 pub(crate) fn hover_card(hovered: &HoveredMark, input: &Entity<TextareaState>, cx: &App) -> Option<AnyElement> {
   let (path, at) = hovered.as_ref()?;
   let id = path.display().to_string();
   if !input.read(cx).tokens().iter().any(|span| span.token().id().as_ref() == id) {
     return None;
   }
-  let card = div().pb_1().child(PreviewCard { path: path.clone() });
+  let card = DelayedCard { path: path.clone() };
   Some(deferred(anchored().position(*at).anchor(Anchor::BottomLeft).snap_to_window().child(card)).with_priority(3).into_any_element())
 }
 

@@ -33,3 +33,7 @@ harness = false
 [dev-dependencies]
 ws-product.workspace = true
 tempfile = "3.27.0"
+serde_json.workspace = true
+# The headless capture of the screen catalog needs the test platform and the system's GPU renderer.
+gpui-kit = { workspace = true, features = ["test-support"] }
+gpui-fast-platform = { version = "0.1.23", features = ["font-kit", "runtime_shaders", "test-support"] }
