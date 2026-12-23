@@ -363,8 +363,9 @@ fn an_activity_card_opens_its_conversation_in_a_drawer(cx: &mut TestAppContext) 
   let mut projects = ws_storage::ProjectList::default();
   projects.add(project.clone());
   projects.save(&data.path().join("projects.json")).unwrap();
-  let conversation = ws_conversation::Conversation::new(project.clone(), project, "claude");
+  let conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
   ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  write_tasks(&project, &[("check", "echo check")]);
   allow_shell_threads(cx);
   cx.update(|cx| {
     gpui_kit::init(cx);
@@ -405,6 +406,13 @@ fn an_activity_card_opens_its_conversation_in_a_drawer(cx: &mut TestAppContext) 
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(drawn(window, "activity-drawer") && drawn(window, "chat-view"), "the conversation is in the drawer");
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("card-action-check").is_some(), "the drawer's card lists the commands of the conversation's project");
     window.click("activity-drawer-close", cx);
   })
   .unwrap();
@@ -3192,6 +3200,38 @@ fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("side-shell-close").is_some(), "the panel has the action's terminal");
     assert!(window.try_find("drawer-add").is_none(), "the drawer is not opened");
+  })
+  .unwrap();
+}
+
+/// Writes a `tasks.json` with these names and commands into the config folder of `project`.
+fn write_tasks(project: &std::path::Path, tasks: &[(&str, &str)]) {
+  let config = project.join(ws_storage::config_folder());
+  fs::create_dir_all(&config).unwrap();
+  let tasks: Vec<_> = tasks.iter().map(|(name, command)| serde_json::json!({ "name": name, "command": command })).collect();
+  fs::write(config.join("tasks.json"), serde_json::json!({ "tasks": tasks }).to_string()).unwrap();
+}
+
+/// The card lists the commands of the project's `tasks.json` after the user's own, and one saved under the same name replaces the
+/// file's.
+#[gpui_kit::test]
+fn the_card_lists_the_commands_of_the_project_file(cx: &mut TestAppContext) {
+  let actions = serde_json::json!([{ "name": "hello", "command": "echo hello" }]);
+  let (data, handle) = open_window_with_actions(cx, true, serde_json::json!([]), actions);
+  write_tasks(&data.path().join("project"), &[("hello", "echo other"), ("check", "echo check")]);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let top = |id: &'static str| window.find(id).bounds().top();
+    assert!(top("card-action-hello") < top("card-action-check"), "the saved action is first");
+    window.click("card-action-check", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("drawer-add").is_some(), "the file's command runs in the drawer");
   })
   .unwrap();
 }

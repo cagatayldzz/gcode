@@ -230,7 +230,11 @@ impl SettingsModel {
       Ok(()) => {
         // A deliberate restart is not a failed launch, even when it comes right after startup.
         ws_storage::finish_launch();
-        cx.quit();
+        // Deferred: the windows read this model, which is being updated.
+        cx.defer(|cx| {
+          crate::profiles::hand_over_chats(cx);
+          cx.quit();
+        });
       }
       Err(error) => {
         ws_updater::discard(&staged);

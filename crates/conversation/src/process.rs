@@ -21,8 +21,9 @@ const LAUNCH: &str = include_str!("../scripts/launch.sh");
 /// How much of the error output is kept to explain an early end.
 const ERROR_LIMIT: u64 = 16_000;
 
-/// Where a handed over conversation is described, in its relay folder.
-const HANDOFF: &str = "handoff.json";
+/// Where a handed over conversation is described, in its relay folder. Development builds share the folder with releases, but each
+/// takes over only its own turns.
+const HANDOFF: &str = if cfg!(debug_assertions) { "handoff-dev.json" } else { "handoff.json" };
 
 /// How to run an assistant so that it outlives the app.
 #[derive(Clone, Debug)]
@@ -79,7 +80,7 @@ pub struct Process(Link);
 enum Link {
   /// Through pipes of a child of this process.
   Direct { child: Child, input: ChildStdin },
-  /// Through the files of a relay. `owner` keeps other running apps away for as long as this is held.
+  /// Through the files of a relay. `_owner` keeps the relay going for as long as this is held.
   Relayed { run: PathBuf, input: File, _owner: File, relay: Option<Child>, released: Arc<AtomicBool>, handed_over: bool },
 }
 
@@ -130,7 +131,10 @@ impl Process {
 
   /// Starts the assistant behind a relay of its own.
   fn start_relayed(start: &Start, relayed: &Relayed) -> Result<(Self, UnboundedReceiver<Event>), String> {
-    let owner = relay::own(&relayed.folder).ok_or("This conversation is running in another window of the app.")?;
+    if relay::busy_elsewhere(&relayed.folder) {
+      return Err("This conversation is running in another window of the app.".into());
+    }
+    let owner = relay::join(&relayed.folder).map_err(|error| error.to_string())?;
     let _ = std::fs::remove_file(relayed.folder.join(HANDOFF));
     let run = relay::new_run(&relayed.folder).map_err(|error| error.to_string())?;
     let mut command = Command::new(&relayed.executable);
@@ -153,14 +157,13 @@ impl Process {
 
   /// Takes over the turn an earlier version of the app left running; `None` when there is none or another app has it.
   pub fn attach(folder: &Path) -> Option<(Self, UnboundedReceiver<Event>, Handoff)> {
-    let path = folder.join(HANDOFF);
-    if !path.exists() {
-      return None;
-    }
-    let owner = relay::own(folder)?;
-    let handoff: Handoff = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
-    // It is used once: a later start of the app must not apply the same output again.
-    std::fs::remove_file(path).ok()?;
+    // Renamed first: only one window gets it, and a later start must not apply the same output again.
+    let taken = folder.join(format!("{HANDOFF}.{}", std::process::id()));
+    std::fs::rename(folder.join(HANDOFF), &taken).ok()?;
+    let bytes = std::fs::read(&taken).ok();
+    let _ = std::fs::remove_file(taken);
+    let handoff: Handoff = serde_json::from_slice(&bytes?).ok()?;
+    let owner = relay::join(folder).ok()?;
     let run = folder.join(&handoff.run);
     if handoff.run.is_empty() || !run.is_dir() {
       return None;

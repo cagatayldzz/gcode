@@ -210,7 +210,12 @@ impl Chat {
     let own = own.map(|name| self.own_branch_row(name, cx));
     // Each group of rows stands under a quiet word for what it is.
     let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
-    let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Actions")).children(action_rows(&self.actions, act, cx));
+    let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Actions")).children(action_rows(
+      &self.actions,
+      self.saved_actions,
+      act,
+      cx,
+    ));
     let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(branch).children(own).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
         // How much changed stands at the end of the row, in the colors of the list the row opens.
