@@ -32,6 +32,7 @@ fn preferences_survive_a_save_and_load() {
     hide_minimap: true,
     devices_ready: true,
     commit_instructions: Some("Be brief.".into()),
+    branch_after_turn: false,
     check_updates: false,
     welcome_shown: true,
     locale: "tr".into(),
@@ -76,6 +77,7 @@ fn font_sizes_default_and_stay_within_their_range() {
 
   std::fs::write(&file, r#"{"theme": "dark"}"#).unwrap();
   assert!(!Preferences::load(&file).auto_save, "existing profiles opt in to Auto Save");
+  assert!(Preferences::load(&file).branch_after_turn, "work goes to its branch unless the user turns that off");
   assert_eq!(Preferences::load(&file).code_font_size, 13);
   std::fs::write(&file, r#"{"code_font_size": 400}"#).unwrap();
   assert_eq!(Preferences::load(&file).code_font_size, 24);

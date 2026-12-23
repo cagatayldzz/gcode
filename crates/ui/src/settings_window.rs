@@ -156,7 +156,7 @@ impl Page {
       Self::General => "language shell integration terminal history command notice",
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
-      Self::Editor => "auto save minimap conventional commits",
+      Self::Editor => "auto save minimap conventional commits branch turn conversation automatic",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
       Self::Profiles => "profile window accounts separate",
@@ -744,6 +744,7 @@ impl SettingsWindow {
         preferences.auto_save = defaults.auto_save;
         preferences.hide_minimap = defaults.hide_minimap;
         preferences.conventional_commits = defaults.conventional_commits;
+        preferences.branch_after_turn = defaults.branch_after_turn;
       },
       _ => return None,
     };

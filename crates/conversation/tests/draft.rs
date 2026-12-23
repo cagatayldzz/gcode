@@ -1,0 +1,42 @@
+//! Messages that were written but not sent, from the first letter to the saved file.
+
+use ws_conversation::{load_drafts, remove, save_draft, ThreadDraft};
+
+/// A draft comes back from its file as it was left, and is gone once it is removed.
+#[test]
+fn a_draft_is_kept_until_it_is_removed() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut draft = ThreadDraft::new();
+  assert!(draft.is_empty());
+  assert!(draft.revise(ThreadDraft {
+    project: "project".into(),
+    text: "Fix the build".into(),
+    images: vec!["shot.png".into()],
+    assistant: "helper".into(),
+    account: Some(String::new()),
+    ..ThreadDraft::default()
+  }));
+  save_draft(folder.path(), &draft).unwrap();
+  assert_eq!(load_drafts(folder.path()), vec![draft.clone()]);
+  remove(folder.path(), &draft.id).unwrap();
+  assert!(load_drafts(folder.path()).is_empty());
+}
+
+/// Taking over the same content changes nothing, so an opened draft keeps its id and its place in the list.
+#[test]
+fn only_a_real_change_moves_a_draft() {
+  let mut draft = ThreadDraft { updated: 5, text: "Hello".into(), ..ThreadDraft::new() };
+  let id = draft.id.clone();
+  assert!(!draft.revise(ThreadDraft { text: "Hello".into(), ..ThreadDraft::default() }));
+  assert_eq!((draft.updated, &draft.id), (5, &id));
+  assert!(draft.revise(ThreadDraft { text: "Hello there".into(), ..ThreadDraft::default() }));
+  assert!(draft.updated > 5 && draft.id == id);
+}
+
+/// The first written line names a draft; one with pictures alone gets a general name.
+#[test]
+fn a_draft_is_named_by_its_first_line() {
+  let named = |text: &str| ThreadDraft { text: text.into(), ..ThreadDraft::default() }.title();
+  assert_eq!(named("\n  Fix the build\nplease"), "Fix the build");
+  assert_eq!(named("  "), "New thread");
+}

@@ -105,6 +105,8 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/render_panels.rs` | Explorer, sidebar, activity row and terminal panes |
 | `workspace/projects.rs`, `project_categories.rs`, `project_refresh.rs` | the project list and the window placement; categories, ordering and favorites; background refresh and its gate |
 | `workspace/navigator.rs`, `activity.rs`, `composer.rs`, `composer_places.rs` | the column of projects and threads, the list of conversations, the window of a new one |
+| `workspace/drafts.rs` | messages for new conversations that were not sent yet: keeping, listing, opening and deleting them |
+| `workspace/work_branches.rs`, `branch_conflicts.rs`, `folder_claims.rs` | the branch of a conversation: committing and merging, conflicts, and which conversation changed what in a shared folder |
 | `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
 | `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents, Accounts and Automations; the schedule's runs (stored values in `ws_storage::agents`) |

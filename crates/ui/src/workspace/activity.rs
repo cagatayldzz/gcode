@@ -25,6 +25,8 @@ pub(super) struct Session {
   pub(super) program: SharedString,
   pub(super) state: SessionState,
   pub(super) status: Status,
+  /// Whether the user has to act: to approve changed code, or to answer.
+  pub(super) awaits: bool,
   /// Set aside by the user; terminals are never archived.
   pub(super) archived: bool,
   pub(super) age: String,
@@ -35,8 +37,13 @@ pub(super) struct Session {
 /// Where a click on a row goes.
 #[derive(Clone)]
 pub(super) enum Target {
-  Terminal { tab: usize, pane: Entity<Terminal> },
+  Terminal {
+    tab: usize,
+    pane: Entity<Terminal>,
+  },
   Chat(Entity<crate::chat::Chat>),
+  /// A conversation that was written but not started, by the id of its draft.
+  Draft(String),
 }
 
 impl Workspace {
@@ -62,12 +69,13 @@ impl Workspace {
             title: conversation_title(&terminal.title()).to_string().into(),
             program: terminal.program().unwrap_or_else(|| UNNAMED.into()),
             state,
-            // A terminal keeps no record of its own, so it stands where what it is doing puts it.
+            // A terminal keeps no record of what it changed, so it is at work or done, and says apart when it wants to be looked at.
             status: match state {
               SessionState::Working => Status::Working,
-              SessionState::NeedsYou | SessionState::Done => Status::Approval,
-              SessionState::Idle => Status::Done,
+              SessionState::NeedsYou => Status::Approval,
+              SessionState::Done | SessionState::Idle => Status::Done,
             },
+            awaits: matches!(state, SessionState::NeedsYou | SessionState::Done),
             archived: false,
             age: age(terminal.idle_for()),
             idle: terminal.idle_for().as_secs(),
@@ -88,18 +96,20 @@ impl Workspace {
         program: shown.assistant(cx).map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program).into(),
         state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
         status: conversation.board_status(),
+        awaits: conversation.awaits_user(),
         archived: conversation.archived,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),
         idle: since.saturating_sub(conversation.updated),
       });
     }
+    self.list_drafts(&mut sessions, cx);
     sessions
   }
 
   /// The rail button, with the number of conversations that wait for the user.
   pub(super) fn render_sessions_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let waiting = self.sessions(cx).iter().filter(|session| !session.archived && session.status.awaits_user()).count();
+    let waiting = self.sessions(cx).iter().filter(|session| !session.archived && session.awaits).count();
     let workspace = cx.entity();
     let button = activity_tab(
       "activity-toggle",
@@ -192,14 +202,21 @@ impl Workspace {
     match target {
       Target::Terminal { pane, .. } => format!("activity-session-{}", pane.entity_id()),
       Target::Chat(chat) => format!("activity-chat-{}", chat.entity_id()),
+      Target::Draft(id) => format!("activity-draft-{id}"),
     }
     .into()
   }
 
   /// Shows a conversation beside the list and hands it the keyboard.
   pub(super) fn open_activity_drawer(&mut self, id: SharedString, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+    // A draft has no transcript to show beside the list: it goes on in the window it was written in.
+    if let Target::Draft(draft) = target {
+      self.open_draft(draft, window, cx);
+      return;
+    }
     self.activity_drawer = Some(id);
     match target {
+      Target::Draft(_) => {}
       Target::Terminal { pane, .. } => {
         let pane = pane.clone();
         window.defer(cx, move |window, cx| pane.read(cx).focus_handle(cx).focus(window, cx));
@@ -271,6 +288,8 @@ impl Workspace {
     let (body, target): (AnyElement, Target) = match &session.target {
       Target::Terminal { tab, pane } => (pane.clone().into_any_element(), Target::Terminal { tab: *tab, pane: pane.clone() }),
       Target::Chat(chat) => (chat.clone().into_any_element(), Target::Chat(chat.clone())),
+      // Never in the drawer: `open_activity_drawer` opens a draft in its own window.
+      Target::Draft(id) => (div().into_any_element(), Target::Draft(id.clone())),
     };
     let root = session.root.clone();
     let panel = v_flex()
@@ -305,6 +324,7 @@ impl Workspace {
               match &target {
                 Target::Terminal { tab, pane } => this.open_listed_terminal(root.clone(), *tab, pane, window, cx),
                 Target::Chat(chat) => this.show_chat(chat, window, cx),
+                Target::Draft(id) => this.open_draft(id, window, cx),
               }
             },
           )))

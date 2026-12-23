@@ -46,7 +46,7 @@ use std::{
 };
 use ws_conversation::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, questions_of, save, user_line, with_references,
-  written_in, Command, Conversation, Event, Item, Process, Request, Start, Status, PLAN_TOOL, QUESTION_TOOL,
+  written_in, Command, Conversation, Event, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What the workspace does for a conversation.
@@ -63,12 +63,15 @@ pub(crate) enum ChatEvent {
   Open(PathBuf),
   /// What a list of conversations shows about this one changed.
   Changed,
-  /// These files changed while a turn ran; the workspace knows which of them are the work of another conversation.
-  Touched(Vec<PathBuf>),
+  /// A turn began or ended, or a tool finished that may have changed files. The workspace tells the changes in the folder apart, since
+  /// other conversations work in it too.
+  TurnBegan,
+  ToolFinished(ws_conversation::Reach),
+  TurnEnded,
   /// The terminal drawer under the conversation was opened or closed: the workspace makes sure a shell is there to show.
   TerminalToggled,
-  /// The user approved the conversation, or took the approval back.
-  Status(ws_conversation::Status),
+  /// The user approves the work, which merges it.
+  Approve,
   /// The user starred a model or took a star away, by its key.
   Favorite(String),
 }
@@ -159,9 +162,10 @@ pub(crate) struct Chat {
   sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
   generation: u64,
-  /// What the folder held when the running turn began, and the comparison with what it holds after it.
-  turn_start: Option<Task<Option<ws_git::Snapshot>>>,
-  _comparing: Option<Task<()>>,
+  /// What its turns changed that is not on its branch yet.
+  pub turn_parts: crate::turn_files::TurnParts,
+  /// Files (absolute) of which only some changes are known, such as those left from before the app started: they are committed whole.
+  pub unclear: Vec<PathBuf>,
   _reading: Option<Task<()>>,
   _input: Subscription,
   /// Typing in the model search redraws the card.
@@ -271,6 +275,7 @@ impl Chat {
     });
     let scroll = ScrollHandle::new();
     scroll.scroll_to_bottom();
+    let unclear = conversation.loose_files();
     Self {
       conversation,
       store,
@@ -321,8 +326,8 @@ impl Chat {
       outputs_open: false,
       sources_all: false,
       generation: 0,
-      turn_start: None,
-      _comparing: None,
+      turn_parts: Default::default(),
+      unclear,
       _reading: None,
       _input: subscription,
       _model_search: search_subscription,
@@ -395,15 +400,38 @@ impl Chat {
     }
   }
 
-  /// Puts the conversation in the column the user chose.
-  pub fn set_status(&mut self, status: ws_conversation::Status, cx: &mut Context<Self>) {
-    self.conversation.status = Some(status);
+  /// Shows that the approved work is on its way to the base, or that this ended.
+  pub fn set_merging(&mut self, merging: bool, cx: &mut Context<Self>) {
+    if self.conversation.merging != merging {
+      self.conversation.merging = merging;
+      cx.notify();
+    }
+  }
+
+  /// Takes in what one of its tools changed in the repository at `root`.
+  pub fn claim(&mut self, root: &Path, parts: Vec<ws_git::Part>, cx: &mut Context<Self>) {
+    self.conversation.touch(parts.iter().map(|part| root.join(&part.file)).collect());
+    self.turn_parts.add(parts);
     self.changed(cx);
   }
 
-  /// Takes in files that changed while the assistant ran commands.
-  pub fn touch(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
-    self.conversation.touch(files);
+  /// These changes and files are committed or need no commit. Files that changed again meanwhile still wait.
+  pub fn place(&mut self, files: &[PathBuf], parts: &[ws_git::Part], cx: &mut Context<Self>) {
+    self.turn_parts.committed(parts);
+    let mut loose = self.conversation.loose_files();
+    loose.retain(|file| !files.contains(file) || self.turn_parts.holds(file));
+    self.unclear.retain(|file| loose.contains(file));
+    self.conversation.loose = Some(loose);
+    self.changed(cx);
+  }
+
+  /// The work is merged, or there was none: the conversation is done by itself.
+  pub fn settle(&mut self, cx: &mut Context<Self>) {
+    self.conversation.settle();
+    if !self.conversation.working {
+      self.turn_parts = Default::default();
+      self.unclear.clear();
+    }
     self.changed(cx);
   }
 
@@ -420,17 +448,6 @@ impl Chat {
       crate::failures::save_failed("the conversation", error, cx);
     }
     cx.notify();
-  }
-
-  /// The column the user chose for the conversation, if they did.
-  pub fn chosen_status(&self) -> Option<ws_conversation::Status> {
-    self.conversation.status
-  }
-
-  /// Puts the choice of column back as it was: `None` lets the conversation follow what it does again.
-  pub fn restore_status(&mut self, status: Option<ws_conversation::Status>, cx: &mut Context<Self>) {
-    self.conversation.status = status;
-    self.changed(cx);
   }
 
   /// Sets the conversation aside, or brings it back to the active list.
