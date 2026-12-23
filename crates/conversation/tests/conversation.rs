@@ -271,3 +271,16 @@ fn the_last_message_can_be_taken_back_until_a_tool_runs() {
   conversation.apply(Event::Tool { id: "1".into(), name: "Bash".into(), summary: "ls".into() });
   assert_eq!(conversation.withdraw(), None);
 }
+
+/// The call that has not returned is named, so that a quiet turn can say what it waits for; heartbeats are no progress.
+#[test]
+fn a_quiet_turn_knows_its_running_tool_and_ignores_heartbeats() {
+  let mut conversation = ws_conversation::Conversation::new("/project".into(), "/project".into(), "helper");
+  conversation.said("Build it");
+  conversation.apply(ws_conversation::Event::Tool { id: "1".into(), name: "Bash".into(), summary: "cargo build".into() });
+  assert_eq!(conversation.running_tool(), Some(("Bash", "cargo build")));
+  conversation.apply(ws_conversation::Event::Output { id: "1".into(), text: "done".into(), failed: false });
+  assert_eq!(conversation.running_tool(), None);
+  assert!(ws_conversation::is_heartbeat(r#"{"type":"keep_alive"}"#));
+  assert!(!ws_conversation::is_heartbeat(r#"{"type":"assistant"}"#));
+}

@@ -11,7 +11,7 @@ fn a_draft_is_kept_until_it_is_removed() {
   assert!(draft.revise(ThreadDraft {
     project: "project".into(),
     text: "Fix the build".into(),
-    images: vec!["shot.png".into()],
+    attachments: vec!["shot.png".into()],
     assistant: "helper".into(),
     account: Some(String::new()),
     ..ThreadDraft::default()

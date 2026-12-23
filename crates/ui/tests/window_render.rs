@@ -424,6 +424,94 @@ fn an_activity_card_opens_its_conversation_in_a_drawer(cx: &mut TestAppContext) 
   .unwrap();
 }
 
+/// A sent message shows what was attached to it as tiles; editing it puts them back above the box, where taking one away moves
+/// the numbers of the others down.
+#[gpui_kit::test]
+fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  fs::write(project.join("notes.txt"), "notes").unwrap();
+  fs::write(project.join("plan.txt"), "plan").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  let text = "see [File #1] and [File #2]\n\n@notes.txt @plan.txt".to_string();
+  conversation.items.push(ws_conversation::Item::User { text, at: 0 });
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  let click = |window: &mut gpui_kit::Window, point, cx: &mut gpui_kit::App| {
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  };
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // Activity is the first button of the rail, which is plain elements and so is clicked by position.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    click(window, point, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the card");
+    click(window, card.bounds().center(), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // Until the drawer has slid in, its buttons are outside the window.
+  cx.executor().advance_clock(std::time::Duration::from_millis(250));
+  draw_every_window(cx);
+  let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(drawn(window, "chat-sent-0-attachment-"), "the message shows its files as tiles");
+    window.click("chat-edit-0", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(drawn(window, "chat-attachment-remove-") && drawn(window, "plan.txt"), "both files wait above the box again");
+    let remove = window
+      .elements()
+      .into_iter()
+      .find(|element| {
+        let path = format!("{:?}", element.path());
+        path.contains("chat-attachment-remove-") && path.contains("notes.txt")
+      })
+      .expect("the cross of the first file");
+    click(window, remove.bounds().center(), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let waiting = |window: &mut gpui_kit::Window, name: &str| {
+      window.elements().iter().any(|element| {
+        let path = format!("{:?}", element.path());
+        path.contains("chat-attachment-remove-") && path.contains(name)
+      })
+    };
+    assert!(!waiting(window, "notes.txt") && waiting(window, "plan.txt"), "only the second file is left");
+  })
+  .unwrap();
+}
+
 /// The palette draws its own search field: the arrows move through the list from it and Enter runs the highlighted entry.
 #[gpui_kit::test]
 fn the_palette_moves_with_the_arrows_and_runs_with_enter(cx: &mut TestAppContext) {

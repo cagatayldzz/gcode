@@ -7,7 +7,7 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
-    input::{Textarea, TextareaState},
+    input::{InlineTokenHoverEvent, Textarea, TextareaState},
     menu::PopupMenuItem,
     v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
@@ -43,7 +43,7 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
     )
 }
 
-/// The card around the field: the text above, with a row of attached pictures over it when there are any, and below it `left` and
+/// The card around the field: the text above, with a row of attachments over it when there are any, and below it `left` and
 /// `right` in one row. A faint frame keeps it light on the page; while the field has the keyboard, the frame takes the focus color.
 pub(crate) fn message_card_with(
   top: Option<AnyElement>,
@@ -51,6 +51,7 @@ pub(crate) fn message_card_with(
   left: impl IntoElement,
   right: impl IntoElement,
   on_paste: impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static,
+  on_mark_hover: impl Fn(&InlineTokenHoverEvent, &mut Window, &mut App) + 'static,
   window: &Window,
   cx: &App,
 ) -> impl IntoElement + Styled {
@@ -69,7 +70,8 @@ pub(crate) fn message_card_with(
     .bg(crate::theme::raised(palette.surface, cx))
     .children(top)
     // A long paste is taken over by the owner of the box before the field would lay all of it out.
-    .child(Textarea::new(input).appearance(false).on_paste(on_paste))
+    // The marks of attachments are underlined tokens of the field, and resting on one shows what it stands for.
+    .child(Textarea::new(input).appearance(false).on_paste(on_paste).token(crate::attachment_view::mark_token).on_token_hover(on_mark_hover))
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
 }
 
@@ -132,96 +134,4 @@ pub(crate) fn send_button(
     .icon(Icon::empty().path("icons/arrow-up.svg"))
     .tooltip(tooltip)
     .on_click(on_click)
-}
-
-/// The number of a picture in the corner of its tile, the same as in its `[Image #N]` mark. Dark under white, to be read over
-/// any picture.
-pub(crate) fn picture_number(number: usize) -> Div {
-  div()
-    .absolute()
-    .bottom_1()
-    .left_1()
-    .px_1()
-    .rounded_sm()
-    .bg(gpui_kit::black().opacity(0.6))
-    .text_xs()
-    .text_color(gpui_kit::white())
-    .child(format!("#{number}"))
-}
-
-/// What a click on a picture tile does.
-pub(crate) type TileAction = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-
-/// One picture waiting above the text of a message box, as a small tile: a cross takes it away. When `open` is given, a magnifier shows
-/// over the picture under the pointer and a click opens it large; without it the tile only shows the picture. A conversation and the
-/// window of a new one show their pictures the same way.
-pub(crate) fn picture_tile(
-  id_prefix: &'static str,
-  path: &std::path::Path,
-  number: usize,
-  remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-  open: Option<TileAction>,
-  cx: &App,
-) -> Stateful<Div> {
-  let id = SharedString::from(format!("{id_prefix}-image-{}", path.display()));
-  let group = id.clone();
-  let openable = open.is_some();
-  div()
-    .id(id)
-    .group(group.clone())
-    .relative()
-    .size_16()
-    .flex_none()
-    .rounded_md()
-    .overflow_hidden()
-    .border_1()
-    .border_color(colors(cx).border)
-    .when(openable, |tile| tile.cursor_pointer())
-    .child(img(path.to_path_buf()).size_full().object_fit(ObjectFit::Cover))
-    .child(picture_number(number))
-    // A magnifier shows over the picture under the pointer, only where a click can open it.
-    .children(openable.then(|| {
-      div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(gpui_kit::black().opacity(0.4))
-        .opacity(0.)
-        .group_hover(group, |cover| cover.opacity(1.))
-        .child(Icon::empty().path("icons/zoom-in.svg").size_5().text_color(gpui_kit::white()))
-    }))
-    .child(
-      div().absolute().top_1().right_1().child(
-        Button::new(SharedString::from(format!("{id_prefix}-image-remove-{}", path.display())))
-          .xsmall()
-          .rounded_md()
-          .icon(gpui_kit::component::IconName::Close)
-          .tooltip("Remove")
-          // The cross must not also open the picture under it.
-          .on_click(move |event, window, cx| {
-            cx.stop_propagation();
-            remove(event, window, cx);
-          }),
-      ),
-    )
-    .when_some(open, |tile, open| tile.on_click(move |event, window, cx| open(event, window, cx)))
-}
-
-/// Copies the pictures dropped on a message box into the app's folder of attachments, in the background so that a big one does not stop
-/// the window. A picture that cannot be copied is kept as it is: its original file is all there is.
-pub(crate) fn keep_pictures(paths: Vec<std::path::PathBuf>, cx: &App) -> Task<Vec<std::path::PathBuf>> {
-  let folder = ws_storage::data_dir().join("attachments");
-  cx.background_executor().spawn(async move {
-    paths
-      .into_iter()
-      .map(|path| {
-        crate::mentions::keep_picture(&path, &folder).unwrap_or_else(|error| {
-          ws_activity::error("attachments", || format!("Could not keep a copy of {}: {error}", path.display()));
-          path
-        })
-      })
-      .collect()
-  })
 }

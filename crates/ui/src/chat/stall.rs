@@ -1,0 +1,101 @@
+//! A turn that went quiet: the user is told, and chooses between waiting and stopping the step so that the assistant goes on.
+
+use super::*;
+
+/// How long a turn may report nothing before the user is told. Builds and tests often take a few minutes, so it is longer than those.
+const QUIET_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// How long the assistant has to answer the request to stop before its process is ended.
+const STOP_LIMIT: Duration = Duration::from_secs(15);
+
+// Watching the running turn and acting on the user's choice.
+impl Chat {
+  /// Notes a sign of life of the running turn.
+  pub(super) fn moved(&mut self) {
+    self.heard = Instant::now();
+    self.stall_told = false;
+  }
+
+  /// How long the turn has been quiet, once that is too long. A turn that waits for the user or for its turn on a
+  /// file, or that another app runs, is not stuck.
+  fn stalled_for(&self) -> Option<Duration> {
+    let quiet = self.heard.elapsed();
+    let ours = self.conversation.working && self.process.is_some() && self.conversation.waiting.is_empty() && self.blocked.is_empty();
+    (ours && quiet >= QUIET_LIMIT).then_some(quiet)
+  }
+
+  /// What the quiet turn is busy with.
+  fn stuck_step(&self) -> String {
+    self.conversation.running_tool().map_or_else(|| "Waiting for the model".to_string(), |(name, summary)| format!("{name}: {summary}"))
+  }
+
+  /// Tells the user once per quiet spell.
+  pub(super) fn watch_stall(&mut self, cx: &mut Context<Self>) {
+    if self.stall_told || self.stalled_for().is_none() {
+      return;
+    }
+    self.stall_told = true;
+    ws_activity::record("chat", || "the running turn went quiet".to_string());
+    cx.emit(ChatEvent::Stalled(self.stuck_step()));
+  }
+
+  /// Interrupts the stuck step and has the assistant go on. A message that already waits is sent instead of the standard one.
+  fn stop_and_continue(&mut self, cx: &mut Context<Self>) {
+    if self.later.is_empty() {
+      self.later.push(
+        "The last step reported nothing for a long time, so I stopped it. Do not wait on it the same way again: continue differently, \
+         or tell me what you need from me."
+          .to_string(),
+      );
+    }
+    self.stop(cx);
+    // An assistant that is stuck itself does not answer. Its process is then ended, and the next message resumes the session.
+    let generation = self.generation;
+    self._stopping = Some(cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(STOP_LIMIT).await;
+      let _ = this.update(cx, |this, cx| {
+        if this.generation != generation || !this.conversation.working {
+          return;
+        }
+        this.generation += 1;
+        this.process = None;
+        this.mark_busy(false);
+        this.conversation.apply(Event::Closed("The assistant did not answer, so it was ended.".to_string()));
+        cx.emit(ChatEvent::TurnEnded);
+        if !this.later.is_empty() {
+          let next = this.later.remove(0);
+          this.send(next, cx);
+        }
+        this.changed(cx);
+      });
+    }));
+  }
+
+  /// The card of a quiet turn: what it is doing, for how long, and what the user can do about it.
+  pub(super) fn render_stall(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let minutes = self.stalled_for()?.as_secs() / 60;
+    let muted = cx.theme().muted_foreground;
+    Some(
+      Self::request_card(cx)
+        .child(Label::new(format!("No progress for {minutes} min")).font_weight(FontWeight::SEMIBOLD))
+        .child(div().text_xs().text_color(muted).truncate().child(self.stuck_step()))
+        .child(
+          h_flex()
+            .gap_2()
+            .justify_end()
+            .child(Button::new("chat-stall-wait").small().outline().label("Keep waiting").on_click(cx.listener(|this, _, _, cx| {
+              this.moved();
+              cx.notify();
+            })))
+            .child(
+              Button::new("chat-stall-continue")
+                .small()
+                .primary()
+                .label("Stop and continue")
+                .on_click(cx.listener(|this, _, _, cx| this.stop_and_continue(cx))),
+            ),
+        )
+        .into_any_element(),
+    )
+  }
+}

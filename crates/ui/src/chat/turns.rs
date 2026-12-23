@@ -1,6 +1,7 @@
 //! The transcript: each message, answer, thought and the work between them.
 
 use super::*;
+use crate::attachment_marks::Kind;
 use crate::menu::MenuOnRightClick as _;
 
 /// One round of the dots that say the assistant is busy.
@@ -188,12 +189,25 @@ impl Chat {
           asked = Some(text.clone());
           asked_at = *when;
           let edited = text.clone();
-          // The pictures of the message show above its text instead of as `@path` words.
-          let (pictures, words) = split_pictures(text, &self.conversation.folder);
-          let gallery = self.render_gallery(at, pictures.clone(), words.contains("[Image #"), cx);
-          // A reply quotes the words; a message of pictures alone is named by their marks.
+          // What is attached to the message shows above its text instead of as `@path` words.
+          let (attached, words) = split_attachments(text, &self.conversation.folder);
+          let numbered = !crate::attachment_marks::find(&words).is_empty();
+          let (media, others): (Vec<_>, Vec<_>) =
+            attached.iter().cloned().enumerate().partition(|(_, path)| matches!(Kind::of(path), Kind::Image | Kind::Video));
+          let gallery = self.render_gallery(at, media, numbered, cx);
+          // Files and folders are only their icons, so they are small tiles in a row of their own.
+          let tiles: Vec<_> = others
+            .into_iter()
+            .map(|(index, path)| {
+              let open = self.open_attachment(path.clone(), cx);
+              crate::attachment_view::tile(&format!("chat-sent-{at}"), &path, numbered.then_some(index + 1), None, Some(open), cx)
+            })
+            .collect();
+          // A reply quotes the words; a message of attachments alone is named by their marks.
           let quoted = match words.is_empty() {
-            true => (1..=pictures.len()).map(crate::image_marks::mark).collect::<Vec<_>>().join(" "),
+            true => {
+              attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::of(path), index + 1)).collect::<Vec<_>>().join(" ")
+            }
             false => words.clone(),
           };
           let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, "Reply to this message", cx);
@@ -217,13 +231,14 @@ impl Chat {
               .id(SharedString::from(format!("chat-message-{at}")))
               .items_end()
               .gap_1()
-              // The pictures are a block of their own above the text bubble, so that many of them sit side by side.
+              // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
               .children(gallery)
+              .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
               .when(!words.is_empty(), |column| {
                 column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(
-                  v_flex().gap_1p5().children(cite::parts(&words).into_iter().map(|part| {
+                  v_flex().gap_1p5().children(cite::parts(&words).into_iter().enumerate().map(|(index, part)| {
                     match part {
-                      cite::Part::Words(words) => div().child(words),
+                      cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, &attached, cx),
                       // A quote is a quiet line of its own above the words about it.
                       cite::Part::Quote(quote) => div()
                         .px_2p5()
@@ -233,7 +248,8 @@ impl Chat {
                         .text_size(FONT_SIZE_SM)
                         .text_color(muted)
                         .truncate()
-                        .child(quote.split_whitespace().collect::<Vec<_>>().join(" ")),
+                        .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .into_any_element(),
                     }
                   })),
                 ))
@@ -484,15 +500,15 @@ impl Chat {
     ))
   }
 
-  /// The pictures of a sent message as one rounded block: a single picture is large, several sit side by side in rows of two or three.
-  /// A click on one shows it large.
-  pub(super) fn render_gallery(&self, at: usize, pictures: Vec<PathBuf>, numbered: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if pictures.is_empty() {
+  /// The pictures and videos of a sent message as one rounded block: a single one is large, several sit side by side in rows of two
+  /// or three. Each comes with its place among all attachments, which is the number of its mark.
+  pub(super) fn render_gallery(&self, at: usize, media: Vec<(usize, PathBuf)>, numbered: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if media.is_empty() {
       return None;
     }
     let palette = colors(cx);
-    // The tile size follows the count, so that the block keeps a similar width however many pictures were sent.
-    let columns = match pictures.len() {
+    // The tile size follows the count, so that the block keeps a similar width however many were sent.
+    let columns = match media.len() {
       1 => 1,
       2..=4 => 2,
       _ => 3,
@@ -502,13 +518,13 @@ impl Chat {
       2 => (GALLERY_WIDTH / 2., GALLERY_WIDTH * 0.35),
       _ => (GALLERY_WIDTH / 3., GALLERY_WIDTH * 0.3),
     };
-    let rows: Vec<AnyElement> = pictures
+    let rows: Vec<AnyElement> = media
       .chunks(columns)
       .enumerate()
       .map(|(row, chunk)| {
-        let tiles = chunk.iter().enumerate().map(|(column, path)| {
-          let shown = path.clone();
-          let number = numbered.then(|| crate::message_box::picture_number(row * columns + column + 1));
+        let tiles = chunk.iter().map(|(index, path)| {
+          let open = self.open_attachment(path.clone(), cx);
+          let number = numbered.then(|| crate::attachment_view::number_badge(index + 1));
           div()
             .relative()
             .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
@@ -517,12 +533,9 @@ impl Chat {
             .flex_none()
             .overflow_hidden()
             .cursor_pointer()
-            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(crate::attachment_view::Preview::new(path.clone()))
             .children(number)
-            .on_click(cx.listener(move |this, _, _, cx| {
-              this.preview = Some(shown.clone());
-              cx.notify();
-            }))
+            .on_click(move |event, window, cx| open(event, window, cx))
         });
         h_flex().id(SharedString::from(format!("chat-sent-{at}-row-{row}"))).gap_px().bg(palette.border).children(tiles).into_any_element()
       })
@@ -535,8 +548,11 @@ impl Chat {
 
   /// Puts an earlier message back into the box, to be changed and sent as a new one.
   pub(super) fn rewrite(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
-    let message = crate::pasted::folded(&message, &mut self.pasted);
-    self.input.update(cx, |input, cx| input.set_value(message, window, cx));
+    // The message brings its own attachments, so that its marks name them again.
+    let (attachments, words) = split_attachments(&message, &self.conversation.folder);
+    self.attachments = attachments;
+    let words = crate::pasted::folded(&words, &mut self.pasted);
+    self.input.update(cx, |input, cx| input.set_value(words, window, cx));
     self.focus(window, cx);
     cx.notify();
   }

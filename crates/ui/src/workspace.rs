@@ -145,7 +145,10 @@ mod safe_start;
 mod search;
 mod side_views;
 mod snippets;
+mod stall_alert;
 mod terminals;
+// The card under the list of sessions that offers newer assistant programs.
+mod tool_update_card;
 mod trust;
 
 use file_actions::FileActions;
@@ -499,8 +502,10 @@ pub struct Workspace {
   /// The window of a new conversation has the main area, with the message typed into it.
   composer: Option<composer::Composer>,
   composer_input: Entity<TextareaState>,
-  /// The pictures dropped on the window of a new conversation, shown above its text until the conversation starts.
-  composer_images: Vec<PathBuf>,
+  /// What is attached to the message of a new conversation, in the order of its marks.
+  composer_attachments: Vec<PathBuf>,
+  /// The mark under the pointer in that box, whose preview shows.
+  composer_hovered_mark: crate::attachment_view::HoveredMark,
   /// The long pastes behind the marks in the box of a new conversation (see `pasted.rs`).
   composer_pasted: Vec<String>,
   /// The messages for new conversations that were not sent yet, listed as drafts until they start a conversation.
@@ -923,7 +928,8 @@ impl Workspace {
       choice_anchor: None,
       composer: None,
       composer_input: composer_input.clone(),
-      composer_images: Vec::new(),
+      composer_attachments: Vec::new(),
+      composer_hovered_mark: None,
       composer_pasted: Vec::new(),
       thread_drafts: Vec::new(),
       unsaved_drafts: HashSet::new(),
@@ -1103,7 +1109,10 @@ impl Workspace {
           }
         }),
         // Every change of the message, typed or put in by the app, is kept in its draft. Observing covers both kinds.
-        cx.observe(&composer_input, |this, _, cx| this.keep_draft(cx)),
+        cx.observe(&composer_input, |this, input, cx| {
+          crate::attachment_view::sync_tokens(&input, &this.composer_attachments, cx);
+          this.keep_draft(cx);
+        }),
         cx.subscribe_in(&composer_input, window, |this, _, event: &InputEvent, window, cx| {
           // Enter starts the conversation, as it sends a message in one; Shift+Enter only adds a line break.
           if matches!(event, InputEvent::PressEnter { shift: false, .. }) {

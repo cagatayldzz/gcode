@@ -97,7 +97,7 @@ impl SettingsWindow {
       self.switch_row(
         "branch-after-turn",
         "Commit each turn to its branch",
-        "When an assistant finishes a turn, commit the files it changed to the conversation's own branch. From a file that other conversations change too, only its own lines are taken. With an API key the changes are sent to your commit message service; without one the conversation's title is the message. Changes that may hold a secret or cannot be told apart wait for your review. Nothing is merged or pushed.",
+        "When an assistant finishes a turn, commit the files it changed to the conversation's own branch. From a file that other conversations change too, only its own lines are taken. With an API key the changes are sent to your commit message service; without one the message names the changed files. Changes that may hold a secret or cannot be told apart wait for your review. Nothing is merged or pushed.",
         preferences.branch_after_turn,
         |preferences, value| preferences.branch_after_turn = value,
         cx,

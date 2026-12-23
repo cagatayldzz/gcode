@@ -3,16 +3,18 @@
 mod cite;
 mod completion;
 mod composer;
+mod edit_queue;
 mod follow;
 mod header;
 mod process;
 mod requests;
 mod selection;
 mod session;
+mod stall;
 mod summary;
 mod turns;
 
-use crate::mentions::{is_picture, readable_title, split_pictures};
+use crate::mentions::{readable_title, split_attachments};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
@@ -46,7 +48,7 @@ use std::{
 };
 use ws_conversation::{
   allow_always_line, allow_line, answers_line, busy_elsewhere, deny_line, initialize_line, interrupt_line, owned, questions_of, save, set_busy,
-  user_line, with_references, written_in, Command, Conversation, Event, Handoff, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
+  user_line, with_references, written_in, Command, Conversation, EditLocks, Event, Handoff, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What the workspace does for a conversation.
@@ -75,6 +77,8 @@ pub(crate) enum ChatEvent {
   TurnBegan,
   ToolFinished(ws_conversation::Reach),
   TurnEnded,
+  /// A running turn has reported nothing for a long while; the text says what it was doing.
+  Stalled(String),
   /// The switch of the terminal drawer was pressed. The workspace holds the drawer, which all conversations share.
   ToggleDrawer,
   /// The switch of the panel at the right was pressed; that panel is shared the same way.
@@ -96,6 +100,9 @@ pub(crate) struct Chat {
   /// The relay folder of the running process, and how much of its output is taken in.
   relay: Option<PathBuf>,
   position: u64,
+  /// The files this turn has to itself, and the tools that wait for another conversation to be done with theirs.
+  edits: EditLocks,
+  blocked: Vec<edit_queue::Blocked>,
   /// When the progress of a turn was last written.
   saved: Instant,
   /// Messages sent before the process was there.
@@ -114,6 +121,11 @@ pub(crate) struct Chat {
   open_turns: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
+  /// When the running turn last showed a sign of life, and whether the user was already told that it went quiet.
+  heard: Instant,
+  stall_told: bool,
+  /// Ends the assistant if it does not answer the request to stop a stuck step; cleared when the turn ends.
+  _stopping: Option<Task<()>>,
   /// Draws the conversation every second while the assistant works, so that the time it has taken moves.
   _ticking: Option<Task<()>>,
   /// The project the conversation is listed under, for its mark in the header.
@@ -141,6 +153,8 @@ pub(crate) struct Chat {
   commenting: Option<selection::Commenting>,
   comment: Entity<TextareaState>,
   _comment: Subscription,
+  /// Keeps the marks of the box drawn as tokens.
+  _tokens: Subscription,
   /// The quotes that go with the next message.
   cites: Vec<cite::Cite>,
   /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
@@ -155,10 +169,10 @@ pub(crate) struct Chat {
   /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.
   copied: Option<SharedString>,
   copied_reset: Option<Task<()>>,
-  /// The pictures dropped on the conversation, which go with the next message, and the one shown large.
-  images: Vec<PathBuf>,
-  /// The files and folders attached to the next message, each with whether it is a folder; they show as chips above the text.
-  attachments: Vec<(PathBuf, bool)>,
+  /// What waits above the text to be sent with it, in the order of its marks.
+  attachments: Vec<PathBuf>,
+  /// The mark under the pointer in the box, whose preview shows.
+  hovered_mark: crate::attachment_view::HoveredMark,
   /// The list open above the box while a marker is being typed.
   completion: Option<Completion>,
   /// The files of the project, for the list after `@`; empty until the scan ends.
@@ -188,25 +202,6 @@ pub(crate) struct Chat {
 
 impl EventEmitter<ChatEvent> for Chat {}
 
-/// Adds `@` mentions of the files, or of the folder, that the user picks to a message box; paths inside `folder` are written from it.
-pub(crate) fn mention_files(input: Entity<TextareaState>, folder: PathBuf, directories: bool, window: &mut Window, cx: &mut App) {
-  let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
-  window
-    .spawn(cx, async move |cx| {
-      let Ok(Ok(Some(paths))) = chosen.await else { return };
-      let mentions: Vec<String> = paths.iter().map(|path| mention_of(path, &folder)).collect();
-      let _ = input.update_in(cx, |input, window, cx| {
-        let mut text = input.value().trim_end().to_string();
-        if !text.is_empty() {
-          text.push(' ');
-        }
-        text.push_str(&mentions.join(" "));
-        input.set_value(text, window, cx);
-      });
-    })
-    .detach();
-}
-
 /// The `@` mention of a file, relative to the project when it is inside it. Spaces would end the mention, so such a path is quoted.
 pub(crate) fn mention_of(path: &Path, folder: &Path) -> String {
   let path = path.strip_prefix(folder).unwrap_or(path).display().to_string();
@@ -215,6 +210,18 @@ pub(crate) fn mention_of(path: &Path, folder: &Path) -> String {
   } else {
     format!("@{path}")
   }
+}
+
+/// The message with what is attached to it as a last paragraph of mentions, in the order of their marks.
+pub(crate) fn with_attachments(mut message: String, attachments: &[PathBuf], folder: &Path) -> String {
+  if attachments.is_empty() {
+    return message;
+  }
+  if !message.is_empty() {
+    message.push_str("\n\n");
+  }
+  message.push_str(&attachments.iter().map(|path| mention_of(path, folder)).collect::<Vec<_>>().join(" "));
+  message
 }
 
 /// The list open above the box and the row the keys are on.
@@ -274,6 +281,8 @@ impl Chat {
         this.refresh_completion(cx);
       }
     });
+    // The marks of the box follow from its text, typed or put in by the app; observing covers both.
+    let token_subscription = cx.observe(&input, |this, input, cx| crate::attachment_view::sync_tokens(&input, &this.attachments, cx));
     let model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
     let search_subscription = cx.subscribe(&model_search, |_, _, event: &InputEvent, cx| {
       if matches!(event, InputEvent::Change) {
@@ -290,7 +299,11 @@ impl Chat {
     let scroll = ScrollHandle::new();
     scroll.scroll_to_bottom();
     let unclear = conversation.loose_files();
+    // Beside the folder of the conversations, so that every window and app of this data takes turns in one line.
+    let edits = EditLocks::new(store.with_file_name("edits"), conversation.id.clone());
     Self {
+      edits,
+      blocked: Vec::new(),
       conversation,
       store,
       settings,
@@ -307,6 +320,9 @@ impl Chat {
       last_offset: Pixels::ZERO,
       open_turns: HashSet::new(),
       open_thoughts: HashSet::new(),
+      heard: Instant::now(),
+      stall_told: false,
+      _stopping: None,
       _ticking: None,
       project: None,
       commands: Vec::new(),
@@ -322,6 +338,7 @@ impl Chat {
       commenting: None,
       comment,
       _comment: comment_subscription,
+      _tokens: token_subscription,
       cites: Vec::new(),
       summary_open: false,
       changed_lines: None,
@@ -330,8 +347,8 @@ impl Chat {
       servers: Vec::new(),
       copied: None,
       copied_reset: None,
-      images: Vec::new(),
       attachments: Vec::new(),
+      hovered_mark: None,
       completion: None,
       files: Vec::new(),
       skills: None,
@@ -381,7 +398,7 @@ impl Chat {
   pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     // The marks of long pastes are opened here, so that everything below sees the whole message.
     let mut message = crate::pasted::expanded(self.input.read(cx).value().trim(), &self.pasted);
-    let nothing = message.is_empty() && self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
+    let nothing = message.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
     // While a question waits, what is written is the answer to it, as in the terminal.
     if self.answer_in_words(&message, window, cx) {
       return;
@@ -394,19 +411,8 @@ impl Chat {
       cx.emit(ChatEvent::Elsewhere(String::new()));
       return;
     }
-    // The pictures go as mentions of their files, after the text.
-    for (path, _) in std::mem::take(&mut self.attachments) {
-      if !message.is_empty() {
-        message.push(' ');
-      }
-      message.push_str(&mention_of(&path, &self.conversation.folder));
-    }
-    for image in std::mem::take(&mut self.images) {
-      if !message.is_empty() {
-        message.push(' ');
-      }
-      message.push_str(&mention_of(&image, &self.conversation.folder));
-    }
+    // What is attached goes as mentions of the files, after the text.
+    message = with_attachments(message, &std::mem::take(&mut self.attachments), &self.conversation.folder);
     self.input.update(cx, |input, cx| input.set_value("", window, cx));
     let message = cite::compose(&std::mem::take(&mut self.cites), &message);
     // A reply quotes the answer it is about, so that the assistant knows which one is meant.
@@ -601,7 +607,9 @@ impl Render for Chat {
       let shown = self.render_turn(start, &items[start..end], number + 1 == starts.len(), cx);
       turns.push(column().py_3().gap_4().children(shown).into_any_element());
     }
-    let requests = self.render_requests(cx);
+    let mut requests = self.render_requests(cx);
+    requests.extend(self.render_edit_queue(cx));
+    requests.extend(self.render_stall(cx));
     if !requests.is_empty() {
       turns.push(column().py_2().gap_3().children(requests).into_any_element());
     }
