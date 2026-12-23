@@ -1,6 +1,7 @@
 //! Work done in the shared folder, committed to a branch of its own and later merged back, without ever checking that branch out:
 //! several conversations work in one folder, and a checkout would change the files under all of them.
 
+use crate::claims::Part;
 use crate::commit::{confined, literal, run, validate_paths, Head, IndexTransaction};
 use git2::{BranchType, Index, IndexEntry, Oid, Repository, Tree};
 use std::{
@@ -9,6 +10,10 @@ use std::{
   fs,
   path::{Path, PathBuf},
 };
+
+mod conflicts;
+
+pub use conflicts::{prepare_resolution, Resolution};
 
 /// The branch a new commit starts from when it does not exist yet, as `git update-ref` writes it.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
@@ -45,8 +50,22 @@ pub struct BranchMerge {
   pub warning: Option<String>,
 }
 
+/// The content and mode of a file; `None` for one that is not there.
+pub type Version = Option<(Oid, u32)>;
+
+/// What a commit of work would hold.
+#[derive(Clone, Debug)]
+pub struct WorkCommit {
+  /// `None` when the branch has all of it already.
+  pub commit: Option<BranchCommit>,
+  /// The files the commit changes, relative to the repository.
+  pub files: Vec<PathBuf>,
+  /// The files left out because a change in them builds on work the branch lacks. They can only be committed whole.
+  pub tangled: Vec<PathBuf>,
+}
+
 /// The text of a libgit2 error.
-fn message(error: git2::Error) -> String {
+pub(crate) fn message(error: git2::Error) -> String {
   error.message().to_owned()
 }
 
@@ -132,7 +151,16 @@ pub fn prepare_branch_commit(path: &Path, branch: &str, files: &[PathBuf]) -> Re
   if files.is_empty() {
     return Err("Choose at least one file to commit.".into());
   }
-  validate_paths(files)?;
+  let exists = has_branch(path, branch);
+  prepare_work_commit(path, branch, &[], files)?
+    .commit
+    .ok_or_else(|| format!("The chosen files hold nothing that is not already on {}.", if exists { branch } else { "this branch" }))
+}
+
+/// Like [`prepare_branch_commit`], but takes only the changes in `parts` from files others work on too; the files in `whole` are
+/// committed as they are in the folder.
+pub fn prepare_work_commit(path: &Path, branch: &str, parts: &[Part], whole: &[PathBuf]) -> Result<WorkCommit, String> {
+  validate_paths(whole)?;
   let repository = Repository::discover(path).map_err(message)?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
   crate::operation::require_idle(&repository)?;
@@ -155,16 +183,20 @@ pub fn prepare_branch_commit(path: &Path, branch: &str, files: &[PathBuf]) -> Re
   // An index of its own keeps what the user staged out of the commit, and the commit out of the index.
   let scratch = tempfile::Builder::new().prefix("branch-").tempdir_in(repository.path()).map_err(|error| error.to_string())?;
   let index = scratch.path().join("index");
-  run(workdir, &index, "read-tree", [parent.to_string()])?;
-  add_from_folder(workdir, &index, files)?;
-  let tree = write_tree(workdir, &index)?;
   let parent_tree = repository.find_commit(parent).and_then(|commit| commit.tree()).map_err(message)?;
+  let (applied, tangled) = crate::claims::apply(&repository, &parent_tree, parts)?;
+  run(workdir, &index, "read-tree", [applied.to_string()])?;
+  add_from_folder(workdir, &index, whole)?;
+  let tree = write_tree(workdir, &index)?;
+  let tangled = tangled.into_iter().filter(|file| !whole.contains(file)).collect();
   if tree == parent_tree.id() {
-    return Err(format!("The chosen files hold nothing that is not already on {}.", if existing.is_some() { branch } else { "this branch" }));
+    return Ok(WorkCommit { commit: None, files: Vec::new(), tangled });
   }
   let new_tree = repository.find_tree(tree).map_err(message)?;
   let diff = repository.diff_tree_to_tree(Some(&parent_tree), Some(&new_tree), None).map_err(message)?;
-  Ok(BranchCommit { branch: branch.to_owned(), diff: crate::patch_text(&diff)?, tree, parent, exists: existing.is_some() })
+  let files = changed_files(&repository, &parent_tree, &new_tree)?;
+  let commit = BranchCommit { branch: branch.to_owned(), diff: crate::patch_text(&diff)?, tree, parent, exists: existing.is_some() };
+  Ok(WorkCommit { commit: Some(commit), files, tangled })
 }
 
 impl BranchCommit {
@@ -199,7 +231,7 @@ pub fn review_branch(path: &Path, branch: &str, base: &str) -> Result<BranchRevi
   Ok(BranchReview { commits, files, conflicts })
 }
 
-/// Merges `branch` into `base` with a merge commit. When `base` is not checked out only that branch moves and the folder stays as
+/// Merges `branch` into `base` as a single commit, without a merge commit (a squash). When `base` is not checked out only that branch moves and the folder stays as
 /// it is, since it shows another branch. Otherwise the folder usually still holds the merged work as
 /// uncommitted changes, which `git merge` refuses to touch; here a file that already has the merged content becomes committed, one
 /// that is as it was before gets the merged content, and one with newer edits is left alone. Conflicts change nothing.
@@ -226,10 +258,22 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
   }
   let old = ours.tree().map_err(message)?;
   let tree = merged.write_tree_to(&repository).and_then(|id| repository.find_tree(id)).map_err(message)?;
-  let title = format!("Merge branch '{branch}'");
+  // A squashed branch never becomes part of the history of `base`, so one that brings nothing new was merged before.
+  if tree.id() == old.id() {
+    return Ok(BranchMerge::default());
+  }
+  let reason = format!("Squash branch '{branch}'");
+  // A branch that is one commit on top of `base` already is the single commit wanted. Taking it as it is keeps its author and
+  // signature, and the graph does not show the same work twice.
+  let single = theirs.parent_count() == 1 && theirs.parent_id(0).map_err(message)? == head;
+  let squash = || {
+    if single {
+      return Ok(other);
+    }
+    commit_tree(&repository, path, tree.id(), &[head], &squash_message(&repository, head, other, &reason)?)
+  };
   if !here {
-    let id = commit_tree(&repository, path, tree.id(), &[head, other], &title)?;
-    move_branch(&repository, base, id, &head.to_string(), &title)?;
+    move_branch(&repository, base, squash()?, &head.to_string(), &reason)?;
     return Ok(BranchMerge::default());
   }
   let files = changed_files(&repository, &old, &tree)?;
@@ -257,8 +301,8 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
     }
   }
 
-  let id = commit_tree(&repository, path, tree.id(), &[head, other], &title)?;
-  move_branch(&repository, base, id, &head.to_string(), &title)?;
+  let id = squash()?;
+  move_branch(&repository, base, id, &head.to_string(), &reason)?;
   // The merge stands from here on: what goes wrong now is told, not taken back.
   let result = (|| {
     if !files.is_empty() {
@@ -273,6 +317,30 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
   })();
   let warning = result.err().map(|error| format!("{branch} was merged, but the folder could not be brought up to date. Review its changes. {error}"));
   Ok(BranchMerge { kept, warning })
+}
+
+/// The message of the commit that stands for a whole branch: that of its only commit, or the summary of the first one with the
+/// summaries of all in a list under it. `fallback` is for a branch that holds nothing but merges.
+fn squash_message(repository: &Repository, head: Oid, other: Oid, fallback: &str) -> Result<String, String> {
+  let mut walk = repository.revwalk().map_err(message)?;
+  walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::REVERSE).map_err(message)?;
+  walk.push(other).map_err(message)?;
+  walk.hide(head).map_err(message)?;
+  let mut texts = Vec::new();
+  for id in walk {
+    let commit = repository.find_commit(id.map_err(message)?).map_err(message)?;
+    // Merges that only brought the branch up to date say nothing about its work.
+    if commit.parent_count() < 2 {
+      texts.push(String::from_utf8_lossy(commit.message_bytes()).trim().to_owned());
+    }
+  }
+  if texts.len() < 2 {
+    return Ok(texts.pop().filter(|text| !text.is_empty()).unwrap_or_else(|| fallback.to_owned()));
+  }
+  let summaries: Vec<&str> = texts.iter().filter_map(|text| text.lines().next()).collect();
+  let title = summaries.first().copied().unwrap_or(fallback);
+  let list: Vec<String> = summaries.iter().map(|summary| format!("- {summary}")).collect();
+  Ok(format!("{title}\n\n{}", list.join("\n")))
 }
 
 /// Whether the folder shows this branch.
@@ -362,7 +430,7 @@ fn write_merged(workdir: &Path, index: &Path, file: &Path, exists: bool) -> Resu
 }
 
 /// The files that differ between two trees; a renamed file is there under both names.
-fn changed_files(repository: &Repository, old: &Tree, new: &Tree) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn changed_files(repository: &Repository, old: &Tree, new: &Tree) -> Result<Vec<PathBuf>, String> {
   let diff = repository.diff_tree_to_tree(Some(old), Some(new), None).map_err(message)?;
   Ok(diff.deltas().filter_map(|delta| delta.new_file().path().or(delta.old_file().path()).map(Path::to_owned)).collect())
 }
@@ -383,7 +451,7 @@ fn conflicting(index: &Index) -> Result<Vec<PathBuf>, String> {
 }
 
 /// The content and mode of a file in a tree.
-fn in_tree(tree: &Tree, file: &Path) -> Option<(Oid, u32)> {
+pub(crate) fn in_tree(tree: &Tree, file: &Path) -> Version {
   tree.get_path(file).ok().map(|entry| (entry.id(), entry.filemode() as u32))
 }
 
