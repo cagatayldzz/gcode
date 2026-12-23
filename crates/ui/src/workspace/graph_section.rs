@@ -353,12 +353,16 @@ impl Workspace {
   fn commit_file_rows(&self, id: &str, files: &[ws_git::Change], lanes: usize, below: &[usize], cx: &mut Context<Self>) -> Vec<AnyElement> {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
+    // The file the main area shows stays marked. Only the shown commit has one: another commit may have changed the same path.
+    let shown =
+      (self.selected_commit.as_deref() == Some(id)).then(|| self.commit_view.read(cx).selected_file().map(std::path::Path::to_path_buf)).flatten();
     files
       .iter()
       .map(|change| {
         let name = change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let folder = change.path.parent().map(|parent| parent.display().to_string()).unwrap_or_default();
         let (commit, file) = (id.to_string(), change.path.clone());
+        let selected = shown.as_ref() == Some(&change.path);
         h_flex()
           .id(SharedString::from(format!("graph-file-{id}-{}", change.path.display())))
           .test_support()
@@ -371,7 +375,9 @@ impl Workspace {
           .gap_1p5()
           .items_center()
           .cursor_pointer()
-          .hover(|row| row.bg(palette.hover))
+          // Colored as a chosen row of the Changes list: blue, and a little deeper under the pointer.
+          .when(selected, |row| row.bg(palette.selected))
+          .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
           .child(lane_lines(below.to_vec(), lanes, palette))
           .child(crate::file_icons::render(&change.path, cx))
           .child(Label::new(name).min_w_0().truncate())
