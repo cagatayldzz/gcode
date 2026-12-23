@@ -40,34 +40,36 @@ impl Workspace {
       let other = &other.read(cx).conversation;
       other.working && other.folder == folder
     });
-    self.add_step(chat, Step::Began { alone }, window, cx);
+    self.add_step(folder, chat.downgrade(), Step::Began { alone }, window, cx);
   }
 
   /// A tool of the conversation finished that may have changed files.
   pub(super) fn tool_finished(&mut self, chat: &Entity<Chat>, reach: Reach, window: &mut Window, cx: &mut Context<Self>) {
-    self.add_step(chat, Step::Changed(reach), window, cx);
+    let folder = chat.read(cx).conversation.folder.clone();
+    self.add_step(folder, chat.downgrade(), Step::Changed(reach), window, cx);
   }
 
   /// A turn of the conversation ended. Its work is committed once the changes of its last tools are known.
   pub(super) fn turn_ended(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
-    self.add_step(chat, Step::Ended, window, cx);
+    let folder = chat.read(cx).conversation.folder.clone();
+    self.add_step(folder, chat.downgrade(), Step::Ended, window, cx);
   }
 
-  /// Changes files of the conversation's folder in the background and hands the result to `done`.
+  /// Changes files of `folder` in the background and hands the result to `done`.
   pub(super) fn move_in_folder(
     &mut self,
-    chat: &Entity<Chat>,
+    folder: PathBuf,
     work: impl FnOnce() -> Result<ws_git::MovedWork, String> + Send + 'static,
     done: impl FnOnce(&mut Self, Result<ws_git::MovedWork, String>, &mut Window, &mut Context<Self>) + 'static,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) {
-    self.add_step(chat, Step::Move { work: Box::new(work), done: Box::new(done) }, window, cx);
+    // A move belongs to the folder and to no conversation in particular.
+    self.add_step(folder, WeakEntity::new_invalid(), Step::Move { work: Box::new(work), done: Box::new(done) }, window, cx);
   }
 
   /// Puts a step in the line of its folder, which is made with the first one.
-  fn add_step(&mut self, chat: &Entity<Chat>, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-    let folder = chat.read(cx).conversation.folder.clone();
+  fn add_step(&mut self, folder: PathBuf, chat: WeakEntity<Chat>, step: Step, window: &mut Window, cx: &mut Context<Self>) {
     let claims = self.folder_claims.entry(folder.clone()).or_insert_with(|| {
       let (steps, mut line) = mpsc::unbounded::<(WeakEntity<Chat>, Step)>();
       let _worker = cx.spawn_in(window, async move |this, cx| {
@@ -141,7 +143,7 @@ impl Workspace {
       FolderClaims { steps, _worker }
     });
     // The line ends only with the window.
-    let _ = claims.steps.unbounded_send((chat.downgrade(), step));
+    let _ = claims.steps.unbounded_send((chat, step));
   }
 }
 

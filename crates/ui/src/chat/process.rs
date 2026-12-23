@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// How long an assistant is kept after its last turn. Each process holds a few hundred megabytes; the next message starts
+/// another one, which goes on with the same session.
+const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// How often the progress of a turn is written for other running apps.
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
@@ -31,8 +35,10 @@ impl Chat {
       cx.emit(ChatEvent::Aside(message));
       return;
     }
+    self._idle = None;
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
+    (self.interrupted, self.continuing) = (false, false);
     cx.emit(ChatEvent::TurnBegan);
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
@@ -99,7 +105,6 @@ impl Chat {
 
   /// Saves the conversation and redraws what lists it, after its title was changed.
   pub(crate) fn rename(&mut self, cx: &mut Context<Self>) {
-    // Unlike other changes this one leaves the reader where they are.
     if let Err(error) = save(&self.store, &self.conversation) {
       crate::failures::save_failed("the conversation", error, cx);
     }
@@ -125,6 +130,24 @@ impl Chat {
     // Asked first, so that the commands are known whether or not a message follows.
     self.queued.insert(0, initialize_line());
     self.flush(cx);
+    // One started only for the commands rests from the beginning.
+    if !self.conversation.working {
+      self.rest(cx);
+    }
+  }
+
+  /// Ends the assistant after [`IDLE_LIMIT`] without a turn. The list of commands is kept, so `/` still offers it.
+  fn rest(&mut self, cx: &mut Context<Self>) {
+    self._idle = Some(cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(IDLE_LIMIT).await;
+      let _ = this.update(cx, |this, _| {
+        // Never under a turn or a question that waits for its answer.
+        if !this.conversation.working && this.conversation.waiting.is_empty() && this.queued.is_empty() {
+          ws_activity::record("chat", || "an idle assistant was ended".to_string());
+          this.end_process();
+        }
+      });
+    }));
   }
 
   /// The message could not be delivered: the transcript says why.
@@ -132,8 +155,52 @@ impl Chat {
     ws_activity::error("chat", || reason.clone());
     self.queued.clear();
     self.mark_busy(false);
+    let turn_ended = self.conversation.working;
     self.conversation.apply(Event::Closed(reason));
+    // Whoever was told that a turn began is told that it ended.
+    if turn_ended {
+      self._stopping = None;
+      cx.emit(ChatEvent::TurnEnded);
+      self.pass_on(false, cx);
+    }
     self.changed(cx);
+  }
+
+  /// Decides what happens to the waiting messages once a turn is over. The next one goes by itself only after a turn that
+  /// completed, or through *Stop and continue*; otherwise they are kept for the user to send or discard.
+  pub(super) fn pass_on(&mut self, completed: bool, cx: &mut Context<Self>) {
+    let (interrupted, continuing) = (std::mem::take(&mut self.interrupted), std::mem::take(&mut self.continuing));
+    if continuing || (completed && !interrupted) {
+      if !self.later.is_empty() {
+        let next = self.later.remove(0);
+        self.send(next, cx);
+      }
+    } else {
+      self.unsent.append(&mut self.later);
+    }
+  }
+
+  /// Sends a message that was kept back. During a turn it joins the queue again.
+  pub(super) fn send_unsent(&mut self, at: usize, cx: &mut Context<Self>) {
+    if at >= self.unsent.len() {
+      return;
+    }
+    let message = self.unsent.remove(at);
+    self.stick_to_end();
+    if self.conversation.working {
+      self.later.push(message);
+      cx.notify();
+    } else {
+      self.send(message, cx);
+    }
+  }
+
+  /// Throws away a message that was kept back.
+  pub(super) fn discard_unsent(&mut self, at: usize, cx: &mut Context<Self>) {
+    if at < self.unsent.len() {
+      self.unsent.remove(at);
+      cx.notify();
+    }
   }
 
   /// Takes in the events of one process until it ends.
@@ -174,14 +241,12 @@ impl Chat {
     let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
     // Other running apps read the saved file, so the progress of a turn is written now and then.
     let progress = matches!(event, Event::Reply(_) | Event::Tool { .. } | Event::Output { .. });
-    // A reader who scrolled up stays there.
-    let follow = self.scroll.max_offset().y + self.scroll.offset().y < rems(4.).to_pixels(FONT_SIZE);
     if ended {
       self.process = None;
     }
-    let finished = matches!(event, Event::Finished { .. });
+    let completed = matches!(event, Event::Finished { error: None, .. });
     // A process that closes between turns ends none.
-    let turn_ended = (finished || ended) && self.conversation.working;
+    let turn_ended = (matches!(event, Event::Finished { .. }) || ended) && self.conversation.working;
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
     if let Event::Withdrawn(id) = &event {
       self.withdraw_edit(id);
@@ -207,14 +272,11 @@ impl Chat {
       self._stopping = None;
       self.mark_busy(false);
       cx.emit(ChatEvent::TurnEnded);
-    }
-    // A process that died leaves the queue to the next one.
-    if (finished || ended) && !self.later.is_empty() {
-      let next = self.later.remove(0);
-      self.send(next, cx);
-    }
-    if follow {
-      self.scroll.scroll_to_bottom();
+      // Before the next message is sent, which calls the rest off again.
+      if !ended {
+        self.rest(cx);
+      }
+      self.pass_on(completed, cx);
     }
     if listed {
       self.changed(cx);
@@ -254,6 +316,7 @@ impl Chat {
     self.program_version = self.updates_seen(cx);
     self.position = handoff.position;
     self.later = handoff.later;
+    self.unsent = handoff.unsent;
     self.restore_edits(handoff.held, handoff.blocked);
     let conversation = &mut self.conversation;
     (conversation.working, conversation.writing, conversation.pondering, conversation.waiting) =
@@ -281,6 +344,7 @@ impl Chat {
       pondering: conversation.pondering.clone(),
       waiting: conversation.waiting.clone(),
       later: self.later.clone(),
+      unsent: self.unsent.clone(),
       held: self.edits.held(),
       blocked: self.blocked_edits(),
     };
@@ -367,6 +431,8 @@ impl Chat {
 
   /// Asks the assistant to stop the turn.
   pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
+    // Remembered before writing: a write that fails ends the turn at once, and that turn was stopped by the user too.
+    self.interrupted = self.conversation.working;
     let line = interrupt_line(self.generation);
     self.write(&line, cx);
     cx.notify();

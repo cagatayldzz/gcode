@@ -7,7 +7,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{bring_work_back, fast_forward, prepare_branch_commit, set_work_aside, FolderWatch};
+use ws_git::{behind_origin, bring_work_back, fast_forward, prepare_branch_commit, set_work_aside, BehindBase, FolderWatch};
 
 /// Runs `git` in the folder and fails the test when it does.
 fn git(root: &Path, arguments: &[&str]) {
@@ -81,23 +81,76 @@ fn a_folder_that_shows_another_branch_is_left_alone() {
   assert!(root.join("new.txt").exists());
 }
 
-#[test]
-fn a_base_moves_forward_over_the_merged_work_and_keeps_other_edits() {
+/// The repository of the tests above after its branch was merged on the service and fetched, with the work taken out of the folder.
+fn merged_on_the_service() -> tempfile::TempDir {
   let folder = repository();
   let root = folder.path();
-  fs::write(root.join("shared.txt"), lines(&[(2, "work"), (9, "other")])).unwrap();
   set_work_aside(root, "gc-1", "main").unwrap();
   // Stands for what a fetch reads after the service merged the branch.
   git(root, &["update-ref", "refs/remotes/origin/main", "gc-1"]);
+  folder
+}
 
-  // An edit of a file the merge changes is not overwritten, and the base stays where it is.
-  assert!(fast_forward(root, "main").is_err());
-  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(9, "other")]));
+/// The commit a name points to.
+fn commit(root: &Path, name: &str) -> String {
+  let output = Command::new("git").args(["rev-parse", name]).current_dir(root).output().unwrap();
+  String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
 
-  git(root, &["checkout", "--", "shared.txt"]);
+#[test]
+fn a_base_moves_forward_and_keeps_edits_that_combine_with_the_new_commits() {
+  let folder = merged_on_the_service();
+  let root = folder.path();
+  fs::write(root.join("shared.txt"), lines(&[(9, "other")])).unwrap();
   fs::write(root.join("unrelated.txt"), "mine\n").unwrap();
+  assert_eq!(behind_origin(root), Some(BehindBase { base: "main".into(), commits: 1 }));
+
   let moved = fast_forward(root, "main").unwrap();
   assert_eq!(moved.files.len(), 2);
-  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(2, "work")]));
+  assert_eq!(commit(root, "main"), commit(root, "origin/main"));
+  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(2, "work"), (9, "other")]));
+  assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "work\n");
   assert_eq!(fs::read_to_string(root.join("unrelated.txt")).unwrap(), "mine\n");
+  assert_eq!(behind_origin(root), None);
+}
+
+#[test]
+fn a_base_stays_where_edits_overlap_the_new_commits() {
+  let folder = merged_on_the_service();
+  let root = folder.path();
+  let start = commit(root, "main");
+  fs::write(root.join("shared.txt"), lines(&[(2, "newer")])).unwrap();
+
+  let refused = fast_forward(root, "main").unwrap_err();
+  assert!(refused.contains("shared.txt"), "{refused}");
+  assert_eq!(commit(root, "main"), start);
+  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(2, "newer")]));
+  assert!(!root.join("new.txt").exists());
+}
+
+#[test]
+fn a_base_stays_while_a_file_of_the_new_commits_is_staged() {
+  let folder = merged_on_the_service();
+  let root = folder.path();
+  let start = commit(root, "main");
+  fs::write(root.join("shared.txt"), lines(&[(9, "staged")])).unwrap();
+  git(root, &["add", "shared.txt"]);
+
+  assert!(fast_forward(root, "main").unwrap_err().contains("staged"));
+  assert_eq!(commit(root, "main"), start);
+  assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(9, "staged")]));
+}
+
+#[test]
+fn other_staged_changes_and_branches_are_left_alone() {
+  let folder = merged_on_the_service();
+  let root = folder.path();
+  let branch = commit(root, "gc-1");
+  fs::write(root.join("staged.txt"), "mine\n").unwrap();
+  git(root, &["add", "staged.txt"]);
+
+  fast_forward(root, "main").unwrap();
+  let output = Command::new("git").args(["diff", "--cached", "--name-only"]).current_dir(root).output().unwrap();
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "staged.txt\n");
+  assert_eq!(commit(root, "gc-1"), branch);
 }

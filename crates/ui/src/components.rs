@@ -523,11 +523,38 @@ pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
   PROJECT_ICONS.contains(&name).then(|| SharedString::from(format!("icons/{name}.svg")))
 }
 
-/// The icon and the color of a conversation's status.
-pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'static str, Hsla) {
+/// What is said about a branch that fell behind `origin`.
+pub(crate) fn behind_text(behind: &ws_git::BehindBase) -> String {
+  let commits = if behind.commits == 1 { "commit" } else { "commits" };
+  format!("{} is {} {commits} behind origin, so new work starts from old files.", behind.base, behind.commits)
+}
+
+/// One line above a message box about the repository, with the button that does something about it.
+pub(crate) fn repository_notice(text: String, action: Button, cx: &App) -> AnyElement {
+  h_flex()
+    .w_full()
+    .px_3()
+    .py_1()
+    .gap_2()
+    .items_center()
+    .rounded_md()
+    .border_1()
+    .border_color(colors(cx).border)
+    // Solid, so that the messages do not show through it.
+    .bg(Hsla { a: 1., ..cx.theme().background })
+    .text_xs()
+    .child(Icon::empty().path("icons/triangle-alert.svg").size_3p5().flex_none().text_color(cx.theme().warning))
+    .child(div().flex_1().min_w_0().child(text))
+    .child(action.xsmall().outline())
+    .into_any_element()
+}
+
+/// The icon and the color of a conversation's status. A pull request that conflicts with its base looks like it.
+pub(crate) fn status_look(status: ws_conversation::Status, conflicted: bool, cx: &App) -> (&'static str, Hsla) {
   use ws_conversation::Status;
   let theme = cx.theme();
   match status {
+    Status::PullRequest if conflicted => ("icons/triangle-alert.svg", colors(cx).conflicted),
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
     Status::Working => ("status/in-progress.svg", theme.warning),
     Status::Approval => ("status/in-review.svg", theme.primary),
@@ -538,8 +565,9 @@ pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'stati
 }
 
 /// What approving a conversation does next, as the name of its button.
-pub(crate) fn approval_label(conversation: &ws_conversation::Conversation) -> &'static str {
+pub(crate) fn approval_label(conversation: &ws_conversation::Conversation, conflicted: bool) -> &'static str {
   match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {
+    Some(_) if conflicted => "Fix conflicts",
     Some(branch) if branch.pull_request.is_some() => "Merge pull request",
     // Opening it failed, so the button tries again.
     Some(_) => "Open pull request",

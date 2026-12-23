@@ -302,16 +302,23 @@ impl Chat {
         cx.notify();
       }));
       // Only the uppermost strip is rounded, so that the stack reads as one piece with the box.
-      box_strip("icons/clock.svg", "Queued", message, cancel, at == 0, cx)
+      box_strip("icons/clock.svg", "Queued", message, None, cancel, at == 0 && self.unsent.is_empty(), cx)
     });
     let later: Vec<_> = later.collect();
+    // What a stopped or failed turn left behind waits for the user, above what is queued anew.
+    let unsent = self.unsent.iter().enumerate().map(|(at, message)| {
+      let send = Button::new(("chat-unsent-send", at)).label("Send").on_click(cx.listener(move |this, _, _, cx| this.send_unsent(at, cx)));
+      let cancel = Button::new(("chat-unsent-discard", at)).on_click(cx.listener(move |this, _, _, cx| this.discard_unsent(at, cx)));
+      box_strip("icons/clock.svg", "Not sent", message, Some(send), cancel, at == 0, cx)
+    });
+    let unsent: Vec<_> = unsent.collect();
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
     let reply = self.replying.as_deref().map(|text| {
       let cancel = Button::new("chat-reply-cancel").on_click(cx.listener(|this, _, _, cx| {
         this.replying = None;
         cx.notify();
       }));
-      box_strip("icons/reply.svg", "Replying to", text, cancel, later.is_empty(), cx)
+      box_strip("icons/reply.svg", "Replying to", text, None, cancel, later.is_empty() && unsent.is_empty(), cx)
     });
     let send = h_flex().gap_1().items_center().child(send);
     // See-through, so that the messages show under it.
@@ -349,6 +356,7 @@ impl Chat {
       }))
       .children(crate::attachment_view::hover_card(&self.hovered_mark, &self.input, cx))
       .children(self.render_completion(cx))
+      .children(unsent)
       .children(later)
       .children(reply)
       .child(
@@ -369,9 +377,10 @@ impl Chat {
   }
 }
 
-/// One strip on the top edge of the message box: its icon and title, the text on one line, and the button that takes it away.
+/// One strip on the top edge of the message box: its icon and title, the text on one line, the button that acts on it, if any, and
+/// the button that takes it away.
 /// `top` rounds the corners of the strip that has no other strip above it.
-fn box_strip(icon: &'static str, title: &'static str, text: &str, cancel: Button, top: bool, cx: &App) -> Div {
+fn box_strip(icon: &'static str, title: &'static str, text: &str, action: Option<Button>, cancel: Button, top: bool, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
   let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
   h_flex()
@@ -391,5 +400,6 @@ fn box_strip(icon: &'static str, title: &'static str, text: &str, cancel: Button
     .child(Icon::empty().path(icon).size_3p5().flex_none())
     .child(Label::new(title).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground))
     .child(div().flex_1().min_w_0().truncate().child(preview))
+    .children(action.map(|action| action.ghost().xsmall()))
     .child(cancel.ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)))
 }

@@ -379,7 +379,7 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, awaits, age, archived, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
@@ -388,7 +388,7 @@ impl Workspace {
       SessionState::Working => Spinner::new().xsmall().into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => {
-        let (icon, tint) = status_look(status, cx);
+        let (icon, tint) = status_look(status, conflicted, cx);
         Icon::empty().path(icon).size_4().text_color(tint).into_any_element()
       }
     };

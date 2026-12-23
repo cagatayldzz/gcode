@@ -13,9 +13,11 @@ use std::{
 
 mod aside;
 mod conflicts;
+mod forward;
 
 pub use aside::{bring_work_back, set_work_aside, MovedWork};
 pub use conflicts::{prepare_resolution, remote_conflicts, Resolution};
+pub use forward::{behind_origin, fast_forward, BehindBase};
 
 /// The branch a new commit starts from when it does not exist yet, as `git update-ref` writes it.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";

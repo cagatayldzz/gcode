@@ -49,6 +49,8 @@ impl Chat {
       );
     }
     self.stop(cx);
+    // Not set when the stop could not even be written: that turn has failed, and the messages are kept back.
+    self.continuing = self.conversation.working;
     // An assistant that is stuck itself does not answer. Its process is then ended, and the next message resumes the session.
     let generation = self.generation;
     self._stopping = Some(cx.spawn(async move |this, cx| {
@@ -62,10 +64,7 @@ impl Chat {
         this.mark_busy(false);
         this.conversation.apply(Event::Closed("The assistant did not answer, so it was ended.".to_string()));
         cx.emit(ChatEvent::TurnEnded);
-        if !this.later.is_empty() {
-          let next = this.later.remove(0);
-          this.send(next, cx);
-        }
+        this.pass_on(false, cx);
         this.changed(cx);
       });
     }));

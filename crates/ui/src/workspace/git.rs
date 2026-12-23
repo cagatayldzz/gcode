@@ -1022,6 +1022,7 @@ impl Workspace {
       // Hide rows while operations such as switching branches replace the working tree.
       self.settling = Some(self.refresh_started + 1);
     }
+    self.check_bases(cx);
     self.refresh_job_status(root, cx)
   }
 

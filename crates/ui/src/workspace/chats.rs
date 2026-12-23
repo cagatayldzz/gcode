@@ -52,6 +52,7 @@ impl Workspace {
         }
         this.keep_branch_names(cx);
         this.watch_chats(window, cx);
+        this.check_bases(cx);
         cx.notify();
       });
     })
@@ -80,6 +81,11 @@ impl Workspace {
       ChatEvent::TurnEnded => this.turn_ended(chat, window, cx),
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
+      ChatEvent::UpdateBase(base) => {
+        let folder = chat.read(cx).conversation.folder.clone();
+        this.catch_up(folder, base.clone(), false, window, cx);
+      }
+      ChatEvent::FixConflicts => this.fix_conflicts(chat.clone(), window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::Card(request) => {
         let project = chat.read(cx).conversation.project.clone();
@@ -155,6 +161,7 @@ impl Workspace {
     let project = chat.read(cx).conversation.project.clone();
     self.open_chat_project(project, window, cx);
     chat.update(cx, |chat, cx| chat.send(message.clone(), cx));
+    self.check_bases(cx);
     self.name_chat(&chat, message, cx);
   }
 

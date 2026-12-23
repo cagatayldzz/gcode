@@ -49,8 +49,32 @@ const OWNER: &str = "owner";
 /// Marks a turn as running, beside the run folders.
 const BUSY: &str = "busy";
 
-/// How often the relay and the app look at the files.
-pub(crate) const POLL: Duration = Duration::from_millis(50);
+/// How soon the relay and the app look at the files again while something arrives: a streamed reply is shown as it comes.
+const BUSY_POLL: Duration = Duration::from_millis(5);
+
+/// The longest they wait once nothing has arrived for a while, so that an idle process wakes only a few times a second.
+const IDLE_POLL: Duration = Duration::from_millis(200);
+
+/// The wait between two looks at a file: short right after something arrived, doubling up to [`IDLE_POLL`] while nothing does.
+pub(crate) struct Pace(Duration);
+
+impl Pace {
+  /// Starts as if something had just arrived.
+  pub(crate) fn new() -> Self {
+    Self(BUSY_POLL)
+  }
+
+  /// Something arrived, so more is likely to follow soon.
+  pub(crate) fn arrived(&mut self) {
+    self.0 = BUSY_POLL;
+  }
+
+  /// Sleeps until the next look.
+  pub(crate) fn wait(&mut self) {
+    std::thread::sleep(self.0);
+    self.0 = (self.0 * 2).min(IDLE_POLL);
+  }
+}
 
 /// How often the relay checks that an app is still attached.
 const OWNER_CHECK: Duration = Duration::from_secs(5);
@@ -182,6 +206,7 @@ fn pass_input(run: &Path, child: &mut Child) -> std::io::Result<()> {
   let mut input = File::open(run.join(INPUT))?;
   let owner = run.parent().map(|folder| folder.join(OWNER));
   let (mut read, mut checked, mut attached) = (0u64, Instant::now(), Instant::now());
+  let (mut pace, mut written) = (Pace::new(), 0);
   while child.try_wait()?.is_none() && !run.join(STOP).exists() {
     let mut arrived = Vec::new();
     input.seek(SeekFrom::Start(read))?;
@@ -191,6 +216,13 @@ fn pass_input(run: &Path, child: &mut Child) -> std::io::Result<()> {
       to_child.write_all(&arrived[..=end])?;
       to_child.flush()?;
       read += end as u64 + 1;
+      pace.arrived();
+    }
+    // An answering assistant is likely to ask for something soon.
+    let size = fs::metadata(run.join(OUTPUT)).map_or(written, |found| found.len());
+    if size != written {
+      written = size;
+      pace.arrived();
     }
     if checked.elapsed() >= OWNER_CHECK {
       checked = Instant::now();
@@ -200,7 +232,7 @@ fn pass_input(run: &Path, child: &mut Child) -> std::io::Result<()> {
         break;
       }
     }
-    std::thread::sleep(POLL);
+    pace.wait();
   }
   Ok(())
 }

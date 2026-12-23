@@ -80,6 +80,8 @@ mod accounts;
 mod activity;
 mod approvals;
 mod automations;
+// Keeps track of bases that fell behind `origin` and of pull requests that conflict.
+mod base_state;
 mod branches;
 mod browser_pane;
 mod changes;
@@ -707,6 +709,8 @@ pub struct Workspace {
   folder_claims: HashMap<PathBuf, folder_claims::FolderClaims>,
   /// Looks for pushed branches that were merged on the remote; `None` while nothing is looked for.
   merge_check: Option<Task<()>>,
+  /// How the folders and pull requests stand against `origin` (see `base_state.rs`).
+  base_checks: base_state::BaseChecks,
   /// When the remote was last asked for that.
   merge_checked: Option<Instant>,
   /// Finds a branch name for each conversation that has none; `None` while all have one.
@@ -1061,6 +1065,7 @@ impl Workspace {
       returning_work: HashSet::new(),
       folder_claims: HashMap::new(),
       merge_check: None,
+      base_checks: Default::default(),
       merge_checked: None,
       naming_branches: None,
       remote_work: None,

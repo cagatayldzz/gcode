@@ -36,7 +36,7 @@ fn start_of(repository: &Repository, tip: Oid, head: Oid, base: &str) -> Result<
 }
 
 /// Both changes of one text file in one version; `None` when they overlap or the file is no text.
-fn combined(repository: &Repository, ancestor: Version, here: Version, wanted: Version) -> Result<Version, String> {
+pub(super) fn combined(repository: &Repository, ancestor: Version, here: Version, wanted: Version) -> Result<Version, String> {
   let (Some(ancestor), Some(here), Some(wanted)) = (ancestor, here, wanted) else { return Ok(None) };
   // Links and submodules are single values, of which nothing can be combined.
   if [ancestor, here, wanted].iter().any(|(_, mode)| mode & 0o170000 != 0o100000) {
