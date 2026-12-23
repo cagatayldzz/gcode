@@ -45,6 +45,8 @@ without merging it stands at **Code changed** again. What a turn changed is told
 has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.
 Every conversation has a branch of its own (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), named after the project's code and the
 next free number, such as `gc-3`: the name is kept for it from the start and shown on its card, and Git gets the branch with the first commit.
+The panel beside the conversation lists it under *Repository*; a click, or **Edit…** in its menu, changes the name (renaming the Git branch when it
+has commits), and the next message tells the assistant. A name that another branch or conversation has is refused.
 When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Editor, on by default) and the work waits for approval. From a file
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
 secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. The generated commit message falls back to

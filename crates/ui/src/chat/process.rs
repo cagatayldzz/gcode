@@ -20,6 +20,9 @@ impl Chat {
     if let Some(note) = self.conversation.take_withdrawn_note() {
       outgoing = format!("{note}\n\n{outgoing}");
     }
+    if let Some(note) = self.conversation.take_branch_note() {
+      outgoing = format!("{note}\n\n{outgoing}");
+    }
     self.queued.push(user_line(&outgoing));
     if self.process.is_some() {
       self.flush(cx);

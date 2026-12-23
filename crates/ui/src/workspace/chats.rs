@@ -32,6 +32,7 @@ impl Workspace {
     let chat = cx.new(|cx| Chat::new(conversation, conversations_dir(), settings, window, cx));
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
+      ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
         this.follow_conflicts(chat, window, cx);
         cx.notify();

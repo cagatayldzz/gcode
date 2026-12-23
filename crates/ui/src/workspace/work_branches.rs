@@ -288,6 +288,44 @@ impl Workspace {
     }));
   }
 
+  /// Asks for the name of a conversation's branch.
+  pub(super) fn ask_branch_name(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    let initial = chat.read(cx).conversation.own_branch().unwrap_or_default().to_owned();
+    self.ask_name("Edit branch", "Branch name", "Press Enter to use this branch for the work of this thread.", &initial, window, cx, {
+      move |this, name, window, cx| this.apply_branch_name(&chat, name.trim(), window, cx)
+    });
+  }
+
+  /// Names a conversation's branch: renames it in Git when it has commits already, else only keeps the name for the first one.
+  fn apply_branch_name(&mut self, chat: &Entity<Chat>, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    let conversation = &chat.read(cx).conversation;
+    if conversation.own_branch() == Some(name) {
+      return Ok(());
+    }
+    // A turn may have begun while the dialog was open, and conflicts are being worked on under the old name.
+    if conversation.working || self.branch_jobs.contains_key(&conversation.id) || self.branch_conflicts.contains_key(&conversation.id) {
+      return Err("Wait until the work on this branch has finished.".into());
+    }
+    let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
+    let open = conversation.open_branch().map(|branch| branch.name.clone());
+    // Work of two conversations, or of somebody else, must not land on one branch.
+    let entries = ws_git::branch_entries(&folder)?;
+    if self.taken_branches(cx).iter().any(|taken| taken == name) || entries.iter().any(|entry| entry.name == name) {
+      return Err(format!("A branch named {name} already exists."));
+    }
+    ws_git::check_new_branch(&folder, name)?;
+    if let Some(open) = open.filter(|open| ws_git::has_branch(&folder, open)) {
+      ws_git::rename_branch(&folder, &open, name)?;
+    }
+    chat.update(cx, |chat, cx| chat.name_branch(name, cx));
+    self.refresh_job_status(&project, cx);
+    window.push_notification(Notification::success(format!("This thread's work goes to {name}.")), cx);
+    Ok(())
+  }
+
   /// Whether a job on the repository can start for this conversation; says why when it cannot.
   pub(super) fn can_change_branch(&self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let conversation = &chat.read(cx).conversation;

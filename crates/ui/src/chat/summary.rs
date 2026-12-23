@@ -4,6 +4,7 @@ use super::{mention_files, Chat, ChatEvent};
 use crate::{
   components::{action_rows, server_rows, side_card, CardAct},
   mentions::mentions,
+  menu::MenuOnRightClick as _,
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::{
@@ -11,6 +12,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
+    menu::PopupMenuItem,
     tooltip::Tooltip,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
   },
@@ -57,6 +59,31 @@ impl Chat {
       .hover(|row| row.bg(palette.hover))
       .child(Icon::empty().path(icon).size_4().text_color(cx.theme().muted_foreground))
       .child(Label::new(text).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+  }
+
+  /// The row of the branch this conversation's work goes to; a click or its menu changes the name.
+  fn own_branch_row(&self, name: String, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let chat = cx.entity().downgrade();
+    let row = Self::summary_row("summary-own-branch".into(), "icons/git-branch.svg", name, cx)
+      // Says which of the two branch rows this is: the other one is what the folder has checked out.
+      .child(div().ml_auto().flex_none().text_size(FONT_SIZE_SM).text_color(muted).child("This thread"))
+      .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::RenameBranch)))
+      // A plain element is seen by the headless tests only when it says so.
+      .test_support();
+    div()
+      .id("summary-own-branch-menu")
+      .child(row)
+      .native_context_menu(
+        move |shown, _, _| {
+          let chat = chat.clone();
+          shown.item(PopupMenuItem::new("Edit…").icon(Icon::empty().path("icons/pencil.svg")).on_click(move |_, _, cx| {
+            let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::RenameBranch));
+          }))
+        },
+        cx,
+      )
+      .into_any_element()
   }
 
   /// A row of a file, which opens it.
@@ -178,10 +205,13 @@ impl Chat {
     let servers = server_rows(&self.servers, act.clone(), cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows));
     let branch = Self::branch(&self.conversation.folder)
       .map(|branch| Self::summary_row("summary-branch".into(), "icons/git-branch.svg", branch.to_string(), cx));
+    // Outside a repository there is no branch for the work, whatever name was kept.
+    let own = branch.is_some().then(|| self.conversation.own_branch().map(str::to_owned)).flatten();
+    let own = own.map(|name| self.own_branch_row(name, cx));
     // Each group of rows stands under a quiet word for what it is.
     let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
     let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Actions")).children(action_rows(&self.actions, act, cx));
-    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(branch).child(
+    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(branch).children(own).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
         // How much changed stands at the end of the row, in the colors of the list the row opens.
         .children(self.changed_lines.map(|(added, removed)| {
