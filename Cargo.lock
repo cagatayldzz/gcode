@@ -10401,6 +10401,7 @@ dependencies = [
  "gpui-kit",
  "tempfile",
  "ws-activity",
+ "ws-conversation",
  "ws-extensions",
  "ws-notes",
  "ws-product",

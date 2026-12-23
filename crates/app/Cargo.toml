@@ -32,4 +32,5 @@ harness = false
 
 [dev-dependencies]
 ws-product.workspace = true
+ws-conversation.workspace = true
 tempfile = "3.27.0"
