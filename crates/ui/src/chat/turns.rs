@@ -558,6 +558,7 @@ impl Chat {
           div()
             .relative()
             .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
+            .test_support()
             .w(rems(width))
             .h(rems(height))
             .flex_none()
