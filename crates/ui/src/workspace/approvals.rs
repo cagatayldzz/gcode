@@ -262,16 +262,13 @@ impl Workspace {
     let hidden = if status == Status::Done { rows.len().saturating_sub(self.activity_done_shown) } else { 0 };
     if hidden > 0 {
       rows.truncate(self.activity_done_shown);
-      let more = Button::new("activity-done-more")
-        .small()
-        .ghost()
-        .w_full()
-        .cursor_pointer()
-        .label(format!("View {} more", hidden.min(DONE_PAGE)))
-        .on_click(cx.listener(|this, _, _, cx| {
-          this.activity_done_shown += DONE_PAGE;
-          cx.notify();
-        }));
+      let more =
+        Button::new("activity-done-more").small().ghost().w_full().cursor_pointer().label(format!("View {} more", hidden.min(DONE_PAGE))).on_click(
+          cx.listener(|this, _, _, cx| {
+            this.activity_done_shown += DONE_PAGE;
+            cx.notify();
+          }),
+        );
       rows.push(more.into_any_element());
     }
     v_flex()
