@@ -166,6 +166,10 @@ show what can be opened in them as a row of small tiles. The pane beside a conve
 **+** (terminal or browser; no devices here), maximize and close (the right panel's row ends the same way), then the tab on screen or the picker. Opening the drawer starts no shell,
 and opening a project starts one only when terminals are on screen. A shell is drawn with the window's background color.
 
+Whether the drawer and the right panel are open (or the panel maximized) is the window's, not a conversation's: every conversation,
+also a new one, shows the same. An open drawer follows the conversation on screen into its project, so its shells are that
+project's.
+
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
@@ -209,7 +213,7 @@ with the conversation. A conversation's id is a UUID, which "Copy > Thread ID" h
 `radius` and `radius_lg`); only dots, avatars and progress bars are circles.
 
 **New conversation.** A row under the title band names the project and "New thread". The window has the same terminal drawer and
-right panel switches as a conversation, and what is open goes along into the conversation. Asking for a new thread also switches the
+right panel switches as a conversation. Asking for a new thread also switches the
 project to its main branch (`switch_to_main` in `workspace/branches.rs`): uncommitted changes are asked about first, and the branch
 stays while another conversation works in the same repository.
 

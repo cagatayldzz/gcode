@@ -19,6 +19,7 @@ updates:
     directories:
       - /
       - /.github/actions/build-release
+      - /.github/actions/test
     schedule:
       interval: weekly
       day: monday
