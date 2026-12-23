@@ -39,6 +39,8 @@ impl Asset for VideoFrame {
   type Output = Option<PathBuf>;
 
   /// Runs on a background thread, so the wait for the system stops nothing.
+  // Not an `async fn`, which would hold on to the app, and that cannot move to another thread.
+  #[allow(clippy::manual_async_fn)]
   fn load(source: Self::Source, _: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
     async move { video_frame(&source) }
   }
