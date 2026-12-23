@@ -1,5 +1,4 @@
-# Run tests, prepare the version, then build each platform, verify the packages and publish one release. The first job that fails
-# cancels the whole run.
+# Run tests, prepare the version, then build each platform, verify the packages and publish one release.
 
 name: Release
 
@@ -31,24 +30,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/release/release.sh priority
-
-  # An error anywhere ends the release at once instead of letting the other jobs run to their end. It runs beside them, so only this
-  # job needs the right to cancel the run.
-  guard:
-    name: Stop on failure
-    if: github.ref_name == github.event.repository.default_branch
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v7
-      - name: Cancel the run when a job fails
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.run_id }}
-        run: bash scripts/release/release.sh guard
 
   # What depends on the system is tested here and not on every commit: the full workspace, interface included, on macOS, and the
   # platform behavior on Linux and Windows. The core packages are tested again beside them. Nothing is published until all of it
