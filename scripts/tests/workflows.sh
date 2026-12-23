@@ -31,6 +31,11 @@ assert_not_contains "inputs.release-tag" "$release" "the release asks for no ver
 assert_contains "github.ref_name == github.event.repository.default_branch" "$release" "release runs from the default branch only"
 assert_contains "cancel-in-progress: false" "$release" "a running release is never cancelled"
 assert_contains "bash scripts/release/release.sh priority" "$release" "a release cancels what would keep it waiting"
+assert_contains "bash scripts/release/release.sh guard" "$release" "a failed job cancels the release"
+for name in guard_job publish_job report_job; do
+  value="$(sed -n "s/^$name=\"\(.*\)\"$/\1/p" scripts/release/release.sh)"
+  assert_contains "name: $value" "$release" "the release workflow has the job that the script knows as $name"
+done
 test_job="$(sed -n '/^  test:$/,/^  prepare:$/p' <<<"$release")"
 assert_not_contains "needs:" "$test_job" "tests do not wait for another job"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$test_job" "tests skip release dispatches from other branches"
