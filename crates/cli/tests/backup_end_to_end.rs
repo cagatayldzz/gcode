@@ -144,16 +144,16 @@ fn a_full_machine_restores_on_an_empty_one() {
     assert!(d.join(file).is_file(), "{file} was not restored");
   }
   assert!(!d.join("notifications.json").exists() && !d.join("index").exists());
-  assert_eq!(get(&d.join("projects.json"))["projects"][0]["path"], h.join("code/app").to_str().unwrap());
-  assert_eq!(get(&d.join("profiles/lab/projects.json"))["projects"][0]["path"], h.join("code/lab").to_str().unwrap());
+  assert_eq!(get(&d.join("projects.json"))["projects"][0]["path"], h.join("code").join("app").to_str().unwrap());
+  assert_eq!(get(&d.join("profiles/lab/projects.json"))["projects"][0]["path"], h.join("code").join("lab").to_str().unwrap());
   assert_eq!(get(&d.join("profiles/lab/preferences.json"))["theme"], "lab");
   assert_eq!(get(&d.join("preferences.json"))["projects_dir"], h.join("code").to_str().unwrap());
-  assert_eq!(get(&d.join("recent.json"))["projects"][0]["path"], h.join("code/app").to_str().unwrap());
+  assert_eq!(get(&d.join("recent.json"))["projects"][0]["path"], h.join("code").join("app").to_str().unwrap());
   let profiles = fs::read_to_string(d.join("profiles.json")).unwrap();
   assert!(profiles.contains("\"work\"") && profiles.contains("\"lab\""));
   // The credential-like variable stayed behind; the plain one came.
   let environments = get(&d.join("environments.json"));
-  let variables = &environments["projects"][h.join("code/app").to_str().unwrap()]["profiles"]["dev"];
+  let variables = &environments["projects"][h.join("code").join("app").to_str().unwrap()]["profiles"]["dev"];
   assert_eq!((variables["MODE"].clone(), variables.get("DB_PASSWORD").is_none()), (json!("debug"), true));
   // Secrets, byte for byte, including the large file and the long text.
   let list = Secrets::load(&d.join("secrets.json"));

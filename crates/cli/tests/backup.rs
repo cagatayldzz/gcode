@@ -67,7 +67,7 @@ fn create_verify_and_restore_with_secrets() {
   // Trust is only listed, and the project path follows the new home folder.
   assert!(done.report.trust.is_some() && !target.path().join("trust.json").exists());
   let projects: Value = serde_json::from_str(&fs::read_to_string(target.path().join("projects.json")).unwrap()).unwrap();
-  assert_eq!(projects["projects"][0]["path"], other_home.path().join("code/app").to_str().unwrap());
+  assert_eq!(projects["projects"][0]["path"], other_home.path().join("code").join("app").to_str().unwrap());
 }
 
 /// An existing file is kept without `--force`, secrets need a password, and a backup without them says so.
@@ -143,7 +143,8 @@ fn the_program_has_exit_codes_and_json_output() {
   assert_eq!(status, 0, "{out}");
   assert!(out.contains("Restored: projects/default") && out.contains("Project folder not found"));
   assert!(target.path().join("projects.json").exists() && !target.path().join("preferences.json").exists());
-  assert!(!out.contains(other_home.path().to_str().unwrap()) || out.contains("code/app"));
+  // The missing folder is printed with the separator of this system.
+  assert!(out.contains(other_home.path().join("code").join("app").to_str().unwrap()), "{out}");
   // A damaged archive exits with 1 and writes nothing; an unknown command exits with 2.
   let text = fs::read_to_string(&output).unwrap().replace("\"theme\\\": \\\"dark\\\"", "\"theme\\\": \\\"evil\\\"");
   fs::write(&output, text).unwrap();

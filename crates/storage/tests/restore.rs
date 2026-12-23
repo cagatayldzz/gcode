@@ -146,15 +146,15 @@ fn merging_keeps_local_items_and_reports_conflicts() {
   let home = tempfile::tempdir().unwrap();
   let archive = archive(home.path());
   let target = existing_machine();
-  // The same project exists here under another name.
-  let code = home.path().join("code/app").to_string_lossy().into_owned();
+  // The same project exists here under another name. Its path is joined part by part, as the restore writes it, so both are one project.
+  let code = home.path().join("code").join("app").to_string_lossy().into_owned();
   put(
     &target.path().join("projects.json"),
     json!({ "projects": [{ "path": "/opt/mine", "name": "Mine" }, { "path": code, "name": "Mine too" }], "categories": [], "active": "/opt/mine" }),
   );
   let merge = RestoreOptions { merge: vec!["projects".into(), "settings".into()], dry_run: true, ..RestoreOptions::default() };
   let preview = restore_backup(&archive, target.path(), home.path(), &merge).unwrap();
-  assert!(preview.conflicts.iter().any(|conflict| conflict.section == "projects/default" && conflict.what.contains("code/app")));
+  assert!(preview.conflicts.iter().any(|conflict| conflict.section == "projects/default" && conflict.what.contains(&code)));
   assert!(preview.conflicts.iter().any(|conflict| conflict.what.contains("theme")));
   assert!(preview.previews.iter().any(|section| section.name == "projects/default" && section.mode == "merge"));
   restore_backup(&archive, target.path(), home.path(), &RestoreOptions { dry_run: false, ..merge.clone() }).unwrap();

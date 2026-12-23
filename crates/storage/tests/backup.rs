@@ -96,7 +96,9 @@ fn an_archive_round_trips_every_section_to_another_machine() {
   let options = RestoreOptions { apply_trust: true, ..RestoreOptions::default() };
   let report = restore_backup(&read, target.path(), other_home.path(), &options).unwrap();
   assert!(report.restored.iter().any(|name| name == "projects/work"));
-  let code = other_home.path().join("code/app").to_string_lossy().into_owned();
+  // Joined part by part: a restore writes the separator of this system, and the text is compared as it is.
+  let restored_code = other_home.path().join("code").join("app");
+  let code = restored_code.to_string_lossy().into_owned();
   let projects = get(&target.path().join("projects.json"));
   assert_eq!(projects["projects"][0]["path"], code.as_str());
   assert_eq!(projects["active"], code.as_str());
@@ -108,9 +110,12 @@ fn an_archive_round_trips_every_section_to_another_machine() {
   assert_eq!(preferences["favorite_commands"][0], "cd ~/x");
   assert_eq!(get(&target.path().join("profiles/work/preferences.json"))["theme"], "light");
   assert_eq!(get(&target.path().join("keybindings.json"))["overrides"][0]["keys"], "cmd-o");
-  assert_eq!(get(&target.path().join("ssh_profiles.json"))["profiles"][0]["identity_file"], other_home.path().join(".ssh/id").to_str().unwrap());
+  assert_eq!(
+    get(&target.path().join("ssh_profiles.json"))["profiles"][0]["identity_file"],
+    other_home.path().join(".ssh").join("id").to_str().unwrap()
+  );
   assert_eq!(get(&target.path().join("templates.json"))["templates"][0]["folder"], other_home.path().join("tpl").to_str().unwrap());
-  assert_eq!(get(&target.path().join("recent.json"))["files"][0]["path"], format!("{code}/main.rs"));
+  assert_eq!(get(&target.path().join("recent.json"))["files"][0]["path"], restored_code.join("main.rs").to_str().unwrap());
   let environments = get(&target.path().join("environments.json"));
   assert!(environments["projects"][code.as_str()]["profiles"]["dev"]["MODE"] == "debug");
   // The profile of the archive is now in the list.
