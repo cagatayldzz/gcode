@@ -804,6 +804,8 @@ pub struct Workspace {
   /// The page on screen in the panel at the right, and the one in the drawer.
   side_browser: Option<EntityId>,
   drawer_browser: Option<EntityId>,
+  /// The page chosen in the second editor group; `None` while its terminal or devices are chosen.
+  split_browser: Option<EntityId>,
   /// The shells of the panel at the right, each with its project, and the one on screen there.
   side_shells: Vec<(PathBuf, Entity<Terminal>)>,
   side_shell: Option<EntityId>,
@@ -1215,6 +1217,7 @@ impl Workspace {
       browsers: Vec::new(),
       side_browser: None,
       drawer_browser: None,
+      split_browser: None,
       side_shells: Vec::new(),
       side_shell: None,
       side_views: Default::default(),
@@ -1661,7 +1664,7 @@ impl Render for Workspace {
     let settings_parts =
       if let Some(settings) = self.app_settings.clone() { Some(settings.update(cx, |settings, cx| settings.parts(window, cx))) } else { None };
     // The browser's view is native and lies over everything drawn here, so each frame says whether it may show.
-    self.sync_browser(window, cx);
+    self.sync_browser(split_shown && !self.full_area_open() && !self.first_maximized, window, cx);
     let content = h_flex()
       .flex_1()
       .min_h_0()
@@ -1774,7 +1777,9 @@ impl Render for Workspace {
               match self.split_editor.as_ref().filter(|_| self.split_open && tab_row && !reviewing && !self.first_maximized) {
                 Some(side) => {
                   // The terminals chosen from the plus button take this group's place, under a row of their own.
-                  let second = if self.terminal_in_split() && self.terminal_visible() && !(self.device_in_split() && self.second_device_active) {
+                  let second = if let Some(page) = self.split_page() {
+                    self.render_split_browser(page, cx)
+                  } else if self.terminal_in_split() && self.terminal_visible() && !(self.device_in_split() && self.second_device_active) {
                     self.render_split_terminal(cx)
                   } else if self.device_in_split() {
                     self.render_split_device(cx)
@@ -1939,6 +1944,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_files_pane))
       .on_action(cx.listener(Self::show_changes_pane))
       .on_action(cx.listener(Self::show_terminal_pane))
+      .on_action(cx.listener(Self::show_browser_pane))
       .on_action(cx.listener(Self::show_simulator_pane))
       .on_action(cx.listener(Self::stop_terminal_command))
       .on_action(cx.listener(Self::show_running_commands))
@@ -2119,6 +2125,7 @@ impl Workspace {
       .when(active, |tab| tab.bg(crate::theme::raised(palette.surface_alt, cx)))
       .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
       .on_click(cx.listener(|this, _, _, cx| {
+        this.split_browser = None;
         this.second_device_active = false;
         cx.notify();
       }))

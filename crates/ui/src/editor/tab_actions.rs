@@ -158,6 +158,7 @@ impl EditorPanel {
     };
     let mut surfaces =
       vec![surface("surface-terminal", "Terminal", "A shell in this project", "icons/terminal.svg", Box::new(crate::ShowTerminalPane))];
+    surfaces.push(surface("surface-browser", "Browser", "A page, such as your local server", "icons/globe.svg", Box::new(crate::ShowBrowserPane)));
     if self.surfaces.unwrap_or(false) {
       surfaces.push(surface("surface-device", "Device", "A simulator or an emulator", "icons/smartphone.svg", Box::new(crate::ShowSimulatorPane)));
     }

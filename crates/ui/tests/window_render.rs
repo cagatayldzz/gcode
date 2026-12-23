@@ -3382,6 +3382,37 @@ fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// The empty second editor group offers a page, which opens as a tab of that group and gives the choices back when it is closed.
+#[gpui_kit::test]
+fn the_second_editor_group_opens_a_page(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::ToggleEditorSplit);
+  draw_every_window(cx);
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  press(cx, "surface-browser");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // Only macOS has a page of its own; elsewhere the address opens outside and the choices stay.
+    assert_eq!(window.try_find("browser-tab-close").is_some(), cfg!(target_os = "macos"));
+  })
+  .unwrap();
+  if cfg!(target_os = "macos") {
+    press(cx, "browser-tab-close");
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert!(window.try_find("surface-browser").is_some(), "with the page closed the group offers its choices again");
+    })
+    .unwrap();
+  }
+}
+
 /// An action that asks for the right opens its terminal in the panel there, and the drawer stays closed.
 #[gpui_kit::test]
 fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
