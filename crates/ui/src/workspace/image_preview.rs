@@ -68,10 +68,7 @@ impl Workspace {
           .cursor_pointer()
           // The box has the same share of every window; the picture fits inside it without being cut.
           .child(
-            div()
-              .w(relative(PICTURE_SHARE))
-              .h(relative(PICTURE_SHARE))
-              .child(img(shown.path.clone()).size_full().object_fit(ObjectFit::Contain)),
+            div().w(relative(PICTURE_SHARE)).h(relative(PICTURE_SHARE)).child(img(shown.path.clone()).size_full().object_fit(ObjectFit::Contain)),
           )
           .child(
             div().absolute().top_4().right_4().child(
