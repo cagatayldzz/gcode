@@ -96,3 +96,10 @@ by themselves. The History list is read again only when a commit is made or the 
 The Git panel shows an operation stopped by conflicts. For a merge, choose **Resolve** to open the resolver.
 For a rebase, cherry-pick, or revert, resolve the files and stage them in the terminal before choosing **Continue**.
 **Skip** leaves out the current commit. **Abort** asks Git to return to the state before the operation.
+
+## Merging a conversation's work by itself
+
+**Settings → Editor → Merge each turn by itself** is off at first. With it on, the commit made at the end of a turn is pushed, its pull
+request is opened and merged without waiting for checks, and the checked-out base moves forward. Files that other conversations also
+changed are merged along. You are asked only about a possible secret, or about conflicts the assistant could not fix. A failed step, such
+as a base with uncommitted edits in the way, is shown as a notification.
