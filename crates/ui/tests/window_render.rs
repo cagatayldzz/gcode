@@ -2686,6 +2686,7 @@ fn conflicts_are_combined_by_the_assistant_and_need_approval(cx: &mut TestAppCon
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    eprintln!("PROBE view {:?} approve {:?} status {:?}", window.viewport_size(), window.find("chat-approve").bounds(), window.find("chat-status").bounds());
     window.click("chat-approve", cx);
   })
   .unwrap();
@@ -2771,8 +2772,14 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   assert_eq!(saved()[0].board_status(), ws_conversation::Status::Changed);
   assert!(saved()[0].loose_files().is_empty());
 
+  // A notification slides in from above, across the header. Once it has come to rest it is below the header, so the button can be
+  // clicked; the slide runs on the real clock.
+  draw_every_window(cx);
+  std::thread::sleep(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    eprintln!("PROBE view {:?} approve {:?} status {:?}", window.viewport_size(), window.find("chat-approve").bounds(), window.find("chat-status").bounds());
     window.click("chat-approve", cx);
   })
   .unwrap();

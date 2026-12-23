@@ -17,6 +17,9 @@ pub(crate) const FONT_SIZE_SM: Pixels = px(12.);
 /// Figures beside a name, such as how far a branch is ahead of and behind another.
 pub(crate) const FONT_SIZE_XS: Pixels = px(11.);
 
+/// How far below the title band notifications start: the height of the conversation's header and a gap under it.
+const NOTIFICATION_HEADER_CLEARANCE: Pixels = px(48.);
+
 /// The colors of one appearance.
 #[derive(Clone, Copy)]
 pub(crate) struct Colors {

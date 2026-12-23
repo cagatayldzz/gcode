@@ -307,3 +307,5 @@ reason; malformed saved entries are ignored.
 `workspace/layout.rs`. The terminal panel is placed with the **Layout: …** commands (full area, below the editor or right of the editor); the experiment *Drag the terminal to a side* (Settings → Experimental, off by default) adds a grip at the top of the panel that is dragged onto **Full area**, **Below the editor** or **Right of the editor**. **View: Toggle Zen Mode** (`⌥⌘Z`) draws only the editor and
 the terminals. Only what is drawn changes, so open files and shells are untouched. The hidden sidebar and the terminal side are saved
 (`sidebar_hidden`, `terminal_dock` in the preferences); Zen Mode is not.
+
+Notifications stack at the top right, starting below the title band and the conversation's header, so they never cover the header's buttons such as **Approve and merge**.
