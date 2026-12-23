@@ -1,0 +1,116 @@
+# The tests of one system, shared by the test matrix of the release and by platforms.yml. The calling job checks out the repository,
+# sets the time limit (a composite action cannot limit its steps) and the Cargo variables.
+
+name: Test one target
+description: Run the tests that the release or the platform workflow needs on one runner.
+inputs:
+  target:
+    description: What to test (macos, linux, windows or core).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install the desktop libraries and test services
+      if: inputs.target == 'linux'
+      shell: bash
+      run: bash scripts/ci/install-linux-libraries.sh xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
+    - name: Install Rust
+      shell: bash
+      # With no name, rustup installs what rust-toolchain.toml says (version and components).
+      run: rustup toolchain install
+
+    # macOS: the full workspace, interface included.
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.target == 'macos'
+      with:
+        shared-key: core-macos
+        cache-on-failure: true
+        # The workspace's own crates are left out of the cache: restoring them took longer than building them.
+        cache-workspace-crates: false
+    - name: Test the full workspace, including the headless interface
+      if: inputs.target == 'macos'
+      shell: bash
+      run: bash scripts/ci/test-workspace.sh full
+
+    # Core packages. Restore the cache that CI saves from main, so the release compiles only what changed. The release never saves
+    # it: the CI run of the same commit keeps it fresh.
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.target == 'core'
+      with:
+        shared-key: core-linux
+        save-if: false
+    - name: Test release automation
+      if: inputs.target == 'core'
+      shell: bash
+      run: bash scripts/tests/run.sh
+    - name: Check formatting
+      if: inputs.target == 'core'
+      shell: bash
+      run: cargo fmt --all -- --check
+    - name: Lint the core packages
+      if: inputs.target == 'core'
+      shell: bash
+      run: bash scripts/ci/test-workspace.sh core lint
+    - name: Test the core packages
+      if: inputs.target == 'core'
+      shell: bash
+      run: bash scripts/ci/test-workspace.sh core
+
+    # Linux and Windows: only the parts that differ between systems. No Rust cache on purpose, see platforms.yml.
+    - name: Do not optimize the dependencies
+      if: inputs.target == 'linux' || inputs.target == 'windows'
+      shell: bash
+      run: |
+        mkdir -p ~/.cargo
+        cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
+
+    - name: Test the terminal
+      if: inputs.target == 'linux'
+      shell: bash
+      run: cargo test --locked -p ws-terminal
+    - name: Test backup and restore
+      if: inputs.target == 'linux'
+      shell: bash
+      run: cargo test --locked -p ws-storage --test backup --test restore && cargo test --locked -p ws-hosting --test secrets_backup && cargo test --locked -p ws-cli --test backup --test backup_end_to_end
+    - name: Build the app
+      if: inputs.target == 'linux'
+      shell: bash
+      run: cargo build --locked -p ws-desktop
+    - name: Test the credential store, then start the app under X11 and Wayland
+      if: inputs.target == 'linux'
+      shell: bash
+      run: dbus-run-session -- bash scripts/ci/test-linux-desktop.sh target/debug/ws-desktop
+
+    - name: Test the terminal on ConPTY
+      if: inputs.target == 'windows'
+      shell: bash
+      run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
+    - name: Test the Credential Manager
+      if: inputs.target == 'windows'
+      shell: bash
+      env:
+        REQUIRE_SYSTEM_VAULT: "1"
+      run: cargo test --locked -p ws-hosting --test system_vault
+    - name: Test backup and restore
+      if: inputs.target == 'windows'
+      shell: bash
+      run: |
+        cargo test --locked -p ws-storage --test backup --test restore --test backup_schedule
+        cargo test --locked -p ws-hosting --test secrets_backup --test scheduled_backup
+        cargo test --locked -p ws-cli --test backup --test backup_end_to_end
+    # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Nothing is
+    # cached here, so without the quick profile above it took 14, 17 and then 20 minutes.
+    - name: Test the clipboard
+      if: inputs.target == 'windows'
+      shell: bash
+      env:
+        REQUIRE_SYSTEM_CLIPBOARD: "1"
+      run: cargo test --locked -p ws-app --test clipboard --test shortcuts
+    - name: Build the app
+      if: inputs.target == 'windows'
+      shell: bash
+      run: cargo build --locked -p ws-desktop
+    - name: Start the app
+      if: inputs.target == 'windows'
+      shell: bash
+      run: bash scripts/ci/smoke-launch.sh target/debug/ws-desktop.exe
