@@ -1,4 +1,4 @@
-//! Newer versions of the assistant programs: they are looked for now and then, offered at the foot of the thread column, and
+//! Newer versions of the assistant programs: they are looked for now and then, offered on the rail above the profile, and
 //! installed with the program's own update command.
 
 use crate::{

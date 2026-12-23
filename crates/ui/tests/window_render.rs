@@ -2943,6 +2943,50 @@ fn a_long_thread_list_has_a_scrollbar(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// The Activity view lists the threads of the projects the profile's project menu shows, and those of no project: the saved
+/// conversations are shared by every profile, so a project this profile does not list keeps its threads out.
+#[gpui_kit::test]
+fn the_activity_view_lists_only_the_threads_of_this_profiles_projects(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let (open, hidden, elsewhere) = (data.path().join("open"), data.path().join("hidden"), data.path().join("elsewhere"));
+  let threads = data.path().join("threads");
+  for folder in [&open, &hidden, &elsewhere, &threads, &data.path().join("conversations")] {
+    fs::create_dir_all(folder).unwrap();
+  }
+  // `hidden` is kept in the file without being listed; `elsewhere` belongs to another profile only.
+  let projects = serde_json::json!({ "projects": [{ "path": open }, { "path": hidden }], "active": open });
+  fs::write(data.path().join("projects.json"), projects.to_string()).unwrap();
+  for (id, project) in [("1", &open), ("2", &hidden), ("3", &elsewhere), ("4", &threads)] {
+    let saved = serde_json::json!({
+      "id": id, "project": project, "folder": project, "title": "Thread", "assistant": "claude",
+      "items": [{ "kind": "user", "text": "Thread", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let cards = window.elements().into_iter().filter(|element| {
+      // The card itself, not the parts drawn inside it.
+      let path = format!("{:?}", element.path());
+      path.rsplit("nav-session-chat-").next().is_some_and(|rest| path.contains("nav-session-chat-") && !rest.contains(','))
+    });
+    assert_eq!(cards.count(), 2, "the open project's thread and the one of no project");
+  })
+  .unwrap();
+}
+
 /// Choosing a conversation of another project in the thread column shows it and leaves the open project as it was.
 #[gpui_kit::test]
 fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppContext) {
@@ -2953,7 +2997,7 @@ fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppCon
   for folder in [&open, &other, &data.path().join("conversations")] {
     fs::create_dir_all(folder).unwrap();
   }
-  let projects = serde_json::json!({ "projects": [{ "path": open }, { "path": other }], "active": open });
+  let projects = serde_json::json!({ "projects": [{ "path": open }, { "path": other, "listed": true }], "active": open });
   fs::write(data.path().join("projects.json"), projects.to_string()).unwrap();
   let saved = serde_json::json!({
     "id": "9", "project": other, "folder": other, "title": "Elsewhere", "assistant": "claude",

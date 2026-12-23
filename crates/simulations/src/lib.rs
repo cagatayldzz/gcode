@@ -2,7 +2,7 @@
 
 mod update_control;
 
-pub use update_control::{update_control, UpdatePhase};
+pub use update_control::{rail_badge, update_control, UpdatePhase};
 
 /// Identifies an isolated debug process with simulated services.
 pub struct Simulation;
