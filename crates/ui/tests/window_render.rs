@@ -2800,6 +2800,57 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   assert_eq!(saved[0].board_status(), ws_conversation::Status::Done);
 }
 
+/// The Activity page lists the latest ten finished conversations, and its button brings the older ones.
+#[gpui_kit::test]
+fn finished_conversations_are_listed_a_page_at_a_time(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // Two more than the first page.
+  for id in 1..=12 {
+    let saved = serde_json::json!({
+      "id": id.to_string(), "project": project, "folder": project, "title": format!("Thread {id}"), "assistant": "claude", "updated": id,
+      "items": [{ "kind": "user", "text": "Hello", "at": 1 }, { "kind": "reply", "text": "Hi", "at": 2 }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  // The rows of the page, told apart from the thread column by their ids.
+  let listed = |window: &mut gpui_kit::Window| {
+    let paths = window.elements().into_iter().map(|element| format!("{:?}", element.path()));
+    paths.filter(|path| path.contains("activity-chat-")).collect::<std::collections::HashSet<_>>().len()
+  };
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert_eq!(listed(window), 10, "only the latest are listed at first");
+    let more = window.find("activity-done-more").bounds().center();
+    window.pointer_move(more, None, cx);
+    window.pointer_down(more, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(more, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert_eq!(listed(window), 12, "the button brings the older ones");
+    assert!(window.try_find("activity-done-more").is_none(), "nothing is left to bring");
+  })
+  .unwrap();
+}
+
 /// Approving pushes the branch without a dialog and leaves the base alone; with no account to open the pull request the button stays,
 /// and once the remote has the work the conversation is done.
 #[gpui_kit::test]

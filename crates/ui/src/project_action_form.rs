@@ -12,7 +12,8 @@ use gpui_kit::{
     input::{InputState, TextareaState},
     label::Label,
     popover::Popover,
-    select::{Select, SelectEvent, SelectState},
+    searchable_list::SearchableListItem,
+    select::{SearchableVec, Select, SelectEvent, SelectGroup, SelectState},
     v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _, WindowExt as _,
   },
   prelude::*,
@@ -20,6 +21,7 @@ use gpui_kit::{
 };
 use std::rc::Rc;
 use ws_storage::ProjectAction;
+use ws_terminal::project_scripts::{group, Script};
 
 /// The icons an action can have, with the name each is offered under.
 pub(crate) const ACTION_ICONS: [(&str, &str); 6] =
@@ -30,6 +32,43 @@ pub(crate) fn action_icon(name: &str) -> SharedString {
   let known = ACTION_ICONS.iter().any(|(icon, _)| *icon == name);
   format!("icons/{}.svg", if known { name } else { "play" }).into()
 }
+
+/// One script of the picker, under the heading of its group.
+#[derive(Clone)]
+struct ScriptChoice {
+  /// The position among the form's scripts, which stays the same while a search hides rows.
+  index: usize,
+  name: SharedString,
+  command: SharedString,
+}
+
+/// The picker shows the name before the command and finds a script by either.
+impl SearchableListItem for ScriptChoice {
+  type Value = usize;
+
+  /// The text of the closed picker, which a search also reads.
+  fn title(&self) -> SharedString {
+    format!("{} · {}", self.name, self.command).into()
+  }
+
+  /// A row of the open list: the name, and the command in a quieter color.
+  fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    h_flex()
+      .w_full()
+      .min_w_0()
+      .gap_2()
+      .child(Label::new(self.name.clone()).flex_shrink_0())
+      .child(div().flex_1().min_w_0().child(Label::new(self.command.clone()).text_color(cx.theme().muted_foreground).truncate()))
+  }
+
+  /// The position of the script, which the picker hands back when one is chosen.
+  fn value(&self) -> &usize {
+    &self.index
+  }
+}
+
+/// The picker's rows: the scripts in their titled groups.
+type ScriptChoices = SearchableVec<SelectGroup<ScriptChoice>>;
 
 /// The action as filled in, to be saved.
 pub(crate) struct ActionSaved(pub ProjectAction);
@@ -42,9 +81,9 @@ pub(crate) struct ActionForm {
   icons_open: bool,
   /// Where the action's terminal opens: the panel at the right, or else the drawer.
   right: bool,
-  /// The project's scripts as names and command lines, and the box that picks one.
-  scripts: Vec<(String, String)>,
-  script: Entity<SelectState<Vec<SharedString>>>,
+  /// The project's scripts, and the box that picks one.
+  scripts: Vec<Script>,
+  script: Entity<SelectState<ScriptChoices>>,
   _picked: Subscription,
 }
 
@@ -52,14 +91,25 @@ impl EventEmitter<ActionSaved> for ActionForm {}
 
 impl ActionForm {
   /// A form holding `action` (an empty one adds), offering `scripts` to choose a command from.
-  pub fn new(action: ProjectAction, scripts: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(action: ProjectAction, scripts: Vec<Script>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let name = cx.new(|cx| InputState::new(window, cx).placeholder("Test").default_value(action.name.clone()));
     let command = cx.new(|cx| TextareaState::new(window, cx).rows(3).placeholder("bun test").default_value(action.command.clone()));
-    let choices: Vec<SharedString> = scripts.iter().map(|(name, command)| format!("{name} · {command}").into()).collect();
-    let script = cx.new(|cx| SelectState::new(choices, None, window, cx));
+    // The list is long in a large project, so it is grouped under headings and can be searched.
+    let choices: Vec<SelectGroup<ScriptChoice>> = group(&scripts)
+      .into_iter()
+      .map(|group| {
+        SelectGroup::new(group.title).items(group.scripts.into_iter().map(|index| {
+          let script = &scripts[index];
+          ScriptChoice { index, name: script.name.clone().into(), command: script.command().into() }
+        }))
+      })
+      .collect();
+    let script = cx.new(|cx| SelectState::new(SearchableVec::new(choices), None, window, cx).searchable(true));
     // Picking a script writes its command, which can still be changed; an unnamed action takes the script's name too.
-    let picked = cx.subscribe_in(&script, window, |this, script, _: &SelectEvent<Vec<SharedString>>, window, cx| {
-      let Some((name, command)) = script.read(cx).selected_index(cx).and_then(|index| this.scripts.get(index.row)).cloned() else { return };
+    let picked = cx.subscribe_in(&script, window, |this, _, event: &SelectEvent<ScriptChoices>, window, cx| {
+      let SelectEvent::Confirm(Some(index)) = event else { return };
+      let Some(script) = this.scripts.get(*index) else { return };
+      let (name, command) = (script.name.clone(), script.command());
       this.command.update(cx, |input, cx| input.set_value(command, window, cx));
       if this.name.read(cx).value().trim().is_empty() {
         this.name.update(cx, |input, cx| input.set_value(name, window, cx));
@@ -141,7 +191,12 @@ impl Render for ActionForm {
       )
       .child(
         field("Command")
-          .child(Select::new(&self.script).placeholder("Choose from the project's scripts…").disabled(self.scripts.is_empty()))
+          .child(
+            Select::new(&self.script)
+              .placeholder("Choose from the project's scripts…")
+              .search_placeholder("Search scripts…")
+              .disabled(self.scripts.is_empty()),
+          )
           .child(crate::components::soft_textarea(&self.command, cx)),
       )
       .child(field("Open in").child(self.place_picker(cx)))
