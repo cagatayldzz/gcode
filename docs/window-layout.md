@@ -53,7 +53,7 @@ secret, nothing is committed and a notification offers a dialog, in which such f
 named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
 pull request into its base, titled by the branch's commits rather than the conversation (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
 repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
-conversations work in the same folder, whose files stay as they are. Without a connected account for `origin` the branch is pushed, the failure is
+conversations work in the same folder. Once the pull request is open, its work is taken out of the folder, which then shows the base without it (`ws-git`'s `set_work_aside`), so that it does not end up in other branches; edits that overlap it or are staged are left and named. The next message of that conversation brings the work back first (`workspace/pull_request_work.rs`). A merge the service refuses because of conflicts with the base on `origin` shows a **Fix** button: the conflicting files are written to `.merge-conflicts/`, the conversation's assistant combines them, and the app commits the result to the branch and pushes it, after which **Merge pull request** is pressed again. Without a connected account for `origin` the branch is pushed, the failure is
 told and the button reads **Open pull request**. A pull request merged elsewhere is found as well: coming back to the window fetches (at most once
 a minute) for conversations at **Pull request**, and a push, pull or fetch of the user's looks again; a branch whose work `origin`'s base or default
 branch has, also as a squash or rebase, moves its conversation to **Done**. Without an `origin` the push fails, says so, and the commit stays on the branch.
@@ -118,7 +118,8 @@ A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Devi
   snapshot. Pictures and touches go over the emulator's console, one connection kept open (`console.rs`).
 - **iOS** is booted headless. Clicks and drags need [AXe](https://github.com/cameroncooke/AXe), installed from the screen's **Set
   up** button. AXe takes one input command at a time, so touches go through one `axe serve` session; the picture is AXe's raw pixel
-  stream at half size (`stream.rs`), without it `simctl` screenshots about twice a second. A simulator shown here has search, Siri,
+  stream at half size (`stream.rs`), without it `simctl` screenshots about twice a second. The finger goes down when the pointer does
+  and follows it while it is held (`finger.rs`, which sends only the newest of the moves that gathered). A simulator shown here has search, Siri,
   media analysis and similar background services stopped until it is turned off (`slim_services.txt`). Rotate uses the Simulator
   application's menu, which asks once for the Accessibility permission.
 
@@ -132,7 +133,7 @@ command with its key as the keymap has it. *Backup* shows the last backup and **
 the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance and Editor offer **Restore defaults** while something differs.
 
 **Agents in Settings.** *Agents*, *Accounts* and *Automations* are pages under their own heading; the hosting accounts are *Git
-accounts*. Their values are the `agents` object of `preferences.json`; added agent sign-ins live in `agent-accounts/<id>` in the data
+accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
 of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. Every window looks at the automations once a minute.
 
@@ -178,6 +179,7 @@ project's.
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
+While a turn runs, only its latest six steps show; a line over them says how many came before and unfolds them.
 
 **Open issues in the project menu** (`workspace/issue_counts.rs`). A row whose remote belongs to a connected account shows how many
 issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
@@ -231,7 +233,9 @@ stays while another conversation works in the same repository.
 **Messages and attachments** (`attachment_view.rs`). Everything dropped, chosen or captured (pictures, videos, files and
 folders) waits as a numbered tile, and its `[Image #N]`, `[Video #N]`, `[File #N]` or `[Folder #N]` mark is typed at the cursor
 (`attachment_marks.rs`). The marks are underlined inline tokens in the box and underlined text in a sent message; resting on one
-shows a small preview. A video's still picture is made by Quick Look on macOS; elsewhere it shows its icon. A sent message lists
+shows a small preview. A click on a picture (a tile, a source, a file named in the summary or in an answer, or a tile of a new
+conversation) shows it over the whole window in a box of 80% of the window's width and height (`workspace/image_preview.rs`);
+Escape, the cross or a click puts it away. A video's still picture is made by Quick Look on macOS; elsewhere it shows its icon. A sent message lists
 what is attached as `@path` mentions in its last paragraph, in the order of the marks. Every message and answer can be replied to. The last message can be taken back (*Undo send*)
 until a tool runs for it: the assistant's process is ended and the message returns to the box. A session with earlier messages is
 told with the next one that the message was withdrawn.
@@ -249,7 +253,7 @@ mode leave it out.
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
 removed lines, each with a box, under the message and one main button: **Commit & Push** (**Commit** without a remote)
-for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull, push or create a pull request.
+for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull, push or create a pull request (only while the branch has commits the remote's default branch lacks).
 **History** lists the
 commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
 scrollbar. Commits not pushed yet come first under their own heading, tinted and marked with an arrow. A commit unfolds into its files;
@@ -330,4 +334,4 @@ reason; malformed saved entries are ignored.
 the terminals. Only what is drawn changes, so open files and shells are untouched. The hidden sidebar and the terminal side are saved
 (`sidebar_hidden`, `terminal_dock` in the preferences); Zen Mode is not.
 
-Notifications stack at the top right, starting below the title band and the conversation's header, so they never cover the header's buttons such as **Commit & push**.
+Notifications stack at the top right. A successful approval step shows none: the header's button spins while it runs, and only failures and questions are said.

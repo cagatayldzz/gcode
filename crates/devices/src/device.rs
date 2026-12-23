@@ -24,6 +24,14 @@ pub enum Picture {
 /// Where a finger is in a picture: across and down, each from 0 to 1.
 pub type Place = (f32, f32);
 
+/// What a finger does at one moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stroke {
+  Down,
+  Move,
+  Up,
+}
+
 /// A running device and the tools that reach it.
 #[derive(Clone, Debug)]
 pub enum Device {
@@ -98,31 +106,18 @@ impl Device {
     }
   }
 
-  /// Keeps a finger on a place for `millis` milliseconds; a short time is a tap, a long one a long press.
-  pub fn press(&self, at: Place, size: (u32, u32), millis: u64) -> Result<(), String> {
+  /// Puts a finger down on a place, moves it there or lifts it, so that the device follows the pointer while it is held.
+  pub fn touch(&self, stroke: Stroke, at: Place, size: (u32, u32)) -> Result<(), String> {
     match self {
       Device::Ios { id, points, touch, .. } => {
         let axe = touch.as_ref().ok_or(NO_TOUCH)?;
         let (x, y) = place(at, *points);
-        if millis < LONG_PRESS {
-          axe.tap(id, x, y)
-        } else {
-          axe.hold(id, x, y, millis.min(3_000))
+        match stroke {
+          Stroke::Down | Stroke::Move => axe.down(id, x, y),
+          Stroke::Up => axe.up(id, x, y),
         }
       }
-      Device::Android { tool, serial } => {
-        let held = if millis < LONG_PRESS { 30 } else { millis.min(3_000) };
-        tool.hold(serial, place(at, size), held, size.0 > size.1)
-      }
-    }
-  }
-
-  /// Drags from one place to another; `millis` is how long the drag took.
-  pub fn swipe(&self, from: Place, to: Place, size: (u32, u32), millis: u64) -> Result<(), String> {
-    let millis = millis.clamp(60, 1_000);
-    match self {
-      Device::Ios { id, points, touch, .. } => touch.as_ref().ok_or(NO_TOUCH)?.swipe(id, place(from, *points), place(to, *points), millis),
-      Device::Android { tool, serial } => tool.swipe(serial, place(from, size), place(to, size), millis, size.0 > size.1),
+      Device::Android { tool, serial } => tool.touch(serial, stroke, place(at, size), size.0 > size.1),
     }
   }
 
@@ -200,9 +195,6 @@ impl Device {
     }
   }
 }
-
-/// From how long a finger that stays put is a long press, in milliseconds.
-const LONG_PRESS: u64 = 450;
 
 /// The point of a screen of `size` that a place is.
 fn place(at: Place, size: (u32, u32)) -> (u32, u32) {

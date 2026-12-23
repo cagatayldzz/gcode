@@ -405,6 +405,11 @@ impl Workspace {
   /// Commits what the last turns of a conversation changed to its branch, unless the user turned that off. Nobody waits for it, so it
   /// stays quiet while the conversation or its branch is busy: the changes are kept, and the end of the next turn takes them.
   pub(super) fn branch_turn(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    // A turn that combined conflicting files changed no file of the project; its result goes to the branch by itself.
+    if chat.read(cx).resolving.is_some() {
+      self.finish_fix(chat, window, cx);
+      return;
+    }
     if !self.settings.read(cx).preferences.branch_after_turn {
       return;
     }
@@ -441,7 +446,7 @@ impl Workspace {
   /// Commits everything a plan offers.
   fn commit_plan(&mut self, chat: Entity<Chat>, plan: BranchPlan, after: After, window: &mut Window, cx: &mut Context<Self>) {
     let chosen = chosen_of(&plan.offers, &plan.files, &plan.parts, &plan.root);
-    let target = WorkBranch { name: plan.branch, base: plan.base, merged: false, pushed: false, pull_request: None };
+    let target = WorkBranch { name: plan.branch, base: plan.base, merged: false, pushed: false, pull_request: None, aside: false };
     self.commit_to_branch(chat, target, chosen, after, window, cx);
   }
 
@@ -537,7 +542,7 @@ impl Workspace {
           let offers = &files.read(cx).offers;
           let nothing = !offers.iter().any(|offer| offer.chosen);
           let chosen = chosen_of(offers, &asked, &parts, &root);
-          let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false, pushed: false, pull_request: None };
+          let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false, pushed: false, pull_request: None, aside: false };
           // What is on the branch already can be pushed without another commit.
           if nothing && after == After::Push && commits > 0 {
             workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, window, cx));
@@ -573,10 +578,6 @@ impl Workspace {
         instructions: model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()),
       }
     };
-    // Only somebody who asked for the commit waits for it.
-    if after != After::Stay {
-      window.push_notification(Notification::info(format!("Committing to {}…", target.name)), cx);
-    }
     let branch = target.name.clone();
     let Chosen { whole, parts, settled } = chosen;
     let committed = parts.clone();
@@ -587,16 +588,15 @@ impl Workspace {
         if ws_git::checked_out_branch(&folder).as_deref() == Some(branch.as_str()) {
           let (summary, description) = writer.write(&store, &ws_git::diff_files(&folder, &whole)?);
           let outcome = ws_git::commit(&folder, &whole, &summary, &description)?;
-          return Ok((summary, outcome.warning));
+          return Ok(outcome.warning);
         }
         // The files are read first, so that edits made while the message is written are not committed under it.
         let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or("The changes are on the branch already.")?;
         let (summary, description) = writer.write(&store, &commit.diff);
         commit.publish(&folder, &summary, &description)?;
-        Ok((summary, None))
+        Ok(None)
       },
-      move |this, (summary, warning), window, cx| {
-        window.push_notification(Notification::success(format!("Committed to {}: {summary}", target.name)), cx);
+      move |this, warning: Option<String>, window, cx| {
         if let Some(warning) = warning {
           window.push_notification(crate::failure(warning), cx);
         }
@@ -654,7 +654,7 @@ impl Workspace {
         } else if plan.commits > 0 || known {
           this.push_conversation(
             chat,
-            WorkBranch { name: plan.branch, base: plan.base, merged: false, pushed: false, pull_request: None },
+            WorkBranch { name: plan.branch, base: plan.base, merged: false, pushed: false, pull_request: None, aside: false },
             window,
             cx,
           );
@@ -678,7 +678,6 @@ impl Workspace {
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
     let branch = target.name.clone();
-    window.push_notification(Notification::info(format!("Pushing {branch}…")), cx);
     self.run_branch_job(
       id,
       move || {
@@ -687,7 +686,6 @@ impl Workspace {
         ws_git::push_branch(&folder, &branch, credentials.as_ref(), |_| {})
       },
       move |this, _, window, cx| {
-        window.push_notification(Notification::success(format!("Pushed {} to origin.", target.name)), cx);
         chat.update(cx, |chat, cx| {
           chat.set_branch(target.clone(), cx);
           chat.mark_pushed(cx);
@@ -728,9 +726,9 @@ impl Workspace {
           .map(|request| request.number)
           .map_err(|error| format!("The branch is pushed, but no pull request was opened: {error}"))
       },
-      move |_, number, window, cx| {
-        window.push_notification(Notification::success(format!("Pull request #{number} is open for {}.", target.name)), cx);
+      move |this, number, window, cx| {
         chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
+        this.set_aside(chat, window, cx);
       },
       window,
       cx,
@@ -743,23 +741,31 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
-    let branch = target.name.clone();
-    window.push_notification(Notification::info(format!("Merging pull request #{number}…")), cx);
+    let (branch, base) = (target.name.clone(), target.base.clone());
     self.run_branch_job(
       id,
       move || {
         let (connection, repository) = repository_of(&accounts, &folder)?;
         let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| format!("There is no local branch named {branch}."))?;
-        ws_hosting::merge_pull_request(&connection, &repository, number, &head).map_err(|error| error.to_string())?;
-        // The merge stands; a remote that cannot be asked now is read by the user's next fetch.
+        let refused = ws_hosting::merge_pull_request(&connection, &repository, number, &head).err();
+        // The merge stands, or the base moved on and the fetch shows how; a remote that cannot be asked now is read by the user's next fetch.
         let credentials = credentials_for_repository(&accounts, &folder);
         if let Err(error) = ws_git::fetch(&folder, credentials.as_ref(), |_| {}) {
           ws_activity::error("git", || format!("the merged base was not fetched: {error}"));
         }
-        Ok(())
+        // The service words a conflict in its own way, so the branches themselves are asked.
+        match refused {
+          Some(error) if ws_git::remote_conflicts(&folder, &branch, &base).map_or(true, |files| files.is_empty()) => Err(error.to_string()),
+          Some(_) => Ok(false),
+          None => Ok(true),
+        }
       },
-      move |this, (), window, cx| {
-        window.push_notification(Notification::success(format!("Merged pull request #{number} into {}.", target.base)), cx);
+      move |this, merged, window, cx| {
+        if !merged {
+          let said = format!("Pull request #{number} has merge conflicts with {}.", target.base);
+          this.offer_fix(chat, said, window, cx);
+          return;
+        }
         chat.update(cx, |chat, cx| chat.settle(cx));
         this.refresh_job_status(&project, cx);
       },

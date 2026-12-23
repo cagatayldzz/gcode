@@ -4,6 +4,7 @@
 mod android;
 mod console;
 mod device;
+mod finger;
 mod lifecycle;
 mod run;
 mod stream;
@@ -11,7 +12,8 @@ mod touch;
 
 pub use android::{smaller_screen, Android};
 pub use console::Console;
-pub use device::{Device, Picture, Place, ANDROID_PREFIX};
+pub use device::{Device, Picture, Place, Stroke, ANDROID_PREFIX};
+pub use finger::Finger;
 pub use lifecycle::Boot;
 pub use stream::{Geometry, Stream, STREAM_SCALE};
 pub use touch::Axe;

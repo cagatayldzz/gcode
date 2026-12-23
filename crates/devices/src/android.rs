@@ -1,12 +1,12 @@
 //! The part of an Android emulator the window shows and controls itself. The emulator runs without a window of its own; its screen is
 //! read and touched through `adb`, with arguments fixed here.
 
-use super::{lifecycle::Boot, run::within, Appearance, Console, TextSize};
+use super::{lifecycle::Boot, run::within, Appearance, Console, Stroke, TextSize};
 use std::{
   path::PathBuf,
   process::Command,
   sync::{Arc, Mutex},
-  time::{Duration, Instant},
+  time::Duration,
 };
 use ws_process::CancelToken;
 
@@ -167,34 +167,18 @@ impl Android {
     self.console(serial, &format!("event mouse {x} {y} 0 {state}"))
   }
 
-  /// Keeps a finger on one point for `millis` milliseconds, in pixels; a short time is a tap. The console counts from the upright
-  /// screen, so a turned device is touched by its own command.
-  pub fn hold(&self, serial: &str, at: (u32, u32), millis: u64, turned: bool) -> Result<(), String> {
+  /// Puts the finger down on a point, moves it there or lifts it, in pixels. The console counts from the upright screen, so a
+  /// turned device is touched by its own command.
+  pub fn touch(&self, serial: &str, stroke: Stroke, at: (u32, u32), turned: bool) -> Result<(), String> {
     if turned {
-      return self.swipe(serial, at, at, millis, turned);
+      let action = match stroke {
+        Stroke::Down => "DOWN",
+        Stroke::Move => "MOVE",
+        Stroke::Up => "UP",
+      };
+      return self.shell(serial, &["input", "motionevent", action, &at.0.to_string(), &at.1.to_string()]).map(|_| ());
     }
-    self.finger(serial, at, true)?;
-    std::thread::sleep(Duration::from_millis(millis));
-    self.finger(serial, at, false)
-  }
-
-  /// Drags from one point to another over `millis` milliseconds, in pixels.
-  pub fn swipe(&self, serial: &str, from: (u32, u32), to: (u32, u32), millis: u64, turned: bool) -> Result<(), String> {
-    if turned {
-      let words = ["input", "swipe", &from.0.to_string(), &from.1.to_string(), &to.0.to_string(), &to.1.to_string(), &millis.to_string()];
-      return self.shell(serial, &words).map(|_| ());
-    }
-    // A point about every 16 ms, as a finger is read.
-    let steps = (millis / 16).clamp(4, 40) as u32;
-    let began = Instant::now();
-    for step in 0..=steps {
-      let along = |from: u32, to: u32| (from as i64 + (to as i64 - from as i64) * i64::from(step) / i64::from(steps)) as u32;
-      self.finger(serial, (along(from.0, to.0), along(from.1, to.1)), true)?;
-      // Each point has its own time, so that slow sends do not make the drag longer.
-      let due = Duration::from_millis(millis * u64::from(step + 1) / u64::from(steps));
-      std::thread::sleep(due.saturating_sub(began.elapsed()));
-    }
-    self.finger(serial, to, false)
+    self.finger(serial, at, stroke != Stroke::Up)
   }
 
   /// Presses a key by Android's name for it, such as `KEYCODE_HOME`.
