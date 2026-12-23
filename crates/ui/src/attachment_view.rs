@@ -1,0 +1,365 @@
+//! How attachments are shown: the tiles above a message box and under a sent message, the underlined marks in the text, and the
+//! small preview over a mark. A conversation and the window of a new one share all of it.
+
+use crate::attachment_marks::{find, insertion, Kind};
+use crate::theme::colors;
+// Two globs below export the derive of `IntoElement`, so it is named here.
+use gpui_kit::IntoElement;
+use gpui_kit::{
+  component::{
+    button::Button,
+    input::{InlineToken, InlineTokenContext, InlineTokenHoverEvent, InputContent, TextareaState},
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+  },
+  prelude::*,
+  *,
+};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+/// The mark under the pointer in a message box: the attachment it names and where it starts on the screen.
+pub(crate) type HoveredMark = Option<(PathBuf, Point<Pixels>)>;
+
+/// What a click on a tile does.
+pub(crate) type TileAction = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// The longest side, in pixels, of the still picture taken from a video.
+#[cfg(target_os = "macos")]
+const FRAME_SIZE: &str = "640";
+
+/// How long the system may take over the still picture of a video before the icon stays instead.
+#[cfg(target_os = "macos")]
+const FRAME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Reads a still picture out of a video, once per video for as long as the app runs.
+enum VideoFrame {}
+
+impl Asset for VideoFrame {
+  type Source = PathBuf;
+  type Output = Option<PathBuf>;
+
+  /// Runs on a background thread, so the wait for the system stops nothing.
+  fn load(source: Self::Source, _: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+    async move { video_frame(&source) }
+  }
+}
+
+/// The still picture of a video, made by Quick Look and kept in the app's data folder, so that it is made only once.
+#[cfg(target_os = "macos")]
+fn video_frame(video: &Path) -> Option<PathBuf> {
+  use std::hash::{Hash as _, Hasher as _};
+  let details = std::fs::metadata(video).ok()?;
+  // A file written anew under the same name gets a folder of its own, and so a new picture.
+  let mut hasher = std::collections::hash_map::DefaultHasher::new();
+  (video, details.len(), details.modified().ok()).hash(&mut hasher);
+  let folder = ws_storage::data_dir().join("thumbnails").join(format!("{:016x}", hasher.finish()));
+  let frame = folder.join(format!("{}.png", video.file_name()?.to_string_lossy()));
+  if frame.is_file() {
+    return Some(frame);
+  }
+  std::fs::create_dir_all(&folder).ok()?;
+  let mut child = std::process::Command::new("/usr/bin/qlmanage")
+    .args(["-t", "-s", FRAME_SIZE, "-o"])
+    .arg(&folder)
+    .arg(video)
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null())
+    .spawn()
+    .ok()?;
+  // Quick Look is known to hang on a damaged file, so it is stopped after a while.
+  let started = std::time::Instant::now();
+  while child.try_wait().ok()?.is_none() {
+    if started.elapsed() > FRAME_TIMEOUT {
+      let _ = child.kill();
+      let _ = child.wait();
+      break;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(50));
+  }
+  frame.is_file().then_some(frame)
+}
+
+/// Other systems have no program that is sure to be there, so a video shows its icon.
+#[cfg(not(target_os = "macos"))]
+fn video_frame(_: &Path) -> Option<PathBuf> {
+  None
+}
+
+/// The name of an attachment as it is read: without the time the app puts in front of the copies it keeps.
+pub(crate) fn display_name(path: &Path) -> String {
+  let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+  let kept = path.parent().is_some_and(|folder| folder == ws_storage::data_dir().join("attachments"));
+  match name.split_once('-') {
+    Some((stamp, rest)) if kept && stamp.bytes().all(|byte| byte.is_ascii_digit()) => rest.to_string(),
+    _ => name,
+  }
+}
+
+/// What fills a tile or a preview: the picture itself, a frame of a video with a play mark, or the icon of a file or folder.
+#[derive(IntoElement)]
+pub(crate) struct Preview {
+  path: PathBuf,
+}
+
+impl Preview {
+  /// The preview of the attachment at `path`; its parent decides the size.
+  pub(crate) fn new(path: impl Into<PathBuf>) -> Self {
+    Self { path: path.into() }
+  }
+}
+
+impl RenderOnce for Preview {
+  /// Fills its parent; the frame of a video appears once it has been read.
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let middle = || div().size_full().flex().items_center().justify_center();
+    match Kind::of(&self.path) {
+      Kind::Image => img(self.path).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+      Kind::Video => {
+        let frame = window.use_asset::<VideoFrame>(&self.path, cx).flatten();
+        let picture = match frame {
+          Some(frame) => img(frame).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+          None => middle().child(Icon::empty().path("icons/film.svg").size_6().text_color(muted)).into_any_element(),
+        };
+        // The play mark tells a video from a picture.
+        div()
+          .relative()
+          .size_full()
+          .child(picture)
+          .child(
+            middle().absolute().inset_0().child(
+              div()
+                .rounded_full()
+                .p_1()
+                .bg(gpui_kit::black().opacity(0.6))
+                .child(Icon::empty().path("icons/play.svg").size_3().text_color(gpui_kit::white())),
+            ),
+          )
+          .into_any_element()
+      }
+      Kind::File => middle().child(crate::file_icons::sized(&self.path, rems(2.), cx)).into_any_element(),
+      Kind::Folder => middle().child(Icon::empty().path("icons/folder.svg").size_6().text_color(muted)).into_any_element(),
+    }
+  }
+}
+
+/// The small card shown over a mark: the preview with the name under it.
+#[derive(IntoElement)]
+pub(crate) struct PreviewCard {
+  path: PathBuf,
+}
+
+impl RenderOnce for PreviewCard {
+  /// Pictures and videos are shown larger than the icon of a file, which says nothing more when it is big.
+  fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    let media = matches!(Kind::of(&self.path), Kind::Image | Kind::Video);
+    let name = display_name(&self.path);
+    let preview = div().rounded_sm().overflow_hidden().child(Preview::new(self.path));
+    v_flex()
+      .w_40()
+      .p_1()
+      .gap_1()
+      .rounded_md()
+      .border_1()
+      .border_color(colors(cx).border)
+      // Solid, so that what is under the card does not show through it.
+      .bg(Hsla { a: 1., ..cx.theme().background })
+      .shadow_md()
+      .child(if media { preview.h_24() } else { preview.h_12() })
+      .child(div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(name))
+  }
+}
+
+/// The card as a view of its own, which the tooltip of a sent message asks for.
+struct CardView(PathBuf);
+
+impl Render for CardView {
+  /// Draws the card of its attachment.
+  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    PreviewCard { path: self.0.clone() }
+  }
+}
+
+/// The number of an attachment in the corner of its tile, the same as in its mark. Dark under white, to be read over any picture.
+pub(crate) fn number_badge(number: usize) -> Div {
+  div()
+    .absolute()
+    .bottom_1()
+    .left_1()
+    .px_1()
+    .rounded_sm()
+    .bg(gpui_kit::black().opacity(0.6))
+    .text_xs()
+    .text_color(gpui_kit::white())
+    .child(format!("#{number}"))
+}
+
+/// One attachment as a small square tile with its number. `remove` puts a cross on it; with `open`, a click on it does that.
+pub(crate) fn tile(
+  id_prefix: &str,
+  path: &Path,
+  number: Option<usize>,
+  remove: Option<TileAction>,
+  open: Option<TileAction>,
+  cx: &App,
+) -> Stateful<Div> {
+  let id = SharedString::from(format!("{id_prefix}-attachment-{}", path.display()));
+  let group = id.clone();
+  let kind = Kind::of(path);
+  let name = SharedString::from(display_name(path));
+  let openable = open.is_some();
+  // A picture that opens says so under the pointer; a video has its play mark already and the others only take the click.
+  let magnifier = (openable && kind == Kind::Image).then(|| {
+    div()
+      .absolute()
+      .inset_0()
+      .flex()
+      .items_center()
+      .justify_center()
+      .bg(gpui_kit::black().opacity(0.4))
+      .opacity(0.)
+      .group_hover(group.clone(), |cover| cover.opacity(1.))
+      .child(Icon::empty().path("icons/zoom-in.svg").size_5().text_color(gpui_kit::white()))
+  });
+  let cross = remove.map(|remove| {
+    div().absolute().top_1().right_1().child(
+      Button::new(SharedString::from(format!("{id_prefix}-attachment-remove-{}", path.display())))
+        .xsmall()
+        .rounded_md()
+        .icon(IconName::Close)
+        .tooltip("Remove")
+        // The cross must not also open what is under it.
+        .on_click(move |event, window, cx| {
+          cx.stop_propagation();
+          remove(event, window, cx);
+        }),
+    )
+  });
+  div()
+    .id(id)
+    .group(group)
+    .relative()
+    .size_16()
+    .flex_none()
+    .rounded_md()
+    .overflow_hidden()
+    .border_1()
+    .border_color(colors(cx).border)
+    .when(openable, |tile| tile.cursor_pointer())
+    .child(Preview::new(path))
+    .children(number.map(number_badge))
+    .children(magnifier)
+    .children(cross)
+    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx))
+    .when_some(open, |tile, open| tile.on_click(move |event, window, cx| open(event, window, cx)))
+}
+
+/// How a mark is drawn inside a message box: underlined in the link color of the theme.
+pub(crate) fn mark_token(context: &InlineTokenContext, _: &mut Window, cx: &mut App) -> Div {
+  div()
+    .h(context.line_height())
+    .max_w(context.available_width())
+    .when(context.is_selected(), |token| token.bg(cx.theme().selection))
+    .text_color(cx.theme().link)
+    .underline()
+    .child(context.token().label().clone())
+}
+
+/// Turns the marks of the text that name an attachment into tokens of the box. Called after every change of the box, as the tokens
+/// follow from the text.
+pub(crate) fn sync_tokens(input: &Entity<TextareaState>, attachments: &[PathBuf], cx: &mut App) {
+  input.update(cx, |input, cx| {
+    let text = input.value();
+    let mut content = InputContent::new(text.clone());
+    for mark in find(&text) {
+      // A number typed by hand that names nothing, or something else, stays plain text.
+      let Some(path) = attachments.get(mark.number - 1).filter(|path| Kind::of(path) == mark.kind) else { continue };
+      let token = InlineToken::new(path.display().to_string(), text[mark.range.clone()].to_string());
+      if let Ok(with) = content.clone().with_token(mark.range, token) {
+        content = with;
+      }
+    }
+    // Refused while a selection ends inside a new mark; the next change of the box tries again.
+    let _ = input.set_tokens(content, cx);
+  });
+}
+
+/// Types the mark of the attachment with this number where the cursor is.
+pub(crate) fn type_mark(input: &Entity<TextareaState>, path: &Path, number: usize, window: &mut Window, cx: &mut App) {
+  let kind = Kind::of(path);
+  input.update(cx, |input, cx| {
+    let value = input.value();
+    let before = value.get(..input.cursor()).unwrap_or(&value);
+    let typed = insertion(before, kind, number);
+    input.insert(typed, window, cx);
+  });
+}
+
+/// What the pointer now rests on after a mark was entered or left.
+pub(crate) fn hovered_after(hovered: &HoveredMark, event: &InlineTokenHoverEvent) -> HoveredMark {
+  let path = PathBuf::from(event.token().id().as_ref());
+  if event.is_hovered() {
+    return Some((path, event.bounds().origin));
+  }
+  // Leaving one mark must not take away the card of the mark that was entered just before.
+  hovered.clone().filter(|(shown, _)| shown != &path)
+}
+
+/// The card over the mark under the pointer; nothing once that mark is gone from the box.
+pub(crate) fn hover_card(hovered: &HoveredMark, input: &Entity<TextareaState>, cx: &App) -> Option<AnyElement> {
+  let (path, at) = hovered.as_ref()?;
+  let id = path.display().to_string();
+  if !input.read(cx).tokens().iter().any(|span| span.token().id().as_ref() == id) {
+    return None;
+  }
+  let card = div().pb_1().child(PreviewCard { path: path.clone() });
+  Some(deferred(anchored().position(*at).anchor(Anchor::BottomLeft).snap_to_window().child(card)).with_priority(3).into_any_element())
+}
+
+/// The words of a sent message with its marks underlined in the link color; resting on one shows its card.
+pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], cx: &App) -> AnyElement {
+  let marked: Vec<_> = find(&words)
+    .into_iter()
+    .filter_map(|mark| {
+      let path = attachments.get(mark.number - 1).filter(|path| Kind::of(path) == mark.kind)?;
+      Some((mark.range, path.clone()))
+    })
+    .collect();
+  if marked.is_empty() {
+    return div().child(words).into_any_element();
+  }
+  let style = HighlightStyle {
+    color: Some(cx.theme().link),
+    underline: Some(UnderlineStyle { thickness: px(1.), color: Some(cx.theme().link), wavy: false }),
+    ..HighlightStyle::default()
+  };
+  let highlights: Vec<_> = marked.iter().map(|(range, _)| (range.clone(), style)).collect();
+  let text = StyledText::new(words).with_highlights(highlights);
+  div()
+    .child(InteractiveText::new(SharedString::from(id), text).tooltip(move |index, _, cx| {
+      let (_, path) = marked.iter().find(|(range, _)| range.contains(&index))?;
+      let path = path.clone();
+      Some(cx.new(|_| CardView(path)).into())
+    }))
+    .into_any_element()
+}
+
+/// Copies the pictures and videos among `paths` into the app's folder of attachments, in the background so that a big one does not
+/// stop the window; the order stays. One that cannot be copied is kept as it is: its original file is all there is.
+pub(crate) fn keep_media(paths: Vec<PathBuf>, cx: &App) -> Task<Vec<PathBuf>> {
+  let folder = ws_storage::data_dir().join("attachments");
+  cx.background_executor().spawn(async move {
+    paths
+      .into_iter()
+      .map(|path| {
+        if !matches!(Kind::of(&path), Kind::Image | Kind::Video) {
+          return path;
+        }
+        crate::mentions::keep_copy(&path, &folder).unwrap_or_else(|error| {
+          ws_activity::error("attachments", || format!("Could not keep a copy of {}: {error}", path.display()));
+          path
+        })
+      })
+      .collect()
+  })
+}

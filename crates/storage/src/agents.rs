@@ -26,6 +26,8 @@ pub struct AgentPreferences {
   pub selected: BTreeMap<String, String>,
   /// The prompts that start on a schedule.
   pub automations: Vec<Automation>,
+  /// The program versions the user chose not to be offered, by agent id; a newer version is offered again.
+  pub skipped_updates: BTreeMap<String, String>,
 }
 
 impl Default for AgentPreferences {
@@ -41,6 +43,7 @@ impl Default for AgentPreferences {
       accounts: Vec::new(),
       selected: BTreeMap::new(),
       automations: Vec::new(),
+      skipped_updates: BTreeMap::new(),
     }
   }
 }

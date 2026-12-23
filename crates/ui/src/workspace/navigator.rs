@@ -58,12 +58,16 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Whether the column of sessions is on screen. Settings and Zen mode have the window to themselves, and the column belongs to
+  /// the activity views (the list and the conversations opened from it).
+  pub(super) fn navigator_shown(&self) -> bool {
+    !self.zen && (self.activity_open || self.shown_chat.is_some() || self.composer.is_some())
+  }
+
   /// The rest of the window with the column of projects at its left, at the width the user dragged it to.
   pub(super) fn beside_navigator(&self, rest: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-    // Settings and Zen mode have the window to themselves. The column of projects and threads belongs to the activity views (the
-    // list and the conversations opened from it); every other view has no use for it, since the projects are in the title band.
-    let in_activity = self.activity_open || self.shown_chat.is_some() || self.composer.is_some();
-    if self.zen || !in_activity {
+    // Every other view has no use for the column, since the projects are in the title band.
+    if !self.navigator_shown() {
       return rest;
     }
     let settings = self.settings.clone();

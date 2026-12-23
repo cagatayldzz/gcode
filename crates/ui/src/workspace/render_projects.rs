@@ -1,6 +1,7 @@
 //! The project rail.
 
 use super::*;
+use crate::tool_updates::UpdateProgress;
 use ws_simulations::rail_badge;
 
 impl Workspace {
@@ -31,17 +32,24 @@ impl Workspace {
       )
   }
 
-  /// A badge for each assistant program with a newer version, like the app's own update: its mark in the blue circle with a
-  /// download arrow on the corner, and a spinner while the new version is installed.
+  /// Where the list of sessions, and with it the update card, is not shown: a badge for each assistant program with a newer
+  /// version, like the app's own update, with its mark in the blue circle, a download arrow on the corner and a spinner while
+  /// the new version is installed.
   fn render_tool_updates(&self, cx: &mut Context<Self>) -> Vec<Button> {
     let foreground = cx.theme().primary_foreground;
     let primary = cx.theme().primary;
     let palette = colors(cx);
-    let tools = &self.settings.read(cx).tools.available;
-    let badges = tools.iter().map(|tool| {
+    // The card says the same in more words, so the two are never on screen together.
+    if self.navigator_shown() {
+      return Vec::new();
+    }
+    let model = self.settings.read(cx);
+    let tools = model.tools.shown(&model.preferences).filter(|tool| tool.state != UpdateProgress::Updated);
+    let badges = tools.map(|tool| {
+      let updating = tool.state == UpdateProgress::Updating;
       let id = tool.id.clone();
       // The mark tells the programs apart, so the arrow on its corner is what says that this is an update.
-      let glyph = if tool.updating {
+      let glyph = if updating {
         Spinner::new().small().color(foreground).into_any_element()
       } else {
         let arrow = div()
@@ -58,11 +66,11 @@ impl Workspace {
         let mark = tool.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string());
         div().relative().child(Icon::empty().path(mark).size_4().text_color(foreground)).child(arrow).into_any_element()
       };
-      let label = if tool.updating { format!("Updating {}…", tool.name) } else { format!("Update {} to version {}", tool.name, tool.version) };
+      let label = if updating { format!("Updating {}…", tool.name) } else { format!("Update {} to version {}", tool.name, tool.version) };
       let click = cx.listener(move |this, _: &ClickEvent, window, cx| {
-        this.settings.update(cx, |settings, cx| settings.update_tool(&id, window, cx));
+        this.settings.update(cx, |settings, cx| settings.update_tool(&id, true, window, cx));
       });
-      rail_badge(SharedString::from(format!("tool-update-{}", tool.id)), glyph, label, tool.updating, palette.rail_hover, cx, click)
+      rail_badge(SharedString::from(format!("tool-update-{}", tool.id)), glyph, label, updating, palette.rail_hover, cx, click)
     });
     badges.collect()
   }
