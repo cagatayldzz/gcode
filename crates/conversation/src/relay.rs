@@ -181,12 +181,8 @@ fn relay(run: &Path, program: &OsString, arguments: impl Iterator<Item = OsStrin
   let alive = append(&run.join(ALIVE))?;
   alive.lock()?;
   append(&run.join(STARTED))?;
-  let mut child = Command::new(program)
-    .args(arguments)
-    .stdin(Stdio::piped())
-    .stdout(append(&run.join(OUTPUT))?)
-    .stderr(append(&run.join(ERRORS))?)
-    .spawn()?;
+  let mut child =
+    Command::new(program).args(arguments).stdin(Stdio::piped()).stdout(append(&run.join(OUTPUT))?).stderr(append(&run.join(ERRORS))?).spawn()?;
   let result = pass_input(run, &mut child);
   // Ending a process that already ended is harmless, and nothing may be left running after an error.
   let _ = child.kill();

@@ -8,8 +8,8 @@ use std::{
   process::Command,
 };
 use ws_git::{
-  main_branch, merge_work_branch, merged_on_remote, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, push_branch,
-  review_branch,
+  branch_message, main_branch, merge_work_branch, merged_on_remote, missing_on_branch, next_work_branch, prepare_branch_commit, project_code,
+  push_branch, review_branch,
 };
 
 /// Runs Git in the repository and returns what it printed.
@@ -165,6 +165,26 @@ fn a_branch_with_several_commits_is_merged_as_one() {
 }
 
 /// A single commit keeps its whole message when the base moved on, also when the base is not checked out.
+// The pull request of a branch is named by its commits, not by anything said in the conversation.
+#[test]
+fn a_pull_request_is_named_by_the_commits_of_its_branch() {
+  let repo = repository();
+  let root = repo.path();
+  let base = git(root, &["branch", "--show-current"]);
+  let base = base.trim();
+  fs::write(root.join("first.txt"), "first\n").unwrap();
+  to_branch(root, "gc-1", &["first.txt"]);
+  let subject = git(root, &["log", "-1", "--format=%s", "gc-1"]);
+  let (title, description) = branch_message(root, "gc-1", base).unwrap();
+  assert_eq!((title.as_str(), description.as_str()), (subject.trim(), ""));
+
+  fs::write(root.join("second.txt"), "second\n").unwrap();
+  to_branch(root, "gc-1", &["second.txt"]);
+  let (title, description) = branch_message(root, "gc-1", base).unwrap();
+  assert_eq!(title, subject.trim());
+  assert_eq!(description.lines().count(), 2);
+}
+
 #[test]
 fn a_single_commit_keeps_its_message_on_a_base_that_moved() {
   let dir = repository();
