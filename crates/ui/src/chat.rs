@@ -18,7 +18,7 @@ use crate::mentions::{readable_title, split_attachments};
 use crate::{
   activity_state::age,
   assistants::{configured, named, Assistant},
-  components::{approval_look, status_look},
+  components::{approval_label, status_look},
   message_box::{attach_button, message_card_with},
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,

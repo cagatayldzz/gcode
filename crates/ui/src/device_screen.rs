@@ -22,11 +22,11 @@ use std::{
   hash::{Hash as _, Hasher as _},
   rc::Rc,
   sync::Arc,
-  time::{Duration, Instant},
+  time::Duration,
 };
-use ws_devices::{Appearance, CancelToken, Device, Picture, Place, TextSize};
+use ws_devices::{Appearance, CancelToken, Device, Finger, Picture, Place, Stroke, TextSize};
 
-/// How far the pointer may move between pressing and letting go for it to count as a tap, in points.
+/// How far the pointer may move while pressed before the finger moves with it, in points: a click stays a tap.
 const TAP_SLACK: f32 = 8.;
 
 /// How long to wait before looking again at a screen that did not change, and after one that did.
@@ -85,8 +85,14 @@ pub(crate) struct DeviceScreen {
   device: Option<Device>,
   /// Where the picture is, measured while drawing, to tell where on the device a click was.
   picture: Rc<Cell<Bounds<Pixels>>>,
-  /// Where and when the pointer was pressed on the picture.
-  pressed: Option<(Point<Pixels>, Instant)>,
+  /// Where the pointer was pressed on the picture, while it is held, and whether it has moved far enough to be a drag.
+  pressed: Option<(Point<Pixels>, bool)>,
+  /// The finger on the device, made at the first press; it goes away with the device it belongs to.
+  finger: Option<Finger>,
+  /// Where the finger says that a touch did not arrive.
+  refused: futures::channel::mpsc::UnboundedSender<String>,
+  /// Shows those failures; it ends with the screen.
+  _refusals: Task<()>,
   name: SharedString,
   detail: SharedString,
   phase: Phase,
@@ -118,11 +124,23 @@ impl DeviceScreen {
   pub(crate) fn new(id: String, name: SharedString, detail: SharedString, window: &Window, cx: &mut Context<Self>) -> Self {
     let cancel = CancelToken::default();
     let frames = Self::run(id.clone(), None, cancel.clone(), window, cx);
+    // The finger works on a thread of its own, so its failures come back to the window over a channel.
+    let (refused, mut failures) = futures::channel::mpsc::unbounded::<String>();
+    let refusals = cx.spawn_in(window, async move |_, cx| {
+      while let Some(message) = failures.next().await {
+        if cx.update(|window, cx| window.push_notification(crate::failure(message), cx)).is_err() {
+          break;
+        }
+      }
+    });
     Self {
       id,
       device: None,
       picture: Rc::new(Cell::new(Bounds::default())),
       pressed: None,
+      finger: None,
+      refused,
+      _refusals: refusals,
       name,
       detail,
       phase: Phase::Booting,
@@ -236,6 +254,8 @@ impl DeviceScreen {
   fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(old) = self.device.take() else { return };
     self.phase = Phase::Booting;
+    self.finger = None;
+    self.pressed = None;
     self.step = "Restarting…".into();
     self.frame = None;
     self.cancel = CancelToken::default();
@@ -261,19 +281,46 @@ impl DeviceScreen {
     Some((place, (size.width.0 as u32, size.height.0 as u32)))
   }
 
-  /// Sends what the pointer did since it was pressed: a tap or a long press where it stayed, a swipe where it moved.
-  fn release(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-    let Some((from, since)) = self.pressed.take() else { return };
-    if !self.device.as_ref().is_some_and(Device::touchable) {
+  /// Puts the finger down, moves it or lifts it at a point of the window. Nothing is sent to a device that cannot be touched.
+  fn stroke(&mut self, stroke: Stroke, at: Point<Pixels>) {
+    let Some(device) = self.device.as_ref().filter(|device| device.touchable()) else { return };
+    let Some((place, size)) = self.on_device(at) else { return };
+    let refused = &self.refused;
+    let finger = self.finger.get_or_insert_with(|| {
+      let refused = refused.clone();
+      Finger::new(device.clone(), move |message| {
+        let _ = refused.unbounded_send(message);
+      })
+    });
+    finger.touch(stroke, place, size);
+  }
+
+  /// The pointer went down on the picture: so does the finger, at once, so that the device answers while the button is still held.
+  fn press(&mut self, at: Point<Pixels>) {
+    self.pressed = Some((at, false));
+    self.stroke(Stroke::Down, at);
+  }
+
+  /// The pointer moved while held: the finger goes with it, once it is clear that this is not the shake of a click.
+  fn drag(&mut self, at: Point<Pixels>) {
+    let Some((from, dragging)) = self.pressed else { return };
+    if !dragging && f32::from(at.x - from.x).hypot(f32::from(at.y - from.y)) <= TAP_SLACK {
       return;
     }
-    let (Some((start, size)), Some((end, _))) = (self.on_device(from), self.on_device(at)) else { return };
-    let moved = f32::from(at.x - from.x).hypot(f32::from(at.y - from.y));
-    let millis = since.elapsed().as_millis() as u64;
-    ws_activity::record("device", || {
-      format!("{} at {:.2} {:.2} on a {}x{} screen", if moved <= TAP_SLACK { "touch" } else { "swipe" }, start.0, start.1, size.0, size.1)
-    });
-    self.act(window, cx, move |device| if moved <= TAP_SLACK { device.press(start, size, millis) } else { device.swipe(start, end, size, millis) });
+    self.pressed = Some((from, true));
+    self.stroke(Stroke::Move, at);
+  }
+
+  /// The pointer was let go: the finger is lifted where it is, which for a click is where it went down.
+  fn release(&mut self, at: Point<Pixels>) {
+    let Some((from, dragging)) = self.pressed.take() else { return };
+    let end = if dragging { at } else { from };
+    self.stroke(Stroke::Up, end);
+    if let Some((place, size)) = self.on_device(end) {
+      ws_activity::record("device", || {
+        format!("{} at {:.2} {:.2} on a {}x{} screen", if dragging { "swipe" } else { "touch" }, place.0, place.1, size.0, size.1)
+      });
+    }
   }
 
   /// The name of the device, for the tab.
@@ -349,6 +396,7 @@ impl DeviceScreen {
           if let Some(device) = &mut this.device {
             device.find_touch();
           }
+          this.finger = None;
           cx.notify();
         });
       })
@@ -417,9 +465,9 @@ impl Render for DeviceScreen {
             .left_0()
             .size_full(),
           )
-          .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, _| this.pressed = Some((event.position, Instant::now()))))
-          .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| this.release(event.position, window, cx)))
-          .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| this.release(event.position, window, cx)))
+          .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, _| this.press(event.position)))
+          .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, _| this.release(event.position)))
+          .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, _| this.release(event.position)))
           .into_any_element()
       }
       (_, None) => v_flex()
@@ -523,6 +571,15 @@ impl Render for DeviceScreen {
       .id("device-screen")
       .size_full()
       .bg(palette.background)
+      // Followed over the whole screen, not only the picture: a swipe often runs past the picture's edge.
+      .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| {
+        if event.pressed_button == Some(MouseButton::Left) {
+          this.drag(event.position);
+        } else {
+          // The button was let go somewhere the release was not heard.
+          this.release(event.position);
+        }
+      }))
       .child(
         div()
           .relative()

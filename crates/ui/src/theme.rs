@@ -17,9 +17,6 @@ pub(crate) const FONT_SIZE_SM: Pixels = px(12.);
 /// Figures beside a name, such as how far a branch is ahead of and behind another.
 pub(crate) const FONT_SIZE_XS: Pixels = px(11.);
 
-/// How far below the title band notifications start: the height of the conversation's header and a gap under it.
-const NOTIFICATION_HEADER_CLEARANCE: Pixels = px(48.);
-
 /// The colors of one appearance.
 #[derive(Clone, Copy)]
 pub(crate) struct Colors {
@@ -668,9 +665,6 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     // A focused control only tints its border; the Kit's extra ring around it is off.
     theme.focus_ring = false;
     theme.notification.width = px(360.);
-    // Notifications start below the title band and the conversation's header, so they never cover the header's buttons, such as
-    // "Commit & push".
-    theme.notification.margins.top = crate::workspace::TOOLBAR_HEIGHT + NOTIFICATION_HEADER_CLEARANCE;
     let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
     // Over the glass the editor paints no fill of its own; its text is clipped beside the line numbers, not hidden under them.
     let editor_fill = if see_through { gpui_kit::transparent_black() } else { c.background };

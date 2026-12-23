@@ -537,13 +537,13 @@ pub(crate) fn status_look(status: ws_conversation::Status, cx: &App) -> (&'stati
   }
 }
 
-/// What approving a conversation does next, as the name and the icon of its button.
-pub(crate) fn approval_look(conversation: &ws_conversation::Conversation) -> (&'static str, &'static str) {
+/// What approving a conversation does next, as the name of its button.
+pub(crate) fn approval_label(conversation: &ws_conversation::Conversation) -> &'static str {
   match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {
-    Some(branch) if branch.pull_request.is_some() => ("Merge pull request", "icons/git-merge.svg"),
+    Some(branch) if branch.pull_request.is_some() => "Merge pull request",
     // Opening it failed, so the button tries again.
-    Some(_) => ("Open pull request", "icons/arrow-up.svg"),
-    None => ("Commit & push", "icons/arrow-up.svg"),
+    Some(_) => "Open pull request",
+    None => "Commit & push",
   }
 }
 
