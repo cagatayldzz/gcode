@@ -1,5 +1,5 @@
 //! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, newest first,
-//! one card each. The project filter is the button of the title band.
+//! one card each. The project and status filters are buttons under the tabs.
 
 use super::activity::{Session, Target};
 use super::*;
@@ -94,10 +94,12 @@ impl Workspace {
   /// and, where it helps, the button that starts one.
   fn render_no_threads(&self, cx: &mut Context<Self>) -> AnyElement {
     let searching = !self.navigator_query(cx).is_empty();
-    let (icon, title, description) = if self.navigator_archived {
+    let (icon, title, description) = if self.navigator_archived && self.navigator_statuses.is_empty() {
       ("icons/archive.svg", "No archived threads", "Threads you archive are kept here.")
     } else if searching {
       ("icons/search.svg", "No matching threads", "Try another word, or clear the search.")
+    } else if !self.navigator_statuses.is_empty() {
+      ("icons/list-filter.svg", "No threads with this status", "Choose other statuses, or all of them.")
     } else if self.navigator_project_filter.contains(&super::navigator::threads_dir()) {
       ("icons/message-square.svg", "No threads without a project", "Start one to ask something with no project.")
     } else if !self.navigator_project_filter.is_empty() {
@@ -150,7 +152,7 @@ impl Workspace {
       )
   }
 
-  /// The row under the tabs: the project filter at the left, the alert about the 5-hour limit in the middle, the usage and new-thread buttons at the right.
+  /// The row under the tabs: the project and status filters at the left, the alert about the 5-hour limit in the middle, the usage and new-thread buttons at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -162,16 +164,57 @@ impl Workspace {
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
     // The two icons share one group, so that they stay together at the right edge.
     let actions = h_flex().flex_none().items_center().gap_1().child(self.render_usage_button(cx)).child(new_thread);
+    // The two filters stay together at the left edge.
+    let filters = h_flex().flex_none().items_center().gap_1().child(self.render_project_filter(true, cx)).child(self.render_status_filter(cx));
     // The alert takes the room between the two groups and gives way first in a narrow column.
-    h_flex()
-      .flex_none()
-      .items_center()
-      .justify_between()
-      .gap_2()
-      .px_4()
-      .child(self.render_project_filter(true, cx))
-      .children(self.render_limit_alert(cx))
-      .child(actions)
+    h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).children(self.render_limit_alert(cx)).child(actions)
+  }
+
+  /// The button beside the project filter: a menu of the statuses, each with how many threads of the list stand in it, any number of
+  /// which can be chosen. It is tinted while a choice limits the list.
+  fn render_status_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    // Counted over what the tab, the search and the projects leave, so a number says what choosing that status lists.
+    let listed = self.navigator_sessions(cx);
+    let counts = Status::ALL.map(|status| (status, listed.iter().filter(|session| session.status == status).count()));
+    let chosen = self.navigator_statuses.clone();
+    let tint = if chosen.is_empty() { cx.theme().muted_foreground } else { cx.theme().primary };
+    // The names in the order a conversation goes through them, so that the tooltip reads the same however they were chosen.
+    let names: Vec<&str> = Status::ALL.into_iter().filter(|status| chosen.contains(status)).map(Status::title).collect();
+    let tooltip: SharedString = if names.is_empty() { "Status".into() } else { format!("Status: {}", names.join(", ")).into() };
+    let workspace = cx.entity();
+    Button::new("navigator-status-filter")
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .icon(Icon::empty().path("icons/circle-dashed.svg").text_color(tint))
+      .tooltip(tooltip)
+      .accessibility_label("Status")
+      .native_dropdown_menu(move |menu, _, _| {
+        let all = workspace.clone();
+        let mut menu = menu.check_side(gpui_kit::component::Side::Right).item(
+          PopupMenuItem::new("All statuses").checked(chosen.is_empty()).on_click(move |_, _, cx| {
+            all.update(cx, |this, cx| {
+              this.navigator_statuses.clear();
+              cx.notify();
+            })
+          }),
+        );
+        menu = menu.separator();
+        for (status, count) in counts {
+          let workspace = workspace.clone();
+          menu =
+            menu.item(PopupMenuItem::new(format!("{}  ({count})", status.title())).checked(chosen.contains(&status)).on_click(move |_, _, cx| {
+              workspace.update(cx, |this, cx| {
+                // A second click on a status takes it out of the choice again.
+                if !this.navigator_statuses.remove(&status) {
+                  this.navigator_statuses.insert(status);
+                }
+                cx.notify();
+              })
+            }));
+        }
+        menu
+      })
   }
 
   /// The search field, with the project filter under it.
@@ -313,8 +356,8 @@ impl Workspace {
     })
   }
 
-  /// The cards of the sessions of every project that the search, the project filter and the tab leave, newest first.
-  fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+  /// The sessions of every project that the search, the project filter and the tab leave, in no particular order.
+  fn navigator_sessions(&self, cx: &App) -> Vec<Session> {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
     sessions.retain(|session| {
@@ -324,6 +367,14 @@ impl Workspace {
         && session.archived == self.navigator_archived
         && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
     });
+    sessions
+  }
+
+  /// The cards of those sessions that have one of the chosen statuses, newest first.
+  fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let mut sessions = self.navigator_sessions(cx);
+    // No chosen status limits nothing.
+    sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status));
     sessions.sort_by_key(|session| session.idle);
     // A heading opens each stretch of time, so that the list can be scanned.
     let muted = cx.theme().muted_foreground;

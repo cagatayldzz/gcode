@@ -108,6 +108,13 @@ CycloneDX SBOM, signs build provenance for all of them and publishes. The assets
 
 Check where a download came from with `gh attestation verify <file> --repo <owner>/<repository>`.
 
+### Warnings become issues
+
+After a successful publication the **Report warnings** job (`scripts/release/report-warnings.sh`) reads the logs of the run and opens one
+issue, labelled `log`, for every distinct warning, listing the jobs that showed it. A warning with an open issue, or one closed as *not
+planned*, is not opened again. A run opens at most 20 issues, and a failure of this job does not fail the release. By hand:
+`bash scripts/release/report-warnings.sh [--dry-run] <run-id>`.
+
 ### Jobs that get no runner
 
 Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and **Release** in two ways:

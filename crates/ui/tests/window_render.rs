@@ -2248,6 +2248,7 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
+    assert!(window.try_find("navigator-status-filter").is_some(), "the status filter is beside it");
     assert!(window.try_find("usage-open").is_some(), "the usage button is in the header");
     assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
     window.click("threads-add", cx);
