@@ -9,19 +9,11 @@ pub(super) fn threads_dir() -> PathBuf {
   ws_storage::data_dir().join("threads")
 }
 
-/// The conversations the last change touched, each with the state to put back.
-pub(super) type Undo = Vec<(Entity<crate::chat::Chat>, UndoChange)>;
+/// The conversation the last change touched, and whether it was archived before.
+pub(super) type Undo = (Entity<crate::chat::Chat>, bool);
 
 /// Identifies the notification that offers the undo, so that a newer change replaces the offer of the one before it.
 struct UndoOffer;
-
-/// The state a conversation had before the change.
-pub(super) enum UndoChange {
-  /// Whether it was archived.
-  Archived(bool),
-  /// The column the user had chosen, if any.
-  Status(Option<ws_conversation::Status>),
-}
 
 /// How long the offer to take a change back stays.
 const UNDO_SECONDS: u64 = 8;
@@ -32,33 +24,7 @@ impl Workspace {
     let before = chat.read(cx).conversation.archived;
     chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
     let message = if archived { "Archived" } else { "Restored" };
-    self.offer_undo(message.into(), vec![(chat, UndoChange::Archived(before))], window, cx);
-  }
-
-  /// Puts a conversation in a column the user chose and offers to take that back.
-  pub(super) fn set_chat_status(
-    &mut self,
-    chat: Entity<crate::chat::Chat>,
-    status: ws_conversation::Status,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-  ) {
-    let before = chat.read(cx).chosen_status();
-    chat.update(cx, |chat, cx| chat.set_status(status, cx));
-    self.offer_undo(format!("Moved to {}", status.title()).into(), vec![(chat, UndoChange::Status(before))], window, cx);
-  }
-
-  /// Approves several conversations at once; one offer takes all of them back.
-  pub(super) fn approve_chats(&mut self, chats: Vec<Entity<crate::chat::Chat>>, window: &mut Window, cx: &mut Context<Self>) {
-    let changes: Vec<_> = chats
-      .into_iter()
-      .map(|chat| {
-        let before = chat.read(cx).chosen_status();
-        chat.update(cx, |chat, cx| chat.set_status(chat.conversation.approved(), cx));
-        (chat, UndoChange::Status(before))
-      })
-      .collect();
-    self.offer_undo(format!("Approved {}", changes.len()).into(), changes, window, cx);
+    self.offer_undo(message.into(), (chat, before), window, cx);
   }
 
   /// Says what changed in a notification with an Undo button; it goes by itself after a few seconds, or when another change replaces it.
@@ -87,13 +53,8 @@ impl Workspace {
   fn undo_navigator_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self._navigator_undo_expiry = None;
     window.remove_notification::<UndoOffer>(cx);
-    let Some(changes) = self.navigator_undo.take() else { return };
-    for (chat, change) in changes {
-      chat.update(cx, |chat, cx| match change {
-        UndoChange::Archived(archived) => chat.set_archived(archived, cx),
-        UndoChange::Status(status) => chat.restore_status(status, cx),
-      });
-    }
+    let Some((chat, archived)) = self.navigator_undo.take() else { return };
+    chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
     cx.notify();
   }
 
@@ -134,8 +95,10 @@ impl Workspace {
   }
 
   /// Opens the window for a new conversation in the project chosen in the project menu, else in the open project. With no project at
-  /// all it belongs to none, and so it does when "No project" is the one chosen. The project is put on its main branch.
+  /// all it belongs to none, and so it does when "No project" is the one chosen. The project is put on its main branch. A message that
+  /// is being written stays in the list as a draft, and the window starts empty.
   pub(super) fn new_thread(&mut self, _: &crate::NewThread, window: &mut Window, cx: &mut Context<Self>) {
+    self.set_draft_aside(window, cx);
     // A single chosen project is the one; with several chosen, or none, the open project is.
     let chosen = match self.navigator_project_filter.as_slice() {
       [only] => Some(only.clone()),

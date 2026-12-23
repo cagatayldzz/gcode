@@ -79,6 +79,7 @@ mod accounts;
 mod activity;
 mod approvals;
 mod automations;
+mod branch_conflicts;
 mod branches;
 mod browser_pane;
 mod changes;
@@ -92,12 +93,14 @@ mod commit_graph;
 mod composer;
 mod composer_places;
 mod device_pane;
+mod drafts;
 mod drawer;
 mod editor_save;
 mod editor_split;
 mod entries;
 mod extension_views;
 mod file_actions;
+mod folder_claims;
 mod git;
 mod git_maintenance;
 mod git_panel;
@@ -482,6 +485,11 @@ pub struct Workspace {
   composer_input: Entity<TextareaState>,
   /// The pictures dropped on the window of a new conversation, shown above its text until the conversation starts.
   composer_images: Vec<PathBuf>,
+  /// The messages for new conversations that were not sent yet, listed as drafts until they start a conversation.
+  thread_drafts: Vec<ws_conversation::ThreadDraft>,
+  /// The drafts whose files are out of date, and the task that writes them once typing pauses.
+  unsaved_drafts: HashSet<String>,
+  draft_writer: Option<Task<()>>,
   /// The field that filters the models in the card of the model button of the new conversation.
   composer_model_search: Entity<InputState>,
   /// The conversations with assistants, the latest saved first, and the one on screen.
@@ -654,6 +662,10 @@ pub struct Workspace {
   commit_generation: Option<commit_box::CommitGeneration>,
   /// The conversations whose work is being committed to a branch or merged, by id, with the job.
   branch_jobs: HashMap<String, Task<()>>,
+  /// Tells apart what the conversations of each folder change in it.
+  folder_claims: HashMap<PathBuf, folder_claims::FolderClaims>,
+  /// The merge conflicts that assistants are combining, by the id of the conversation.
+  branch_conflicts: HashMap<String, branch_conflicts::PendingConflicts>,
   /// Finds a branch name for each conversation that has none; `None` while all have one.
   naming_branches: Option<Task<()>>,
   /// The push, pull or fetch that is running.
@@ -883,6 +895,9 @@ impl Workspace {
       composer: None,
       composer_input: composer_input.clone(),
       composer_images: Vec::new(),
+      thread_drafts: Vec::new(),
+      unsaved_drafts: HashSet::new(),
+      draft_writer: None,
       composer_model_search: composer_model_search.clone(),
       chats: Vec::new(),
       shown_chat: None,
@@ -986,6 +1001,8 @@ impl Workspace {
       project_status_read: None,
       commit_generation: None,
       branch_jobs: HashMap::new(),
+      folder_claims: HashMap::new(),
+      branch_conflicts: HashMap::new(),
       naming_branches: None,
       remote_work: None,
       remote_task: None,
@@ -1010,6 +1027,8 @@ impl Workspace {
       _backup_events: Self::listen_to_backups(window, cx),
       _placement_on_quit: cx.on_app_quit(|this, cx| {
         this.save_placement_now();
+        // The last words typed may still wait for the pause that saves them.
+        this.flush_drafts(cx);
         // Searches and other board jobs stop with the app.
         this.jobs.shutdown();
         for editor in this.editor_panels() {
@@ -1049,6 +1068,8 @@ impl Workspace {
             cx.notify();
           }
         }),
+        // Every change of the message, typed or put in by the app, is kept in its draft. Observing covers both kinds.
+        cx.observe(&composer_input, |this, _, cx| this.keep_draft(cx)),
         cx.subscribe_in(&composer_input, window, |this, _, event: &InputEvent, window, cx| {
           // Enter starts the conversation, as it sends a message in one; Shift+Enter only adds a line break.
           if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
@@ -1242,6 +1263,7 @@ impl Workspace {
     this.sync_projects(window, cx);
     // Worktrees among the projects are not rows of their own in the navigator.
     this.load_chats(window, cx);
+    this.load_thread_drafts(cx);
     this._automations = Some(Self::watch_automations(window, cx));
     this.refresh_after_change(cx);
     this.warm_index(cx);

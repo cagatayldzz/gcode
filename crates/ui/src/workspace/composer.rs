@@ -27,6 +27,8 @@ use ws_storage::{AgentAccount, AgentPreferences};
 /// The choices of the conversation being written.
 pub(super) struct Composer {
   pub project: PathBuf,
+  /// The draft the message is kept in; `None` until something is written.
+  pub draft: Option<String>,
   /// The id of the chosen assistant.
   pub assistant: String,
   /// The chosen model and mode of the assistant; `None` leaves them to it.
@@ -63,8 +65,13 @@ impl Workspace {
     }
   }
 
-  /// Opens the window for a new conversation in `project`.
+  /// Opens the window for a new conversation in `project`. While one is being written this only moves it to that project; otherwise the
+  /// window starts empty, since what was written before is a draft of its own.
   pub(super) fn open_composer(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.composer.is_none() {
+      self.empty_composer(window, cx);
+    }
+    let draft = self.composer.as_ref().and_then(|composer| composer.draft.clone());
     let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
     // Another project is chosen without closing what is open around the box; the drawer's shells belong to the project, so it closes.
     let side_open = self.composer.as_ref().is_some_and(|composer| composer.side_open);
@@ -82,6 +89,7 @@ impl Workspace {
     self.leave_settings();
     self.composer = Some(Composer {
       project,
+      draft,
       assistant,
       model,
       mode,
@@ -94,6 +102,8 @@ impl Workspace {
       side_open,
       card_open,
     });
+    // The draft follows to the chosen project.
+    self.keep_draft(cx);
     let input = self.composer_input.clone();
     window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
     cx.notify();
@@ -251,11 +261,12 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Leaves the window of a new conversation and empties its message.
+  /// Leaves the window of a new conversation, whose message was sent: its draft has become the conversation.
   fn clear_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.composer = None;
-    self.composer_images.clear();
-    self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
+    if let Some(draft) = self.composer.take().and_then(|composer| composer.draft) {
+      self.forget_draft(&draft, cx);
+    }
+    self.empty_composer(window, cx);
   }
 
   /// What the card of the model offers in the window of a new conversation, with what the box has chosen.
@@ -330,6 +341,8 @@ impl Workspace {
       CardAction::ShowMore => composer.card.more = true,
       CardAction::Favorite(_) | CardAction::AddAgent => {}
     }
+    // The choices belong to the draft as much as its words.
+    self.keep_draft(cx);
     cx.notify();
   }
 
@@ -505,6 +518,7 @@ impl Workspace {
                 if let Some(composer) = &mut this.composer {
                   composer.account = Some(id.clone());
                 }
+                this.keep_draft(cx);
                 cx.notify();
               })
             }));

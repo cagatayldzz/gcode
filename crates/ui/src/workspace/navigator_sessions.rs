@@ -359,6 +359,8 @@ impl Workspace {
     // A conversation shows the branch of its own work, whatever the folder has checked out; a terminal works on the checked-out one.
     let branch: Option<SharedString> = match (&session.target, &self.git) {
       (Target::Chat(chat), _) => chat.read(cx).conversation.own_branch().map(|name| name.to_owned().into()),
+      // A draft gets a branch of its own when it starts, so until then its assistant stands there.
+      (Target::Draft(_), _) => None,
       (_, Some(git)) if self.projects.active.as_ref() == Some(&session.root) => Some(git.branch.clone().into()),
       _ => self.project_branches.get(&session.root).cloned().map(Into::into),
     };
@@ -366,12 +368,14 @@ impl Workspace {
     let id = SharedString::from(match &session.target {
       Target::Chat(chat) => format!("nav-session-chat-{}", chat.entity_id()),
       Target::Terminal { pane, .. } => format!("nav-session-pane-{}", pane.entity_id()),
+      Target::Draft(id) => format!("nav-session-draft-{id}"),
     });
     let here = match &session.target {
       Target::Chat(chat) => self.shown_chat.as_ref() == Some(chat),
       Target::Terminal { .. } => false,
+      Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, age, archived, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, status, awaits, age, archived, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
@@ -384,12 +388,13 @@ impl Workspace {
         Icon::empty().path(icon).size_4().text_color(tint).into_any_element()
       }
     };
-    // The corner of the card: that it waits for the user, or else how long ago it last did anything. While the assistant works its
-    // spinner says so by itself.
+    // The corner of the card: that it was not started yet, that it waits for the user, or else how long ago it last did anything.
+    // While the assistant works its spinner says so by itself.
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
+      _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
+      _ if awaits => (Some("Review".into()), cx.theme().primary),
       Status::Working => (None, muted),
-      Status::Approval => (Some("Review".into()), cx.theme().primary),
-      Status::Draft | Status::Changed | Status::Branched | Status::Done | Status::Merged => (Some(age.clone().into()), muted),
+      _ => (Some(age.clone().into()), muted),
     };
     // The icons of the second line: a folder, or a speech bubble for a conversation without a project; then a branch, or the
     // assistant's sparkles where no branch is known and its name stands there instead.
@@ -437,7 +442,7 @@ impl Workspace {
       }
     };
     let (open_target, open_root) = (target.clone(), root.clone());
-    // A right click: the project's settings, and for a conversation its deletion.
+    // A right click: the project's settings, and for a conversation or a draft its deletion.
     let menu = {
       let workspace = cx.entity();
       // What can be copied of a conversation: its id names it to another one, which then reads it.
@@ -446,8 +451,9 @@ impl Workspace {
           let conversation = &chat.read(cx).conversation;
           Some((conversation.id.clone(), conversation.folder.display().to_string()))
         }
-        Target::Terminal { .. } => None,
+        Target::Terminal { .. } | Target::Draft(_) => None,
       };
+      let draft = if let Target::Draft(id) = &target { Some(id.clone()) } else { None };
       let copied_branch = branch.clone();
       let (settings_root, chat) = (root.clone(), if let Target::Chat(chat) = &target { Some(chat.clone()) } else { None });
       move |menu: crate::menu::Menu, window: &mut Window, cx: &mut App| {
@@ -458,6 +464,18 @@ impl Workspace {
             .icon(Icon::empty().path("icons/settings.svg"))
             .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_project_modal(settings_root.clone(), window, cx))),
         );
+        // Nothing of a draft can be archived or copied yet; it can only be thrown away.
+        let menu = match draft.clone() {
+          Some(draft) => {
+            let workspace = workspace.clone();
+            menu.separator().item(
+              PopupMenuItem::new("Delete draft")
+                .icon(Icon::empty().path("icons/trash.svg"))
+                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_draft(draft.clone(), window, cx))),
+            )
+          }
+          None => menu,
+        };
         match chat.clone() {
           Some(chat) => {
             let workspace = workspace.clone();
@@ -557,6 +575,7 @@ impl Workspace {
       )
       .on_click(cx.listener(move |this, _, window, cx| match &open_target {
         Target::Chat(chat) => this.show_chat(chat, window, cx),
+        Target::Draft(id) => this.open_draft(id, window, cx),
         Target::Terminal { tab, pane } => this.open_listed_terminal(open_root.clone(), *tab, pane, window, cx),
       }))
       // The details come up at the right of the card, level with its top and a little apart, whichever part of it the pointer is on.

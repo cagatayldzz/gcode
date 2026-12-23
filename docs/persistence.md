@@ -21,6 +21,7 @@ Everything gCode owns lives in one data directory:
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
+├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── attachments/<time>-<name>   copies of the pictures dropped on a message box, so that a sent message still shows them after the dropped file is gone
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
 ├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)
@@ -153,6 +154,7 @@ editor as an unsaved edit.
   "preview_editors": true,
   "hide_minimap": false,
   "commit_instructions": null,
+  "branch_after_turn": true,
   "check_updates": true,
   "conventional_commits": false,
   "terminal_scrollback": 10000,

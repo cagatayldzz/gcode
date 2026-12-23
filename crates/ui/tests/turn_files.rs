@@ -1,0 +1,26 @@
+//! Which changes wait for the commit at the end of a turn.
+
+#[path = "../src/turn_files.rs"]
+mod turn_files;
+
+use std::path::Path;
+use turn_files::TurnParts;
+use ws_git::Part;
+
+/// A change of a file; what it holds does not matter here.
+fn part(file: &str) -> Part {
+  Part { file: file.into(), before: None, after: None }
+}
+
+/// Changes made while a commit runs wait for the next one, and those of a commit that failed are offered again.
+#[test]
+fn changes_wait_until_a_commit_took_them() {
+  let mut parts = TurnParts::default();
+  parts.add(vec![part("a.rs"), part("b.rs")]);
+  let taken = parts.pending();
+  parts.add(vec![part("b.rs")]);
+  assert_eq!(parts.pending().len(), 3, "nothing is committed yet");
+  parts.committed(&taken);
+  assert_eq!(parts.pending(), [part("b.rs")]);
+  assert!(parts.holds(Path::new("/project/b.rs")) && !parts.holds(Path::new("/project/a.rs")));
+}

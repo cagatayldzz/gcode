@@ -112,6 +112,7 @@ pub use theme::{contrast_of, contrast_ratio, palette_contrast};
 mod tool_updates;
 pub use tool_updates::enable_tool_updates;
 mod trust_list;
+mod turn_files;
 mod updates;
 mod usage_window;
 mod word_select;

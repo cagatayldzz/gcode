@@ -9,54 +9,42 @@ use std::{
 };
 
 /// Seconds since the epoch.
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
-/// Where a conversation stands on its way from talk to merged work. The serde aliases read the statuses of earlier versions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// Where a conversation stands on its way from a first draft to merged work. It follows from what happened; nobody sets it by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Status {
-  /// Talk so far: no code was changed.
-  #[serde(alias = "todo", alias = "backlog")]
+  /// Something was written, but nothing was sent yet.
   Draft,
   /// The assistant is at work.
-  #[serde(alias = "in-progress")]
   Working,
-  /// It changed code, and the user approved all of it; the work goes on until the user calls it done.
-  Changed,
-  /// There are code changes the user has not approved, or the assistant asks for permission: the user's turn.
-  #[serde(alias = "in-review")]
+  /// The assistant asks for permission and goes on once the user answered.
   Approval,
-  /// Its work is committed to a branch, before the user calls it done.
-  Branched,
-  /// The user called it finished, which makes its work ready to merge.
-  Done,
-  /// Its work was merged.
+  /// It changed code, and the user's approval is awaited.
+  Changed,
+  /// The user approved the code, and it is being merged.
   Merged,
+  /// Its work was merged, or it was talk that changed no code. A new message starts over.
+  Done,
 }
 
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 7] = [Self::Draft, Self::Working, Self::Changed, Self::Approval, Self::Branched, Self::Done, Self::Merged];
+  pub const ALL: [Self; 6] = [Self::Draft, Self::Working, Self::Approval, Self::Changed, Self::Merged, Self::Done];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
     match self {
       Self::Draft => "Draft",
       Self::Working => "Working",
-      Self::Changed => "Code changed",
       Self::Approval => "Needs approval",
-      Self::Branched => "On branch",
+      Self::Changed => "Code changed",
       Self::Merged => "Merged",
       Self::Done => "Done",
     }
-  }
-
-  /// Whether the conversation waits for the user to look at it.
-  pub fn awaits_user(self) -> bool {
-    self == Self::Approval
   }
 }
 
@@ -73,6 +61,18 @@ pub struct WorkBranch {
 
 /// The tools that write a file; their one-line summary is the file's path.
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+/// The tools that change no file, so that the folder need not be looked at after them. Any other tool may have run a command.
+const READERS: [&str; 9] = ["Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch", "TodoWrite", "ToolSearch", "AskUserQuestion"];
+
+/// Where a finished tool call may have changed files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+  /// In this file (absolute) only.
+  File(PathBuf),
+  /// Anywhere: it ran a command or another assistant.
+  Folder,
+}
 
 /// The files written by the tool calls among these items, each once; `folder` is where the conversation works.
 pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
@@ -91,7 +91,7 @@ pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
 const WITHDRAWN_NOTE: &str = "(The user sent their previous message by mistake and took it back. Disregard it and anything you answered to it.)";
 
 /// The name a conversation takes from its first message.
-fn title_of(message: &str) -> String {
+pub(crate) fn title_of(message: &str) -> String {
   message.lines().next().unwrap_or_default().chars().take(80).collect()
 }
 
@@ -136,12 +136,13 @@ pub struct Conversation {
   pub updated: u64,
   /// The assistant changed code that was not merged yet.
   pub changed: bool,
-  /// Some of the changed code is newer than the user's last approval.
-  pub pending: bool,
   /// Files that changed while its commands ran, which no writing tool named.
   pub touched: Vec<PathBuf>,
-  /// The status the user chose; `None` follows what the conversation is doing.
-  pub status: Option<Status>,
+  /// Its files (absolute) with changes that are not on its branch yet. `None` before anybody kept count: then it is all of them.
+  pub loose: Option<Vec<PathBuf>>,
+  /// The status versions before saved, which the user could choose. It is only read, to tell work they had merged.
+  #[serde(rename = "status", skip_serializing)]
+  pub earlier_status: Option<String>,
   /// The branch its work was last committed to.
   pub branch: Option<WorkBranch>,
   /// The name kept for the branch of its work, from the start on; Git gets the branch with the first commit to it.
@@ -154,6 +155,9 @@ pub struct Conversation {
   pub allowed_tools: BTreeSet<String>,
   #[serde(skip)]
   pub working: bool,
+  /// The user approved the work and it is on its way to the base.
+  #[serde(skip)]
+  pub merging: bool,
   /// The reply as far as it has arrived.
   #[serde(skip)]
   pub writing: String,
@@ -182,15 +186,6 @@ impl Conversation {
     }
     self.items.push(Item::User { text: message.to_string(), at: now() });
     (self.working, self.unseen, self.updated) = (true, false, now());
-    // Going on with it takes it out of the column it was put in. A column past the approval accepted what was there, so only what
-    // comes now needs another one; merged work is behind the conversation altogether.
-    if matches!(self.status, Some(Status::Changed | Status::Branched | Status::Done | Status::Merged)) {
-      self.pending = false;
-    }
-    if self.status == Some(Status::Merged) {
-      self.changed = false;
-    }
-    self.status = None;
   }
 
   /// Where the last message of the user stands, while it can still be taken back: once a tool ran for it, what it did stays.
@@ -225,36 +220,85 @@ impl Conversation {
     std::mem::take(&mut self.withdrawn).then_some(WITHDRAWN_NOTE)
   }
 
-  /// Where the conversation stands. A question for permission and running work say so themselves; otherwise the user's choice
-  /// counts, else new code waits for approval, and a conversation that changed none is a draft.
+  /// Where the conversation stands, from what it is doing and what became of its work.
   pub fn board_status(&self) -> Status {
+    // Asked first: the turn goes on while the assistant waits for the answer.
     if !self.waiting.is_empty() {
-      return Status::Approval;
-    }
-    if self.working {
-      return Status::Working;
-    }
-    match self.status {
-      Some(status) => status,
-      None if self.pending => Status::Approval,
-      None if self.open_branch().is_some() => Status::Branched,
-      None if self.changed => Status::Changed,
-      None => Status::Draft,
-    }
-  }
-
-  /// Where the user's approval takes it: approved code stays open for more work, and talk has nothing left to do.
-  pub fn approved(&self) -> Status {
-    if self.changed {
+      Status::Approval
+    } else if self.working {
+      Status::Working
+    } else if self.merging {
+      Status::Merged
+    } else if self.unmerged() {
       Status::Changed
+    } else if self.items.is_empty() {
+      Status::Draft
     } else {
       Status::Done
     }
   }
 
-  /// Whether its work can be merged: only once the user called it done, and only when there is some.
+  /// Whether the user has to act: to approve changed code, or to answer a question for permission.
+  pub fn awaits_user(&self) -> bool {
+    matches!(self.board_status(), Status::Approval | Status::Changed)
+  }
+
+  /// Whether it has work that was not merged.
+  pub fn unmerged(&self) -> bool {
+    self.changed || self.open_branch().is_some()
+  }
+
+  /// Whether the user can approve its work, which merges it.
   pub fn mergeable(&self) -> bool {
-    self.board_status() == Status::Done && (self.changed || self.open_branch().is_some())
+    self.board_status() == Status::Changed
+  }
+
+  /// Its work is merged, or there was nothing to merge: the conversation is done. One that went on meanwhile stays at work, and only
+  /// its branch is closed.
+  pub fn settle(&mut self) {
+    if let Some(branch) = &mut self.branch {
+      branch.merged = true;
+    }
+    if !self.working {
+      self.changed = false;
+      self.touched.clear();
+      self.loose = Some(Vec::new());
+    }
+  }
+
+  /// The files with changes that are not on its branch yet.
+  pub fn loose_files(&self) -> Vec<PathBuf> {
+    match &self.loose {
+      Some(files) => files.clone(),
+      // Saved by a version that kept no count, or new: what is on a branch was committed by the user.
+      None if self.unmerged() && self.open_branch().is_none() => self.own_files(),
+      None => Vec::new(),
+    }
+  }
+
+  /// Notes that these files wait to be committed.
+  fn loosen(&mut self, files: &[PathBuf]) {
+    let mut loose = self.loose_files();
+    for file in files {
+      if !loose.contains(file) {
+        loose.push(file.clone());
+      }
+    }
+    self.loose = Some(loose);
+  }
+
+  /// Where the tool call with this id may have changed files; `None` when it cannot have.
+  pub fn reach(&self, id: &str) -> Option<Reach> {
+    let found = self.items.iter().rev().find_map(|item| match item {
+      Item::Tool { id: tool, name, summary, failed, .. } if tool == id => Some((name.as_str(), summary, *failed)),
+      _ => None,
+    });
+    match found? {
+      (name, _, _) if READERS.contains(&name) => None,
+      // A command that failed may still have changed something before it did.
+      (name, file, failed) if WRITERS.contains(&name) => (!failed).then(|| Reach::File(self.folder.join(file))),
+      _ => Some(Reach::Folder),
+    }
   }
 
   /// Takes in files (absolute) that changed during a turn without a writing tool naming them.
@@ -262,7 +306,8 @@ impl Conversation {
     if files.is_empty() {
       return;
     }
-    (self.changed, self.pending) = (true, true);
+    self.changed = true;
+    self.loosen(&files);
     for file in files {
       if !self.touched.contains(&file) {
         self.touched.push(file);
@@ -275,11 +320,6 @@ impl Conversation {
     let mut files = self.written_files();
     files.extend(self.touched.iter().filter(|file| !files.contains(file)).cloned().collect::<Vec<_>>());
     files
-  }
-
-  /// Whether a tool ran since the user's last message: without one no file can have changed.
-  pub fn used_tools(&self) -> bool {
-    self.last_turn().iter().any(|item| matches!(item, Item::Tool { .. }))
   }
 
   /// What happened since the user's last message, that message included.
@@ -373,14 +413,17 @@ impl Conversation {
     self.waiting.clear();
     // Only files inside the working folder are code: an assistant also writes notes of its own elsewhere.
     // Only this turn counts, so that work approved or merged before does not ask again.
-    if written_in(self.last_turn(), &self.folder).iter().any(|path| path.starts_with(&self.folder)) {
-      (self.changed, self.pending) = (true, true);
+    let mut written = written_in(self.last_turn(), &self.folder);
+    written.retain(|path| path.starts_with(&self.folder));
+    if !written.is_empty() {
+      self.loosen(&written);
+      self.changed = true;
     }
   }
 }
 
 /// A new conversation's id: a random UUID (version 4), so that it can be told apart from any other number in a message.
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
   let mut bytes = [0u8; 16];
   // Without the system's random source the time still keeps two conversations of one computer apart.
   if getrandom::fill(&mut bytes).is_err() {
@@ -413,15 +456,20 @@ fn renumber(folder: &Path, mut conversation: Conversation) -> Conversation {
 
 /// Writes a conversation to its file in `folder`, readable by the user only, replacing it whole.
 pub fn save(folder: &Path, conversation: &Conversation) -> Result<(), String> {
+  write_file(folder, &conversation.id, conversation)
+}
+
+/// Writes `value` to the file named after `id`: first beside the target, then in its place, so that a file is never half written.
+pub(crate) fn write_file(folder: &Path, id: &str, value: &impl Serialize) -> Result<(), String> {
   let write = || -> std::io::Result<()> {
     std::fs::create_dir_all(folder)?;
-    let target = folder.join(format!("{}.json", conversation.id));
+    let target = folder.join(format!("{id}.json"));
     let partial = target.with_extension("partial");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(&partial)?, &serde_json::to_vec(conversation)?)?;
+    std::io::Write::write_all(&mut options.open(&partial)?, &serde_json::to_vec(value)?)?;
     std::fs::rename(partial, target)
   };
   write().map_err(|error| error.to_string())
@@ -437,7 +485,13 @@ pub fn load_all(folder: &Path) -> Vec<Conversation> {
     .collect::<Vec<_>>()
     // The folder is read before any file is renamed, so that a renamed one is not met twice.
     .into_iter()
-    .map(|conversation| renumber(folder, conversation))
+    .map(|mut conversation: Conversation| {
+      // Versions before kept merged work marked as changed and told it by the status.
+      if conversation.earlier_status.take().as_deref() == Some("merged") {
+        conversation.settle();
+      }
+      renumber(folder, conversation)
+    })
     .collect();
   found.sort_by_key(|conversation| std::cmp::Reverse(conversation.updated));
   found

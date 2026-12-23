@@ -1,5 +1,6 @@
 //! A conversation with an assistant that reads and writes one JSON object per line. Nothing here knows about the interface.
 
+mod draft;
 mod history;
 mod process;
 mod protocol;
@@ -7,6 +8,7 @@ mod reference;
 mod transcript;
 mod usage;
 
+pub use draft::{load_drafts, save_draft, ThreadDraft};
 pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, Agent, Cache, Cost, Entry, Report, Sum, Tokens};
 pub use process::{Process, Start};
 pub use protocol::{
@@ -14,5 +16,5 @@ pub use protocol::{
   Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
 pub use reference::with_references;
-pub use transcript::{load_all, remove, save, written_in, Conversation, Item, Status, WorkBranch};
+pub use transcript::{load_all, remove, save, written_in, Conversation, Item, Reach, Status, WorkBranch};
 pub use usage::{current_limit, parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};

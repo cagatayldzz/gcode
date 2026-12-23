@@ -12,8 +12,9 @@ use crate::{
 };
 use ws_conversation::Status;
 
-/// The sections of the page from top to bottom: what waits for the user, what is under way, then what is finished.
-const SECTIONS: [Status; 7] = [Status::Approval, Status::Working, Status::Changed, Status::Branched, Status::Draft, Status::Done, Status::Merged];
+/// The sections of the page from top to bottom: what waits for the user, what is under way, then what is finished. The list at the
+/// right has the statuses in the order a conversation goes through them.
+const SECTIONS: [Status; 6] = [Status::Approval, Status::Changed, Status::Working, Status::Merged, Status::Draft, Status::Done];
 
 // The page, its queue and the actions on it.
 impl Workspace {
@@ -31,10 +32,14 @@ impl Workspace {
     sessions
   }
 
-  /// The sessions that wait for the user, in the order shown.
+  /// The sessions that wait for the user, in the order shown. The keys leave out those in a folded section and those of another status
+  /// than the one chosen at the right: nobody sees which row they would act on.
   fn approval_queue(&self, cx: &App) -> Vec<Session> {
     let mut queue = self.board_sessions(cx);
-    queue.retain(|session| session.status.awaits_user());
+    queue
+      .retain(|session| session.awaits && !self.activity_folded.contains(&session.status) && Self::in_status(session.status, self.activity_status));
+    // Stable, so that the newest stay first in each section.
+    queue.sort_by_key(|session| SECTIONS.iter().position(|status| *status == session.status));
     queue
   }
 
@@ -46,10 +51,6 @@ impl Workspace {
 
   /// Moves the choice through the queue.
   fn move_approval(&mut self, step: isize, cx: &mut Context<Self>) {
-    // The keys leave a folded queue alone: nobody sees which row they would act on.
-    if self.activity_folded.contains(&Status::Approval) {
-      return;
-    }
     let queue = self.approval_queue(cx);
     let at = self.selected_at(&queue).saturating_add_signed(step).min(queue.len().saturating_sub(1));
     self.activity_selected = queue.get(at).map(|session| Self::session_id(&session.target));
@@ -66,12 +67,8 @@ impl Workspace {
     self.move_approval(-1, cx);
   }
 
-  /// Approves the chosen row and moves to the one after it.
+  /// Approves the chosen row, which merges its work, and moves to the one after it.
   pub(super) fn approve_selected(&mut self, _: &crate::ApproveConversation, window: &mut Window, cx: &mut Context<Self>) {
-    // The keys leave a folded queue alone: nobody sees which row they would act on.
-    if self.activity_folded.contains(&Status::Approval) {
-      return;
-    }
     let queue = self.approval_queue(cx);
     let at = self.selected_at(&queue);
     let Some(Session { target: Target::Chat(chat), .. }) = queue.get(at) else { return };
@@ -81,40 +78,7 @@ impl Workspace {
     }
     let next = queue.get(at + 1).or_else(|| at.checked_sub(1).and_then(|before| queue.get(before)));
     self.activity_selected = next.map(|session| Self::session_id(&session.target));
-    self.approve_chat(chat.clone(), window, cx);
-  }
-
-  /// Approves one conversation: its new code is accepted, and talk without code is done.
-  fn approve_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
-    let status = chat.read(cx).conversation.approved();
-    self.set_chat_status(chat, status, window, cx);
-  }
-
-  /// Applies the status chosen in a conversation. Approving the one in the drawer goes on to the next that waits, so that a queue is
-  /// worked off without going back to the list.
-  pub(super) fn judge_chat(&mut self, chat: Entity<Chat>, status: Status, window: &mut Window, cx: &mut Context<Self>) {
-    // These two change the repository, so a dialog asks first and the status follows once Git is done.
-    match status {
-      Status::Branched => return self.ask_to_branch(chat, window, cx),
-      Status::Merged => return self.ask_to_merge(chat, window, cx),
-      _ => {}
-    }
-    let shown = Self::session_id(&Target::Chat(chat.clone()));
-    let queue = self.approval_queue(cx);
-    self.set_chat_status(chat, status, window, cx);
-    // One that is done stays in the drawer, where it can be merged.
-    let at = queue.iter().position(|session| Self::session_id(&session.target) == shown);
-    let Some(at) = at.filter(|_| status == Status::Changed && self.activity_drawer.as_ref() == Some(&shown)) else { return };
-    let next = queue.get(at + 1).or_else(|| queue.first());
-    match next.filter(|session| Self::session_id(&session.target) != shown) {
-      Some(session) => {
-        let id = Self::session_id(&session.target);
-        self.clear_drawer_actions(cx);
-        self.activity_selected = Some(id.clone());
-        self.open_activity_drawer(id, &session.target, window, cx);
-      }
-      None => self.close_activity_drawer(window, cx),
-    }
+    self.ask_to_merge(chat.clone(), window, cx);
   }
 
   /// Puts the drawer away with its key.
@@ -128,10 +92,6 @@ impl Workspace {
 
   /// Opens the chosen row's conversation beside the list.
   pub(super) fn open_selected_approval(&mut self, _: &crate::OpenApproval, window: &mut Window, cx: &mut Context<Self>) {
-    // The keys leave a folded queue alone: nobody sees which row they would act on.
-    if self.activity_folded.contains(&Status::Approval) {
-      return;
-    }
     let queue = self.approval_queue(cx);
     if let Some(session) = queue.get(self.selected_at(&queue)) {
       self.open_activity_drawer(Self::session_id(&session.target), &session.target, window, cx);
@@ -220,7 +180,7 @@ impl Workspace {
     let id = Self::session_id(&session.target);
     let (requests, chat) = match &session.target {
       Target::Chat(chat) => (chat.read(cx).conversation.waiting.clone(), Some(chat.clone())),
-      Target::Terminal { .. } => (Vec::new(), None),
+      Target::Terminal { .. } | Target::Draft(_) => (Vec::new(), None),
     };
     let permissions: Vec<Div> =
       chat.as_ref().map(|chat| requests.iter().map(|request| Self::render_permission(chat, request, cx)).collect()).unwrap_or_default();
@@ -232,13 +192,13 @@ impl Workspace {
     // A question for permission is answered under the row: approving the conversation would not answer it.
     if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label("Approve");
+      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(Icon::empty().path("icons/git-merge.svg")).label("Approve and merge");
       extra.push(
         approve
           .on_click(cx.listener(move |this, _, window, cx| {
             // The row under the button must not open.
             cx.stop_propagation();
-            this.approve_chat(chat.clone(), window, cx);
+            this.ask_to_merge(chat.clone(), window, cx);
           }))
           .into_any_element(),
       );
@@ -282,11 +242,10 @@ impl Workspace {
   }
 
   /// A section of the page as one card: its heading, and its rows unless it is folded.
-  fn render_section(&self, status: Status, rows: Vec<AnyElement>, action: Option<Button>, cx: &mut Context<Self>) -> AnyElement {
+  fn render_section(&self, status: Status, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let open = !self.activity_folded.contains(&status);
-    // A folded section offers no action: it would act on rows nobody sees.
-    let heading = self.render_section_heading(status, rows.len(), action.filter(|_| open), cx);
+    let heading = self.render_section_heading(status, rows.len(), cx);
     v_flex()
       .flex_none()
       .rounded_md()
@@ -332,8 +291,8 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The heading of a section: its name and count, whether it is folded, and at the right what can be done with all its rows.
-  fn render_section_heading(&self, status: Status, count: usize, action: Option<Button>, cx: &mut Context<Self>) -> AnyElement {
+  /// The heading of a section: its name and count, and whether it is folded.
+  fn render_section_heading(&self, status: Status, count: usize, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let open = !self.activity_folded.contains(&status);
     h_flex()
@@ -349,8 +308,6 @@ impl Workspace {
       .child(status.title())
       .child(count.to_string())
       .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3())
-      .child(div().flex_1())
-      .children(action)
       .on_click(cx.listener(move |this, _, _, cx| {
         if !this.activity_folded.remove(&status) {
           this.activity_folded.insert(status);
@@ -400,7 +357,7 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     let all: Vec<Session> = self.sessions(cx).into_iter().filter(|session| !session.archived).collect();
     let total = all.len();
-    let waiting = all.iter().filter(|session| session.status.awaits_user()).count();
+    let waiting = all.iter().filter(|session| session.awaits).count();
     let filters = self.activity_filters(&all, cx);
     // The drawer's conversation is looked up among all of them: a filter hides its row, not the drawer.
     let drawer = self.activity_drawer.clone().and_then(|id| {
@@ -411,7 +368,7 @@ impl Workspace {
     // The list at the right shows one status alone when one is chosen there.
     let only = self.activity_status;
     let counts: Vec<(Option<Status>, usize)> = std::iter::once(None)
-      .chain(SECTIONS.map(Some))
+      .chain(Status::ALL.map(Some))
       .map(|status| (status, shown.iter().filter(|session| Self::in_status(session.status, status)).count()))
       .collect();
     let shown: Vec<Session> = shown.into_iter().filter(|session| Self::in_status(session.status, only)).collect();
@@ -425,36 +382,22 @@ impl Workspace {
     } else if shown.is_empty() {
       content.push(note("activity-no-match", "No conversation matches the search or the filters."));
     } else {
-      // What waits for the user stands on top, with its buttons.
-      let queue: Vec<Session> = shown.iter().filter(|session| session.status.awaits_user()).cloned().collect();
-      let chosen = self.selected_at(&queue);
-      let approvable: Vec<Entity<Chat>> = queue
-        .iter()
-        .filter_map(|session| match &session.target {
-          Target::Chat(chat) if chat.read(cx).conversation.waiting.is_empty() => Some(chat.clone()),
-          _ => None,
-        })
-        .collect();
-      let waiting_shown = only.is_none() || only == Some(Status::Approval);
-      if waiting_shown && queue.is_empty() {
+      let queue = self.approval_queue(cx);
+      let chosen = queue.get(self.selected_at(&queue)).map(|session| Self::session_id(&session.target));
+      if !shown.iter().any(|session| session.awaits) && only.is_none_or(|only| matches!(only, Status::Approval | Status::Changed)) {
         content.push(self.render_caught_up(cx));
       }
-      if !queue.is_empty() {
-        let approve_all = (approvable.len() > 1).then(|| {
-          let label = format!("Approve all {}", approvable.len());
-          Button::new("activity-approve-all").xsmall().outline().cursor_pointer().label(label).on_click(cx.listener(move |this, _, window, cx| {
-            // The heading under the button must not fold.
-            cx.stop_propagation();
-            this.approve_chats(approvable.clone(), window, cx)
-          }))
-        });
-        let rows = queue.into_iter().enumerate().map(|(at, session)| self.render_waiting_row(session, at == chosen, cx)).collect();
-        content.push(self.render_section(Status::Approval, rows, approve_all, cx));
-      }
-      for status in SECTIONS.into_iter().filter(|status| *status != Status::Approval) {
-        let rows: Vec<AnyElement> = of(status).into_iter().map(|session| self.render_quiet_row(session, cx)).collect();
+      for status in SECTIONS {
+        // What waits for the user stands on top of its section, with its buttons.
+        let (waiting, others): (Vec<Session>, Vec<Session>) = of(status).into_iter().partition(|session| session.awaits);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for session in waiting {
+          let chosen = chosen.as_ref() == Some(&Self::session_id(&session.target));
+          rows.push(self.render_waiting_row(session, chosen, cx));
+        }
+        rows.extend(others.into_iter().map(|session| self.render_quiet_row(session, cx)));
         if !rows.is_empty() {
-          content.push(self.render_section(status, rows, None, cx));
+          content.push(self.render_section(status, rows, cx));
         }
       }
     }

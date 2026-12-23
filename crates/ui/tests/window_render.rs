@@ -2515,58 +2515,14 @@ fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppC
   })
   .unwrap();
   let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/7.json")).unwrap()).unwrap();
-  assert_eq!(kept["status"], serde_json::json!("changed"));
-
-  // The change is announced in a notification, whose button takes it back and puts the notification away.
-  // It slides in from above the window, so the button can be clicked only once that animation is over.
-  cx.executor().advance_clock(std::time::Duration::from_millis(500));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("navigator-undo", cx);
-  })
-  .unwrap();
-  cx.executor().advance_clock(std::time::Duration::from_secs(1));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("activity-caught-up").is_none(), "the conversation waits again");
-    assert!(window.try_find("navigator-undo").is_none(), "the offer goes once it is used");
-    // Approved again, this time with the offer left alone.
-    let approve = window
-      .elements()
-      .into_iter()
-      .find(|element| format!("{:?}", element.path()).contains("activity-approve-"))
-      .expect("the card offers to approve again")
-      .bounds()
-      .center();
-    use gpui_kit::test::TestEventExt as _;
-    window.pointer_move(approve, None, cx);
-    window.pointer_down(approve, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(approve, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("navigator-undo").is_some(), "a new change is offered again");
-  })
-  .unwrap();
-  // The first step runs the timer of the offer, the second the animation that closes the notification.
-  cx.executor().advance_clock(std::time::Duration::from_secs(9));
-  cx.run_until_parked();
-  cx.executor().advance_clock(std::time::Duration::from_secs(1));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("navigator-undo").is_none(), "an offer left alone goes by itself");
-  })
-  .unwrap();
+  assert_eq!(kept["changed"], serde_json::json!(false), "without a repository the approval is all it takes");
+  let saved = ws_conversation::load_all(&data.path().join("conversations"));
+  assert_eq!(saved[0].board_status(), ws_conversation::Status::Done);
 }
 
-/// Merging finished work asks in a dialog first; confirming it merges the branch and moves the conversation to Merged.
+/// Approving merges: the branch is merged without a dialog, and the conversation is done by itself and stays so.
 #[gpui_kit::test]
-fn finished_work_is_merged_after_a_dialog(cx: &mut TestAppContext) {
+fn merged_work_is_done_by_itself(cx: &mut TestAppContext) {
   use gpui_kit::component::WindowExt as _;
   use gpui_kit::test::TestQueryExt as _;
 
@@ -2639,11 +2595,7 @@ fn finished_work_is_merged_after_a_dialog(cx: &mut TestAppContext) {
   })
   .unwrap();
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx), "the merge is confirmed first")).unwrap();
-  assert_eq!(git(&["show", "main:a.txt"]), "one", "nothing is merged before that");
-
-  cx.update_window(handle, |_, window, cx| window.click("ok", cx)).unwrap();
-  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx), "nothing is left to ask")).unwrap();
   assert_eq!(git(&["show", "main:a.txt"]), "two");
   assert_eq!(git(&["status", "--porcelain"]), "");
   // With everything committed the next count leaves the row without numbers.
@@ -2652,10 +2604,184 @@ fn finished_work_is_merged_after_a_dialog(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("summary-changed-lines").is_none(), "nothing is uncommitted any more");
+    assert!(window.try_find("chat-approve").is_none(), "no step is left");
   })
   .unwrap();
   let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/8.json")).unwrap()).unwrap();
-  assert_eq!((&kept["status"], &kept["branch"]["merged"]), (&serde_json::json!("merged"), &serde_json::json!(true)));
+  assert_eq!(kept["branch"]["merged"], serde_json::json!(true));
+  let saved = ws_conversation::load_all(&data.path().join("conversations"));
+  assert_eq!(saved[0].board_status(), ws_conversation::Status::Done);
+}
+
+/// A merge with conflicts goes to the assistant; the result is on the conversation's branch only and waits for approval.
+#[gpui_kit::test]
+fn conflicts_are_combined_by_the_assistant_and_need_approval(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "one\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  // Both branches change the same line.
+  fs::write(project.join("a.txt"), "from the branch\n").unwrap();
+  ws_git::prepare_branch_commit(&project, "pr-1", &["a.txt".into()]).unwrap().publish(&project, "feat: branch", "").unwrap();
+  fs::write(project.join("a.txt"), "from main\n").unwrap();
+  git(&["commit", "--all", "-m", "Second"]);
+  let main = git(&["rev-parse", "main"]);
+
+  // Only the stand-in is asked, never a program of this computer.
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_conflicts.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "8", "project": project, "folder": project, "title": "Say it", "assistant": "claude", "status": "done",
+    "branch": { "name": "pr-1", "base": "main" },
+    "items": [{ "kind": "user", "text": "Say it", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  // Its row opens the conversation, whose header offers the merge.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-chat-"))
+      .expect("finished work is listed")
+      .bounds()
+      .center();
+    window.pointer_move(row, None, cx);
+    window.pointer_down(row, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(row, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-approve", cx);
+  })
+  .unwrap();
+
+  // The assistant is a real process, so its answer takes real time.
+  let read = || serde_json::from_str::<serde_json::Value>(&fs::read_to_string(data.path().join("conversations/8.json")).unwrap()).unwrap();
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while git(&["show", "pr-1:a.txt"]) != "from the branch\nfrom main" {
+    assert!(std::time::Instant::now() < deadline, "the conflicts were not resolved: {}", read());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+  assert_eq!(git(&["show", "pr-1:a.txt"]), "from the branch\nfrom main");
+  assert_eq!(git(&["rev-parse", "main"]), main, "the base waits for the approval");
+  assert_eq!(git(&["status", "--porcelain"]), "");
+  draw_every_window(cx);
+  // The work was not merged, so it waits for the approval again.
+  let saved = ws_conversation::load_all(&data.path().join("conversations"));
+  assert!(saved[0].open_branch().is_some() && saved[0].board_status() == ws_conversation::Status::Changed);
+}
+
+/// When a turn ends its work is on the conversation's branch, without the lines others changed in the same file. The merge brings only
+/// that work to the base.
+#[gpui_kit::test]
+fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  let run = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+  let git = |args: &[&str]| {
+    let output = run(args);
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "1\n2\n3\n4\n5\n6\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  // A remote that main follows, so that a push would be noticed.
+  let remote = data.path().join("remote.git").display().to_string();
+  git(&["init", "--bare", &remote]);
+  git(&["remote", "add", "origin", &remote]);
+  git(&["push", "--set-upstream", "origin", "main"]);
+  let pushed = git(&["ls-remote", "origin"]);
+  fs::write(project.join("a.txt"), "1\n2\n3\n4\n5\nby another\n").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // Only the stand-in is asked, and without a key no commit message service is.
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_edits.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "change it");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+  let saved = || ws_conversation::load_all(&data.path().join("conversations"));
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while !saved().iter().any(|conversation| conversation.open_branch().is_some()) {
+    assert!(std::time::Instant::now() < deadline, "the turn was not committed: {:?}", saved());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+  let branch = saved()[0].open_branch().unwrap().name.clone();
+  assert_eq!(git(&["show", &format!("{branch}:a.txt")]), "by the assistant\n2\n3\n4\n5\n6");
+  assert_eq!(git(&["show", "main:a.txt"]), "1\n2\n3\n4\n5\n6", "the base waits for the user");
+  assert_eq!(saved()[0].board_status(), ws_conversation::Status::Changed);
+  assert!(saved()[0].loose_files().is_empty());
+
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-approve", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx))).unwrap();
+  assert_eq!(git(&["show", "main:a.txt"]), "by the assistant\n2\n3\n4\n5\n6");
+  assert_eq!(git(&["rev-list", "--count", "origin/main..main"]), "1", "the work is a single commit");
+  assert_eq!(git(&["ls-remote", "origin"]), pushed, "nothing is ever pushed, neither the base nor the branch");
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "by the assistant\n2\n3\n4\n5\nby another\n");
+  assert_eq!(saved()[0].board_status(), ws_conversation::Status::Done);
 }
 
 /// A file of the user's that cannot be written while the app starts is told in the first window.
@@ -3005,6 +3131,101 @@ fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("composer-send").is_some() && window.try_find("drawer-add").is_none(), "the command closes the drawer");
+  })
+  .unwrap();
+}
+
+/// What is written for a new conversation is listed as a draft and saved, survives another new thread, comes back with a click on its
+/// card, and is gone once its text is.
+#[gpui_kit::test]
+fn a_written_message_is_a_draft_until_it_is_emptied(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let saved = || ws_conversation::load_drafts(&data.path().join("drafts"));
+  let card = |id: &str| SharedString::from(format!("nav-session-draft-{id}"));
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  assert!(saved().is_empty(), "an empty box is no draft");
+  cx.simulate_input(handle, "fix");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let drafts = saved();
+  assert_eq!(drafts.iter().map(|draft| draft.text.as_str()).collect::<Vec<_>>(), ["fix"]);
+  let first = drafts[0].id.clone();
+
+  // A new thread starts empty and leaves the first message in the list.
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "other");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let mut texts: Vec<String> = saved().into_iter().map(|draft| draft.text).collect();
+  texts.sort();
+  assert_eq!(texts, ["fix", "other"]);
+
+  // The card brings the first message back, and removing its text removes that draft alone.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(card(&first), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "cmd-a backspace");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert_eq!(saved().into_iter().map(|draft| draft.text).collect::<Vec<_>>(), ["other"]);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find(card(&first)).is_none(), "the emptied draft left the list");
+  })
+  .unwrap();
+}
+
+/// Sending a draft turns it into a conversation: its card and its file go, and the conversation takes their place.
+#[gpui_kit::test]
+fn a_sent_draft_becomes_a_conversation(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  // A program that ends at once stands in for the assistant, so that none of this computer is started.
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  preferences.agents.providers.insert("claude".into(), ws_storage::AgentProvider { command: "true".into(), ..Default::default() });
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let saved = || ws_conversation::load_drafts(&data.path().join("drafts"));
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "fix");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert_eq!(saved().len(), 1, "it is a draft before it is sent");
+  assert!(ws_conversation::load_all(&data.path().join("conversations")).is_empty());
+
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert!(saved().is_empty(), "the draft is gone once it is sent");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let listed = |part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+    assert!(listed("nav-session-chat-") && !listed("nav-session-draft-"), "the conversation took its place");
   })
   .unwrap();
 }
