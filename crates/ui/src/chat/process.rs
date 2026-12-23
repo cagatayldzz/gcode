@@ -33,6 +33,8 @@ impl Chat {
     }
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
+    // What was asked of an earlier turn does not count for this one.
+    self.stop = Stop::No;
     cx.emit(ChatEvent::TurnBegan);
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
@@ -117,12 +119,19 @@ impl Chat {
     self.flush(cx);
   }
 
-  /// The message could not be delivered: the transcript says why.
+  /// The message could not be delivered: the transcript says why. Messages still waiting their turn are held.
   pub fn failed(&mut self, reason: String, cx: &mut Context<Self>) {
     ws_activity::error("chat", || reason.clone());
     self.queued.clear();
+    self._stopping = None;
     self.mark_busy(false);
+    // Read before the event ends the turn. A process started only for the list of commands has none to end.
+    let running = self.conversation.working;
     self.conversation.apply(Event::Closed(reason));
+    // Whoever was told that the turn began is also told that it ended.
+    if running {
+      cx.emit(ChatEvent::TurnEnded);
+    }
     self.changed(cx);
   }
 
@@ -168,6 +177,7 @@ impl Chat {
       self.process = None;
     }
     let finished = matches!(event, Event::Finished { .. });
+    let completed = matches!(event, Event::Finished { error: None, .. });
     // A process that closes between turns ends none.
     let turn_ended = (finished || ended) && self.conversation.working;
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
@@ -196,8 +206,15 @@ impl Chat {
       self.mark_busy(false);
       cx.emit(ChatEvent::TurnEnded);
     }
-    // A process that died leaves the queue to the next one.
-    if (finished || ended) && !self.later.is_empty() {
+    // The queue goes on by itself only after a turn that completed, or one stopped in order to go on. After a stop by the user, an
+    // error such as a used up limit, or a process that died, it would spend tokens or run into the same error again.
+    let goes_on = turn_ended
+      && match self.stop {
+        Stop::No => completed,
+        Stop::ByUser => false,
+        Stop::ToContinue => true,
+      };
+    if goes_on && !self.later.is_empty() {
       let next = self.later.remove(0);
       self.send(next, cx);
     }
@@ -352,6 +369,8 @@ impl Chat {
 
   /// Asks the assistant to stop the turn.
   pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
+    // Remembered here, since an interrupted turn does not always end with an error.
+    self.stop = Stop::ByUser;
     let line = interrupt_line(self.generation);
     self.write(&line, cx);
     cx.notify();
@@ -364,6 +383,17 @@ impl Chat {
     let line = if allowed { allow_line(&request) } else { deny_line(&request) };
     self.write(&line, cx);
     self.changed(cx);
+  }
+
+  /// Sends one of the held messages now. The others follow once its turn completes.
+  pub(super) fn send_held(&mut self, at: usize, cx: &mut Context<Self>) {
+    if self.conversation.working || at >= self.later.len() {
+      return;
+    }
+    let message = self.later.remove(at);
+    self.stick_to_end();
+    self.send(message, cx);
+    cx.notify();
   }
 
   /// Allows the request and every later one of the same tool in this conversation. The assistant is also handed the rules it

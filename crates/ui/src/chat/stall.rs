@@ -49,6 +49,8 @@ impl Chat {
       );
     }
     self.stop(cx);
+    // Unlike a plain stop, the queue goes on after this one.
+    self.stop = Stop::ToContinue;
     // An assistant that is stuck itself does not answer. Its process is then ended, and the next message resumes the session.
     let generation = self.generation;
     self._stopping = Some(cx.spawn(async move |this, cx| {
@@ -62,7 +64,8 @@ impl Chat {
         this.mark_busy(false);
         this.conversation.apply(Event::Closed("The assistant did not answer, so it was ended.".to_string()));
         cx.emit(ChatEvent::TurnEnded);
-        if !this.later.is_empty() {
+        // A plain stop pressed meanwhile holds the queue.
+        if this.stop == Stop::ToContinue && !this.later.is_empty() {
           let next = this.later.remove(0);
           this.send(next, cx);
         }
