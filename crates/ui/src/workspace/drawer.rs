@@ -1,6 +1,6 @@
 //! The drawer under a conversation, with its row of tabs, and the shells of the panel at the right, which are apart from it.
 
-use super::browser_pane::surface_tab;
+use super::browser_pane::{surface_tab, BrowserPlace};
 use super::*;
 use crate::components::{surface_picker, Surface};
 use crate::menu::{Menu, MenuButton as _};
@@ -84,10 +84,10 @@ impl Workspace {
 
   /// The page on screen in the drawer: the chosen one, or the last one when no shell is left to show instead.
   pub(super) fn drawer_page(&self) -> Option<EntityId> {
-    let mut pages = self.browsers.iter().filter(|tab| tab.drawer).map(|tab| tab.view.entity_id());
+    let mut pages = self.browsers.iter().filter(|tab| tab.place == BrowserPlace::Drawer).map(|tab| tab.view.entity_id());
     match self.drawer_browser {
       Some(chosen) if pages.any(|id| id == chosen) => Some(chosen),
-      _ if self.arrangement().is_none() => self.browsers.iter().rev().find(|tab| tab.drawer).map(|tab| tab.view.entity_id()),
+      _ if self.arrangement().is_none() => self.browsers.iter().rev().find(|tab| tab.place == BrowserPlace::Drawer).map(|tab| tab.view.entity_id()),
       _ => None,
     }
   }
@@ -200,7 +200,7 @@ impl Workspace {
         ));
       }
     }
-    let tabs = self.surface_row(shells, true, page, None, cx);
+    let tabs = self.surface_row(shells, BrowserPlace::Drawer, page, None, cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
     let content = match (shown, node, self.terminal_root()) {
       (Some(tab), ..) => tab.view.clone().into_any_element(),

@@ -405,6 +405,7 @@ impl Workspace {
     self.terminal_pane_tab = true;
     // The terminals are the tab on screen; a device that was open stays as its own tab beside them.
     self.second_device_active = false;
+    self.split_browser = None;
     cx.notify();
   }
 
@@ -823,6 +824,7 @@ pub(super) fn pane_add_button(id: &'static str, menu: PaneMenu) -> impl IntoElem
         false,
         Box::new(crate::ShowTerminalPane),
       ));
+      let menu = menu.item(entry("Browser", "icons/globe.svg", false, Box::new(crate::ShowBrowserPane)));
       // The simulator comes with an extension, which can be switched off.
       if has_simulator {
         menu.item(entry("Device", "icons/smartphone.svg", simulating, Box::new(crate::ShowSimulatorPane)))

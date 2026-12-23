@@ -253,6 +253,8 @@ actions!(
     ShowFilesPane,
     ShowChangesPane,
     ShowTerminalPane,
+    // Opens a page in the second editor group, or beside a conversation.
+    ShowBrowserPane,
     ShowSimulatorPane,
     // Sends Control+C to the command running in the focused terminal.
     StopTerminalCommand,

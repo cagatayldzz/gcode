@@ -1,5 +1,6 @@
 //! The device pane: the simulator's device list in the second editor group, and the one-time setup that comes before it.
 
+use super::browser_pane::BrowserPlace;
 use super::*;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
@@ -330,6 +331,7 @@ impl Workspace {
     }
     self.device_pane = true;
     self.second_device_active = true;
+    self.split_browser = None;
     (self.side_browser, self.side_shell) = (None, None);
     self.side_views.shown = None;
     cx.notify();
@@ -420,6 +422,7 @@ impl Workspace {
       .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
       .on_click(cx.listener(|this, _, _, cx| {
         this.second_device_active = true;
+        this.split_browser = None;
         (this.side_browser, this.side_shell) = (None, None);
         this.side_views.shown = None;
         cx.notify();
@@ -513,18 +516,24 @@ impl Workspace {
     .into_any_element()
   }
 
-  /// The tabs of what fills the second group, in the order they were opened: the terminals, the devices, or both. The one on screen is
-  /// filled.
+  /// The tabs of what fills the second group, in the order they were opened: the terminals, the devices and the pages. The one on
+  /// screen is filled.
   pub(super) fn second_surface_tabs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let page = self.split_page();
     let devices_on_screen = self.second_device_active;
     let device = self.device_hosted();
-    let mut tabs = Vec::new();
+    let mut shells = Vec::new();
     if self.terminal_in_split() {
-      tabs.push(self.split_terminal_tab(!(device && devices_on_screen), cx).into_any_element());
+      let ids = self.arrangement().into_iter().flat_map(|arrangement| arrangement.tabs.iter()).flat_map(|tab| tab.panes());
+      let ids = ids.map(|terminal| terminal.entity_id()).collect();
+      let active = page.is_none() && !(device && devices_on_screen);
+      shells.push((ids, self.split_terminal_tab(active, cx).into_any_element()));
     }
-    if device {
-      tabs.push(self.split_device_tab(devices_on_screen || !self.terminal_in_split(), cx).into_any_element());
-    }
+    let device_tab = device.then(|| {
+      let active = page.is_none() && (devices_on_screen || !self.terminal_in_split());
+      self.split_device_tab(active, cx).into_any_element()
+    });
+    let mut tabs = self.surface_row(shells, BrowserPlace::Split, page, device_tab, cx);
     // The plus button ends the tabs, as in the strip of an editor group: another surface opens in a tab of its own.
     if !tabs.is_empty() {
       let simulator = self.simulator_view();

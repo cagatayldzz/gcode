@@ -143,6 +143,7 @@ pub(crate) fn catalog() -> Vec<Spec> {
     spec("View: Files Pane", &["explorer", "tree", "side panel"], crate::ShowFilesPane).key("cmd-shift-e", None).key("cmd-alt-2", None),
     spec("View: Changes Pane", &["git", "diff", "side panel"], crate::ShowChangesPane).key("cmd-alt-3", None),
     spec("View: Terminal Pane", &["shell", "console"], crate::ShowTerminalPane).key("cmd-alt-5", None),
+    spec("View: Browser Pane", &["web", "page", "preview"], crate::ShowBrowserPane),
     spec("View: Simulator Pane", &["ios", "android", "device"], crate::ShowSimulatorPane).key("cmd-alt-6", None),
     spec("Terminal: New SSH Session", &["ssh", "remote", "server", "connect"], crate::NewSshTerminal),
     spec("Workspace: Export Projects", &["snapshot", "backup", "share", "portable"], crate::ExportWorkspace),
