@@ -29,8 +29,8 @@ impl Workspace {
       )
   }
 
-  /// The title band beside the window buttons: one raised control holding the project selector and, after a divider, where its
-  /// repository stands. The profile's mark is at the bottom of the rail.
+  /// The title band beside the window buttons: one raised control holding the project selector and, after dividers, the
+  /// branch of its repository and the commits waiting to be pushed. The profile's mark is at the bottom of the rail.
   pub(super) fn render_project_switcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -64,6 +64,28 @@ impl Workspace {
           this.set_branch_menu(!open, window, cx);
         }))
     });
+    // Commits waiting to be pushed, told at the right of the branch on every page; with none the control ends at the branch.
+    let unpushed = self.git.as_ref().and_then(|git| git.sync.as_ref()).map(|sync| sync.ahead).filter(|count| *count > 0).map(|count| {
+      let tooltip = format!("{count} {} to push", if count == 1 { "commit" } else { "commits" });
+      Button::new("title-unpushed")
+        .ghost()
+        .h_7()
+        .px_2p5()
+        .rounded_md()
+        .cursor_pointer()
+        .accessibility_label(tooltip.clone())
+        .tooltip(tooltip)
+        .child(
+          h_flex()
+            .gap_1()
+            .items_center()
+            .text_color(muted)
+            .child(Icon::empty().path("icons/arrow-up.svg").size_4().flex_none())
+            .child(count.to_string()),
+        )
+        // The button only leads to the commits: pushing stays the Git tab's, so a click here never sends anything.
+        .on_click(cx.listener(|this, _, window, cx| this.show_unpushed_commits(window, cx)))
+    });
     // The menu hangs from where the button was drawn.
     let slot = self.title_branch_bounds.clone();
     h_flex().h_full().flex_none().items_center().pr_2().child(
@@ -84,7 +106,9 @@ impl Workspace {
               }
             },
           ))
-        })),
+        }))
+        // The count is a part of its own, with the same divider and hover fill as the project and the branch.
+        .children(unpushed.map(|unpushed| h_flex().items_center().child(div().w_px().h_4().flex_none().bg(palette.border)).child(unpushed))),
     )
   }
 }
