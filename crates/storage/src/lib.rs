@@ -31,6 +31,7 @@ mod theme_colors;
 mod workspace_export;
 // Versions and migrations of the persisted documents.
 mod schema;
+mod shapes;
 mod trust;
 mod window;
 
@@ -77,6 +78,7 @@ pub use schema::{
   document_version, migrate, migrate_document, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, ENVIRONMENTS, EXTENSIONS,
   KEYBINDINGS, NOTIFICATIONS, PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TERMINAL_LAYOUTS, TRUST, VERSION_KEY, WINDOW,
 };
+pub use shapes::{carry_unknown, Shape};
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
 pub use terminal_layouts::{Cut as LayoutCut, SavedLayout, SavedNode, TerminalLayouts, MAX_DEPTH as MAX_LAYOUT_DEPTH, MAX_PANES, MAX_TABS};
