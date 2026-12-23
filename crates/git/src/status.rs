@@ -73,6 +73,29 @@ pub struct Sync {
   /// Why `ahead` and `behind` could not be counted. While it is set they are not real zeros: they stand for "unknown" (or for the
   /// last known counts, when [`Summary::keep_last_known`] carried them over).
   pub counts_error: Option<String>,
+  /// The branch has commits the remote's default branch does not, so there is something to open a pull request with.
+  pub mergeable: bool,
+}
+
+/// Whether the checked-out branch has anything to bring into the remote's default branch: the one its `HEAD` points at, else
+/// `main`, `master` or `develop`. When that cannot be told, the answer is yes, so that a pull request is never out of reach.
+fn has_work_for_default(repository: &Repository, remote: &str, head: Option<&git2::Reference>) -> bool {
+  let prefix = format!("refs/remotes/{remote}/");
+  // A clone records the default branch in the remote's HEAD; a remote added by hand has none, hence the usual names.
+  let pointed = repository
+    .find_reference(&format!("{prefix}HEAD"))
+    .ok()
+    .and_then(|reference| reference.symbolic_target().ok().flatten().map(str::to_string));
+  let base = pointed
+    .into_iter()
+    .chain(["main", "master", "develop"].map(|name| format!("{prefix}{name}")))
+    .find_map(|reference| Some((repository.refname_to_id(&reference).ok()?, reference)));
+  let (Some((base, reference)), Some(head)) = (base, head) else { return true };
+  // The default branch never goes into itself, not even while it has commits that are not pushed yet.
+  if head.shorthand().ok() == reference.strip_prefix(&prefix) {
+    return false;
+  }
+  head.target().and_then(|local| repository.graph_ahead_behind(local, base).ok()).is_none_or(|(ahead, _)| ahead > 0)
 }
 
 /// Compare the current branch with its upstream to count commits ahead and behind.
@@ -103,7 +126,8 @@ pub(crate) fn sync_status(repository: &Repository) -> Option<Sync> {
   let last_fetched = std::fs::metadata(repository.path().join("FETCH_HEAD")).and_then(|meta| meta.modified()).ok();
   let url = repository.find_remote(&remote).ok().and_then(|found| found.url().ok().map(str::to_string)).unwrap_or_default();
   let has_commits = repository.head().ok().and_then(|head| head.target()).is_some();
-  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched, has_commits, counts_error })
+  let mergeable = has_work_for_default(repository, &remote, head.as_ref());
+  Some(Sync { remote, url, upstream: upstream.is_some(), ahead, behind, last_fetched, has_commits, counts_error, mergeable })
 }
 
 impl Summary {

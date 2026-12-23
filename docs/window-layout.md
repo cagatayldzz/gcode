@@ -53,7 +53,7 @@ secret, nothing is committed and a notification offers a dialog, in which such f
 named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
 pull request into its base, titled by the branch's commits rather than the conversation (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
 repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
-conversations work in the same folder, whose files stay as they are. Without a connected account for `origin` the branch is pushed, the failure is
+conversations work in the same folder. Once the pull request is open, its work is taken out of the folder, which then shows the base without it (`ws-git`'s `set_work_aside`), so that it does not end up in other branches; edits that overlap it or are staged are left and named. The next message of that conversation brings the work back first (`workspace/pull_request_work.rs`). A merge the service refuses because of conflicts with the base on `origin` shows a **Fix** button: the conflicting files are written to `.merge-conflicts/`, the conversation's assistant combines them, and the app commits the result to the branch and pushes it, after which **Merge pull request** is pressed again. Without a connected account for `origin` the branch is pushed, the failure is
 told and the button reads **Open pull request**. A pull request merged elsewhere is found as well: coming back to the window fetches (at most once
 a minute) for conversations at **Pull request**, and a push, pull or fetch of the user's looks again; a branch whose work `origin`'s base or default
 branch has, also as a squash or rebase, moves its conversation to **Done**. Without an `origin` the push fails, says so, and the commit stays on the branch.
@@ -249,7 +249,7 @@ mode leave it out.
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
 removed lines, each with a box, under the message and one main button: **Commit & Push** (**Commit** without a remote)
-for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull, push or create a pull request.
+for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull, push or create a pull request (only while the branch has commits the remote's default branch lacks).
 **History** lists the
 commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
 scrollbar. Commits not pushed yet come first under their own heading, tinted and marked with an arrow. A commit unfolds into its files;
