@@ -147,6 +147,11 @@ impl CommitView {
     self.wanted = Some(file);
   }
 
+  /// The file whose diff is shown, or the one asked for while the commit is still being read.
+  pub fn selected_file(&self) -> Option<&std::path::Path> {
+    self.wanted.as_deref().or(self.selected.as_deref())
+  }
+
   /// Switch the detail pane to the selected path in the commit.
   fn select_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
     // Choosing the file already shown leaves its diff (and scroll position) alone, unless that diff failed to load.
