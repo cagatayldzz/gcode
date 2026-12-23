@@ -115,3 +115,17 @@ fn only_text_conflicts_are_handed_out() {
   assert!(prepare_resolution(root, "gc-1", "main").unwrap_err().contains("both.txt"));
   assert!(!root.join(".merge-conflicts").exists());
 }
+
+/// A pull request is merged into the base of `origin`, so its conflicts are found although the local base is behind.
+#[test]
+fn conflicts_with_the_base_on_origin_are_found_while_the_local_one_is_behind() {
+  let dir = conflicting();
+  let root = dir.path();
+  git(root, &["update-ref", "refs/remotes/origin/main", "main"]);
+  git(root, &["reset", "--hard", "--quiet", "HEAD~1"]);
+  assert_eq!(ws_git::remote_conflicts(root, "gc-1", "main").unwrap(), [PathBuf::from("both.txt"), PathBuf::from("removed.txt")]);
+  let resolution = prepare_resolution(root, "gc-1", "main").unwrap().expect("origin's base conflicts");
+  fs::write(root.join(&resolution.folder).join("both.txt"), "first\nboth\nlast\n").unwrap();
+  resolution.publish(root).unwrap();
+  assert!(ws_git::remote_conflicts(root, "gc-1", "main").unwrap().is_empty());
+}

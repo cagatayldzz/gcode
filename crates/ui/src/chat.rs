@@ -70,6 +70,8 @@ pub(crate) enum ChatEvent {
   DetailsOpened,
   /// The user asked to read a file named in the summary.
   Open(PathBuf),
+  /// A message came while the work of the conversation is out of the folder; it is sent once the work is back.
+  Aside(String),
   /// A picture of the conversation was clicked; the window shows it large over everything.
   ShowImage(PathBuf),
   /// What a list of conversations shows about this one changed.
@@ -135,7 +137,7 @@ pub(crate) struct Chat {
   /// The commands the running assistant listed.
   commands: Vec<Command>,
   /// Messages written while the assistant was at work, sent one at a time as it finishes.
-  later: Vec<String>,
+  pub(crate) later: Vec<String>,
   /// The options picked for the questions of a request, by request and question.
   picks: HashSet<(String, usize, usize)>,
   /// How tall the message box was when it was last drawn, for the room the messages leave it.
@@ -184,6 +186,8 @@ pub(crate) struct Chat {
   _scan: Option<Task<()>>,
   /// The scrolling of the list, so that the row the keys are on stays in view.
   completion_scroll: ScrollHandle,
+  /// The conflicts the assistant was asked to combine; the end of its turn takes the result to the branch.
+  pub(crate) resolving: Option<ws_git::Resolution>,
   /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
   pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
   outputs_open: bool,
@@ -354,6 +358,7 @@ impl Chat {
       skills: None,
       _scan: None,
       completion_scroll: ScrollHandle::new(),
+      resolving: None,
       drawer_actions: None,
       outputs_open: false,
       sources_all: false,
@@ -474,6 +479,14 @@ impl Chat {
       self.unclear.clear();
     }
     self.changed(cx);
+  }
+
+  /// Remembers whether the work of the open branch is out of the folder.
+  pub fn set_aside(&mut self, aside: bool, cx: &mut Context<Self>) {
+    if let Some(branch) = self.conversation.branch.as_mut().filter(|branch| branch.aside != aside) {
+      branch.aside = aside;
+      self.changed(cx);
+    }
   }
 
   /// Remembers the branch the work was committed to.
