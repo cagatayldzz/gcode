@@ -1166,18 +1166,17 @@ fn the_agent_settings_pages_draw_and_keep_a_choice(cx: &mut TestAppContext) {
   let (data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  for name in ["Automations", "Agents"] {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      let page = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("settings-page-{name}")));
-      let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
-      window.pointer_move(point, None, cx);
-      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  }
+  let name = "Agents";
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let page = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("settings-page-{name}")));
+    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("default-agent").is_some());
@@ -3568,6 +3567,30 @@ fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContex
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("status-filter-all").is_some(), "the panel is still open");
+  })
+  .unwrap();
+}
+
+// The rail opens the Automations page, which offers the ready-made automations.
+#[gpui_kit::test]
+fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("automations-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automations-view").is_some());
+    window.click("template-schedule-issues", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automation-save").is_some(), "the dialog is open");
   })
   .unwrap();
 }
