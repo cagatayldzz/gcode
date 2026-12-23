@@ -2,6 +2,7 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
+use gpui_kit::component::input::InlineTokenHoverEvent;
 use crate::components::{action_rows, layout_switch, server_rows, side_card, CardAct};
 use crate::menu::MenuButton as _;
 use crate::message_box::{attach_button, message_card_with};
