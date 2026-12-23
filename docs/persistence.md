@@ -22,6 +22,7 @@ Everything gCode owns lives in one data directory:
 ├── index/<hash>.idx         per-project file index (binary; a cache)
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
+├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
 ├── attachments/<time>-<name>   copies of the pictures dropped on a message box, so that a sent message still shows them after the dropped file is gone
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
 ├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)
@@ -342,3 +343,20 @@ Each conversation is one file, `conversations/<id>.json` (mode 0600), with its f
 through a temporary file of its own that is synced before it takes the file's place. Fields a newer build added are kept. A file that
 is damaged or of a newer format is left as it is and reported in a notification; a newer one is never replaced, and one that was
 damaged while its conversation was open is renamed to `<id>.damaged-<time>.json` before the conversation is saved again.
+
+### Assistants that outlive the app
+
+An assistant is not a pipe child of the app: the executable starts itself as a relay (`--relay`, `ws-conversation` `relay.rs`, in a
+process group of its own), which runs the assistant and shares only files with the app, in `relays/<id>/`. The app appends to
+`<run>/input.jsonl`; the assistant writes `<run>/output.jsonl`. **Restart to Update** writes `handoff.json` (`handoff-dev.json` for a
+development build) for each running turn, with how much of the output is in the transcript and what of the turn is not saved
+(the reply being written, waiting permission requests, queued messages). The next version takes it over and reads on from there.
+Any other quit, closing a window or deleting the conversation ends the assistant; a relay that no app is attached to for ten
+minutes ends it too. Only turns started by a version with relays survive an update.
+
+### Several running apps
+
+The installed app and a development build share the data directory. Each looks at the conversation files every second
+(`workspace/chat_sync.rs`) and takes in what the other saved, at most about two seconds behind during a turn. `relays/<id>/busy`,
+while another app is attached, shows the conversation as working there; sending to it from here is refused until the turn ends.
+Permission requests are answered in the app that runs the turn. Drafts are read at launch only.

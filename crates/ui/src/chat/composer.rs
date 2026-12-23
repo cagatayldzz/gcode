@@ -322,8 +322,6 @@ impl Chat {
 
   /// The message box: the field, the paperclip, the model and the send button; above it the answer being replied to.
   pub(super) fn render_box(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
     let written = !self.input.read(cx).value().trim().is_empty() || !self.images.is_empty() || !self.attachments.is_empty();
     // Red to stop the agent while it works; otherwise gray while there is nothing to send and blue once there is.
     let send = if self.conversation.working && !written {
@@ -347,52 +345,23 @@ impl Chat {
     };
     // What waits to be sent once the assistant is done, each of which can be taken back.
     let later = self.later.iter().enumerate().map(|(at, message)| {
-      h_flex()
-        .mx_3()
-        .px_3()
-        .h_7()
-        .gap_2()
-        .items_center()
-        .text_xs()
-        .text_color(muted)
-        .child(Label::new("Queued").font_weight(FontWeight::SEMIBOLD))
-        .child(div().flex_1().min_w_0().truncate().child(message.split_whitespace().collect::<Vec<_>>().join(" ")))
-        .child(Button::new(("chat-unqueue", at)).ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)).on_click(cx.listener(
-          move |this, _, _, cx| {
-            if at < this.later.len() {
-              this.later.remove(at);
-            }
-            cx.notify();
-          },
-        )))
+      let cancel = Button::new(("chat-unqueue", at)).on_click(cx.listener(move |this, _, _, cx| {
+        if at < this.later.len() {
+          this.later.remove(at);
+        }
+        cx.notify();
+      }));
+      // Only the uppermost strip is rounded, so that the stack reads as one piece with the box.
+      box_strip("icons/clock.svg", "Queued", message, cancel, at == 0, cx)
     });
     let later: Vec<_> = later.collect();
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
-    let reply = self.replying.clone().map(|text| {
-      let preview: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-      h_flex()
-        .mx_3()
-        .px_3()
-        .h_8()
-        .gap_2()
-        .items_center()
-        .rounded_t_xl()
-        .border_1()
-        .border_b_0()
-        .border_color(palette.border)
-        // Solid, so that the messages do not show through the strip.
-        .bg(Hsla { a: 1., ..cx.theme().background })
-        .text_xs()
-        .text_color(muted)
-        .child(Icon::empty().path("icons/reply.svg").size_3p5().flex_none())
-        .child(Label::new("Replying to").font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground))
-        .child(div().flex_1().min_w_0().truncate().child(preview))
-        .child(Button::new("chat-reply-cancel").ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)).on_click(cx.listener(
-          |this, _, _, cx| {
-            this.replying = None;
-            cx.notify();
-          },
-        )))
+    let reply = self.replying.as_deref().map(|text| {
+      let cancel = Button::new("chat-reply-cancel").on_click(cx.listener(|this, _, _, cx| {
+        this.replying = None;
+        cx.notify();
+      }));
+      box_strip("icons/reply.svg", "Replying to", text, cancel, later.is_empty(), cx)
     });
     let send = h_flex().gap_1().items_center().child(send);
     // See-through, so that the messages show under it.
@@ -446,4 +415,29 @@ impl Chat {
         .bg(Hsla { a: 1., ..cx.theme().background }),
       )
   }
+}
+
+/// One strip on the top edge of the message box: its icon and title, the text on one line, and the button that takes it away.
+/// `top` rounds the corners of the strip that has no other strip above it.
+fn box_strip(icon: &'static str, title: &'static str, text: &str, cancel: Button, top: bool, cx: &App) -> Div {
+  let muted = cx.theme().muted_foreground;
+  let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
+  h_flex()
+    .mx_3()
+    .px_3()
+    .h_8()
+    .gap_2()
+    .items_center()
+    .when(top, |strip| strip.rounded_t_xl())
+    .border_1()
+    .border_b_0()
+    .border_color(colors(cx).border)
+    // Solid, so that the messages do not show through the strip.
+    .bg(Hsla { a: 1., ..cx.theme().background })
+    .text_xs()
+    .text_color(muted)
+    .child(Icon::empty().path(icon).size_3p5().flex_none())
+    .child(Label::new(title).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground))
+    .child(div().flex_1().min_w_0().truncate().child(preview))
+    .child(cancel.ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)))
 }
