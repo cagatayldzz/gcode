@@ -221,7 +221,12 @@ impl Workspace {
       self.ask_to_trust(
         key.root.clone(),
         "run its scripts",
-        move |this, window, cx| this.start_script(key.clone(), script.clone(), right, window, cx),
+        move |this, window, cx| {
+          // A script is shown with its project, so it does not start after the user went elsewhere.
+          if this.projects.active.as_ref() == Some(&key.root) {
+            this.start_script(key.clone(), script.clone(), right, window, cx)
+          }
+        },
         window,
         cx,
       );

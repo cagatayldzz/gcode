@@ -132,6 +132,13 @@ impl Workspace {
       .flatten()
       .cloned()
       .collect();
+    // Nothing is started in a project the user has not agreed to. What was written stays in the box until then.
+    let mode = composer.mode.and_then(|at| assistant.modes.get(at));
+    let unrestricted = mode.is_some_and(|mode| mode.unrestricted);
+    if let Some(permission) = crate::trust_gate::needed(&self.settings.read(cx).trust, &project, &project, unrestricted) {
+      self.ask_permission(permission, |this, window, cx| this.start_conversation(window, cx), window, cx);
+      return;
+    }
     // The pictures go as mentions of their files, after the text, as in a conversation.
     let mut message = self.composer_input.read(cx).value().trim_end().to_string();
     for image in &self.composer_images {

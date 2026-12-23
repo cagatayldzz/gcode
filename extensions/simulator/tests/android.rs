@@ -69,7 +69,7 @@ fn android_emulator_enlarges_only_tiny_screens() {
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("config.ini"), config).unwrap();
   }
-  assert_eq!(android_simulator::display_arguments(home.path(), "Tiny"), ["-skin", "1080x2400", "-dpi-device", "420", "-no-snapshot-load"]);
+  assert_eq!(android_simulator::display_arguments(home.path(), "Tiny"), ["-skin", "1080x2400", "-dpi-device", "420", "-no-snapshot"]);
   assert!(android_simulator::display_arguments(home.path(), "Phone").is_empty());
   assert!(android_simulator::display_arguments(home.path(), "Missing").is_empty());
 }
@@ -90,4 +90,31 @@ fn android_emulator_enables_the_virtual_keyboard() {
   android_simulator::enable_keyboard(home.path(), "Phone").unwrap();
   assert_eq!(std::fs::read_to_string(directory.join("config.ini")).unwrap(), "hw.lcd.width=1080\nhw.keyboard=yes\n");
   assert!(android_simulator::enable_keyboard(home.path(), "Missing").is_err());
+}
+
+/// A start that fails tells the emulator's own reason.
+#[cfg(unix)]
+#[test]
+fn android_emulator_tells_why_it_could_not_start() {
+  let sdk = tempfile::tempdir().unwrap();
+  let emulator = sdk.path().join("emulator/emulator");
+  link_tool("emulator-fails.sh", &emulator);
+  let error = android_simulator::open(&emulator, "Broken_Device").unwrap_err();
+  assert!(error.contains("The disk image is missing."), "{error}");
+}
+
+/// A running device is not started a second time, and stopping it waits until it is gone.
+#[cfg(unix)]
+#[test]
+fn android_emulator_does_not_start_twice_and_stops() {
+  let sdk = tempfile::tempdir().unwrap();
+  let emulator = sdk.path().join("emulator/emulator");
+  link_tool("emulator-marks.sh", &emulator);
+  link_tool("adb-running.sh", &sdk.path().join("platform-tools/adb"));
+  android_simulator::open(&emulator, "Pixel_API_35").unwrap();
+  assert!(!sdk.path().join("emulator/emulator.started").exists());
+  assert_eq!(android_simulator::running(&emulator), ["Pixel_API_35"]);
+  android_simulator::stop(&emulator, "Pixel_API_35").unwrap();
+  assert!(android_simulator::running(&emulator).is_empty());
+  assert!(android_simulator::stop(&emulator, "Pixel_API_35").is_err());
 }

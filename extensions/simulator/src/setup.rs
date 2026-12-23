@@ -315,6 +315,11 @@ fn create_device(sdk: &Sdk, image: &str, io: &mut dyn TaskIo) -> Result<(), Stri
     io,
   )?;
   if created {
+    // This device is the app's own, so it gets the virtual keyboard that the emulator's Back, Home and Overview buttons need. The
+    // devices the user made are never changed. A keyboard that cannot be switched on does not fail the setup.
+    if let Some(home) = android::avd_home() {
+      let _ = android::enable_keyboard(&home, DEVICE_NAME);
+    }
     Ok(())
   } else {
     Err("Could not create the Android virtual device.".into())

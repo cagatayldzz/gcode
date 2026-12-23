@@ -48,7 +48,7 @@
       { "name": "Auto", "args": ["--permission-mode", "auto"], "title": "Auto", "description": "Act on its own, stopping at risky steps." },
       { "name": "Accept edits", "args": ["--permission-mode", "acceptEdits"], "description": "Edit files without asking; ask before commands." },
       { "name": "Plan", "args": ["--permission-mode", "plan"], "description": "Read and plan without changing anything." },
-      { "name": "Full", "args": ["--permission-mode", "bypassPermissions"], "title": "Full access", "description": "Allow commands and edits without prompts." }
+      { "name": "Full", "args": ["--permission-mode", "bypassPermissions"], "title": "Full access", "description": "Allow commands and edits without prompts.", "unrestricted": true }
     ]
   },
   {
@@ -68,8 +68,8 @@
     "modes": [
       { "name": "Auto", "args": ["--sandbox", "workspace-write", "--ask-for-approval", "on-request"], "description": "Work inside the project and ask to go further." },
       { "name": "Ask", "args": ["--sandbox", "read-only", "--ask-for-approval", "on-request"], "description": "Read only; ask before edits and commands." },
-      { "name": "Full", "args": ["--dangerously-bypass-approvals-and-sandbox"], "title": "Full access", "description": "Allow commands and edits without prompts." }
+      { "name": "Full", "args": ["--dangerously-bypass-approvals-and-sandbox"], "title": "Full access", "description": "Allow commands and edits without prompts.", "unrestricted": true }
     ]
   },
-  { "id": "opencode", "name": "OpenCode", "program": "opencode", "prompt_flag": "--prompt", "modes": [{ "name": "Auto", "args": ["--auto"], "description": "Act without asking." }] }
+  { "id": "opencode", "name": "OpenCode", "program": "opencode", "prompt_flag": "--prompt", "modes": [{ "name": "Auto", "args": ["--auto"], "description": "Act without asking.", "unrestricted": true }] }
 ]

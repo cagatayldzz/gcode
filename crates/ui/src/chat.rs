@@ -55,6 +55,8 @@ pub(crate) enum ChatEvent {
   Card(crate::components::CardRequest),
   /// A message waits and there is no process: the workspace decides how to start one.
   Connect,
+  /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
+  Held(String, crate::trust_gate::Permission),
   /// The user asked to change the name of the conversation's branch.
   RenameBranch,
   /// The user asked to see the changes of the folder the conversation works in.
@@ -364,7 +366,7 @@ impl Chat {
   }
 
   /// Sends what is written in the box.
-  fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+  pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let mut message = self.input.read(cx).value().trim().to_string();
     let nothing = message.is_empty() && self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
     // While a question waits, what is written is the answer to it, as in the terminal.

@@ -7,7 +7,10 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{main_branch, merge_work_branch, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, review_branch};
+use ws_git::{
+  main_branch, merge_work_branch, merged_on_remote, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, push_branch,
+  review_branch,
+};
 
 /// Runs Git in the repository and returns what it printed.
 fn git(path: &Path, args: &[&str]) -> String {
@@ -283,4 +286,30 @@ fn a_merge_that_cannot_be_done_changes_nothing() {
   git(root, &["switch", "-c", "elsewhere"]);
   assert!(merge_work_branch(root, "gc-1", "main").unwrap_err().contains("conflicts"));
   assert_eq!(git(root, &["rev-parse", "main"]), head);
+}
+
+/// A branch that is not checked out is pushed, and counts as merged once the remote's base has its work, also as a squash.
+#[test]
+fn a_pushed_branch_is_found_merged_on_the_remote() {
+  let dir = repository();
+  let root = dir.path();
+  let remote = tempfile::tempdir().unwrap();
+  git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+  git(root, &["remote", "add", "origin", &remote.path().display().to_string()]);
+  git(root, &["push", "--set-upstream", "origin", "main"]);
+  let main = git(root, &["rev-parse", "main"]);
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  to_branch(root, "gc-1", &["mine.txt"]);
+
+  push_branch(root, "gc-1", None, |_| {}).unwrap();
+  assert_eq!(git(root, &["rev-parse", "origin/gc-1"]), git(root, &["rev-parse", "gc-1"]));
+  assert_eq!(git(root, &["branch", "--show-current"]), "main");
+  assert_eq!(git(root, &["rev-parse", "main"]), main);
+  assert!(!merged_on_remote(root, "gc-1", "main"));
+
+  // The remote gets the same change as a commit of its own, as a squashed pull request does.
+  let squashed = git(root, &["commit-tree", "gc-1^{tree}", "-p", "main", "-m", "Squashed"]);
+  git(root, &["push", "origin", &format!("{squashed}:refs/heads/main")]);
+  git(root, &["fetch", "origin"]);
+  assert!(merged_on_remote(root, "gc-1", "main"));
 }

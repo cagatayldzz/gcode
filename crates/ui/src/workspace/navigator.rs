@@ -5,7 +5,7 @@
 use super::*;
 
 /// The folder threads run in: an empty one in the data directory, so that an assistant there starts with no project's files.
-pub(super) fn threads_dir() -> PathBuf {
+pub(crate) fn threads_dir() -> PathBuf {
   ws_storage::data_dir().join("threads")
 }
 

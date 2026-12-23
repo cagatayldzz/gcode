@@ -84,6 +84,9 @@ pub(crate) struct Choice {
   /// The names of the reasoning levels a model takes; empty takes them all.
   #[serde(default)]
   pub levels: Vec<String>,
+  /// A mode in which the assistant acts without asking.
+  #[serde(default)]
+  pub unrestricted: bool,
   /// A further model, shown when more are asked for.
   #[serde(default)]
   pub more: bool,
@@ -180,6 +183,11 @@ pub(crate) fn enabled(preferences: &AgentPreferences) -> Vec<Assistant> {
 /// "opus".
 pub(crate) fn named(choices: &[Choice], name: &str) -> Option<usize> {
   choices.iter().position(|choice| choice.name.eq_ignore_ascii_case(name))
+}
+
+/// Whether the mode with this name lets the assistant act without asking.
+pub(crate) fn unrestricted(modes: &[Choice], name: Option<&str>) -> bool {
+  name.and_then(|name| named(modes, name)).is_some_and(|at| modes[at].unrestricted)
 }
 
 /// The mode a new conversation starts in: plan mode when asked for and offered, else the chosen one.

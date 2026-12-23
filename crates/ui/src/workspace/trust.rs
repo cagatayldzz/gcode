@@ -2,6 +2,7 @@
 //! Everything is denied until the user approves it, and approval is per project and per profile.
 
 use super::*;
+use crate::trust_gate::Permission;
 use std::rc::Rc;
 
 /// What to do once the user has trusted a project.
@@ -50,6 +51,61 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Asks for what is missing before an assistant starts, and runs `then` once the user agreed.
+  pub(crate) fn ask_permission(
+    &mut self,
+    permission: Permission,
+    then: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    match permission {
+      Permission::Trust(root) => self.ask_to_trust(root, "start an assistant in it", then, window, cx),
+      Permission::FullAccess(root) => self.ask_full_access(root, then, window, cx),
+    }
+  }
+
+  /// Asks once per project whether agents may act there without asking.
+  fn ask_full_access(
+    &mut self,
+    root: PathBuf,
+    then: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let folder: SharedString = display_path(&root).into();
+    let workspace = cx.entity();
+    let then: AfterTrust = Rc::new(then);
+    window.open_alert_dialog(cx, move |alert, _, cx| {
+      let (workspace, root, then) = (workspace.clone(), root.clone(), then.clone());
+      let title = h_flex()
+        .gap_2()
+        .items_center()
+        .child(Icon::empty().path("icons/shield-off.svg").size_5().text_color(cx.theme().warning))
+        .child("Allow full access?");
+      let body = format!("Agents with full access run commands and change files in {folder}, and elsewhere on this computer, without asking.");
+      alert.centered_modal().title(title).description(body).confirm().ok_text("Allow full access").ok_variant(ButtonVariant::Danger).on_ok(
+        move |_, window, cx| {
+          workspace.update(cx, |this, cx| {
+            let key = Workspace::trust_key(&root);
+            let result = this.settings.update(cx, |model, cx| model.change_trust(|trust| trust.confirm_full_access(&key), cx));
+            match result {
+              // The dialog closes first, so that what follows may open the next one.
+              Ok(()) => this.after_dialog(then.clone(), window, cx),
+              Err(error) => window.push_notification(crate::failure(format!("Could not save the trust settings: {error}")), cx),
+            }
+          });
+          true
+        },
+      )
+    });
+  }
+
+  /// Runs `then` once the dialog that was answered is gone.
+  fn after_dialog(&mut self, then: AfterTrust, window: &mut Window, cx: &mut Context<Self>) {
+    cx.defer_in(window, move |this, window, cx| then(this, window, cx));
+  }
+
   /// Asks whether to trust the project at `root` and, when the user agrees, remembers it and runs `then`. `purpose` finishes the
   /// sentence "Trust this project to …" in the dialog.
   pub(crate) fn ask_to_trust(
@@ -74,14 +130,15 @@ impl Workspace {
           let result = this.settings.update(cx, |model, cx| model.change_trust(|trust| trust.trust(&key), cx));
           if let Err(error) = result {
             window.push_notification(crate::failure(format!("Could not save the trust settings: {error}")), cx);
+            return;
           }
           if this.projects.active.as_ref() == Some(&root) {
             // Extensions that were refused a capability read again now that the project is trusted.
             this.sync_contributed(cx);
             // Trust also approves the project's language servers and formatters.
             this.apply_language_approval(window, cx);
-            then(this, window, cx);
           }
+          this.after_dialog(then.clone(), window, cx);
         });
         true
       })

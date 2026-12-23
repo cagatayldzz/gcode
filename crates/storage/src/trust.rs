@@ -65,6 +65,8 @@ pub struct Trust {
   /// Canonical folders of the projects the user trusts.
   pub projects: Vec<PathBuf>,
   pub grants: Vec<Grant>,
+  /// Canonical folders of the projects in which the user confirmed that agents may act without asking.
+  pub full_access: Vec<PathBuf>,
 }
 
 /// One secret a trusted project may receive.
@@ -98,13 +100,15 @@ impl Trust {
         Some(Grant { secret, project, process })
       })
       .collect();
-    Self { projects, grants }
+    let full_access = root.get("full_access").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
+    Self { projects, grants, full_access }
   }
 
   /// Writes `trust.json`, private to the user.
   pub fn save(&self, path: &Path) -> io::Result<()> {
     let value = json!({
       "projects": self.projects.iter().map(|project| project.to_string_lossy()).collect::<Vec<_>>(),
+      "full_access": self.full_access.iter().map(|project| project.to_string_lossy()).collect::<Vec<_>>(),
       "grants": self.grants.iter().map(|grant| json!({
         "secret": grant.secret,
         "project": grant.project.as_ref().map(|project| project.to_string_lossy()),
@@ -131,10 +135,23 @@ impl Trust {
     }
   }
 
+  /// Whether the user confirmed full access for the project at `root`.
+  pub fn full_access_confirmed(&self, root: &Path) -> bool {
+    self.full_access.iter().any(|project| project == root)
+  }
+
+  /// Remembers that the user confirmed full access for the project at `root`.
+  pub fn confirm_full_access(&mut self, root: &Path) {
+    if !self.full_access_confirmed(root) {
+      self.full_access.push(root.to_owned());
+    }
+  }
+
   /// Takes trust back from the project at `root` together with every credential granted to it alone.
   pub fn distrust(&mut self, root: &Path) {
     self.projects.retain(|project| project != root);
     self.grants.retain(|grant| grant.project.as_deref() != Some(root));
+    self.full_access.retain(|project| project != root);
   }
 
   /// Whether the secret `secret` may be handed to a process of `kind` started in the project at `root`: the project is trusted

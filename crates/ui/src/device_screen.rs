@@ -3,6 +3,7 @@
 
 use crate::menu::MenuButton as _;
 use crate::{components::CenteredModal as _, theme::colors};
+use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
@@ -23,7 +24,7 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
-use ws_devices::{Appearance, Device, Picture, Place, TextSize};
+use ws_devices::{Appearance, CancelToken, Device, Picture, Place, TextSize};
 
 /// How far the pointer may move between pressing and letting go for it to count as a tap, in points.
 const TAP_SLACK: f32 = 8.;
@@ -95,8 +96,19 @@ pub(crate) struct DeviceScreen {
   text_size: TextSize,
   /// The room the screen has, measured while drawing; the picture is fitted into it by hand.
   room: Rc<Cell<Bounds<Pixels>>>,
+  /// What the start of the device is doing, as it last said.
+  step: SharedString,
+  /// Stops a start that is still under way.
+  cancel: CancelToken,
   /// The reading loop; it ends with the screen.
   _frames: Task<()>,
+}
+
+/// A screen that goes away gives up its start.
+impl Drop for DeviceScreen {
+  fn drop(&mut self) {
+    self.cancel.cancel();
+  }
 }
 
 impl EventEmitter<DeviceScreenEvent> for DeviceScreen {}
@@ -104,11 +116,60 @@ impl EventEmitter<DeviceScreenEvent> for DeviceScreen {}
 impl DeviceScreen {
   /// Starts the device and then shows its screen again and again.
   pub(crate) fn new(id: String, name: SharedString, detail: SharedString, window: &Window, cx: &mut Context<Self>) -> Self {
+    let cancel = CancelToken::default();
+    let frames = Self::run(id.clone(), None, cancel.clone(), window, cx);
+    Self {
+      id,
+      device: None,
+      picture: Rc::new(Cell::new(Bounds::default())),
+      pressed: None,
+      name,
+      detail,
+      phase: Phase::Booting,
+      frame: None,
+      appearance: Appearance::Dark,
+      text_size: TextSize::Default,
+      room: Rc::new(Cell::new(Bounds::default())),
+      step: "Opening device…".into(),
+      cancel,
+      _frames: frames,
+    }
+  }
+
+  /// Turns `old` off when there is one, starts the device and reads its screen for as long as the screen lives.
+  fn run(id: String, old: Option<Device>, cancel: CancelToken, window: &Window, cx: &mut Context<Self>) -> Task<()> {
     let renderer = cx.svg_renderer();
-    let target = id.clone();
+    let (target, token) = (id.clone(), cancel.clone());
+    let (said, mut steps) = futures::channel::mpsc::unbounded::<String>();
     let scratch = std::env::temp_dir().join("device-frames");
-    let frames = cx.spawn_in(window, async move |this, cx| {
-      let opened = cx.background_executor().spawn(async move { Device::open(&target) }).await;
+    cx.spawn_in(window, async move |this, cx| {
+      // The device that is being restarted is turned off first.
+      if let Some(old) = old {
+        let _ = this.update(cx, |this, cx| {
+          this.step = "Turning the device off…".into();
+          cx.notify();
+        });
+        if let Err(message) = cx.background_executor().spawn(async move { old.shutdown() }).await {
+          let _ = this.update(cx, |this, cx| {
+            this.phase = Phase::Failed(message.into());
+            cx.notify();
+          });
+          return;
+        }
+      }
+      let opened = cx.background_executor().spawn(async move {
+        Device::open(&target, &token, &|step| {
+          let _ = said.unbounded_send(step.to_owned());
+        })
+      });
+      // The stages arrive until the start is over, which drops the sender.
+      while let Some(step) = steps.next().await {
+        let _ = this.update(cx, |this, cx| {
+          this.step = step.into();
+          cx.notify();
+        });
+      }
+      let opened = opened.await;
       let device = match opened {
         Ok(device) => device,
         Err(message) => {
@@ -168,21 +229,23 @@ impl DeviceScreen {
         // Waiting a little between looks keeps the live picture to the screen's own pace.
         cx.background_executor().timer(if still { IDLE } else { BETWEEN }).await;
       }
-    });
-    Self {
-      id,
-      device: None,
-      picture: Rc::new(Cell::new(Bounds::default())),
-      pressed: None,
-      name,
-      detail,
-      phase: Phase::Booting,
-      frame: None,
-      appearance: Appearance::Dark,
-      text_size: TextSize::Default,
-      room: Rc::new(Cell::new(Bounds::default())),
-      _frames: frames,
-    }
+    })
+  }
+
+  /// Turns the device off and on again.
+  fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(old) = self.device.take() else { return };
+    self.phase = Phase::Booting;
+    self.step = "Restarting…".into();
+    self.frame = None;
+    self.cancel = CancelToken::default();
+    self._frames = Self::run(self.id.clone(), Some(old), self.cancel.clone(), window, cx);
+    cx.notify();
+  }
+
+  /// Whether the device could not be started or was lost, so that asking for it again should start it anew.
+  pub(crate) fn failed(&self) -> bool {
+    matches!(self.phase, Phase::Failed(_))
   }
 
   /// The id of the device shown.
@@ -365,7 +428,8 @@ impl Render for DeviceScreen {
         .child(div().p_3().rounded_md().bg(palette.surface_alt).child(Icon::empty().path("icons/smartphone.svg").size_6()))
         .child(Label::new(self.name.clone()).font_weight(FontWeight::SEMIBOLD))
         .child(div().text_sm().text_color(theme.muted_foreground).child(self.detail.clone()))
-        .child(h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child(Spinner::new().xsmall()).child("Opening device…"))
+        .child(h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child(Spinner::new().xsmall()).child(self.step.clone()))
+        .child(Button::new("device-cancel").small().label("Cancel").on_click(cx.listener(|_, _, _, cx| cx.emit(DeviceScreenEvent::Back))))
         .into_any_element(),
     };
     let light = self.appearance == Appearance::Light;
@@ -375,6 +439,7 @@ impl Render for DeviceScreen {
     let sizes = this.clone();
     let off = this.clone();
     let back = this.clone();
+    let again = this.clone();
     let strip = v_flex()
       .gap_1()
       .p_1()
@@ -435,7 +500,7 @@ impl Render for DeviceScreen {
         move |_, _, cx| this.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Split))
       }))
       .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").native_dropdown_menu(move |menu, _, _| {
-        let (off, back) = (off.clone(), back.clone());
+        let (off, back, again) = (off.clone(), back.clone(), again.clone());
         menu
           .item(
             PopupMenuItem::new("Close device panel")
@@ -443,6 +508,11 @@ impl Render for DeviceScreen {
               .on_click(move |_, _, cx| back.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Close))),
           )
           .separator()
+          .item(
+            PopupMenuItem::new("Restart device")
+              .icon(Icon::empty().path("icons/rotate-cw.svg"))
+              .on_click(move |_, window, cx| again.update(cx, |this, cx| this.restart(window, cx))),
+          )
           .item(
             PopupMenuItem::new("Power off device")
               .icon(Icon::empty().path("icons/power.svg"))

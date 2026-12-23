@@ -10453,6 +10453,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ws-storage",
 ]
 
 [[package]]
@@ -10596,6 +10597,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "ureq",
+ "ws-devices",
  "ws-extensions",
  "ws-process",
  "ws-storage",

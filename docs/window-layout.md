@@ -55,7 +55,8 @@ pull request into its base (or takes the open one of that branch). **Merge pull 
 repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
 conversations work in the same folder, whose files stay as they are. Without a connected account for `origin` the branch is pushed, the failure is
 told and the button reads **Open pull request**. A pull request merged elsewhere is found as well: coming back to the window fetches (at most once
-a minute) for conversations at **Pull request**, and a push, pull or fetch of the user's looks again.
+a minute) for conversations at **Pull request**, and a push, pull or fetch of the user's looks again; a branch whose work `origin`'s base or default
+branch has, also as a squash or rebase, moves its conversation to **Done**. Without an `origin` the push fails, says so, and the commit stays on the branch.
 A conversation's assistant is told the same when it starts
 (`assets/shared_folder.md`): it keeps the checked-out branch and leaves its work uncommitted for the app. Commit hooks run only for commits to the checked-out branch.
 Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.

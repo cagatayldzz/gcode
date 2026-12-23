@@ -53,6 +53,7 @@ mod menu;
 mod project_action_form;
 mod project_modal;
 mod touch_setup;
+mod trust_gate;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
 pub mod job_board;

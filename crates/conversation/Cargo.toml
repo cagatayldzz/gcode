@@ -14,6 +14,7 @@ workspace = true
 doctest = false
 
 [dependencies]
+ws-storage.workspace = true
 futures.workspace = true
 getrandom = "0.4"
 jiff.workspace = true

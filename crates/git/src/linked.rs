@@ -2,7 +2,7 @@
 
 use crate::commit_actions::{failure, git};
 use git2::Repository;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Reject a branch that is checked out in another folder of the same repository.
 pub(crate) fn require_branch_available(repository: &Repository, branch: &str) -> Result<(), String> {
@@ -25,4 +25,24 @@ pub(crate) fn require_branch_available(repository: &Repository, branch: &str) ->
     }
   }
   Ok(())
+}
+
+/// The main checkout of the repository `root` is a linked worktree of; `None` for any other folder.
+///
+/// The link is read from both ends: a folder cannot claim to belong to a repository that does not list it, so this is safe to
+/// decide trust by. Nothing of the folder is run or configured by reading it.
+pub fn main_checkout(root: &Path) -> Option<PathBuf> {
+  // A worktree has a file named `.git` that points to its entry inside the repository.
+  let marker = root.join(".git");
+  if !marker.is_file() {
+    return None;
+  }
+  let pointer = std::fs::read_to_string(&marker).ok()?;
+  let entry = root.join(pointer.strip_prefix("gitdir:")?.trim()).canonicalize().ok()?;
+  let list = entry.parent().filter(|path| path.file_name().is_some_and(|name| name == "worktrees"))?;
+  let common = list.parent().filter(|path| path.file_name().is_some_and(|name| name == ".git"))?;
+  // The repository's own record has to name this very folder.
+  let back = std::fs::read_to_string(entry.join("gitdir")).ok()?;
+  let back = entry.join(back.trim()).canonicalize().ok()?;
+  (back == marker.canonicalize().ok()?).then(|| common.parent().map(Path::to_path_buf))?
 }

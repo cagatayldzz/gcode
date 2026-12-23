@@ -3,7 +3,7 @@
 #[cfg(target_os = "macos")]
 use serde_json::Value;
 #[cfg(target_os = "macos")]
-use std::{process::Command, time::Duration};
+use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 /// How long a quick query of the simulator tools may take.
@@ -78,19 +78,17 @@ pub fn open_simulator(id: &str) -> Result<(), String> {
       tool("xcrun", &["simctl", "boot", id], LONG, "Could not start the simulator")?;
     }
     // Device Hub opens the selected device by URL and needs a newly booted device to be ready first.
-    let mut open = Command::new("open");
+    let mut arguments = vec!["-a".to_owned()];
     if uses_device_hub {
       if !booted {
         tool("xcrun", &["simctl", "bootstatus", id], LONG, "Could not wait for the simulator to boot")?;
       }
-      open.arg("-a").arg(device_hub).arg(format!("devices://device/open?id={id}"));
+      arguments.extend([device_hub.to_string_lossy().into_owned(), format!("devices://device/open?id={id}")]);
     } else {
-      open.arg("-a").arg(simulator).args(["--args", "-CurrentDeviceUDID", id]);
+      arguments.extend([simulator.to_string_lossy().into_owned(), "--args".into(), "-CurrentDeviceUDID".into(), id.into()]);
     }
-    let output = open.output().map_err(|error| format!("Could not open the iOS simulator: {error}"))?;
-    if !output.status.success() {
-      return Err(format!("Could not open the iOS simulator: {}", String::from_utf8_lossy(&output.stderr).trim()));
-    }
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    tool("open", &arguments, SHORT, "Could not open the iOS simulator")?;
     Ok(())
   }
   #[cfg(not(target_os = "macos"))]

@@ -11,6 +11,13 @@ impl Chat {
       self.process = None;
       self.commands.clear();
     }
+    // No process is started before the user agreed to it. The message is not part of the conversation until then.
+    if self.process.is_none() {
+      if let Some(permission) = self.permission_needed(cx) {
+        cx.emit(ChatEvent::Held(message, permission));
+        return;
+      }
+    }
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
     cx.emit(ChatEvent::TurnBegan);
@@ -30,6 +37,18 @@ impl Chat {
       cx.emit(ChatEvent::Connect);
     }
     self.changed(cx);
+  }
+
+  /// What the user has to agree to before the assistant of this conversation may start.
+  pub(crate) fn permission_needed(&self, cx: &App) -> Option<crate::trust_gate::Permission> {
+    let conversation = &self.conversation;
+    let unrestricted = self.assistant(cx).is_some_and(|assistant| crate::assistants::unrestricted(&assistant.modes, conversation.mode.as_deref()));
+    crate::trust_gate::needed(&self.settings.read(cx).trust, &conversation.project, &conversation.folder, unrestricted)
+  }
+
+  /// Whether a message was accepted and waits for the process.
+  pub(crate) fn has_queued(&self) -> bool {
+    !self.queued.is_empty()
   }
 
   /// Takes back the last message, sent by mistake: the assistant is ended, and the words and pictures return to the box.
