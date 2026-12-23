@@ -173,11 +173,11 @@ fn a_failed_turn_holds_the_queue(cx: &mut TestAppContext) {
   assert!(offers_held(&desk, cx));
 }
 
-/// Where the first message of the conversation is drawn.
+/// Where the first message of the conversation is drawn, taken from the button under it.
 fn first_message_top(desk: &Desk, cx: &mut TestAppContext) -> gpui_kit::Pixels {
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    window.find("chat-message-0").bounds().origin.y
+    window.find("chat-copy-0").bounds().origin.y
   })
   .unwrap()
 }
@@ -193,8 +193,16 @@ fn reading_back_is_not_undone_by_the_reply_or_the_end_of_the_turn(cx: &mut TestA
   wait(cx, "a reply longer than the window", |cx| first_message_top(&desk, cx) < gpui_kit::Pixels::ZERO);
   let at_end = first_message_top(&desk, cx);
   cx.update_window(desk.handle(), |_, window, cx| {
+    use gpui_kit::InputEvent as _;
+
+    window.render_frame(cx);
+    // Above the message box, where only the messages are.
+    let below = window.find("message-box").bounds();
+    let position = gpui_kit::point(below.center().x, below.origin.y - gpui_kit::px(100.));
+    window.pointer_move(position, None, cx);
     let up = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::Pixels::ZERO, gpui_kit::px(10.)));
-    window.scroll("chat-messages", up, cx);
+    window.dispatch_event(gpui_kit::ScrollWheelEvent { position, delta: up, ..Default::default() }.to_platform_input(), cx);
+    window.render_frame(cx);
   })
   .unwrap();
   draw(cx);
@@ -226,19 +234,48 @@ fn with_an_uncommitted_change(command: &Path) -> Desk {
   desk
 }
 
-/// Opens a window on a saved conversation whose change still waits, from its row in the column of threads.
-fn open_with_claimed_change(desk: &mut Desk, cx: &mut TestAppContext) {
-  let mut conversation = ws_conversation::Conversation::new(desk.project.clone(), desk.project.clone(), "claude");
+/// Clicks a point of the window.
+fn click_at(window: &mut gpui_kit::Window, point: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut gpui_kit::App) {
+  window.pointer_move(point, None, cx);
+  window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+  window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+}
+
+/// Opens a window on a saved conversation whose change still waits, from its card on the Activity page.
+fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppContext) {
+  let mut conversation = ws_conversation::Conversation::new(desk.project.clone(), desk.project.clone(), assistant);
+  // Only a conversation with something said is listed.
+  conversation.said("earlier");
+  conversation.apply(ws_conversation::Event::Finished { milliseconds: 1, window: None, error: None });
   conversation.touch(vec![desk.project.join("a.txt")]);
   ws_conversation::save(&desk.data.path().join("conversations"), &conversation).unwrap();
   desk.open(cx);
+  cx.dispatch_action(desk.handle(), ws_ui::ToggleFullTerminal);
+  draw(cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
-    let point = row.expect("the row of the conversation").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    // Activity is the first button of the rail, which is plain elements and so is clicked by position.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    click_at(window, point, cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.update_window(desk.handle(), |_, window, cx| {
+    window.render_frame(cx);
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-"));
+    let point = card.expect("the card of the conversation").bounds().center();
+    click_at(window, point, cx);
+  })
+  .unwrap();
+  draw(cx);
+  // Until the drawer has slid in, its box is outside the window.
+  cx.executor().advance_clock(Duration::from_millis(250));
+  draw(cx);
+  cx.update_window(desk.handle(), |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
   })
   .unwrap();
   draw(cx);
@@ -252,10 +289,12 @@ fn wait_for_the_commit(desk: &Desk, cx: &mut TestAppContext) {
 /// A turn whose assistant cannot be started is reported as ended, so the folder is looked after as after any turn.
 #[gpui_kit::test]
 fn a_start_that_fails_ends_the_turn(cx: &mut TestAppContext) {
-  let mut desk = with_an_uncommitted_change(Path::new("/nonexistent/assistant"));
-  open_with_claimed_change(&mut desk, cx);
+  let mut desk = with_an_uncommitted_change(&stand_in());
+  // An assistant that is not offered any more: there is nothing to start.
+  open_with_claimed_change(&mut desk, "removed", cx);
   desk.say("hello", cx);
   wait_for_the_commit(&desk, cx);
+  assert!(desk.transcript_has("Could not start"), "the start is what failed: {:?}", desk.saved());
 }
 
 /// A turn whose message cannot be written is reported as ended too.
@@ -263,7 +302,7 @@ fn a_start_that_fails_ends_the_turn(cx: &mut TestAppContext) {
 fn a_write_that_fails_ends_the_turn(cx: &mut TestAppContext) {
   let mut desk = with_an_uncommitted_change(&stand_in());
   fs::write(desk.project.join("deafen"), "").unwrap();
-  open_with_claimed_change(&mut desk, cx);
+  open_with_claimed_change(&mut desk, "claude", cx);
   // Opening the list of commands starts the assistant without a turn.
   cx.simulate_input(desk.handle(), "/");
   draw(cx);
