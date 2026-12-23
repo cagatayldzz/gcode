@@ -1,6 +1,6 @@
 # Third-party notices
 
-The project's own code is licensed under Apache-2.0 (see [LICENSE](LICENSE)). The material below is distributed with it and keeps its own
+The project's own code is licensed under the MIT License (see [LICENSE](LICENSE)). The material below is distributed with it and keeps its own
 license.
 
 ## Assets built into the application

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Usage: scripts/build/licenses.sh <destination>
-# Collects what a distributed build has to carry: the project's license and notices, the licenses of the built-in assets, and one
+# Collects what a distributed build has to carry: the project's license and third-party notices, the licenses of the built-in assets, and one
 # file with every Rust dependency and the license files its authors ship, including those of the C libraries they build in.
 set -euo pipefail
 [[ $# -eq 1 ]] || { echo "Usage: scripts/build/licenses.sh <destination>" >&2; exit 2; }
@@ -9,7 +9,7 @@ mkdir -p "$1"
 destination="$(cd "$1" && pwd)"
 command -v jq >/dev/null 2>&1 || { echo "jq is required to collect the dependency licenses." >&2; exit 1; }
 
-cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD_PARTY_NOTICES.md" "$destination/"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$destination/"
 cp "$root/crates/ui/assets/fonts/GEIST-OFL.txt" "$root/crates/ui/assets/fonts/INTER-OFL.txt" "$destination/"
 cp "$root/crates/ui/assets/seti/LICENSE.txt" "$destination/SETI-LICENSE.txt"
 
