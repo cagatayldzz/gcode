@@ -149,7 +149,10 @@ pub fn check_destination(dir: &Path) -> Result<(), String> {
 /// Checks that `dir` has room for a file of `needed` bytes (with a margin for the temporary copy a rename needs on some file systems). The error says
 /// how much is needed and how much is free, so a full disk is reported before the write starts instead of as a half written file.
 pub fn ensure_space(dir: &Path, needed: u64) -> Result<(), String> {
-  let free = fs4::available_space(dir).map_err(|error| format!("Could not read the free space of {}: {error}", dir.display()))?;
+  let unreadable = |error: io::Error| format!("Could not read the free space of {}: {error}", dir.display());
+  // Windows reports the free space of the volume even for a folder that does not exist, so the folder is looked up first.
+  fs::metadata(dir).map_err(unreadable)?;
+  let free = fs4::available_space(dir).map_err(unreadable)?;
   let wanted = needed.saturating_add(needed / 10).saturating_add(1024 * 1024);
   if free < wanted {
     return Err(format!(
