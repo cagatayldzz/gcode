@@ -324,7 +324,8 @@ impl Workspace {
       Some(NextStep::Pull(sync.behind))
     } else if sync.ahead > 0 {
       Some(NextStep::Push(sync.ahead))
-    } else if self.hosted_remote(cx).is_some() && !matches!(git.branch.as_str(), "main" | "master") {
+    } else if sync.mergeable && self.hosted_remote(cx).is_some() {
+      // Offered only with something to propose: not on the default branch, nor on one it already contains.
       Some(NextStep::PullRequest)
     } else {
       None
