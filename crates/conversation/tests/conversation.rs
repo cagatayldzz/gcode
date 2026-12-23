@@ -2,7 +2,7 @@
 
 use futures::{executor::block_on, StreamExt as _};
 use std::path::PathBuf;
-use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Start, Status, WorkBranch};
+use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Reach, Request, Start, Status, WorkBranch};
 
 /// The message is answered, the tool waits for permission and runs, and the transcript says all of it.
 #[test]
@@ -71,64 +71,102 @@ fn turn(conversation: &mut Conversation, file: Option<&str>) {
   conversation.apply(Event::Finished { milliseconds: 1, window: None, error: None });
 }
 
-/// New code asks for approval, approved code stays open, and only finished work can be merged.
+/// A conversation goes from draft over working, changed code and the merge to done, each by what happens to it.
 #[test]
-fn code_goes_from_approval_over_done_to_merged() {
+fn a_conversation_goes_from_draft_to_done() {
   let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
-  turn(&mut conversation, None);
   assert_eq!(conversation.board_status(), Status::Draft);
-  assert_eq!(conversation.approved(), Status::Done);
-  turn(&mut conversation, Some("a.rs"));
+  conversation.said("do it");
+  assert_eq!(conversation.board_status(), Status::Working);
+  assert!(!conversation.mergeable() && !conversation.awaits_user());
+  // A question in the middle of the turn waits for the user, and the answer lets the work go on.
+  let request = Request { id: "1".into(), tool: "Bash".into(), summary: "ls".into(), input: Default::default(), suggestions: Default::default() };
+  conversation.apply(Event::Permission(request));
   assert_eq!(conversation.board_status(), Status::Approval);
+  assert!(conversation.awaits_user() && !conversation.mergeable(), "answering is not approving the work");
+  conversation.waiting.clear();
+  assert_eq!(conversation.board_status(), Status::Working);
+  turn(&mut conversation, Some("a.rs"));
+  assert_eq!(conversation.board_status(), Status::Changed);
+  assert!(conversation.mergeable() && conversation.awaits_user());
   // Talking about it does not approve it.
   turn(&mut conversation, None);
-  assert_eq!(conversation.board_status(), Status::Approval);
-  conversation.status = Some(conversation.approved());
   assert_eq!(conversation.board_status(), Status::Changed);
-  assert!(!conversation.mergeable());
+  conversation.merging = true;
+  assert_eq!(conversation.board_status(), Status::Merged);
+  assert!(!conversation.mergeable() && !conversation.awaits_user(), "it is approved once");
+  conversation.merging = false;
+  conversation.said("more");
+  conversation.settle();
+  assert!(conversation.changed && conversation.board_status() == Status::Working, "work that goes on is not done");
+  conversation.working = false;
+  conversation.settle();
+  assert_eq!(conversation.board_status(), Status::Done);
+  assert!(!conversation.mergeable() && conversation.loose_files().is_empty());
   turn(&mut conversation, None);
-  assert_eq!(conversation.board_status(), Status::Changed, "approved code does not ask again");
+  assert_eq!(conversation.board_status(), Status::Done, "talk leaves nothing to approve");
   turn(&mut conversation, Some("a.rs"));
-  assert_eq!(conversation.board_status(), Status::Approval, "the same file written again does");
-  conversation.status = Some(Status::Done);
-  assert!(conversation.mergeable());
-  conversation.status = Some(Status::Merged);
-  assert!(!conversation.mergeable());
-  turn(&mut conversation, None);
-  assert_eq!(conversation.board_status(), Status::Draft, "merged work is behind it");
+  assert_eq!(conversation.board_status(), Status::Changed);
 }
 
-/// Files changed by a command count like written ones, and talk that is done has nothing to merge.
+/// Conversations of earlier versions find their place: unmerged work waits for approval whatever status was chosen, and merged work is
+/// done.
+#[test]
+fn conversations_of_earlier_versions_join_the_flow() {
+  let folder = tempfile::tempdir().unwrap();
+  let cases = [
+    ("done", true, Status::Changed),
+    ("branched", true, Status::Changed),
+    ("in-review", true, Status::Changed),
+    ("merged", true, Status::Done),
+    ("draft", false, Status::Done),
+  ];
+  for (status, changed, expected) in cases {
+    let text = format!(
+      r#"{{"id":"old","status":"{status}","changed":{changed},"pending":true,"touched":["/p/a.rs"],"items":[{{"kind":"user","text":"x","at":1}}]}}"#
+    );
+    std::fs::write(folder.path().join("old.json"), text).unwrap();
+    let conversation = load_all(folder.path()).remove(0);
+    assert_eq!(conversation.board_status(), expected, "{status}");
+    assert_eq!(conversation.loose_files().len(), usize::from(expected == Status::Changed), "{status}");
+  }
+}
+
+/// Files changed by a command count like written ones, and both wait to be committed.
 #[test]
 fn files_changed_by_commands_are_work_too() {
   let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
-  turn(&mut conversation, None);
-  assert!(!conversation.used_tools());
-  conversation.status = Some(Status::Done);
-  assert!(!conversation.mergeable());
-  conversation.status = None;
   conversation.touch(Vec::new());
   assert_eq!(conversation.board_status(), Status::Draft);
   turn(&mut conversation, Some("a.rs"));
-  assert!(conversation.used_tools());
   conversation.touch(vec!["/project/a.rs".into(), "/project/b.rs".into()]);
-  assert_eq!(conversation.board_status(), Status::Approval);
-  assert_eq!(conversation.own_files(), [PathBuf::from("/project/a.rs"), PathBuf::from("/project/b.rs")]);
+  assert_eq!(conversation.board_status(), Status::Changed);
+  let files = [PathBuf::from("/project/a.rs"), PathBuf::from("/project/b.rs")];
+  assert_eq!((conversation.own_files(), conversation.loose_files()), (files.to_vec(), files.to_vec()));
+  // Once committed they are its work still, but wait no longer until they change again.
+  conversation.loose = Some(Vec::new());
+  turn(&mut conversation, Some("a.rs"));
+  assert_eq!(conversation.loose_files(), files[..1]);
 }
 
-/// A conversation goes from draft over working and back, and a new message takes the user's choice back.
+/// The folder is looked at after a tool that may have changed it, and only in the file the tool names.
 #[test]
-fn a_new_message_takes_the_chosen_status_back() {
-  let mut conversation = Conversation::new(PathBuf::from("project"), PathBuf::from("project"), "assistant");
-  assert_eq!(conversation.board_status(), Status::Draft);
-  conversation.said("Fix the build");
-  assert_eq!(conversation.board_status(), Status::Working);
-  conversation.working = false;
-  assert_eq!(conversation.board_status(), Status::Draft);
-  conversation.status = Some(Status::Done);
-  assert_eq!(conversation.board_status(), Status::Done);
-  conversation.said("One more thing");
-  assert_eq!(conversation.board_status(), Status::Working);
+fn a_tool_says_where_it_may_have_changed_files() {
+  let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
+  let cases = [
+    ("Edit", false, Some(Reach::File("/project/a.rs".into()))),
+    ("Edit", true, None),
+    ("Read", false, None),
+    ("Bash", false, Some(Reach::Folder)),
+    ("Bash", true, Some(Reach::Folder)),
+  ];
+  for (at, (name, failed, reach)) in cases.into_iter().enumerate() {
+    let id = at.to_string();
+    conversation.apply(Event::Tool { id: id.clone(), name: name.into(), summary: "a.rs".into() });
+    conversation.apply(Event::Output { id: id.clone(), text: String::new(), failed });
+    assert_eq!(conversation.reach(&id), reach, "{name} {failed}");
+  }
+  assert_eq!(conversation.reach("unknown"), None);
 }
 
 /// The branch is kept with the conversation until it is merged, and more talk does not forget it.
@@ -141,15 +179,14 @@ fn work_on_a_branch_waits_to_be_merged() {
   conversation.branch_name = Some("ab-7".into());
   assert_eq!(conversation.own_branch(), Some("ab-7"));
   assert!(conversation.open_branch().is_none());
-  conversation.status = Some(Status::Branched);
   conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false });
   save(folder.path(), &conversation).unwrap();
   let mut loaded = load_all(folder.path()).remove(0);
-  assert_eq!(loaded.board_status(), Status::Branched);
+  assert_eq!(loaded.board_status(), Status::Changed);
   assert_eq!((loaded.own_branch(), loaded.branch_name.as_deref()), (Some("ab-1"), Some("ab-7")));
   assert_eq!(loaded.open_branch().map(|branch| branch.name.as_str()), Some("ab-1"));
   turn(&mut loaded, None);
-  assert_eq!(loaded.board_status(), Status::Branched);
+  assert_eq!(loaded.board_status(), Status::Changed);
   loaded.branch.as_mut().unwrap().merged = true;
   assert!(loaded.open_branch().is_none());
 }
@@ -170,19 +207,10 @@ fn the_archived_flag_survives_saving_and_older_files_are_active() {
   assert!(loaded.iter().find(|saved| saved.id == "older").is_some_and(|saved| !saved.archived));
 }
 
-/// The statuses of earlier versions are read as the ones they became.
-#[test]
-fn saved_statuses_of_earlier_versions_are_read() {
-  for (saved, read) in [("backlog", Status::Draft), ("todo", Status::Draft), ("in-progress", Status::Working), ("in-review", Status::Approval)] {
-    let conversation: Conversation = serde_json::from_str(&format!(r#"{{"status":"{saved}"}}"#)).unwrap();
-    assert_eq!(conversation.status, Some(read), "{saved}");
-  }
-}
-
 /// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.
 #[test]
 fn a_conversation_that_changed_code_says_so() {
-  for (path, expected) in [("notes.rs", Status::Approval), ("/elsewhere/memory.md", Status::Draft)] {
+  for (path, expected) in [("notes.rs", Status::Changed), ("/elsewhere/memory.md", Status::Done)] {
     let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
     turn(&mut conversation, Some(path));
     assert_eq!(conversation.board_status(), expected, "{path}");
