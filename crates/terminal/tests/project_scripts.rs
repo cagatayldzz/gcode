@@ -17,7 +17,7 @@ fn discovers_package_scripts_with_the_configured_runner_before_consulting_lockfi
   assert_eq!(scripts[0].program, "pnpm");
   assert_eq!(scripts[0].body.as_deref(), Some("node server.js"));
   // The Unix line is asked for by name: `invocation` follows the system the test runs on, and Windows has its own test below.
-  assert_eq!(scripts[1].invocation_for(false, "/bin/sh".into()).1, ["-lc", "exec \"$@\"", "project-script", "pnpm", "run", "name;echo"]);
+  assert_eq!(scripts[1].invocation_for(false, "/bin/sh".into()).1, ["-ilc", "exec \"$@\"", "project-script", "pnpm", "run", "name;echo"]);
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn a_command_of_the_project_runs_as_one_shell_line_and_is_shown_as_that_line() {
   let (shell, arguments) = script.invocation_for(false, "/bin/zsh".into());
   assert_eq!(shell, "/bin/zsh");
   // The line is one argument of `sh -c`, so the login shell never reads it.
-  assert_eq!(arguments, ["-lc", "exec \"$@\"", "project-script", "sh", "-c", "bun run build && bun run deploy; echo \"done\""]);
+  assert_eq!(arguments, ["-ilc", "exec \"$@\"", "project-script", "sh", "-c", "bun run build && bun run deploy; echo \"done\""]);
 }
 
 /// On Windows a script runs through `cmd.exe`, and a name from the manifest cannot add a command to the line.
@@ -84,4 +84,32 @@ fn project_tasks_that_repeat_a_manifest_script_are_listed_once() {
       ("project tasks", "deploy", "ship".to_owned()),
     ]
   );
+}
+
+/// A program whose folder is added to `PATH` only in the interactive file of the shell is found, as it is in a terminal.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_script_finds_programs_that_only_the_interactive_shell_file_adds() {
+  use std::os::unix::fs::PermissionsExt as _;
+  use ws_terminal::project_scripts::Script;
+  let home = tempfile::tempdir().unwrap();
+  let programs = home.path().join("programs");
+  fs::create_dir(&programs).unwrap();
+  // An empty script is enough: the exit code tells whether the shell found it.
+  let tool = programs.join("only-in-interactive-path");
+  fs::write(&tool, "#!/bin/sh\n").unwrap();
+  fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+  fs::write(home.path().join(".zshrc"), format!("export PATH=\"{}:$PATH\"\n", programs.display())).unwrap();
+  let script = Script::shell_command("project tasks", "tool".into(), "only-in-interactive-path".into());
+  let (shell, arguments) = script.invocation_for(false, "/bin/zsh".into());
+  // `ZDOTDIR` keeps the settings of the person running the test out of it.
+  let status = std::process::Command::new(shell)
+    .args(arguments)
+    .env("HOME", home.path())
+    .env("ZDOTDIR", home.path())
+    .env("PATH", "/usr/bin:/bin")
+    .stdin(std::process::Stdio::null())
+    .status()
+    .unwrap();
+  assert!(status.success());
 }
