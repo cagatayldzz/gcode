@@ -20,7 +20,7 @@ const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// the sketches at the end are announced and do nothing yet.
 pub fn extensions() -> Registry {
   let sketch = |id, name, description, icon| ws_extensions::planned(Info::new(id, name, description, "gcode", "0.0.0", icon));
-  let built: [Arc<dyn Extension>; 2] = [ws_notes::extension(), ws_simulator::extension()];
+  let built: [Arc<dyn Extension>; 4] = [ws_automations::extension(), ws_issues::extension(), ws_notes::extension(), ws_simulator::extension()];
   Registry::new(built.into_iter().chain([
     sketch("spotify", "Spotify", "Spotify, inside the app. In development.", "icons/music.svg"),
     sketch("youtube-music", "YouTube Music", "YouTube Music, inside the app. In development.", "icons/headphones.svg"),

@@ -580,13 +580,14 @@ impl Workspace {
       .pt_2()
       // What runs in every project: fixed at the top of the rail.
       .child(cell().child(self.render_sessions_button(cx)))
-      .child(cell().child(self.render_automations_button(cx)))
       .child(code)
       .child(git)
       .child(cell().child(terminal))
       // Terminals are apart from the pages that follow.
       .child(gpui_kit::component::separator::Separator::horizontal().w_5().h_px().my_1().flex_none().color(palette.border))
       .child(extensions)
+      // Automations is an extension, so its button sits with the other extension buttons.
+      .children(Self::automations_enabled(cx).then(|| cell().child(self.render_automations_button(cx))))
       .children(buttons)
   }
 
