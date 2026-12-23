@@ -44,9 +44,6 @@ pub(super) struct Composer {
   /// The sign-in picked for this conversation, by the id of an added account (`Some(None)` is the agent's own); `None` follows
   /// the one marked in Settings.
   pub account: Option<Option<String>>,
-  /// The terminal drawer under the box and the panel at the right, as a conversation has them; they go along into it.
-  pub terminal_open: bool,
-  pub side_open: bool,
   /// The card with the project's actions, branch and servers, at the right of the box.
   pub card_open: bool,
 }
@@ -73,8 +70,6 @@ impl Workspace {
     }
     let draft = self.composer.as_ref().and_then(|composer| composer.draft.clone());
     let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
-    // Another project is chosen without closing what is open around the box; the drawer's shells belong to the project, so it closes.
-    let side_open = self.composer.as_ref().is_some_and(|composer| composer.side_open);
     let card_open = self.composer.as_ref().is_none_or(|composer| composer.card_open);
     let agents = self.settings.read(cx).preferences.agents.clone();
     crate::model_discovery::refresh(&agents, cx);
@@ -98,12 +93,16 @@ impl Workspace {
       card: CardView::default(),
       permissions_open: false,
       account: None,
-      terminal_open: false,
-      side_open,
       card_open,
     });
     // The draft follows to the chosen project.
     self.keep_draft(cx);
+    // An open drawer follows too, since its shells belong to the project.
+    if self.panels.drawer {
+      if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
+        self.open_chat_project(project, window, cx);
+      }
+    }
     let input = self.composer_input.clone();
     window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
     cx.notify();
@@ -171,12 +170,8 @@ impl Workspace {
       return;
     }
     if let Some(conversation) = conversation {
-      let (terminal_open, side_open) = self.composer.as_ref().map_or((false, false), |composer| (composer.terminal_open, composer.side_open));
       self.clear_composer(window, cx);
       self.begin_chat(conversation, message, window, cx);
-      if let Some(chat) = &self.shown_chat {
-        chat.update(cx, |chat, _| (chat.terminal_open, chat.side_open) = (terminal_open, side_open));
-      }
       return;
     }
     self.run_conversation(project, line(), window, cx);
@@ -663,15 +658,13 @@ impl Workspace {
           },
         )))
         .child(
-          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", composer.terminal_open, "Toggle terminal drawer")
+          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.panels.drawer, "Toggle terminal drawer")
             .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
         )
-        .child(layout_switch("composer-side-button", "icons/panel-right.svg", composer.side_open, "Toggle right panel").on_click(cx.listener(
+        .child(layout_switch("composer-side-button", "icons/panel-right.svg", self.panels.side, "Toggle right panel").on_click(cx.listener(
           |this, _, _, cx| {
-            if let Some(composer) = &mut this.composer {
-              composer.side_open = !composer.side_open;
-              cx.notify();
-            }
+            this.panels.side = !this.panels.side;
+            cx.notify();
           },
         )))
         .into_any_element(),
@@ -681,7 +674,7 @@ impl Workspace {
   /// Opens or closes the terminal drawer of a new conversation; opening it starts a shell in the chosen project when there is none.
   pub(super) fn toggle_composer_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(composer) = &self.composer else { return };
-    let (open, project) = (!composer.terminal_open, composer.project.clone());
+    let (open, project) = (!self.panels.drawer, composer.project.clone());
     if open && !self.projects.projects.iter().any(|entry| entry.path == project) {
       window.push_notification(Notification::info("Choose a project to show its terminal."), cx);
       return;
@@ -689,9 +682,7 @@ impl Workspace {
     if open {
       self.open_chat_project(project, window, cx);
     }
-    if let Some(composer) = &mut self.composer {
-      composer.terminal_open = open;
-    }
+    self.panels.drawer = open;
     // An open drawer shows what it has, or offers what it can open; nothing is started by opening it.
     if open {
       self.focus_terminal(window, cx);
@@ -702,7 +693,7 @@ impl Workspace {
   /// The window of a new conversation with its terminal drawer under it and its panel at the right, laid out as a conversation's.
   pub(super) fn render_composer_with_panels(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
-    let (terminal_open, side_open) = (composer.terminal_open, composer.side_open);
+    let ConversationPanels { drawer, side: side_open, .. } = self.panels;
     let rem = window.rem_size();
     let card = self.render_composer_card(cx);
     // The row that names the new conversation runs over the whole width; the card stands under its line, as a conversation's does.
@@ -726,10 +717,8 @@ impl Workspace {
       let panel = div().relative().size_full().child(self.render_side_panel(cx)).child(div().absolute().top_1().right_2().child(
         super::device_pane::side_close_button(move |_, _, cx| {
           close.update(cx, |this, cx| {
-            if let Some(composer) = &mut this.composer {
-              composer.side_open = false;
-              cx.notify();
-            }
+            (this.panels.side, this.panels.side_maximized) = (false, false);
+            cx.notify();
           })
         }),
       ));
@@ -740,7 +729,7 @@ impl Workspace {
     } else {
       page
     };
-    self.with_terminal_drawer(above, terminal_open, rem, cx)
+    self.with_terminal_drawer(above, drawer, rem, cx)
   }
 
   /// The project's actions, branch and servers beside a new conversation; `None` without a project or while it is closed.

@@ -96,16 +96,13 @@ impl Workspace {
   pub(super) fn show_drawer_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.drawer_browser = None;
     if let Some(chat) = self.shown_chat.clone() {
-      chat.update(cx, |chat, cx| {
-        chat.terminal_open = true;
-        cx.notify();
-      });
+      self.panels.drawer = true;
       let project = chat.read(cx).conversation.project.clone();
       self.open_chat_project(project, window, cx);
-    } else if self.composer.as_ref().is_some_and(|composer| !composer.terminal_open) {
+    } else if self.composer.is_some() && !self.panels.drawer {
       self.toggle_composer_terminal(window, cx);
     }
-    if !self.drawer_shown(cx) {
+    if !self.drawer_shown() {
       return;
     }
     self.ensure_terminal(window, cx);

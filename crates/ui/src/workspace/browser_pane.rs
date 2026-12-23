@@ -67,7 +67,7 @@ impl Workspace {
 
   /// Opens another tab of the browser on `url`, in the drawer or the panel, beside whatever is open there.
   fn new_browser_tab(&mut self, url: String, drawer: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let placed = if drawer { self.drawer_shown(cx) } else { self.open_side(cx) };
+    let placed = if drawer { self.drawer_shown() } else { self.open_side(cx) };
     // Without a place for it, or without a web view, the address still opens, outside.
     if !placed || !cfg!(target_os = "macos") {
       cx.open_url(&url);
@@ -110,16 +110,11 @@ impl Workspace {
 
   /// Opens the panel at the right; `false` where there is no conversation to have one.
   pub(super) fn open_side(&mut self, cx: &mut Context<Self>) -> bool {
-    if let Some(chat) = self.shown_chat.clone() {
-      chat.update(cx, |chat, cx| {
-        chat.side_open = true;
-        cx.notify();
-      });
-    } else if let Some(composer) = &mut self.composer {
-      composer.side_open = true;
-    } else {
+    if self.shown_chat.is_none() && self.composer.is_none() {
       return false;
     }
+    self.panels.side = true;
+    cx.notify();
     true
   }
 
@@ -278,11 +273,8 @@ impl Workspace {
 
   /// Hides every native view but those of the tabs the window shows: they would otherwise lie over dialogs, menus and other pages.
   pub(super) fn sync_browser(&self, window: &mut Window, cx: &mut App) {
-    let (side, drawer) = match (&self.shown_chat, &self.composer) {
-      (Some(chat), _) => (chat.read(cx).side_open, chat.read(cx).terminal_open),
-      (None, Some(composer)) => (composer.side_open, composer.terminal_open),
-      (None, None) => (false, false),
-    };
+    let conversation = self.shown_chat.is_some() || self.composer.is_some();
+    let (side, drawer) = (conversation && self.panels.side, conversation && self.panels.drawer);
     let covered = window.has_active_dialog(cx)
       || self.welcome_open
       || self.app_settings.is_some()

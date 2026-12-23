@@ -111,23 +111,18 @@ impl Chat {
 
   /// The switches of the thread details, the terminal drawer and the panel at the right, which the window shows at the end of its
   /// title band.
-  pub(crate) fn layout_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(crate) fn layout_buttons(&self, drawer_open: bool, side_open: bool, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
       .gap_1()
       .items_center()
       .child(self.details_switch(cx))
-      .child(layout_switch("chat-terminal-button", "icons/panel-bottom.svg", self.terminal_open, "Toggle terminal drawer").on_click(cx.listener(
-        |this, _, _, cx| {
-          this.terminal_open = !this.terminal_open;
-          cx.emit(ChatEvent::TerminalToggled);
-          cx.notify();
-        },
-      )))
-      .child(layout_switch("chat-side-button", "icons/panel-right.svg", self.side_open, "Toggle right panel").on_click(cx.listener(
-        |this, _, _, cx| {
-          this.side_open = !this.side_open;
-          cx.notify();
-        },
-      )))
+      .child(
+        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, "Toggle terminal drawer")
+          .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),
+      )
+      .child(
+        layout_switch("chat-side-button", "icons/panel-right.svg", side_open, "Toggle right panel")
+          .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleSide))),
+      )
   }
 }

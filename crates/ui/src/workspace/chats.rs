@@ -69,9 +69,14 @@ impl Workspace {
         let project = chat.read(cx).conversation.project.clone();
         this.card_request(project, *request, window, cx);
       }
-      ChatEvent::TerminalToggled => {
+      ChatEvent::ToggleSide => {
+        this.panels.side = !this.panels.side;
+        cx.notify();
+      }
+      ChatEvent::ToggleDrawer => {
+        this.panels.drawer = !this.panels.drawer;
         // An open drawer shows what it has, or offers what it can open; nothing is started by opening it.
-        if chat.read(cx).terminal_open {
+        if this.panels.drawer {
           // Its shells are those of the conversation's own project, so that one is opened under it.
           let project = chat.read(cx).conversation.project.clone();
           this.open_chat_project(project, window, cx);
@@ -133,12 +138,13 @@ impl Workspace {
     // The drawer's buttons belong to the drawer only.
     self.clear_drawer_actions(cx);
     self.leave_settings();
-    // Reading a conversation leaves the open project alone. A terminal drawer left open in one of another project is closed, since
-    // the shells on hand belong to the open project; opening it again goes there.
-    if self.projects.active.as_ref() != Some(&chat.read(cx).conversation.project) {
-      chat.update(cx, |chat, _| chat.terminal_open = false);
-    }
     self.shown_chat = Some(chat.clone());
+    // Reading a conversation leaves the open project alone, unless the drawer is open: it stays open for every conversation, and
+    // its shells must be those of the project of the one on screen.
+    if self.panels.drawer {
+      let project = chat.read(cx).conversation.project.clone();
+      self.open_chat_project(project, window, cx);
+    }
     self.sync_card(cx);
     // Its own lines are counted at once when its card is open.
     self.watch_card_changes(chat, cx);

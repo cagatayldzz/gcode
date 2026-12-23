@@ -723,7 +723,7 @@ impl Workspace {
           .on_click(move |_, window, cx| split_rows.update(cx, |this, cx| this.split_pane(rows_terminal.clone(), Direction::Rows, window, cx))),
       )
       // The plus opens a new terminal as a tab of its own; a drawer has that button in its row of tabs.
-      .when(!self.drawer_shown(cx), |group| {
+      .when(!self.drawer_shown(), |group| {
         group.child(divider()).child(
           tool("new", "icons/plus.svg", "New Terminal (⌘T)")
             .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
