@@ -7,6 +7,9 @@ use crate::menu::MenuOnRightClick as _;
 /// One round of the dots that say the assistant is busy.
 pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
 
+/// How many of the latest steps of running work stay in sight; the earlier ones fold, so that a long turn does not fill the screen.
+const LIVE_STEPS: usize = 6;
+
 /// Nine small dots that light up in turn while the assistant is busy.
 pub(super) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
   div().flex_none().size_3().with_animation(id, Animation::new(DOTS_CYCLE).repeat(), move |grid, delta| {
@@ -335,6 +338,16 @@ impl Chat {
     if working || took.is_some() || !work.is_empty() {
       shown.push(self.render_work(start, asked_at, replied, took, working, !work.is_empty(), cx));
     }
+    // Running work shows only its latest steps unless the user asked for the earlier ones. A finished turn that was unfolded
+    // shows all of them. Both use `open_turns`, so what was unfolded while running stays unfolded afterwards.
+    if working && work.len() > LIVE_STEPS {
+      let earlier = work.len() - LIVE_STEPS;
+      let unfolded = self.open_turns.contains(&start);
+      if !unfolded {
+        work.drain(..earlier);
+      }
+      work.insert(0, Step::Line(self.render_earlier(start, earlier, unfolded, cx)));
+    }
     if open {
       shown.extend(spaced(work));
     }
@@ -439,6 +452,30 @@ impl Chat {
     v_flex().child(head).when(open, |column| column.children(rows)).into_any_element()
   }
 
+  /// The line over the latest steps of running work: how many came before them, which it shows or folds again.
+  fn render_earlier(&self, turn: usize, earlier: usize, unfolded: bool, cx: &mut Context<Self>) -> AnyElement {
+    let what = match earlier {
+      1 => "1 earlier step".to_string(),
+      count => format!("{count} earlier steps"),
+    };
+    let icon = if unfolded { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
+    Self::fold_line(SharedString::from(format!("chat-earlier-{turn}")), icon, cx)
+      .child(what)
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_turn(turn, cx)))
+      .into_any_element()
+  }
+
+  /// Folds or unfolds the work of the turn that starts at `turn`.
+  fn toggle_turn(&mut self, turn: usize, cx: &mut Context<Self>) {
+    // Unfolding must not push its own line out of sight.
+    self.following = false;
+    // Inserting reports whether the work was folded; if it was not, this click folds it again.
+    if !self.open_turns.insert(turn) {
+      self.open_turns.remove(&turn);
+    }
+    cx.notify();
+  }
+
   /// The line over the work of a turn, ruled off below: how long it has been working, or how long it worked, which unfolds what it
   /// did on the way.
   #[allow(clippy::too_many_arguments)]
@@ -475,14 +512,7 @@ impl Chat {
           .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
           .cursor_pointer()
           .hover(|row| row.text_color(palette.text))
-          .on_click(cx.listener(move |this, _, _, cx| {
-            this.following = false;
-            // Inserting reports whether the work was folded; if it was not, this click folds it again.
-            if !this.open_turns.insert(turn) {
-              this.open_turns.remove(&turn);
-            }
-            cx.notify();
-          }))
+          .on_click(cx.listener(move |this, _, _, cx| this.toggle_turn(turn, cx)))
       })
       .child(div().flex_1())
       .children((!working && replied_at > 0).then(|| div().text_xs().child(said_at(replied_at).0)));

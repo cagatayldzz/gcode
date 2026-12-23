@@ -490,7 +490,10 @@ fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
   let shown = |window: &mut gpui_kit::Window| window.elements().iter().any(|element| format!("{:?}", element.path()).contains("image-preview"));
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let tile = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("chat-sent-0-attachment-"));
+    let tile = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("chat-sent-0-") && format!("{:?}", element.path()).contains("shot.png"));
     let center = tile.expect("the tile of the picture").bounds().center();
     window.pointer_move(center, None, cx);
     window.pointer_down(center, gpui_kit::MouseButton::Left, cx);

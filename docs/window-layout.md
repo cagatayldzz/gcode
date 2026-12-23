@@ -132,7 +132,7 @@ command with its key as the keymap has it. *Backup* shows the last backup and **
 the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance and Editor offer **Restore defaults** while something differs.
 
 **Agents in Settings.** *Agents*, *Accounts* and *Automations* are pages under their own heading; the hosting accounts are *Git
-accounts*. Their values are the `agents` object of `preferences.json`; added agent sign-ins live in `agent-accounts/<id>` in the data
+accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
 of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. Every window looks at the automations once a minute.
 
@@ -178,6 +178,7 @@ project's.
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
+While a turn runs, only its latest six steps show; a line over them says how many came before and unfolds them.
 
 **Open issues in the project menu** (`workspace/issue_counts.rs`). A row whose remote belongs to a connected account shows how many
 issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.

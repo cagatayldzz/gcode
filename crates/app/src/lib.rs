@@ -102,6 +102,8 @@ pub fn run() {
       bind("a", ApproveConversation, Some("Activity && !Input")),
       bind("enter", OpenApproval, Some("Activity && !Input")),
       bind("escape", CloseDrawer, Some("Activity")),
+      // The large picture has the keyboard while it is up.
+      bind("escape", CloseImagePreview, Some("ImagePreview")),
       bind("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
       bind("cmd-x", CutEditorText, Some("Input && mode == editor")),
       bind("cmd-k cmd-w", ws_ui::CloseAllEditorTabs, Some("EditorGroup")),

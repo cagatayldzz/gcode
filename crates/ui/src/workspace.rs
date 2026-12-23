@@ -106,6 +106,7 @@ mod git;
 mod git_maintenance;
 mod git_panel;
 mod graph_section;
+mod image_preview;
 mod issue_counts;
 mod patches;
 mod templates;
@@ -501,6 +502,8 @@ pub struct Workspace {
   choice_anchor: Option<PathBuf>,
   /// The window of a new conversation has the main area, with the message typed into it.
   composer: Option<composer::Composer>,
+  /// The picture shown large over the window, wherever it was opened from.
+  image_preview: Option<image_preview::ImagePreview>,
   composer_input: Entity<TextareaState>,
   /// What is attached to the message of a new conversation, in the order of its marks.
   composer_attachments: Vec<PathBuf>,
@@ -935,6 +938,7 @@ impl Workspace {
       unsaved_drafts: HashSet::new(),
       draft_writer: None,
       composer_model_search: composer_model_search.clone(),
+      image_preview: None,
       chats: Vec::new(),
       shown_chat: None,
       _chat_subscriptions: Vec::new(),
@@ -1164,8 +1168,8 @@ impl Workspace {
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
             crate::failures::save_failed("the settings", error, cx);
           }
-          // The theme, colors, fonts and opacity are the same in every profile.
-          crate::settings::share_appearance(&settings, cx);
+          // The theme, colors, fonts, opacity, agents and their accounts are the same in every profile.
+          crate::settings::share_across_profiles(&settings, cx);
           apply_theme(&preferences, window, cx);
           // A changed choice of language servers applies to the open files at once.
           for editor in this.editor_panels() {
@@ -1953,6 +1957,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::restart_focused_pane))
       .on_action(cx.listener(Self::mention_projects))
       .on_action(cx.listener(Self::show_shortcuts))
+      .on_action(cx.listener(Self::close_image_preview))
       .on_action(cx.listener(Self::toggle_problems))
       .on_action(cx.listener(Self::select_previous_row))
       .on_action(cx.listener(Self::select_next_row))
@@ -2105,55 +2110,6 @@ impl Workspace {
       .child(Icon::empty().path("icons/terminal.svg").size_4())
       .child(Label::new("Terminal").font_weight(FontWeight::SEMIBOLD))
       .child(close)
-  }
-
-  /// A picture of the open conversation shown large over the whole window, which is dimmed; a click anywhere or the cross puts it away.
-  fn render_image_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let chat = self.shown_chat.clone()?;
-    let path = chat.read(cx).preview.clone()?;
-    let close = move |chat: &Entity<crate::chat::Chat>, cx: &mut App| {
-      chat.update(cx, |chat, cx| {
-        chat.preview = None;
-        cx.notify();
-      })
-    };
-    let (backdrop, button) = (chat.clone(), chat);
-    Some(
-      deferred(
-        div()
-          .id("image-preview")
-          .absolute()
-          .inset_0()
-          .occlude()
-          .flex()
-          .items_center()
-          .justify_center()
-          .p_12()
-          .bg(gpui_kit::black().opacity(0.8))
-          .cursor_pointer()
-          // The picture is the middle of the window and as large as the room allows.
-          .child(img(path).max_w_full().max_h_full().object_fit(ObjectFit::Contain))
-          .child(
-            div().absolute().top_4().right_4().child(
-              Button::new("image-preview-close")
-                .ghost()
-                .rounded_md()
-                .size_9()
-                .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
-                .tooltip("Close")
-                .on_click(move |_, _, cx| close(&button, cx)),
-            ),
-          )
-          .on_click(move |_, _, cx| {
-            backdrop.update(cx, |chat, cx| {
-              chat.preview = None;
-              cx.notify();
-            })
-          }),
-      )
-      .with_priority(4)
-      .into_any_element(),
-    )
   }
 
   /// Settings in a window of their own over the dimmed workspace: the menu at the left, the page at the right and a button that closes
