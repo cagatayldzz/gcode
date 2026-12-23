@@ -201,7 +201,7 @@ fn work_on_a_branch_waits_to_be_merged() {
   conversation.branch_name = Some("ab-7".into());
   assert_eq!(conversation.own_branch(), Some("ab-7"));
   assert!(conversation.open_branch().is_none());
-  conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false, pushed: false, pull_request: None });
+  conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false, pushed: false, pull_request: None, aside: false });
   save(folder.path(), &conversation).unwrap();
   let mut loaded = load_all(folder.path()).remove(0);
   assert_eq!(loaded.board_status(), Status::Changed);

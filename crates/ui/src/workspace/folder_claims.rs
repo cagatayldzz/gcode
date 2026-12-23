@@ -15,7 +15,15 @@ enum Step {
   /// A tool finished that may have changed files.
   Changed(Reach),
   Ended,
+  /// The app moves work out of or into the folder, in line with the tools so that none is given that change.
+  Move {
+    work: Box<dyn FnOnce() -> Result<ws_git::MovedWork, String> + Send>,
+    done: MoveDone,
+  },
 }
+
+/// What takes the result of a move on the interface thread.
+type MoveDone = Box<dyn FnOnce(&mut Workspace, Result<ws_git::MovedWork, String>, &mut Window, &mut Context<Workspace>)>;
 
 /// The line of steps in one folder and the task that works it off. One after the other, since each look builds on the one before.
 pub(super) struct FolderClaims {
@@ -45,6 +53,18 @@ impl Workspace {
     self.add_step(chat, Step::Ended, window, cx);
   }
 
+  /// Changes files of the conversation's folder in the background and hands the result to `done`.
+  pub(super) fn move_in_folder(
+    &mut self,
+    chat: &Entity<Chat>,
+    work: impl FnOnce() -> Result<ws_git::MovedWork, String> + Send + 'static,
+    done: impl FnOnce(&mut Self, Result<ws_git::MovedWork, String>, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    self.add_step(chat, Step::Move { work: Box::new(work), done: Box::new(done) }, window, cx);
+  }
+
   /// Puts a step in the line of its folder, which is made with the first one.
   fn add_step(&mut self, chat: &Entity<Chat>, step: Step, window: &mut Window, cx: &mut Context<Self>) {
     let folder = chat.read(cx).conversation.folder.clone();
@@ -66,6 +86,24 @@ impl Workspace {
                   this.branch_turn(chat, window, cx);
                 }
               });
+              continue;
+            }
+            Step::Move { work, done } => {
+              let mut looking = watch.take();
+              let moved = cx.background_executor().spawn(async move {
+                let result = work();
+                // A watch that cannot take the change in is dropped, and the next turn starts a new one.
+                if let (Ok(moved), Some(watched)) = (&result, &mut looking) {
+                  if let Err(error) = watched.forget(&moved.files) {
+                    ws_activity::error("git", || format!("the folder could not be looked at after a move: {error}"));
+                    looking = None;
+                  }
+                }
+                (looking, result)
+              });
+              let (looked, result) = moved.await;
+              watch = looked;
+              let _ = this.update_in(cx, |this, window, cx| done(this, result, window, cx));
               continue;
             }
             Step::Changed(reach) => reach,

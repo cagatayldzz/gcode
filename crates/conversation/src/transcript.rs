@@ -63,6 +63,9 @@ pub struct WorkBranch {
   /// The pull request that brings it to the base, once one is open.
   #[serde(default)]
   pub pull_request: Option<u64>,
+  /// Its work was taken out of the folder, which shows the base without it; it is brought back before the next turn.
+  #[serde(default)]
+  pub aside: bool,
 }
 
 /// The tools that write a file; their one-line summary is the file's path.

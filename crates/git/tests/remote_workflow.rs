@@ -171,6 +171,26 @@ fn pulling_over_staged_local_changes_puts_them_back_even_when_the_index_no_longe
   assert!(!ws_git::has_stash(&remote.mine, "main"));
 }
 
+/// A pull request is offered only for commits the default branch lacks, never for the default branch itself.
+#[test]
+fn only_a_branch_with_its_own_commits_has_something_to_merge() {
+  let remote = Remote::new("mergeable");
+  let mergeable = || ws_git::summary(&remote.mine).unwrap().sync.unwrap().mergeable;
+  // The default branch is the one the remote's HEAD names, whatever it is called.
+  git(&remote.mine, &["checkout", "-b", "develop"]);
+  git(&remote.mine, &["push", "-u", "origin", "develop"]);
+  git(&remote.mine, &["remote", "set-head", "origin", "develop"]);
+  commit_file(&remote.mine, "d.txt", "d", "work on the default branch");
+  assert!(!mergeable());
+
+  git(&remote.mine, &["push"]);
+  git(&remote.mine, &["checkout", "-b", "feature"]);
+  assert!(!mergeable());
+
+  commit_file(&remote.mine, "f.txt", "f", "feature work");
+  assert!(mergeable());
+}
+
 #[test]
 fn a_new_branch_is_published_by_the_first_push() {
   let remote = Remote::new("publish");
