@@ -3653,10 +3653,32 @@ fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContex
   .unwrap();
 }
 
+/// Stands in for the Automations extension, which the interface only knows by its id.
+struct AutomationsSwitch;
+
+impl ws_extensions::Extension for AutomationsSwitch {
+  fn info(&self) -> &ws_extensions::Info {
+    const INFO: ws_extensions::Info = ws_extensions::Info::new("automations", "Automations", "", "", "0.1.0", "icons/calendar-clock.svg");
+    &INFO
+  }
+}
+
 // The rail opens the Automations page, which offers the ready-made automations.
 #[gpui_kit::test]
 fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project_trust(cx, true);
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  // The rail has no Automations button until its extension is switched on.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automations-toggle").is_none());
+  })
+  .unwrap();
+  enable_extensions(&data, &["automations"]);
+  cx.update(|cx| {
+    let registry = ws_extensions::Registry::new([std::sync::Arc::new(AutomationsSwitch) as std::sync::Arc<dyn ws_extensions::Extension>]);
+    ws_ui::use_extensions(registry, cx);
+  });
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     window.click("automations-toggle", cx);
