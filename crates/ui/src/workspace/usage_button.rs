@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{
+  account_names::{masked, masked_label, told_apart},
   agent_accounts::{read_usage, Key},
   assistants::enabled,
   usage_window::Answer,
@@ -15,6 +16,9 @@ pub(super) const FIRST: Duration = Duration::from_secs(3);
 /// How long between two questions to the assistants.
 const ROUND: Duration = Duration::from_secs(300);
 
+/// A question about one account: whose it is, the program to start, and the variable and folder that point it at the sign-in.
+type Question = (Key, String, String, Option<PathBuf>);
+
 impl Workspace {
   /// Asks each assistant that can say for the usage of the account new conversations use, now and every few minutes. Turned off
   /// with the update checks, and in the simulator, so that neither starts a program by itself.
@@ -22,39 +26,54 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       cx.background_executor().timer(first).await;
       loop {
-        // Read again each round: the accounts and the assistants in use change in Settings.
-        let Ok(asked) = this.update(cx, |this, cx| this.usage_questions(cx)) else { break };
-        // All are asked at once, so that one that is slow to answer does not hold the others up.
-        let questions: Vec<Task<()>> = asked
-          .into_iter()
-          .map(|(key, program, variable, folder)| {
-            let this = this.clone();
-            cx.spawn(async move |cx| {
-              let agent = key.0.clone();
-              let answer = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, folder) }).await;
-              let _ = this.update(cx, |this, cx| {
-                // A question that got no answer leaves the last one standing.
-                let known = this.usage.entry(key).or_default();
-                if answer.is_some() {
-                  *known = answer;
-                }
-                cx.notify();
-              });
-            })
-          })
-          .collect();
-        for question in questions {
-          question.await;
-        }
+        // Read again each round: the accounts, the assistants in use and the setting change in Settings.
+        let Ok(asked) = this.update(cx, |this, cx| {
+          let by_itself = this.settings.read(cx).preferences.check_updates;
+          if by_itself {
+            this.usage_questions(false, cx)
+          } else {
+            Vec::new()
+          }
+        }) else {
+          break;
+        };
+        Self::ask_usage(this.clone(), asked, cx).await;
         cx.background_executor().timer(ROUND).await;
       }
     })
   }
 
-  /// What to ask: the assistant with the chosen account, its program, and where the sign-in of that account is.
-  fn usage_questions(&self, cx: &App) -> Vec<(Key, String, String, Option<PathBuf>)> {
+  /// Puts the questions and keeps each answer as it arrives.
+  async fn ask_usage(this: WeakEntity<Self>, asked: Vec<Question>, cx: &mut AsyncApp) {
+    // All are asked at once, so that one that is slow to answer does not hold the others up.
+    let questions: Vec<Task<()>> = asked
+      .into_iter()
+      .map(|(key, program, variable, folder)| {
+        let this = this.clone();
+        cx.spawn(async move |cx| {
+          let agent = key.0.clone();
+          let answer = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, folder) }).await;
+          let _ = this.update(cx, |this, cx| {
+            // A question that got no answer leaves the last one standing.
+            let known = this.usage.entry(key).or_default();
+            if answer.is_some() {
+              *known = answer;
+            }
+            cx.notify();
+          });
+        })
+      })
+      .collect();
+    for question in questions {
+      question.await;
+    }
+  }
+
+  /// What to ask: the assistant with an account, its program, and where the sign-in of that account is. With `every`, all the
+  /// accounts of each assistant, its own sign-in first; else only the one new conversations use.
+  fn usage_questions(&self, every: bool, cx: &App) -> Vec<Question> {
     let preferences = &self.settings.read(cx).preferences;
-    if !preferences.check_updates || ws_simulations::is_active(cx) {
+    if ws_simulations::is_active(cx) {
       return Vec::new();
     }
     enabled(&preferences.agents)
@@ -62,10 +81,19 @@ impl Workspace {
       .filter(|assistant| matches!(assistant.id.as_str(), "claude" | "codex"))
       .filter_map(|assistant| {
         let variable = assistant.account.as_ref()?.variable.clone();
-        let account = preferences.agents.selected_account(&assistant.id);
-        let (id, folder) = (account.map(|account| account.id.clone()), account.map(ws_storage::AgentAccount::folder));
-        Some(((assistant.id, id), assistant.program, variable, folder))
+        let accounts = if every {
+          let added = preferences.agents.accounts.iter().filter(|account| account.agent == assistant.id).map(Some);
+          std::iter::once(None).chain(added).collect()
+        } else {
+          vec![preferences.agents.selected_account(&assistant.id)]
+        };
+        let questions = accounts.into_iter().map(move |account| {
+          let (id, folder) = (account.map(|account| account.id.clone()), account.map(ws_storage::AgentAccount::folder));
+          ((assistant.id.clone(), id), assistant.program.clone(), variable.clone(), folder)
+        });
+        Some(questions.collect::<Vec<_>>())
       })
+      .flatten()
       .collect()
   }
 
@@ -140,10 +168,30 @@ impl Workspace {
         "codex" => ws_conversation::Agent::Codex,
         _ => return None,
       };
-      let icon = assistant.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string());
-      Some(crate::usage_window::Assistant { agent, id: assistant.id.clone(), name: assistant.name.clone().into(), icon: icon.into() })
+      let icon: SharedString = assistant.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string()).into();
+      let name: SharedString = assistant.name.clone().into();
+      // One entry for each sign-in. People are shown by their masked name, as in the box of a new conversation; an agent with
+      // only its own sign-in needs no name to be told apart.
+      let added: Vec<_> = agents.accounts.iter().filter(|account| account.agent == assistant.id).collect();
+      let accounts = std::iter::once((None, "Built-in")).chain(added.iter().map(|account| (Some(account.id.clone()), account.name.as_str())));
+      let (ids, labels): (Vec<_>, Vec<_>) = accounts
+        .map(|(id, label)| {
+          let person = self.account_names.get(&(assistant.id.clone(), id.clone()));
+          (id, person.map_or_else(|| masked_label(label), |person| masked(person)))
+        })
+        .unzip();
+      let several = !added.is_empty();
+      let entries = ids.into_iter().zip(told_apart(labels)).map(move |(account, label)| crate::usage_window::Assistant {
+        agent,
+        id: assistant.id.clone(),
+        account,
+        label: several.then(|| label.into()),
+        name: name.clone(),
+        icon: icon.clone(),
+      });
+      Some(entries.collect::<Vec<_>>())
     });
-    let assistants: Vec<_> = assistants.collect();
+    let assistants: Vec<_> = assistants.flatten().collect();
     // The logs are beside each sign-in: the agent's own and those of the added accounts.
     let mut homes = crate::usage_window::own_homes();
     for account in &agents.accounts {
@@ -160,25 +208,24 @@ impl Workspace {
     }
     let logs = self.usage_logs.clone();
     let workspace = cx.entity();
-    // An account that was not asked yet, such as one chosen a moment ago, is asked now and not at the next round.
-    if self.usage_answers(cx).values().any(|answer| !matches!(answer, Answer::Said(_))) {
-      self.refresh_usage(cx);
-    }
+    // Opening the window is a request for the figures: every account is asked, also with the questions by itself turned off.
+    self.refresh_usage(cx);
     let limits = self.usage_answers(cx);
     let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
     let width = window.rem_size() * 40.;
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Usage").width(width).p_5().child(view.clone()));
   }
 
-  /// Asks the assistants for their limits again now, as the window's refresh button does.
+  /// Asks for the limits of every account again now, as opening the window and its refresh button do.
   pub(crate) fn refresh_usage(&mut self, cx: &mut Context<Self>) {
-    self._usage = Self::watch_usage(Duration::ZERO, cx);
+    let asked = self.usage_questions(true, cx);
+    self._usage_now = cx.spawn(async move |this, cx| Self::ask_usage(this, asked, cx).await);
   }
 
-  /// What is known about the limits of the account in use of each assistant that can be asked.
-  pub(crate) fn usage_answers(&self, cx: &App) -> HashMap<String, Answer> {
+  /// What is known about the limits of each account of each assistant that can be asked.
+  pub(crate) fn usage_answers(&self, cx: &App) -> HashMap<Key, Answer> {
     let now = crate::usage_window::now();
-    let questions = self.usage_questions(cx).into_iter();
+    let questions = self.usage_questions(true, cx).into_iter();
     let answers = questions.map(|(key, ..)| {
       let answered = self.usage.get(&key);
       let usage = answered.cloned().flatten().unwrap_or_default().with_reported(self.account_limits(&key.0, key.1.as_deref(), cx), now);
@@ -187,7 +234,7 @@ impl Workspace {
         (true, None) => Answer::Waiting,
         (true, Some(_)) => Answer::Silent,
       };
-      (key.0, answer)
+      (key, answer)
     });
     answers.collect()
   }

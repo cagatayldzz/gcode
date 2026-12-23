@@ -20,14 +20,10 @@ runs:
         if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
         xcodebuild -version
         xcrun --sdk macosx --show-sdk-version
-    # The window system, fonts and GPU loaders the interface links against on Linux.
     - name: Install Linux build dependencies
       if: runner.os == 'Linux'
       shell: bash
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends clang cmake pkg-config libasound2-dev libfontconfig-dev libvulkan-dev \
-          libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libssl-dev libzstd-dev
+      run: bash scripts/ci/install-linux-libraries.sh
     - name: Install Rust
       shell: bash
       # With no name, rustup installs what rust-toolchain.toml says (version and components).
