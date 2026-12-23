@@ -47,7 +47,7 @@ pub(super) enum Target {
 }
 
 impl Workspace {
-  /// Every terminal pane of the window with a conversation, project by project.
+  /// Every terminal pane, saved conversation and draft of this profile's projects, and those that belong to no project.
   pub(super) fn sessions(&self, cx: &App) -> Vec<Session> {
     let mut sessions = Vec::new();
     for project in &self.projects.projects {
@@ -103,6 +103,11 @@ impl Workspace {
       });
     }
     self.list_drafts(&mut sessions, cx);
+    // Conversations and drafts are saved in folders every profile reads, so only the project list tells which are this profile's. The
+    // folder of the threads is no project of any list, and its conversations stay.
+    let mut own: HashSet<PathBuf> = self.open_projects().map(|project| project.path.clone()).collect();
+    own.insert(super::navigator::threads_dir());
+    sessions.retain(|session| own.contains(&session.root));
     sessions
   }
 
