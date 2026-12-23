@@ -24,6 +24,9 @@ pub fn palette_command_titles() -> Vec<&'static str> {
 }
 mod activity_state;
 mod assistants;
+mod background_chats;
+pub use background_chats::enable_background_chats;
+pub use ws_conversation::run_relay;
 mod chat;
 /// The commit message settings dialog.
 mod commit_settings;

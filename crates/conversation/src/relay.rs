@@ -1,0 +1,212 @@
+//! A process that stands between the app and an assistant, so that a turn goes on while the app is replaced by an update.
+//!
+//! The app and the relay only share files, which behave the same on every system: the app appends to the input file, the assistant
+//! writes its output straight into the output file, and file locks tell who is alive. A conversation has one folder:
+//!
+//! ```text
+//! <folder>/owner          locked by the app that is attached
+//! <folder>/busy           there while a turn runs, for other running apps to show
+//! <folder>/handoff.json   what the next version of the app needs to attach again
+//! <folder>/<run>/         input.jsonl, output.jsonl, errors.txt, alive (locked by the relay), started, done, stop
+//! ```
+
+use std::{
+  ffi::OsString,
+  fs::{self, File, OpenOptions},
+  io::{Read as _, Seek as _, SeekFrom, Write as _},
+  path::{Path, PathBuf},
+  process::{Child, Command, Stdio},
+  time::{Duration, Instant},
+};
+
+/// The argument that makes the executable run as a relay instead of the app.
+pub(crate) const ARGUMENT: &str = "--relay";
+
+/// The file the app appends the assistant's input to.
+pub(crate) const INPUT: &str = "input.jsonl";
+
+/// The file the assistant's output is written to.
+pub(crate) const OUTPUT: &str = "output.jsonl";
+
+/// The file the assistant's error output is written to.
+pub(crate) const ERRORS: &str = "errors.txt";
+
+/// Locked by the relay for as long as it runs.
+const ALIVE: &str = "alive";
+
+/// Written once the relay holds its lock, so that a lock that is free afterwards means it is gone.
+const STARTED: &str = "started";
+
+/// Written when the relay ends on its own terms.
+const DONE: &str = "done";
+
+/// Asks the relay to end the assistant.
+const STOP: &str = "stop";
+
+/// The lock of the app that is attached, beside the run folders.
+const OWNER: &str = "owner";
+
+/// Marks a turn as running, beside the run folders.
+const BUSY: &str = "busy";
+
+/// How often the relay and the app look at the files.
+pub(crate) const POLL: Duration = Duration::from_millis(50);
+
+/// How often the relay checks that an app is still attached.
+const OWNER_CHECK: Duration = Duration::from_secs(5);
+
+/// How long an assistant goes on with no app attached; an update and even a rolled back one take far less.
+const ORPHAN_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// How long a relay may take to start before it counts as failed.
+const START_LIMIT: Duration = Duration::from_secs(10);
+
+/// Opens a file of the relay for appending, readable by the user only.
+pub(crate) fn append(path: &Path) -> std::io::Result<File> {
+  let mut options = OpenOptions::new();
+  options.create(true).append(true).read(true);
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  options.open(path)
+}
+
+/// Takes the right to be the one app attached to a conversation; `None` while another holds it.
+pub(crate) fn own(folder: &Path) -> Option<File> {
+  fs::create_dir_all(folder).ok()?;
+  let file = append(&folder.join(OWNER)).ok()?;
+  // The relay's own look at the lock lasts an instant, so a few tries tell it from a real owner.
+  for _ in 0..5 {
+    if file.try_lock().is_ok() {
+      return Some(file);
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  None
+}
+
+/// Whether a lock file is held by somebody.
+fn held(path: &Path) -> bool {
+  let Ok(file) = OpenOptions::new().read(true).open(path) else { return false };
+  // A shared try does not keep another reader from looking at the same moment.
+  file.try_lock_shared().is_err()
+}
+
+/// Whether an app, this one or another, is attached to the conversation.
+pub fn owned(folder: &Path) -> bool {
+  held(&folder.join(OWNER))
+}
+
+/// Records whether a turn runs, for the other running apps.
+pub fn set_busy(folder: &Path, busy: bool) {
+  // Only a display depends on it, so a failure is left alone.
+  if busy {
+    let _ = fs::create_dir_all(folder).and_then(|()| append(&folder.join(BUSY)).map(drop));
+  } else {
+    let _ = fs::remove_file(folder.join(BUSY));
+  }
+}
+
+/// Whether another app is running a turn of this conversation right now.
+pub fn busy_elsewhere(folder: &Path) -> bool {
+  folder.join(BUSY).exists() && owned(folder)
+}
+
+/// A new folder for one run of the assistant, after the ones of finished runs were removed.
+pub(crate) fn new_run(folder: &Path) -> std::io::Result<PathBuf> {
+  fs::create_dir_all(folder)?;
+  #[cfg(unix)]
+  fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+  let _ = fs::remove_file(folder.join(BUSY));
+  for entry in fs::read_dir(folder)?.filter_map(Result::ok).map(|entry| entry.path()) {
+    // A run that is still ending keeps its folder until the next time.
+    if entry.is_dir() && !held(&entry.join(ALIVE)) {
+      let _ = fs::remove_dir_all(entry);
+    }
+  }
+  // A time in nanoseconds keeps a new run apart from one that was just asked to stop.
+  let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+  let run = folder.join(stamp.to_string());
+  fs::create_dir_all(&run)?;
+  // Both exist before the relay starts, so that the app can write and read at once.
+  append(&run.join(INPUT))?;
+  append(&run.join(OUTPUT))?;
+  Ok(run)
+}
+
+/// Asks the relay of a run to end its assistant.
+pub(crate) fn stop(run: &Path) {
+  let _ = append(&run.join(STOP));
+}
+
+/// Whether the relay of a run will write nothing more; `since` is when the app began to wait for it.
+pub(crate) fn ended(run: &Path, since: Instant) -> bool {
+  if run.join(DONE).exists() || !run.is_dir() {
+    return true;
+  }
+  if run.join(STARTED).exists() {
+    !held(&run.join(ALIVE))
+  } else {
+    since.elapsed() > START_LIMIT
+  }
+}
+
+/// Runs as a relay when the arguments ask for it, until the assistant ends; returns whether they did.
+pub fn run_relay(mut arguments: impl Iterator<Item = OsString>) -> bool {
+  if arguments.nth(1).is_none_or(|argument| argument != ARGUMENT) {
+    return false;
+  }
+  let (Some(run), Some(program)) = (arguments.next().map(PathBuf::from), arguments.next()) else { return true };
+  if let Err(error) = relay(&run, &program, arguments) {
+    // The app shows what is written here as the reason the assistant ended.
+    let _ = append(&run.join(ERRORS)).and_then(|mut file| writeln!(file, "{error}"));
+  }
+  let _ = append(&run.join(DONE));
+  true
+}
+
+/// Starts the assistant and passes it what the app writes until it ends, is asked to stop, or is left alone too long.
+fn relay(run: &Path, program: &OsString, arguments: impl Iterator<Item = OsString>) -> std::io::Result<()> {
+  let alive = append(&run.join(ALIVE))?;
+  alive.lock()?;
+  append(&run.join(STARTED))?;
+  let mut child = Command::new(program)
+    .args(arguments)
+    .stdin(Stdio::piped())
+    .stdout(append(&run.join(OUTPUT))?)
+    .stderr(append(&run.join(ERRORS))?)
+    .spawn()?;
+  let result = pass_input(run, &mut child);
+  // Ending a process that already ended is harmless, and nothing may be left running after an error.
+  let _ = child.kill();
+  let _ = child.wait();
+  result
+}
+
+/// The loop of the relay.
+fn pass_input(run: &Path, child: &mut Child) -> std::io::Result<()> {
+  let Some(mut to_child) = child.stdin.take() else { return Ok(()) };
+  let mut input = File::open(run.join(INPUT))?;
+  let owner = run.parent().map(|folder| folder.join(OWNER));
+  let (mut read, mut checked, mut attached) = (0u64, Instant::now(), Instant::now());
+  while child.try_wait()?.is_none() && !run.join(STOP).exists() {
+    let mut arrived = Vec::new();
+    input.seek(SeekFrom::Start(read))?;
+    input.read_to_end(&mut arrived)?;
+    // Only whole lines go on, so that the assistant never sees half of one.
+    if let Some(end) = arrived.iter().rposition(|byte| *byte == b'\n') {
+      to_child.write_all(&arrived[..=end])?;
+      to_child.flush()?;
+      read += end as u64 + 1;
+    }
+    if checked.elapsed() >= OWNER_CHECK {
+      checked = Instant::now();
+      if owner.as_deref().is_some_and(held) {
+        attached = checked;
+      } else if attached.elapsed() >= ORPHAN_LIMIT {
+        break;
+      }
+    }
+    std::thread::sleep(POLL);
+  }
+  Ok(())
+}

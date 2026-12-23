@@ -56,6 +56,10 @@ fn install(bound: keymap::Bound, cx: &mut App) {
 
 /// Starts the application and runs it until it quits.
 pub fn run() {
+  // An assistant's relay is this executable too, and it opens no window.
+  if ws_ui::run_relay(std::env::args_os()) {
+    return;
+  }
   // After an update on Linux or Windows the replaced executable is started only to watch the new one.
   if ws_updater::run_watcher(std::env::args_os()) {
     return;
@@ -137,6 +141,7 @@ pub fn run() {
     // The model picker lists what the installed assistants report.
     ws_ui::enable_model_discovery(cx);
     ws_ui::enable_tool_updates(cx);
+    ws_ui::enable_background_chats(cx);
     ws_ui::enable_native_menus(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // The Profiles menu is handled by `ws_ui::init`.
