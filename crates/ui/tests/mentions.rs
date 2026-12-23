@@ -40,6 +40,16 @@ fn attachments_of_every_kind_are_read_from_the_last_paragraph() {
   assert_eq!(words, "two  spaces @src/lib.rs stay");
 }
 
+/// An earlier message named its videos among the words; they are taken out too, after the pictures that its marks number.
+#[test]
+fn videos_of_earlier_messages_are_split_from_the_text() {
+  let folder = std::path::Path::new("/project");
+  let text = "see [Image #1] now. @\"/tmp/Screen Recording.mov\" @a.png";
+  let (files, words) = mentions::split_attachments(text, folder);
+  assert_eq!(files, [folder.join("a.png"), std::path::PathBuf::from("/tmp/Screen Recording.mov")]);
+  assert_eq!(words, "see [Image #1] now.");
+}
+
 /// A kept picture is a copy with the same bytes, still there after the original is removed, and two of the same name stay apart.
 #[test]
 fn a_kept_picture_outlives_its_original() {

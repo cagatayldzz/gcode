@@ -70,30 +70,32 @@ fn only_mentions(paragraph: &str) -> Option<Vec<String>> {
 }
 
 /// Splits a sent message into what is attached to it and the text without those mentions. Relative paths are read from `folder`.
-/// Attachments are sent as a last paragraph of mentions, in the order of their marks. Pictures mentioned anywhere else in a
-/// message without such a paragraph are taken out too, as earlier versions wrote them after the words.
+/// Attachments are sent as a last paragraph of mentions, in the order of their marks. Pictures and videos mentioned anywhere
+/// else in a message without such a paragraph are taken out too, as earlier versions wrote them after the words.
 pub(crate) fn split_attachments(text: &str, folder: &std::path::Path) -> (Vec<std::path::PathBuf>, String) {
   let trimmed = text.trim_end();
   let (head, last) = trimmed.rsplit_once("\n\n").unwrap_or(("", trimmed));
   if let Some(found) = only_mentions(last) {
     return (found.iter().map(|path| folder.join(path)).collect(), head.trim_end().to_string());
   }
-  let mut pictures = Vec::new();
+  let mut media = Vec::new();
   let mut rest = text.to_string();
   for mention in mentions(text) {
     let path = folder.join(&mention);
-    if Kind::of(&path) != Kind::Image || pictures.contains(&path) {
+    if !matches!(Kind::of(&path), Kind::Image | Kind::Video) || media.contains(&path) {
       continue;
     }
     // Both spellings of a mention are removed, so that the text keeps only what the user typed.
     rest = rest.replace(&format!("@\"{mention}\""), "").replace(&format!("@{mention}"), "");
-    pictures.push(path);
+    media.push(path);
   }
-  // A message without pictures stays exactly as it was written.
-  if pictures.is_empty() {
-    return (pictures, text.trim().to_string());
+  // A message without them stays exactly as it was written.
+  if media.is_empty() {
+    return (media, text.trim().to_string());
   }
+  // Earlier versions numbered only the pictures, so these come first to keep their marks right; the sort keeps each group's order.
+  media.sort_by_key(|path| Kind::of(path) != Kind::Image);
   // Removing a mention leaves its spaces behind; lines are kept and the gaps inside them are closed.
   let rest = rest.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n");
-  (pictures, rest.trim().to_string())
+  (media, rest.trim().to_string())
 }
