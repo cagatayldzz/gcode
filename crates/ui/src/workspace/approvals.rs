@@ -7,7 +7,7 @@ use super::*;
 use crate::{
   activity_state::SessionState,
   chat::Chat,
-  components::{approval_look, avatar_look, status_look},
+  components::{approval_label, avatar_look, status_look},
   theme::FONT_SIZE_SM,
 };
 use ws_conversation::Status;
@@ -192,8 +192,8 @@ impl Workspace {
     // A question for permission is answered under the row: approving the conversation would not answer it.
     if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      let (label, icon) = approval_look(&chat.read(cx).conversation);
-      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(Icon::empty().path(icon)).label(label);
+      let label = approval_label(&chat.read(cx).conversation);
+      let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label(label);
       extra.push(
         approve
           .on_click(cx.listener(move |this, _, window, cx| {

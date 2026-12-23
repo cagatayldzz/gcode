@@ -128,22 +128,14 @@ impl Axe {
     }
   }
 
-  /// Touches one point, in the device's points.
-  pub fn tap(&self, id: &str, x: u32, y: u32) -> Result<(), String> {
-    self.run(id, &format!("tap -x {x} -y {y}"), "Could not touch the device")
+  /// Puts a finger on a point, in the device's points; a finger that is down already moves there.
+  pub fn down(&self, id: &str, x: u32, y: u32) -> Result<(), String> {
+    self.run(id, &format!("touch -x {x} -y {y} --down"), "Could not touch the device")
   }
 
-  /// Keeps a finger on one point for `millis` milliseconds.
-  pub fn hold(&self, id: &str, x: u32, y: u32, millis: u64) -> Result<(), String> {
-    let seconds = millis as f64 / 1000.;
-    self.run(id, &format!("touch -x {x} -y {y} --down --up --delay {seconds:.2}"), "Could not touch the device")
-  }
-
-  /// Drags from one point to another over `millis` milliseconds, in the device's points.
-  pub fn swipe(&self, id: &str, from: (u32, u32), to: (u32, u32), millis: u64) -> Result<(), String> {
-    let seconds = millis as f64 / 1000.;
-    let command = format!("swipe --start-x {} --start-y {} --end-x {} --end-y {} --duration {seconds:.2}", from.0, from.1, to.0, to.1);
-    self.run(id, &command, "Could not swipe on the device")
+  /// Lifts the finger at a point.
+  pub fn up(&self, id: &str, x: u32, y: u32) -> Result<(), String> {
+    self.run(id, &format!("touch -x {x} -y {y} --up"), "Could not touch the device")
   }
 
   /// Presses the home button.

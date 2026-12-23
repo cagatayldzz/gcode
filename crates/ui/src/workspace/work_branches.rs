@@ -578,10 +578,6 @@ impl Workspace {
         instructions: model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()),
       }
     };
-    // Only somebody who asked for the commit waits for it.
-    if after != After::Stay {
-      window.push_notification(Notification::info(format!("Committing to {}…", target.name)), cx);
-    }
     let branch = target.name.clone();
     let Chosen { whole, parts, settled } = chosen;
     let committed = parts.clone();
@@ -592,16 +588,15 @@ impl Workspace {
         if ws_git::checked_out_branch(&folder).as_deref() == Some(branch.as_str()) {
           let (summary, description) = writer.write(&store, &ws_git::diff_files(&folder, &whole)?);
           let outcome = ws_git::commit(&folder, &whole, &summary, &description)?;
-          return Ok((summary, outcome.warning));
+          return Ok(outcome.warning);
         }
         // The files are read first, so that edits made while the message is written are not committed under it.
         let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or("The changes are on the branch already.")?;
         let (summary, description) = writer.write(&store, &commit.diff);
         commit.publish(&folder, &summary, &description)?;
-        Ok((summary, None))
+        Ok(None)
       },
-      move |this, (summary, warning), window, cx| {
-        window.push_notification(Notification::success(format!("Committed to {}: {summary}", target.name)), cx);
+      move |this, warning: Option<String>, window, cx| {
         if let Some(warning) = warning {
           window.push_notification(crate::failure(warning), cx);
         }
@@ -683,7 +678,6 @@ impl Workspace {
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
     let branch = target.name.clone();
-    window.push_notification(Notification::info(format!("Pushing {branch}…")), cx);
     self.run_branch_job(
       id,
       move || {
@@ -692,7 +686,6 @@ impl Workspace {
         ws_git::push_branch(&folder, &branch, credentials.as_ref(), |_| {})
       },
       move |this, _, window, cx| {
-        window.push_notification(Notification::success(format!("Pushed {} to origin.", target.name)), cx);
         chat.update(cx, |chat, cx| {
           chat.set_branch(target.clone(), cx);
           chat.mark_pushed(cx);
@@ -734,7 +727,6 @@ impl Workspace {
           .map_err(|error| format!("The branch is pushed, but no pull request was opened: {error}"))
       },
       move |this, number, window, cx| {
-        window.push_notification(Notification::success(format!("Pull request #{number} is open for {}.", target.name)), cx);
         chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
         this.set_aside(chat, window, cx);
       },
@@ -750,7 +742,6 @@ impl Workspace {
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
     let (branch, base) = (target.name.clone(), target.base.clone());
-    window.push_notification(Notification::info(format!("Merging pull request #{number}…")), cx);
     self.run_branch_job(
       id,
       move || {
@@ -775,7 +766,6 @@ impl Workspace {
           this.offer_fix(chat, said, window, cx);
           return;
         }
-        window.push_notification(Notification::success(format!("Merged pull request #{number} into {}.", target.base)), cx);
         chat.update(cx, |chat, cx| chat.settle(cx));
         this.refresh_job_status(&project, cx);
       },

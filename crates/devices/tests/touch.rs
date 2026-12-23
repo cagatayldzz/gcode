@@ -2,7 +2,8 @@
 
 #![cfg(unix)]
 
-use ws_devices::{Axe, Geometry};
+use std::time::{Duration, Instant};
+use ws_devices::{Axe, Device, Finger, Geometry, Simctl, Stroke};
 
 #[test]
 fn touches_share_one_session_and_an_error_is_told() {
@@ -11,12 +12,45 @@ fn touches_share_one_session_and_an_error_is_told() {
   std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/axe.sh"), &program).expect("copy the stand-in");
   let axe = Axe::with_program(&program);
   let id = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE";
-  axe.tap(id, 1, 2).expect("tap");
-  axe.clone().swipe(id, (1, 2), (3, 4), 250).expect("swipe");
-  let refused = axe.tap(id, 13, 2).expect_err("refused");
+  axe.down(id, 1, 2).expect("press");
+  axe.clone().up(id, 3, 4).expect("lift");
+  let refused = axe.down(id, 13, 2).expect_err("refused");
   assert!(refused.ends_with("refused"), "{refused}");
   let sent = std::fs::read_to_string(folder.path().join("commands")).expect("commands");
-  assert_eq!(sent, "tap -x 1 -y 2\nswipe --start-x 1 --start-y 2 --end-x 3 --end-y 4 --duration 0.25\ntap -x 13 -y 2\n");
+  assert_eq!(sent, "touch -x 1 -y 2 --down\ntouch -x 3 -y 4 --up\ntouch -x 13 -y 2 --down\n");
+}
+
+#[test]
+fn a_finger_follows_in_order_and_is_lifted_when_it_goes_away() {
+  let folder = tempfile::tempdir().expect("temporary folder");
+  let program = folder.path().join("axe.sh");
+  std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/axe.sh"), &program).expect("copy the stand-in");
+  let device = Device::Ios {
+    tool: Simctl::default(),
+    id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(),
+    points: (100, 200),
+    scale: 3.,
+    touch: Some(Axe::with_program(&program)),
+    stream: None,
+  };
+  let finger = Finger::new(device, |message| panic!("{message}"));
+  finger.touch(Stroke::Down, (0.1, 0.1), (100, 200));
+  for step in 2..=9 {
+    finger.touch(Stroke::Move, (step as f32 / 10., 0.1), (100, 200));
+  }
+  // The finger is dropped while still down.
+  drop(finger);
+  let deadline = Instant::now() + Duration::from_secs(20);
+  let lines = loop {
+    let sent = std::fs::read_to_string(folder.path().join("commands")).unwrap_or_default();
+    if sent.ends_with("--up\n") {
+      break sent.lines().map(str::to_owned).collect::<Vec<_>>();
+    }
+    assert!(Instant::now() < deadline, "the finger was not lifted: {sent}");
+    std::thread::sleep(Duration::from_millis(10));
+  };
+  assert_eq!(lines.first().map(String::as_str), Some("touch -x 10 -y 20 --down"));
+  assert_eq!(lines[lines.len() - 2..], ["touch -x 90 -y 20 --down", "touch -x 90 -y 20 --up"]);
 }
 
 #[test]

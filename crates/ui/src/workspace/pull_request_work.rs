@@ -49,18 +49,19 @@ impl Workspace {
     }
     // Other jobs of this conversation wait until the files are moved.
     self.branch_jobs.insert(id.clone(), Task::ready(()));
+    // The approval button keeps spinning until it can be pressed again.
+    chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     let (name, base) = (branch.name.clone(), branch.base.clone());
     self.move_in_folder(
       &chat.clone(),
       move || ws_git::set_work_aside(&folder, &name, &base),
       move |this, result, window, cx| {
         this.branch_jobs.remove(&id);
+        chat.update(cx, |chat, cx| chat.set_pushing(false, cx));
         match result {
           Ok(moved) => {
             if !moved.files.is_empty() {
               chat.update(cx, |chat, cx| chat.set_aside(true, cx));
-              let said = format!("The work is on {} now and no longer in the files of {}.", branch.name, branch.base);
-              window.push_notification(Notification::info(said), cx);
             }
             if !moved.kept.is_empty() {
               let said = format!("Left in the folder, since other edits overlap: {}", listed(&moved.kept));

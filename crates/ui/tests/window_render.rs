@@ -2968,11 +2968,6 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   assert_eq!(saved()[0].board_status(), ws_conversation::Status::Changed);
   assert!(saved()[0].loose_files().is_empty());
 
-  // A notification slides in from above, across the header. Once it has come to rest it is below the header, so the button can be
-  // clicked. The slide is timed by both the real and the test clock, so both are moved past it.
-  draw_every_window(cx);
-  std::thread::sleep(std::time::Duration::from_millis(500));
-  cx.executor().advance_clock(std::time::Duration::from_millis(500));
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);

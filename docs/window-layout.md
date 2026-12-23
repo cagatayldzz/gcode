@@ -118,7 +118,8 @@ A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Devi
   snapshot. Pictures and touches go over the emulator's console, one connection kept open (`console.rs`).
 - **iOS** is booted headless. Clicks and drags need [AXe](https://github.com/cameroncooke/AXe), installed from the screen's **Set
   up** button. AXe takes one input command at a time, so touches go through one `axe serve` session; the picture is AXe's raw pixel
-  stream at half size (`stream.rs`), without it `simctl` screenshots about twice a second. A simulator shown here has search, Siri,
+  stream at half size (`stream.rs`), without it `simctl` screenshots about twice a second. The finger goes down when the pointer does
+  and follows it while it is held (`finger.rs`, which sends only the newest of the moves that gathered). A simulator shown here has search, Siri,
   media analysis and similar background services stopped until it is turned off (`slim_services.txt`). Rotate uses the Simulator
   application's menu, which asks once for the Accessibility permission.
 
@@ -333,4 +334,4 @@ reason; malformed saved entries are ignored.
 the terminals. Only what is drawn changes, so open files and shells are untouched. The hidden sidebar and the terminal side are saved
 (`sidebar_hidden`, `terminal_dock` in the preferences); Zen Mode is not.
 
-Notifications stack at the top right, starting below the title band and the conversation's header, so they never cover the header's buttons such as **Commit & push**.
+Notifications stack at the top right. A successful approval step shows none: the header's button spins while it runs, and only failures and questions are said.
