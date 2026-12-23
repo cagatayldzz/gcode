@@ -123,7 +123,9 @@ impl Workspace {
       let (workspace, root, then) = (workspace.clone(), root.clone(), then.clone());
       let title = h_flex().gap_2().items_center().child(Icon::empty().path("icons/shield-check.svg").size_5()).child("Trust this project?");
       let body = trust_details(folder.clone(), purpose, cx);
-      alert.centered_modal().title(title).description(body).confirm().ok_text("Trust project").on_ok(move |_, window, cx| {
+      // The details are the dialog's body, not its description: the kit draws a description muted and tight under the title,
+      // which is meant for a sentence and would gray out everything here and crowd the folder against the question.
+      alert.centered_modal().title(title).child(body).confirm().ok_text("Trust project").on_ok(move |_, window, cx| {
         workspace.update(cx, |this, cx| {
           // The user may have switched projects while the dialog was open; trust is recorded for the project that was asked about.
           let key = Workspace::trust_key(&root);
