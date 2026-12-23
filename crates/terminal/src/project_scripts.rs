@@ -157,6 +157,54 @@ pub fn add_tasks(scripts: &mut Vec<Script>, tasks: impl IntoIterator<Item = (Str
   }
 }
 
+/// One titled part of a list of scripts, as positions in that list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptGroup {
+  pub title: String,
+  pub scripts: Vec<usize>,
+}
+
+/// Sort a list of scripts into titled groups for a picker: one per source, and one more for each name prefix that several
+/// scripts of a source share (`android:test` and `android:release` go under `android`).
+pub fn group(scripts: &[Script]) -> Vec<ScriptGroup> {
+  // The prefix is what stands before the first colon; a name that starts with one has none.
+  let prefix = |script: &Script| script.name.split_once(':').map(|(prefix, _)| prefix.to_owned()).filter(|prefix| !prefix.is_empty());
+  let mut members = std::collections::BTreeMap::<(&str, String), usize>::new();
+  for script in scripts {
+    if let Some(prefix) = prefix(script) {
+      *members.entry((script.source, prefix)).or_default() += 1;
+    }
+  }
+  // Sources keep the order they arrive in; inside one, the scripts without a group come first (`None` sorts before a prefix).
+  let mut sources = Vec::new();
+  let mut groups = std::collections::BTreeMap::<(usize, Option<String>), Vec<usize>>::new();
+  for (index, script) in scripts.iter().enumerate() {
+    let source = sources.iter().position(|source| *source == script.source).unwrap_or_else(|| {
+      sources.push(script.source);
+      sources.len() - 1
+    });
+    // A lone prefix gets no heading of its own: it would only add a line. The bare script of a prefix (`build` beside
+    // `build:web`) belongs with its variants.
+    let shared = |name: &str| members.get(&(script.source, name.to_owned())).is_some_and(|count| *count > 1);
+    let key = prefix(script).filter(|prefix| shared(prefix)).or_else(|| shared(&script.name).then(|| script.name.clone()));
+    groups.entry((source, key)).or_default().push(index);
+  }
+  groups
+    .into_iter()
+    .map(|((source, prefix), scripts)| {
+      let source = match sources[source] {
+        "project tasks" => "Project tasks",
+        source => source,
+      };
+      let title = match prefix {
+        Some(prefix) => format!("{source} · {prefix}"),
+        None => source.to_owned(),
+      };
+      ScriptGroup { title, scripts }
+    })
+    .collect()
+}
+
 /// Read a script manifest if present while preserving real filesystem errors.
 fn read_manifest(path: &Path) -> io::Result<Option<String>> {
   let metadata = match path.metadata() {
