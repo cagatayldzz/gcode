@@ -243,11 +243,6 @@ fn system_row(menu: NativeMenu, item: PopupMenuItem, picks: &mut Vec<Handler>) -
   }
 }
 
-/// Whether menus are the system's own.
-pub(crate) fn are_system_menus(cx: &App) -> bool {
-  cx.has_global::<SystemMenus>()
-}
-
 /// Shows menus as the system's own from now on, and runs what is chosen in them.
 pub(crate) fn use_system_menus(cx: &mut App) {
   if !cfg!(target_os = "macos") {

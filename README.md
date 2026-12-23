@@ -52,8 +52,8 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
 
 - **Start from a message.** Pick the assistant, its model, reasoning level and permissions, attach files and pictures, and choose the
   project.
-- **Approve what is done.** A conversation goes from **Draft** to **Working**, **Needs approval** (or **Code changed**) and **Done**.
-  Waiting ones are cards with the last answer, the branch, changed lines and written files; approve them one by one or all at once, and
+- **Approve what is done.** A conversation goes from **Draft** to **Working** (**Needs approval** when a tool asks for permission) and **Code changed**; your approval merges its branch (**Merged**), and then it is **Done**.
+  Waiting ones are cards with the last answer, the branch, changed lines and written files; approve them one by one, and
   allow or deny tool requests in place.
 - **Read what happened.** Messages, thinking summaries and tool runs, with copy, edit, ask again and **Cite** for a piece of an answer.
   Conversations are saved and resume with the assistant's own session.
