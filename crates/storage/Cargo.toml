@@ -16,6 +16,7 @@ workspace = true
 doctest = false
 
 [dependencies]
+jiff.workspace = true
 ws-activity.workspace = true
 ws-product.workspace = true
 serde = { version = "1", features = ["derive"] }

@@ -70,7 +70,7 @@ impl Workspace {
         let mut found = discover(&root).unwrap_or_default();
         // A task that repeats a script of a manifest is offered once.
         add_tasks(&mut found, tasks.into_iter().map(|task| (task.name, task.command)));
-        found.into_iter().map(|script| (script.name.clone(), script.command())).collect::<Vec<_>>()
+        found
       }
     });
     cx.spawn_in(window, async move |this, cx| {

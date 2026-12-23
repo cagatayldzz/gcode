@@ -109,7 +109,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/work_branches.rs`, `folder_claims.rs` | the branch of a conversation: committing, pushing, its pull request and its merge, finding it merged elsewhere, and which conversation changed what in a shared folder |
 | `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
-| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents, Accounts and Automations; the schedule's runs (stored values in `ws_storage::agents`) |
+| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`) |
 | `account_names.rs` | the person's name behind an agent sign-in and its masked form, for the account choice of a new conversation |
 | `workspace/git_panel.rs` | the Git tab: branch header and actions, commit box, changed files, graph |
 | `workspace/render_git.rs` | a row of the changes list, its menus and keyboard selection |

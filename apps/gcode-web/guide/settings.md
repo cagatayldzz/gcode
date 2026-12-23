@@ -12,7 +12,6 @@ Press `⌘,` or click the gear in the activity bar to open Settings. Choose a pa
 | **Git accounts** | [GitHub, GitLab and Azure DevOps](./accounts.md). |
 | **Agents** | Each coding agent with a switch, its model, effort, name and command, and how a new conversation starts ([details](#agents)). |
 | **Accounts** | The sign-ins of your agents and the account new conversations use. |
-| **Automations** | Prompts an agent is given every hour, day or week. |
 | **About** | The version and data folder, [updates](#updates) and links to the project: repository, releases and issues. |
 
 ## Agents
@@ -30,7 +29,15 @@ choice of account beside the model, each shown by the first letters of the perso
 the email it signed in with as its name. It has its own settings, skills and history, apart from the built-in one.
 Added accounts are not part of backups.
 
-**Automations** run while the app is open, only in trusted projects. Each run is a new conversation listed under its project. A time missed while the app was closed runs once when it opens.
+## Automations
+
+**Automations** has its own button in the rail. **Quick automations** are ready-made tasks, such as triaging the open issues and solving
+a group of similar ones in one conversation: **Run now** starts one in the chosen project, **Schedule…** saves it. **New** writes your
+own: instructions, project, agent, and whether it repeats (hourly, daily, weekly) or runs once, at which time. Under **Advanced** are
+the model, the reasoning level and *Keep one conversation*, which lets later runs go on where the last one ended.
+
+Automations run while the app is open, only in trusted projects. Each run is a conversation you can follow in Activity. A time missed
+while the app was closed runs once when it opens.
 
 ## Commit messages
 

@@ -91,6 +91,12 @@ const AUTOMATION_FIELDS: Shape = Shape::Fields(&[
   ("every", Shape::Value),
   ("enabled", Shape::Value),
   ("last_run", Shape::Value),
+  ("once", Shape::Value),
+  ("completed", Shape::Value),
+  ("model", Shape::Value),
+  ("effort", Shape::Value),
+  ("same_conversation", Shape::Value),
+  ("conversation", Shape::Value),
 ]);
 const AGENT_FIELDS: Shape = Shape::Fields(&[
   ("default_agent", Shape::Value),
