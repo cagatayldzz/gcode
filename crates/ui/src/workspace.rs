@@ -515,6 +515,8 @@ pub struct Workspace {
   project_filter: Entity<InputState>,
   /// The projects the sessions of that column are narrowed to, in the order they were chosen; empty lists every project.
   navigator_project_filter: Vec<PathBuf>,
+  /// The statuses the sessions of that column are narrowed to; empty lists every status.
+  navigator_statuses: HashSet<ws_conversation::Status>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
   /// The last change of a conversation's place, offered in a notification to be taken back for a few seconds.
@@ -913,6 +915,7 @@ impl Workspace {
       projects_menu_from_column: false,
       project_filter: project_filter.clone(),
       navigator_project_filter: Vec::new(),
+      navigator_statuses: HashSet::new(),
       navigator_archived: false,
       navigator_undo: None,
       _navigator_undo_expiry: None,
