@@ -277,7 +277,7 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
     if single {
       return Ok(other);
     }
-    commit_tree(&repository, path, tree.id(), &[head], &squash_message(&repository, head, other, &reason)?)
+    commit_tree(&repository, path, tree.id(), &[head], &squash_message(&repository, &[head], other, &reason)?)
   };
   if !here {
     move_branch(&repository, base, squash()?, &head.to_string(), &reason)?;
@@ -326,13 +326,29 @@ pub fn merge_work_branch(path: &Path, branch: &str, base: &str) -> Result<Branch
   Ok(BranchMerge { kept, warning })
 }
 
+/// The title and description of a pull request for `branch`, written from the commits it has and `base` does not, here or on
+/// `origin`: the message of its only commit, or the first summary with all of them listed.
+pub fn branch_message(path: &Path, branch: &str, base: &str) -> Result<(String, String), String> {
+  let repository = Repository::discover(path).map_err(message)?;
+  let (head, other) = merge_sides(&repository, branch, base)?;
+  // The local base may be behind the remote one, whose commits are not part of this work.
+  let remote = repository.find_branch(&format!("origin/{base}"), BranchType::Remote).ok();
+  let remote = remote.and_then(|remote| remote.get().peel_to_commit().ok()).map(|commit| commit.id());
+  let hidden: Vec<Oid> = std::iter::once(head).chain(remote).collect();
+  let text = squash_message(&repository, &hidden, other, branch)?;
+  let (title, description) = text.split_once('\n').unwrap_or((&text, ""));
+  Ok((title.trim().to_owned(), description.trim().to_owned()))
+}
+
 /// The message of the commit that stands for a whole branch: that of its only commit, or the summary of the first one with the
 /// summaries of all in a list under it. `fallback` is for a branch that holds nothing but merges.
-fn squash_message(repository: &Repository, head: Oid, other: Oid, fallback: &str) -> Result<String, String> {
+fn squash_message(repository: &Repository, hidden: &[Oid], other: Oid, fallback: &str) -> Result<String, String> {
   let mut walk = repository.revwalk().map_err(message)?;
   walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::REVERSE).map_err(message)?;
   walk.push(other).map_err(message)?;
-  walk.hide(head).map_err(message)?;
+  for id in hidden {
+    walk.hide(*id).map_err(message)?;
+  }
   let mut texts = Vec::new();
   for id in walk {
     let commit = repository.find_commit(id.map_err(message)?).map_err(message)?;

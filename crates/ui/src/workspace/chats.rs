@@ -31,6 +31,14 @@ fn unreadable_message(unreadable: &[Unreadable]) -> Option<String> {
 impl Workspace {
   /// Reads the saved conversations in the background and lists them.
   pub(super) fn load_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // Quitting ends the assistants; an update has handed the running ones over before.
+    let on_quit = cx.on_app_quit(|this, cx| {
+      for chat in &this.chats {
+        chat.update(cx, |chat, _| chat.end_process());
+      }
+      async {}
+    });
+    self._chat_subscriptions.push(on_quit);
     let work = cx.background_executor().spawn(async { load_reporting(&conversations_dir()) });
     cx.spawn_in(window, async move |this, cx| {
       let (saved, unreadable) = work.await;
@@ -43,6 +51,7 @@ impl Workspace {
           this.add_chat(conversation, window, cx);
         }
         this.keep_branch_names(cx);
+        this.watch_chats(window, cx);
         cx.notify();
       });
     })
@@ -56,6 +65,12 @@ impl Workspace {
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
+      ChatEvent::Elsewhere(message) => {
+        if !message.is_empty() {
+          chat.update(cx, |chat, cx| chat.restore_to_box(message, window, cx));
+        }
+        window.push_notification(crate::failure("This conversation is running in another window of the app. Wait until it finishes."), cx);
+      }
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
         cx.notify();
@@ -102,6 +117,8 @@ impl Workspace {
     });
     self._chat_subscriptions.push(subscription);
     self.chats.push(chat.clone());
+    // A turn an update left running goes on here.
+    chat.update(cx, |chat, cx| chat.resume(cx));
     chat
   }
 
@@ -233,12 +250,25 @@ impl Workspace {
     });
   }
 
+  /// Leaves the running turns of this window to the next version of the app.
+  pub(crate) fn hand_over_chats(&mut self, cx: &mut Context<Self>) {
+    for chat in &self.chats {
+      chat.update(cx, |chat, cx| chat.hand_over(cx));
+    }
+  }
+
   /// Ends a conversation's process and deletes its file.
   fn remove_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let id = chat.read(cx).conversation.id.clone();
     if let Err(error) = remove(&conversations_dir(), &id) {
       window.push_notification(crate::failure(format!("Could not delete the conversation: {error}")), cx);
       return;
+    }
+    let relay = chat.read(cx).relay_folder(cx);
+    chat.update(cx, |chat, _| chat.end_process());
+    // The output of its runs goes with the conversation; a relay that is still ending only costs the empty folder.
+    if let Some(folder) = relay {
+      let _ = std::fs::remove_dir_all(folder);
     }
     if self.shown_chat.as_ref() == Some(chat) {
       self.shown_chat = None;

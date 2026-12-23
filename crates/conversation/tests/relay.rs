@@ -1,0 +1,64 @@
+//! A turn behind a relay: left by one version of the app and taken over by the next.
+
+use futures::{channel::mpsc::UnboundedReceiver, executor::block_on, StreamExt as _};
+use std::path::PathBuf;
+use ws_conversation::{allow_line, busy_elsewhere, run_relay, set_busy, user_line, Conversation, Event, Handoff, Item, Process, Relayed, Start};
+
+/// Runs as the relay when started as one, else runs the test.
+fn main() {
+  if run_relay(std::env::args_os()) {
+    return;
+  }
+  a_turn_is_taken_over_while_it_waits_for_permission();
+  println!("test a_turn_is_taken_over_while_it_waits_for_permission ... ok");
+}
+
+/// Applies the events until `stop` holds, and returns how much of the output they took.
+fn follow(events: &mut UnboundedReceiver<Event>, conversation: &mut Conversation, stop: impl Fn(&Conversation) -> bool) -> u64 {
+  let mut position = 0;
+  block_on(async {
+    while !stop(conversation) {
+      let event = events.next().await.expect("the run ended early");
+      if let Event::Line(_, at) = &event {
+        position = *at;
+      }
+      conversation.apply(event);
+    }
+  });
+  position
+}
+
+/// The first app leaves while the assistant waits; the second one answers it, and nothing is lost or repeated.
+fn a_turn_is_taken_over_while_it_waits_for_permission() {
+  let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assistant.sh");
+  let folder = tempfile::tempdir().unwrap();
+  let relay = folder.path().join("relay");
+  let start = Start {
+    program: ("/bin/sh".into(), vec![script.display().to_string()]),
+    folder: folder.path().into(),
+    environment: Vec::new(),
+    relay: Some(Relayed { executable: std::env::current_exe().unwrap(), folder: relay.clone() }),
+  };
+  let (mut process, mut events) = Process::start(&start).unwrap();
+  let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
+  conversation.said("list the files");
+  set_busy(&relay, true);
+  process.send(&user_line("list the files")).unwrap();
+  let position = follow(&mut events, &mut conversation, |conversation| !conversation.waiting.is_empty());
+  assert!(busy_elsewhere(&relay));
+  process.hand_over(Handoff { position, waiting: conversation.waiting.clone(), ..Handoff::default() }).unwrap();
+  drop(events);
+  assert!(!busy_elsewhere(&relay), "nobody is attached between the two versions");
+
+  let (mut process, mut events, handoff) = Process::attach(&relay).expect("the turn is left to be taken over");
+  assert!(Process::attach(&relay).is_none(), "a turn is taken over once");
+  process.send(&allow_line(&handoff.waiting[0])).unwrap();
+  conversation.waiting.clear();
+  follow(&mut events, &mut conversation, |conversation| !conversation.working);
+  let replies = conversation.items.iter().filter(|item| matches!(item, Item::Reply { .. })).count();
+  assert_eq!(replies, 1);
+  assert!(matches!(&conversation.items[2], Item::Tool { output: Some(output), .. } if output == "a.txt"));
+  assert_eq!(conversation.items[3], Item::Worked { milliseconds: 1200 });
+  // The assistant ends by itself, and that is told like the end of a child process.
+  block_on(async { while !matches!(events.next().await, Some(Event::Closed(_)) | None) {} });
+}

@@ -54,6 +54,9 @@ the verified update stays ready.
 
 ## Install (macOS)
 
+Running turns are handed over first and go on while the app is replaced (see Conversations in [Persistence](./persistence.md)). The
+installer tells the app from their relays, which are the same executable, by the app having no arguments.
+
 The app quits and runs `SWAP_SCRIPT`, which waits for the app to exit, swaps `gCode.app` and reopens it,
 **restoring the old app if the swap fails**.
 

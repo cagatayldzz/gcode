@@ -4,9 +4,9 @@
 //! writes its output straight into the output file, and file locks tell who is alive. A conversation has one folder:
 //!
 //! ```text
-//! <folder>/owner          locked by the app that is attached
+//! <folder>/owner          locked (shared) by every app with a process in the conversation
 //! <folder>/busy           there while a turn runs, for other running apps to show
-//! <folder>/handoff.json   what the next version of the app needs to attach again
+//! <folder>/handoff*.json  what the next version of the app needs to attach again
 //! <folder>/<run>/         input.jsonl, output.jsonl, errors.txt, alive (locked by the relay), started, done, stop
 //! ```
 
@@ -43,7 +43,7 @@ const DONE: &str = "done";
 /// Asks the relay to end the assistant.
 const STOP: &str = "stop";
 
-/// The lock of the app that is attached, beside the run folders.
+/// The lock of the attached apps, beside the run folders.
 const OWNER: &str = "owner";
 
 /// Marks a turn as running, beside the run folders.
@@ -70,18 +70,23 @@ pub(crate) fn append(path: &Path) -> std::io::Result<File> {
   options.open(path)
 }
 
-/// Takes the right to be the one app attached to a conversation; `None` while another holds it.
+/// Says that this app is attached to a conversation, for as long as the file is held. Several may be, and the relay goes on while
+/// one of them is.
+pub(crate) fn join(folder: &Path) -> std::io::Result<File> {
+  fs::create_dir_all(folder)?;
+  let file = append(&folder.join(OWNER))?;
+  // Only the look of a probe can be in the way, and it lasts an instant.
+  file.lock_shared()?;
+  Ok(file)
+}
+
+/// Attaches to a conversation to run a turn in it; `None` while another app runs one there.
 pub(crate) fn own(folder: &Path) -> Option<File> {
-  fs::create_dir_all(folder).ok()?;
-  let file = append(&folder.join(OWNER)).ok()?;
-  // The relay's own look at the lock lasts an instant, so a few tries tell it from a real owner.
-  for _ in 0..5 {
-    if file.try_lock().is_ok() {
-      return Some(file);
-    }
-    std::thread::sleep(Duration::from_millis(10));
+  // Attaching is shared, so only a running turn keeps another app out.
+  if busy_elsewhere(folder) {
+    return None;
   }
-  None
+  join(folder).ok()
 }
 
 /// Whether a lock file is held by somebody.
@@ -91,9 +96,11 @@ fn held(path: &Path) -> bool {
   file.try_lock_shared().is_err()
 }
 
-/// Whether an app, this one or another, is attached to the conversation.
-pub fn owned(folder: &Path) -> bool {
-  held(&folder.join(OWNER))
+/// Whether any app is attached to the conversation.
+fn attached_app(owner: &Path) -> bool {
+  let Ok(file) = OpenOptions::new().read(true).open(owner) else { return false };
+  // Attached apps hold it shared, so only an exclusive try tells that there is one.
+  file.try_lock().is_err()
 }
 
 /// Records whether a turn runs, for the other running apps.
@@ -108,7 +115,12 @@ pub fn set_busy(folder: &Path, busy: bool) {
 
 /// Whether another app is running a turn of this conversation right now.
 pub fn busy_elsewhere(folder: &Path) -> bool {
-  folder.join(BUSY).exists() && owned(folder)
+  folder.join(BUSY).exists() && attached_app(&folder.join(OWNER))
+}
+
+/// Whether the conversation is taken: an app that is merely attached does not take it, only a running turn does.
+pub fn owned(folder: &Path) -> bool {
+  busy_elsewhere(folder)
 }
 
 /// A new folder for one run of the assistant, after the ones of finished runs were removed.
@@ -169,12 +181,8 @@ fn relay(run: &Path, program: &OsString, arguments: impl Iterator<Item = OsStrin
   let alive = append(&run.join(ALIVE))?;
   alive.lock()?;
   append(&run.join(STARTED))?;
-  let mut child = Command::new(program)
-    .args(arguments)
-    .stdin(Stdio::piped())
-    .stdout(append(&run.join(OUTPUT))?)
-    .stderr(append(&run.join(ERRORS))?)
-    .spawn()?;
+  let mut child =
+    Command::new(program).args(arguments).stdin(Stdio::piped()).stdout(append(&run.join(OUTPUT))?).stderr(append(&run.join(ERRORS))?).spawn()?;
   let result = pass_input(run, &mut child);
   // Ending a process that already ended is harmless, and nothing may be left running after an error.
   let _ = child.kill();
@@ -200,7 +208,7 @@ fn pass_input(run: &Path, child: &mut Child) -> std::io::Result<()> {
     }
     if checked.elapsed() >= OWNER_CHECK {
       checked = Instant::now();
-      if owner.as_deref().is_some_and(held) {
+      if owner.as_deref().is_some_and(attached_app) {
         attached = checked;
       } else if attached.elapsed() >= ORPHAN_LIMIT {
         break;

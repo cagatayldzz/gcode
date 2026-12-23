@@ -25,6 +25,9 @@ rm -rf "$staging"
 rm -f "$marker" "$failed"
 open "$current"
 started=0
+# The app is started without arguments. The relays of running conversations are the same executable with some, and are neither
+# taken for the app nor stopped with it.
+app="$current/Contents/MacOS/[^ ]*$"
 for _ in $(seq 1 "$steps"); do
   sleep 0.5
   if [ -e "$marker" ]; then
@@ -34,12 +37,12 @@ for _ in $(seq 1 "$steps"); do
     exit 0
   fi
   # The version started and is gone without removing the marker: it crashed.
-  if [ "$started" = 1 ] && ! pgrep -f "$current/Contents/MacOS/" >/dev/null 2>&1; then
+  if [ "$started" = 1 ] && ! pgrep -f "$app" >/dev/null 2>&1; then
     break
   fi
 done
 # The new version did not start, or did not finish starting: bring the previous app back.
-pkill -f "$current/Contents/MacOS/" >/dev/null 2>&1
+pkill -f "$app" >/dev/null 2>&1
 sleep 0.5
 if [ -d "$previous" ]; then
   broken="$(dirname "$current")/.broken-$$.app"

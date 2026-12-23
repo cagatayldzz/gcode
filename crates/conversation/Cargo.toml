@@ -21,5 +21,10 @@ jiff.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 
+# The test binary is its own relay, so it needs a `main` of its own.
+[[test]]
+name = "relay"
+harness = false
+
 [dev-dependencies]
 tempfile = "3.27.0"

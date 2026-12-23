@@ -713,7 +713,7 @@ impl Workspace {
     }
     chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     let conversation = &chat.read(cx).conversation;
-    let (id, folder, title) = (conversation.id.clone(), conversation.folder.clone(), conversation.title.clone());
+    let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
     let accounts = self.settings.read(cx).accounts.clone();
     let (source, base) = (target.name.clone(), target.base.clone());
     self.run_branch_job(
@@ -724,8 +724,9 @@ impl Workspace {
         if let Some(found) = open.into_iter().find(|request| request.source == source && request.target == base) {
           return Ok(found.number);
         }
-        let title = if title.trim().is_empty() { source.clone() } else { title.chars().take(TITLE_LENGTH).collect() };
-        let new = ws_hosting::NewPullRequest { title, description: String::new(), source, target: base, draft: false };
+        // The conversation is named after what the user typed, which is not for others to read; the commits say what was done.
+        let (title, description) = ws_git::branch_message(&folder, &source, &base)?;
+        let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false };
         ws_hosting::create_pull_request(&connection, &repository, &new)
           .map(|request| request.number)
           .map_err(|error| format!("The branch is pushed, but no pull request was opened: {error}"))

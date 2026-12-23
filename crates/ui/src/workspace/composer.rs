@@ -95,6 +95,9 @@ impl Workspace {
       account: None,
       card_open,
     });
+    if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
+      self.read_shared_actions(project, cx);
+    }
     // The draft follows to the chosen project.
     self.keep_draft(cx);
     // An open drawer follows too, since its shells belong to the project.
@@ -763,9 +766,10 @@ impl Workspace {
     let section = |title: &'static str| {
       v_flex().p_1p5().border_color(palette.border).child(div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title))
     };
+    let (actions, saved) = self.actions_of(&root);
     Some(
       side_card(cx)
-        .child(section("Actions").children(action_rows(self.actions_of(&root), act.clone(), cx)))
+        .child(section("Actions").children(action_rows(&actions, saved, act.clone(), cx)))
         .children(branch.map(|branch| section("Repository").border_t_1().child(branch)))
         .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
     )

@@ -162,6 +162,18 @@ pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
   preserved
 }
 
+/// Leaves the running turns of every window to the next version of the app, which an update is about to start.
+pub(crate) fn hand_over_chats(cx: &mut App) {
+  for handle in cx.windows() {
+    let Some(handle) = handle.downcast::<gpui_kit::base::Root>() else { continue };
+    let _ = handle.update(cx, |root, _, cx| {
+      if let Ok(workspace) = root.view().clone().downcast::<Workspace>() {
+        workspace.update(cx, |workspace, cx| workspace.hand_over_chats(cx));
+      }
+    });
+  }
+}
+
 /// Preserves unsaved text from every profile before closing the application.
 pub fn quit(cx: &mut App) {
   if preserve_unsaved_text("quitting", cx) {
