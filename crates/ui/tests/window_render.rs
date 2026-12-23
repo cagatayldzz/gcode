@@ -2346,6 +2346,45 @@ fn the_usage_window_explains_missing_limits(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// The usage window tells about every account, also with the update checks and so the questions by itself turned off.
+#[gpui_kit::test]
+fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let program = data.path().join("claude_usage.sh");
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Only the stand-in is asked, never a program of this computer.
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  // Not a number, so each card holds a note, which the test can find.
+  fs::write(data.path().join("used"), "?").unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("usage-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_some(), "the card of the own sign-in was asked");
+    assert!(window.try_find("limit-silent-claude-2").is_some(), "the card of the added account was asked");
+  })
+  .unwrap();
+}
+
 /// Conversations of one folder each keep a branch name of their own, and the folder stays on its branch without new ones.
 #[gpui_kit::test]
 fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
