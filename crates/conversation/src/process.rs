@@ -121,15 +121,10 @@ impl Process {
     });
     std::thread::spawn(move || {
       for line in BufReader::new(output).lines().map_while(Result::ok) {
-        let mut events = parse(&line);
-        // A line that shows nothing is passed on empty: the app tells from it that the turn still moves.
-        if events.is_empty() && !is_heartbeat(&line) {
-          events.push(Event::Line(Vec::new(), 0));
-        }
-        for event in events {
-          if sender.unbounded_send(event).is_err() {
-            return;
-          }
+        // The events of one line stay together, as in a relayed run. A line that shows nothing is passed on too: the app tells from
+        // it that the turn still moves. The position only matters to a relayed run.
+        if !is_heartbeat(&line) && sender.unbounded_send(Event::Line(parse(&line), 0)).is_err() {
+          return;
         }
       }
       let _ = sender.unbounded_send(Event::Closed(said.join().unwrap_or_default().trim().to_string()));
