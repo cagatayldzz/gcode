@@ -51,7 +51,7 @@ When a turn ends its work is committed there (*Commit each turn to its branch* i
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
 secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. The generated commit message falls back to
 the conversation's title. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
-pull request into its base (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
+pull request into its base, titled by the branch's commits rather than the conversation (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
 repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
 conversations work in the same folder, whose files stay as they are. Without a connected account for `origin` the branch is pushed, the failure is
 told and the button reads **Open pull request**. A pull request merged elsewhere is found as well: coming back to the window fetches (at most once
