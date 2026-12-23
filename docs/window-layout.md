@@ -20,7 +20,7 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
 The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
-at the bottom the update badge, the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
+at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
@@ -144,7 +144,8 @@ are listed on the card beside a conversation, with a row that adds one; each run
 deleted from its menu.
 
 **Assistant updates** (`tool_updates.rs`). When a newer version of an assistant program is published (asked of the npm
-registry every six hours), a button at the foot of the thread column installs it with the program's own `update` command.
+registry every six hours), a round blue badge on the rail above the profile (the program's mark, as the app's own update badge) installs
+it with the program's own `update` command, showing a spinner meanwhile.
 
 **Activity statuses.** The list at the right of the Activity page has them in the order of the flow (Draft, Working, Needs approval, Code changed, Merged, Done), counts the conversations of each and shows one alone.
 

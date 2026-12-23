@@ -1,9 +1,10 @@
 //! The project rail.
 
 use super::*;
+use ws_simulations::rail_badge;
 
 impl Workspace {
-  /// The left rail keeps the activity buttons at the top, and the update and the profile (whose menu holds Settings) at the bottom.
+  /// The left rail keeps the activity buttons at the top, and the updates and the profile (whose menu holds Settings) at the bottom.
   pub(super) fn render_project_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     v_flex()
@@ -16,17 +17,54 @@ impl Workspace {
       .gap_2()
       // A long list of extension buttons scrolls independently so the profile button stays reachable.
       .child(div().id("activity-buttons").flex_1().min_h_0().w_full().overflow_y_scroll().child(self.render_activity_row(cx)))
-      // Keep the update visible below the scrollable activities and above the profile.
+      // Keep the updates visible below the scrollable activities and above the profile.
       .child(
         v_flex()
           .flex_none()
           .items_center()
           .gap_1()
+          .children(self.render_tool_updates(cx))
           .children(self.render_update_button(cx))
           .child(self.render_profile_avatar(cx))
           // An account that lost a permission is told at the button that leads to it.
           .children(self.account_badge(cx)),
       )
+  }
+
+  /// A badge for each assistant program with a newer version, like the app's own update: its mark in the blue circle with a
+  /// download arrow on the corner, and a spinner while the new version is installed.
+  fn render_tool_updates(&self, cx: &mut Context<Self>) -> Vec<Button> {
+    let foreground = cx.theme().primary_foreground;
+    let primary = cx.theme().primary;
+    let palette = colors(cx);
+    let tools = &self.settings.read(cx).tools.available;
+    let badges = tools.iter().map(|tool| {
+      let id = tool.id.clone();
+      // The mark tells the programs apart, so the arrow on its corner is what says that this is an update.
+      let glyph = if tool.updating {
+        Spinner::new().small().color(foreground).into_any_element()
+      } else {
+        let arrow = div()
+          .absolute()
+          .right_neg_2()
+          .bottom_neg_2()
+          .size_3p5()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded_full()
+          .bg(palette.rail)
+          .child(Icon::empty().path("icons/download.svg").size_2p5().text_color(primary));
+        let mark = tool.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string());
+        div().relative().child(Icon::empty().path(mark).size_4().text_color(foreground)).child(arrow).into_any_element()
+      };
+      let label = if tool.updating { format!("Updating {}…", tool.name) } else { format!("Update {} to version {}", tool.name, tool.version) };
+      let click = cx.listener(move |this, _: &ClickEvent, window, cx| {
+        this.settings.update(cx, |settings, cx| settings.update_tool(&id, window, cx));
+      });
+      rail_badge(SharedString::from(format!("tool-update-{}", tool.id)), glyph, label, tool.updating, palette.rail_hover, cx, click)
+    });
+    badges.collect()
   }
 
   /// The title band beside the window buttons: one raised control holding the project selector and, after dividers, the
