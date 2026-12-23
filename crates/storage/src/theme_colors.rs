@@ -17,7 +17,7 @@ pub fn is_color(value: &str) -> bool {
 }
 
 /// Whether `key` names a color of one of the appearances.
-fn is_key(key: &str) -> bool {
+pub(crate) fn is_key(key: &str) -> bool {
   key.split_once('.').is_some_and(|(mode, token)| matches!(mode, "light" | "dark") && THEME_TOKENS.contains(&token))
 }
 
