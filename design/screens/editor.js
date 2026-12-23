@@ -1,0 +1,47 @@
+// The Code view: Explorer, editor, previews, search and pickers.
+const code_ = (over = '', main = editorPage(), side = EXPLORER, band = editorTabs()) => app({ side, band, main, over });
+screen('Editor', 'Explorer and editor', () => code_());
+screen('Editor', 'No file open', () => code_('', empty('file', 'No file open', 'Choose a file in the Explorer.'), EXPLORER, ''));
+screen('Editor', 'Split editor', () => code_('', editorPage() + `<div class="grow" style="border-left:1px solid var(--border)">${code(['{', '  "name": "storefront"', '}'])}</div>`));
+screen('Editor', 'Second group picker', () => code_('', editorPage() + `<div class="col center" style="width:520px;border-left:1px solid var(--border)"><div class="row">${['Terminal · A shell in this project', 'Device · A simulator or an emulator'].map((t) => `<div class="cardbox pad">${t}</div>`).join('')}</div></div>`));
+screen('Editor', 'Find and replace', () => code_(`<div class="menu col" style="right:16px;top:84px;width:440px;padding:8px;gap:6px">${input('Find', 'Aa · 2 of 5 · ↑ ↓ ✕')}${input('Replace', 'Replace · All')}</div>`));
+screen('Editor', 'Problems and hover', () => code_(menu(['<span class="del">Error</span> Cannot find name “Empty”.', btn('Quick Fix')], 520, 190), `<div class="col grow" style="gap:0">${editorPage()}<div style="border-top:1px solid var(--border);padding:8px"><b>Problems</b>${list([['x', 'Cannot find name “Empty”.', 'Cart.tsx:5'], ['shield', '“total” is assigned but never used.', 'Cart.tsx:4']])}</div></div>`));
+screen('Editor', 'Language server offer', () => code_(toast('Language server', 'The TypeScript language server is off. Turn it on to see errors and get completions. It runs code of this project.', ['!Turn on'])));
+screen('Editor', 'Staged and unstaged change', () => code_(`<div class="menu col" style="left:480px;top:200px;width:420px;padding:8px"><div class="row"><b class="grow">Unstaged changes</b>${btn('Stage block')}${btn('~Revert block…')}${ib('x')}</div>${code(['-  sum(prices)', '+  sum(cents) / 100'])}</div>`));
+screen('Editor', 'Merge conflict in file', () => code_('', editorPage(['<<<<<<< HEAD', '+const total = cents / 100;', '=======', '-const total = sum;', '>>>>>>> feature']) , EXPLORER, `${editorTabs()}<span class="chip">1 conflict · ↑ ↓</span>`));
+const tree = (title, main) => code_('', main, EXPLORER, editorTabs([title]));
+screen('Editor', 'Markdown preview', () => tree('README.md', `<div class="grow">${code(['# Storefront', '', 'Run `bun run dev`.'])}</div><div class="pad grow col" style="border-left:1px solid var(--border)"><div class="xl">Storefront</div>Run <span class="mono">bun run dev</span>.</div>`));
+screen('Editor', 'Image and SVG preview', () => tree('logo.svg', `<div class="col center grow">${tabs(['Source', 'Preview'], 1)}<div class="cardbox col center" style="width:360px;height:360px">SVG preview</div></div>`));
+screen('Editor', 'JSON tree and table', () => tree('products.json', `<div class="col pad grow">${tabs(['Source', 'Tree', 'Table'], 2)}${muted('Read-only. 2048 bytes.')}${card('', [['id', 'name', 'price'], ['1', 'Mug', '12.00'], ['2', 'Poster', '18.00']])}</div>`));
+screen('Editor', '3D model viewer', () => tree('chair.glb', `<div class="col center grow">${tabs(['Front', 'Right', 'Back', 'Left'])}<div class="cardbox col center" style="width:600px;height:500px">3D model</div></div>`));
+screen('Editor', 'Explorer context menu', () => code_(menu(['Open to the Side', 'Edit in Split', 'Open Preview', '-', 'Cut', 'Copy', 'Paste', '-', 'Copy Path', 'Copy Relative Path', 'Open Timeline', 'Local History', '-', 'Rename…', 'Delete…'], 180, 160)));
+screen('Editor', 'Tab context menu', () => code_(menu(['Close', 'Close Others', 'Close to the Right', 'Close Saved', 'Close All', '-', 'Keep Open', 'Pin', '-', 'Copy Path', 'Reveal in Explorer View'], 340, 40)));
+const searchSide = (results) => `<b>Search</b>${input('Search', 'Aa · ab · .*')}${input('Replace', 'AB')}${input('e.g. *.rs, src')}${input('e.g. *.lock, vendor')}${results}`;
+screen('Editor', 'Search in project', () => code_('', editorPage(), searchSide(muted('3 results in 2 files') + list([['down', 'Cart.tsx', '2'], ['', 'const { items, total }'], ['', '<Total value={total} />'], ['down', 'Header.tsx', '1']]))));
+screen('Editor', 'Search: no matches', () => code_('', editorPage(), searchSide(muted('No matches found'))));
+screen('Editor', 'Extension view unavailable', () => code_('', empty('ext', 'This extension is not available.')));
+screen('Editor', 'Activity log panel', () => code_('', `<div class="col grow" style="gap:0">${editorPage()}<div style="height:280px;border-top:1px solid var(--border)"><div class="row line" style="padding:6px 12px">${tabs(['All', 'Slow & errors', 'Errors'])}<span class="grow"></span>${btn('Copy')}${btn('Clear')}${ib('x')}</div>${term(['12:00:01 git status          34 ms', '12:00:04 git fetch origin   812 ms', '3 lines · 0 errors · 1 slow · times are UTC'])}</div></div>`));
+screen('Editor', 'Zen mode', () => `<div class="win"><div class="col grow" style="padding:48px 220px">${code(SOURCE)}<div>${btn('.Leave Zen Mode')}</div></div></div>`);
+
+screen('Pickers', 'Command palette', () => picker('', 'Type a command or a project', [['folder', 'Open Project: api', '', 1], ['search', 'Search in Project', '⌘⇧F'], ['file', 'Go to File', '⌘P'], ['git', 'Git: Show Commit Graph'], ['term', 'New Terminal', '⌘T'], ['gear', 'Settings']]));
+screen('Pickers', 'Go to file', () => picker('Go to file', 'Cart', [['file', 'Cart.tsx', 'src/components', 1], ['file', 'Cart.test.tsx', 'src/components'], ['file', 'cart.ts', 'src/hooks']]));
+screen('Pickers', 'Go to line', () => modal('Go to Line', input('Line or line:column'), 560));
+screen('Pickers', 'Outline', () => picker('Outline', 'Filter', [['code', 'Cart', 'line 3', 1], ['code', 'useCart', 'line 4'], ['code', 'Row', 'line 8']]));
+screen('Pickers', 'References', () => picker('References', 'Filter', [['file', 'Cart.tsx:4', 'useCart()', 1], ['file', 'Header.tsx:9', 'useCart()']]));
+screen('Pickers', 'Go to symbol in project', () => modal('Go to symbol in project', `${input('Part of a name')}${muted('The language server looks through the whole project.')}${list([['code', 'CartTotal', 'src/components'], ['code', 'cartStore', 'src/hooks']])}`, 560));
+screen('Pickers', 'Go to package', () => picker('Go to package', 'Filter', [['folder', 'storefront', 'package.json'], ['folder', 'ui-kit', 'packages/ui/package.json']]));
+screen('Pickers', 'Opened editors', () => picker('Opened Editors', 'Filter opened editors', [['file', 'Cart.tsx', '✕', 1], ['file', 'Header.tsx', '✕'], ['file', 'package.json', '✕']]));
+screen('Pickers', 'Insert snippet', () => picker('Insert snippet', 'Filter', [['code', 'React component', 'rfc'], ['code', 'Test case', 'it']]));
+
+screen('File dialogs', 'New file or folder', () => modal('New in src', `${tabs(['File', 'Folder'])}${input('Name')}${muted('Choose File or Folder, then press Enter to create it.')}`));
+screen('File dialogs', 'Rename', () => modal('Rename', `${input('Cart.tsx')}${muted('Press Enter to rename it.')}`));
+screen('File dialogs', 'Delete file', () => confirmBox('Delete Cart.tsx?', 'The file will be moved to the Trash.', '~Delete'));
+screen('File dialogs', 'Unsaved changes', () => modal('', `<b>Do you want to save the changes you made to Cart.tsx?</b>${muted("Your changes will be lost if you don't save them.")}${btns("Don't Save", 'Cancel', '!Save')}`, 440));
+screen('File dialogs', 'Local history', () => modal('Local History · Cart.tsx', list([['clock', 'Replaced today at 10:12 · 482 bytes', 'Preview'], ['clock', 'Replaced yesterday at 17:40 · 455 bytes', 'Preview']]), 520));
+screen('File dialogs', 'Version preview', () => modal('Version preview', `<div class="cardbox">${code(SOURCE.slice(0, 8))}</div>${btns('Cancel', '!Restore into Editor')}`, 800));
+screen('File dialogs', 'File timeline', () => modal('Timeline · Cart.tsx', list([['git', 'Round totals in cents', 'a1b2c3d · 2h'], ['git', 'Add cart component', '9f8e7d6 · 3d']]), 560));
+screen('File dialogs', 'Rename symbol', () => modal('Rename symbol', `${field('New name', 'subtotal')}${muted('The language server renames every use in the project.')}${btns('Cancel', 'Preview')}`));
+screen('File dialogs', 'Rename symbol preview', () => modal('Rename: 4 edit(s) in 2 file(s)', `${list([['file', 'Cart.tsx', '3 edit(s)'], ['file', 'Header.tsx', '1 edit(s)']])}${btns('Cancel', '!Apply')}`));
+screen('File dialogs', 'Replace all', () => confirmBox('Replace matches in 2 files?', 'This writes the replacement to the project files on disk.', '!Replace all'));
+screen('File dialogs', 'Save as template', () => modal('Save as template', `${field('Template name', 'storefront')}${muted('The folder is copied when the template is used.')}${btns('Cancel', '!Save')}`));
+screen('File dialogs', 'New project from template', () => modal('New project from template', card('', [['storefront', '124 files', btn('Use…') + btn('.Forget')], ['api-service', '58 files', btn('Use…') + btn('.Forget')]]), 560));

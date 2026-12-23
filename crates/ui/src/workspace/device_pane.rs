@@ -158,17 +158,32 @@ impl Render for DeviceSetup {
           )
         })
         .into_any_element(),
-      1 => v_flex()
-        .gap_3()
-        .child(Label::new("Check simulator support").font_weight(FontWeight::SEMIBOLD))
-        .child(self.platform_card("iOS", &self.ios, cx))
-        .child(self.platform_card("Android", &self.android, cx))
-        .child(div().text_sm().text_color(muted).child("You can use either platform. Fixing a missing one does not block the other."))
-        .child(Button::new("device-check-again").small().label("Check again").on_click({
-          let this = this.clone();
-          move |_, _, cx| this.update(cx, |this, cx| this.check(cx))
-        }))
-        .into_any_element(),
+      1 => {
+        // A check in flight locks the button, so a second one cannot be started over it.
+        let checking = self.ios == Support::Checking || self.android == Support::Checking;
+        v_flex()
+          .gap_3()
+          // Checking again is a minor action on this section: it sits with the heading and leaves the footer's buttons the weight.
+          .child(
+            h_flex().gap_2().items_center().justify_between().child(Label::new("Check simulator support").font_weight(FontWeight::SEMIBOLD)).child(
+              Button::new("device-check-again")
+                .ghost()
+                .small()
+                .icon(Icon::empty().path("icons/rotate-cw.svg"))
+                .label("Check again")
+                .loading(checking)
+                .disabled(checking)
+                .on_click({
+                  let this = this.clone();
+                  move |_, _, cx| this.update(cx, |this, cx| this.check(cx))
+                }),
+            ),
+          )
+          .child(self.platform_card("iOS", &self.ios, cx))
+          .child(self.platform_card("Android", &self.android, cx))
+          .child(div().text_sm().text_color(muted).child("You can use either platform. Fixing a missing one does not block the other."))
+          .into_any_element()
+      }
       _ => v_flex()
         .gap_3()
         .child(Label::new("Everything is set up").font_weight(FontWeight::SEMIBOLD))

@@ -18,7 +18,7 @@ const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Every extension the app is built with, in the order the Extensions view lists them. Each lives in its own crate under `extensions/`;
 /// the sketches at the end are announced and do nothing yet.
-fn extensions() -> Registry {
+pub fn extensions() -> Registry {
   let sketch = |id, name, description, icon| ws_extensions::planned(Info::new(id, name, description, "gcode", "0.0.0", icon));
   let built: [Arc<dyn Extension>; 2] = [ws_notes::extension(), ws_simulator::extension()];
   Registry::new(built.into_iter().chain([

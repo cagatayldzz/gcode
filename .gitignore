@@ -7,3 +7,4 @@ node_modules/
 /apps/gcode-web/.docusaurus/
 /apps/gcode-web/.vitepress/cache/
 /apps/gcode-web/dist/
+/design/dist/

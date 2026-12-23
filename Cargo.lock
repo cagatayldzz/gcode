@@ -10403,6 +10403,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ws-activity",
+ "ws-conversation",
  "ws-extensions",
  "ws-notes",
  "ws-product",
