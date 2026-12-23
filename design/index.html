@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Screen catalog</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <div class="top">
+    <b>Screen catalog</b> <span id="count"></span>
+    <input id="q" placeholder="Filter screens">
+    <select id="mode"><option value="dark">Dark</option><option value="light">Light</option></select>
+    <select id="palette"><option value="github">GitHub</option><option value="carbon">Carbon</option><option value="own">Own</option></select>
+  </div>
+  <div id="gallery"></div>
+  <script src="ui.js"></script>
+  <script src="screens/base.js"></script>
+  <script src="screens/start.js"></script>
+  <script src="screens/chat.js"></script>
+  <script src="screens/editor.js"></script>
+  <script src="screens/git.js"></script>
+  <script src="screens/terminal.js"></script>
+  <script src="screens/project.js"></script>
+  <script src="screens/settings.js"></script>
+  <script src="screens/extensions.js"></script>
+  <script src="gallery.js"></script>
+</body>
+</html>

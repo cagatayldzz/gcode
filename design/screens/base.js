@@ -1,0 +1,25 @@
+// Page pieces shared by several screens: the sidebars, the editor, the thread column and the settings frame.
+const EXPLORER = `<div class="row"><b class="grow">storefront</b>${ib('plus')}${ib('refresh')}${ib('list')}</div>` + list([
+  ['down', 'src'], ['down', '&nbsp;&nbsp;components'], ['file', '&nbsp;&nbsp;&nbsp;&nbsp;Cart.tsx', 'M', 1], ['file', '&nbsp;&nbsp;&nbsp;&nbsp;Header.tsx'],
+  ['right', '&nbsp;&nbsp;pages'], ['file', '&nbsp;&nbsp;index.ts'], ['right', 'public'], ['file', 'package.json'], ['file', 'README.md'],
+]);
+const editorTabs = (names = ['Cart.tsx', 'Header.tsx', 'package.json']) => names.map((n, i) => `<span class="btn${i ? ' g' : ''}">${icon('file')}${n}${i ? '' : icon('x')}</span>`).join('') + `<span class="grow"></span>${ib('panel')}${ib('bottom')}${ib('plus')}`;
+const SOURCE = ["import { useCart } from '../hooks/cart';", '', 'export function Cart() {', '  const { items, total } = useCart();', '  if (!items.length) return <Empty />;', '  return (', '    <section className="cart">', '      {items.map((item) => <Row key={item.id} {...item} />)}', '      <Total value={total} />', '    </section>', '  );', '}'];
+const pathRow = `<div class="row sm muted line" style="padding:4px 12px">src › components › Cart.tsx<span class="grow"></span><span class="del">⊘ 1</span> <span class="mod">⚠ 2</span> Ln 4, Col 18 · Spaces: 2 · UTF-8 · LF · TypeScript JSX</div>`;
+const editorPage = (lines = SOURCE) => `<div class="grow">${pathRow}${code(lines)}</div>`;
+const BASE = () => app({ side: EXPLORER, band: editorTabs(), main: editorPage() });
+
+// A conversation card of the thread column.
+const threadCard = (title, meta, on, mark = '●') => `<div class="item${on ? ' on' : ''} line" style="padding:8px"><span class="mod">${mark}</span><div class="grow"><div class="cut">${title}</div><div class="muted sm">${meta}</div></div></div>`;
+const THREADS = `<div class="input">${icon('search')}Search conversations</div>${tabs(['Threads', 'Archived'])}<div class="row">${ib('funnel')}${ib('list')}<span class="grow"></span><span class="chip warn">5h limit 76% · 1h 12m</span>${ib('gauge')}${ib('plus')}</div>${muted('Last 24 hours')}${threadCard('Fix cart total rounding', 'storefront · sf-4', 1)}${threadCard('Add checkout tests', 'storefront · sf-3', 0, '✓')}${muted('Last 7 days')}${threadCard('Explain the deploy script', 'api · api-2', 0, '○')}${threadCard('Untitled question · Draft', 'No project', 0, '✎')}`;
+const header = (status = 'Code changed') => `<span class="muted">storefront /</span> <b>Fix cart total rounding</b><span class="grow"></span><span class="muted sm">${status}</span> ${btn('!Commit & push')}${ib('list')}${ib('bottom')}${ib('panel')}`;
+const composer = (text = 'Ask anything. @ files, $ skills, / commands', tools = '') => `<div class="cardbox pad col" style="gap:10px"><div class="muted">${text}</div><div class="row">${ib('clip')}<span class="chip">Sonnet ${icon('down')}</span><span class="chip">High</span><span class="chip">Default</span>${tools}<span class="grow"></span><span class="btn p">${icon('send')}</span></div></div>`;
+const column = (content, width = 780) => `<div class="col grow pad" style="align-items:center"><div class="col grow" style="width:${width}px">${content}</div></div>`;
+const chat = (turns, footer = composer()) => column(`<div class="col grow" style="overflow:hidden">${turns}</div>${footer}`);
+const user = (text) => `<div class="row end"><div class="cardbox pad" style="max-width:520px">${text}</div></div>`;
+const TURNS = user('The cart total is off by a cent for some orders. Please fix it.') + `<div class="muted sm">Worked for 48 seconds ${icon('right')}</div><div>The total added floating-point prices. It now adds whole cents and converts once at the end. All 14 cart tests pass.</div><div class="cardbox row pad">${icon('file')}<span class="grow">2 files changed <span class="new">+18</span> <span class="del">−4</span></span>${btn('Review changes')}</div>`;
+const thread = (main, extra = {}) => app({ active: 'activity', side: THREADS, band: header(), main, ...extra });
+
+// The settings frame: the grouped page list on the left and the chosen page as cards.
+const SETTINGS = [['Application', ['General', 'Appearance', 'Editor', 'Keyboard shortcuts', 'Language servers']], ['Agents', ['Agents', 'Accounts', 'Automations']], ['Workspace', ['Projects folder', 'Profiles']], ['Connections', ['Git accounts', 'Secrets', 'Trust', 'Backup']], ['Labs', ['Experimental']], ['Product', ['About']]];
+const settings = (page, content) => `<div class="win"><div class="left" style="width:280px"><div class="lights"><i></i><i></i><i></i></div><div class="side">${list([['right', 'Back']])}<div class="input">${icon('search')}Search settings</div>${SETTINGS.map(([g, pages]) => `${muted(g)}${list(pages.map((p) => ['gear', p, '', p === page]))}`).join('')}</div></div><div class="main"><div class="band"></div><div class="body" style="justify-content:center"><div class="col pad" style="width:780px;overflow:hidden"><div class="xl">${page}</div>${content}</div></div></div></div>`;
