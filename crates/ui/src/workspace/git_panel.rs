@@ -132,7 +132,8 @@ impl Workspace {
         this.branch_menu_from_title = false;
         this.set_branch_menu(!open, window, cx);
       }));
-    // The one button that keeps the branch in step with its remote: publish, pull, push or fetch, whichever it needs.
+    // The one button that keeps the branch in step with its remote: publish, pull, push or fetch, whichever it needs. While that
+    // transfer runs the same button shows how far it is and stops it, so no second button appears beside it.
     let sync = git.sync.as_ref().filter(|_| git.operation == ws_git::Operation::Idle).map(|sync| {
       let (icon, title, count) = if !sync.upstream {
         ("icons/upload.svg", "Publish branch".to_string(), 0)
@@ -143,36 +144,39 @@ impl Workspace {
       } else {
         ("icons/rotate-cw.svg", format!("Fetch {}", sync.remote), 0)
       };
-      let tooltip = match self.remote_work_here() {
-        Some(work) => work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
+      let work = self.remote_work_here();
+      let cancel = work.map(|work| work.cancel.clone());
+      let tooltip = match work {
+        Some(work) => format!("{} · Click to cancel", work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner())),
         None => title,
+      };
+      // A ring around a cross: the ring is the progress git reports, and turns on its own until the first percentage arrives.
+      let mark = match work {
+        Some(work) => {
+          let done = work.fraction.load(Ordering::Relaxed) as f32 / 10.;
+          ProgressCircle::new("sync-progress")
+            .size_5()
+            .loading(done == 0.)
+            .value(done)
+            .child(Icon::new(IconName::Close).size_2p5().text_color(muted))
+            .into_any_element()
+        }
+        None => Icon::empty().path(icon).size_4().text_color(muted).into_any_element(),
       };
       Button::new("sync-remote")
         .ghost()
         .small()
-        .disabled(!sync.has_commits || !self.remote_sync_ready())
+        // A running transfer keeps the button enabled: it is the way to stop it.
+        .disabled(cancel.is_none() && (!sync.has_commits || !self.remote_sync_ready()))
+        .when(cancel.is_some(), |button| button.accessibility_label("Cancel the transfer"))
         .tooltip(tooltip)
-        .child(
-          h_flex()
-            .gap_1()
-            .items_center()
-            .child(match self.remote_work_here() {
-              Some(_) => Spinner::new().small().into_any_element(),
-              None => Icon::empty().path(icon).size_4().text_color(muted).into_any_element(),
-            })
-            .when(count > 0, |row| row.child(Label::new(count.to_string()).text_size(FONT_SIZE_SM))),
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.sync_remote(window, cx)))
-    });
-    let cancel = self.remote_work_here().map(|work| {
-      let cancel = work.cancel.clone();
-      Button::new("cancel-sync")
-        .ghost()
-        .small()
-        .icon(IconName::Close)
-        .tooltip("Cancel")
-        .accessibility_label("Cancel the transfer")
-        .on_click(move |_, _, _| cancel.cancel())
+        .child(h_flex().gap_1().items_center().child(mark).when(count > 0, |row| row.child(Label::new(count.to_string()).text_size(FONT_SIZE_SM))))
+        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &cancel {
+          // The second click of a double click on "Push" lands on the running transfer and must not stop it.
+          Some(cancel) if event.click_count() < 2 => cancel.cancel(),
+          Some(_) => {}
+          None => this.sync_remote(window, cx),
+        }))
     });
     let more = self.git_more_button(git, cx);
     // The branch, and the sync, layout and more buttons at its right.
@@ -188,7 +192,6 @@ impl Workspace {
         }
       }))
       .child(div().flex_1())
-      .children(cancel)
       .children(sync)
       .child(more)
   }
