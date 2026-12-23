@@ -3552,3 +3552,22 @@ fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
     draw_every_window(cx);
   }
 }
+
+// Ticking a status leaves the panel of the status filter open, so that several can be chosen one after another.
+#[gpui_kit::test]
+fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  for id in ["activity-toggle", "navigator-status-filter", "status-filter-Draft", "status-filter-Working"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("status-filter-all").is_some(), "the panel is still open");
+  })
+  .unwrap();
+}

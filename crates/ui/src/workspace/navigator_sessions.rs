@@ -10,6 +10,8 @@ use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
   menu::PopupMenuItem,
+  popover::Popover,
+  separator::Separator,
   tab::{Tab, TabBar},
 };
 use ws_conversation::Status;
@@ -119,8 +121,8 @@ impl Workspace {
     h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).children(self.render_limit_alert(cx)).child(actions)
   }
 
-  /// The button beside the project filter: a menu of the statuses, each with how many threads of the list stand in it, any number of
-  /// which can be chosen. It is tinted while a choice limits the list.
+  /// The button beside the project filter: a panel of boxes, one per status, each with how many threads of the list stand in it. Any
+  /// number can be ticked, and the panel stays open until a click outside it or Escape. It is tinted while a choice limits the list.
   fn render_status_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
     // Counted over what the tab, the search and the projects leave, so a number says what choosing that status lists.
     let listed = self.navigator_sessions(cx);
@@ -131,39 +133,41 @@ impl Workspace {
     let names: Vec<&str> = Status::ALL.into_iter().filter(|status| chosen.contains(status)).map(Status::title).collect();
     let tooltip: SharedString = if names.is_empty() { "Status".into() } else { format!("Status: {}", names.join(", ")).into() };
     let workspace = cx.entity();
-    Button::new("navigator-status-filter")
+    let trigger = Button::new("navigator-status-filter")
       .ghost()
       .small()
       .cursor_pointer()
       .icon(Icon::empty().path("icons/circle-dashed.svg").text_color(tint))
       .tooltip(tooltip)
-      .accessibility_label("Status")
-      .native_dropdown_menu(move |menu, _, _| {
-        let all = workspace.clone();
-        let mut menu = menu.check_side(gpui_kit::component::Side::Right).item(
-          PopupMenuItem::new("All statuses").checked(chosen.is_empty()).on_click(move |_, _, cx| {
-            all.update(cx, |this, cx| {
-              this.navigator_statuses.clear();
+      .accessibility_label("Status");
+    // A popover rather than a menu: a menu closes at the first choice. It is built again with every frame, so the ticks follow.
+    Popover::new("navigator-status-popover").p_0().rounded_md().trigger(trigger).content(move |_, _, cx| {
+      let palette = colors(cx);
+      let all = workspace.clone();
+      let all_row = super::project_menu::filter_row("status-filter-all", chosen.is_empty(), &palette)
+        .child(Label::new("All statuses").flex_1().min_w_0())
+        .on_click(move |_, _, cx| {
+          all.update(cx, |this, cx| {
+            this.navigator_statuses.clear();
+            cx.notify();
+          })
+        });
+      let rows = counts.map(|(status, count)| {
+        let workspace = workspace.clone();
+        super::project_menu::filter_row(format!("status-filter-{}", status.title()), chosen.contains(&status), &palette)
+          .child(Label::new(format!("{}  ({count})", status.title())).flex_1().min_w_0())
+          .on_click(move |_, _, cx| {
+            workspace.update(cx, |this, cx| {
+              // A second click on a status takes it out of the choice again.
+              if !this.navigator_statuses.remove(&status) {
+                this.navigator_statuses.insert(status);
+              }
               cx.notify();
             })
-          }),
-        );
-        menu = menu.separator();
-        for (status, count) in counts {
-          let workspace = workspace.clone();
-          menu =
-            menu.item(PopupMenuItem::new(format!("{}  ({count})", status.title())).checked(chosen.contains(&status)).on_click(move |_, _, cx| {
-              workspace.update(cx, |this, cx| {
-                // A second click on a status takes it out of the choice again.
-                if !this.navigator_statuses.remove(&status) {
-                  this.navigator_statuses.insert(status);
-                }
-                cx.notify();
-              })
-            }));
-        }
-        menu
-      })
+          })
+      });
+      v_flex().w_56().py_2().child(all_row).child(Separator::horizontal().my_1()).children(rows)
+    })
   }
 
   /// The search field, with the project filter under it.
