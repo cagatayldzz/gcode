@@ -1,7 +1,7 @@
 //! Checks discovery and launch commands for package scripts, Cargo tasks, and Make targets.
 
 use std::fs;
-use ws_terminal::project_scripts::{add_tasks, discover};
+use ws_terminal::project_scripts::{add_tasks, discover, group, Script};
 
 #[test]
 fn discovers_package_scripts_with_the_configured_runner_before_consulting_lockfiles() {
