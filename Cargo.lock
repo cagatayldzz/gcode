@@ -10398,7 +10398,9 @@ dependencies = [
 name = "ws-app"
 version = "0.1.0"
 dependencies = [
+ "gpui-fast-platform",
  "gpui-kit",
+ "serde_json",
  "tempfile",
  "ws-activity",
  "ws-extensions",
