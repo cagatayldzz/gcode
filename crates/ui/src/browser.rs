@@ -62,6 +62,8 @@ pub(crate) enum BrowserEvent {
 enum PageEvent {
   Address(String),
   Title(String),
+  /// The page was pressed.
+  Pressed,
 }
 
 /// One tab of the browser.

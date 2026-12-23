@@ -183,7 +183,9 @@ conversation, or in the panel at the right when the action says so), its branch 
 of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the
 line that resizes it stays reachable. Its page scripts are in `browser/`, thin scrollbars among them. A screenshot (taken with
 `screencapture`, which needs the screen recording permission) offers *Copy path*, *Reveal in Finder* and *Attach to chat*; marking
-up a page adds a row that attaches the marked picture with the words written about it.
+up a page adds a row that attaches the marked picture with the words written about it. A press on the page is reported back, so
+that the window's focus leaves whatever field had it; cut, copy, paste and select all then reach the page through the menu bar's
+**Edit** menu.
 
 **Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
 **Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per project: the working tree's changes, and
