@@ -1,12 +1,28 @@
 //! A conversation with a stand-in assistant, from the first message to the saved file.
 
 use futures::{executor::block_on, StreamExt as _};
-use std::path::PathBuf;
+use std::{io::Write as _, path::PathBuf, sync::mpsc, time::Duration};
 use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Reach, Request, Start, Status, WorkBranch};
+
+/// Fails the test run when the returned guard is still held after half a minute. A turn whose request is never answered waits
+/// forever, and whoever runs the tests would wait with it.
+fn time_limit(test: &'static str) -> mpsc::Sender<()> {
+  let (guard, released) = mpsc::channel();
+  std::thread::spawn(move || {
+    // Dropping the guard disconnects the channel, so only a test that is still running times out.
+    if released.recv_timeout(Duration::from_secs(30)) == Err(mpsc::RecvTimeoutError::Timeout) {
+      // Written past the harness's capture, which would lose it on exit.
+      let _ = writeln!(std::io::stderr(), "{test} did not finish in 30 seconds");
+      std::process::exit(1);
+    }
+  });
+  guard
+}
 
 /// The message is answered, the tool waits for permission and runs, and the transcript says all of it.
 #[test]
 fn a_turn_with_a_permission_is_followed_to_its_end() {
+  let _limit = time_limit("a_turn_with_a_permission_is_followed_to_its_end");
   let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assistant.sh");
   let folder = tempfile::tempdir().unwrap();
   let start =
