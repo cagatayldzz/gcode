@@ -47,6 +47,7 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     notification::Notification,
+    progress::ProgressCircle,
     resizable::{h_resizable, resizable_panel, v_resizable},
     scroll::{ScrollableElement as _, Scrollbar, ScrollbarAxis, ScrollbarMode},
     spinner::Spinner,
