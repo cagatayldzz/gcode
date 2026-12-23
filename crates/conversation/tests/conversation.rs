@@ -17,8 +17,13 @@ fn a_turn_with_a_permission_is_followed_to_its_end() {
   process.send(&user_line("list the files")).unwrap();
   block_on(async {
     while let Some(event) = events.next().await {
-      if let Event::Permission(request) = &event {
-        process.send(&allow_line(request)).unwrap();
+      // The events of one line arrive together, so each of them is looked at for a request that waits for an answer.
+      if let Event::Line(events, _) = &event {
+        for event in events {
+          if let Event::Permission(request) = event {
+            process.send(&allow_line(request)).unwrap();
+          }
+        }
       }
       let end = matches!(event, Event::Closed(_));
       conversation.apply(event);
