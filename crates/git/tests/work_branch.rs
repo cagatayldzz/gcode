@@ -7,9 +7,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{
-  changed_between, main_branch, merge_work_branch, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, review_branch, snapshot,
-};
+use ws_git::{main_branch, merge_work_branch, missing_on_branch, next_work_branch, prepare_branch_commit, project_code, review_branch};
 
 /// Runs Git in the repository and returns what it printed.
 fn git(path: &Path, args: &[&str]) -> String {
@@ -129,13 +127,57 @@ fn merging_settles_the_folder_and_keeps_other_changes() {
 
   assert_eq!(merge, ws_git::BranchMerge::default());
   assert_eq!(git(root, &["status", "--porcelain"]), "M  other.txt");
-  assert_eq!(git(root, &["rev-list", "--count", "--merges", "main"]), "1");
+  // The only commit of the branch is taken as it is: no merge commit, and no copy of it.
+  assert_eq!(git(root, &["rev-list", "--count", "main"]), "2");
+  assert_eq!(git(root, &["rev-parse", "main"]), git(root, &["rev-parse", "gc-1"]));
   assert_eq!(git(root, &["show", "main:mine.txt"]), "two");
   assert!(!root.join(".git/index.lock").exists());
   // Merging once more has nothing to do.
   let head = git(root, &["rev-parse", "main"]);
   merge_work_branch(root, "gc-1", "main").unwrap();
   assert_eq!(git(root, &["rev-parse", "main"]), head);
+}
+
+/// Several commits reach the base as a single one that lists them, and merging the branch again adds nothing.
+#[test]
+fn a_branch_with_several_commits_is_merged_as_one() {
+  let dir = repository();
+  let root = dir.path();
+  for (text, summary) in [("two\n", "feat: two"), ("three\n", "fix: three")] {
+    fs::write(root.join("mine.txt"), text).unwrap();
+    prepare_branch_commit(root, "gc-1", &["mine.txt".into()]).unwrap().publish(root, summary, "Details").unwrap();
+  }
+  let before = git(root, &["rev-parse", "main"]);
+
+  merge_work_branch(root, "gc-1", "main").unwrap();
+
+  assert_eq!(git(root, &["rev-list", "--parents", "-1", "main"]).split(' ').skip(1).collect::<Vec<_>>(), [before.as_str()]);
+  assert_eq!(git(root, &["log", "-1", "--format=%B", "main"]), "feat: two\n\n- feat: two\n- fix: three");
+  assert_eq!(git(root, &["show", "main:mine.txt"]), "three");
+  assert_eq!(git(root, &["status", "--porcelain"]), "");
+  let head = git(root, &["rev-parse", "main"]);
+  assert!(review_branch(root, "gc-1", "main").unwrap().files.is_empty());
+  merge_work_branch(root, "gc-1", "main").unwrap();
+  assert_eq!(git(root, &["rev-parse", "main"]), head);
+}
+
+/// A single commit keeps its whole message when the base moved on, also when the base is not checked out.
+#[test]
+fn a_single_commit_keeps_its_message_on_a_base_that_moved() {
+  let dir = repository();
+  let root = dir.path();
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  prepare_branch_commit(root, "gc-1", &["mine.txt".into()]).unwrap().publish(root, "feat: two", "Details").unwrap();
+  fs::write(root.join("other.txt"), "two\n").unwrap();
+  git(root, &["commit", "-m", "Meanwhile", "--", "other.txt"]);
+  git(root, &["switch", "-c", "elsewhere"]);
+
+  merge_work_branch(root, "gc-1", "main").unwrap();
+
+  assert_eq!(git(root, &["log", "-1", "--format=%B", "main"]), "feat: two\n\nDetails");
+  assert_eq!(git(root, &["rev-list", "--count", "main"]), "3");
+  assert_eq!(git(root, &["rev-list", "--count", "--merges", "main"]), "0");
+  assert_eq!((git(root, &["show", "main:mine.txt"]), git(root, &["show", "main:other.txt"])), ("two".into(), "two".into()));
 }
 
 /// A folder without the work, such as one it was discarded in, gets the merged files.
@@ -211,29 +253,6 @@ fn work_that_is_on_the_branch_is_not_missing() {
   fs::write(root.join("other.txt"), "two\n").unwrap();
   let missing = missing_on_branch(root, "gc-1", &files).unwrap();
   assert_eq!(missing, ["mine.txt", "other.txt"].map(PathBuf::from).into());
-}
-
-/// Two looks at a folder tell which files changed in between, committed ones too, and not those that were changed before.
-#[test]
-fn two_snapshots_tell_what_changed_between_them() {
-  let dir = repository();
-  let root = dir.path();
-  let names = |files: Vec<PathBuf>| files.iter().map(|file| file.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
-  fs::write(root.join("other.txt"), "before\n").unwrap();
-  let start = snapshot(root).unwrap();
-  assert!(changed_between(&start, &snapshot(root).unwrap()).is_empty());
-  fs::write(root.join("mine.txt"), "two\n").unwrap();
-  assert_eq!(names(changed_between(&start, &snapshot(root).unwrap())), ["mine.txt"]);
-  fs::write(root.join("other.txt"), "changed again\n").unwrap();
-  assert_eq!(names(changed_between(&start, &snapshot(root).unwrap())), ["mine.txt", "other.txt"]);
-  git(root, &["commit", "-m", "Work", "--", "mine.txt"]);
-  assert_eq!(names(changed_between(&start, &snapshot(root).unwrap())), ["mine.txt", "other.txt"]);
-  // Another branch without new work on top is not the work of anybody.
-  let start = snapshot(root).unwrap();
-  git(root, &["stash"]);
-  git(root, &["switch", "--detach", "HEAD~1"]);
-  assert!(changed_between(&start, &snapshot(root).unwrap()).is_empty());
-  assert!(snapshot(tempfile::tempdir().unwrap().path()).is_none());
 }
 
 /// Conflicts and content that is only staged stop the merge before anything changes.
