@@ -40,6 +40,9 @@ const CANVAS: &str = include_str!("browser/canvas.js");
 /// Thin scrollbars for every page, like the window's own.
 const SCROLLBAR: &str = include_str!("browser/scrollbar.js");
 
+/// Reports each press on the page, so that the window's focus can follow it there.
+const PRESSED: &str = include_str!("browser/pressed.js");
+
 /// The widths of the device toolbar: a phone and a tablet held upright.
 const PHONE_WIDTH: f32 = 390.;
 const TABLET_WIDTH: f32 = 820.;
@@ -129,6 +132,9 @@ impl Browser {
               this.address.update(cx, |input, cx| input.set_value(url, window, cx));
             }
             PageEvent::Title(title) => this.title = title.into(),
+            // The page has the keyboard now. Its shortcuts are offered to the focused element of the window first, so the focus
+            // leaves any field: with none taking them, they reach the Edit menu and through it the page.
+            PageEvent::Pressed => this.focus.focus(window, cx),
           }
           cx.notify();
         });
@@ -510,12 +516,19 @@ mod native {
     /// A hidden view over `window`, loading `url`; it shows once it has been given its place.
     pub fn build(url: &str, events: UnboundedSender<PageEvent>, background: Hsla, window: &mut Window) -> Result<Self, String> {
       let titled = events.clone();
+      let pressed = events.clone();
       let color = gpui_kit::Rgba::from(background);
       let byte = |value: f32| (value * 255.).round() as u8;
       let web = WebViewBuilder::new()
         .with_url(url)
         .with_initialization_script(super::SCROLLBAR)
         .with_initialization_script(super::CANVAS)
+        // In frames too: a press inside one gives the page the keyboard just the same.
+        .with_initialization_script_for_main_only(super::PRESSED, false)
+        // The only message a page can send is that it was pressed, whatever it says.
+        .with_ipc_handler(move |_| {
+          let _ = pressed.unbounded_send(PageEvent::Pressed);
+        })
         // Shown until the page paints and at the edge while the window is resized, instead of white.
         .with_background_color((byte(color.r), byte(color.g), byte(color.b), 255))
         // A view that takes the keyboard when it is made keeps it even while hidden, and nothing else can be typed in.

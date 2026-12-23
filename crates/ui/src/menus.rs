@@ -1,7 +1,7 @@
 //! Native menus for the menu bar and Dock icon.
 
 use crate::{command_catalog, AddProfile, EditProfiles, OpenRecentFile, OpenRecentProject, Quit, SwitchProfile, ViewOnHost};
-use gpui_kit::*;
+use gpui_kit::{component::input, *};
 use ws_storage::{Profile, RecentEntry, RecentList};
 
 /// Build the native profile menu item with its current selection state.
@@ -68,6 +68,15 @@ pub fn menus(host: Option<&str>, profiles: &[Profile], current: &str) -> Vec<Men
       command_catalog::menu_items("Product").into_iter().chain([MenuItem::separator(), MenuItem::action(format!("Quit {}", ws_product::NAME), Quit)]),
     ),
     Menu::new("File").items(command_catalog::menu_items("File")),
+    // macOS gives a native view, such as the browser's page, copy and paste only through these items: each sends the system's
+    // own command to whatever has the keyboard, and reaches the application's action when that is the window itself.
+    Menu::new("Edit").items([
+      MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
+      MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
+      MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
+      MenuItem::separator(),
+      MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+    ]),
     Menu::new("View").items(command_catalog::menu_items("View")),
     Menu::new("Repository").items([MenuItem::action(view, ViewOnHost).disabled(host.is_none())]),
     Menu::new("Profiles").items(profiles.iter().map(|profile| profile_item(profile).checked(profile.id == current)).chain([
