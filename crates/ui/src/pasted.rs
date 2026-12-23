@@ -1,0 +1,75 @@
+//! The `[Pasted text #1 +561 lines]` marks that stand in a message box for long pastes. The box lays out only the mark, so it stays
+//! fast however much was pasted; the text itself is put back when the message is sent.
+
+/// What every mark starts with.
+const OPENING: &str = "[Pasted text #";
+
+/// The most lines a paste may have and still be typed into the box as it is: as many as the box shows without scrolling.
+const MOST_LINES: usize = 8;
+
+/// The most characters a paste may have and still be typed as it is, for long text with few line breaks.
+const MOST_CHARACTERS: usize = 2000;
+
+/// Whether a text is too long to be laid out in a message box.
+pub fn is_long(text: &str) -> bool {
+  text.lines().count() > MOST_LINES || text.chars().count() > MOST_CHARACTERS
+}
+
+/// The mark of the kept text with this number, counted from one. It says how much it stands for: lines, or characters when there is
+/// only one line.
+fn mark(number: usize, text: &str) -> String {
+  match text.lines().count() {
+    0 | 1 => format!("{OPENING}{number} +{} chars]", text.chars().count()),
+    lines => format!("{OPENING}{number} +{lines} lines]"),
+  }
+}
+
+/// Keeps `text` aside and returns the mark that stands for it. A text that is already kept gets its mark again.
+pub fn keep(text: &str, kept: &mut Vec<String>) -> String {
+  // The box writes line breaks as one character, so the kept text does the same.
+  let text = text.replace("\r\n", "\n");
+  let at = kept.iter().position(|known| *known == text).unwrap_or_else(|| {
+    kept.push(text);
+    kept.len() - 1
+  });
+  mark(at + 1, &kept[at])
+}
+
+/// A sent message as it goes back into a box: what was pasted into it shows as its mark again, and a message that is still long, such
+/// as one from before the app started, is kept whole.
+pub fn folded(message: &str, kept: &mut Vec<String>) -> String {
+  let mut text = message.to_string();
+  for (at, known) in kept.iter().enumerate() {
+    text = text.replace(known.as_str(), &mark(at + 1, known));
+  }
+  match is_long(&text) {
+    // The original and not the partly folded text: marks inside a kept text would never be opened.
+    true => keep(message, kept),
+    false => text,
+  }
+}
+
+/// The text with every mark replaced by what it stands for. It reads the text once, so marks inside a pasted text stay as they are.
+pub fn expanded(text: &str, kept: &[String]) -> String {
+  let mut out = String::new();
+  let mut rest = text;
+  while let Some(start) = rest.find(OPENING) {
+    out.push_str(&rest[..start]);
+    rest = &rest[start..];
+    let digits: String = rest[OPENING.len()..].chars().take_while(char::is_ascii_digit).collect();
+    let known = digits.parse::<usize>().ok().and_then(|number| Some((number, kept.get(number.checked_sub(1)?)?)));
+    // Only a mark exactly as it was typed is opened; words that merely look like one stay.
+    match known.map(|(number, text)| (mark(number, text), text)).filter(|(mark, _)| rest.starts_with(mark.as_str())) {
+      Some((mark, text)) => {
+        out.push_str(text);
+        rest = &rest[mark.len()..];
+      }
+      None => {
+        out.push_str(OPENING);
+        rest = &rest[OPENING.len()..];
+      }
+    }
+  }
+  out.push_str(rest);
+  out
+}

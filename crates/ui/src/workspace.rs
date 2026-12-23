@@ -500,6 +500,8 @@ pub struct Workspace {
   composer_input: Entity<TextareaState>,
   /// The pictures dropped on the window of a new conversation, shown above its text until the conversation starts.
   composer_images: Vec<PathBuf>,
+  /// The long pastes behind the marks in the box of a new conversation (see `pasted.rs`).
+  composer_pasted: Vec<String>,
   /// The messages for new conversations that were not sent yet, listed as drafts until they start a conversation.
   thread_drafts: Vec<ws_conversation::ThreadDraft>,
   /// The drafts whose files are out of date, and the task that writes them once typing pauses.
@@ -917,6 +919,7 @@ impl Workspace {
       composer: None,
       composer_input: composer_input.clone(),
       composer_images: Vec::new(),
+      composer_pasted: Vec::new(),
       thread_drafts: Vec::new(),
       unsaved_drafts: HashSet::new(),
       draft_writer: None,

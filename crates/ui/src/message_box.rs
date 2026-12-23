@@ -50,6 +50,7 @@ pub(crate) fn message_card_with(
   input: &Entity<TextareaState>,
   left: impl IntoElement,
   right: impl IntoElement,
+  on_paste: impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static,
   window: &Window,
   cx: &App,
 ) -> impl IntoElement + Styled {
@@ -67,8 +68,24 @@ pub(crate) fn message_card_with(
     .border_color(frame)
     .bg(crate::theme::raised(palette.surface, cx))
     .children(top)
-    .child(Textarea::new(input).appearance(false))
+    // A long paste is taken over by the owner of the box before the field would lay all of it out.
+    .child(Textarea::new(input).appearance(false).on_paste(on_paste))
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
+}
+
+/// Types the mark of a long paste in place of the selection and keeps its text in `kept`. Returns whether it did; anything else is left
+/// for the field to paste as usual.
+pub(crate) fn fold_paste(
+  clipboard: &ClipboardItem,
+  input: &Entity<TextareaState>,
+  kept: &mut Vec<String>,
+  window: &mut Window,
+  cx: &mut App,
+) -> bool {
+  let Some(text) = clipboard.text().filter(|text| crate::pasted::is_long(text)) else { return false };
+  let mark = crate::pasted::keep(&text, kept);
+  input.update(cx, |input, cx| input.replace(mark, window, cx));
+  true
 }
 
 /// How much of its color a filled button of the message box keeps under the pointer.

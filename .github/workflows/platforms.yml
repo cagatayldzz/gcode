@@ -1,5 +1,5 @@
 # The parts that differ between systems, on Windows and Linux: the pseudo-terminal, the credential store, paths and processes, and
-# whether the app starts at all. macOS is covered in full by release.yml, which also calls this workflow; what is not
+# whether the app starts at all. release.yml runs the same tests and covers macOS in full; what is not
 # validated is listed in apps/gcode-web/guide/platforms.md.
 #
 # No Rust cache here on purpose: the repository has 10 GB of cache and drops the oldest entries beyond that. These builds are
@@ -8,10 +8,9 @@
 name: Platforms
 
 # Not run per change: with no cache a run takes 15 to 25 minutes, and the checks of a commit are meant to be done in one to two
-# minutes. It runs as part of every release, once a week, and from the Actions tab (Run workflow) after a change to the terminal,
+# minutes. It runs once a week (every release runs the same tests) and from the Actions tab (Run workflow) after a change to the terminal,
 # the credential store or the start of the app.
 on:
-  workflow_call:
   schedule:
     - cron: "11 4 * * 3"
   workflow_dispatch:
@@ -22,78 +21,26 @@ permissions:
 concurrency:
   group: platforms-${{ github.workflow }}-${{ github.ref }}
   # A newer run replaces the older one, pushes to main included: these jobs are slow, and one that hangs must not keep the next
-  # commit waiting. A release calls this workflow under its own name, so it is in a group of its own.
+  # commit waiting.
   cancel-in-progress: true
 
 env:
   CARGO_PROFILE_DEV_DEBUG: "0"
-  # The quick profile (scripts/ci/quick-profile.toml) is added to the Cargo configuration by the first step of each job.
 
 jobs:
-  linux:
-    name: Linux
-    runs-on: ubuntu-24.04
+  # The steps are in .github/actions/test, which the release uses too.
+  test:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: Linux, target: linux, runner: ubuntu-24.04 }
+          - { label: Windows, target: windows, runner: windows-2025 }
     steps:
       - uses: actions/checkout@v7
-      - name: Install the desktop libraries and test services
-        run: bash scripts/ci/install-linux-libraries.sh xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
-      - run: rustup toolchain install
-      - name: Do not optimize the dependencies
-        run: |
-          mkdir -p ~/.cargo
-          cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
-      - name: Test the terminal
-        timeout-minutes: 15
-        run: cargo test --locked -p ws-terminal
-      - name: Test backup and restore
-        timeout-minutes: 15
-        run: cargo test --locked -p ws-storage --test backup --test restore && cargo test --locked -p ws-hosting --test secrets_backup && cargo test --locked -p ws-cli --test backup --test backup_end_to_end
-      - name: Build the app
-        timeout-minutes: 30
-        run: cargo build --locked -p ws-desktop
-      - name: Test the credential store, then start the app under X11 and Wayland
-        timeout-minutes: 20
-        run: dbus-run-session -- bash scripts/ci/test-linux-desktop.sh target/debug/ws-desktop
-
-  windows:
-    name: Windows
-    runs-on: windows-2025
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - name: Do not optimize the dependencies
-        run: |
-          mkdir -p ~/.cargo
-          cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
-      - name: Test the terminal on ConPTY
-        timeout-minutes: 15
-        run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
-      - name: Test the Credential Manager
-        timeout-minutes: 20
-        env:
-          REQUIRE_SYSTEM_VAULT: "1"
-        run: cargo test --locked -p ws-hosting --test system_vault
-      - name: Test backup and restore
-        timeout-minutes: 15
-        run: |
-          cargo test --locked -p ws-storage --test backup --test restore --test backup_schedule
-          cargo test --locked -p ws-hosting --test secrets_backup --test scheduled_backup
-          cargo test --locked -p ws-cli --test backup --test backup_end_to_end
-      # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Nothing is
-      # cached here, so without the quick profile above it took 14, 17 and then 20 minutes, which was this step's old limit.
-      - name: Test the clipboard
-        timeout-minutes: 30
-        env:
-          REQUIRE_SYSTEM_CLIPBOARD: "1"
-        run: cargo test --locked -p ws-app --test clipboard --test shortcuts
-      - name: Build the app
-        timeout-minutes: 30
-        run: cargo build --locked -p ws-desktop
-      - name: Start the app
-        timeout-minutes: 5
-        run: bash scripts/ci/smoke-launch.sh target/debug/ws-desktop.exe
+      - uses: ./.github/actions/test
+        with:
+          target: ${{ matrix.target }}

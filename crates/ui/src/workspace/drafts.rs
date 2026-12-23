@@ -47,6 +47,7 @@ impl Workspace {
       project: composer.project.clone(),
       text: self.composer_input.read(cx).value().to_string(),
       images: self.composer_images.clone(),
+      pasted: self.composer_pasted.clone(),
       assistant: composer.assistant.clone(),
       account: composer.account.clone().map(Option::unwrap_or_default),
       ..ThreadDraft::default()
@@ -141,6 +142,7 @@ impl Workspace {
   /// Empties the message box of a new conversation. The caller has let go of its draft, which would be emptied with it.
   pub(super) fn empty_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.composer_images.clear();
+    self.composer_pasted.clear();
     self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
   }
 
@@ -172,6 +174,8 @@ impl Workspace {
       composer.assistant = assistant.id;
     }
     self.composer_images = draft.images;
+    // Before the text, which holds their marks: changing it saves the draft again.
+    self.composer_pasted = draft.pasted;
     self.composer_input.update(cx, |input, cx| input.set_value(draft.text, window, cx));
     cx.notify();
   }

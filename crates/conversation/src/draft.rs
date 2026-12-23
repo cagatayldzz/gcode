@@ -17,6 +17,8 @@ pub struct ThreadDraft {
   pub text: String,
   /// The pictures above the text, in the order their marks are numbered.
   pub images: Vec<PathBuf>,
+  /// The long pastes behind the `[Pasted text #N …]` marks of the text, in the order of their numbers.
+  pub pasted: Vec<String>,
   pub assistant: String,
   /// The names of the chosen model, mode and effort; `None` leaves them to the assistant.
   pub model: Option<String>,

@@ -93,6 +93,9 @@ pub(crate) struct Chat {
   /// Messages sent before the process was there.
   queued: Vec<String>,
   input: Entity<TextareaState>,
+  /// The long pastes behind the marks in the box (see `pasted.rs`). They stay after sending, so that a message taken back or edited
+  /// shows its marks again.
+  pasted: Vec<String>,
   scroll: ScrollHandle,
   /// The smooth scroll to the end, while it runs.
   glide: Option<Task<()>>,
@@ -284,6 +287,7 @@ impl Chat {
       process: None,
       queued: Vec::new(),
       input,
+      pasted: Vec::new(),
       scroll,
       glide: None,
       following: true,
@@ -361,7 +365,8 @@ impl Chat {
 
   /// Sends what is written in the box.
   pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let mut message = self.input.read(cx).value().trim().to_string();
+    // The marks of long pastes are opened here, so that everything below sees the whole message.
+    let mut message = crate::pasted::expanded(self.input.read(cx).value().trim(), &self.pasted);
     let nothing = message.is_empty() && self.images.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
     // While a question waits, what is written is the answer to it, as in the terminal.
     if self.answer_in_words(&message, window, cx) {

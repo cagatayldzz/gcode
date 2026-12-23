@@ -139,7 +139,7 @@ impl Workspace {
       return;
     }
     // The pictures go as mentions of their files, after the text, as in a conversation.
-    let mut message = self.composer_input.read(cx).value().trim_end().to_string();
+    let mut message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
     for image in &self.composer_images {
       if !message.is_empty() {
         message.push(' ');
@@ -591,11 +591,18 @@ impl Workspace {
       });
       h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()
     });
+    let pasting = cx.entity().downgrade();
+    let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
+      let folded =
+        pasting.update(cx, |this, cx| crate::message_box::fold_paste(clipboard, &this.composer_input, &mut this.composer_pasted, window, cx));
+      folded.unwrap_or(false)
+    };
     let message = div().w_full().max_w(rems(46.)).child(message_card_with(
       pictures,
       &self.composer_input,
       attach,
       h_flex().gap_1().items_center().children(self.account_picker(composer, cx)).children(model).child(send),
+      on_paste,
       window,
       cx,
     ));
