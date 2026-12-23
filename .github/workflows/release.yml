@@ -32,59 +32,29 @@ jobs:
         run: bash scripts/release/release.sh priority
 
   # What depends on the system is tested here and not on every commit: the full workspace, interface included, on macOS, and the
-  # platform behavior on Linux and Windows. Nothing is published until all of it passes.
-  macos:
-    name: Tests / macOS
-    if: github.ref_name == github.event.repository.default_branch
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CI_CARGO_FLAGS: --locked --config profile.dev.package."*".opt-level=0 --config profile.dev.package."*".debug=false
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: core-macos
-          cache-on-failure: true
-          # The workspace's own crates are left out of the cache: restoring them took longer than building them.
-          cache-workspace-crates: false
-      - name: Test the full workspace, including the headless interface
-        run: bash scripts/ci/test-workspace.sh full
-
-  platforms:
-    name: Tests / platforms
-    if: github.ref_name == github.event.repository.default_branch
-    uses: ./.github/workflows/platforms.yml
-
-  # Test the core packages beside preparation and the platform builds.
+  # platform behavior on Linux and Windows. The core packages are tested again beside them. Nothing is published until all of it
+  # passes. The steps of each target are in .github/actions/test.
   test:
-    name: Tests / core
+    name: Tests / ${{ matrix.label }}
     if: github.ref_name == github.event.repository.default_branch
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: macOS, target: macos, runner: macos-15 }
+          - { label: Linux, target: linux, runner: ubuntu-24.04 }
+          - { label: Windows, target: windows, runner: windows-2025 }
+          - { label: core, target: core, runner: ubuntu-24.04 }
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CI_CARGO_FLAGS: --locked --config profile.dev.package."*".opt-level=0 --config profile.dev.package."*".debug=false
     steps:
       - uses: actions/checkout@v7
-      # With no name, rustup installs what rust-toolchain.toml says (version and components).
-      - run: rustup toolchain install
-      # Restore the cache that CI saves from main, so the release compiles only what changed. The release never saves it: the CI
-      # run of the same commit keeps it fresh.
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/test
         with:
-          shared-key: core-linux
-          save-if: false
-      - name: Test release automation
-        run: bash scripts/tests/run.sh
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Lint the core packages
-        run: bash scripts/ci/test-workspace.sh core lint
-      - name: Test the core packages
-        run: bash scripts/ci/test-workspace.sh core
+          target: ${{ matrix.target }}
 
   # Check the release requirements and derive one version whose stamped source files are shared with every later job.
   prepare:
@@ -181,7 +151,7 @@ jobs:
   # Check every archive, write the checksums, then create the GitHub release.
   publish:
     name: Verify and publish
-    needs: [prepare, test, macos, platforms, release]
+    needs: [prepare, test, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Creating the release and its tag writes to the repository; the attestation is signed with the workflow's identity.
