@@ -375,6 +375,12 @@ impl Workspace {
     self.pin_pane_tab();
   }
 
+  /// Opens the Git tab on its history, where the commits that are not pushed yet are listed first and the push button is over them.
+  pub(super) fn show_unpushed_commits(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.show_changes_pane(&crate::ShowChangesPane, window, cx);
+    self.set_git_view(GitView::Graph, cx);
+  }
+
   /// Adds the project's terminals to the tab row and shows them under it.
   pub(super) fn show_terminal_pane(&mut self, _: &crate::ShowTerminalPane, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {

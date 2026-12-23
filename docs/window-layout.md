@@ -32,30 +32,46 @@ new conversation) is drawn over the band through `terminal_overlay`, opaque, so 
 **Activity** (`workspace/activity.rs`). The sidebar lists the sessions of every project as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (in a row under the Threads and Archived tabs, the funnel at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). The drawer of a conversation opens with a row of its status (changeable there), project, assistant and branch. Archiving a conversation or moving it to another status shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). The drawer of a conversation opens with a row of its status (shown only), project, assistant and branch. Archiving a conversation shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
-The main area is the approval queue (`workspace/approvals.rs`). A conversation that changed no code is a **Draft**, and **Working** while the
-assistant is busy. New code, or a question for permission, puts it at **Needs approval**; approving the code moves it to **Code changed**, where it
-stays until the next new code. The user calls it **Done**, and only then can its work be **Merged**. A turn's new code is what its tools wrote and
-what differs in the folder before and after it (`ws-git`'s `snapshot.rs`), less the files a tool of another conversation wrote; an edit by hand
-during a turn counts too, since nothing tells them apart.
-Two statuses change the repository (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), each only after a dialog. **Merged**
-commits the files ticked in the dialog (the conversation's own are ticked already) with a generated message, then merges the branch into the
-checked-out one. Every conversation has a branch of its own, named after the project's code and the next free
-number, such as `gc-3`: the name is kept for it from the start and shown on its card, and Git gets the branch with the first commit. **On branch** is optional and only commits. Neither step checks a branch out: other conversations work
+The main area is the approval queue (`workspace/approvals.rs`). The status follows from what happens to a conversation;
+nobody sets it by hand. A message that was written but not sent is a **Draft**. While the assistant is busy the conversation is
+**Working**, and at **Needs approval** when it asks for permission in between; the answer puts it back to work. A turn that changed code leaves it at **Code changed**, where it waits for the user's approval. Approved work is **Merged** while it goes to
+the base, and **Done** once it is there. Talk that changed no code is **Done** as well, and a new message starts over. Work that earlier versions called done
+without merging it stands at **Code changed** again. What a turn changed is told by looking at the folder after each tool call
+(`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody
+has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.
+Every conversation has a branch of its own (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), named after the project's code and the
+next free number, such as `gc-3`: the name is kept for it from the start and shown on its card, and Git gets the branch with the first commit.
+When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Editor, on by default) and the work waits for approval. From a file
+that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
+secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. The generated commit message falls back to
+the conversation's title. **Approve and merge** is the only approval: what is left is committed, the branch is merged into its base as a single commit whose
+message lists the summaries of several, and the conversation is **Done**. Nothing is ever pushed by this, and no branch is checked out: other conversations work
 in the same folder, whose files stay as they are, and newer edits stay uncommitted. A conversation's assistant is told the same when it starts
 (`assets/shared_folder.md`): it keeps the checked-out branch and leaves its work uncommitted for the app. Commit hooks run only for commits to the checked-out branch.
-Waiting ones are rows of one card, like the groups under it, with an **Approve** button each and *Approve all* in the heading; a question
-for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows choose a row (not while the card is folded), `A` approves, `Enter` opens. Under the queue are the working ones,
-the approved ones, the drafts, the finished and the merged ones, each group a card that can be folded. With an empty queue a short line says so and offers a new thread. Approving changes nothing in the repository. A conversation's header has one button for its next step: **Approve**, **Mark as done** or **Merge**.
+When the branch conflicts with its base, nothing is merged (`workspace/branch_conflicts.rs`, `ws-git`'s `work_branch/conflicts.rs`). Copies of
+the conflicting files with markers go to `.merge-conflicts/<branch>` in the repository, a folder that ignores itself, and the conversation's
+assistant is asked to combine both sides there (`assets/resolve_conflicts.md`). When its turn ends the app checks that no file is missing and no
+marker is left, commits the result to the conversation's branch as a merge of the base, and puts the conversation back at **Code changed**; the
+base changes only once the user approves and merges again. A file that one side removed and the other changed is kept.
+Each status is a card that can be folded: questions for permission and changed code on top, then the working ones, those being merged, the drafts and the finished ones.
+Waiting rows have an **Approve and merge** button; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
+choose a waiting row (not in a folded card), `A` approves and so merges, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
+A conversation's header has the same button beside its status.
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
 the box opens the card of `model_card.rs`: a rail with the starred models and the assistants (`assets/assistants.json`, less the
 ones the project switched off), a searchable list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*), the reasoning levels and the permissions. Under the box: the
 branch the project has checked out and the permissions again. A conversation works in the project's folder.
+
+**Drafts** (`workspace/drafts.rs`, `ws-conversation`'s `draft.rs`). As soon as something is written in the window of a new conversation, it
+stands in the thread column and under **Draft** on the Activity page, named by its first line and marked *Draft*. A click goes on
+writing it, with its pictures, project, model, permissions and account. It stays, also over a restart, until it is sent (the
+conversation takes its place), emptied, or deleted from its menu. A new thread always starts empty, so several drafts can wait.
 
 **Conversation** (`chat.rs`, `workspace/chats.rs`, the `ws-conversation` crate). An assistant that talks in JSON lines is shown as a
 conversation in the main area: messages, the time it worked with the tools it used (folded until clicked), requests to allow a tool, a stop button, the
@@ -64,7 +80,7 @@ Each is saved as `conversations/<id>.json` in the data directory, listed under i
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
-The header shows the title with the project, branch and assistant under it, then the status (a list that says what each one means), over the
+The header shows the title with the project, branch and assistant under it, then the status (text only), over the
 whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
@@ -130,7 +146,7 @@ deleted from its menu.
 **Assistant updates** (`tool_updates.rs`). When a newer version of an assistant program is published (asked of the npm
 registry every six hours), a button at the foot of the thread column installs it with the program's own `update` command.
 
-**Activity statuses.** The list at the right of the Activity page counts the conversations of each status and shows one alone.
+**Activity statuses.** The list at the right of the Activity page has them in the order of the flow (Draft, Working, Needs approval, Code changed, Merged, Done), counts the conversations of each and shows one alone.
 
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued.
@@ -198,7 +214,7 @@ until a tool runs for it: the assistant's process is ended and the message retur
 told with the next one that the message was withdrawn.
 
 **Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
-Git); syncing is the Git tab's main button. The path row over a
+Git) and, while there are commits to push, their count (opens the Git tab's **History**); syncing is the Git tab's main button. The path row over a
 file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
 endings and language. There is no bar under the window.
 

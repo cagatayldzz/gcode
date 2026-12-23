@@ -2,20 +2,6 @@
 
 use super::{turns::thinking_dots, *};
 use crate::components::layout_switch;
-use crate::menu::MenuButton as _;
-
-/// What a status means, under its name in the status list.
-pub(super) fn status_meaning(status: Status) -> &'static str {
-  match status {
-    Status::Draft => "No code was changed yet",
-    Status::Working => "The assistant is at work",
-    Status::Changed => "You approved the code, and work goes on",
-    Status::Approval => "New code or a question waits for you",
-    Status::Branched => "Committed to a branch, not finished yet",
-    Status::Done => "Finished, and ready to merge",
-    Status::Merged => "Its work was merged",
-  }
-}
 
 impl Chat {
   /// The header: the project and the title as one path, and at the right the verdict, the context figure and, in the drawer, its
@@ -68,113 +54,47 @@ impl Chat {
           .flex_none()
           .gap_2()
           .items_center()
-          // The status stands in a frame, like the project and branch of the title band.
-          .child(
-            h_flex()
-              .h_7()
-              .px_0p5()
-              .items_center()
-              .rounded_md()
-              .border_1()
-              .border_color(palette.border)
-              .bg(crate::theme::raised(palette.surface_alt, cx))
-              .child(self.status_button(cx))
-              // The verdict on the work is given beside the status it changes.
-              .children(self.render_approval(cx)),
-          )
+          .child(self.render_status(cx))
+          .children(self.render_approval(cx))
           // In the drawer the title band's switches are not there, so the details have their own here.
           .children(self.drawer_actions.is_some().then(|| self.details_switch(cx)))
           .children(self.drawer_actions.as_ref().map(|actions| actions())),
       )
   }
 
-  /// The button beside the status that takes the conversation one step further: it approves new code, calls approved work done and
-  /// merges what is done.
+  /// The button that approves the changed code and has it merged. It is there only while the code waits for that.
   pub(super) fn render_approval(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let status = self.conversation.board_status();
-    let (next, label, icon) = match status {
-      // A question for permission is answered in its card: approving the conversation would not answer it.
-      Status::Approval if self.conversation.waiting.is_empty() => (self.conversation.approved(), "Approve", "icons/check.svg"),
-      Status::Changed | Status::Branched => (Status::Done, "Mark as done", "icons/circle-check.svg"),
-      // Merging asks in a dialog first.
-      Status::Done if self.conversation.mergeable() => (Status::Merged, "Merge", "icons/git-merge.svg"),
-      _ => return None,
-    };
-    Some(
+    self.conversation.mergeable().then(|| {
       Button::new("chat-approve")
-        .ghost()
+        .outline()
         .small()
-        .h_6()
+        .h_7()
         .rounded_md()
         .cursor_pointer()
-        .icon(Icon::empty().path(icon).text_color(cx.theme().success))
-        .tooltip(label)
-        .accessibility_label(label)
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Status(next))))
-        .into_any_element(),
-    )
+        .icon(Icon::empty().path("icons/git-merge.svg").text_color(cx.theme().success))
+        .label("Approve and merge")
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve)))
+        .into_any_element()
+    })
   }
 
-  /// The status, as a button with the list that changes it.
-  pub(super) fn status_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The status, as text only: it follows what happens to the conversation, so there is nothing to click.
+  pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let status = self.conversation.board_status();
     let (icon, tint) = status_look(status, cx);
-    let chat = cx.entity();
-    let mergeable = self.conversation.mergeable();
-    let looks = Status::ALL.map(|status| (status, status_look(status, cx)));
-    Button::new("chat-status")
-      .ghost()
-      .small()
-      .h_6()
+    h_flex()
+      .id("chat-status")
+      .test_support()
+      .h_7()
+      .px_2()
+      .gap_1p5()
+      .items_center()
       .rounded_md()
-      .cursor_pointer()
-      .icon(Icon::empty().path(icon).text_color(tint))
-      .label(status.title())
-      .dropdown_caret(true)
-      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, cx| {
-        menu = menu.label("Set status");
-        // Working is what the assistant does, not something to pick.
-        for (choice, (icon, tint)) in looks.into_iter().filter(|(choice, _)| *choice != Status::Working) {
-          let chat = chat.clone();
-          let native = crate::menu::are_system_menus(cx);
-          menu = menu.item(
-            // Each choice says what it means; the current one is ticked at the right, so that the rows stay aligned.
-            PopupMenuItem::element(move |_, cx| {
-              h_flex()
-                .w(rems(15.))
-                .py_1()
-                .gap_2p5()
-                .items_center()
-                .child(
-                  div()
-                    .size_7()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .bg(tint.opacity(0.14))
-                    .child(Icon::empty().path(icon).size_4().text_color(tint)),
-                )
-                .child(
-                  v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(choice.title()))
-                    .child(div().text_xs().text_color(cx.theme().muted_foreground).child(status_meaning(choice))),
-                )
-                .when(choice == status, |row| row.child(Icon::new(IconName::Check).size_4().flex_none().text_color(cx.theme().primary)))
-            })
-            .on_click(move |_, _, cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Status(choice))))
-            // A system menu shows the name and ticks the current one itself; the drawn row has its own tick.
-            .accessibility_label(choice.title())
-            // Only work that is done can be merged.
-            .disabled(choice == Status::Merged && !mergeable)
-            .checked(native && choice == status),
-          );
-        }
-        menu
-      })
+      .border_1()
+      .border_color(colors(cx).border)
+      .text_sm()
+      .child(Icon::empty().path(icon).size_4().text_color(tint))
+      .child(status.title())
   }
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
