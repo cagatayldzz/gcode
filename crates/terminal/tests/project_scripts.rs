@@ -113,3 +113,32 @@ fn a_script_finds_programs_that_only_the_interactive_shell_file_adds() {
     .unwrap();
   assert!(status.success());
 }
+
+// The picker's headings come from the source and from prefixes that several scripts share.
+#[test]
+fn groups_scripts_by_source_and_shared_prefix() {
+  let script = |source, name: &str| Script::shell_command(source, name.into(), "true".into());
+  let scripts = [
+    script("Cargo.toml", "build"),
+    script("package.json", "android:install"),
+    script("package.json", "android:test"),
+    script("package.json", "api:diff"),
+    script("package.json", "build"),
+    script("package.json", "build:web"),
+    script("package.json", "check"),
+    script("project tasks", "deploy"),
+  ];
+
+  let groups: Vec<(String, Vec<usize>)> = group(&scripts).into_iter().map(|group| (group.title, group.scripts)).collect();
+
+  assert_eq!(
+    groups,
+    [
+      ("Cargo.toml".to_owned(), vec![0]),
+      ("package.json".to_owned(), vec![3, 6]),
+      ("package.json · android".to_owned(), vec![1, 2]),
+      ("package.json · build".to_owned(), vec![4, 5]),
+      ("Project tasks".to_owned(), vec![7]),
+    ]
+  );
+}

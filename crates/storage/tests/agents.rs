@@ -52,3 +52,32 @@ fn gathers_only_accounts_that_are_still_signed_in() {
   assert_eq!(shared.accounts, vec![account("a"), account("b")]);
   assert!(shared.selected.is_empty());
 }
+
+/// Advancing skips the periods that were missed and keeps the time of day; a single run completes.
+#[test]
+fn advancing_keeps_the_time_of_day_and_completes_a_single_run() {
+  let mut automation = Automation { every: Every::Hour, enabled: true, last_run: 1_000, ..Default::default() };
+  automation.advance(1_000 + 3 * 3_600 + 50);
+  assert_eq!(automation.next_run(), 1_000 + 4 * 3_600);
+  automation.once = true;
+  automation.advance(20_000);
+  assert!(automation.completed && !automation.enabled && !automation.due(u64::MAX));
+}
+
+/// The first run is the next time the clock shows the asked time, on the asked weekday.
+#[test]
+fn the_first_run_is_the_next_matching_time() {
+  let zone = jiff::tz::TimeZone::UTC;
+  // 1970-01-01 was a Thursday.
+  assert_eq!(Automation::first_run(0, 9, 30, None, &zone), Some(9 * 3_600 + 30 * 60));
+  assert_eq!(Automation::first_run(10 * 3_600, 9, 0, None, &zone), Some(86_400 + 9 * 3_600));
+  assert_eq!(Automation::first_run(0, 0, 0, Some(3), &zone), Some(7 * 86_400));
+}
+
+/// A single run that was paused past its time waits for the same time again instead of counting as done.
+#[test]
+fn skipping_a_missed_time_does_not_complete_a_single_run() {
+  let mut automation = Automation { every: Every::Day, once: true, enabled: true, last_run: 100, ..Default::default() };
+  automation.skip_missed(100 + 86_400 + 60);
+  assert!(!automation.completed && automation.next_run() == 100 + 2 * 86_400);
+}

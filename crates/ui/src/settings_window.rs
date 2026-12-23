@@ -6,7 +6,6 @@ use crate::menu::MenuButton as _;
 use crate::{
   agent_accounts::AgentAccountsPage,
   agent_settings::AgentSettings,
-  automations_page::AutomationsPage,
   backup_page::BackupPage,
   components::{display_path, soft_input},
   connections::AccountsList,
@@ -54,7 +53,6 @@ pub(crate) enum Page {
   LanguageServers,
   Agents,
   AgentAccounts,
-  Automations,
   ProjectsFolder,
   Profiles,
   Accounts,
@@ -68,7 +66,7 @@ pub(crate) enum Page {
 /// The headings of the list on the left and the pages under each.
 const SECTIONS: [(&str, &[Page]); 6] = [
   ("Application", &[Page::General, Page::Appearance, Page::Editor, Page::Shortcuts, Page::LanguageServers]),
-  ("Agents", &[Page::Agents, Page::AgentAccounts, Page::Automations]),
+  ("Agents", &[Page::Agents, Page::AgentAccounts]),
   ("Workspace", &[Page::ProjectsFolder, Page::Profiles]),
   ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust, Page::Backup]),
   ("Labs", &[Page::Experimental]),
@@ -94,7 +92,6 @@ impl Page {
       Self::Accounts => "Git accounts",
       Self::Agents => "Agents",
       Self::AgentAccounts => "Accounts",
-      Self::Automations => "Automations",
       Self::Secrets => "Secrets",
       Self::Trust => "Trust",
       Self::Backup => "Backup",
@@ -116,7 +113,6 @@ impl Page {
       Self::Accounts => "icons/key-round.svg",
       Self::Agents => "icons/bot.svg",
       Self::AgentAccounts => "icons/shield.svg",
-      Self::Automations => "icons/clock.svg",
       Self::Secrets => "icons/lock-keyhole.svg",
       Self::Trust => "icons/shield-check.svg",
       Self::Backup => "icons/download.svg",
@@ -137,7 +133,6 @@ impl Page {
       Self::Profiles => "Each profile keeps its own projects, settings and connected accounts, like a browser profile. Choose one from the Profiles menu to open its window.".into(),
       Self::Agents => "The coding agents you use, and what a new conversation starts with.".into(),
       Self::AgentAccounts => "The sign-ins of your agents. New conversations start on the marked one.".into(),
-      Self::Automations => "Prompts an agent is given on a schedule while the app is open.".into(),
       Self::Accounts => format!(
         "A connected account lets {} list your repositories to clone, list and open pull requests, and gives Git the token for that host over HTTPS. Tokens are kept in the macOS Keychain.",
         ws_product::NAME
@@ -162,7 +157,6 @@ impl Page {
       Self::Profiles => "profile window accounts separate",
       Self::Agents => "agent assistant claude codex opencode model effort permission mode plan chat command provider default",
       Self::AgentAccounts => "agent account sign in out login usage limit",
-      Self::Automations => "automation schedule prompt recurring hourly daily weekly",
       Self::Accounts => "github gitlab azure devops token keychain connect pull request permission",
       Self::Secrets => {
         "password key token environment variable env keychain signing api secret terminal import export backup bundle dotenv rename select"
@@ -198,7 +192,6 @@ pub(crate) struct SettingsWindow {
   /// The agent pages are made when first shown: making them runs the agents' programs.
   agents: Option<Entity<AgentSettings>>,
   agent_accounts: Option<Entity<AgentAccountsPage>>,
-  automations: Entity<AutomationsPage>,
   /// Made when first shown: it needs a window for its search field.
   shortcuts: Option<Entity<shortcuts::ShortcutList>>,
   search: Entity<InputState>,
@@ -227,7 +220,6 @@ impl SettingsWindow {
     let backup = cx.new(|cx| BackupPage::new(window, cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
-    let automations = cx.new(|_| AutomationsPage::new(model.clone(), workspace.clone()));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
     let percent = model.read(cx).preferences.window_opacity;
     let opacity = cx.new(|_| SliderState::new().min(MIN_WINDOW_OPACITY as f32).max(MAX_WINDOW_OPACITY as f32).step(1.).default_value(percent as f32));
@@ -269,7 +261,6 @@ impl SettingsWindow {
       language_servers,
       agents: None,
       agent_accounts: None,
-      automations,
       shortcuts: None,
       search: {
         // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
@@ -770,7 +761,6 @@ impl SettingsWindow {
         let (model, workspace) = (self.store.0.clone(), self.workspace.clone());
         self.agent_accounts.get_or_insert_with(|| cx.new(|cx| AgentAccountsPage::new(model, workspace, cx))).clone().into_any_element()
       }
-      Page::Automations => self.automations.clone().into_any_element(),
       Page::Shortcuts => self.shortcuts.get_or_insert_with(|| cx.new(|cx| shortcuts::ShortcutList::new(window, cx))).clone().into_any_element(),
       Page::General => self.general(cx).into_any_element(),
       Page::Appearance => self.appearance(cx).into_any_element(),

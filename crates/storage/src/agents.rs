@@ -160,7 +160,7 @@ impl Every {
   }
 }
 
-/// A prompt an agent is given again and again while the app is open.
+/// A prompt an agent is given again and again, or once, while the app is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Automation {
@@ -171,13 +171,60 @@ pub struct Automation {
   pub prompt: String,
   pub every: Every,
   pub enabled: bool,
-  /// When it last started, in seconds since the epoch; a new one counts from when it was made.
+  /// The start of the period now running, in seconds since the epoch: the next run is one period later. It keeps the time of day.
   pub last_run: u64,
+  /// It runs a single time instead of every period.
+  pub once: bool,
+  /// A run that happens once has happened.
+  pub completed: bool,
+  /// The names of the model and effort its runs ask for; empty means what new conversations ask for.
+  pub model: String,
+  pub effort: String,
+  /// Later runs go on in the conversation of the earlier ones.
+  pub same_conversation: bool,
+  /// The id of the conversation of the last run.
+  pub conversation: String,
 }
 
 impl Automation {
   /// Whether it should start at `now`. A time missed while the app was closed counts once.
   pub fn due(&self, now: u64) -> bool {
-    self.enabled && now.saturating_sub(self.last_run) >= self.every.seconds()
+    self.enabled && !self.completed && now >= self.next_run()
+  }
+
+  /// When it starts next, in seconds since the epoch.
+  pub fn next_run(&self) -> u64 {
+    self.last_run.saturating_add(self.every.seconds())
+  }
+
+  /// Notes that the run due at `now` is being started. Whole periods are skipped, so that the time of day stays where it was set.
+  pub fn advance(&mut self, now: u64) {
+    if self.once {
+      (self.enabled, self.completed, self.last_run) = (false, true, now);
+    } else {
+      self.skip_missed(now);
+    }
+  }
+
+  /// Moves the schedule past the times that have gone by without starting a run, keeping the time of day.
+  pub fn skip_missed(&mut self, now: u64) {
+    let period = self.every.seconds();
+    self.last_run += now.saturating_sub(self.last_run) / period * period;
+  }
+
+  /// The first start of a run at `hour`:`minute` of the zone's clock after `now`, on `weekday` when one is given (Monday is 0).
+  pub fn first_run(now: u64, hour: i8, minute: i8, weekday: Option<i8>, zone: &jiff::tz::TimeZone) -> Option<u64> {
+    let now = jiff::Timestamp::from_second(i64::try_from(now).ok()?).ok()?;
+    let mut date = now.to_zoned_datetime(zone.clone()).date();
+    // Today, or one of the seven days that follow.
+    for _ in 0..8 {
+      let at = date.at(hour, minute, 0, 0).to_zoned_datetime(zone.clone()).ok()?;
+      let on_day = weekday.is_none_or(|day| at.weekday().to_monday_zero_offset() == day);
+      if on_day && at.timestamp() > now {
+        return u64::try_from(at.timestamp().as_second()).ok();
+      }
+      date = date.tomorrow().ok()?;
+    }
+    None
   }
 }
