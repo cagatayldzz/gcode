@@ -3676,3 +3676,92 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// While a reply streams and when its turn ends, a reader who scrolled up stays where they are, however little they scrolled, and one
+/// who is back at the end is taken along again.
+#[gpui_kit::test]
+fn scrolling_up_in_a_conversation_holds_while_the_reply_goes_on(cx: &mut TestAppContext) {
+  use gpui_kit::{point, px, PlatformInput, ScrollDelta, ScrollEvent};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_stream.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "talk");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  // Where the first message is drawn says how far the list is scrolled: the further down, the higher up it is.
+  let place = |cx: &mut TestAppContext| {
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, _| window.try_find("chat-edit-0").map(|message| f32::from(message.bounds().top()))).unwrap()
+  };
+  // Draws until the list has moved away from `before`, as it does when more of the reply arrives while the end is followed.
+  let moved_from = |cx: &mut TestAppContext, before: f32| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      std::thread::sleep(std::time::Duration::from_millis(20));
+      match place(cx) {
+        Some(now) if now < before - 1. => return now,
+        _ => assert!(std::time::Instant::now() < deadline, "the list did not follow the reply"),
+      }
+    }
+  };
+  let wheel = |cx: &mut TestAppContext, by: f32| {
+    cx.update_window(handle, |_, window, cx| {
+      // The messages are above the box.
+      let below = window.find("message-box").bounds();
+      let list = point(below.center().x, below.top() - px(100.));
+      let delta = ScrollDelta::Pixels(point(px(0.), px(by)));
+      window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: list, delta, ..Default::default() }), cx);
+    })
+    .unwrap();
+  };
+  // Lets the assistant go on and gives the app time to take it in.
+  let go_on = |cx: &mut TestAppContext, file: &str| {
+    fs::write(project.join(file), "").unwrap();
+    for _ in 0..50 {
+      std::thread::sleep(std::time::Duration::from_millis(20));
+      draw_every_window(cx);
+    }
+  };
+
+  let end = moved_from(cx, 0.);
+  // A small scroll up, less than one step of the reply adds.
+  wheel(cx, 20.);
+  let read = place(cx).unwrap();
+  assert!(read > end, "the wheel scrolls up");
+  go_on(cx, "more");
+  assert_eq!(place(cx), Some(read), "more of the reply leaves the reader where they are");
+
+  // Back at the end, the list follows again.
+  wheel(cx, -100_000.);
+  let end = place(cx).unwrap();
+  fs::write(project.join("more"), "").unwrap();
+  let end = moved_from(cx, end);
+
+  // The same right after the list grew, before anything else drew it again.
+  wheel(cx, 20.);
+  let read = place(cx).unwrap();
+  assert!(read > end, "the wheel scrolls up");
+  go_on(cx, "finish");
+  assert_eq!(place(cx), Some(read), "the end of the turn leaves the reader where they are");
+}
