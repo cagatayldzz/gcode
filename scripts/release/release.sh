@@ -4,7 +4,6 @@
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
 #   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
-#   scripts/release/release.sh guard      (CI) cancel the whole release run as soon as one of its jobs fails
 #   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
 #   scripts/release/release.sh retry      (CI) run a workflow's failed jobs again when GitHub never gave them a runner
 #   scripts/release/release.sh watch      (CI) follow a run and start its jobs again when they wait too long for a runner
@@ -20,7 +19,7 @@
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [priority|guard|gate|retry|watch|prepare|notes|package|finalize|sbom|sign|publish]"
+usage="Usage: scripts/release/release.sh [priority|gate|retry|watch|prepare|notes|package|finalize|sbom|sign|publish]"
 # The workflows that must have succeeded on a commit before it can be released.
 required_workflows=("ci.yml" "security.yml")
 # The workflows that give up their runners to a release. The website and the security checks are short and stay.
@@ -31,11 +30,6 @@ runner_wait_seconds=360
 # How often a watched run is read, and how many times its jobs are queued again before GitHub's own limit applies.
 watch_poll_seconds=30
 watch_max_reruns=10
-# The release workflow's jobs that `guard` and `watch` tell apart by name: the guard itself, the job that ends the release and the one
-# that follows it.
-guard_job="Stop on failure"
-publish_job="Verify and publish"
-report_job="Report warnings"
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product's name, from product.toml.
@@ -236,41 +230,6 @@ priority() {
   done
 }
 
-# Cancel the whole run as soon as one of its jobs fails: a release needs all of them, so what still runs would be thrown away. This
-# runs in a job of its own, so the job that failed has already ended and stays marked as the failure. A job without steps never got a
-# runner and is left to `watch` and `retry`. The guard ends when publishing does, since nothing is left to stop by then.
-guard() {
-  require_ci
-  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" run="${RUN_ID:?RUN_ID is required}"
-  local jobs status conclusion steps name published
-  while true; do
-    sleep "$watch_poll_seconds"
-    # One "<status> <conclusion> <number of steps> <name>" line per job. A read that fails is repeated at the next turn.
-    jobs="$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" \
-      --jq '.jobs[] | "\(.status) \(.conclusion) \(.steps | length) \(.name)"')" || continue
-    published=""
-    while read -r status conclusion steps name; do
-      case "$name" in
-        "$guard_job" | "$report_job") continue ;;
-        # A failed publication has nothing beside it to cancel, and skipped publishing means the rest has ended.
-        "$publish_job")
-          [[ "$status" != completed ]] || published=1
-          continue
-          ;;
-      esac
-      # A job that runs out of time ends as cancelled, not as failed.
-      case "$conclusion" in
-        failure | timed_out | cancelled) [[ "$steps" != 0 ]] || continue ;;
-        *) continue ;;
-      esac
-      echo "$name did not succeed; cancelling run $run."
-      gh run cancel "$run" --repo "$repository" || fail "Could not cancel run $run."
-      return
-    done <<<"$jobs"
-    [[ -z "$published" ]] || return 0
-  done
-}
-
 # Require a successful run of every required workflow for the commit that is about to be released, not for an earlier one.
 gate() {
   require_ci
@@ -341,10 +300,9 @@ watch() {
     fi
     [[ -z "$cancelled" && "$reruns" -lt "$watch_max_reruns" ]] || continue
 
-    # One "<status> <conclusion> <seconds since it was queued>" line per job. The release's guard runs for as long as the run does,
-    # so counting it would keep a job that waits from ever being queued again.
+    # One "<status> <conclusion> <seconds since it was queued>" line per job.
     jobs="$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" \
-      --jq '.jobs[] | select(.name != "'"$guard_job"'") | "\(.status) \(.conclusion) \(now - (.created_at | fromdateiso8601) | floor)"')" || continue
+      --jq '.jobs[] | "\(.status) \(.conclusion) \(now - (.created_at | fromdateiso8601) | floor)"')" || continue
     waits_too_long "$runner_wait_seconds" <<<"$jobs" || continue
     newer="$(gh api -X GET "repos/$repository/actions/workflows/$workflow/runs" -f branch="$branch" -f status=pending --jq .total_count)" || continue
     [[ "$newer" == 0 ]] || continue
@@ -564,7 +522,6 @@ main() {
     retry) retry ;;
     watch) watch ;;
     priority) priority ;;
-    guard) guard ;;
     gate) gate ;;
     prepare) prepare ;;
     notes) notes ;;
