@@ -34,6 +34,7 @@ fn preferences_survive_a_save_and_load() {
     devices_ready: true,
     commit_instructions: Some("Be brief.".into()),
     branch_after_turn: false,
+    merge_after_turn: true,
     check_updates: false,
     welcome_shown: true,
     locale: "tr".into(),
