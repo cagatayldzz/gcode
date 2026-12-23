@@ -278,7 +278,7 @@ impl Workspace {
     let covered = window.has_active_dialog(cx)
       || self.welcome_open
       || self.app_settings.is_some()
-      || self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).preview.is_some());
+      || self.image_preview.is_some();
     // A maximized drawer takes the panel's place too, and a shell on screen in the panel replaces its page.
     let side_shown = side && !covered && !(drawer && self.drawer_maximized) && self.shown_side_shell(cx).is_none();
     let drawer_page = self.drawer_page().filter(|_| drawer && !covered);

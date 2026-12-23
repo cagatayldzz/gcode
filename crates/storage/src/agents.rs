@@ -1,5 +1,6 @@
 //! What the user chose for the coding agents: how a new conversation starts, changes to each agent, extra sign-ins and the
-//! prompts that run on a schedule. Kept with the profile's preferences.
+//! prompts that run on a schedule. Everything but the schedule is the same in every profile; the default profile's preferences
+//! keep it for profiles that open later.
 
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
@@ -63,6 +64,32 @@ impl AgentPreferences {
   /// An added account by its id.
   pub fn account(&self, id: &str) -> Option<&AgentAccount> {
     self.accounts.iter().find(|account| account.id == id)
+  }
+
+  /// Takes over everything profiles have in common from `other`. The automations stay: they name projects of one profile, and a
+  /// copy in every profile would start each of them once per open window.
+  pub fn adopt_shared(&mut self, other: &AgentPreferences) {
+    let automations = std::mem::take(&mut self.automations);
+    *self = other.clone();
+    self.automations = automations;
+  }
+
+  /// Whether everything profiles have in common is already the same as in `other`.
+  pub fn same_shared(&self, other: &AgentPreferences) -> bool {
+    let mut adopted = self.clone();
+    adopted.adopt_shared(other);
+    adopted == *self
+  }
+
+  /// Adds the accounts `other` has and these do not, for accounts a profile added while each profile kept its own. Only those
+  /// `signed_in_here` accepts are taken: a removed account can still be listed in a profile's file, but its folder is gone.
+  /// The account in use is not taken over, so that nobody's conversations move to another account by themselves.
+  pub fn gather_accounts(&mut self, other: &AgentPreferences, signed_in_here: impl Fn(&AgentAccount) -> bool) {
+    for account in &other.accounts {
+      if self.account(&account.id).is_none() && signed_in_here(account) {
+        self.accounts.push(account.clone());
+      }
+    }
   }
 }
 

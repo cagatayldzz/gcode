@@ -70,6 +70,8 @@ pub(crate) enum ChatEvent {
   DetailsOpened,
   /// The user asked to read a file named in the summary.
   Open(PathBuf),
+  /// A picture of the conversation was clicked; the window shows it large over everything.
+  ShowImage(PathBuf),
   /// What a list of conversations shows about this one changed.
   Changed,
   /// A turn began or ended, or a tool finished that may have changed files. The workspace tells the changes in the folder apart, since
@@ -182,8 +184,6 @@ pub(crate) struct Chat {
   _scan: Option<Task<()>>,
   /// The scrolling of the list, so that the row the keys are on stays in view.
   completion_scroll: ScrollHandle,
-  /// The picture shown large; the window draws it over everything, so it is read there.
-  pub(crate) preview: Option<PathBuf>,
   /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
   pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
   outputs_open: bool,
@@ -354,7 +354,6 @@ impl Chat {
       skills: None,
       _scan: None,
       completion_scroll: ScrollHandle::new(),
-      preview: None,
       drawer_actions: None,
       outputs_open: false,
       sources_all: false,

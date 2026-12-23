@@ -106,10 +106,16 @@ impl Workspace {
         this.enter_chat_project(project, window, cx);
         this.select_sidebar_tab(SidebarTab::Git, window, cx);
       }
+      ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),
       ChatEvent::Open(path) => {
         let (project, path) = (chat.read(cx).conversation.project.clone(), path.clone());
         if !path.is_file() {
           window.push_notification(crate::failure(format!("{} is not there any more.", path.display())), cx);
+          return;
+        }
+        // A picture is looked at where the user is; the editor is for the other files.
+        if crate::attachment_marks::Kind::of(&path) == crate::attachment_marks::Kind::Image {
+          this.show_image(path, window, cx);
           return;
         }
         this.enter_chat_project(project, window, cx);
