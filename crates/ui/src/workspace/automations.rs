@@ -12,6 +12,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ws_conversation::{Conversation, Limits};
 use ws_storage::Automation;
 
+/// The id of the extension in `extensions/automations` that switches this feature on.
+const EXTENSION: &str = "automations";
+
 /// How often the schedule is looked at.
 const TICK: Duration = Duration::from_secs(60);
 
@@ -28,6 +31,10 @@ impl Workspace {
 
   /// Starts every automation whose time has come. The time is noted first, so that another window of the profile leaves it alone.
   fn run_due_automations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // A switched-off extension starts nothing; saved automations are kept and a missed time runs once it is on again.
+    if !Self::automations_enabled(cx) {
+      return;
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
     let due: Vec<Automation> =
       self.settings.read(cx).preferences.agents.automations.iter().filter(|automation| automation.due(now)).cloned().collect();
@@ -51,6 +58,11 @@ impl Workspace {
   /// The open project.
   pub(crate) fn active_project(&self) -> Option<PathBuf> {
     self.projects.active.clone()
+  }
+
+  /// Whether the Automations extension is switched on.
+  pub(super) fn automations_enabled(cx: &App) -> bool {
+    crate::extensions::is_active(EXTENSION, cx)
   }
 
   /// The rail button of the Automations page.

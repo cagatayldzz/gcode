@@ -13,7 +13,7 @@ does not download or interpret anything: extensions are compiled in, and the use
  crates/extensions     the contract: Extension, Panel, Host, Event, Effect, View, Node, Task, Enablement, Registry
    ▲
    │ depends on the contract only
- extensions/<id>       one crate per extension: notes, issues, simulator
+ extensions/<id>       one crate per extension: automations, notes, issues, simulator
 ```
 
 ## The contract (`crates/extensions`)
@@ -52,6 +52,7 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 
 | Crate | What it is | Restart |
 | --- | --- | --- |
+| `ws-automations` | ready-made and scheduled agent tasks; only the switch lives in the crate: the page and the schedule need conversations, accounts and trust, which the contract does not offer, so they are in `ws-ui` and check the id `automations` | no |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
 | `ws-issues` | issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps: list, filter, create, edit (title, text, labels, assignees, milestone), comment, close with a reason, reopen, lock, delete; the work is done by `ws-tracker` | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, delete; the Android SDK setup is a `Task` written in Rust | no |
