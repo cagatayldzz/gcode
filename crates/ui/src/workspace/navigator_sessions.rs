@@ -5,7 +5,7 @@ use super::activity::{Session, Target};
 use super::*;
 use crate::components::status_look;
 use crate::mentions::readable_title;
-use crate::menu::{MenuButton as _, MenuOnRightClick as _};
+use crate::menu::MenuOnRightClick as _;
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
