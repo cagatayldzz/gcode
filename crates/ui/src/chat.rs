@@ -55,6 +55,8 @@ pub(crate) enum ChatEvent {
   Card(crate::components::CardRequest),
   /// A message waits and there is no process: the workspace decides how to start one.
   Connect,
+  /// The user asked to change the name of the conversation's branch.
+  RenameBranch,
   /// The user asked to see the changes of the folder the conversation works in.
   Review,
   /// The panel at the right was opened, so what it counts is wanted now.
@@ -448,6 +450,13 @@ impl Chat {
       crate::failures::save_failed("the conversation", error, cx);
     }
     cx.notify();
+  }
+
+  /// Names the branch of its work as the user asked.
+  pub fn name_branch(&mut self, name: &str, cx: &mut Context<Self>) {
+    self.conversation.name_branch(name);
+    // Nothing was said or done, so the messages stay where they are scrolled to.
+    self.rename(cx);
   }
 
   /// Sets the conversation aside, or brings it back to the active list.

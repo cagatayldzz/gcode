@@ -151,6 +151,8 @@ pub struct Conversation {
   pub archived: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
   pub withdrawn: bool,
+  /// The user named its branch: the next message tells the assistant, which may have heard of another name.
+  pub branch_renamed: bool,
   /// Tools the user chose to always allow here; their requests are answered without asking.
   pub allowed_tools: BTreeSet<String>,
   #[serde(skip)]
@@ -218,6 +220,29 @@ impl Conversation {
   /// What goes in front of the next message after one was taken back from a session that goes on; said once.
   pub fn take_withdrawn_note(&mut self) -> Option<&'static str> {
     std::mem::take(&mut self.withdrawn).then_some(WITHDRAWN_NOTE)
+  }
+
+  /// Gives its work the branch name the user chose. A branch that still waits takes the name; a merged one is let go, so that
+  /// further work goes to the new name.
+  pub fn name_branch(&mut self, name: &str) {
+    match &mut self.branch {
+      Some(branch) if !branch.merged => branch.name = name.to_string(),
+      _ => self.branch = None,
+    }
+    self.branch_name = Some(name.to_string());
+    self.branch_renamed = true;
+  }
+
+  /// What goes in front of the next message after the user named the branch; said once.
+  pub fn take_branch_note(&mut self) -> Option<String> {
+    if !std::mem::take(&mut self.branch_renamed) {
+      return None;
+    }
+    let name = self.own_branch()?;
+    Some(format!(
+      "[The user named the branch of this conversation `{name}`. The app commits your work to it, so do not create or switch branches; \
+       use this name wherever the branch is meant.]"
+    ))
   }
 
   /// Where the conversation stands, from what it is doing and what became of its work.

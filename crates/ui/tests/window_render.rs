@@ -2381,6 +2381,65 @@ fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
   assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
 }
 
+/// The branch of a conversation is renamed from its panel: the name is kept for the first commit and the assistant is to be told.
+#[gpui_kit::test]
+fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  let repository = git2::Repository::init(&project).unwrap();
+  repository.set_head("refs/heads/main").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude", "branch_name": "pr-1",
+    "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("summary-own-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "cmd-a 1 1 3 6 4 enter");
+  draw_every_window(cx);
+
+  let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  assert_eq!(saved["branch_name"], "11364");
+  assert_eq!(saved["branch_renamed"], true, "the next message tells the assistant");
+  assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
+}
+
 /// The attached pictures fill the width of the card in rows of four, and the button under them is exactly as wide.
 #[gpui_kit::test]
 fn the_pictures_of_a_conversation_and_their_button_share_both_edges(cx: &mut TestAppContext) {
