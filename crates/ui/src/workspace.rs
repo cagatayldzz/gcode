@@ -529,6 +529,10 @@ pub struct Workspace {
   _automations: Option<Task<()>>,
   /// The activity list has the main area, with what it is narrowed to.
   activity_open: bool,
+  /// The Automations page takes the main area.
+  automations_open: bool,
+  /// That page, made when it is first shown: its search field needs a window.
+  automations_page: Option<Entity<crate::automations_page::AutomationsPage>>,
   activity_search: Entity<InputState>,
   /// The search field over the column of projects and threads.
   navigator_search: Entity<InputState>,
@@ -949,6 +953,8 @@ impl Workspace {
       _automations: None,
       history_filter: history_filter.clone(),
       activity_open: false,
+      automations_open: false,
+      automations_page: None,
       activity_search: activity_search.clone(),
       navigator_search: navigator_search.clone(),
       projects_menu_open: false,
@@ -1676,6 +1682,8 @@ impl Render for Workspace {
               } else if self.composer.is_some() {
                 let composer = self.render_composer_with_panels(window, cx);
                 div().flex_1().min_w_0().h_full().child(composer).into_any_element()
+              } else if let Some(page) = self.automations_page.clone().filter(|_| self.automations_open) {
+                div().flex_1().min_w_0().h_full().child(page).into_any_element()
               } else if self.activity_open {
                 div().flex_1().min_w_0().h_full().child(self.render_activity(cx)).into_any_element()
               } else {

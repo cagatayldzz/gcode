@@ -1,13 +1,13 @@
 //! The screens of the catalog: the data each starts with and what is done to reach it.
 
 use super::{Start, Step};
-use Step::{Act, Click, Key, Menu};
+use Step::{Act, At, Click, Key, Menu, MenuAt};
 
 /// One screen: group, title, starting data and steps.
 pub type Scenario = (&'static str, &'static str, Start, Vec<Step>);
 
 /// The pages of Settings, by the names its list shows.
-const SETTINGS: [&str; 16] = [
+const SETTINGS: [&str; 15] = [
   "General",
   "Appearance",
   "Editor",
@@ -15,7 +15,6 @@ const SETTINGS: [&str; 16] = [
   "Language servers",
   "Agents",
   "Accounts",
-  "Automations",
   "Projects folder",
   "Profiles",
   "Git accounts",
