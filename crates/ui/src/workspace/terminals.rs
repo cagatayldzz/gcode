@@ -410,26 +410,19 @@ impl Workspace {
 
   /// Puts a shell that was just added where it can be seen: in the drawer of the conversation on screen, which stays, else in the
   /// terminals of the project.
-  fn reveal_new_shell(&mut self, cx: &mut Context<Self>) {
+  fn reveal_new_shell(&mut self) {
     if !self.conversation_on_screen() {
       self.leave_settings();
       self.terminal_open |= !self.system_terminal;
       return;
     }
     self.drawer_browser = None;
-    if let Some(chat) = self.shown_chat.clone() {
-      chat.update(cx, |chat, cx| {
-        chat.terminal_open = true;
-        cx.notify();
-      });
-    } else if let Some(composer) = &mut self.composer {
-      composer.terminal_open = true;
-    }
+    self.panels.drawer = true;
   }
 
   /// Opens or closes the drawer of the conversation on screen.
   fn toggle_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    if self.drawer_shown(cx) {
+    if self.drawer_shown() {
       self.hide_terminal(window, cx);
     } else {
       self.show_drawer_terminal(window, cx);
@@ -451,7 +444,7 @@ impl Workspace {
     }
     let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-    self.reveal_new_shell(cx);
+    self.reveal_new_shell();
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }
@@ -496,7 +489,7 @@ impl Workspace {
         let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
         let Some(terminal) = this.start_program(root.clone(), Some(command), launch, "ssh", window, cx) else { return Ok(()) };
         this.terminal_tabs.entry(root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
-        this.reveal_new_shell(cx);
+        this.reveal_new_shell();
         this.focus_pane(&terminal, window, cx);
         cx.notify();
         Ok(())
@@ -674,8 +667,8 @@ impl Workspace {
   }
 
   /// Whether the terminals are in a drawer, under a conversation or under one being started.
-  pub(super) fn drawer_shown(&self, cx: &App) -> bool {
-    self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).terminal_open) || self.composer.as_ref().is_some_and(|composer| composer.terminal_open)
+  pub(super) fn drawer_shown(&self) -> bool {
+    self.panels.drawer && (self.shown_chat.is_some() || self.composer.is_some())
   }
 
   /// Hides the terminals; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
@@ -683,17 +676,14 @@ impl Workspace {
     // The next drawer opens at its usual height.
     self.drawer_maximized = false;
     // Under a conversation the terminal is a drawer: hiding it closes the drawer and leaves the conversation where it is.
-    if let Some(chat) = self.shown_chat.clone().filter(|chat| chat.read(cx).terminal_open) {
-      chat.update(cx, |chat, cx| {
-        chat.terminal_open = false;
-        cx.notify();
-      });
+    if let Some(chat) = self.shown_chat.clone().filter(|_| self.panels.drawer) {
+      self.panels.drawer = false;
       window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
       cx.notify();
       return;
     }
     // Under a new conversation too, the drawer closes and the box stays.
-    if self.composer.as_ref().is_some_and(|composer| composer.terminal_open) {
+    if self.composer.is_some() && self.panels.drawer {
       self.toggle_composer_terminal(window, cx);
       self.composer_input.update(cx, |input, cx| input.focus(window, cx));
       return;

@@ -301,20 +301,8 @@ impl Workspace {
     self.system_terminal = false;
     self.drawer_browser = None;
     // Under a conversation, or one being written, the output opens in the drawer and the page stays.
-    let drawer = match (self.shown_chat.clone(), &mut self.composer) {
-      (Some(chat), _) => {
-        chat.update(cx, |chat, cx| {
-          chat.terminal_open = true;
-          cx.notify();
-        });
-        true
-      }
-      (None, Some(composer)) => {
-        composer.terminal_open = true;
-        true
-      }
-      (None, None) => false,
-    };
+    let drawer = self.shown_chat.is_some() || self.composer.is_some();
+    self.panels.drawer |= drawer;
     if drawer {
       self.focus_pane(&terminal, window, cx);
       cx.notify();

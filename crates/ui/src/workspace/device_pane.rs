@@ -269,13 +269,13 @@ impl Workspace {
 
   /// Whether the panel at the right of the open conversation, or of the one being started, is open: the devices can fill it, as
   /// they fill the second editor group.
-  pub(super) fn chat_side_open(&self, cx: &App) -> bool {
-    self.shown_chat.as_ref().is_some_and(|chat| chat.read(cx).side_open) || self.composer.as_ref().is_some_and(|composer| composer.side_open)
+  pub(super) fn chat_side_open(&self) -> bool {
+    self.panels.side && (self.shown_chat.is_some() || self.composer.is_some())
   }
 
   /// Whether the devices are on screen, in the second editor group or in the panel of the conversation.
-  pub(super) fn device_hosted(&self, cx: &App) -> bool {
-    self.device_in_split() || (self.device_pane && self.chat_side_open(cx))
+  pub(super) fn device_hosted(&self) -> bool {
+    self.device_in_split() || (self.device_pane && self.chat_side_open())
   }
 
   /// The simulator extension's page entity, when the extension is on.
@@ -303,7 +303,7 @@ impl Workspace {
   /// Opens the devices in the second editor group, where the terminals open from the plus button; without two editors they stay in the
   /// side panel.
   pub(super) fn open_device_pane(&mut self, id: String, cx: &mut Context<Self>) -> bool {
-    if !(self.split_open && self.split_editor.is_some()) && !self.chat_side_open(cx) {
+    if !(self.split_open && self.split_editor.is_some()) && !self.chat_side_open() {
       return false;
     }
     // The terminals stay as a tab beside the devices, which are the one on screen now.
@@ -324,7 +324,7 @@ impl Workspace {
   /// Shows the screen of a device in the place of the list of devices; the list comes back when the screen is left. With two halves,
   /// a device that is not on screen yet takes the empty one, or else the second.
   pub(super) fn show_device(&mut self, id: String, name: SharedString, detail: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-    if !self.device_hosted(cx) {
+    if !self.device_hosted() {
       return;
     }
     // The same screen is never taken twice.
@@ -417,17 +417,14 @@ impl Workspace {
   /// The open conversation, and at its right, when its panel is open, the devices under a row of their tabs, as in the second editor
   /// group, or the list of what can open.
   pub(super) fn render_chat_with_side(&self, chat: Entity<crate::chat::Chat>, rem: Pixels, cx: &mut Context<Self>) -> AnyElement {
-    let (side_open, maximized) = {
-      let chat = chat.read(cx);
-      (chat.side_open, chat.side_maximized)
-    };
+    let ConversationPanels { side: side_open, side_maximized: maximized, .. } = self.panels;
     if !side_open {
       return chat.into_any_element();
     }
     let content = self.render_side_panel(cx);
-    let toggle = chat.clone();
+    let toggle = cx.entity();
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
-    let close = chat.clone();
+    let close = cx.entity();
     let panel = div().relative().size_full().child(content).child(
       h_flex()
         .absolute()
@@ -443,15 +440,15 @@ impl Workspace {
             .icon(Icon::empty().path(icon))
             .tooltip(if maximized { "Restore Panel" } else { "Maximize Panel" })
             .on_click(move |_, _, cx| {
-              toggle.update(cx, |chat, cx| {
-                chat.side_maximized = !chat.side_maximized;
+              toggle.update(cx, |this, cx| {
+                this.panels.side_maximized = !this.panels.side_maximized;
                 cx.notify();
               })
             }),
         )
         .child(side_close_button(move |_, _, cx| {
-          close.update(cx, |chat, cx| {
-            (chat.side_open, chat.side_maximized) = (false, false);
+          close.update(cx, |this, cx| {
+            (this.panels.side, this.panels.side_maximized) = (false, false);
             cx.notify();
           })
         })),
@@ -505,7 +502,7 @@ impl Workspace {
   /// filled.
   pub(super) fn second_surface_tabs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let devices_on_screen = self.second_device_active;
-    let device = self.device_hosted(cx);
+    let device = self.device_hosted();
     let mut tabs = Vec::new();
     if self.terminal_in_split() {
       tabs.push(self.split_terminal_tab(!(device && devices_on_screen), cx).into_any_element());

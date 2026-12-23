@@ -378,6 +378,17 @@ enum BranchTab {
   PullRequests,
 }
 
+/// Which panels stand around the conversation on screen, written or being written.
+#[derive(Clone, Copy, Default)]
+struct ConversationPanels {
+  /// The terminal drawer under the conversation.
+  drawer: bool,
+  /// The panel at the right.
+  side: bool,
+  /// The panel at the right takes the whole width of the conversation's place.
+  side_maximized: bool,
+}
+
 /// One window: the title bar, the sidebar on the left and the open project on the right.
 pub struct Workspace {
   /// The profile this window shows: its projects, settings and accounts.
@@ -642,6 +653,8 @@ pub struct Workspace {
   /// How tall the activity log panel is, as the user dragged it.
   activity_log_height: Pixels,
   terminal_open: bool,
+  /// The drawer and the right panel of conversations. They belong to the window, so every conversation shows the same ones.
+  panels: ConversationPanels,
   /// The terminal drawer under a conversation takes the whole height, until it is restored or hidden.
   drawer_maximized: bool,
   terminal_place: TerminalPlace,
@@ -998,6 +1011,7 @@ impl Workspace {
       activity_log: None,
       activity_log_height: ACTIVITY_LOG_HEIGHT,
       terminal_open: false,
+      panels: ConversationPanels::default(),
       drawer_maximized: false,
       system_terminal: false,
       terminal_place: settings.read(cx).preferences.terminal_dock,
@@ -1629,7 +1643,7 @@ impl Render for Workspace {
               // terminals; the other full-width views have none.
               if let Some(chat) = self.shown_chat.clone() {
                 // The terminal drawer is under the conversation, with a line between them.
-                let drawer = chat.read(cx).terminal_open;
+                let drawer = self.panels.drawer;
                 let above = self.render_chat_with_side(chat, window.rem_size(), cx);
                 div().flex_1().min_w_0().h_full().child(self.with_terminal_drawer(above, drawer, window.rem_size(), cx)).into_any_element()
               } else if self.composer.is_some() {
@@ -1960,7 +1974,10 @@ impl Render for Workspace {
                 // split) while the Code view is chosen. The rest of the band moves the window and stays empty.
                 // A conversation on screen brings its own two switches (terminal drawer, right panel) to the same place.
                 let layout = match self.shown_chat.clone() {
-                  Some(chat) => Some(chat.update(cx, |chat, cx| chat.layout_buttons(cx).into_any_element())),
+                  Some(chat) => {
+                    let panels = self.panels;
+                    Some(chat.update(cx, |chat, cx| chat.layout_buttons(panels.drawer, panels.side, cx).into_any_element()))
+                  }
                   None if self.composer.is_some() => self.composer_layout_buttons(cx),
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
                     .then(|| self.editor_panel.read(cx).layout_buttons().into_any_element()),

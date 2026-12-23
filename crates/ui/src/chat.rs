@@ -72,8 +72,10 @@ pub(crate) enum ChatEvent {
   TurnBegan,
   ToolFinished(ws_conversation::Reach),
   TurnEnded,
-  /// The terminal drawer under the conversation was opened or closed: the workspace makes sure a shell is there to show.
-  TerminalToggled,
+  /// The switch of the terminal drawer was pressed. The workspace holds the drawer, which all conversations share.
+  ToggleDrawer,
+  /// The switch of the panel at the right was pressed; that panel is shared the same way.
+  ToggleSide,
   /// The user approves the work, which merges it.
   Approve,
   /// The user starred a model or took a star away, by its key.
@@ -155,13 +157,8 @@ pub(crate) struct Chat {
   completion_scroll: ScrollHandle,
   /// The picture shown large; the window draws it over everything, so it is read there.
   pub(crate) preview: Option<PathBuf>,
-  /// The terminal drawer under the conversation, which the workspace fills, and the panel at the right edge.
-  pub(crate) terminal_open: bool,
   /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
   pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
-  pub(crate) side_open: bool,
-  /// The panel at the right takes the whole width of the conversation's place.
-  pub(crate) side_maximized: bool,
   outputs_open: bool,
   sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
@@ -323,10 +320,7 @@ impl Chat {
       _scan: None,
       completion_scroll: ScrollHandle::new(),
       preview: None,
-      terminal_open: false,
       drawer_actions: None,
-      side_open: false,
-      side_maximized: false,
       outputs_open: false,
       sources_all: false,
       generation: 0,
