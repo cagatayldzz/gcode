@@ -138,7 +138,7 @@ impl Workspace {
 
   /// The card under the search field: which account is in use and how much of its 5-hour and weekly limits is taken. It looks like
   /// the search field, and a click opens the usage window with every account and what was used.
-  pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> AnyElement {
+  pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
     let palette = colors(cx);
     let muted = palette.text_secondary;
     let now = crate::usage_window::now();
@@ -211,7 +211,6 @@ impl Workspace {
       .aria_label(tr("Usage"))
       .aria_value(SharedString::from(said.join(" · ")))
       .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
-      .into_any_element()
   }
 
   /// Opens the usage window: the limits, and what the session logs of this computer say was used.
