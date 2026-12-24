@@ -269,7 +269,7 @@ impl Chat {
       .pl_1()
       .py_3()
       .w(rems(17.))
-      .child(side_card(cx).child(session).child(top).child(middle).children(servers).children(files))
+      .child(side_card(cx).child(session).child(top).child(middle).children(servers).children(files).child(self.render_tasks(cx)))
       .into_any_element()
   }
 }

@@ -430,7 +430,8 @@ impl Chat {
   }
 
   /// Asks the assistant to stop the turn.
-  pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
+  pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
+    cx.emit(ChatEvent::StopTasks);
     // Remembered here, since an interrupted turn does not always end with an error.
     self.stop = Stop::ByUser;
     // The message has not left yet, so there is no turn to interrupt: it is simply not sent.

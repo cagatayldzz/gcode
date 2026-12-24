@@ -214,6 +214,12 @@ pub struct Conversation {
   /// What the earlier sessions of this conversation were reported to cost.
   pub earlier_cost: f64,
   pub items: Vec<Item>,
+  /// The conversation that delegated this one to work on a task.
+  pub parent: Option<String>,
+  /// The task, while it waits for its turn to start.
+  pub waiting_task: Option<String>,
+  /// The task's result was handed back, or it was stopped and has none to hand back.
+  pub reported: bool,
   /// The messages of the user, by their position in `items`, before which the files were saved so that they can be put back.
   pub checkpoints: BTreeSet<usize>,
   pub updated: u64,
@@ -454,7 +460,8 @@ impl Conversation {
 
   /// Whether the user can approve its work: changed code, which is then pushed, or its pull request, which is then merged.
   pub fn approvable(&self) -> bool {
-    !self.pushing && matches!(self.board_status(), Status::Changed | Status::PullRequest)
+    // A delegated task hands its work to its parent; its copy has no branch to push.
+    self.parent.is_none() && !self.pushing && matches!(self.board_status(), Status::Changed | Status::PullRequest)
   }
 
   /// Its branch is on the remote. What was left out of the commit no longer waits, unless it went on working meanwhile.

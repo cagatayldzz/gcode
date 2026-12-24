@@ -49,6 +49,8 @@ pub(super) struct Composer {
   pub account: Option<Option<String>>,
   /// The card with the project's actions, branch and servers, at the right of the box.
   pub card_open: bool,
+  /// The conversation that delegates what is written here; `None` for an ordinary new conversation.
+  pub parent: Option<String>,
 }
 
 impl Workspace {
@@ -101,6 +103,7 @@ impl Workspace {
       permissions_open: false,
       account: None,
       card_open,
+      parent: None,
     });
     self.read_composer_branch(cx);
     if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
@@ -178,6 +181,11 @@ impl Workspace {
       window.push_notification(crate::failure("Write the first message."), cx);
       return;
     }
+    let parent = composer.parent.clone();
+    if parent.is_some() && conversation.is_none() {
+      window.push_notification(crate::failure("A task needs an assistant that is shown as a conversation."), cx);
+      return;
+    }
     if let Some(mut conversation) = conversation {
       let name = self.composer_branch.read(cx).value().trim().to_string();
       // Outside a repository there is no field, and whatever it still holds says nothing.
@@ -189,7 +197,10 @@ impl Workspace {
         conversation.name_branch(&name);
       }
       self.clear_composer(window, cx);
-      self.begin_chat(conversation, message, window, cx);
+      match parent {
+        Some(parent) => self.delegate(conversation, parent, message, window, cx),
+        None => self.begin_chat(conversation, message, window, cx),
+      }
       return;
     }
     self.run_conversation(project, line(), window, cx);

@@ -15,7 +15,9 @@ mod selection;
 mod session;
 mod stall;
 mod summary;
+mod tasks;
 mod turns;
+pub(crate) use tasks::TaskRow;
 
 use crate::mentions::{readable_title, split_attachments};
 use crate::{
@@ -92,6 +94,12 @@ pub(crate) enum ChatEvent {
   ToggleDrawer,
   /// The switch of the panel at the right was pressed; that panel is shared the same way.
   ToggleSide,
+  /// The user asked to hand a task to another conversation.
+  Delegate,
+  /// The user asked to read a task, or the conversation a task came from.
+  OpenTask(String),
+  /// The user stopped this conversation's turn or asked to stop its tasks: they stop with it.
+  StopTasks,
   /// The user approves the work, which merges it.
   Approve,
   /// The user asked to put the files back to how they were before the message at this position.
@@ -120,6 +128,9 @@ enum Stop {
 /// One conversation and its process.
 pub(crate) struct Chat {
   pub conversation: Conversation,
+  /// The tasks delegated from here, and for a task the conversation it came from.
+  tasks: Vec<TaskRow>,
+  task_parent: Option<TaskRow>,
   /// Where conversations are saved.
   store: PathBuf,
   /// The profile's settings, for what the user changed on the assistant.
@@ -366,6 +377,8 @@ impl Chat {
       edits,
       blocked: Vec::new(),
       conversation,
+      tasks: Vec::new(),
+      task_parent: None,
       store,
       settings,
       process: None,
@@ -505,7 +518,7 @@ impl Chat {
   }
 
   /// Sends a message the user wrote, or queues it while the assistant is at work.
-  fn deliver(&mut self, message: String, cx: &mut Context<Self>) {
+  pub(crate) fn deliver(&mut self, message: String, cx: &mut Context<Self>) {
     if self.conversation.working {
       self.later.push(message);
       cx.notify();

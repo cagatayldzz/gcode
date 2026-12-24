@@ -51,6 +51,8 @@ impl Workspace {
           this.add_chat(conversation, window, cx);
         }
         this.keep_branch_names(cx);
+        // Tasks that waited when the app was closed go on.
+        this.start_waiting_tasks(cx);
         this.watch_chats(window, cx);
         this.check_bases(cx);
         cx.notify();
@@ -103,13 +105,24 @@ impl Workspace {
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
+        this.sync_tasks(cx);
         cx.notify();
+      }
+      ChatEvent::Delegate => this.delegate_from(chat, window, cx),
+      ChatEvent::OpenTask(id) => this.open_task(id, window, cx),
+      ChatEvent::StopTasks => {
+        let id = chat.read(cx).conversation.id.clone();
+        this.stop_tasks(&id, cx);
       }
       ChatEvent::TurnBegan => this.turn_began(chat, window, cx),
       ChatEvent::ToolFinished(reach) => this.tool_finished(chat, reach.clone(), window, cx),
       ChatEvent::TurnEnded => {
         this.end_automation_run(chat, cx);
-        this.turn_ended(chat, window, cx)
+        // A task's changes are reported to its parent instead of being put on a branch.
+        match chat.read(cx).conversation.parent.is_some() {
+          true => this.task_ended(chat, cx),
+          false => this.turn_ended(chat, window, cx),
+        }
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
@@ -313,6 +326,8 @@ impl Workspace {
     let id = chat.read(cx).conversation.id.clone();
     // Read before the file goes: it says which attached copies may go with it.
     let saved = std::fs::read_to_string(conversations_dir().join(format!("{id}.json"))).unwrap_or_default();
+    // Its tasks would otherwise go on with nobody to report to.
+    self.stop_tasks(&id, cx);
     // Before the file goes, so that a save in the background does not bring it back.
     chat.update(cx, |chat, _| chat.set_deleted(true));
     if let Err(error) = remove(&conversations_dir(), &id) {
@@ -360,6 +375,7 @@ impl Workspace {
     if let Some(folder) = relay {
       let _ = std::fs::remove_dir_all(folder);
     }
+    self.remove_task_copy(&chat.read(cx).conversation.clone(), cx);
     // Deleting the conversation on screen leads to the Activity page, where the next one can be chosen.
     if self.shown_chat.as_ref() == Some(chat) {
       self.show_activity(window, cx);

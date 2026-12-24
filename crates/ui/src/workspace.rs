@@ -97,6 +97,7 @@ mod commit_box;
 mod commit_graph;
 mod composer;
 mod composer_places;
+mod delegation;
 mod device_pane;
 mod discard_work;
 mod drafts;

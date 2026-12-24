@@ -1,5 +1,6 @@
 //! A conversation with an assistant that reads and writes one JSON object per line. Nothing here knows about the interface.
 
+mod delegation;
 mod draft;
 mod edits;
 mod history;
@@ -12,6 +13,7 @@ mod store;
 mod transcript;
 mod usage;
 
+pub use delegation::{descendants, ready, task_report, RUNNING_TASKS};
 pub use draft::{load_drafts, save_draft, ThreadDraft};
 pub use edits::{EditLocks, Turn};
 pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, Agent, Cache, Cost, Entry, Report, Sum, Tokens};

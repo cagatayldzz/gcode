@@ -23,6 +23,7 @@ Everything gCode owns lives in one data directory:
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
+├── worktrees/<id>/          the separate checkout a delegated task works in; kept when deleting the task if it holds changes
 ├── edits/                   which conversation has which file, and who waits for it (see Conversations)
 ├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone; removed with the only conversation that names them, or 30 days after being made when nothing names them
 ├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
@@ -388,6 +389,12 @@ removed with the conversation. A folder outside Git has no checkpoints.
 
 A conversation started from an issue (*Start conversation* in the Issues panel) names it in its first message, and the pull request
 opened from it ends with `Closes #N`. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
+
+A task delegated from a conversation (thread details, *Tasks*) is a conversation with a `parent`. It works in a detached worktree
+under `worktrees/<id>`, made from a checkpoint of the parent's files, so it cannot write where the parent or another task writes.
+At most three tasks of one parent run at once; the others keep their message in `waiting_task`. When the first turn of a task ends,
+its answer, the changed files and the place of the copy are sent to the parent. Stopping the parent stops its tasks. A task
+delegates no tasks of its own, and a folder outside Git cannot delegate.
 
 Conversations take turns on files (`ws-conversation` `edits.rs`, `chat/edit_queue.rs`). The app asks the assistant, with a
 `PreToolUse` hook in its first request, to wait before `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. The first conversation

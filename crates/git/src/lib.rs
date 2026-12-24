@@ -8,6 +8,10 @@ pub use guard::set_trusted_projects;
 mod checkpoint;
 pub use checkpoint::{drop_checkpoints, restore_checkpoint, take_checkpoint};
 
+// Separate checkouts for work that must not write where others do.
+mod task_copy;
+pub use task_copy::{add_copy, remove_copy};
+
 // Stopping a running `git` program.
 mod cancel;
 pub use cancel::{with_cancel, CancelToken, CANCELLED};
