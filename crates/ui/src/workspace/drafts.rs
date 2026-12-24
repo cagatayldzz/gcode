@@ -202,6 +202,7 @@ impl Workspace {
         conflicted: false,
         awaits: false,
         archived: false,
+        pinned: false,
         age: age(Duration::from_secs(idle)),
         idle,
       }

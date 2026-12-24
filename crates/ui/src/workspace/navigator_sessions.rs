@@ -328,13 +328,14 @@ impl Workspace {
     let mut sessions = self.navigator_sessions(cx);
     // No chosen status limits nothing.
     sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status));
-    sessions.sort_by_key(|session| session.idle);
+    sessions.sort_by_key(|session| (!session.pinned, session.idle));
     // A heading opens each stretch of time, so that the list can be scanned.
     let muted = cx.theme().muted_foreground;
     let mut shown = None;
     let mut cards = Vec::new();
     for session in sessions {
       let period = match session.idle {
+        _ if session.pinned => "Pinned",
         0..86_400 => "Last 24 hours",
         86_400..604_800 => "Last 7 days",
         _ => "Older",
@@ -379,7 +380,7 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
@@ -463,62 +464,63 @@ impl Workspace {
       move |menu: crate::menu::Menu, window: &mut Window, cx: &mut App| {
         let settings = workspace.clone();
         let settings_root = settings_root.clone();
-        let menu = menu.item(
-          PopupMenuItem::new("Project settings…")
-            .icon(Icon::empty().path("icons/settings.svg"))
-            .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_project_modal(settings_root.clone(), window, cx))),
-        );
-        // Nothing of a draft can be archived or copied yet; it can only be thrown away.
-        let menu = match draft.clone() {
-          Some(draft) => {
-            let workspace = workspace.clone();
-            menu.separator().item(
-              PopupMenuItem::new("Delete draft")
-                .icon(Icon::empty().path("icons/trash.svg"))
-                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_draft(draft.clone(), window, cx))),
-            )
+        let project_settings = PopupMenuItem::new("Project settings…")
+          .icon(Icon::empty().path("icons/settings.svg"))
+          .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_project_modal(settings_root.clone(), window, cx)));
+        // Nothing of a draft can be pinned, copied or archived yet; it can only be thrown away.
+        if let Some(draft) = draft.clone() {
+          let workspace = workspace.clone();
+          return menu.item(project_settings).separator().item(
+            PopupMenuItem::new("Delete draft")
+              .icon(Icon::empty().path("icons/trash.svg"))
+              .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_draft(draft.clone(), window, cx))),
+          );
+        }
+        let Some(chat) = chat.clone() else { return menu.item(project_settings) };
+        // An archived thread is set aside, so it has no place at the top.
+        let menu = if archived {
+          menu
+        } else {
+          let pinning = chat.clone();
+          menu.item(
+            PopupMenuItem::new(if pinned { "Unpin thread" } else { "Pin thread" })
+              .icon(Icon::empty().path("icons/pin.svg"))
+              .on_click(move |_, _, cx| pinning.update(cx, |chat, cx| chat.set_pinned(!pinned, cx))),
+          )
+        };
+        let menu = match copied.clone() {
+          Some((id, path)) => {
+            let branch = copied_branch.clone();
+            menu.submenu_with_icon(Some(Icon::empty().path("icons/copy.svg")), "Copy", window, cx, move |menu, _, _| {
+              let copy = |label: &'static str, text: String| {
+                PopupMenuItem::new(label).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
+              };
+              menu
+                .item(copy("Thread ID", id.clone()))
+                .separator()
+                .when_some(branch.clone(), |menu, branch| menu.item(copy("Branch", branch.to_string())))
+                .item(copy("Path", path.clone()))
+            })
           }
           None => menu,
         };
-        match chat.clone() {
-          Some(chat) => {
-            let workspace = workspace.clone();
-            let archive_chat = chat.clone();
-            let archive_workspace = workspace.clone();
-            // Archiving sets the conversation aside without deleting it; an archived one can be brought back.
-            let menu = match copied.clone() {
-              Some((id, path)) => {
-                let branch = copied_branch.clone();
-                menu.submenu_with_icon(Some(Icon::empty().path("icons/copy.svg")), "Copy", window, cx, move |menu, _, _| {
-                  let copy = |label: &'static str, text: String| {
-                    PopupMenuItem::new(label).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
-                  };
-                  menu
-                    .item(copy("Thread ID", id.clone()))
-                    .separator()
-                    .when_some(branch.clone(), |menu, branch| menu.item(copy("Branch", branch.to_string())))
-                    .item(copy("Path", path.clone()))
-                })
-              }
-              None => menu,
-            };
-            menu
-              .item(
-                PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
-                  .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
-                  .on_click(move |_, window, cx| {
-                    archive_workspace.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, window, cx))
-                  }),
-              )
-              .separator()
-              .item(
-                PopupMenuItem::new("Delete conversation")
-                  .icon(Icon::empty().path("icons/trash.svg"))
-                  .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_chat(chat.clone(), window, cx))),
-              )
-          }
-          None => menu,
-        }
+        let (archiving, removing) = (workspace.clone(), workspace.clone());
+        let (archive_chat, remove_chat) = (chat.clone(), chat);
+        menu
+          .separator()
+          .item(project_settings)
+          .separator()
+          // Archiving sets the conversation aside without deleting it; an archived one can be brought back.
+          .item(
+            PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
+              .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
+              .on_click(move |_, window, cx| archiving.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, window, cx))),
+          )
+          .item(
+            PopupMenuItem::new("Delete conversation")
+              .icon(Icon::empty().path("icons/trash.svg"))
+              .on_click(move |_, window, cx| removing.update(cx, |this, cx| this.confirm_remove_chat(remove_chat.clone(), window, cx))),
+          )
       }
     };
     let place: Rc<Cell<Bounds<Pixels>>> = Rc::default();
@@ -548,6 +550,7 @@ impl Workspace {
               .items_center()
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
               .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
+              .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg"))))
               .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
           )
           // Under it the project, then the branch, or the program where there is none.

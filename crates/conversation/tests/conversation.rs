@@ -305,3 +305,15 @@ fn a_quiet_turn_knows_its_running_tool_and_ignores_heartbeats() {
   assert!(ws_conversation::is_heartbeat(r#"{"type":"keep_alive"}"#));
   assert!(!ws_conversation::is_heartbeat(r#"{"type":"assistant"}"#));
 }
+
+/// A pin is saved with the conversation, and a file saved before pinning existed loads without one.
+#[test]
+fn the_pin_survives_saving_and_older_files_have_none() {
+  let folder = tempfile::tempdir().unwrap();
+  std::fs::write(folder.path().join("older.json"), r#"{ "id": "older" }"#).unwrap();
+  assert!(load_all(folder.path()).iter().all(|saved| !saved.pinned));
+  let mut pinned = load_all(folder.path()).remove(0);
+  pinned.pinned = true;
+  save(folder.path(), &pinned).unwrap();
+  assert!(load_all(folder.path()).iter().all(|saved| saved.pinned));
+}

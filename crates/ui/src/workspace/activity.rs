@@ -31,6 +31,8 @@ pub(super) struct Session {
   pub(super) awaits: bool,
   /// Set aside by the user; terminals are never archived.
   pub(super) archived: bool,
+  /// Kept at the top by the user; only conversations can be.
+  pub(super) pinned: bool,
   pub(super) age: String,
   /// Seconds since the last change, to put the newest first.
   pub(super) idle: u64,
@@ -80,6 +82,7 @@ impl Workspace {
             },
             awaits: matches!(state, SessionState::NeedsYou | SessionState::Done),
             archived: false,
+            pinned: false,
             age: age(terminal.idle_for()),
             idle: terminal.idle_for().as_secs(),
           });
@@ -102,6 +105,7 @@ impl Workspace {
         conflicted: shown.conflicted && conversation.board_status() == ws_conversation::Status::PullRequest,
         awaits: conversation.awaits_user(),
         archived: conversation.archived,
+        pinned: conversation.pinned,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),
         idle: since.saturating_sub(conversation.updated),
       });

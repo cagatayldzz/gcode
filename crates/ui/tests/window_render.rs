@@ -4095,3 +4095,17 @@ fn a_narrow_new_thread_page_keeps_its_parts_inside(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// A pinned thread is listed apart at the top with its mark, also after a restart.
+#[gpui_kit::test]
+fn a_pinned_thread_is_marked_in_the_list(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({ "pinned": true }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.elements().iter().any(|element| format!("{:?}", element.path()).contains("session-pinned")));
+  })
+  .unwrap();
+}
