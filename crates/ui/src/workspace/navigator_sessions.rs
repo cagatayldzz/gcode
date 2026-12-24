@@ -27,6 +27,9 @@ impl Workspace {
     let rail = crate::theme::surface(colors(cx).rail, cx);
     v_flex()
       .id("navigator")
+      // Escape clears picked threads while the list has the keyboard.
+      .key_context("ThreadSelection")
+      .track_focus(&self.picked.focus)
       // The resizable panel around it gives the width and draws the line beside it.
       .size_full()
       .pt_2()
@@ -323,12 +326,18 @@ impl Workspace {
     sessions
   }
 
-  /// The cards of those sessions that have one of the chosen statuses, newest first.
-  fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+  /// The sessions the list shows, in its order: those with one of the chosen statuses, pinned ones first, then newest first.
+  pub(super) fn listed_sessions(&self, cx: &App) -> Vec<Session> {
     let mut sessions = self.navigator_sessions(cx);
     // No chosen status limits nothing.
     sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status));
     sessions.sort_by_key(|session| (!session.pinned, session.idle));
+    sessions
+  }
+
+  /// The cards of those sessions.
+  fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let sessions = self.listed_sessions(cx);
     // A heading opens each stretch of time, so that the list can be scanned.
     let muted = cx.theme().muted_foreground;
     let mut shown = None;
@@ -449,6 +458,7 @@ impl Workspace {
           .child(line(Icon::empty().path("icons/sparkles.svg").size_4().text_color(muted).into_any_element(), program.clone()))
       }
     };
+    let picked = matches!(&target, Target::Chat(chat) if self.picked.chats.contains(chat));
     let (open_target, open_root) = (target.clone(), root.clone());
     // A right click: the project's settings, and for a conversation or a draft its deletion.
     let menu = {
@@ -480,6 +490,11 @@ impl Workspace {
           );
         }
         let Some(chat) = chat.clone() else { return menu.item(project_settings) };
+        // A right click on one of several picked threads is about all of them.
+        let several = workspace.read(cx).picked_with(&chat);
+        if several.len() > 1 {
+          return super::thread_selection::selection_menu(menu, &workspace, chat, several, cx);
+        }
         // An archived thread is set aside, so it has no place at the top.
         let menu = if archived {
           menu
@@ -550,6 +565,8 @@ impl Workspace {
       // No frame: the open conversation is filled and marked at its edge, and the pointer fills the one it is on.
       .when(here, |card| card.bg(hover).child(div().absolute().left_0().top_3().bottom_3().w_0p5().rounded_full().bg(cx.theme().primary)))
       .hover(|card| card.bg(hover))
+      // A picked card is filled and framed.
+      .when(picked, |card| card.bg(hover).border_1().border_color(cx.theme().primary))
       .child(
         v_flex()
           .flex_1()
@@ -592,9 +609,16 @@ impl Workspace {
               ),
           ),
       )
-      .on_click(cx.listener(move |this, _, window, cx| match &open_target {
-        Target::Chat(chat) => this.show_chat(chat, window, cx),
-        Target::Draft(id) => this.open_draft(id, window, cx),
+      .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
+        Target::Chat(chat) => {
+          if !this.pick_thread(chat, event.modifiers(), window, cx) {
+            this.show_chat(chat, window, cx);
+          }
+        }
+        Target::Draft(id) => {
+          this.picked.clear();
+          this.open_draft(id, window, cx);
+        }
         Target::Terminal { tab, pane } => this.open_listed_terminal(open_root.clone(), *tab, pane, window, cx),
       }))
       // The details come up at the right of the card, level with its top and a little apart, whichever part of it the pointer is on.

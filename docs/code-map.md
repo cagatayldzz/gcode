@@ -108,6 +108,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/drafts.rs` | messages for new conversations that were not sent yet: keeping, listing, opening and deleting them |
 | `workspace/base_state.rs` | bases behind `origin`, conflicting pull requests and bringing a base forward |
 | `workspace/combine_threads.rs` | putting the work of threads onto one branch and joining them: the plan, resolving conflicts, and the handoff |
+| `workspace/thread_selection.rs` | threads picked together with ⌘ and ⇧ clicks: merging, archiving and deleting them |
 | `workspace/discard_work.rs` | discarding the work of a conversation: the dialog that lists what goes, and the remote branch and pull request when ticked |
 | `workspace/work_branches.rs`, `folder_claims.rs` | the branch of a conversation: committing, pushing, its pull request and its merge, finding it merged elsewhere, and which conversation changed what in a shared folder |
 | `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |

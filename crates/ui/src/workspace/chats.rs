@@ -294,7 +294,7 @@ impl Workspace {
   }
 
   /// Ends a conversation's process and deletes its file.
-  fn remove_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn remove_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let id = chat.read(cx).conversation.id.clone();
     // Read before the file goes: it says which attached copies may go with it.
     let saved = std::fs::read_to_string(conversations_dir().join(format!("{id}.json"))).unwrap_or_default();
@@ -339,6 +339,7 @@ impl Workspace {
       self.show_activity(window, cx);
     }
     self.chats.retain(|other| other != chat);
+    self.picked.chats.retain(|other| other != chat);
     cx.notify();
   }
 }

@@ -295,7 +295,7 @@ impl Workspace {
   }
 
   /// The code the branches of a project start with.
-  fn branch_code(&self, project: &Path) -> String {
+  pub(super) fn branch_code(&self, project: &Path) -> String {
     let entry = self.projects.projects.iter().find(|entry| entry.path == project);
     ws_git::project_code(&entry.map_or_else(|| Project::new(project.to_owned()).name(), Project::name))
   }

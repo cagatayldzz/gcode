@@ -270,7 +270,9 @@ impl Combination {
     let text = if self.message.is_empty() { fallback } else { &self.message };
     // Work that is on the target already needs no commit; a branch that is behind `origin` or new still has to move.
     let tip = if id == parent.tree_id() { self.parent } else { commit_tree(&repository, path, id, &[self.parent], text)? };
-    if self.local != Some(tip) {
+    // Threads without any work make no branch.
+    let nothing = self.local.is_none() && tip == self.parent && remote_tip(&repository, &self.target).is_none();
+    if self.local != Some(tip) && !nothing {
       move_branch(&repository, &self.target, tip, &before, "Move the work of a conversation")?;
     }
     // The work is on the target from here on: what goes wrong now is told, not taken back.

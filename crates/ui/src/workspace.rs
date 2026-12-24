@@ -153,6 +153,7 @@ mod side_views;
 mod snippets;
 mod stall_alert;
 mod terminals;
+mod thread_selection;
 // The card under the list of sessions that offers newer assistant programs.
 mod tool_update_card;
 mod trust;
@@ -537,6 +538,8 @@ pub struct Workspace {
   /// The conversations with assistants, the latest saved first, and the one on screen.
   chats: Vec<Entity<crate::chat::Chat>>,
   shown_chat: Option<Entity<crate::chat::Chat>>,
+  /// The threads picked together in the sessions list, and where a range starts.
+  picked: thread_selection::Picked,
   _chat_subscriptions: Vec<Subscription>,
   /// Takes in what other running apps save about conversations.
   _chat_sync: Option<Task<()>>,
@@ -988,6 +991,7 @@ impl Workspace {
       image_preview: None,
       chats: Vec::new(),
       shown_chat: None,
+      picked: thread_selection::Picked::new(cx),
       _chat_subscriptions: Vec::new(),
       _chat_sync: None,
       _automations: None,
@@ -2028,6 +2032,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::mention_projects))
       .on_action(cx.listener(Self::show_shortcuts))
       .on_action(cx.listener(Self::close_image_preview))
+      .on_action(cx.listener(Self::clear_thread_selection))
       .on_action(cx.listener(Self::toggle_problems))
       .on_action(cx.listener(Self::select_previous_row))
       .on_action(cx.listener(Self::select_next_row))

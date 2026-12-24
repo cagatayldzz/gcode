@@ -191,6 +191,7 @@ actions!(
     CloseDrawer,
     // Puts away the picture shown large over the window.
     CloseImagePreview,
+    ClearThreadSelection,
     // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
     // Shows or hides the left sidebar without changing its selected view.

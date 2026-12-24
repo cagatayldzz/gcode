@@ -1365,3 +1365,55 @@ fn a_move_with_conflicts_waits_until_they_are_resolved(cx: &mut TestAppContext) 
   assert_eq!(on_branch(&repository, "ticket", "made.txt").as_deref(), Some("both\n"));
   assert!(repository.find_branch("pr-1", git2::BranchType::Local).is_err());
 }
+
+/// ⌘ clicks pick threads and Escape lets go of them; merged, the other thread's work is on the remaining branch and it is archived.
+#[gpui_kit::test]
+fn picked_threads_are_merged_into_one(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1", "loose": [], "updated": 20 });
+  let other = serde_json::json!({
+    "id": "8", "title": "Second", "updated": 10, "branch": { "name": "pr-2", "base": "main" }, "branch_name": "pr-2",
+    "items": [{ "kind": "user", "text": "Second", "at": 1 }],
+  });
+  let (data, repository, handle) = open_project_with_threads(cx, thread, &[other]);
+  cx.update(|cx| cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::ClearThreadSelection, Some("ThreadSelection"))]));
+  branch_with_file(&repository, "pr-1", "made.txt", "work\n");
+  branch_with_file(&repository, "pr-2", "there.txt", "second\n");
+  click(cx, handle, "activity-toggle");
+  let saved =
+    |id: &str| -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join(format!("conversations/{id}.json"))).unwrap()).unwrap() };
+  // Clicks both cards with ⌘ held, then opens the menu of the first one.
+  let pick_both = |cx: &mut TestAppContext| {
+    use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let cards: Vec<_> = window
+        .elements()
+        .into_iter()
+        .filter(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+        .map(|element| element.bounds().center())
+        .collect();
+      window.change_modifiers(gpui_kit::Modifiers::command(), cx);
+      for point in [cards[0], *cards.last().unwrap()] {
+        window.pointer_move(point, None, cx);
+        window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+        window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+      }
+      window.change_modifiers(gpui_kit::Modifiers::default(), cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+
+  pick_both(cx);
+  press(cx, handle, &["escape"]);
+  pick_both(cx);
+  // "Merge threads…" is the first row of the menu of several threads.
+  open_thread_menu(cx, handle);
+  press(cx, handle, &["down", "enter"]);
+  click(cx, handle, "merge-continue");
+  draw_until(cx, "the plan was not shown", |cx| found(cx, handle, "move-confirm"));
+  click(cx, handle, "move-confirm");
+  draw_until(cx, "the threads were not merged", |_| saved("8")["archived"] == true);
+  assert_eq!(on_branch(&repository, "pr-1", "there.txt").as_deref(), Some("second\n"));
+  assert!(repository.find_branch("pr-2", git2::BranchType::Local).is_err());
+}

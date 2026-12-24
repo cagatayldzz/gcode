@@ -427,6 +427,7 @@ impl Workspace {
   /// After the work is on the target: the changes leave their threads, the threads join the remaining one, and it works on the target.
   fn join_threads(&mut self, pending: PendingMove, published: Published, window: &mut Window, cx: &mut Context<Self>) {
     let PendingMove { request, combination, root, moved, adopted_at, .. } = pending;
+    self.picked.clear();
     self.combining = None;
     let MoveRequest { keep, mut others, target, base, .. } = request;
     for (chat, parts) in &moved {

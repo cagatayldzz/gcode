@@ -71,6 +71,10 @@ changes are applied on top of the branch (continued from `origin` when that is a
 works on the branch takes the moving one in (both histories, its files, and a summary for its assistant) and the other is archived; with
 none, the thread goes on bound to the branch, which discarding then takes back instead of deleting it.
 
+Threads can be picked together in the sessions list with ⌘ and ⇧ clicks (Escape or a plain click lets go). Their menu merges, archives or
+deletes them. **Merge threads…** (threads of one repository only) asks which one remains and moves the others' work onto its branch the same
+way; conflicts are handed to its assistant at once, and the user reviews the result and finishes the merge.
+
 **Discard work…** in a thread's menu takes its work back (`ws-git`'s `discard_work`): its uncommitted changes and those on its branch are
 undone in the folder, file by file, and the branch is deleted. A file whose changes cannot be told apart from other edits stays and is named.
 The checked-out and the main branch are never deleted, merged work is not rewritten, and the branch on `origin` and the pull request are only
