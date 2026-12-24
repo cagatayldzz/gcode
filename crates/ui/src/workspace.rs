@@ -226,12 +226,16 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 /// files costs nothing.
 const HOVER_PREPARE_DELAY: Duration = Duration::from_millis(120);
 
-/// How often the Git summary and the folder tree are read again while the window is open.
+/// How often the Git summary and the folder tree are read again while the window is open and nothing reports changes.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
 /// While the window is not the one in front, only every this many rounds of [`REFRESH_INTERVAL`] read the repository (coming back
 /// to the window reads it at once).
 const BACKGROUND_REFRESH_EVERY: u32 = 5;
+
+/// While the file system's events report the changes of the project and its repository, only every this many rounds read them again,
+/// for what the events leave out (ignored files, a missed event).
+const WATCHED_REFRESH_EVERY: u32 = 5;
 
 /// Every this many rounds of [`REFRESH_INTERVAL`] (a minute) the panels of extensions read their service again.
 const PANEL_REFRESH_EVERY: u32 = 30;
@@ -773,6 +777,8 @@ pub struct Workspace {
   /// Explains why ⌘-click found nothing when language servers are not approved or not found.
   _language_hint: Subscription,
   _refresh_task: Task<()>,
+  /// The open project's changes, the repository's too, arrive as events.
+  watched: bool,
   /// Counts the fades of the terminal's activity dot; a new count restarts its animation.
   terminal_pulse: usize,
   _terminal_pulse_task: Task<()>,
@@ -1290,6 +1296,7 @@ impl Workspace {
           this.refresh_panels(cx);
         }
       }),
+      watched: false,
       _refresh_task: cx.spawn_in(window, async move |this, cx| {
         let mut round = 0u32;
         loop {
@@ -1297,7 +1304,9 @@ impl Workspace {
           round = round.wrapping_add(1);
           let refreshed = this.update_in(cx, |this, window, cx| {
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
-              this.refresh_in_background(cx);
+              if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) {
+                this.refresh_in_background(cx);
+              }
               this.sync_projects(window, cx);
             }
             // Panels that show a service's data read it more slowly than the repository, and only while the window is in front.
