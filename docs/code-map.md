@@ -100,6 +100,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/git.rs` | Git state: sync button, history, comparing, tags, pull requests, branch menu |
 | `workspace/branches.rs` | branch actions: switch with changes, stash prompts, rename, delete; commit actions: revert, cherry-pick, branch from commit, amend, co-authors, ignore rules |
 | `workspace/search.rs` | project search and replacement |
+| `projects_overview.rs`, `workspace/overview.rs` | the dashboard of all projects: Git status of each and a search through every one |
 | `workspace/terminals.rs` | terminal panes |
 | `workspace/project_scripts.rs`, `project_tests.rs` | the scripts and the tests of a project, listed and run in terminals (tests are found by `ws_index::test_explorer`) |
 | `workspace/accounts.rs` | account menus and checks |

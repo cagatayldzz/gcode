@@ -132,6 +132,7 @@ mod navigator;
 // The trust gate counts the folder of the threads as the app's own.
 pub(crate) use navigator::threads_dir;
 mod navigator_sessions;
+mod overview;
 mod profiles;
 mod project_actions;
 mod project_card;
@@ -1958,6 +1959,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::toggle_terminal_dock))
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_project_tests))
+      .on_action(cx.listener(Self::show_projects_dashboard))
       .on_action(cx.listener(Self::run_test_at_cursor))
       .on_action(cx.listener(Self::show_reflog))
       .on_action(cx.listener(Self::show_commit_graph))

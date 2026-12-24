@@ -107,6 +107,7 @@ mod profiles;
 mod project_search;
 mod project_setup;
 mod project_state;
+mod projects_overview;
 mod pull_request;
 mod quick_open;
 mod recent;
@@ -205,6 +206,8 @@ actions!(
     ShowProjectScripts,
     // Lists the tests declared in the open project, to run one.
     ShowProjectTests,
+    // Lists every project's Git status, with a search through all of them.
+    ShowProjectsDashboard,
     // Runs the test the editor's cursor is in.
     RunTestAtCursor,
     // Opens the dialog that saves a command of the open project as an action.

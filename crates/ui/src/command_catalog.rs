@@ -98,6 +98,7 @@ pub(crate) fn catalog() -> Vec<Spec> {
     spec("Terminal: Show Running Commands", &["process", "kill", "stop", "jobs"], crate::ShowRunningCommands),
     spec("Terminal: Stop Running Command", &["interrupt", "ctrl+c", "kill", "cancel"], crate::StopTerminalCommand),
     spec("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
+    spec("Projects: Show Dashboard", &["status", "all projects", "search all", "cross-project", "repositories"], crate::ShowProjectsDashboard),
     spec("Test: Show Project Tests", &["test", "explorer", "run", "cargo", "pytest", "jest"], crate::ShowProjectTests),
     spec("Test: Run Test at Cursor", &["test", "run", "current"], crate::RunTestAtCursor),
     spec("Add Project Action", &["run", "script", "shortcut", "command"], crate::AddProjectAction),

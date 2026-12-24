@@ -200,3 +200,17 @@ fn restarting_for_an_update_asks_before_ending_running_commands(cx: &mut TestApp
   cx.simulate_keystrokes(handle, "enter");
   assert!(!has(cx, "rail-update"), "confirmed: the simulated restart ran");
 }
+
+/// The dashboard lists every project.
+#[gpui_kit::test]
+fn the_projects_dashboard_lists_the_open_project(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let project = data.path().join("project");
+  cx.dispatch_action(handle, ws_ui::ShowProjectsDashboard);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find(SharedString::from(format!("overview-project-{}", project.display()))).is_some());
+  })
+  .unwrap();
+}

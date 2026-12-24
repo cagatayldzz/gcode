@@ -321,7 +321,7 @@ impl Workspace {
   }
 
   /// Open the matched file and select the original match in the editor.
-  fn open_search_result(&mut self, result: &project_search::Match, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn open_search_result(&mut self, result: &project_search::Match, window: &mut Window, cx: &mut Context<Self>) {
     self.open_file(result.path.clone(), window, cx);
     self.editor_for_path(&result.path, cx).update(cx, |editor, cx| {
       editor.reveal_search_match(&result.path, result.line, result.column..result.end_column, window, cx);

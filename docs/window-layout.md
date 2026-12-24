@@ -173,6 +173,10 @@ offered in the project, the editor's indentation, line endings and format on sav
 The title band's project menu lists the categories between the favorites and the other projects; a category's header folds it, and its
 menu renames, orders and deletes it (the projects stay). A category is created by naming it in the dialog.
 
+**All projects.** **Projects: Show Dashboard** in the command palette opens a dialog with every project of the navigator, its branch,
+changed files and commits to push or pull. Enter in its field searches all of them (plain text, 50 matches shown per project); choosing
+a project or a match opens it. A window still has one repository root at a time, and dev containers are not supported.
+
 **Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
 belong to no project; they fill the window and leave the project's terminals and their place as they were.
 
