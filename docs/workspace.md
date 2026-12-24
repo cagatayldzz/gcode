@@ -39,6 +39,12 @@ Editors other projects have open are **never evicted** from the cache, and each 
 A shell that exits sends `TerminalExited`, and closing a pane does the same job (`close_pane`): the workspace takes the pane out (its
 sibling takes its place, an empty tab goes) and, if the project has no shell left, shows the editor again.
 
+## Assistant processes
+
+A conversation keeps its assistant process after a turn, so that the next message starts at once. It is ended 30 minutes after the
+last turn (`IDLE_LIMIT`), never during a turn or while a request waits for an answer. The list of `/` commands is kept, and the next
+message resumes the saved session. Ending the process also ends background commands the assistant left running in it.
+
 ## The refresh loop
 
 `ws_git::summary` reads the branch and changed files with libgit2. `Workspace::refresh_in_background` runs it — together with reading
