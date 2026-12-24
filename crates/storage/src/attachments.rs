@@ -1,0 +1,86 @@
+//! How long the copies in `attachments/` live: as long as something the app keeps still names them.
+
+use std::{
+  fs, io,
+  path::{Path, PathBuf},
+  time::{Duration, SystemTime},
+};
+
+/// How old a copy nothing names has to be before it goes: a message still in its box is not written down anywhere.
+pub const UNUSED_ATTACHMENT_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// The folders of the data directory whose files may name an attachment, next to the files directly in it.
+const REFERRING: [&str; 5] = ["conversations", "drafts", "relays", "restore-points", "profiles"];
+
+/// The attachments of `data` that `text` names, such as those of a conversation that is about to be deleted.
+pub fn attachments_named_in(data: &Path, text: &str) -> Vec<PathBuf> {
+  attachments(data).into_iter().filter(|file| names(text.as_bytes(), file)).collect()
+}
+
+/// Deletes those of `candidates` that nothing names any more, and returns how many went. When something that could name one cannot
+/// be read, nothing is deleted.
+pub fn remove_unreferenced_attachments(data: &Path, candidates: Vec<PathBuf>) -> io::Result<usize> {
+  if candidates.is_empty() {
+    return Ok(0);
+  }
+  let mut unnamed = candidates;
+  let mut files = Vec::new();
+  collect(data, false, &mut files)?;
+  for folder in REFERRING {
+    collect(&data.join(folder), true, &mut files)?;
+  }
+  for file in files {
+    let contents = match fs::read(&file) {
+      Ok(contents) => contents,
+      // Gone since it was listed, so it names nothing.
+      Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+      Err(error) => return Err(error),
+    };
+    unnamed.retain(|candidate| !names(&contents, candidate));
+  }
+  Ok(unnamed.iter().filter(|file| fs::remove_file(file).is_ok()).count())
+}
+
+/// Deletes the attachments nothing names that were made longer than `age` ago.
+pub fn remove_old_attachments(data: &Path, age: Duration) -> io::Result<usize> {
+  let now = SystemTime::now();
+  // The name starts with the time the copy was made; the file's own times are those of the original.
+  let old = attachments(data).into_iter().filter(|file| {
+    let made = file.file_name().and_then(|name| name.to_str()?.split_once('-')?.0.parse::<u128>().ok());
+    made.is_some_and(|made| now.duration_since(SystemTime::UNIX_EPOCH).is_ok_and(|now| now.as_nanos().saturating_sub(made) >= age.as_nanos()))
+  });
+  remove_unreferenced_attachments(data, old.collect())
+}
+
+/// Every copy that is kept.
+fn attachments(data: &Path) -> Vec<PathBuf> {
+  let Ok(entries) = fs::read_dir(data.join("attachments")) else { return Vec::new() };
+  entries.filter_map(|entry| Some(entry.ok()?.path())).filter(|path| path.is_file()).collect()
+}
+
+/// Whether `contents` names `file`, as written plainly or inside a JSON string.
+fn names(contents: &[u8], file: &Path) -> bool {
+  let Some(name) = file.file_name().and_then(|name| name.to_str()) else { return true };
+  let quoted = serde_json::to_string(name).unwrap_or_default();
+  let escaped = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or(name);
+  [name, escaped].iter().any(|needle| contents.windows(needle.len()).any(|window| window == needle.as_bytes()))
+}
+
+/// Adds the files of `folder`, also those further down when `deep`. A folder that is not there has none.
+fn collect(folder: &Path, deep: bool, files: &mut Vec<PathBuf>) -> io::Result<()> {
+  let entries = match fs::read_dir(folder) {
+    Ok(entries) => entries,
+    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+    Err(error) => return Err(error),
+  };
+  for entry in entries {
+    let entry = entry?;
+    let kind = entry.file_type()?;
+    if kind.is_file() {
+      files.push(entry.path());
+    } else if kind.is_dir() && deep {
+      collect(&entry.path(), true, files)?;
+    }
+  }
+  Ok(())
+}
