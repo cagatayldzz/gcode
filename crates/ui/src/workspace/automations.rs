@@ -267,7 +267,7 @@ impl Workspace {
     let existing = std::env::home_dir().is_some_and(|home| self.terminal_tabs.get(&home).is_some_and(|tabs| !tabs.is_empty()));
     self.leave_settings();
     self.system_terminal = false;
-    self.toggle_full_terminal(&crate::ToggleFullTerminal, window, cx);
+    self.show_full_terminal(&crate::ShowFullTerminal, window, cx);
     if existing {
       self.new_terminal(&crate::NewTerminal, window, cx);
     }

@@ -526,7 +526,7 @@ fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppCo
   conversation.touch(vec![desk.project.join("a.txt")]);
   ws_conversation::save(&desk.data.path().join("conversations"), &conversation).unwrap();
   desk.open(cx);
-  cx.dispatch_action(desk.handle(), ws_ui::ToggleFullTerminal);
+  cx.dispatch_action(desk.handle(), ws_ui::ShowFullTerminal);
   draw(cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);

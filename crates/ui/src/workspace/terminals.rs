@@ -424,9 +424,11 @@ impl Workspace {
 
   /// The rail's terminal: the computer's own, filling the window and starting in the home folder, whatever project is open. It leaves
   /// the project's terminals as they are.
-  pub(super) fn toggle_full_terminal(&mut self, _: &ToggleFullTerminal, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn show_full_terminal(&mut self, _: &ShowFullTerminal, window: &mut Window, cx: &mut Context<Self>) {
+    // The button leads to a page, like the others of the rail, and does not toggle it: closing the terminal on a second click would
+    // uncover whichever view the side panel last had. A terminal already on screen only takes the keyboard back.
     if self.system_terminal && !self.full_terminal_covered() {
-      self.hide_terminal(window, cx);
+      self.focus_terminal(window, cx);
       return;
     }
     self.leave_settings();

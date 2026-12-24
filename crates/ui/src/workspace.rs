@@ -29,7 +29,7 @@ use crate::{
   job_scope::{self, Draft},
   project_state::Retained,
 };
-use crate::{ToggleBottomTerminal, ToggleFullTerminal, ToggleSidePanel};
+use crate::{ShowFullTerminal, ToggleBottomTerminal, ToggleSidePanel};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
   component::{

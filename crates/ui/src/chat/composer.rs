@@ -318,8 +318,9 @@ impl Chat {
       });
     };
     // What waits to be sent once the assistant is done, each of which can be taken back. While no turn runs, the queue did not go on
-    // by itself, so each message can also be sent from here.
+    // by itself, so each message can also be sent from here. While one does, a message can cut in instead of waiting for its end.
     let held = !self.conversation.working;
+    let interjects = self.can_interject();
     let later = self.later.iter().enumerate().map(|(at, message)| {
       let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("Remove from queue")).on_click(cx.listener(move |this, _, _, cx| {
         if at < this.later.len() {
@@ -327,9 +328,20 @@ impl Chat {
         }
         cx.notify();
       }));
-      let send = held.then(|| {
-        Button::new(("chat-send-held", at)).ghost().xsmall().label(tr("Send")).on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx)))
-      });
+      let send = if held {
+        Some(
+          Button::new(("chat-send-held", at)).ghost().xsmall().label(tr("Send")).on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx))),
+        )
+      } else {
+        interjects.then(|| {
+          Button::new(("chat-send-now", at))
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(IconName::ArrowUp).text_color(cx.theme().muted_foreground))
+            .tooltip(tr("Send now, interrupting the current step"))
+            .on_click(cx.listener(move |this, _, _, cx| this.send_now(at, cx)))
+        })
+      };
       // Only the uppermost strip is rounded, so that the stack reads as one piece with the box.
       box_strip("icons/clock.svg", if held { tr("Held") } else { tr("Queued") }, message, send, cancel, at == 0, cx)
     });

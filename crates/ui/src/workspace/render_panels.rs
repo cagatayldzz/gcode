@@ -527,7 +527,7 @@ impl Workspace {
         if terminal_active { tr("Terminal — command running") } else { "Terminal" },
         terminal_selected,
         &palette,
-        move |_, window, cx| terminal_focus.dispatch_action(&ToggleFullTerminal, window, cx),
+        move |_, window, cx| terminal_focus.dispatch_action(&ShowFullTerminal, window, cx),
       ))
       .when(terminal_active, |cell| {
         // Pulse the orange corner dot when a terminal command starts.

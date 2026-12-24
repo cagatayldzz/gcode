@@ -56,7 +56,35 @@ impl Chat {
           .to_string(),
       );
     }
-    self.stop(cx);
+    cx.emit(ChatEvent::StopTasks);
+    self.interrupt_and_continue(cx);
+  }
+
+  /// Whether a queued message can cut into the running turn: the turn runs here and has taken its first message, so that
+  /// interrupting it loses nothing.
+  pub(super) fn can_interject(&self) -> bool {
+    self.conversation.working && self.process.is_some() && self.ready && self.checkpoint.is_none()
+  }
+
+  /// Sends the queued message at this position now: the running step is interrupted and the message goes next, ahead of the
+  /// others. Delegated tasks go on, since the user redirects the work and does not stop it.
+  pub(super) fn send_now(&mut self, at: usize, cx: &mut Context<Self>) {
+    if !self.can_interject() || at >= self.later.len() {
+      return;
+    }
+    let message = self.later.remove(at);
+    self.later.insert(0, message);
+    // An interrupt already on its way takes the message now in front, so no second one is needed.
+    if self.stop != Stop::ToContinue {
+      self.interrupt_and_continue(cx);
+    }
+    self.stick_to_end();
+    cx.notify();
+  }
+
+  /// Interrupts the running turn and has the first queued message follow it.
+  fn interrupt_and_continue(&mut self, cx: &mut Context<Self>) {
+    self.interrupt(cx);
     // Unlike a plain stop, the queue goes on after this one.
     self.stop = Stop::ToContinue;
     // An assistant that is stuck itself does not answer. Its process is then ended, and the next message resumes the session.

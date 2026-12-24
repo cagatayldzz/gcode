@@ -125,7 +125,7 @@ enum Stop {
   No,
   /// To stop it, so what is queued waits for the user.
   ByUser,
-  /// To stop the step it is stuck on and go on with what is queued.
+  /// To stop the running step, stuck or cut into by the user, and go on with what is queued.
   ToContinue,
 }
 

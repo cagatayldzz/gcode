@@ -122,10 +122,12 @@ fn the_commands_toggle_workspace_panels_independently(cx: &mut TestAppContext) {
   toggle_bottom(cx);
   verify(cx, true, false);
 
-  // The rail opens a full terminal area, then restores the existing sidebar on the second click.
+  // The rail opens a full terminal area and stays there on a second click; Code restores the existing sidebar.
   click(cx, "terminal-full-toggle");
   verify(cx, false, true);
   click(cx, "terminal-full-toggle");
+  verify(cx, false, true);
+  click(cx, "code-view");
   verify(cx, true, false);
 }
 

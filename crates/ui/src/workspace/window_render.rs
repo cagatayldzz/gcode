@@ -422,7 +422,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::new_terminal))
       .on_action(cx.listener(Self::toggle_side_panel))
       .on_action(cx.listener(Self::toggle_bottom_terminal))
-      .on_action(cx.listener(Self::toggle_full_terminal))
+      .on_action(cx.listener(Self::show_full_terminal))
       .on_action(cx.listener(Self::toggle_terminal))
       .on_action(cx.listener(Self::toggle_all_changes))
       .on_action(cx.listener(Self::open_changed_file))
