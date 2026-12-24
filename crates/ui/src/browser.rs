@@ -509,6 +509,9 @@ mod native {
   /// Reports each press on the page, so that the window's focus can follow it there.
   const PRESSED: &str = include_str!("browser/pressed.js");
 
+  /// Keeps pages from offering passkeys, which the view cannot complete.
+  const PASSKEYS: &str = include_str!("browser/passkeys.js");
+
   /// The view and where it was last put, in the window's coordinates.
   pub(super) struct View {
     web: WebView,
@@ -527,6 +530,8 @@ mod native {
         .with_url(url)
         .with_initialization_script(SCROLLBAR)
         .with_initialization_script(CANVAS)
+        // In frames too: sign-in forms are often embedded in one.
+        .with_initialization_script_for_main_only(PASSKEYS, false)
         // In frames too: a press inside one gives the page the keyboard just the same.
         .with_initialization_script_for_main_only(PRESSED, false)
         // The only message a page can send is that it was pressed, whatever it says.

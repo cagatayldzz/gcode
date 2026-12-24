@@ -122,6 +122,16 @@ background operation checks again with the operation state before running. Rebas
 commit, preserves merge structure, and leaves conflicts in the shared operation flow. It disables automatic stashing and
 updates to other branch refs.
 
+### A base that fell behind origin
+
+Conversations work in one folder, so its checked-out base has to keep up with `origin`, or new work starts from old files.
+`ws_git::behind_origin` says how far it is behind, going by what was fetched. The interface then offers **Update** over the message
+box, and approving a merge from the app updates it without asking again; a merge found on the hosting service leaves it to
+**Update**. `ws_git::fast_forward` moves the branch while keeping uncommitted edits: those in a file the new commits change too are
+combined with them. It changes nothing when they overlap, when such a file has staged changes or when the base has commits of its
+own, and the failure offers to try again. `workspace/base_state.rs` also asks `remote_conflicts` about every open pull request, so
+a conflicting one shows as such and offers **Fix** before a merge is tried.
+
 The app creates no worktrees. Where another tool has made one, branch checkout, rename and deletion check whether it holds the
 branch first (`linked.rs`).
 

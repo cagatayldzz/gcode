@@ -89,6 +89,10 @@ pub(crate) enum ChatEvent {
   ToggleSide,
   /// The user approves the work, which merges it.
   Approve,
+  /// The user asked to bring this branch of the folder up to `origin`.
+  UpdateBase(String),
+  /// The user asked to have the conflicts of the pull request fixed.
+  FixConflicts,
   /// The user starred a model or took a star away, by its key.
   Favorite(String),
 }
@@ -130,6 +134,8 @@ pub(crate) struct Chat {
   stall_told: bool,
   /// Ends the assistant if it does not answer the request to stop a stuck step; cleared when the turn ends.
   _stopping: Option<Task<()>>,
+  /// Ends the assistant once the conversation has rested for a while.
+  _idle: Option<Task<()>>,
   /// Draws the conversation every second while the assistant works, so that the time it has taken moves.
   _ticking: Option<Task<()>>,
   /// The project the conversation is listed under, for its mark in the header.
@@ -138,6 +144,13 @@ pub(crate) struct Chat {
   commands: Vec<Command>,
   /// Messages written while the assistant was at work, sent one at a time as it finishes.
   pub(crate) later: Vec<String>,
+  /// Messages that waited for a turn that was stopped or failed. Only the user sends or discards them, so that nothing is spent
+  /// on a turn the user did not expect.
+  unsent: Vec<String>,
+  /// Whether the user asked the running turn to stop.
+  interrupted: bool,
+  /// Whether that stop was *Stop and continue*, after which the next waiting message goes on by itself.
+  continuing: bool,
   /// The options picked for the questions of a request, by request and question.
   picks: HashSet<(String, usize, usize)>,
   /// How tall the message box was when it was last drawn, for the room the messages leave it.
@@ -186,6 +199,9 @@ pub(crate) struct Chat {
   _scan: Option<Task<()>>,
   /// The scrolling of the list, so that the row the keys are on stays in view.
   completion_scroll: ScrollHandle,
+  /// How far the branch of the folder is behind `origin`, and whether the open pull request conflicts, as last looked at.
+  behind: Option<ws_git::BehindBase>,
+  pub(crate) conflicted: bool,
   /// The conflicts the assistant was asked to combine; the end of its turn takes the result to the branch.
   pub(crate) resolving: Option<ws_git::Resolution>,
   /// How often in a row the app asked for such a fix by itself, so that one which never succeeds reaches the user.
@@ -329,10 +345,14 @@ impl Chat {
       heard: Instant::now(),
       stall_told: false,
       _stopping: None,
+      _idle: None,
       _ticking: None,
       project: None,
       commands: Vec::new(),
       later: Vec::new(),
+      unsent: Vec::new(),
+      interrupted: false,
+      continuing: false,
       picks: HashSet::new(),
       box_height: std::rc::Rc::default(),
       program_version: 0,
@@ -360,6 +380,8 @@ impl Chat {
       skills: None,
       _scan: None,
       completion_scroll: ScrollHandle::new(),
+      behind: None,
+      conflicted: false,
       resolving: None,
       fixes: 0,
       drawer_actions: None,
@@ -408,6 +430,7 @@ impl Chat {
     let nothing = message.is_empty() && self.attachments.is_empty() && self.cites.is_empty();
     // While a question waits, what is written is the answer to it, as in the terminal.
     if self.answer_in_words(&message, window, cx) {
+      self.stick_to_end();
       return;
     }
     if nothing {
@@ -427,6 +450,8 @@ impl Chat {
       Some(quoted) => format!("{}\n\n{message}", quoted.lines().map(|line| format!("> {line}")).collect::<Vec<_>>().join("\n")),
       None => message,
     };
+    // The user's own message is the one thing that brings a reader back to the end.
+    self.stick_to_end();
     if self.conversation.working {
       self.later.push(message);
       cx.notify();
@@ -441,6 +466,35 @@ impl Chat {
       self.conversation.pushing = pushing;
       cx.notify();
     }
+  }
+
+  /// Takes in how the folder and the pull request stand against `origin`.
+  pub fn set_base_state(&mut self, behind: Option<ws_git::BehindBase>, conflicted: bool, cx: &mut Context<Self>) {
+    if (&self.behind, self.conflicted) == (&behind, conflicted) {
+      return;
+    }
+    (self.behind, self.conflicted) = (behind, conflicted);
+    cx.emit(ChatEvent::Changed);
+    cx.notify();
+  }
+
+  /// The strips that say what is wrong with where the work starts or goes, each with what fixes it.
+  fn render_base_state(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    let mut strips = Vec::new();
+    let conversation = &self.conversation;
+    let in_request = conversation.board_status() == ws_conversation::Status::PullRequest;
+    if let Some(branch) = conversation.open_branch().filter(|_| self.conflicted && in_request && !conversation.working) {
+      let fix = Button::new("chat-fix-conflicts").label("Fix").on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
+      strips.push(crate::components::repository_notice(format!("This pull request conflicts with {}.", branch.base), fix, cx));
+    }
+    // Work on a branch of its own has started already, from where it started.
+    if let Some(behind) = self.behind.as_ref().filter(|_| conversation.open_branch().is_none() && !conversation.working) {
+      let base = behind.base.clone();
+      let update =
+        Button::new("chat-update-base").label("Update").on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::UpdateBase(base.clone()))));
+      strips.push(crate::components::repository_notice(crate::components::behind_text(behind), update, cx));
+    }
+    strips
   }
 
   /// Takes in what one of its tools changed in the repository at `root`.
@@ -525,7 +579,6 @@ impl Chat {
     if let Err(error) = save(&self.store, &self.conversation) {
       crate::failures::save_failed("the conversation", error, cx);
     }
-    self.scroll.scroll_to_bottom();
     cx.emit(ChatEvent::Changed);
     cx.notify();
   }
@@ -681,7 +734,19 @@ impl Render for Chat {
             }))
             .children(turns),
         )
-        .child(v_flex().absolute().bottom_0().left_0().right_0().items_center().gap_2().pb_6().children(to_end).child(message_box)),
+        .child(
+          v_flex()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .items_center()
+            .gap_2()
+            .pb_6()
+            .children(to_end)
+            .children(self.render_base_state(cx).into_iter().map(|strip| column().child(strip)))
+            .child(message_box),
+        ),
     );
     // The header runs over the whole width; the details are a column beside the messages, under the header's button.
     v_flex()
