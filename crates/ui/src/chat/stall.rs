@@ -2,8 +2,12 @@
 
 use super::*;
 
-/// How long a turn may report nothing before the user is told. Builds and tests often take a few minutes, so it is longer than those.
+/// How long a turn may report nothing before the user is told.
 const QUIET_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// The same while a shell command runs, which reports nothing until it ends. Builds and tests of conversations that share a folder
+/// wait for each other, so this is longer than the ten minutes the assistant itself allows a command.
+const COMMAND_QUIET_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 /// How long the assistant has to answer the request to stop before its process is ended.
 const STOP_LIMIT: Duration = Duration::from_secs(15);
@@ -21,7 +25,10 @@ impl Chat {
   fn stalled_for(&self) -> Option<Duration> {
     let quiet = self.heard.elapsed();
     let ours = self.conversation.working && self.process.is_some() && self.conversation.waiting.is_empty() && self.blocked.is_empty();
-    (ours && quiet >= QUIET_LIMIT).then_some(quiet)
+    // A running command is silent by nature, so its silence says something much later than that of the model or another tool.
+    let command = self.conversation.running_tool().is_some_and(|(name, _)| name == "Bash");
+    let limit = if command { COMMAND_QUIET_LIMIT } else { QUIET_LIMIT };
+    (ours && quiet >= limit).then_some(quiet)
   }
 
   /// What the quiet turn is busy with.

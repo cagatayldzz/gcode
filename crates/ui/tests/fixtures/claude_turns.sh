@@ -2,7 +2,7 @@
 # Stands in for an assistant whose turns end as the message asks, so that a test can steer them through the message and through files
 # in the folder. Each message it is given is noted, whole in `received` and its text alone in `sent.log`:
 # `long` answers with a tall reply, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
-# and `gated` wait for `go` and then fail or complete, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
+# and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
 # completes after a short wait, which leaves the test time to queue a message or to scroll.
 
 # One finished turn: `false` for success, `true` for an error.
@@ -60,6 +60,11 @@ while read -r line; do
         # Runs until it is stopped.
         *hold*) ;;
         *refuse*) await go; result true ;;
+        *describe*)
+          echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls","description":"Look around"}}]}}'
+          await go
+          result false
+          ;;
         *gated*) await go; result false ;;
         *deaf*)
           # Nothing more can be written to it from here on, as with an assistant that hung up.

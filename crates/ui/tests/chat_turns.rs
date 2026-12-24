@@ -374,6 +374,48 @@ fn with_a_queued_message(first: &str, cx: &mut TestAppContext) -> Desk {
   desk
 }
 
+/// Whether an element with this id is drawn in the conversation.
+fn has(desk: &Desk, id: &'static str, cx: &mut TestAppContext) -> bool {
+  cx.update_window(desk.handle(), |_, window, cx| {
+    window.render_frame(cx);
+    window.try_find(id).is_some()
+  })
+  .unwrap()
+}
+
+/// A sent message is changed where it stands, and Enter sends the new words as another message.
+#[gpui_kit::test]
+fn an_edited_message_is_sent_again_from_its_place(cx: &mut TestAppContext) {
+  let mut desk = Desk::new(&stand_in());
+  desk.open(cx);
+  cx.dispatch_action(desk.handle(), ws_ui::NewThread);
+  draw(cx);
+  desk.say("original", cx);
+  wait(cx, "the end of the turn", |_| desk.transcript_has("Worked"));
+  cx.update_window(desk.handle(), |_, window, cx| window.click("chat-edit-0", cx)).unwrap();
+  draw(cx);
+  assert!(has(&desk, "chat-editing", cx));
+  desk.say(" changed", cx);
+  wait(cx, "the changed message", |_| desk.received() == 2);
+  let sent = fs::read_to_string(desk.project.join("sent.log")).unwrap();
+  assert!(sent.lines().last().is_some_and(|line| line.contains("original") && line.contains("changed")), "{sent}");
+  assert!(!has(&desk, "chat-editing", cx));
+}
+
+/// While a tool runs, the end of the work says what it is for.
+#[gpui_kit::test]
+fn a_running_tool_has_a_line_of_its_own(cx: &mut TestAppContext) {
+  let mut desk = Desk::new(&stand_in());
+  desk.open(cx);
+  cx.dispatch_action(desk.handle(), ws_ui::NewThread);
+  draw(cx);
+  desk.say("describe", cx);
+  wait(cx, "the running tool", |cx| has(&desk, "chat-running", cx));
+  fs::write(desk.project.join("go"), "").unwrap();
+  wait(cx, "the end of the turn", |_| desk.transcript_has("Worked"));
+  assert!(!has(&desk, "chat-running", cx));
+}
+
 /// A turn that completes sends the queued message on its own.
 #[gpui_kit::test]
 fn a_completed_turn_sends_the_queued_message(cx: &mut TestAppContext) {

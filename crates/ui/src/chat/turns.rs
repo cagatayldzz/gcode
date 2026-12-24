@@ -3,6 +3,7 @@
 use super::*;
 use crate::attachment_marks::Kind;
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
+use crate::tool_steps::{self, ToolKind};
 use gpui_kit::component::shimmer::ShimmerText;
 
 /// One round of the dots that say the assistant is busy.
@@ -384,7 +385,9 @@ impl Chat {
   pub(super) fn render_thought(&self, at: usize, text: String, live: bool, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let open = live || self.open_thoughts.contains(&at);
-    let preview = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().to_string();
+    // The preview is plain text, so the marks of a heading or of bold words are left out.
+    let first = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
+    let preview = first.trim_start_matches(['#', ' ']).replace("**", "");
     let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), "icons/brain.svg", cx)
       .child(div().flex_1().min_w_0().truncate().child(if open { "Thought".to_string() } else { preview }))
       .when(!live, |row| row.on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx))));
@@ -400,13 +403,30 @@ impl Chat {
     h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(ShimmerText::new("Thinking")).into_any_element()
   }
 
-  /// The tool that runs now: what it is for where the assistant said so, and else what it was asked to do.
+  /// The words of one tool call. What the assistant said a command is for stands alone; else a verb says what was done, followed
+  /// by what it was done to, with commands and patterns in the code font.
+  fn tool_words(&self, id: &str, name: &str, summary: &str, running: bool, cx: &App) -> Div {
+    let words = h_flex().flex_1().min_w_0().gap_1p5().items_center();
+    if let Some(about) = self.conversation.about.get(id) {
+      let about = about.clone();
+      return words.child(div().min_w_0().truncate().map(|line| match running {
+        true => line.child(ShimmerText::new(about)),
+        false => line.child(about),
+      }));
+    }
+    let verb = tool_steps::verb(name, running);
+    let target = tool_steps::target(name, summary, &self.conversation.folder);
+    let code = matches!(ToolKind::of(name), ToolKind::Command | ToolKind::Search);
+    words
+      .child(div().flex_none().font_weight(FontWeight::MEDIUM).map(|line| match running {
+        true => line.child(ShimmerText::new(verb)),
+        false => line.child(verb),
+      }))
+      .child(div().min_w_0().truncate().when(code, |line| line.font_family(cx.theme().mono_font_family.clone())).child(target))
+  }
+
+  /// The tool that runs now, under the mark of its kind.
   fn render_running(&self, id: &str, name: &str, summary: &str, cx: &App) -> AnyElement {
-    let what = match &self.conversation.about {
-      Some((tool, about)) if tool == id => about.clone(),
-      _ if name == "Bash" => "Running a command".to_string(),
-      _ => format!("{name} {}", summary.split_whitespace().collect::<Vec<_>>().join(" ")),
-    };
     h_flex()
       .id("chat-running")
       .test_support()
@@ -415,8 +435,8 @@ impl Chat {
       .items_center()
       .text_size(FONT_SIZE_SM)
       .text_color(cx.theme().muted_foreground)
-      .child(Icon::empty().path("icons/terminal.svg").size_3p5().flex_none())
-      .child(div().min_w_0().truncate().child(ShimmerText::new(what)))
+      .child(Icon::empty().path(ToolKind::of(name).icon()).size_3p5().flex_none())
+      .child(self.tool_words(id, name, summary, true, cx))
       .into_any_element()
   }
 
@@ -458,36 +478,63 @@ impl Chat {
       })
   }
 
-  /// Tools used one after the other: one line saying how many, unfolding to what each was asked to do.
+  /// Tools used one after the other. One alone says what it did and unfolds to what it was asked; several are summed up by kind
+  /// and unfold to a line each.
   pub(super) fn render_tools(&self, at: usize, tools: &[&Item], cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    let danger = cx.theme().danger;
     let open = self.open_thoughts.contains(&at);
-    let commands = tools.iter().all(|item| matches!(item, Item::Tool { name, .. } if name == "Bash"));
-    let what = match (commands, tools.len()) {
-      (true, 1) => "Ran 1 command".to_string(),
-      (true, count) => format!("Ran {count} commands"),
-      (false, 1) => "Used 1 tool".to_string(),
-      (false, count) => format!("Used {count} tools"),
-    };
-    let head = Self::fold_line(SharedString::from(format!("chat-tools-{at}")), "icons/terminal.svg", cx)
-      .child(what)
-      .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
-      .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
-    let rows = tools.iter().filter_map(|item| match item {
-      Item::Tool { name, summary, failed, .. } => Some(
-        h_flex()
-          .min_h_6()
-          .pl(rems(1.375))
-          .gap_2()
-          .items_center()
-          .text_size(FONT_SIZE_SM)
-          .text_color(if *failed { cx.theme().danger } else { muted })
-          .children((name != "Bash").then(|| div().flex_none().font_weight(FontWeight::MEDIUM).child(name.clone())))
-          .child(div().flex_1().min_w_0().truncate().child(summary.split_whitespace().collect::<Vec<_>>().join(" "))),
-      ),
-      _ => None,
+    let calls: Vec<(&str, &str, &str, bool)> = tools
+      .iter()
+      .filter_map(|item| match item {
+        Item::Tool { id, name, summary, failed, .. } => Some((id.as_str(), name.as_str(), summary.as_str(), *failed)),
+        _ => None,
+      })
+      .collect();
+    let failed = calls.iter().filter(|call| call.3).count();
+    let chevron = Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none();
+    let id = SharedString::from(format!("chat-tools-{at}"));
+    let head = match calls.as_slice() {
+      [(call, name, summary, _)] => Self::fold_line(id, ToolKind::of(name).icon(), cx)
+        .child(self.tool_words(call, name, summary, false, cx).flex_initial())
+        .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child("Failed"))),
+      _ => {
+        let (icon, words) = tool_steps::group(&calls.iter().map(|call| (call.1, call.2)).collect::<Vec<_>>());
+        Self::fold_line(id, icon, cx)
+          .child(div().min_w_0().truncate().child(words))
+          .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(format!("{failed} failed"))))
+      }
+    }
+    .child(chevron)
+    .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
+    let details = open.then(|| match calls.as_slice() {
+      // The line above already says what one call did, so only what it was asked is left to show.
+      [(_, _, summary, _)] => div()
+        .ml(rems(1.375))
+        .px_2p5()
+        .py_1()
+        .rounded_md()
+        .bg(cx.theme().foreground.opacity(0.05))
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_size(FONT_SIZE_SM)
+        .text_color(muted)
+        .child(summary.to_string())
+        .into_any_element(),
+      _ => v_flex()
+        .pl(rems(1.375))
+        .children(calls.iter().map(|&(call, name, summary, failed)| {
+          h_flex()
+            .min_h_6()
+            .gap_2()
+            .items_center()
+            .text_size(FONT_SIZE_SM)
+            .text_color(if failed { danger } else { muted })
+            .child(Icon::empty().path(ToolKind::of(name).icon()).size_3().flex_none())
+            .child(self.tool_words(call, name, summary, false, cx))
+        }))
+        .into_any_element(),
     });
-    v_flex().child(head).when(open, |column| column.children(rows)).into_any_element()
+    v_flex().gap_1().child(head).children(details).into_any_element()
   }
 
   /// The line over the latest steps of running work: how many came before them, which it shows or folds again.

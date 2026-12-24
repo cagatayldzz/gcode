@@ -70,6 +70,7 @@ mod pull_request_review;
 mod shortcut_editor;
 mod sticky_scroll;
 pub mod strings;
+// The wording of tool steps in a conversation, public for its tests.
 mod structured_view;
 // The wording of tool steps in a conversation, public for its tests.
 pub mod tool_steps;
