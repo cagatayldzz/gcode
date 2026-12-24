@@ -154,10 +154,11 @@ impl Workspace {
         cx.notify();
       }
       ChatEvent::DetailsOpened => this.watch_card_changes(chat, cx),
+      // The diff opens in the panel beside the conversation, so that reviewing does not leave it.
       ChatEvent::Review => {
         let project = chat.read(cx).conversation.project.clone();
-        this.enter_chat_project(project, window, cx);
-        this.select_sidebar_tab(SidebarTab::Git, window, cx);
+        this.open_chat_project(project, window, cx);
+        this.open_side_diff(window, cx);
       }
       ChatEvent::Aside(message) => this.bring_back(chat.clone(), message.clone(), window, cx),
       ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),

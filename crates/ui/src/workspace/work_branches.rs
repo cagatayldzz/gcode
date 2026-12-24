@@ -863,6 +863,8 @@ impl Workspace {
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
     let (branch, base) = (target.name.clone(), target.base.clone());
+    // The branch is removed once merged, as one merged on the service's own pages is.
+    let (merged_branch, named) = (target.clone(), conversation.branch_named);
     self.run_branch_job(
       id,
       move || {
@@ -886,7 +888,10 @@ impl Workspace {
         match refused {
           Some(error) if ws_git::remote_conflicts(&folder, &branch, &base).map_or(true, |files| files.is_empty()) => Err(error.to_string()),
           Some(_) => Ok(false),
-          None => Ok(true),
+          None => {
+            clean_up(&folder, &merged_branch, named);
+            Ok(true)
+          }
         }
       },
       move |this, merged, window, cx| {

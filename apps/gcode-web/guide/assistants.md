@@ -31,6 +31,9 @@ on by default), its changes are committed there when a turn ends and wait for yo
 Both need a [connected account](./accounts.md) for the repository. **Merge each turn by itself**, off by default, does both without
 asking and without waiting for checks. If a change may hold a secret, nothing is committed until you decide.
 
+**Changes** in a thread's details, and **Review changes** under a turn, show the diff of the project's folder in the panel beside
+the conversation.
+
 ## Restoring files
 
 Before each message is sent, the files of a Git project that are not ignored are saved. **Restore files to before this message**, on
