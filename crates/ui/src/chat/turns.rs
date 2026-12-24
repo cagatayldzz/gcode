@@ -635,7 +635,7 @@ impl Chat {
     ))
   }
 
-  /// The pictures and videos of a sent message as one rounded block: a single one is large, several sit side by side in rows of two
+  /// The pictures and videos of a sent message as one rounded block: a single one is the largest tile, several sit side by side in rows of two
   /// or three. Each comes with its place among all attachments, which is the number of its mark.
   pub(super) fn render_gallery(&self, at: usize, media: Vec<(usize, PathBuf)>, numbered: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
     if media.is_empty() {
@@ -649,7 +649,8 @@ impl Chat {
       _ => 3,
     };
     let (width, height) = match columns {
-      1 => (GALLERY_WIDTH, GALLERY_WIDTH * 0.7),
+      // A single one stays narrower than the block of several, so that it does not take over the conversation.
+      1 => (GALLERY_WIDTH * 0.75, GALLERY_WIDTH * 0.5),
       2 => (GALLERY_WIDTH / 2., GALLERY_WIDTH * 0.35),
       _ => (GALLERY_WIDTH / 3., GALLERY_WIDTH * 0.3),
     };
