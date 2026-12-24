@@ -200,7 +200,7 @@ impl RenderOnce for Preview {
       true => framed_picture(path, window, cx),
       false => img(path).size_full().object_fit(ObjectFit::Cover).into_any_element(),
     };
-    match Kind::of(&self.path) {
+    match Kind::drawn(&self.path) {
       Kind::Image => still(self.path, window, cx),
       Kind::Video => {
         let frame = window.use_asset::<VideoFrame>(&self.path, cx).flatten();
@@ -239,7 +239,7 @@ pub(crate) struct PreviewCard {
 impl RenderOnce for PreviewCard {
   /// Pictures and videos are shown larger than the icon of a file, which says nothing more when it is big.
   fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-    let media = matches!(Kind::of(&self.path), Kind::Image | Kind::Video);
+    let media = matches!(Kind::drawn(&self.path), Kind::Image | Kind::Video);
     let name = display_name(&self.path);
     let preview = div().rounded_sm().overflow_hidden().child(Preview::new(self.path));
     v_flex()
@@ -325,7 +325,7 @@ pub(crate) fn tile(
 ) -> impl IntoElement {
   let id = SharedString::from(format!("{id_prefix}-attachment-{}", path.display()));
   let group = id.clone();
-  let kind = Kind::of(path);
+  let kind = Kind::drawn(path);
   let name = SharedString::from(display_name(path));
   let openable = open.is_some();
   // A picture that opens says so under the pointer; a video has its play mark already and the others only take the click.
@@ -419,7 +419,7 @@ pub(crate) fn sync_tokens(input: &Entity<TextareaState>, attachments: &[PathBuf]
     let mut content = InputContent::new(text.clone());
     for mark in find(&text) {
       // A number typed by hand that names nothing, or something else, stays plain text.
-      let Some(path) = attachments.get(mark.number - 1).filter(|path| Kind::of(path) == mark.kind) else { continue };
+      let Some(path) = attachments.get(mark.number - 1).filter(|path| Kind::drawn(path) == mark.kind) else { continue };
       let token = InlineToken::new(path.display().to_string(), text[mark.range.clone()].to_string());
       if let Ok(with) = content.clone().with_token(mark.range, token) {
         content = with;
@@ -468,7 +468,7 @@ pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], c
   let marked: Vec<_> = find(&words)
     .into_iter()
     .filter_map(|mark| {
-      let path = attachments.get(mark.number - 1).filter(|path| Kind::of(path) == mark.kind)?;
+      let path = attachments.get(mark.number - 1).filter(|path| Kind::drawn(path) == mark.kind)?;
       Some((mark.range, path.clone()))
     })
     .collect();

@@ -707,10 +707,25 @@ impl Workspace {
       window.push_notification(crate::failure(tr("gitToolsOpenGitProjectSee")), cx);
       return;
     };
-    let listed = match ws_git::submodules(&root) {
-      Ok(listed) => listed,
-      Err(error) => return window.push_notification(crate::failure(error), cx),
-    };
+    // Git looks into every submodule, so the list is read off the interface thread and the dialog opens with it.
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::submodules(&root) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let listed = work.await;
+      let _ = this.update_in(cx, |this, window, cx| match listed {
+        // Another project may be open by now, and its window is not the place for this list.
+        Ok(listed) if this.projects.active.as_ref() == Some(&root) => this.open_submodules_dialog(root, listed, window, cx),
+        Ok(_) => {}
+        Err(error) => window.push_notification(crate::failure(error), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// Shows the submodules that were read for the repository at `root`.
+  fn open_submodules_dialog(&mut self, root: PathBuf, listed: Vec<ws_git::SubmoduleInfo>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
     window.open_dialog(cx, move |dialog, _, cx| {
       let muted = cx.theme().muted_foreground;

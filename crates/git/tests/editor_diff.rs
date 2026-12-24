@@ -1,7 +1,7 @@
 //! Exercises editor diff actions against Git and checks that stale selections are rejected.
 
 use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, process::Command};
-use ws_git::editor_diff::{apply_editor_hunk, editor_diff, HunkAction};
+use ws_git::editor_diff::{apply_editor_hunk, diff_stamp, editor_diff, HunkAction};
 
 fn git(root: &Path, args: &[&str]) -> String {
   let result = Command::new("git")
@@ -46,4 +46,24 @@ fn block_operations_leave_other_changes_intact_and_reject_a_stale_preview() {
   assert_eq!(fs::read_to_string(&path).unwrap(), original.replace("line 2\n", "first change\n"));
   assert_ne!(fs::metadata(&path).unwrap().permissions().mode() & 0o111, 0);
   fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_diff_stamp_changes_with_the_index_and_the_commit_only() {
+  let folder = tempfile::tempdir().unwrap();
+  let root = folder.path();
+  git(root, &["init"]);
+  let path = root.join("code.txt");
+  fs::write(&path, "one\n").unwrap();
+  git(root, &["add", "code.txt"]);
+  git(root, &["commit", "-m", "Initial"]);
+  let committed = diff_stamp(&path).unwrap();
+  // Writing the file alone changes nothing the stamp covers: the editor compares its buffer itself.
+  fs::write(&path, "one\ntwo\n").unwrap();
+  assert_eq!(diff_stamp(&path).unwrap(), committed);
+  git(root, &["add", "code.txt"]);
+  let staged = diff_stamp(&path).unwrap();
+  assert_ne!(staged, committed);
+  git(root, &["commit", "-m", "Second"]);
+  assert_ne!(diff_stamp(&path).unwrap(), staged);
 }

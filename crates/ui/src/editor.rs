@@ -304,6 +304,8 @@ pub(crate) struct EditorPanel {
   svg_source: std::collections::HashSet<PathBuf>,
   /// The Markdown tabs that show their formatted text beside the source.
   markdown_preview: std::collections::HashSet<PathBuf>,
+  /// How often a Markdown preview was opened here: its images are looked up again each time.
+  markdown_previews_opened: u64,
   /// The tree or table views shown beside the source of JSON, CSV and TSV tabs.
   structured_preview: HashMap<PathBuf, Entity<StructuredView>>,
   /// The versions saving replaced, for the profile of this editor.
@@ -504,6 +506,7 @@ impl EditorPanel {
       images: HashMap::new(),
       svg_source: std::collections::HashSet::new(),
       markdown_preview: std::collections::HashSet::new(),
+      markdown_previews_opened: 0,
       structured_preview: HashMap::new(),
       history: None,
       saved: HashMap::new(),

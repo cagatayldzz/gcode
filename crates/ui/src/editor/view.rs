@@ -85,14 +85,12 @@ impl EditorPanel {
         return Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child(note))).into_any_element();
       }
       let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+      let opened = self.markdown_previews_opened;
       TextView::markdown(SharedString::from(format!("markdown-preview-{}", path.display())), text.to_string())
         .selectable(true)
         .scrollable(true)
         // Images come only from the document's own folder; anything else is left unresolved rather than fetched.
-        .image_source(move |uri| {
-          let file = markdown_safety::local_image(&folder, uri.as_ref()).unwrap_or_default();
-          ImageSource::Resource(Resource::Path(file.into()))
-        })
+        .image_source(move |uri| markdown_safety::image_source(folder.clone(), uri.to_string(), opened))
         .on_link_click(|url, _, _, cx| {
           if markdown_safety::is_safe_link(url) {
             cx.open_url(url);
@@ -105,6 +103,7 @@ impl EditorPanel {
         cx.listener(move |this, _, _, cx| {
           if !this.markdown_preview.remove(&path) {
             this.markdown_preview.insert(path.clone());
+            this.markdown_previews_opened += 1;
           }
           cx.notify();
         }),
