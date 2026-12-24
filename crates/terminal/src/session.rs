@@ -38,6 +38,25 @@ pub enum SessionEvent {
   ClipboardStore(String),
   /// The shell exited.
   Exit(Option<i32>),
+  /// [`Session::input_state`] changed.
+  InputState,
+}
+
+/// Whether what is typed reaches the program. Only a shell of the session host can be anything but `Open`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputState {
+  #[default]
+  Open,
+  /// The host refused input, which was not delivered. Later input is discarded until [`Session::resume_input`].
+  Refused,
+  /// No answer came for input, which may or may not have arrived. Later input is discarded until [`Session::resume_input`].
+  Unconfirmed,
+  /// Another window has control: input is discarded until [`Session::take_control`].
+  ReadOnly,
+  /// Input still arrives, but the program could not be given the size of this view.
+  WrongSize,
+  /// The session host is gone.
+  Lost,
 }
 
 /// How to start a session.
@@ -285,6 +304,8 @@ pub struct Session {
   pub(crate) exit_code: Arc<Mutex<Option<i32>>>,
   pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
   pub(crate) sender: Link,
+  /// Written by the threads that talk to the session host.
+  pub(crate) input_state: Arc<Mutex<InputState>>,
   pub(crate) palette: Arc<Mutex<Palette>>,
   /// What the shell integration reported.
   pub(crate) commands: Arc<Mutex<CommandLog>>,
@@ -371,6 +392,7 @@ impl Session {
       exit_code: proxy.exit_code.clone(),
       term,
       sender,
+      input_state: Arc::default(),
       palette,
       commands,
       secrets,
@@ -482,6 +504,27 @@ impl Session {
     self.sender.input(bytes.into());
     // Typing returns the view to the live output.
     self.term.lock().scroll_display(Scroll::Bottom);
+  }
+
+  /// Whether input reaches the program.
+  pub fn input_state(&self) -> InputState {
+    *self.input_state.lock().unwrap_or_else(|error| error.into_inner())
+  }
+
+  /// Accepts input again after some was not delivered. What was typed in between stays discarded.
+  pub fn resume_input(&self) {
+    #[cfg(unix)]
+    if let Link::Hosted(sender) = &self.sender {
+      let _ = sender.send(crate::hosted::Request::Resume);
+    }
+  }
+
+  /// Takes a hosted terminal back from the window that has control of it.
+  pub fn take_control(&self) {
+    #[cfg(unix)]
+    if let Link::Hosted(sender) = &self.sender {
+      let _ = sender.send(crate::hosted::Request::TakeControl);
+    }
   }
 
   /// Sends a report the program asked for, such as a mouse event, without leaving the history view.

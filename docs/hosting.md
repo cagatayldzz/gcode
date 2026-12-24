@@ -165,7 +165,10 @@ name and before any request ("Using reviews with GitLab is not available yet.").
 
 Settings → Git accounts lists, under each account, what works with its service and what does not. The pull request dialog asks the
 service beforehand whether the token may open one and says which permission is missing, and the review dialog does the same before a
-verdict can be sent. Whether a token may rerun or cancel a workflow run cannot be asked without doing it, so the confirmation names the
+verdict can be sent. The Code Review panel does the same for issues and pull requests
+(`write_access`: an issue without a title and an empty pull request, which the service refuses either way; on Azure DevOps with
+`validateOnly`). A refused action is explained on the page and not sent. The answer is kept for 10 minutes when everything is allowed,
+otherwise for 1 minute, and **Check again** drops it. Whether a token may rerun or cancel a workflow run cannot be asked without doing it, so the confirmation names the
 permission it needs. `repository_boards` reads GitHub Projects with
 the two queries in `crates/hosting/src/queries/`; a token without the `read:project` permission is answered with that sentence. The
 Code Review panel reaches it through `Host::boards`: **Show projects** on an issue lists the boards it is on with its status, the button in

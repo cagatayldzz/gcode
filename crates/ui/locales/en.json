@@ -939,6 +939,8 @@
   "panelViewOpenProjectKeep": "Open a project to keep data for it.",
   "commonProjectNo": "This project has no repository on a connected account.",
   "commonTokenAccount": "The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.",
+  "panelViewTokenMayNotIssues": "This token may not change issues here. Give it {}.",
+  "panelViewTokenMayNotPulls": "This token may not change pull requests here. Give it {}.",
   "panelViewReadImageFailed": "Could not read the image: {error}",
   "panelViewNothingSelected": "Nothing selected",
   "pasteImageReadPastedFailed": "Could not read the pasted image: {error}",
@@ -2892,5 +2894,17 @@
   "sideDiffNoStaged": "No staged changes.",
   "sideDiffNoUnstaged": "No unstaged changes.",
   "issueStagesNotMoved": "Could not move issue #{issue} to {status}: {error}",
-  "issueStagesNotLinked": "Branch {branch} was not linked to issue #{issue}: {error}"
+  "issueStagesNotLinked": "Branch {branch} was not linked to issue #{issue}: {error}",
+  "terminalInputRefused": "Some input was not delivered",
+  "terminalInputRefusedAdvice": "The terminal refused it, and what you type now is discarded. Check the line for missing text before you resume.",
+  "terminalInputUnconfirmed": "Some input may not have been delivered",
+  "terminalInputUnconfirmedAdvice": "The session host did not confirm it, so it was not sent again. Check what arrived before you resume.",
+  "terminalResumeInput": "Resume typing",
+  "terminalReadOnly": "Read-only: another window controls this terminal",
+  "terminalReadOnlyAdvice": "What you type here is discarded until you take control back.",
+  "terminalTakeControl": "Take control",
+  "terminalWrongSize": "The terminal could not be resized",
+  "terminalWrongSizeAdvice": "The program still uses the earlier size. Resize the pane to try again.",
+  "terminalHostLost": "The session host stopped",
+  "terminalHostLostAdvice": "Input can no longer reach this terminal's program. Close it and open a new one."
 }

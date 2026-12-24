@@ -10,6 +10,7 @@ use alacritty_terminal::{
   vte::ansi::Processor,
 };
 use std::{
+  io::ErrorKind,
   os::unix::fs::PermissionsExt as _,
   path::PathBuf,
   time::{Duration, Instant},
@@ -159,8 +160,8 @@ fn one_client_at_a_time_types_and_sizes() {
   let id = first.create(&script("read line; echo \"got $line\"; stty size")).unwrap();
   assert!(first.attach(id, true).unwrap().control);
   assert!(!second.attach(id, true).unwrap().control);
-  assert!(second.input(id, b"no\r").is_err());
-  assert!(second.resize(id, 50, 10).is_err());
+  assert_eq!(second.input(id, b"no\r").unwrap_err().kind(), ErrorKind::PermissionDenied);
+  assert_eq!(second.resize(id, 50, 10).unwrap_err().kind(), ErrorKind::PermissionDenied);
   second.take_control(id).unwrap();
   loop {
     match first.events().recv_timeout(Duration::from_secs(5)).expect("told about the loss of control") {

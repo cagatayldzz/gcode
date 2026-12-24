@@ -36,6 +36,16 @@ pub struct Board {
   pub status: String,
 }
 
+/// What the account may not change in the open project's repository: why, when the app knows that the service would refuse it, and
+/// `None` when it is allowed or cannot be told beforehand.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WriteRefusals {
+  /// Creating and changing issues (work items on Azure DevOps).
+  pub issues: Option<String>,
+  /// Changing pull requests.
+  pub pulls: Option<String>,
+}
+
 /// What an extension may ask the app to do for the open project. A project the user did not trust is denied every capability that
 /// reaches outside the extension's own data, and the extension is told how to ask for trust instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +100,12 @@ pub trait Host: Send + Sync {
   /// account settings without reading the text of the failure.
   fn credential_refused(&self) -> bool {
     false
+  }
+
+  /// What the account's token is known not to allow, so a panel can say so before an action is tried. It may ask the service, so
+  /// it is called off the interface thread like a request. Since contract 1.5.
+  fn write_refusals(&self) -> WriteRefusals {
+    WriteRefusals::default()
   }
 
   /// The project boards linked to the open project's repository, or with `issue` the boards that issue is on. Since contract 1.1.

@@ -59,9 +59,9 @@ impl Provider {
         permissions: &[
           ("Contents: Read and write", "clone, fetch, pull and push"),
           ("Pull requests: Read and write", "list and open pull requests"),
-          ("Issues: Read and write", "list, publish, and manage issues with the Issues extension"),
+          ("Issues: Read and write", "list, publish, and manage issues with the Code Review extension"),
           ("Actions: Read and write", "read workflow runs and logs, rerun and cancel them"),
-          ("Projects: Read-only", "optional: show GitHub Projects in the Issues extension"),
+          ("Projects: Read-only", "optional: show GitHub Projects in the Code Review extension"),
           ("Metadata: Read-only", "added automatically"),
         ],
         note: "Choose the repositories the token may use (All repositories, or only the ones you work on). A classic token needs the `repo` scope instead, and `read:project` for Projects.",
@@ -73,7 +73,10 @@ impl Provider {
       },
       Self::AzureDevOps => TokenGuide {
         place: "Azure DevOps → User settings → Personal access tokens → New Token.",
-        permissions: &[("Code: Read & write", "list repositories, clone, push, and list and open pull requests")],
+        permissions: &[
+          ("Code: Read & write", "list repositories, clone, push, and list and open pull requests"),
+          ("Work Items: Read & write", "optional: work items in the Code Review extension"),
+        ],
         note: "Under Organization choose your organization, not \"All accessible organizations\": tokens for all organizations stop working on December 1, 2026. Pick Custom defined to see the Code scope.",
       },
     }
@@ -94,6 +97,15 @@ impl Provider {
       Self::GitHub => "Pull requests: Read and write (or the `repo` scope)",
       Self::GitLab => "the `api` scope",
       Self::AzureDevOps => "Code: Read & write",
+    }
+  }
+
+  /// The permission creating and changing issues (work items on Azure DevOps) needs, as the service names it.
+  pub fn issue_permission(self) -> &'static str {
+    match self {
+      Self::GitHub => "Issues: Read and write (or the `repo` scope)",
+      Self::GitLab => "the `api` scope",
+      Self::AzureDevOps => "Work Items: Read & write",
     }
   }
 

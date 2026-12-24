@@ -24,8 +24,8 @@ use std::{
   time::Duration,
 };
 use ws_terminal::{
-  encode_key, encode_mouse, paste_bytes, Modes, Modifiers as TermModifiers, MouseAction, MouseButton as TermButton, MouseEvent as TermMouse, Palette,
-  Rgb, Session, SessionEvent, SessionOptions, SshFailure,
+  encode_key, encode_mouse, paste_bytes, InputState, Modes, Modifiers as TermModifiers, MouseAction, MouseButton as TermButton,
+  MouseEvent as TermMouse, Palette, Rgb, Session, SessionEvent, SessionOptions, SshFailure,
 };
 
 mod view;
@@ -440,34 +440,41 @@ impl Terminal {
 
   /// The notice over a failed connection, with the reason and what can be done.
   fn ssh_notice(&self, failure: SshFailure, cx: &mut Context<Self>) -> impl IntoElement {
-    let theme = colors(cx);
-    v_flex()
-      .id("ssh-notice")
-      .absolute()
-      .bottom_2()
-      .left_2()
-      .right_2()
+    let buttons = h_flex()
       .gap_2()
-      .p_3()
-      .rounded_md()
-      .border_1()
-      .border_color(theme.deleted)
-      .bg(cx.theme().popover)
-      .occlude()
-      .child(Label::new(failure.reason).text_size(crate::theme::FONT_SIZE))
-      .child(Label::new(failure.advice).text_size(crate::theme::FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
       .child(
-        h_flex()
-          .gap_2()
-          .child(
-            Button::new("ssh-reconnect")
-              .small()
-              .primary()
-              .label(tr("commonReconnect"))
-              .on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))),
-          )
-          .child(Button::new("ssh-close").small().label(tr("commonClose")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close)))),
+        Button::new("ssh-reconnect")
+          .small()
+          .primary()
+          .label(tr("commonReconnect"))
+          .on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))),
       )
+      .child(Button::new("ssh-close").small().label(tr("commonClose")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close))));
+    notice("ssh-notice", colors(cx).deleted, failure.reason, failure.advice, cx).bottom_2().child(buttons)
+  }
+
+  /// The notice of input that does not reach the program; `None` while it does.
+  fn input_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    let (title, advice, button) = match self.session.input_state() {
+      InputState::Open => return None,
+      InputState::Refused => ("terminalInputRefused", "terminalInputRefusedAdvice", Some("terminalResumeInput")),
+      InputState::Unconfirmed => ("terminalInputUnconfirmed", "terminalInputUnconfirmedAdvice", Some("terminalResumeInput")),
+      InputState::ReadOnly => ("terminalReadOnly", "terminalReadOnlyAdvice", Some("terminalTakeControl")),
+      InputState::WrongSize => ("terminalWrongSize", "terminalWrongSizeAdvice", None),
+      InputState::Lost => ("terminalHostLost", "terminalHostLostAdvice", None),
+    };
+    let button = button.map(|label| {
+      h_flex().child(Button::new("terminal-input-action").small().primary().label(tr(label)).on_click(cx.listener(|this, _, window, cx| {
+        match this.session.input_state() {
+          InputState::ReadOnly => this.session.take_control(),
+          _ => this.session.resume_input(),
+        }
+        // Typing goes on where it was.
+        this.focus_handle.focus(window, cx);
+      })))
+    });
+    // At the top, so that the prompt and what was typed there stay in sight.
+    Some(notice("terminal-input-notice", colors(cx).modified, tr(title), tr(advice), cx).top_2().children(button))
   }
 
   /// The last line on the screen, to follow a running command from elsewhere.
@@ -598,6 +605,8 @@ impl Terminal {
       // A terminal that was not drawn since the last request is not on screen: asking again would only redraw the window.
       SessionEvent::Wakeup if std::mem::replace(&mut self.awaiting_draw, true) => return,
       SessionEvent::Wakeup => {}
+      // The notice is read from the session when the terminal is drawn.
+      SessionEvent::InputState => {}
       SessionEvent::Bell => return,
       SessionEvent::Title(title) => self.title = title.into(),
       SessionEvent::Directory(path) => self.directory = Some(path),
@@ -714,6 +723,24 @@ impl Focusable for Terminal {
   fn focus_handle(&self, _: &App) -> FocusHandle {
     self.focus_handle.clone()
   }
+}
+
+/// A box over the terminal that says what is wrong with it; the caller places it and adds what can be done.
+fn notice(id: &'static str, accent: Hsla, title: impl Into<SharedString>, advice: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+  v_flex()
+    .id(id)
+    .absolute()
+    .left_2()
+    .right_2()
+    .gap_2()
+    .p_3()
+    .rounded_md()
+    .border_1()
+    .border_color(accent)
+    .bg(cx.theme().popover)
+    .occlude()
+    .child(Label::new(title.into()).text_size(crate::theme::FONT_SIZE))
+    .child(Label::new(advice.into()).text_size(crate::theme::FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
 }
 
 /// ANSI 0–15 from GitHub Dark Default, in terminal index order.
