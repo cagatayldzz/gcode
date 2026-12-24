@@ -86,7 +86,8 @@ def make_finding(key, priority, category, title, why, evidence, tasks, done, pat
 def collect_findings():
     """Collect only reproducible findings with a concrete remediation path."""
     findings = []
-    sha = command(["git", "rev-parse", "HEAD"])[1].strip()
+    sha_result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
+    sha = sha_result.stdout.strip()
     print(f"Audited main commit: {sha}")
     # A shallow checkout has no parent, so inspect the current commit directly.
     status, output = command(["git", "diff-tree", "--check", "--root", "-r", "HEAD"])
