@@ -2,7 +2,7 @@
 //! a new issue.
 
 use crate::{key, Order, Participation, ReviewPanel, Scope, Status};
-use ws_extensions::{ago, ButtonStyle, Entry, Gap, ItemAction, MenuEntry, Moment, Node, Provider, TextStyle, Tone, NOT_TRUSTED};
+use ws_extensions::{ago, ButtonStyle, Entry, Gap, ItemAction, MenuEntry, Node, Post, Provider, TextStyle, Tone, NOT_TRUSTED};
 use ws_tracker::Service;
 
 /// The label of the button that starts a new one.
@@ -374,98 +374,118 @@ fn prose(body: &str, empty: &str) -> Node {
   }
 }
 
-/// A comment: who wrote it and when, over its text, with the buttons that change or delete it. Deleting asks first.
-fn comment(panel: &ReviewPanel, comment: &crate::Comment) -> Node {
-  let asking = panel.deleting_comment.as_deref() == Some(comment.id.as_str());
-  let actions = if asking {
-    Node::row([
-      label("Delete this comment?", TextStyle::Small, Tone::Danger),
-      button("comment-delete-yes", "Delete", ButtonStyle::Outline),
-      button("comment-delete-no", "Keep", ButtonStyle::Ghost),
-    ])
-  } else {
-    Node::row([
-      icon_button(&format!("comment-edit-{}", comment.id), "icons/pencil.svg", "Edit comment"),
-      icon_button(&format!("comment-delete-{}", comment.id), "icons/trash.svg", "Delete comment"),
-    ])
-  };
-  Node::column([
-    Node::row([label(byline(&comment.author, &comment.created, "commented"), TextStyle::Small, Tone::Muted), actions.gap(Gap::Small)]).between(),
-    prose(&comment.body, "No description provided."),
-    Node::divider(),
-  ])
-  .gap(Gap::Small)
-}
-
-/// The place to write under an issue: a new comment, or the new text of the comment that is being changed, and the buttons that send it.
-fn composer(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
-  let editing = panel.editing_comment.is_some();
-  let mut buttons = vec![button("comment", if editing { "Save comment" } else { "Comment" }, ButtonStyle::Primary)];
-  if editing {
-    buttons.push(button("comment-cancel", "Cancel", ButtonStyle::Outline));
-  } else {
-    // Closing and reopening can carry the comment, as `gh issue close --comment` does.
-    buttons.push(button("toggle-comment", if issue.open { "Close with comment" } else { "Reopen with comment" }, ButtonStyle::Outline));
-  }
-  Node::column([
-    Node::heading(if editing { "Edit comment" } else { "Add a comment" }, ""),
-    Node::input(panel.comment_field()).placeholder("Leave a comment").lines(5).value(panel.comment_text.clone()),
-    Node::row(buttons).gap(Gap::Small).wrap(),
-  ])
-  .gap(Gap::Small)
-}
-
-/// The buttons that change the item: an issue can be edited, closed with a reason, locked and deleted; a pull request can be closed and
-/// opened again while it is not merged. Deleting asks for a second press.
-fn actions(panel: &ReviewPanel, issue: &crate::Issue) -> Option<Node> {
-  if merged(issue) {
-    return None;
-  }
-  let is_issue = issue.pull.is_none();
-  let service = panel.provider.map(service).filter(|_| is_issue);
-  let mut row = Vec::new();
-  if is_issue {
-    row.push(button("edit-issue", "Edit", ButtonStyle::Outline));
-  }
-  let toggle = match (issue.open, is_issue) {
-    (true, true) => "Close issue",
-    (false, true) => "Reopen issue",
-    (true, false) => "Close pull request",
-    (false, false) => "Reopen pull request",
-  };
-  row.push(button("toggle", toggle, ButtonStyle::Outline));
-  if service.is_some_and(Service::can_lock) {
-    row.push(button("lock", if issue.locked { "Unlock conversation" } else { "Lock conversation" }, ButtonStyle::Outline));
-  }
-  if is_issue && panel.provider == Some(Provider::GitHub) {
-    row.push(button("boards", "Show projects", ButtonStyle::Outline));
-  }
-  if service.is_some_and(Service::can_delete) {
-    if panel.confirm_delete {
-      row.push(label("Delete for good?", TextStyle::Body, Tone::Danger));
-      row.push(button("delete-yes", "Delete", ButtonStyle::Primary));
-      row.push(button("delete-no", "Keep", ButtonStyle::Outline));
-    } else {
-      row.push(button("delete", "Delete", ButtonStyle::Ghost));
-    }
-  }
-  let mut nodes = vec![Node::column(row).gap(Gap::Small)];
-  // The reason is chosen before closing.
-  if issue.open && service.is_some_and(Service::has_close_reasons) {
-    let value = match panel.reason {
-      ws_tracker::Reason::Completed => "completed",
-      ws_tracker::Reason::NotPlanned => "not-planned",
-      ws_tracker::Reason::Duplicate => "duplicate",
-    };
-    nodes.push(
-      Node::column([
-        label("Close as", TextStyle::Small, Tone::Muted),
-        Node::tabs("reason", [("completed", "Completed"), ("not-planned", "Not planned"), ("duplicate", "Duplicate")], value),
+/// A comment: who wrote it and when, over its text, with a menu that changes or deletes it. Deleting asks first.
+fn comment(panel: &ReviewPanel, issue: &crate::Issue, comment: &crate::Comment) -> Node {
+  let mut children = vec![prose(&comment.body, "No description provided.")];
+  if panel.deleting_comment.as_deref() == Some(comment.id.as_str()) {
+    children.push(
+      Node::row([
+        label("Delete this comment?", TextStyle::Small, Tone::Danger),
+        button("comment-delete-yes", "Delete", ButtonStyle::Outline),
+        button("comment-delete-no", "Keep", ButtonStyle::Ghost),
       ])
       .gap(Gap::Small),
     );
   }
-  Some(Node::column(nodes).gap(Gap::Small))
+  Node::post(Post {
+    id: format!("comment-{}", comment.id),
+    author: comment.author.clone(),
+    meta: byline("", &comment.created, "commented"),
+    badge: if comment.author == issue.author { "Author".into() } else { String::new() },
+    menu: vec![
+      MenuEntry::choice(format!("comment-edit-{}", comment.id), "Edit comment", false).icon("icons/pencil.svg"),
+      MenuEntry::choice(format!("comment-delete-{}", comment.id), "Delete comment", false).icon("icons/trash.svg"),
+    ],
+    children,
+  })
+}
+
+/// The description of the item, as the first block of its conversation.
+fn description(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
+  let mut menu = Vec::new();
+  if issue.pull.is_none() {
+    menu.push(MenuEntry::choice("edit-issue", "Edit", false).icon("icons/pencil.svg"));
+  }
+  menu.push(MenuEntry::choice("link", "Copy link", false).icon("icons/link.svg"));
+  menu.push(browser_choice(panel));
+  Node::post(Post {
+    id: "description".into(),
+    author: issue.author.clone(),
+    meta: byline("", &issue.created, "opened"),
+    badge: String::new(),
+    menu,
+    children: vec![prose(&issue.body, "No description provided.")],
+  })
+}
+
+/// The words and icon that open the item on its service.
+fn browser_words(panel: &ReviewPanel) -> (&'static str, &'static str) {
+  if panel.provider == Some(Provider::GitHub) {
+    ("Open on GitHub", "icons/github.svg")
+  } else {
+    ("Open in browser", "icons/external-link.svg")
+  }
+}
+
+/// The menu line that opens the item on its service.
+fn browser_choice(panel: &ReviewPanel) -> MenuEntry {
+  let (words, icon) = browser_words(panel);
+  MenuEntry::choice("browser", words, false).icon(icon)
+}
+
+/// The reason an issue is closed with, chosen before closing where the service keeps one.
+fn reasons(panel: &ReviewPanel) -> Node {
+  use ws_tracker::Reason;
+  let choice = |id: &str, words: &str, reason: Reason| MenuEntry::choice(format!("reason:{id}"), words, panel.reason == reason);
+  Node::menu_button(
+    "reasons",
+    "icons/chevron-down.svg",
+    "Close as",
+    [
+      MenuEntry::Heading("Close as".into()),
+      choice("completed", "Completed", Reason::Completed),
+      choice("not-planned", "Not planned", Reason::NotPlanned),
+      choice("duplicate", "Duplicate", Reason::Duplicate),
+    ],
+  )
+}
+
+/// The place to write under an item: a new comment, or the new text of the comment that is being changed, written or previewed, and
+/// the buttons that send it and that close or reopen the item.
+fn composer(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
+  let editing = panel.editing_comment.is_some();
+  let tab = |id: &str, label: &str| (id.to_string(), label.to_string(), String::new());
+  let field = if panel.previewing {
+    Node::card([prose(&panel.comment_text, "Nothing to preview")])
+  } else {
+    Node::input(panel.comment_field()).placeholder("Leave a comment").lines(5).value(panel.comment_text.clone())
+  };
+  let mut buttons = Vec::new();
+  if editing {
+    buttons.push(button("comment-cancel", "Cancel", ButtonStyle::Outline));
+  } else if !merged(issue) {
+    let is_issue = issue.pull.is_none();
+    let toggle = match (issue.open, is_issue) {
+      (true, true) => "Close issue",
+      (false, true) => "Reopen issue",
+      (true, false) => "Close pull request",
+      (false, false) => "Reopen pull request",
+    };
+    let icon = if issue.open { "icons/circle-check.svg" } else { "icons/circle-dot.svg" };
+    buttons.push(button("toggle", toggle, ButtonStyle::Outline).icon(icon));
+    if issue.open && is_issue && panel.provider.map(service).is_some_and(Service::has_close_reasons) {
+      buttons.push(reasons(panel));
+    }
+  }
+  buttons.push(button("comment", if editing { "Save comment" } else { "Comment" }, ButtonStyle::Primary));
+  Node::column([
+    Node::heading(if editing { "Edit comment" } else { "Add a comment" }, ""),
+    Node::segments("compose", [tab("write", "Write"), tab("preview", "Preview")], if panel.previewing { "preview" } else { "write" }),
+    field,
+    // The empty column takes the room at the left, which puts the buttons at the right edge.
+    Node::row([Node::column([]), Node::row(buttons).gap(Gap::Small)]).between(),
+  ])
+  .gap(Gap::Small)
 }
 
 /// The project boards that were asked for, one button each that opens it in the browser, or why they could not be read.
@@ -493,44 +513,104 @@ fn boards(found: &Result<Vec<ws_extensions::Board>, String>, about_issue: bool) 
     .collect()
 }
 
-/// Who the item is with and how it is marked, one line each in a card.
-fn facts(issue: &crate::Issue) -> Node {
-  let mut lines = vec![if issue.assignees.is_empty() {
-    label("No one assigned", TextStyle::Body, Tone::Muted)
+/// One part of the column at the right: its heading over what it says, and a line under it.
+fn section(title: &str, content: Vec<Node>) -> Node {
+  Node::column([Node::heading(title, ""), Node::column(content).gap(Gap::Small).pad(), Node::divider()]).gap(Gap::None)
+}
+
+/// A line that says a part of the column has nothing.
+fn none(text: &str) -> Vec<Node> {
+  vec![label(text, TextStyle::Small, Tone::Muted)]
+}
+
+/// Names one under another, or `empty` when there are none.
+fn people(names: &[String], empty: &str) -> Vec<Node> {
+  if names.is_empty() {
+    none(empty)
   } else {
-    label(format!("Assigned to {}", issue.assignees.join(", ")), TextStyle::Body, Tone::Normal)
-  }];
-  lines.push(if issue.labels.is_empty() {
-    label("No labels", TextStyle::Body, Tone::Muted)
-  } else {
-    Node::row(issue.labels.iter().map(|tag| Node::badge(tag.clone()).tone(Tone::Accent))).gap(Gap::Small).wrap()
-  });
-  if !issue.milestone.is_empty() {
-    lines.push(label(format!("Milestone: {}", issue.milestone), TextStyle::Body, Tone::Normal));
+    names.iter().map(|name| Node::text(name.clone())).collect()
   }
-  if let Some(pull) = &issue.pull {
-    lines.push(label(format!("{} → {}", pull.source, pull.target), TextStyle::Body, Tone::Normal));
-    if !pull.reviewers.is_empty() {
-      lines.push(label(format!("Review requested from {}", pull.reviewers.join(", ")), TextStyle::Body, Tone::Normal));
+}
+
+/// The author of the item and everyone who commented, each once, in the order they joined.
+fn participants(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<String> {
+  let mut names: Vec<String> = Vec::new();
+  for name in std::iter::once(&issue.author).chain(panel.comments.iter().map(|comment| &comment.author)) {
+    if !name.is_empty() && !names.contains(name) {
+      names.push(name.clone());
     }
   }
-  Node::card(lines)
+  names
 }
 
-/// What stands at the right of the chosen item, in view while its text scrolls: who it is with and how it is marked, what can be done
-/// with it and the projects it is on.
-fn side(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
-  let mut children = vec![facts(issue)];
-  children.extend(actions(panel, issue));
-  if let Some(found) = &panel.boards {
-    children.push(Node::heading("Projects", ""));
-    children.extend(boards(found, true));
+/// A line of the list of actions: an icon and words at the left edge.
+fn action(id: &str, words: &str, icon: &str) -> Node {
+  Node::row([button(id, words, ButtonStyle::Ghost).icon(icon)])
+}
+
+/// What can be done with the item. An issue can be edited, locked and deleted while the service allows it; deleting asks for a
+/// second press.
+fn actions(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
+  let pinned = panel.pinned.contains(&key(issue));
+  let (browser, browser_icon) = browser_words(panel);
+  let mut rows = vec![
+    action("start", "Send to agent", "icons/bot.svg"),
+    action("pin", if pinned { "Unpin" } else { "Pin" }, if pinned { "icons/pin-off.svg" } else { "icons/pin.svg" }),
+    action("link", "Copy link", "icons/link.svg"),
+    action("browser", browser, browser_icon),
+  ];
+  if issue.pull.is_none() {
+    let service = panel.provider.map(service);
+    rows.push(action("edit-issue", "Edit", "icons/pencil.svg"));
+    if service.is_some_and(Service::can_lock) {
+      rows.push(action("lock", if issue.locked { "Unlock conversation" } else { "Lock conversation" }, "icons/lock.svg"));
+    }
+    if service.is_some_and(Service::can_delete) {
+      if panel.confirm_delete {
+        rows.push(label("Delete for good?", TextStyle::Body, Tone::Danger));
+        rows
+          .push(Node::row([button("delete-yes", "Delete", ButtonStyle::Primary), button("delete-no", "Keep", ButtonStyle::Outline)]).gap(Gap::Small));
+      } else {
+        rows.push(action("delete", "Delete", "icons/trash.svg"));
+      }
+    }
   }
-  Node::scroll(format!("side-{}", key(issue)), [Node::column(children).pad()])
+  Node::column(rows).gap(Gap::Small).pad()
 }
 
-/// The summary of the chosen item: its state, title, text and the conversation under it.
-fn summary(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
+/// What stands at the right of the chosen item, in view while its text scrolls: who it is with, how it is marked, the projects it
+/// is on, who took part and what can be done with it.
+fn side(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
+  let labels = if issue.labels.is_empty() {
+    none("No labels")
+  } else {
+    vec![Node::row(issue.labels.iter().map(|tag| Node::badge(tag.clone()).tone(Tone::Accent))).gap(Gap::Small).wrap()]
+  };
+  let mut children = vec![section("Assignees", people(&issue.assignees, "No one assigned")), section("Labels", labels)];
+  if !issue.kind.is_empty() {
+    children.push(section("Type", vec![Node::text(issue.kind.clone())]));
+  }
+  if let Some(pull) = &issue.pull {
+    children.push(section("Reviewers", people(&pull.reviewers, "No reviewers")));
+    children.push(section("Branches", vec![Node::text(format!("{} → {}", pull.source, pull.target))]));
+  }
+  let milestone = if issue.milestone.is_empty() { none("No milestone") } else { vec![Node::text(issue.milestone.clone())] };
+  children.push(section("Milestone", milestone));
+  // Only GitHub has project boards, and they are read when asked for.
+  if issue.pull.is_none() && panel.provider == Some(Provider::GitHub) {
+    let found = match &panel.boards {
+      Some(found) => boards(found, true),
+      None => vec![action("boards", "Show projects", "icons/server.svg")],
+    };
+    children.push(section("Projects", found));
+  }
+  children.push(section("Participants", people(&participants(panel, issue), "No one yet")));
+  children.push(actions(panel, issue));
+  Node::scroll(format!("side-{}", key(issue)), [Node::column(children).gap(Gap::None)])
+}
+
+/// The chosen item from the top: its title and state, then its description and the conversation under it.
+fn conversation(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
   let azure = panel.provider == Some(Provider::AzureDevOps);
   let state_text = if merged(issue) {
     "Merged".to_string()
@@ -544,100 +624,41 @@ fn summary(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
     // GitHub says why: completed, not_planned, duplicate.
     format!("Closed as {}", issue.state_reason.replace('_', " "))
   };
-  let mut headline = vec![Node::Badge { text: state_text, tone: mark(issue).1 }];
-  if !issue.kind.is_empty() {
-    headline.push(Node::badge(issue.kind.clone()));
-  }
+  let mut state = vec![Node::Badge { text: state_text, tone: mark(issue).1 }];
   if issue.locked {
-    headline.push(Node::badge("Locked").tone(Tone::Warning));
+    state.push(Node::badge("Locked").tone(Tone::Warning));
   }
-  headline.push(label(format!("{} #{}", panel.repository_name, issue.number), TextStyle::Body, Tone::Muted));
-  let mut children = vec![
-    Node::row(headline).gap(Gap::Small).wrap(),
-    label(issue.title.clone(), TextStyle::Title, Tone::Normal),
-    label(byline(&issue.author, &issue.created, "opened"), TextStyle::Body, Tone::Muted),
-  ];
-  children.push(prose(&issue.body, "No description provided."));
+  state.push(label(panel.repository_name.clone(), TextStyle::Body, Tone::Muted));
+  let mut children =
+    vec![Node::title(issue.title.clone(), format!("#{}", issue.number)), Node::row(state).gap(Gap::Small).wrap(), description(panel, issue)];
 
   // The conversation: every comment in order, or why they could not be read.
-  children.push(Node::divider());
   if !panel.comments.is_empty() {
     children.push(Node::heading("Comments", panel.comments.len().to_string()));
-    children.extend(panel.comments.iter().map(|item| comment(panel, item)));
+    children.extend(panel.comments.iter().map(|item| comment(panel, issue, item)));
   }
   if !panel.comments_error.is_empty() {
     children.push(label(format!("Cannot show the comments. {}", panel.comments_error), TextStyle::Body, Tone::Danger));
   }
+  children.push(Node::divider());
   children.push(composer(panel, issue));
   children
 }
 
-/// The first part of a comment, as the timeline quotes it.
-fn excerpt(text: &str) -> String {
-  const LIMIT: usize = 300;
-  let mut short: String = text.trim().chars().take(LIMIT).collect();
-  if text.trim().chars().count() > LIMIT {
-    short.push('…');
-  }
-  short
-}
-
-/// What happened to the chosen item, from its opening through the comments to its end.
-fn timeline(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
-  let noun = if issue.pull.is_some() { "pull request" } else { "issue" };
-  let mut moments = vec![Moment { title: format!("{} opened this {noun}", issue.author), when: ago(&issue.created), text: String::new() }];
-  moments.extend(panel.comments.iter().map(|comment| Moment {
-    title: format!("{} commented", comment.author),
-    when: ago(&comment.created),
-    text: excerpt(&comment.body),
-  }));
-  if !issue.open {
-    let end = if merged(issue) { "merged" } else { "closed" };
-    moments.push(Moment { title: format!("This {noun} was {end}"), when: ago(&issue.closed), text: String::new() });
-  }
-  let title = Node::row([Node::text(issue.title.clone()).style(TextStyle::Bold), Node::badge(format!("#{}", issue.number))]);
-  vec![title.gap(Gap::Small).wrap(), Node::timeline(moments)]
-}
-
-/// The page of the chosen item: its two views and its buttons above, then the scrolling view with the field that asks an agent about it,
-/// and at their right what describes the item.
+/// The page of the chosen item: its scrolling conversation with the field that asks an agent about it, and at their right what
+/// describes the item and can be done with it.
 fn review(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
-  let pinned = panel.pinned.contains(&key(issue));
-  let tab = |id: &str, label: &str| (id.to_string(), label.to_string(), String::new());
-  let value = if panel.timeline { "timeline" } else { "summary" };
-  let github = panel.provider == Some(Provider::GitHub);
-  let header = Node::row([
-    Node::segments("page", [tab("summary", "Summary"), tab("timeline", "Timeline")], value),
-    Node::row([
-      icon_button("pin", if pinned { "icons/pin-off.svg" } else { "icons/pin.svg" }, if pinned { "Unpin" } else { "Pin" }),
-      icon_button("link", "icons/link.svg", "Copy link"),
-      icon_button(
-        "browser",
-        if github { "icons/github.svg" } else { "icons/external-link.svg" },
-        if github { "Open on GitHub" } else { "Open in browser" },
-      ),
-      button("start", "Send to agent", ButtonStyle::Outline).icon("icons/bot.svg"),
-    ])
-    .gap(Gap::Small),
-  ])
-  .between();
-  let children = if panel.timeline { timeline(panel, issue) } else { summary(panel, issue) };
   let ask = if issue.pull.is_some() { "Ask about this pull request" } else { "Ask about this issue" };
-  Node::column([
-    Node::column([header]).pad(),
-    Node::divider(),
-    Node::split(
-      Node::column([
-        Node::scroll(format!("detail-{}-{value}", key(issue)), [Node::reading(children)]),
-        Node::reading([Node::row([Node::input(panel.ask_field()).placeholder(ask), icon_button("ask", "icons/arrow-up.svg", "Ask the agent")])
-          .gap(Gap::Small)
-          .between()]),
-      ])
-      .gap(Gap::None),
-      side(panel, issue),
-    ),
-  ])
-  .gap(Gap::None)
+  Node::split(
+    Node::column([
+      Node::scroll(format!("detail-{}", key(issue)), [Node::reading(conversation(panel, issue))]),
+      Node::reading([Node::row([Node::input(panel.ask_field()).placeholder(ask), icon_button("ask", "icons/arrow-up.svg", "Ask the agent")])
+        .gap(Gap::Small)
+        .between()]),
+    ])
+    .gap(Gap::None),
+    side(panel, issue),
+  )
 }
 
 /// The form, its preview, the chosen item or the hint to choose one, for the main area.
