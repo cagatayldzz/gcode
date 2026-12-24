@@ -4144,3 +4144,63 @@ fn a_new_thread_takes_a_branch_name(cx: &mut TestAppContext) {
   draw_every_window(cx);
   assert_eq!(fs::read_dir(data.path().join("conversations")).unwrap().count(), 1, "a taken name starts no thread");
 }
+
+/// A commit of the branch comparison unfolds into all its files, and one that is not the first opens.
+#[gpui_kit::test]
+fn a_commit_in_the_comparison_unfolds_into_its_files(cx: &mut TestAppContext) {
+  let (_data, repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  // A branch one commit ahead of main, made without touching the folder.
+  let commit = {
+    let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+    let blob = repository.blob(b"one\n").unwrap();
+    let mut tree = repository.treebuilder(None).unwrap();
+    tree.insert("alpha.txt", blob, 0o100644).unwrap();
+    tree.insert("beta.txt", blob, 0o100644).unwrap();
+    let tree = repository.find_tree(tree.write().unwrap()).unwrap();
+    let parent = repository.head().unwrap().peel_to_commit().unwrap();
+    repository.commit(Some("refs/heads/topic"), &signature, &signature, "Add two files", &tree, &[&parent]).unwrap()
+  };
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("git-view-switch").click(1usize, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("compare-field").click("input-state", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("compare-branch-topic", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let row = SharedString::from(format!("commit-{commit}"));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(row, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The files slide open.
+  cx.executor().advance_clock(std::time::Duration::from_secs(1));
+  draw_every_window(cx);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let second = SharedString::from(format!("graph-file-{commit}-beta.txt"));
+    window.click(second, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("commit-files").is_some(), "the commit stays shown");
+  })
+  .unwrap();
+}
