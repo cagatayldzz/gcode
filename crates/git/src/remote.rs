@@ -64,15 +64,19 @@ pub fn merged_on_remote(path: &Path, branch: &str, base: &str) -> bool {
   let Ok(repository) = Repository::discover(path) else { return false };
   let tip = repository.find_branch(branch, git2::BranchType::Local).and_then(|branch| branch.get().peel_to_commit());
   let Ok(tip) = tip else { return false };
-  [format!("refs/remotes/origin/{base}"), "refs/remotes/origin/HEAD".to_string()].iter().any(|name| {
-    let Ok(target) = repository.find_reference(name).and_then(|reference| reference.peel_to_commit()) else { return false };
-    if target.id() == tip.id() || repository.graph_descendant_of(target.id(), tip.id()).unwrap_or(false) {
-      return true;
-    }
-    // A squash leaves no trace in the history, so the content is compared instead.
-    let Ok(mut merged) = repository.merge_commits(&target, &tip, None) else { return false };
-    !merged.has_conflicts() && merged.write_tree_to(&repository).is_ok_and(|tree| tree == target.tree_id())
-  })
+  [format!("refs/remotes/origin/{base}"), "refs/remotes/origin/HEAD".to_string()].iter().any(|name| merged_into(&repository, tip.id(), name))
+}
+
+/// Whether the branch at `reference` has the work of the commit `tip`, so that merging `tip` into it would change nothing.
+fn merged_into(repository: &Repository, tip: git2::Oid, reference: &str) -> bool {
+  let Ok(target) = repository.find_reference(reference).and_then(|reference| reference.peel_to_commit()) else { return false };
+  if target.id() == tip || repository.graph_descendant_of(target.id(), tip).unwrap_or(false) {
+    return true;
+  }
+  // A squash or rebase leaves no trace in the history, so the content is compared instead.
+  let Ok(tip) = repository.find_commit(tip) else { return false };
+  let Ok(mut merged) = repository.merge_commits(&target, &tip, None) else { return false };
+  !merged.has_conflicts() && merged.write_tree_to(repository).is_ok_and(|tree| tree == target.tree_id())
 }
 
 /// A local branch and where the branch of the same name it follows was before the remote was asked.
@@ -102,19 +106,23 @@ fn followed_branches(path: &Path) -> Vec<Followed> {
     .collect()
 }
 
-/// Deletes the local branches whose remote branch the last command pruned. One with commits the remote branch never had is kept,
-/// as are the default branch and (by [`delete_branch`]) a branch that is checked out here or in a worktree.
+/// Deletes the local branches whose remote branch the last command pruned and whose work is in the default branch. Any other is
+/// kept, because a removed remote branch (a closed request, a deletion by mistake) can leave the local one as the only copy. The
+/// default branch and (by [`delete_branch`]) a branch that is checked out here or in a worktree are kept too.
 fn delete_gone_branches(path: &Path, followed: Vec<Followed>) {
   let Ok(repository) = Repository::discover(path) else { return };
-  let default = main_branch(path);
+  // Without a default branch there is nothing to prove the work is kept elsewhere.
+  let Some(default) = main_branch(path) else { return };
   for Followed { name, reference, tip } in followed {
-    if default.as_ref() == Some(&name) || repository.find_reference(&reference).is_ok() {
+    if default == name || repository.find_reference(&reference).is_ok() {
       continue;
     }
     let local = repository.find_branch(&name, git2::BranchType::Local).ok().and_then(|branch| branch.get().target());
     let Some(local) = local else { continue };
-    // Everything on the branch was on the remote, so nothing that exists only here goes with it.
-    if local == tip || repository.graph_descendant_of(tip, local).unwrap_or(false) {
+    // Having been pushed is not enough; the work has to still be there, in the default branch here or on the remote. Commits made
+    // after the last push are part of that comparison, so they keep the branch as well.
+    let pushed = local == tip || repository.graph_descendant_of(tip, local).unwrap_or(false);
+    if pushed && (merged_on_remote(path, &name, &default) || merged_into(&repository, local, &format!("refs/heads/{default}"))) {
       // The remote command has its own outcome; a branch that cannot be deleted simply stays in the list.
       if let Err(error) = delete_branch(path, &name) {
         ws_activity::error("git", || format!("the branch removed on the remote was kept here: {error}"));
