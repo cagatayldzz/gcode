@@ -1,0 +1,101 @@
+# Session host
+
+Terminals that survive the interface: a process of the user's own that owns them, and the protocol to reach it. It lives in
+`crates/runtime` (`ws-runtime`: host, protocol and client) and `apps/session-host` (`ws-session-host`, the executable).
+
+**Status.** The host, the protocol and the client library are built and tested. The app does not use them yet: its terminals are
+still its own (`ws_terminal::Session`) and end when it quits. What is missing is listed at the end.
+
+## Ownership
+
+| Owned by the host | Owned by the app |
+| --- | --- |
+| The pseudo-terminals and the programs on them | Windows, tabs and panes, and which hosted terminal each pane shows |
+| An emulator of each terminal: screen, history, title, modes | An emulator per shown pane, built from a snapshot and fed the output |
+| Exit statuses, until the terminal is closed | Which project a terminal belongs to, and trust and credential decisions |
+
+The host starts a program only for a `create` request. It never starts one again by itself: a terminal that ended stays listed with
+its last screen until a client closes it, and a terminal that is gone (the host was restarted) is reported as gone.
+
+## Files and authentication
+
+The host serves one folder, `runtime/` in the data directory, given as its only argument.
+
+| File | Purpose |
+| --- | --- |
+| `host.sock` | The Unix socket |
+| `token` | A new random key per host start; a client has to present it |
+| `host.lock` | Locked while a host runs, so there is only one; a socket left by a crash is removed by the next host |
+
+The folder is `0700` and must belong to the user; the socket and the token are `0600`. Another user cannot reach the socket. A
+program running **as the same user** can read the token and control the terminals, as it could control them through the system's own
+means; the host is not a boundary against it. Nothing is reachable over the network.
+
+The socket's path has to fit the system's limit (104 bytes on macOS), so a very deep data directory cannot hold a host.
+
+## Trust and credentials
+
+The host decides nothing about trust. The app does, as for its own terminals, and sends each program exactly the variables it may
+have, granted secrets included. Variables travel over the socket only, are never written to disk or logged, and stay in the memory of
+the program they were given to. `Client::connect_or_launch` starts the host with an empty environment, so tokens in the app's own
+environment do not stay behind in a process that outlives it. A revoked grant does not take a secret back from a program that is
+already running.
+
+## Protocol
+
+A frame is two little-endian lengths, a JSON header and a byte body (`ws_runtime::protocol`). Terminal bytes travel in the body. A
+header is at most 1 MiB and a body 32 MiB.
+
+The client first sends `hello` with the token and the oldest and newest version it speaks. The host answers with the newest version
+both speak, or refuses with its own range. Within a version, fields may be added and unknown ones are ignored; anything else needs a
+new version, and a host keeps running across app updates, so a newer app has to keep speaking the older version for as long as it
+wants to reach an older host.
+
+| Request | Effect |
+| --- | --- |
+| `list` | The terminals with program, title, exit status and whether someone controls them |
+| `create` | Start a program with arguments, folder, variables, size and history length |
+| `attach` | The screen as it is (body), its size and output number; then `output` events. Optionally take control if free |
+| `detach` | Stop receiving; the program goes on |
+| `control` | Take control from whoever has it |
+| `input`, `resize` | Keys and size; only the client in control may |
+| `close` | End the program and forget the terminal |
+| `shutdown` | Stop the host; refused while programs run unless forced |
+
+Events: `output` (numbered per terminal), `exited`, `control` (taken by someone else).
+
+### Attach and ordering
+
+Output is taken into the host's emulator and queued for followers under one lock, and so is the answer to `attach`. A client
+therefore gets the screen and then every piece of output after it, in order, with consecutive numbers. The screen is sent as the
+escape sequences that draw it again, followed by the start of a sequence that the program had not finished.
+
+The snapshot holds text, colors, attributes, wrapped lines, history, cursor and the input modes. It does not hold the screen behind
+the alternate screen, the scroll region, tab stops, hyperlinks, underline colors or the working directory.
+
+The host answers the questions programs ask a terminal (cursor position and the like), so a client's emulator must not answer them.
+Color questions are not answered.
+
+### One owner for input and size
+
+A terminal has at most one client in control. Attaching takes it only when it is free; `control` takes it over and tells the
+previous owner. The other clients see the output and cannot type or resize. Leaving frees it.
+
+### Bounds
+
+History is at most 100 000 lines per terminal and there are at most 64 terminals. The host never waits for a client: one that has
+more than 64 MiB unread is disconnected, and attaches again to get the screen afresh. Up to 256 pieces of input wait for a program
+that is not reading; more is refused.
+
+## Lifetime
+
+The host runs until `shutdown`, or until it is killed or the user logs out; then its programs get the terminal's hang-up as they
+would from any terminal. It does not survive a restart of the computer and does not restart anything afterwards.
+
+## Not built yet
+
+- The app's terminals do not use the host: `ws_terminal::Session` needs a remote backend (emulator fed by the client), pane layouts
+  need to store terminal numbers, and features that read the local process (working directory, foreground job, shell integration)
+  need to be asked of the host.
+- The executable is not part of the app bundle, so it is neither signed nor updated with it (see `updates.md`).
+- Windows has no implementation. Linux builds the same code and has not been run.

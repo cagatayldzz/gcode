@@ -1,0 +1,20 @@
+# The executable of the session host. It takes the folder it serves as its only argument; everything else is in `ws-runtime`.
+
+[package]
+name = "ws-session-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Keeps terminals running while the interface is closed"
+
+[lints]
+workspace = true
+
+[dependencies]
+ws-runtime.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

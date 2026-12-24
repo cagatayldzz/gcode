@@ -10595,6 +10595,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-runtime"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "rustix",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "ws-session-host"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "ws-runtime",
+]
+
+[[package]]
 name = "ws-simulations"
 version = "0.1.0"
 dependencies = [

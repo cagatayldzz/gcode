@@ -72,7 +72,7 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Code map](./code-map.md) — what lives where, file by file
 - [Window layout](./window-layout.md) — how the window is composed
 - [Workspace & state](./workspace.md) — projects, switching, the refresh loop
-- [Terminals](./terminal.md) · [Git](./git.md) · [Editor & performance](./editor.md)
+- [Terminals](./terminal.md) · [Session host](./session-host.md) · [Git](./git.md) · [Editor & performance](./editor.md)
 - [Hosting & accounts](./hosting.md) · [Commit messages](./commit-messages.md) · [Updates](./updates.md) · [Extensions](./extensions.md)
 - [Persistence](./persistence.md) — every file gCode writes
 - [Release profile](./release-profile.md) — measured size and build time of the release settings

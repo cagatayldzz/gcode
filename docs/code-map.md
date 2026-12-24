@@ -8,6 +8,7 @@ repository/
 ├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
 ├── apps/release-sign/     signs the checksum list of a release (CI only)
+├── apps/session-host/     the session host executable (binary ws-session-host); not part of the app bundle yet
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate
@@ -20,6 +21,7 @@ repository/
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
 │   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), and how an Android virtual device is started and stopped
 │   ├── terminal/          PTY + emulator
+│   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol and client (see session-host.md)
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
 │   ├── disk/              disk usage of project folders and removal of generated folders (`target`, `node_modules`, `dist`…), only those Git ignores
