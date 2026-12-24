@@ -184,7 +184,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Adds the drafts to the sessions the thread column and the Activity page list.
+  /// Adds the drafts to the sessions the thread column lists.
   pub(super) fn list_drafts(&self, sessions: &mut Vec<Session>, cx: &App) {
     if self.thread_drafts.is_empty() {
       return;
@@ -201,6 +201,7 @@ impl Workspace {
         project: project.map(Project::name).unwrap_or_default().into(),
         title: draft.title().into(),
         program: assistant.map_or_else(|| draft.assistant.clone(), |assistant| assistant.program.clone()).into(),
+        icon: assistant.and_then(|assistant| assistant.icon.clone()),
         state: SessionState::Idle,
         status: Status::Draft,
         conflicted: false,

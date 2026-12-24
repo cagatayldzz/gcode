@@ -1,9 +1,8 @@
 //! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, newest first,
-//! one card each. The project and status filters are buttons under the tabs.
+//! one row each. The project and status filters are buttons under the tabs.
 
 use super::activity::{Session, Target};
 use super::*;
-use crate::components::status_look;
 use crate::components::KeyboardStop as _;
 use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
@@ -343,30 +342,28 @@ impl Workspace {
     let sessions = self.listed_sessions(cx);
     // A heading opens each stretch of time, so that the list can be scanned.
     let muted = cx.theme().muted_foreground;
+    // The days are those of the user's clock, read once for the whole list.
+    let zone = jiff::tz::TimeZone::system();
+    let now = jiff::Timestamp::now();
     let mut shown = None;
     let mut cards = Vec::new();
     for session in sessions {
-      let period = match session.idle {
-        _ if session.pinned => tr("Pinned"),
-        0..86_400 => tr("Last 24 hours"),
-        86_400..604_800 => tr("Last 7 days"),
-        _ => tr("Older"),
-      };
+      let period = if session.pinned { tr("Pinned") } else { period_of(session.idle, now, &zone) };
       if shown != Some(period) {
+        // A hairline parts two stretches; the rows of one stretch stand by themselves.
+        if shown.is_some() {
+          cards.push(div().flex_none().h_px().mx_2().bg(colors(cx).border).into_any_element());
+        }
         shown = Some(period);
-        let heading = div().px_2().pt_2().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(muted);
-        cards.push(heading.child(period).into_any_element());
-      } else {
-        // A hairline parts two cards of the same stretch, level with their content. The first card needs none under its heading.
-        cards.push(div().flex_none().h_px().mx_2().bg(colors(cx).border).into_any_element());
+        cards.push(div().px_2().pt_2().text_xs().text_color(muted).child(period).into_any_element());
       }
       cards.push(self.render_session_card(session, cx));
     }
     cards
   }
 
-  /// One session: the mark of what it is doing, its title and its age, over its project and branch, each with its icon. On hover a card
-  /// with the details comes up.
+  /// One session: the logo of its assistant and its title, over its project, pull request and branch, each with its icon. On hover a
+  /// card with the details comes up.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -376,10 +373,15 @@ impl Workspace {
     // A conversation shows the branch of its own work, whatever the folder has checked out; a terminal works on the checked-out one.
     let branch: Option<SharedString> = match (&session.target, &self.git) {
       (Target::Chat(chat), _) => chat.read(cx).conversation.own_branch().map(|name| name.to_owned().into()),
-      // A draft gets a branch of its own when it starts, so until then its assistant stands there.
+      // A draft gets a branch of its own when it starts, so until then none is shown.
       (Target::Draft(_), _) => None,
       (_, Some(git)) if self.projects.active.as_ref() == Some(&session.root) => Some(git.branch.clone().into()),
       _ => self.project_branches.get(&session.root).cloned().map(Into::into),
+    };
+    // The pull request of its branch, and whether that was merged already.
+    let pull_request = match &session.target {
+      Target::Chat(chat) => chat.read(cx).conversation.branch.as_ref().and_then(|branch| Some((branch.pull_request?, branch.merged))),
+      Target::Terminal { .. } | Target::Draft(_) => None,
     };
     // Named apart from the rows of the activity list, which the same sessions fill.
     let id = SharedString::from(match &session.target {
@@ -392,38 +394,42 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, program, icon, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("No project").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
-    // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
-    // icons as the Activity page and the conversation's header.
-    // The spinner has the color of the Working status, so that it reads as that status.
+    // The mark at the start of the card: the assistant's logo, giving way to a spinner while it works and to a warning while a
+    // permission is asked. The spinner has the color of the Working status, so that it reads as that status.
     let mark = match state {
       SessionState::Working => Spinner::new().xsmall().color(cx.theme().warning).into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
-      SessionState::Done | SessionState::Idle => {
-        let (icon, tint) = status_look(status, conflicted, cx);
-        Icon::empty().path(icon).size_4().text_color(tint).into_any_element()
-      }
+      SessionState::Done | SessionState::Idle => crate::model_card::agent_icon(icon.as_deref(), cx).size_4().into_any_element(),
     };
-    // The corner of the card: that it was not started yet, that its work was discarded, that it waits for the user, or else how long
-    // ago it last did anything. While the assistant works its spinner says so by itself.
+    // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, or that
+    // it waits for the user. How long ago it did anything is told by the headings and the card with the details.
     let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
       _ if discarded => (Some(tr("Discarded").into()), muted),
       _ if awaits => (Some(tr("Review").into()), cx.theme().primary),
-      Status::Working => (None, muted),
-      _ => (Some(age.clone().into()), muted),
+      _ => (None, muted),
     };
-    // The icons of the second line: a folder, or a speech bubble for a conversation without a project; then a branch, or the
-    // assistant's sparkles where no branch is known and its name stands there instead.
+    // The icons of the second line: a folder, or a speech bubble for a conversation without a project.
     let project_icon = if look.is_some() { "icons/folder.svg" } else { "icons/message-square.svg" };
-    let place_icon = if branch.is_some() { "icons/git-branch.svg" } else { "icons/sparkles.svg" };
-    let small_icon = move |path: &'static str| Icon::empty().path(path).size_3p5().flex_none().text_color(muted);
+    let small_icon = move |path: &'static str, tint: Hsla| Icon::empty().path(path).size_3p5().flex_none().text_color(tint);
+    let project_tint = cx.theme().blue;
+    // A merged pull request is told apart from an open one by its icon and color, and a conflicting one by the color of a warning.
+    let pull_request = pull_request.map(|(number, merged)| {
+      let (icon, tint) = match (merged, conflicted) {
+        (true, _) => ("icons/git-merge.svg", cx.theme().magenta),
+        (false, true) => ("icons/git-pull-request.svg", cx.theme().warning),
+        (false, false) => ("icons/git-pull-request.svg", cx.theme().success),
+      };
+      h_flex().flex_none().gap_1().items_center().text_color(tint).child(small_icon(icon, tint)).child(format!("#{number}"))
+    });
     // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
     let detail = {
       let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look);
+      let age = SharedString::from(age);
       move |cx: &App| {
         let muted = cx.theme().muted_foreground;
         let line = |icon: AnyElement, text: SharedString| h_flex().gap_2().items_center().child(icon).child(div().min_w_0().child(text));
@@ -459,6 +465,7 @@ impl Workspace {
             branch.clone().map(|branch| line(Icon::empty().path("icons/git-branch.svg").size_4().text_color(muted).into_any_element(), branch)),
           )
           .child(line(Icon::empty().path("icons/sparkles.svg").size_4().text_color(muted).into_any_element(), program.clone()))
+          .child(line(Icon::empty().path("icons/clock.svg").size_4().text_color(muted).into_any_element(), age.clone()))
       }
     };
     let picked = matches!(&target, Target::Chat(chat) if self.picked.chats.contains(chat));
@@ -567,8 +574,8 @@ impl Workspace {
       .items_center()
       .rounded_md()
       .cursor_pointer()
-      // No frame: the open conversation is filled and marked at its edge, and the pointer fills the one it is on.
-      .when(here, |card| card.bg(hover).child(div().absolute().left_0().top_3().bottom_3().w_0p5().rounded_full().bg(cx.theme().primary)))
+      // No frame: the open conversation is filled, as is the one the pointer is on.
+      .when(here, |card| card.bg(hover))
       .hover(|card| card.bg(hover))
       // A picked card is filled and framed.
       .when(picked, |card| card.bg(hover).border_1().border_color(cx.theme().primary))
@@ -577,17 +584,17 @@ impl Workspace {
           .flex_1()
           .min_w_0()
           .gap_1()
-          // The mark and the title first, with the age after them.
+          // The mark and the title first, with what asks for attention after them.
           .child(
             h_flex()
               .gap_2()
               .items_center()
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
               .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
-              .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg"))))
+              .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg", muted))))
               .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
           )
-          // Under it the project, then the branch, or the program where there is none.
+          // Under it the project and the pull request at the left, and the branch at the right edge.
           .child(
             h_flex()
               .gap_3()
@@ -600,18 +607,19 @@ impl Workspace {
                   .flex_none()
                   .gap_2()
                   .items_center()
-                  .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon)))
+                  .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon, project_tint)))
                   .child(div().max_w_24().truncate().child(project_name)),
               )
-              .child(
+              .children(pull_request)
+              // It takes the room that is left, so that the branch ends at the edge and is what gets cut in a narrow column.
+              .child(h_flex().flex_1().min_w_0().gap_1().items_center().justify_end().children(branch.map(|branch| {
                 h_flex()
-                  .flex_1()
                   .min_w_0()
                   .gap_1()
                   .items_center()
-                  .child(small_icon(place_icon))
-                  .child(div().flex_1().min_w_0().truncate().child(branch.unwrap_or(program))),
-              ),
+                  .child(small_icon("icons/git-branch.svg", muted))
+                  .child(div().min_w_0().truncate().child(branch))
+              }))),
           ),
       )
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
@@ -650,5 +658,23 @@ impl Workspace {
       )
       .native_context_menu(menu, cx);
     card
+  }
+}
+
+/// The heading of a session that last did something `idle` seconds before `now`: the last hour, then the calendar days of `zone`.
+fn period_of(idle: u64, now: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> &'static str {
+  const HOUR: u64 = 60 * 60;
+  const WEEK: u64 = 7 * 24 * HOUR;
+  if idle < HOUR {
+    return tr("Recent");
+  }
+  let today = zone.to_datetime(now).date();
+  // An age beyond what a moment can hold is simply old.
+  let then = jiff::Timestamp::from_second(now.as_second().saturating_sub_unsigned(idle)).map(|moment| zone.to_datetime(moment).date());
+  match then {
+    Ok(day) if day == today => tr("Today"),
+    Ok(day) if today.yesterday().is_ok_and(|yesterday| day == yesterday) => tr("Yesterday"),
+    _ if idle < WEEK => tr("Last 7 days"),
+    _ => tr("Older"),
   }
 }

@@ -20,11 +20,9 @@ fn changed_lines(folder: &Path) -> Option<(usize, usize)> {
 }
 
 impl Workspace {
-  /// The conversation whose card can be on screen: the one in the drawer of the activity page, or the one in its own place.
+  /// The conversation whose card can be on screen.
   fn card_chat(&self) -> Option<Entity<Chat>> {
-    let drawer = self.activity_drawer.as_ref();
-    let beside = drawer.and_then(|id| self.chats.iter().find(|chat| Self::session_id(&Target::Chat((*chat).clone())) == *id));
-    beside.or(self.shown_chat.as_ref()).cloned()
+    self.shown_chat.clone()
   }
 
   /// The project of the card on screen: that of the conversation, or of the one being written.
@@ -118,8 +116,7 @@ impl Workspace {
       loop {
         let folder = this.read_with(cx, |this, cx| {
           let chat = chat.upgrade()?;
-          // A conversation is on screen in its own place or in the drawer of the activity page.
-          let shown = this.shown_chat.as_ref() == Some(&chat) || this.activity_drawer == Some(Self::session_id(&Target::Chat(chat.clone())));
+          let shown = this.shown_chat.as_ref() == Some(&chat);
           let chat = chat.read(cx);
           if !shown {
             return None;
