@@ -80,9 +80,11 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_UPDATE_SIGNING_KEY: ${{ secrets.APPLE_UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
         run: |
-          for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD; do
-            test -n "${!variable}" || { echo "Add the $variable Actions secret." >&2; exit 1; }
+          for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; do
+            test -n "${!variable}" || { echo "Add $variable to the Actions secrets or variables." >&2; exit 1; }
           done
       - uses: actions/checkout@v7
         with:
