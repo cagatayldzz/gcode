@@ -21,3 +21,15 @@ fn added_and_removed_lines_are_counted_for_each_changed_file() {
   assert_eq!(counts[Path::new("kept.txt")], (2, 1));
   assert_eq!(counts[Path::new("new.txt")], (1, 0));
 }
+
+/// A project that is a subfolder of a repository gets counts, under the same paths as its status lists.
+#[test]
+fn a_subfolder_of_a_repository_has_line_counts() {
+  let directory = tempfile::tempdir().unwrap();
+  git2::Repository::init(directory.path()).unwrap();
+  let folder = directory.path().join("app");
+  fs::create_dir(&folder).unwrap();
+  fs::write(folder.join("new.txt"), "a\n").unwrap();
+  let counts = ws_git::line_counts(&folder);
+  assert_eq!(counts[Path::new("app/new.txt")], (1, 0));
+}

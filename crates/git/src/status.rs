@@ -261,9 +261,10 @@ pub fn quick_status(path: &Path) -> Option<(usize, bool)> {
 }
 
 /// Lines added and removed in each file that differs from the last commit, untracked files included. Binary files count as zero.
+/// `root` may be a folder inside a repository; the paths are relative to the repository, as those of [`summary`] are.
 pub fn line_counts(root: &Path) -> std::collections::HashMap<PathBuf, (usize, usize)> {
   let mut counts = std::collections::HashMap::new();
-  let Ok(repository) = Repository::open(root) else { return counts };
+  let Ok(repository) = Repository::discover(root) else { return counts };
   // Before the first commit there is no tree: everything counts as added.
   let head = repository.head().ok().and_then(|head| head.peel_to_tree().ok());
   let mut options = git2::DiffOptions::new();
