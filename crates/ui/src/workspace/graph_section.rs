@@ -30,7 +30,7 @@ pub(super) struct CommitFiles {
 
 impl Workspace {
   /// Unfolds a commit into its files, or folds it again. A commit never changes, so its files are read once.
-  fn toggle_commit_files(&mut self, id: String, cx: &mut Context<Self>) {
+  pub(super) fn toggle_commit_files(&mut self, id: String, cx: &mut Context<Self>) {
     if let Some(entry) = self.commit_files.get_mut(&id) {
       // A second click while the files are still being read changes nothing: they unfold when they arrive.
       if entry.files.is_some() {
@@ -323,6 +323,17 @@ impl Workspace {
         .children(more),
     );
     crate::components::scrolling_row_in_mode(list, &self.history_scroll, "history-scrollbar", ScrollbarMode::Always, cx).into_any_element()
+  }
+
+  /// Whether a commit is unfolded and, once its files were read, the heading and the rows under it.
+  pub(super) fn unfolded_files(&self, id: &str, cx: &mut Context<Self>) -> (bool, Vec<AnyElement>) {
+    let Some(entry) = self.commit_files.get(id) else { return (false, Vec::new()) };
+    let (open, files) = (entry.open, entry.files.clone());
+    let rows = files.map_or_else(Vec::new, |files| {
+      let heading = self.commit_files_heading(id, files.len(), cx);
+      std::iter::once(heading).chain(self.commit_file_rows(id, &files, 1, &[], cx)).collect()
+    });
+    (open, rows)
   }
 
   /// The line over an unfolded commit's files: how many there are, and the way to the whole commit.
