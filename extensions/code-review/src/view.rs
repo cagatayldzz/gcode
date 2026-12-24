@@ -554,7 +554,6 @@ fn actions(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
   let pinned = panel.pinned.contains(&key(issue));
   let (browser, browser_icon) = browser_words(panel);
   let mut rows = vec![
-    action("start", "Send to agent", "icons/bot.svg"),
     action("pin", if pinned { "Unpin" } else { "Pin" }, if pinned { "icons/pin-off.svg" } else { "icons/pin.svg" }),
     action("link", "Copy link", "icons/link.svg"),
     action("browser", browser, browser_icon),
@@ -609,6 +608,16 @@ fn side(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
   Node::scroll(format!("side-{}", key(issue)), [Node::column(children).gap(Gap::None)])
 }
 
+/// The button that hands the item to an agent. It asks first, because it leaves the review for a new conversation.
+fn agent_button(issue: &crate::Issue) -> Node {
+  let description = if issue.pull.is_some() {
+    "A new conversation opens with this pull request in its message box."
+  } else {
+    "A new conversation opens with this issue in its message box."
+  };
+  icon_button("start", "icons/bot.svg", "Send to agent").ask("Send to agent?", description, "Send to agent")
+}
+
 /// The chosen item from the top: its title and state, then its description and the conversation under it.
 fn conversation(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
   let azure = panel.provider == Some(Provider::AzureDevOps);
@@ -629,8 +638,10 @@ fn conversation(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
     state.push(Node::badge("Locked").tone(Tone::Warning));
   }
   state.push(label(panel.repository_name.clone(), TextStyle::Body, Tone::Muted));
-  let mut children =
-    vec![Node::title(issue.title.clone(), format!("#{}", issue.number)), Node::row(state).gap(Gap::Small).wrap(), description(panel, issue)];
+  let mut children = vec![Node::title(issue.title.clone(), format!("#{}", issue.number))];
+  // The agent button stands at the right of the state, where it is in view as soon as the item opens.
+  children.push(Node::row([Node::row(state).gap(Gap::Small).wrap(), agent_button(issue)]).between());
+  children.push(description(panel, issue));
 
   // The conversation: every comment in order, or why they could not be read.
   if !panel.comments.is_empty() {
@@ -645,20 +656,9 @@ fn conversation(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
   children
 }
 
-/// The page of the chosen item: its scrolling conversation with the field that asks an agent about it, and at their right what
-/// describes the item and can be done with it.
+/// The page of the chosen item: its scrolling conversation, and at its right what describes the item and can be done with it.
 fn review(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
-  let ask = if issue.pull.is_some() { "Ask about this pull request" } else { "Ask about this issue" };
-  Node::split(
-    Node::column([
-      Node::scroll(format!("detail-{}", key(issue)), [Node::reading(conversation(panel, issue))]),
-      Node::reading([Node::row([Node::input(panel.ask_field()).placeholder(ask), icon_button("ask", "icons/arrow-up.svg", "Ask the agent")])
-        .gap(Gap::Small)
-        .between()]),
-    ])
-    .gap(Gap::None),
-    side(panel, issue),
-  )
+  Node::split(Node::scroll(format!("detail-{}", key(issue)), [Node::reading(conversation(panel, issue))]), side(panel, issue))
 }
 
 /// The form, its preview, the chosen item or the hint to choose one, for the main area.
