@@ -357,7 +357,7 @@ An assistant is not a pipe child of the app: the executable starts itself as a r
 process group of its own), which runs the assistant and shares only files with the app, in `relays/<id>/`. The app appends to
 `<run>/input.jsonl`; the assistant writes `<run>/output.jsonl`. **Restart to Update** writes `handoff.json` (`handoff-dev.json` for a
 development build) for each running turn, with how much of the output is in the transcript and what of the turn is not saved
-(the reply being written, waiting permission requests, queued messages). The next version takes it over and reads on from there.
+(the reply being written, waiting permission requests, queued and held-back messages). The next version takes it over and reads on from there.
 Any other quit, closing a window or deleting the conversation ends the assistant; a relay that no app is attached to for ten
 minutes ends it too. Only turns started by a version with relays survive an update.
 
