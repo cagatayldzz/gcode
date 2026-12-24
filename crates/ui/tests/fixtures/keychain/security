@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for the macOS `security` program: every account has a token, and nothing reaches the Keychain.
+case "$1" in
+  find-generic-password) echo "test-token" ;;
+esac

@@ -576,6 +576,171 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   draw_every_window(cx);
   assert_eq!(load().board_status(), ws_conversation::Status::Done);
   assert_eq!(git(&["rev-parse", "main"]), main, "the base still gets no commit");
+
+  // A merge found on the remote leaves the base to the user, with a button that brings it forward.
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-update-base", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&["rev-parse", "main"]), git(&["rev-parse", "origin/main"]));
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "two\n");
+}
+
+/// A stand-in for the hosting service: it serves the repository over HTTP through `git http-backend` and answers a merge by moving
+/// `main` of the bare repository to the branch of the request.
+#[cfg(target_os = "macos")]
+fn serve_hosting(root: std::path::PathBuf) -> String {
+  use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+
+  let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  let base = format!("http://{}", listener.local_addr().unwrap());
+  std::thread::spawn(move || {
+    for stream in listener.incoming() {
+      let Ok(mut stream) = stream else { break };
+      let mut reader = BufReader::new(stream.try_clone().unwrap());
+      let mut first = String::new();
+      reader.read_line(&mut first).unwrap_or(0);
+      let mut headers = std::collections::HashMap::new();
+      loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+          break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+          headers.insert(name.to_ascii_lowercase(), value.trim().to_string());
+        }
+      }
+      let mut body = vec![0; headers.get("content-length").and_then(|length| length.parse().ok()).unwrap_or(0)];
+      let _ = reader.read_exact(&mut body);
+      let mut words = first.split(' ');
+      let (method, target) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+      let (path, query) = target.split_once('?').unwrap_or((target, ""));
+      if let Some(file) = path.strip_prefix("/octo/") {
+        let mut command = std::process::Command::new("git");
+        command
+          .arg("http-backend")
+          .env("GIT_PROJECT_ROOT", &root)
+          .env("GIT_HTTP_EXPORT_ALL", "1")
+          .env("PATH_INFO", format!("/{file}"))
+          .env("QUERY_STRING", query)
+          .env("REQUEST_METHOD", method)
+          .env("CONTENT_TYPE", headers.get("content-type").cloned().unwrap_or_default())
+          .env("CONTENT_LENGTH", body.len().to_string())
+          .env("HTTP_GIT_PROTOCOL", headers.get("git-protocol").cloned().unwrap_or_default())
+          .env("HTTP_CONTENT_ENCODING", headers.get("content-encoding").cloned().unwrap_or_default())
+          .stdin(std::process::Stdio::piped())
+          .stdout(std::process::Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&body).unwrap();
+        let answer = child.wait_with_output().unwrap().stdout;
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n");
+        let _ = stream.write_all(&answer);
+        continue;
+      }
+      let (status, answer) = match (method, path) {
+        ("PUT", "/api/v3/repos/octo/app/pulls/4/merge") => {
+          let merged =
+            std::process::Command::new("git").arg("-C").arg(root.join("app.git")).args(["update-ref", "refs/heads/main", "refs/heads/pr-1"]).status();
+          assert!(merged.unwrap().success());
+          (200, r#"{"merged":true}"#)
+        }
+        _ => (404, "{}"),
+      };
+      let response =
+        format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+      let _ = stream.write_all(response.as_bytes());
+    }
+  });
+  base
+}
+
+/// Puts the folder of the test doubles first on the search path until it is dropped.
+#[cfg(target_os = "macos")]
+struct FixturePath(std::ffi::OsString);
+
+#[cfg(target_os = "macos")]
+impl FixturePath {
+  fn new() -> Self {
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/keychain")];
+    paths.extend(std::env::split_paths(&old));
+    std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+    Self(old)
+  }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for FixturePath {
+  fn drop(&mut self) {
+    std::env::set_var("PATH", &self.0);
+  }
+}
+
+/// Approving the merge in the app brings the checked-out base forward, although merging by itself is off.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_merge_approved_in_the_app_moves_the_base_forward(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  let remote = data.path().join("app.git");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "one\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  git(&["init", "--bare", "--initial-branch=main", &remote.display().to_string()]);
+  // The branch of the request is already pushed, and its work is out of the folder.
+  git(&["push", &remote.display().to_string(), "main"]);
+  git(&["switch", "-c", "pr-1"]);
+  fs::write(project.join("a.txt"), "two\n").unwrap();
+  git(&["commit", "-am", "feat: two"]);
+  git(&["push", &remote.display().to_string(), "pr-1"]);
+  git(&["switch", "main"]);
+  let base = serve_hosting(data.path().to_path_buf());
+  git(&["remote", "add", "origin", &format!("{base}/octo/app.git")]);
+  git(&["fetch", "origin"]);
+  git(&["branch", "--set-upstream-to=origin/main", "main"]);
+
+  let mut accounts = ws_hosting::Accounts::default();
+  accounts.add(ws_hosting::Account { provider: ws_hosting::Provider::GitHub, host: base, organization: None, username: "me".into(), issue: None });
+  accounts.save(&data.path().join("accounts.json")).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "9", "project": project, "folder": project, "title": "Say two", "assistant": "claude", "status": "done",
+    "branch": { "name": "pr-1", "base": "main", "pushed": true, "pull_request": 4 },
+    "items": [{ "kind": "user", "text": "Say two", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/9.json"), saved.to_string()).unwrap();
+  let _path = FixturePath::new();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
+  assert_eq!(git(&["show", "main:a.txt"]), "one");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-approve", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert_eq!(ws_conversation::load_all(&data.path().join("conversations"))[0].board_status(), ws_conversation::Status::Done);
+  assert_eq!(git(&["rev-parse", "main"]), git(&["rev-parse", "origin/main"]));
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "two\n");
 }
 
 /// When a turn ends its work is on the conversation's branch, without the lines others changed in the same file. The push brings only
