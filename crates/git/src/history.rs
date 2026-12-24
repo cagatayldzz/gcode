@@ -239,29 +239,25 @@ pub fn commit_file_diff(path: &Path, id: &str, file: &Path) -> Result<String, St
   patch_text(&diff)
 }
 
-/// A cheap stamp of the branch tips and tag refs that affect History, without walking commits or peeling tag objects.
+/// A cheap stamp of what History draws: the checked-out branch and its upstream, and every local branch, remote branch and tag,
+/// without walking commits or peeling tag objects.
 pub fn history_stamp(path: &Path) -> Option<String> {
   let repository = Repository::discover(path).ok()?;
   let head = repository.head().ok();
+  let current = head.as_ref().and_then(|head| head.name().ok().map(str::to_string)).unwrap_or_default();
   let target = head.as_ref().and_then(|head| head.target()).map(|id| id.to_string()).unwrap_or_default();
-  let upstream = head
-    .as_ref()
-    .and_then(|head| head.shorthand().ok().map(str::to_string))
-    .and_then(|name| repository.find_branch(&name, git2::BranchType::Local).ok())
-    .and_then(|branch| branch.upstream().ok())
-    .and_then(|upstream| upstream.get().target())
-    .map(|id| id.to_string())
-    .unwrap_or_default();
-  // A release can add a tag without moving either branch tip. Sort by ref name and object ID so storage order is irrelevant.
-  let mut tags = Vec::new();
-  repository
-    .tag_foreach(|id, name| {
-      tags.push((name.to_vec(), id));
-      true
-    })
-    .ok()?;
-  tags.sort_unstable();
-  let mut tag_hash = DefaultHasher::new();
-  tags.hash(&mut tag_hash);
-  Some(format!("{target}:{upstream}:{:016x}", tag_hash.finish()))
+  let upstream = repository.branch_upstream_name(&current).ok().and_then(|name| name.as_str().ok().map(str::to_string)).unwrap_or_default();
+  // Another branch can move, appear or go while the checked-out one stays. Sort by ref name so storage order is irrelevant.
+  let mut references = Vec::new();
+  for reference in repository.references().ok()?.filter_map(Result::ok) {
+    let name = reference.name_bytes();
+    if [&b"refs/heads/"[..], b"refs/remotes/", b"refs/tags/"].iter().any(|prefix| name.starts_with(prefix)) {
+      // A symbolic reference such as `origin/HEAD` has no target of its own.
+      references.push((name.to_vec(), reference.target()));
+    }
+  }
+  references.sort_unstable();
+  let mut hash = DefaultHasher::new();
+  references.hash(&mut hash);
+  Some(format!("{current}:{target}:{upstream}:{:016x}", hash.finish()))
 }

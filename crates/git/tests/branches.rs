@@ -264,6 +264,23 @@ fn fetching_a_release_tag_invalidates_history_without_moving_the_branch() {
 }
 
 #[test]
+fn a_change_of_another_branch_invalidates_history() {
+  let (dir, remote) = remote_pair("other-branch");
+  let stamp = ws_git::history_stamp(&dir).unwrap();
+  let repository = git2::Repository::open(&dir).unwrap();
+  let head = repository.head().unwrap().peel_to_commit().unwrap();
+  // A branch made and then moved elsewhere, while the checked-out one stays where it is.
+  repository.branch("side", &head, false).unwrap();
+  let made = ws_git::history_stamp(&dir).unwrap();
+  assert_ne!(made, stamp);
+  let author = git2::Signature::now("Ada", "ada@example.com").unwrap();
+  repository.commit(Some("refs/heads/side"), &author, &author, "side", &head.tree().unwrap(), &[&head]).unwrap();
+  assert_ne!(ws_git::history_stamp(&dir).unwrap(), made);
+  fs::remove_dir_all(dir).unwrap();
+  fs::remove_dir_all(remote).unwrap();
+}
+
+#[test]
 fn a_push_reports_git_s_progress_while_it_runs() {
   let (dir, remote) = remote_pair("progress");
   let mut lines = Vec::new();
