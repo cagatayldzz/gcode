@@ -1,0 +1,171 @@
+//! A long conversation draws only the messages in sight, so a frame does not get slower with every turn.
+
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
+use std::{
+  fs,
+  sync::{Mutex, MutexGuard},
+  time::Instant,
+};
+use ws_storage::Profile;
+
+/// How many frames the measurement times.
+const FRAMES: usize = 30;
+
+/// Draws every window after whatever is pending has run.
+fn draw(cx: &mut TestAppContext) {
+  cx.run_until_parked();
+  for handle in cx.windows() {
+    cx.update_window(handle, |_, window, cx| drop(window.draw(cx))).expect("draw the window");
+  }
+  cx.run_until_parked();
+}
+
+/// Opens the window on a saved conversation of `turns` turns, in a scratch data directory held until the guard is dropped.
+fn open_conversation(turns: usize, cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, MutexGuard<'static, ()>) {
+  // The data directory is named by a variable of the whole process, so the tests take turns.
+  static TURN: Mutex<()> = Mutex::new(());
+  let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let data = tempfile::tempdir().unwrap();
+  std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
+  ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let items: Vec<_> = (0..turns)
+    .flat_map(|turn| {
+      [
+        serde_json::json!({ "kind": "user", "text": format!("Question {turn}"), "at": 1 }),
+        serde_json::json!({ "kind": "tool", "id": format!("t{turn}"), "name": "Read", "summary": "a.rs", "output": "", "failed": false }),
+        serde_json::json!({ "kind": "reply", "text": format!("## Answer {turn}\n\nSome **words** and `code`.\n\n- one\n- two\n\n```rust\nfn main() {{}}\n```"), "at": 2 }),
+        serde_json::json!({ "kind": "worked", "milliseconds": 1000 }),
+      ]
+    })
+    .collect();
+  let saved = serde_json::json!({
+    "id": "8", "project": project, "folder": project, "title": "A long one", "assistant": "claude", "status": "done", "items": items,
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  cx.executor().allow_parking();
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-chat-"))
+      .expect("the conversation is listed")
+      .bounds()
+      .center();
+    window.pointer_move(row, None, cx);
+    window.pointer_down(row, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(row, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw(cx);
+  (handle, data, turn)
+}
+
+/// The conversation opens at its end, and the messages far above it are not built.
+#[gpui_kit::test]
+fn only_the_messages_in_sight_are_drawn(cx: &mut TestAppContext) {
+  let (handle, _data, _turn) = open_conversation(200, cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-copy-796").is_some(), "the last message is drawn");
+    assert!(window.try_find("chat-copy-0").is_none(), "the first message is far out of sight");
+  })
+  .unwrap();
+}
+
+/// Prints the time of a frame for short and long conversations. Run with
+/// `cargo test --release -p ws-ui --test chat_frames -- --ignored --nocapture`.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn measure_the_time_of_a_frame(cx: &mut TestAppContext) {
+  let turns = std::env::var("CHAT_TURNS").ok().and_then(|turns| turns.parse().ok()).unwrap_or(500);
+  let (handle, _data, _turn) = open_conversation(turns, cx);
+  let mut times: Vec<f64> = (0..FRAMES)
+    .map(|_| {
+      cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let start = Instant::now();
+        drop(window.draw(cx));
+        start.elapsed().as_secs_f64() * 1_000.
+      })
+      .unwrap()
+    })
+    .collect();
+  times.sort_by(f64::total_cmp);
+  // The save made while a reply streams, which runs in the background.
+  let folder = ws_storage::data_dir().join("conversations");
+  let conversation = ws_conversation::load_all(&folder).remove(0);
+  let start = Instant::now();
+  ws_conversation::save(&folder, &conversation).unwrap();
+  println!("{turns} turns: one save {:.2} ms", start.elapsed().as_secs_f64() * 1_000.);
+  println!("{turns} turns: median {:.2} ms, slowest {:.2} ms", times[FRAMES / 2], times[FRAMES - 1]);
+}
+
+/// Scrolling up leaves the end and offers the way back, which arrives there again.
+#[gpui_kit::test]
+fn scrolling_up_stops_following_and_the_button_returns_to_the_end(cx: &mut TestAppContext) {
+  let (handle, _data, _turn) = open_conversation(200, cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-scroll-end").is_none(), "the view starts at the end");
+    let position = window.find("chat-copy-796").bounds().center();
+    let delta = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(3000.)));
+    window.dispatch_event(gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent { position, delta, ..Default::default() }), cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-copy-796").is_none(), "the last message is out of sight");
+    window.click("chat-scroll-end", cx);
+  })
+  .unwrap();
+  // One step of the glide at a time, as frames would pass.
+  for _ in 0..30 {
+    cx.executor().advance_clock(std::time::Duration::from_millis(16));
+    draw(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-copy-796").is_some(), "back at the end");
+    assert!(window.try_find("chat-scroll-end").is_none());
+  })
+  .unwrap();
+}
+
+/// The work of a turn unfolds in place: the list builds the turn again with what was folded.
+#[gpui_kit::test]
+fn a_turn_in_the_list_unfolds(cx: &mut TestAppContext) {
+  let (handle, _data, _turn) = open_conversation(3, cx);
+  let height = |window: &mut gpui_kit::Window| window.find("chat-copy-10").bounds().top() - window.find("chat-work-8").bounds().bottom();
+  let folded = cx
+    .update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let folded = height(window);
+      window.click("chat-work-8", cx);
+      folded
+    })
+    .unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert_ne!(height(window), folded, "what was folded takes its room");
+  })
+  .unwrap();
+}

@@ -4,10 +4,10 @@ mod cite;
 mod completion;
 mod composer;
 mod edit_queue;
-mod follow;
 mod header;
 mod process;
 mod requests;
+mod saving;
 mod selection;
 mod session;
 mod stall;
@@ -130,13 +130,12 @@ pub(crate) struct Chat {
   /// The long pastes behind the marks in the box (see `pasted.rs`). They stay after sending, so that a message taken back or edited
   /// shows its marks again.
   pasted: Vec<String>,
-  scroll: ScrollHandle,
+  /// The turns as a list that builds only those in sight, one item each, with one more at the end for what waits on the user.
+  list: ListState,
+  /// Keeps the saves of the transcript in order.
+  saves: saving::Saves,
   /// The smooth scroll to the end, while it runs.
   glide: Option<Task<()>>,
-  /// Whether the list stays at its end as it grows, and where it was scrolled when last laid out (see `follow.rs`). The drawing of the
-  /// list writes the latter, after it has moved to the end.
-  following: bool,
-  last_offset: std::rc::Rc<std::cell::Cell<Pixels>>,
   /// The turns whose tool calls the user unfolded, by the position of their first entry.
   open_turns: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
@@ -326,8 +325,19 @@ impl Chat {
       InputEvent::PressEnter { shift: false, .. } => this.save_comment(window, cx),
       _ => {}
     });
-    let scroll = ScrollHandle::new();
-    scroll.scroll_to_bottom();
+    // Follows its end until the user scrolls away from it. The height is a guess for turns not measured yet, which the scrollbar
+    // is sized by until they are.
+    let list = ListState::new(0, ListAlignment::Top, OVERDRAW).with_uniform_item_height(TURN_HEIGHT_GUESS);
+    list.set_follow_mode(FollowMode::Tail);
+    let chat = cx.entity().downgrade();
+    list.set_scroll_handler(move |_, _, cx| {
+      let _ = chat.update(cx, |chat, cx| {
+        // The user's own scrolling wins over the glide to the end, and a bar left at the pointer would no longer be beside its text.
+        chat.glide = None;
+        chat.selected = None;
+        cx.notify();
+      });
+    });
     let unclear = conversation.loose_files();
     // Beside the folder of the conversations, so that every window and app of this data takes turns in one line.
     let edits = EditLocks::new(store.with_file_name("edits"), conversation.id.clone());
@@ -344,10 +354,9 @@ impl Chat {
       queued: Vec::new(),
       input,
       pasted: Vec::new(),
-      scroll,
+      list,
+      saves: Default::default(),
       glide: None,
-      following: true,
-      last_offset: Default::default(),
       open_turns: HashSet::new(),
       open_thoughts: HashSet::new(),
       heard: Instant::now(),
@@ -409,9 +418,7 @@ impl Chat {
 
   /// Shows the newest message: the list goes to its end and stays there while late content, such as a long reply, is laid out.
   pub fn stick_to_end(&mut self) {
-    self.following = true;
-    self.last_offset.set(self.scroll.offset().y);
-    self.scroll.scroll_to_bottom();
+    self.list.set_follow_mode(FollowMode::Tail);
   }
 
   /// The assistant this conversation is with.
@@ -564,7 +571,7 @@ impl Chat {
   /// Keeps a name for the branch of the work. The lists that show the conversation have nothing new to read.
   pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
     self.conversation.branch_name = Some(name);
-    if let Err(error) = save(&self.store, &self.conversation) {
+    if let Err(error) = self.save_now() {
       crate::failures::save_failed("the conversation", error, cx);
     }
     cx.notify();
@@ -585,7 +592,7 @@ impl Chat {
   /// Saves, and tells the lists that show the conversation. The messages stay where they are scrolled to: only `following`, which the
   /// user's own scrolling and sending decide, moves the list to its end.
   pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
-    if let Err(error) = save(&self.store, &self.conversation) {
+    if let Err(error) = self.save_now() {
       crate::failures::save_failed("the conversation", error, cx);
     }
     cx.emit(ChatEvent::Changed);
@@ -637,21 +644,30 @@ impl Chat {
   }
 }
 
+/// How far above and below the view turns are built, so that scrolling does not show them appearing.
+const OVERDRAW: Pixels = px(800.);
+
+/// The height a turn is taken to have before it has been built.
+const TURN_HEIGHT_GUESS: Pixels = px(240.);
+
 /// How many frames the scroll to the end takes.
 const GLIDE_STEPS: u32 = 18;
 
 impl Chat {
+  /// How far the view is above the end of the list.
+  fn distance_to_end(&self) -> Pixels {
+    self.list.max_offset_for_scrollbar().y + self.list.scroll_px_offset_for_scrollbar().y
+  }
+
   /// Scrolls to the end over a few frames, fast at first and slowing as it arrives, and then follows the end again.
   fn glide_to_end(&mut self, cx: &mut Context<Self>) {
-    let from = self.scroll.offset().y;
     self.glide = Some(cx.spawn(async move |this, cx| {
       for step in 1..=GLIDE_STEPS {
         cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
         let kept = this.update(cx, |this, cx| {
-          let left = 1. - step as f32 / GLIDE_STEPS as f32;
-          // The end is read each frame: the list may grow while it scrolls.
-          let end = -this.scroll.max_offset().y;
-          this.scroll.set_offset(point(this.scroll.offset().x, from + (end - from) * (1. - left.powi(3))));
+          // A cubic ease out: this step's share of what is left. The end is read each frame, since the list may grow while it scrolls.
+          let left = |step: u32| (1. - step as f32 / GLIDE_STEPS as f32).powi(3);
+          this.list.scroll_by(this.distance_to_end() * (1. - left(step) / left(step - 1)));
           if step == GLIDE_STEPS {
             this.stick_to_end();
           }
@@ -663,33 +679,50 @@ impl Chat {
       }
     }));
   }
+
+  /// Where each turn starts: at the first item and at every message of the user.
+  fn turn_starts(&self) -> Vec<usize> {
+    let items = &self.conversation.items;
+    (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect()
+  }
+
+  /// Gives the list an item for each turn and one for what waits on the user, keeping what it knows about those that stay.
+  fn sync_list(&mut self, turns: usize) {
+    let (old, new) = (self.list.item_count(), turns + 1);
+    if old == new {
+      return;
+    }
+    let kept = old.min(new).saturating_sub(1);
+    self.list.splice(kept..old, new - kept);
+    // The turn that was the last one changes its look once another follows; its place in the view stays.
+    self.list.remeasure_items(kept.saturating_sub(1)..kept);
+  }
+
+  /// One item of the list: a turn, or after the last one the requests and notes that wait on the user.
+  fn render_list_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
+    let starts = self.turn_starts();
+    let shown = match starts.get(ix) {
+      Some(&start) => {
+        let end = starts.get(ix + 1).copied().unwrap_or(self.conversation.items.len());
+        let turn = self.render_turn(start, &self.conversation.items[start..end], ix + 1 == starts.len(), cx);
+        column().py_3().gap_4().children(turn)
+      }
+      None => {
+        let mut requests = self.render_requests(cx);
+        requests.extend(self.render_edit_queue(cx));
+        requests.extend(self.render_stall(cx));
+        column().when(!requests.is_empty(), |column| column.py_2().gap_3().children(requests))
+      }
+    };
+    v_flex().w_full().items_center().child(shown).into_any_element()
+  }
 }
 
 impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    // Borrowed, not copied: this runs on every frame of a streaming reply, and a long conversation is large.
-    let items = &self.conversation.items;
-    let starts: Vec<usize> = (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect();
-    // Asking the handle here, in the same frame the content is laid out, shows the end without a jump.
-    let (offset, max) = (self.scroll.offset().y, self.scroll.max_offset().y);
-    self.following = follow::follows_end(self.following, self.last_offset.get().into(), offset.into(), max.into());
-    if self.following {
-      self.scroll.scroll_to_bottom();
-    }
+    self.sync_list(self.turn_starts().len());
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
-    // Each turn is one child of the scrolled column.
-    let mut turns: Vec<AnyElement> = Vec::new();
-    for (number, &start) in starts.iter().enumerate() {
-      let end = starts.get(number + 1).copied().unwrap_or(items.len());
-      let shown = self.render_turn(start, &items[start..end], number + 1 == starts.len(), cx);
-      turns.push(column().py_3().gap_4().children(shown).into_any_element());
-    }
-    let mut requests = self.render_requests(cx);
-    requests.extend(self.render_edit_queue(cx));
-    requests.extend(self.render_stall(cx));
-    if !requests.is_empty() {
-      turns.push(column().py_2().gap_3().children(requests).into_any_element());
-    }
     let summary = self.summary_open.then(|| self.render_summary(cx));
     // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
     // last one can be read.
@@ -706,8 +739,8 @@ impl Render for Chat {
         });
       }
     });
-    let at_end = self.scroll.max_offset().y + self.scroll.offset().y < rems(2.).to_pixels(FONT_SIZE);
-    let to_end = (!at_end && !self.following).then(|| {
+    let at_end = self.distance_to_end() < rems(2.).to_pixels(FONT_SIZE);
+    let to_end = (!at_end && !self.list.is_following_tail()).then(|| {
       Button::new("chat-scroll-end")
         .cursor_pointer()
         .small()
@@ -719,33 +752,16 @@ impl Render for Chat {
     });
     // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.
     let to_end = to_end.map(|button| div().rounded_md().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
-    // Where the list is once laid out, which may be further down than when this drawing began: a scroll up is measured from there, so
-    // that one smaller than what the list just grew by is still seen as one.
-    let (laid_out, handle) = (self.last_offset.clone(), self.scroll.clone());
     let conversation = v_flex().flex_1().min_w_0().h_full().child(
       div()
         .relative()
         .flex_1()
         .min_h_0()
         .child(
-          v_flex()
-            .on_children_prepainted(move |_, _, _| laid_out.set(handle.offset().y))
+          div()
             .id("chat-messages")
             .size_full()
-            .items_center()
-            .pt_2()
-            .pb(room)
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            // The button follows the scroll.
-            // A bar left at the pointer would no longer be beside its text.
-            .on_scroll(cx.listener(|this, _, _, cx| {
-              // The user's own scrolling wins over the glide to the end.
-              this.glide = None;
-              this.selected = None;
-              cx.notify();
-            }))
-            .children(turns),
+            .child(list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.render_list_item(ix, cx))).size_full().pt_2().pb(room)),
         )
         .child(
           v_flex()
@@ -778,7 +794,7 @@ impl Render for Chat {
           // The scrollbar over the right edge of the view, beyond the details when they are open: shown while the messages scroll,
           // faded out when they rest.
           .child(div().absolute().inset_0().child(
-            Scrollbar::new(&self.scroll).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
+            Scrollbar::new(&self.list).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),
           )),
       )
       .children(self.render_selection(cx))

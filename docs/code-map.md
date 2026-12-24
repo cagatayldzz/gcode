@@ -208,6 +208,10 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 
 ## Benchmarks and budgets
 
+A conversation draws only the turns in sight (`chat.rs`, a `list` with an item per turn). `cargo test --release -p ws-ui --test
+chat_frames -- --ignored --nocapture` prints the time of a frame and of one save for a conversation of `CHAT_TURNS` turns (500 by default).
+Progress saves made while a reply streams run in the background (`chat/saving.rs`).
+
 `bun run benchmark` prints `case,samples,median_us,p95_us` for the editor and Explorer paths (`crates/ui/benches/performance.rs`;
 `<prefix>_BENCH_SAMPLES` sets the sample count). `scripts/ci/benchmark-budgets.csv` holds the largest p95 each case may have: four
 times what a developer laptop measured, because shared CI runners are slower and noisier. The weekly **Quality → Benchmarks** job runs

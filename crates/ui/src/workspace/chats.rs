@@ -280,7 +280,10 @@ impl Workspace {
     let id = chat.read(cx).conversation.id.clone();
     // Read before the file goes: it says which attached copies may go with it.
     let saved = std::fs::read_to_string(conversations_dir().join(format!("{id}.json"))).unwrap_or_default();
+    // Before the file goes, so that a save in the background does not bring it back.
+    chat.update(cx, |chat, _| chat.set_deleted(true));
     if let Err(error) = remove(&conversations_dir(), &id) {
+      chat.update(cx, |chat, _| chat.set_deleted(false));
       window.push_notification(crate::failure(format!("Could not delete the conversation: {error}")), cx);
       return;
     }
