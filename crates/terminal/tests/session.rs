@@ -313,6 +313,21 @@ fn reports_the_shell_working_directory() {
   }
 }
 
+/// Requests that never pause for as long as a read takes still get an answer.
+#[cfg(unix)]
+#[test]
+fn reports_the_working_directory_while_requests_keep_arriving() {
+  let (session, receiver) = run("cd /tmp; printf ready; sleep 5");
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("ready"));
+  let deadline = Instant::now() + Duration::from_secs(3);
+  let mut reported = false;
+  while !reported && Instant::now() < deadline {
+    session.refresh_directory();
+    reported = matches!(receiver.recv_timeout(Duration::from_millis(20)), Ok(SessionEvent::Directory(_)));
+  }
+  assert!(reported);
+}
+
 #[cfg(unix)]
 #[test]
 fn reads_the_shell_working_directory_on_demand() {
