@@ -191,7 +191,7 @@ impl Workspace {
         // Every two seconds: only a slow or failed round is worth a line in the log.
         let read = ws_activity::timed_quiet(
           "ui",
-          REFRESH_NOTABLE_MS,
+          if std::env::var_os("WS_PERF_PROJECT").is_some() { 0 } else { REFRESH_NOTABLE_MS },
           || format!("refresh {} (git status + folder tree)", root.display()),
           || {
             (
