@@ -12,7 +12,9 @@ until you trust it, the message waits. A permission mode that acts without askin
 for each project.
 
 An assistant that can talk is shown as messages: you are asked before it uses a tool you have not allowed (**Allow once**, **Always
-allow** for the rest of the conversation, or deny), and you can stop it. Other assistants run in a terminal.
+allow** for the rest of the conversation, or deny), and you can stop it. Claude Code and Codex are shown this way; other
+assistants run in a terminal. A conversation with Codex does not load the project's own `.codex` configuration, does not wait for
+other conversations before changing a file, and shows no cost, because Codex reports none.
 
 A conversation can also start from an issue: **Start conversation** in the [Issues](./issues.md) panel. The pull request opened from
 it closes that issue.

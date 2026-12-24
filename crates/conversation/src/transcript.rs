@@ -632,11 +632,14 @@ impl Conversation {
       }
       // Kept by whoever offers them; nothing of the conversation changes.
       Event::Commands(_) => return,
+      // Only the process that reads it needs the name of the running turn.
+      Event::Turn(_) => return,
       // Answered by whoever keeps the line for the files.
       Event::EditRequest { .. } => return,
       Event::Permission(request) => self.waiting.push(request),
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
       Event::Context(tokens) => self.context_used = tokens,
+      Event::Window(tokens) => self.context_window = tokens,
       Event::Usage(limits) => self.limits = limits,
       Event::Finished { milliseconds, window, error, cost } => {
         // A running total; an older program that starts it over on a resumed session must not lower what was already reported.

@@ -1,8 +1,7 @@
-//! The adapter of the assistant that is asked through an app server. It has no conversation view yet, so its sessions run in a
-//! terminal.
+//! The adapter of the assistant that is talked to through an app server; `app_server_protocol.rs` reads and writes its lines.
 
-use super::{account_folder, usable_only, Found, Provider};
-use crate::{read_codex, Agent, Usage};
+use super::{account_folder, app_server_protocol::SERVERS_OPTION, usable_only, AppServerProtocol, Found, Logs, Protocol, Provider};
+use crate::{codex_entries, read_codex, Usage};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,6 +14,10 @@ pub(super) struct AppServer;
 impl Provider for AppServer {
   fn id(&self) -> &'static str {
     "codex"
+  }
+
+  fn protocol(&self) -> Option<&'static dyn Protocol> {
+    Some(&AppServerProtocol)
   }
 
   fn models(&self, output: &str) -> Vec<Found> {
@@ -61,8 +64,25 @@ impl Provider for AppServer {
     read_codex(command)
   }
 
-  fn log_agent(&self) -> Agent {
-    Agent::Codex
+  fn logs(&self) -> Option<Logs> {
+    let read = |lines: &mut dyn Iterator<Item = String>, name: &str| codex_entries(lines, name);
+    Some(Logs { variable: "CODEX_HOME", home: ".codex", folders: &["sessions", "archived_sessions"], read })
+  }
+
+  // It does not read the project's file of tool servers, so there is nothing to block: the allowed ones are all it gets.
+  fn tool_server_arguments(&self, _: &[String], added: &serde_json::Map<String, Value>) -> Vec<String> {
+    if added.is_empty() {
+      return Vec::new();
+    }
+    let mut servers = added.clone();
+    // The shared file format says `type` and `headers`; this program tells the kind from the fields and names the headers apart.
+    for server in servers.values_mut().filter_map(Value::as_object_mut) {
+      server.remove("type");
+      if let Some(headers) = server.remove("headers") {
+        server.insert("http_headers".into(), headers);
+      }
+    }
+    vec![SERVERS_OPTION.to_string(), Value::Object(servers).to_string()]
   }
 
   fn sign_in_file(&self, folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {

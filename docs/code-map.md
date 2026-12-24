@@ -8,7 +8,7 @@ repository/
 ├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
 ├── apps/release-sign/     signs the checksum list of a release (CI only)
-├── apps/session-host/     the session host executable (binary ws-session-host); not part of the app bundle yet
+├── apps/session-host/     the session host executable (binary ws-session-host), shipped in the macOS app bundle
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate
@@ -214,8 +214,9 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 
 Everything that differs between assistant programs is behind `ws_conversation::Provider` (`crates/conversation/src/provider/`): the
 model list, the reasoning options, the account's limits, the session logs, the sign-in file, the one-off question that names a
-conversation and, for an assistant that is shown as a conversation, its `Protocol` (reading its lines, writing messages and
-permission answers, telling that a session is gone). Names, icons, modes and the options that start and resume are data in
+conversation and, for an assistant that is shown as a conversation, its `Protocol` (how it is started, reading its lines,
+writing messages and permission answers, telling that a session is gone). `stream_json.rs` speaks a JSON line stream,
+`app_server.rs` with `app_server_protocol.rs` JSON-RPC. Names, icons, modes and the options that start and resume are data in
 `crates/ui/assets/assistants.json`. An assistant is added by writing an adapter, listing it in `PROVIDERS` and adding its entry to
 that file. The cost shown in a conversation is only what the program reports.
 

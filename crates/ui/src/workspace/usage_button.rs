@@ -163,7 +163,8 @@ impl Workspace {
   fn show_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let agents = &self.settings.read(cx).preferences.agents;
     let assistants = enabled(agents).into_iter().filter_map(|assistant| {
-      let agent = ws_conversation::provider(&assistant.id)?.log_agent();
+      let provider = ws_conversation::provider(&assistant.id)?;
+      let agent = ws_conversation::Agent(provider.id());
       let icon: SharedString = assistant.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string()).into();
       let name: SharedString = assistant.name.clone().into();
       // One entry for each sign-in. People are shown by their masked name, as in the box of a new conversation; an agent with
@@ -192,7 +193,7 @@ impl Workspace {
     let mut homes = crate::usage_window::own_homes();
     for account in &agents.accounts {
       let Some(provider) = ws_conversation::provider(&account.agent) else { continue };
-      homes.push((provider.log_agent(), account.folder()));
+      homes.push((ws_conversation::Agent(provider.id()), account.folder()));
     }
     // A simulated run shows no real history.
     if ws_simulations::is_active(cx) {

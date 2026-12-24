@@ -2,9 +2,10 @@
 //! [`PROVIDERS`]; its name, icon, options and models stay data in the interface's assistant list.
 
 mod app_server;
+mod app_server_protocol;
 mod stream_json;
 
-use crate::{Agent, Event, Request, Usage};
+use crate::{Entry, Event, Request, Usage};
 use serde::{Deserialize, Serialize};
 use std::{
   ffi::OsString,
@@ -12,7 +13,28 @@ use std::{
   process::Command,
 };
 
+pub use app_server_protocol::AppServerProtocol;
 pub use stream_json::StreamJsonProtocol;
+
+/// Where a conversation is about to be opened, and the session it goes on with.
+#[derive(Clone, Copy, Debug)]
+pub struct Opening<'a> {
+  pub folder: &'a Path,
+  pub project: &'a Path,
+  pub session: Option<&'a str>,
+}
+
+/// Where a program keeps the logs of what it used, and how one of them is read.
+#[derive(Clone, Copy)]
+pub struct Logs {
+  /// The variable that moves the program's folder, and the folder in the home folder without it.
+  pub variable: &'static str,
+  pub home: &'static str,
+  /// The folders below it that hold the logs.
+  pub folders: &'static [&'static str],
+  /// Reads the lines of one log; the second argument is the file's name without its ending.
+  pub read: fn(&mut dyn Iterator<Item = String>, &str) -> Vec<Entry>,
+}
 
 /// One model as its program describes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +60,22 @@ pub trait Protocol: Sync + std::fmt::Debug {
 
   /// The first line of a process, which asks what it offers.
   fn initialize_line(&self) -> String;
+
+  /// The options the program is started with and the lines written to it before any message, from the options of the
+  /// assistant list.
+  fn launch(&self, arguments: Vec<String>, _opening: &Opening) -> (Vec<String>, Vec<String>) {
+    (arguments, vec![self.initialize_line()])
+  }
+
+  /// Whether messages have to wait until the program has named its session.
+  fn waits_for_session(&self) -> bool {
+    false
+  }
+
+  /// Fills into a line, as it is written, what was not known when it was made; `None` drops a line that cannot be addressed.
+  fn address(&self, line: String, _session: Option<&str>, _turn: Option<&str>) -> Option<String> {
+    Some(line)
+  }
 
   /// A message of the user.
   fn user_line(&self, message: &str) -> String;
@@ -94,13 +132,20 @@ pub trait Provider: Sync {
   /// Runs `command`, which holds [`Self::usage_arguments`], and reads the account's usage from it.
   fn read_usage(&self, command: Command) -> Option<Usage>;
 
-  /// Whose session logs on this computer say what was used.
-  fn log_agent(&self) -> Agent;
+  /// The session logs on this computer that say what was used; `None` for a program that keeps none that can be read.
+  fn logs(&self) -> Option<Logs> {
+    None
+  }
 
   /// The options that ask one question without keeping a session or using tools, such as for a title; `None` when the program
   /// has no way to.
   fn question_arguments(&self, _question: &str, _system: &str) -> Option<Vec<String>> {
     None
+  }
+
+  /// Whether the program loads the project's own file of tool servers; one that does not is given the allowed ones of it.
+  fn reads_project_servers(&self) -> bool {
+    false
   }
 
   /// The options that keep the project's tool servers named in `blocked` from starting and add the servers in `added`.

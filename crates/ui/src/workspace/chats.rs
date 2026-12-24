@@ -262,7 +262,7 @@ impl Workspace {
   }
 
   /// The program, folder and environment of a conversation's process.
-  fn chat_start(&self, chat: &Entity<Chat>, cx: &App) -> Result<Start, String> {
+  fn chat_start(&self, chat: &Entity<Chat>, cx: &App) -> Result<(Start, Vec<String>), String> {
     let chat = chat.read(cx);
     let conversation = &chat.conversation;
     let assistant = chat.assistant(cx).ok_or("This assistant is not offered any more.")?;
@@ -278,12 +278,19 @@ impl Workspace {
       arguments.extend(choice.into_iter().flat_map(|choice| choice.args.clone()));
     }
     if let Some(provider) = ws_conversation::provider(&assistant.id) {
-      let tools = self.tool_choice(&conversation.project, &conversation.folder, cx);
+      let tools = self.tool_choice(&conversation.project, &conversation.folder, provider.reads_project_servers(), cx);
       arguments.extend(provider.tool_server_arguments(&tools.blocked, &tools.added));
     }
-    if let (Some(flag), Some(session)) = (&assistant.resume_flag, &conversation.session) {
+    let protocol =
+      ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).ok_or("This assistant cannot be shown as a conversation.")?;
+    let protocol_resumes = protocol.waits_for_session();
+    // A program that names its session first is asked to resume it by its protocol, not by an option.
+    let flag = assistant.resume_flag.as_ref().filter(|_| !protocol_resumes);
+    if let (Some(flag), Some(session)) = (flag, &conversation.session) {
       arguments.extend([flag.clone(), session.clone()]);
     }
+    let opening = ws_conversation::Opening { folder: &conversation.folder, project: &conversation.project, session: conversation.session.as_deref() };
+    let (arguments, opening) = protocol.launch(arguments, &opening);
     let program = Start::login_shell(&assistant.program, &arguments);
     let launch = Launch { project: conversation.project.clone(), kind: ProcessKind::Agent };
     let (program, mut environment) = self.launch_parts(Some(program), &launch, cx);
@@ -295,9 +302,7 @@ impl Workspace {
     }
     let program = program.ok_or("There is nothing to run.")?;
     let relay = cx.try_global::<crate::background_chats::BackgroundChats>().map(|background| background.relayed(&conversation.id));
-    let protocol =
-      ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).ok_or("This assistant cannot be shown as a conversation.")?;
-    Ok(Start { program, folder: conversation.folder.clone(), environment, relay, protocol })
+    Ok((Start { program, folder: conversation.folder.clone(), environment, relay, protocol }, opening))
   }
 
   /// Asks before deleting a conversation.

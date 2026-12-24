@@ -126,7 +126,10 @@ impl Chat {
     }
     let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]), &self.commands);
     // The commands are the assistant's own, so it is started to tell them when `/` is typed before the first message.
-    if trigger.kind == completion::Kind::Command && self.commands.is_empty() && self.process.is_none() {
+    if trigger.kind == completion::Kind::Command && self.commands.is_empty() && self.process.is_none()
+      // A program that names its session first lists no commands, and an unused session could not be resumed.
+      && !self.protocol().waits_for_session()
+    {
       cx.emit(ChatEvent::Connect);
     }
     self.completion_scroll.scroll_to_item(0);

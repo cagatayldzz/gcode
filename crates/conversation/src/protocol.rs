@@ -98,6 +98,10 @@ pub enum Event {
   Output { id: String, text: String, failed: bool },
   /// The commands of the assistant, in answer to `initialize_line`.
   Commands(Vec<Command>),
+  /// A turn began, under the name the program gives it.
+  Turn(String),
+  /// The size of the model's context, when the program says it apart from the end of a turn.
+  Window(u64),
   /// A tool waits for permission.
   Permission(Request),
   /// A tool is about to change a file and waits to be let through.

@@ -24,7 +24,7 @@ pub(crate) struct ListedServer {
 pub(crate) struct ToolChoice {
   /// Project servers that must not start.
   pub blocked: Vec<String>,
-  /// Profile servers the project allows.
+  /// Allowed servers the assistant has to be given: the profile's, and the project's for a program that does not read its file.
   pub added: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -48,15 +48,16 @@ impl Workspace {
   }
 
   /// What an assistant of `project` working in `folder` is told: nothing of the project's file runs unless it was allowed.
-  pub(super) fn tool_choice(&self, project: &Path, folder: &Path, cx: &App) -> ToolChoice {
+  pub(super) fn tool_choice(&self, project: &Path, folder: &Path, reads_project: bool, cx: &App) -> ToolChoice {
     let mut choice = ToolChoice::default();
     for listed in self.listed_servers(project, folder, cx) {
       let ListedServer { server, from_project, approved } = listed;
       match (from_project, approved) {
         // Blocked by name, so one definition that was not allowed blocks every server of that name.
         (true, false) => choice.blocked.push(server.name),
-        (false, true) => {
-          choice.added.insert(server.name, server.definition);
+        // The project's definition is kept over the profile's of the same name.
+        (from_project, true) if !from_project || !reads_project => {
+          choice.added.entry(server.name).or_insert(server.definition);
         }
         _ => {}
       }

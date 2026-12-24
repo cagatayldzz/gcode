@@ -57,6 +57,8 @@
     "icon": "icons/square-terminal.svg",
     "update": { "latest": "https://registry.npmjs.org/@openai/codex/latest", "args": ["update"] },
     "catalog": { "args": ["debug", "models"] },
+    "chat": ["app-server"],
+    "instructions_flag": "--developer-instructions",
     "efforts": [
       { "name": "Low", "args": ["-c", "model_reasoning_effort=low"] },
       { "name": "Medium", "args": ["-c", "model_reasoning_effort=medium"] },

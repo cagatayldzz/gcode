@@ -146,6 +146,10 @@ pub(crate) struct Chat {
   saved: Instant,
   /// Messages sent before the process was there.
   queued: Vec<String>,
+  /// Whether the process takes messages yet; some programs name their session first.
+  ready: bool,
+  /// The running turn, for a program that has to be told which one to stop.
+  turn: Option<String>,
   /// The running save of the files before a turn; nothing is written to the assistant until it is done.
   checkpoint: Option<Task<()>>,
   input: Entity<TextareaState>,
@@ -386,6 +390,8 @@ impl Chat {
       position: 0,
       saved: Instant::now(),
       queued: Vec::new(),
+      ready: false,
+      turn: None,
       checkpoint: None,
       input,
       pasted: Vec::new(),

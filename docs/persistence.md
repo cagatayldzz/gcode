@@ -360,7 +360,8 @@ a damaged file is cleaned on read, and removing a project forgets its profiles.
 
 ## Terminal layouts
 
-Terminals are not restored: a project opens with one new shell. Earlier versions kept tabs and splits in `terminal_layouts.json`
+Terminal layouts are not restored. On macOS, shells that were running something are kept by the [session host](./session-host.md) and
+come back as tabs; otherwise a project opens with one new shell. The host's files are in `runtime/` in the data directory. Earlier versions kept tabs and splits in `terminal_layouts.json`
 (`ws_storage::TerminalLayouts`); the file is no longer read or written, and a backup still carries an existing one when the terminals
 section is chosen. The live arrangement is bounded (12 tabs, 24 panes, 4 levels of splits): a new tab or split beyond that is refused
 with a notification.
@@ -400,13 +401,16 @@ delegates no tasks of its own, and a folder outside Git cannot delegate.
 Tool servers come from a project's `.mcp.json` and from the profile's `tool_servers.json`. All are off until allowed in Project
 settings; `trust.json` keeps each approval as project, name and exact definition. A start of a conversation rejects the project's
 unapproved servers (the program would otherwise load them without asking when it runs without a terminal) and adds the approved
-profile servers. Servers the user configured in the program itself are not touched, and a terminal session asks on its own.
+profile servers; a program that does not read `.mcp.json` is given the approved servers of both. Servers the user configured in the program itself are not touched, and a terminal session asks on its own.
+A conversation over an app server is opened with the project marked as untrusted for that process, because a thread that may
+write would otherwise trust the folder and start what the project's own configuration names.
 
 Conversations take turns on files (`ws-conversation` `edits.rs`, `chat/edit_queue.rs`). The app asks the assistant, with a
 `PreToolUse` hook in its first request, to wait before `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. The first conversation
 to change a file keeps it until its turn ends; the others wait in the order they asked, and are then told to read the file again
 and build on what is there. The line is kept in `edits/` with file locks, so it spans windows and apps and a crash frees what
-it held. Two conversations that would wait for each other are not held. Files changed by shell commands are not covered.
+it held. Two conversations that would wait for each other are not held. Files changed by shell commands are not covered, and
+neither are the changes of an assistant asked through an app server, which has no such hook.
 
 ### Several running apps
 

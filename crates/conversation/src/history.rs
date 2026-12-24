@@ -1,6 +1,7 @@
 //! What the assistants have used, read from the session logs they keep on this computer: tokens per reply, and what they would cost
 //! at list prices. Nothing is sent anywhere, and no message text is kept.
 
+use crate::provider;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -14,12 +15,9 @@ use std::{
 /// The list prices, in dollars per million tokens. They change, so they are kept in a file of their own.
 const PRICES: &str = include_str!("prices.json");
 
-/// An assistant whose logs can be read.
+/// An assistant whose logs can be read, by the id of its adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Agent {
-  Claude,
-  Codex,
-}
+pub struct Agent(pub &'static str);
 
 /// The tokens of one reply or of many. `input` is what was not served from a cache; `thinking` is a part of `output`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,7 +186,7 @@ pub fn claude_entries(lines: impl Iterator<Item = String>) -> Vec<Entry> {
       continue;
     }
     let key = text("/message/id").map(|id| format!("{id}/{}", text("/requestId").unwrap_or_default()));
-    let entry = Entry { at, agent: Agent::Claude, model: model.into(), session: text("/sessionId").unwrap_or_default().into(), tokens, key };
+    let entry = Entry { at, agent: Agent("claude"), model: model.into(), session: text("/sessionId").unwrap_or_default().into(), tokens, key };
     // The last block of a reply has its final count.
     match entry.key.as_ref().and_then(|key| seen.get(key).copied()) {
       Some(at) => entries[at] = entry,
@@ -234,7 +232,7 @@ pub fn codex_entries(lines: impl Iterator<Item = String>, session: &str) -> Vec<
     let tokens =
       Tokens { input: input.saturating_sub(cached + written), cache_write: written, cache_write_long: 0, cache_read: cached, output, thinking };
     if tokens.total() > 0 {
-      entries.push(Entry { at, agent: Agent::Codex, model: model.clone(), session: session.into(), tokens, key: None });
+      entries.push(Entry { at, agent: Agent("codex"), model: model.clone(), session: session.into(), tokens, key: None });
     }
   }
   entries
@@ -270,12 +268,9 @@ pub fn scan(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache) -> Vec<En
   let mut entries = Vec::new();
   let mut counted = HashSet::new();
   for (agent, home) in homes {
-    let folders: &[&str] = match agent {
-      Agent::Claude => &["projects"],
-      Agent::Codex => &["sessions", "archived_sessions"],
-    };
+    let Some(source) = provider(agent.0).and_then(|provider| provider.logs()) else { continue };
     let mut files = Vec::new();
-    for folder in folders {
+    for folder in source.folders {
       logs(&home.join(folder), since, &mut files);
     }
     for (path, modified, length) in files {
@@ -283,11 +278,8 @@ pub fn scan(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache) -> Vec<En
       if !fresh {
         let Ok(file) = std::fs::File::open(&path) else { continue };
         // A line that is not UTF-8 is skipped with the rest of the file left readable.
-        let lines = BufReader::new(file).split(b'\n').map_while(Result::ok).map(|line| String::from_utf8_lossy(&line).into_owned());
-        let read = match agent {
-          Agent::Claude => claude_entries(lines),
-          Agent::Codex => codex_entries(lines, &path.file_stem().unwrap_or_default().to_string_lossy()),
-        };
+        let mut lines = BufReader::new(file).split(b'\n').map_while(Result::ok).map(|line| String::from_utf8_lossy(&line).into_owned());
+        let read = (source.read)(&mut lines, &path.file_stem().unwrap_or_default().to_string_lossy());
         cache.files.insert(path.clone(), (modified, length, read));
       }
       let Some((_, _, read)) = cache.files.get(&path) else { continue };

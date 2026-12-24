@@ -116,11 +116,12 @@ impl Chat {
   }
 
   /// Starts the process the workspace decided on and hands it what waits.
-  pub fn connect(&mut self, start: Result<Start, String>, cx: &mut Context<Self>) {
-    let (process, events) = match start.and_then(|start| Process::start(&start)) {
-      Ok(started) => started,
-      Err(error) => return self.failed(format!("Could not start the assistant: {error}"), cx),
-    };
+  pub fn connect(&mut self, start: Result<(Start, Vec<String>), String>, cx: &mut Context<Self>) {
+    let (process, events, opening) =
+      match start.and_then(|(start, opening)| Process::start(&start).map(|(process, events)| (process, events, opening))) {
+        Ok(started) => started,
+        Err(error) => return self.failed(format!("Could not start the assistant: {error}"), cx),
+      };
     ws_activity::record("chat", || "the assistant started".to_string());
     self.generation += 1;
     self.process = Some(process);
@@ -130,8 +131,12 @@ impl Chat {
     self.mark_busy(self.conversation.working);
     self.program_version = self.updates_seen(cx);
     self.read(events, self.generation, cx);
-    // Asked first, so that the commands are known whether or not a message follows.
-    self.queued.insert(0, self.protocol().initialize_line());
+    // Written first, so that the commands are known whether or not a message follows.
+    self.ready = !self.protocol().waits_for_session();
+    self.turn = None;
+    for line in opening {
+      self.write(&line, cx);
+    }
     self.flush(cx);
     // One started only for the commands rests from the beginning.
     if !self.conversation.working {
@@ -225,12 +230,20 @@ impl Chat {
       && matches!(&event, Event::Finished { error: Some(error), .. } | Event::Closed(error) if self.protocol().session_lost(error));
     // A process that closes between turns ends none.
     let turn_ended = (matches!(event, Event::Finished { .. }) || ended) && self.conversation.working;
+    // A program that could not open its session never takes the message that waits for it.
+    if !self.ready && matches!(event, Event::Finished { error: Some(_), .. }) {
+      self.queued.clear();
+      self.end_process();
+    }
+    let started = matches!(event, Event::Started { .. });
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
     if let Event::Withdrawn(id) = &event {
       self.withdraw_edit(id);
     }
     if let Event::EditRequest { id, file } = event {
       self.edit_requested(id, file, cx);
+    } else if let Event::Turn(turn) = event {
+      self.turn = Some(turn);
     } else if let Event::Commands(commands) = event {
       self.commands = commands;
       self.refresh_completion(cx);
@@ -239,6 +252,11 @@ impl Chat {
       self.write(&line, cx);
     } else {
       self.conversation.apply(event);
+    }
+    // The message that waited for the session goes now that it is known.
+    if started && !self.ready {
+      self.ready = true;
+      self.flush(cx);
     }
     if lost {
       self.conversation.forget_session();
@@ -307,6 +325,8 @@ impl Chat {
     self.relay = Some(folder);
     self.program_version = self.updates_seen(cx);
     self.position = handoff.position;
+    self.ready = true;
+    self.turn = handoff.turn;
     self.later = handoff.later;
     self.restore_edits(handoff.held, handoff.blocked);
     let conversation = &mut self.conversation;
@@ -329,6 +349,12 @@ impl Chat {
     if self.checkpoint.take().is_some() {
       self.flush(cx);
     }
+    // A message that still waits for the session cannot be left to the next version, so the turn is not handed over.
+    if !self.queued.is_empty() {
+      self.failed_quietly(cx);
+      self.end_process();
+      return;
+    }
     let Some(process) = self.process.take() else { return };
     self.generation += 1;
     let conversation = &self.conversation;
@@ -338,6 +364,7 @@ impl Chat {
       writing: conversation.writing.clone(),
       pondering: conversation.pondering.clone(),
       waiting: conversation.waiting.clone(),
+      turn: self.turn.clone(),
       later: self.later.clone(),
       // Held messages stay in `later`.
       unsent: Vec::new(),
@@ -408,8 +435,8 @@ impl Chat {
 
   /// Writes the lines that wait.
   pub(super) fn flush(&mut self, cx: &mut Context<Self>) {
-    // Sent once the files are saved.
-    if self.checkpoint.is_some() {
+    // Sent once the files are saved and the program can take it.
+    if self.checkpoint.is_some() || !self.ready {
       return;
     }
     let lines = std::mem::take(&mut self.queued);
@@ -422,8 +449,10 @@ impl Chat {
   pub(super) fn write(&mut self, line: &str, cx: &mut Context<Self>) {
     // The quiet time starts over: the assistant was just given something to do, such as an answer it had waited long for.
     self.moved();
+    let addressed = self.protocol().address(line.to_string(), self.conversation.session.as_deref(), self.turn.as_deref());
+    let Some(line) = addressed.filter(|line| !line.is_empty()) else { return };
     let Some(process) = self.process.as_mut() else { return };
-    if let Err(error) = process.send(line) {
+    if let Err(error) = process.send(&line) {
       self.process = None;
       self.failed(format!("The assistant cannot be reached: {error}"), cx);
     }
@@ -436,8 +465,7 @@ impl Chat {
     self.stop = Stop::ByUser;
     // The message has not left yet, so there is no turn to interrupt: it is simply not sent.
     if self.checkpoint.take().is_some() {
-      let first = self.protocol().initialize_line();
-      self.queued.retain(|line| *line == first);
+      self.queued.clear();
       self.flush(cx);
       self.failed_quietly(cx);
       return;

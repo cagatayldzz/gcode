@@ -23,7 +23,7 @@ use std::{
   rc::Rc,
   sync::{Arc, Mutex},
 };
-use ws_conversation::{Agent, Cache, Entry, Report, Sum, Usage};
+use ws_conversation::{Agent, Cache, Entry, Report, Sum, Usage, PROVIDERS};
 
 /// The longest period that can be chosen; the logs are read once for it, so that choosing another is instant.
 const DAYS: [usize; 4] = [1, 7, 30, 90];
@@ -66,7 +66,7 @@ enum Page {
 pub(crate) fn own_homes() -> Vec<(Agent, PathBuf)> {
   let home = std::env::home_dir().unwrap_or_default();
   let folder = |variable: &str, name: &str| std::env::var_os(variable).map_or_else(|| home.join(name), PathBuf::from);
-  vec![(Agent::Claude, folder("CLAUDE_CONFIG_DIR", ".claude")), (Agent::Codex, folder("CODEX_HOME", ".codex"))]
+  PROVIDERS.iter().filter_map(|provider| provider.logs().map(|logs| (Agent(provider.id()), folder(logs.variable, logs.home)))).collect()
 }
 
 /// The content of the usage window.
@@ -158,11 +158,10 @@ impl UsageView {
 
   /// The name and mark of an assistant, and the color its figures are drawn in.
   fn look(&self, agent: Agent, cx: &App) -> (SharedString, SharedString, Hsla) {
-    let color = match agent {
-      Agent::Claude => cx.theme().primary,
-      Agent::Codex => cx.theme().success,
-    };
-    let fallback = || (SharedString::from(if agent == Agent::Claude { "Claude" } else { "Codex" }), SharedString::from("icons/sparkles.svg"));
+    // The colors follow the order of the adapters and repeat when there are more.
+    let colors = [cx.theme().primary, cx.theme().success, cx.theme().warning, cx.theme().info];
+    let color = colors[PROVIDERS.iter().position(|provider| provider.id() == agent.0).unwrap_or(0) % colors.len()];
+    let fallback = || (SharedString::from(agent.0), SharedString::from("icons/sparkles.svg"));
     let (name, icon) =
       self.assistants.iter().find(|assistant| assistant.agent == agent).map_or_else(fallback, |found| (found.name.clone(), found.icon.clone()));
     (name, icon, color)

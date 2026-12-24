@@ -1,9 +1,9 @@
 //! The adapter of the assistant that streams JSON lines on its pipes for a conversation and answers `/usage` for the limits.
 
-use super::{account_folder, usable_only, Found, Protocol, Provider};
+use super::{account_folder, usable_only, Found, Logs, Protocol, Provider};
 use crate::{
-  allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line, read_claude,
-  reread_line, user_line, Agent, Event, Request, Usage, CLAUDE_ARGUMENTS,
+  allow_always_line, allow_line, answers_line, claude_entries, deny_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line,
+  read_claude, reread_line, user_line, Event, Request, Usage, CLAUDE_ARGUMENTS,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -132,8 +132,9 @@ impl Provider for StreamJson {
     read_claude(command)
   }
 
-  fn log_agent(&self) -> Agent {
-    Agent::Claude
+  fn logs(&self) -> Option<Logs> {
+    let read = |lines: &mut dyn Iterator<Item = String>, _: &str| claude_entries(lines);
+    Some(Logs { variable: "CLAUDE_CONFIG_DIR", home: ".claude", folders: &["projects"], read })
   }
 
   fn question_arguments(&self, question: &str, system: &str) -> Option<Vec<String>> {
@@ -141,6 +142,10 @@ impl Provider for StreamJson {
     // follows it. No tool servers either; the settings stay, since a sign-in may depend on them (a proxy or an API key helper).
     let words = ["-p", question, "--model", "haiku", "--no-session-persistence", "--system-prompt", system, "--strict-mcp-config", "--tools", ""];
     Some(words.map(str::to_owned).to_vec())
+  }
+
+  fn reads_project_servers(&self) -> bool {
+    true
   }
 
   fn tool_server_arguments(&self, blocked: &[String], added: &serde_json::Map<String, Value>) -> Vec<String> {

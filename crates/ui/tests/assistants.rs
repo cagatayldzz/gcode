@@ -18,8 +18,10 @@ fn a_conversation_is_started_by_one_shell_line() {
   assert!(!all.is_empty() && all.iter().all(|one| !one.id.is_empty() && !one.name.is_empty() && !one.program.is_empty()));
   // Every model and mode says what it is and what it adds to the line.
   assert!(all.iter().flat_map(|one| one.models.iter().chain(&one.modes)).all(|choice| !choice.name.is_empty() && !choice.args.is_empty()));
-  // One that is shown as a conversation also says how to go on with a session.
-  assert!(all.iter().all(|one| one.chat.is_empty() == one.resume_flag.is_none()));
+  // One that is shown as a conversation also says how to go on with a session: by an option, or its protocol asks for it.
+  let resumed_by_protocol =
+    |id: &str| ws_conversation::provider(id).and_then(|provider| provider.protocol()).is_some_and(|protocol| protocol.waits_for_session());
+  assert!(all.iter().all(|one| one.chat.is_empty() == (one.resume_flag.is_none() && !resumed_by_protocol(&one.id))));
   // A logo is named by an asset path.
   assert!(all
     .iter()

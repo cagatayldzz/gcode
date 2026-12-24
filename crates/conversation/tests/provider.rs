@@ -2,7 +2,9 @@
 
 use futures::{executor::block_on, StreamExt as _};
 use std::path::{Path, PathBuf};
-use ws_conversation::{provider, Conversation, Event, Item, Process, Protocol, Request, Start, StreamJsonProtocol, PROVIDERS};
+use ws_conversation::{
+  provider, AppServerProtocol, Conversation, Event, Item, Opening, Process, Protocol, Request, Start, StreamJsonProtocol, PROVIDERS, QUESTION_TOOL,
+};
 
 /// The response line is found among the others, its own "default" is left out and earlier models are marked.
 #[test]
@@ -23,7 +25,7 @@ fn a_catalog_document_lists_what_its_picker_lists() {
   assert_eq!((models[0].name.as_str(), models[0].efforts.clone()), ("gpt-test", vec!["low".to_string(), "ultra".to_string()]));
 }
 
-/// Each adapter has an id of its own, and only the one with a protocol is shown as a conversation.
+/// Each adapter has an id of its own, and both built-in ones are shown as conversations.
 #[test]
 fn the_adapters_are_found_by_their_ids() {
   for adapter in PROVIDERS {
@@ -31,7 +33,7 @@ fn the_adapters_are_found_by_their_ids() {
     assert!(!adapter.usage_arguments().is_empty() && !adapter.effort_arguments("high").is_empty());
   }
   assert!(provider("claude").unwrap().protocol().is_some());
-  assert!(provider("codex").unwrap().protocol().is_none());
+  assert!(provider("codex").unwrap().protocol().is_some());
   assert!(provider("unknown").is_none());
 }
 
@@ -147,4 +149,78 @@ fn tool_servers_are_named_in_the_start_options() {
   assert_eq!(arguments[0], "--settings");
   assert_eq!(arguments[1], r#"{"disabledMcpjsonServers":["other"]}"#);
   assert_eq!(arguments[2..], ["--mcp-config".to_string(), r#"{"mcpServers":{"docs":{"command":"docs-server"}}}"#.to_string()]);
+}
+
+/// The options of a terminal become settings of the thread, and the project's own configuration is never trusted.
+#[test]
+fn an_app_server_is_opened_with_the_chosen_settings() {
+  let folder = tempfile::tempdir().unwrap();
+  let words = ["app-server", "--model", "m", "--sandbox", "workspace-write", "--ask-for-approval", "on-request", "-c", "model_reasoning_effort=high"];
+  let arguments = words.map(str::to_owned).to_vec();
+  let opening = Opening { folder: folder.path(), project: folder.path(), session: Some("abc") };
+  let (kept, lines) = AppServerProtocol.launch(arguments, &opening);
+  assert_eq!(kept, ["app-server"]);
+  let thread: serde_json::Value = serde_json::from_str(lines.last().unwrap()).unwrap();
+  assert_eq!(thread["method"], "thread/resume");
+  assert_eq!(thread["params"]["threadId"], "abc");
+  assert_eq!(thread["params"]["model"], "m");
+  assert_eq!(thread["params"]["approvalPolicy"], "on-request");
+  assert_eq!(thread["params"]["config"]["model_reasoning_effort"], "high");
+  assert_eq!(thread["params"]["config"]["projects"][folder.path().to_str().unwrap()]["trust_level"], "untrusted");
+}
+
+/// A message and an interrupt are addressed to the thread and the turn once those are known.
+#[test]
+fn an_app_server_line_is_addressed_when_it_is_written() {
+  let protocol = AppServerProtocol;
+  assert_eq!(protocol.address(protocol.user_line("hi"), None, None), None);
+  let line = protocol.address(protocol.user_line("hi"), Some("abc"), None).unwrap();
+  assert!(line.contains(r#""threadId":"abc""#));
+  assert_eq!(protocol.address(protocol.interrupt_line(1), Some("abc"), None), None);
+  assert!(protocol.address(protocol.interrupt_line(1), Some("abc"), Some("t")).unwrap().contains(r#""turnId":"t""#));
+}
+
+/// The session, the reply, the tools, the context and the end of a turn are read; a lost session is told apart.
+#[test]
+fn app_server_lines_are_read_as_events() {
+  let parse = |line: &str| AppServerProtocol.parse(line);
+  assert_eq!(parse(r#"{"id":"thread","result":{"thread":{"id":"abc"},"model":"m"}}"#), [Event::Started { session: "abc".into(), model: "m".into() }]);
+  assert_eq!(parse(r#"{"method":"turn/started","params":{"turn":{"id":"t"}}}"#), [Event::Turn("t".into())]);
+  let item = r#"{"method":"item/started","params":{"item":{"type":"fileChange","id":"i","changes":[{"path":"/a","kind":{"type":"add"}}]}}}"#;
+  assert_eq!(parse(item), [Event::Tool { id: "i:0".into(), name: "Write".into(), summary: "/a".into() }]);
+  let usage = r#"{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"totalTokens":5},"modelContextWindow":9}}}"#;
+  assert_eq!(parse(usage), [Event::Context(5), Event::Window(9)]);
+  let done = r#"{"method":"turn/completed","params":{"turn":{"status":"failed","durationMs":3,"error":{"message":"no"}}}}"#;
+  assert_eq!(parse(done), [Event::Finished { milliseconds: 3, window: None, error: Some("no".into()), cost: None }]);
+  let lost = parse(r#"{"id":"thread","error":{"code":-32600,"message":"no rollout found for thread id abc"}}"#);
+  assert!(matches!(lost.as_slice(), [Event::Finished { error: Some(error), .. }] if AppServerProtocol.session_lost(error)));
+}
+
+/// A request is answered under the id it came with, and a question by the id of each question.
+#[test]
+fn app_server_requests_are_answered() {
+  let request = |line: &str| match AppServerProtocol.parse(line).as_slice() {
+    [Event::Permission(request)] => request.clone(),
+    other => panic!("not a request: {other:?}"),
+  };
+  let command = request(r#"{"id":7,"method":"item/commandExecution/requestApproval","params":{"command":"ls"}}"#);
+  assert_eq!((command.tool.as_str(), command.summary.as_str()), ("Bash", "ls"));
+  assert_eq!(AppServerProtocol.allow_line(&command), r#"{"id":7,"result":{"decision":"accept"}}"#);
+  assert_eq!(AppServerProtocol.deny_line(&command), r#"{"id":7,"result":{"decision":"decline"}}"#);
+  let question =
+    request(r#"{"id":"q","method":"item/tool/requestUserInput","params":{"questions":[{"id":"one","question":"Which?","header":"h"}]}}"#);
+  assert_eq!(question.tool, QUESTION_TOOL);
+  let answer = AppServerProtocol.answers_line(&question, &[("Which?".into(), "this".into())]);
+  assert_eq!(answer, r#"{"id":"q","result":{"answers":{"one":{"answers":["this"]}}}}"#);
+}
+
+/// An app server is given the allowed servers under its own names for their fields.
+#[test]
+fn an_app_server_is_given_the_allowed_tool_servers() {
+  let adapter = provider("codex").unwrap();
+  let mut added = serde_json::Map::new();
+  assert!(!adapter.reads_project_servers() && adapter.tool_server_arguments(&["other".into()], &added).is_empty());
+  added.insert("docs".into(), serde_json::json!({ "type": "http", "url": "https://example.invalid", "headers": { "a": "b" } }));
+  let arguments = adapter.tool_server_arguments(&[], &added);
+  assert_eq!(arguments[1], r#"{"docs":{"http_headers":{"a":"b"},"url":"https://example.invalid"}}"#);
 }

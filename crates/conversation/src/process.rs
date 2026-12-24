@@ -71,6 +71,8 @@ pub struct Handoff {
   pub writing: String,
   pub pondering: String,
   pub waiting: Vec<Request>,
+  /// The running turn, for a program that has to be told which one to stop.
+  pub turn: Option<String>,
   /// Messages that wait for the turn to end.
   pub later: Vec<String>,
   /// Messages that were kept back for the user to send or discard.

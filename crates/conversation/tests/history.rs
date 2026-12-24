@@ -59,7 +59,7 @@ fn a_scan_reads_a_reply_repeated_by_a_resumed_session_once() {
   for name in ["first.jsonl", "resumed.jsonl"] {
     std::fs::write(project.join(name), claude_line("m1", "claude-sonnet-5-6", 1)).expect("a log");
   }
-  let homes = [(Agent::Claude, home.path().to_path_buf())];
+  let homes = [(Agent("claude"), home.path().to_path_buf())];
   let mut cache = Cache::default();
   assert_eq!(scan(&homes, 0, &mut cache).len(), 1);
   assert_eq!(scan(&homes, 0, &mut cache).len(), 1, "the cached reading says the same");
