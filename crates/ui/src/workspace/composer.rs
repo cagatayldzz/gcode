@@ -638,7 +638,7 @@ impl Workspace {
           let removed = path.clone();
           let remove = cx.listener(move |this, _, window, cx| this.remove_composer_attachment(&removed, window, cx));
           // A click on a picture shows it large; the other kinds only wait to be sent.
-          let open = (crate::attachment_marks::Kind::of(path) == crate::attachment_marks::Kind::Image).then(|| {
+          let open = (crate::attachment_marks::Kind::drawn(path) == crate::attachment_marks::Kind::Image).then(|| {
             let shown = path.clone();
             Rc::new(cx.listener(move |this, _, window, cx| this.show_image(shown.clone(), window, cx))) as crate::attachment_view::TileAction
           });

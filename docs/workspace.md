@@ -68,6 +68,18 @@ The project's watcher reports changes of its files and of `.git`, so the timer i
 repository lies elsewhere (a subfolder of a repository, a linked worktree) keeps the 2 s interval. The counts on a conversation's
 card follow the same rule: in a watched project they are read again only after a new read of the repository.
 
+The editor looks at the open file's repository every 700 ms, but computes its change markers and line attribution again only when
+the text, the cursor line, `HEAD` or the index file changed (`ws_git::editor_diff::diff_stamp`), and at least every 30 s for changed
+ignore rules. The index of a large repository is slow to load, so an idle editor must not load it.
+
+The idle work of a window is measured by the ignored headless test `window_render/idle_profile.rs`:
+
+```sh
+WS_PERF_PROJECT=/path/to/repository cargo test -p ws-ui --test window_render measure_idle -- --ignored --nocapture
+```
+
+The repository needs a file `idle.txt` at its root; the test does not change it.
+
 So edits made in another app show up by themselves, and an old answer never overwrites a newer state. After an action that changes the
 repository (commit, switch, merge…) the workspace calls `refresh_project()` directly.
 
