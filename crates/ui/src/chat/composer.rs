@@ -253,14 +253,7 @@ impl Chat {
 
   /// The branch checked out where the conversation works.
   pub(crate) fn branch(folder: &Path) -> Option<SharedString> {
-    // The `HEAD` file answers without opening the repository, which is too slow for drawing.
-    let git = folder.join(".git");
-    let folder = match std::fs::read_to_string(&git) {
-      Ok(pointer) => PathBuf::from(pointer.strip_prefix("gitdir:")?.trim()),
-      Err(_) => git,
-    };
-    let head = std::fs::read_to_string(folder.join("HEAD")).ok()?;
-    head.trim().strip_prefix("ref: refs/heads/").map(|branch| SharedString::from(branch.to_string()))
+    ws_git::folder_branch(folder).map(SharedString::from)
   }
 
   /// The message box: the field, the paperclip, the model and the send button; above it the answer being replied to.
