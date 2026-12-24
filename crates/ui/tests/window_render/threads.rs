@@ -258,6 +258,14 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
     assert!(window.try_find("composer-send").is_some(), "the window of a new conversation opens");
   })
   .unwrap();
+  // The rail button does not toggle: a second click stays on the window of a new conversation.
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some(), "the window of a new conversation stays");
+  })
+  .unwrap();
   // The conversation belongs to the open project, so no folder for project-less threads is made.
   assert!(!data.path().join("threads").exists());
 }
