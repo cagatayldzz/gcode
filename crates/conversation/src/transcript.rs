@@ -2,7 +2,7 @@
 
 use crate::{Event, Limits, Request, Unreadable};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::{
   path::{Path, PathBuf},
   time::{SystemTime, UNIX_EPOCH},
@@ -44,6 +44,18 @@ impl Status {
       Self::Changed => "Code changed",
       Self::PullRequest => "Pull request",
       Self::Done => "Done",
+    }
+  }
+
+  /// One sentence on what the status means, for where only its icon is shown.
+  pub fn description(self) -> &'static str {
+    match self {
+      Self::Draft => "Nothing was sent yet.",
+      Self::Working => "The assistant is at work.",
+      Self::Approval => "The assistant waits for your permission to go on.",
+      Self::Changed => "The code changed and waits for your approval.",
+      Self::PullRequest => "The work is pushed and waits to be merged.",
+      Self::Done => "The work is finished. A new message starts it again.",
     }
   }
 }
@@ -179,6 +191,10 @@ pub struct Conversation {
   /// The summary of the thinking as far as it has arrived.
   #[serde(skip)]
   pub pondering: String,
+  /// What the assistant said its commands are for, by the id of the tool call. They name the steps of the transcript better
+  /// than the commands themselves do.
+  #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+  pub about: BTreeMap<String, String>,
   #[serde(skip)]
   pub waiting: Vec<Request>,
   #[serde(skip)]
@@ -414,6 +430,9 @@ impl Conversation {
         self.items.push(Item::Reply { text, at: now() });
       }
       Event::Tool { id, name, summary } => self.items.push(Item::Tool { id, name, summary, output: None, failed: false }),
+      Event::About { id, text } => {
+        self.about.insert(id, text);
+      }
       Event::Output { id, failed: error, .. } => {
         for item in self.items.iter_mut().rev() {
           if let Item::Tool { id: tool, output, failed, .. } = item {

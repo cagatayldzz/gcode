@@ -3,6 +3,7 @@
 
 use crate::model_catalog::{self, Catalog, Format, Found};
 use serde::Deserialize;
+use std::{cell::RefCell, rc::Rc};
 use ws_storage::AgentPreferences;
 
 /// One assistant.
@@ -150,8 +151,39 @@ pub(crate) fn apply_found(assistant: &mut Assistant, found: &[Found]) {
   }
 }
 
+/// The assistants last built, with the catalog number and the preferences they were built from.
+type Built = (u64, AgentPreferences, Rc<[Assistant]>);
+
+thread_local! {
+  /// Reading the built-in list takes long enough to stall frames, and the sidebars ask for every conversation they draw.
+  static BUILT: RefCell<Option<Built>> = const { RefCell::new(None) };
+}
+
+/// Every known assistant with what the user changed on it applied, built again only when the preferences or the catalog changed.
+fn built(preferences: &AgentPreferences) -> Rc<[Assistant]> {
+  let revision = model_catalog::revision();
+  BUILT.with_borrow_mut(|cache| match cache {
+    Some((at, from, assistants)) if *at == revision && from == preferences => assistants.clone(),
+    _ => {
+      let assistants: Rc<[Assistant]> = build(preferences).into();
+      *cache = Some((revision, preferences.clone(), assistants.clone()));
+      assistants
+    }
+  })
+}
+
 /// Every known assistant with what the user changed on it applied.
 pub(crate) fn configured(preferences: &AgentPreferences) -> Vec<Assistant> {
+  built(preferences).to_vec()
+}
+
+/// The configured assistant with this id, without copying the others.
+pub(crate) fn configured_one(preferences: &AgentPreferences, id: &str) -> Option<Assistant> {
+  built(preferences).iter().find(|assistant| assistant.id == id).cloned()
+}
+
+/// Reads the built-in list and applies the catalog and the preferences to it.
+fn build(preferences: &AgentPreferences) -> Vec<Assistant> {
   let Catalog { models, .. } = model_catalog::current();
   assistants()
     .into_iter()

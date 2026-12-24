@@ -4,7 +4,10 @@
 use serde::{Deserialize, Serialize};
 use std::{
   collections::{BTreeMap, BTreeSet},
-  sync::Mutex,
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+  },
 };
 
 /// How an assistant is asked for its models and how its answer reads.
@@ -46,6 +49,14 @@ pub(crate) struct Catalog {
 /// The catalog of the running app. It is process-wide, like the programs it describes.
 static CURRENT: Mutex<Option<Catalog>> = Mutex::new(None);
 
+/// How many times the catalog was replaced, so that what is derived from it knows when to be rebuilt.
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the current catalog.
+pub(crate) fn revision() -> u64 {
+  REVISION.load(Ordering::Acquire)
+}
+
 /// The catalog as far as it is known.
 pub(crate) fn current() -> Catalog {
   CURRENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone().unwrap_or_default()
@@ -54,6 +65,8 @@ pub(crate) fn current() -> Catalog {
 /// Replaces the catalog.
 pub(crate) fn publish(catalog: Catalog) {
   *CURRENT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(catalog);
+  // Counted after the replacement, so that nothing built from the old catalog carries the new number.
+  REVISION.fetch_add(1, Ordering::Release);
 }
 
 /// A name that can be a word of a command: the answer of a program is not trusted to be one.
