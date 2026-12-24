@@ -1085,6 +1085,16 @@ fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
     assert!(tiles >= 2, "both pictures wait above the box");
   })
   .unwrap();
+
+  // Deleting the marks with the text takes the pictures away too.
+  cx.simulate_keystrokes(handle, "secondary-a backspace");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tiles = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("composer-attachment-remove-")).count();
+    assert_eq!(tiles, 0, "no picture waits without its mark");
+  })
+  .unwrap();
 }
 
 /// In a narrow window the heading and the message box of a new thread stay inside the page.

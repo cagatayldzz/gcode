@@ -1,49 +1,31 @@
 [
   {
-    "id": "issues",
     "name": "Triage open issues",
-    "description": "Groups similar open issues and solves one group as a single piece of work.",
-    "icon": "icons/circle-dot.svg",
     "every": "week",
     "prompt": "Look through the open issues of this repository on its hosting service, using what the project documents for reading issues or else the service's command line program (for GitHub, `gh issue list`). Group the issues that share a cause or ask for the same thing. Take the largest or most pressing group and solve it as one piece of work in this conversation: say which issues it covers and why they belong together, then make the change and verify it. List the other groups you found, so that they can be taken next. Do not close or comment on issues."
   },
   {
-    "id": "pull-requests",
     "name": "Review open pull requests",
-    "description": "Reads what is waiting for review and reports bugs and risks.",
-    "icon": "icons/git-pull-request.svg",
     "every": "day",
     "prompt": "Review the open pull requests of this repository. For each one, say what it changes and list likely bugs, risks and missing tests, the most serious first. Do not comment, approve, merge or change anything."
   },
   {
-    "id": "failing-checks",
     "name": "Fix failing checks",
-    "description": "Finds why the latest CI runs or local checks fail and fixes it.",
-    "icon": "icons/circle-x.svg",
     "every": "day",
     "prompt": "Find out whether the latest CI runs of the default branch or the project's own checks fail. When they do, find the cause, fix it and verify the fix. When everything passes, say so and change nothing."
   },
   {
-    "id": "dependencies",
     "name": "Check dependencies",
-    "description": "Looks for outdated or vulnerable packages and updates the safe ones.",
-    "icon": "icons/package.svg",
     "every": "week",
     "prompt": "Check this project's dependencies for newer versions and known vulnerabilities. Apply the updates that cannot break anything, run the checks, and list the ones that need a decision."
   },
   {
-    "id": "todos",
     "name": "Clear out TODOs",
-    "description": "Collects TODO and FIXME notes and settles a related set of them.",
-    "icon": "icons/list-checks.svg",
     "every": "week",
     "prompt": "Collect the TODO and FIXME notes in this project and group the related ones. Settle the most worthwhile group as one change and verify it. List what remains."
   },
   {
-    "id": "summary",
     "name": "Summarize recent changes",
-    "description": "Writes what landed during the last week, for release notes.",
-    "icon": "icons/file-text.svg",
     "every": "week",
     "prompt": "Summarize the commits of the last seven days on the default branch as short release notes, grouped by what users will notice. Change no files."
   }

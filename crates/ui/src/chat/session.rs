@@ -1,4 +1,4 @@
-//! The card of the session: the model, how full the context is and what the plan allows.
+//! The card of the session: the model and how full the context is.
 
 use super::*;
 use crate::components::icon_tile;
@@ -85,11 +85,10 @@ impl Chat {
     }
   }
 
-  /// Who the conversation is with and on which branch, the room left in the context and the account's usage windows.
+  /// Who the conversation is with, on which model, and the room left in the context.
   pub(crate) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
-    let limits = self.conversation.limits;
     let name = self.assistant(cx).map_or_else(|| tr("Assistant").to_string(), |assistant| assistant.name);
     // The assistant's own logo, in its accent color; a generic mark when it has none.
     let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
@@ -109,21 +108,6 @@ impl Chat {
       let detail = trf("{} tokens left", &[&thousands(window.saturating_sub(used))]);
       Self::meter("context-used", tr("Context"), percent, Self::meter_tint(percent, cx), detail, cx)
     });
-    let usage = [("usage-five-hours", tr("5 hours"), limits.five_hours), ("usage-week", tr("Week"), limits.week)].into_iter().filter_map(
-      |(id, title, limit)| {
-        let limit = limit?;
-        let percent = (limit.used * 100.).round() as u64;
-        Some(Self::meter(id, title, percent, Self::meter_tint(percent, cx), remaining(limit.resets_at), cx))
-      },
-    );
-    // Only what the assistant itself reports; the app estimates no price for a conversation.
-    let cost = self.conversation.reported_cost().map(|cost| {
-      let figure = trf("Cost reported by the assistant: ${cost:.2}", &[&format_args!("{:.2}", cost)]);
-      div().id("session-cost").test_support().text_size(FONT_SIZE_SM).text_color(muted).child(figure)
-    });
-    // The meters are read as one block, so they sit closer to each other than to the rest of the card.
-    let meters: Vec<_> = context.into_iter().chain(usage).collect();
-    let meters = (!meters.is_empty()).then(|| v_flex().gap_0p5().children(meters));
-    v_flex().w_full().p_3().gap_2().child(head).children(meters).children(cost)
+    v_flex().w_full().p_3().gap_2().child(head).children(context)
   }
 }
