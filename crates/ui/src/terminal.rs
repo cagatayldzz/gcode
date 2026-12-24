@@ -400,6 +400,8 @@ impl Terminal {
   }
 
   /// Called while the app quits: a kept shell with nothing running is ended instead of being left behind.
+  /// Only Unix keeps shells, and its quit path is the only caller.
+  #[cfg(unix)]
   pub(crate) fn end_if_idle(&self) {
     crate::session_host::end_if_idle(&self.session);
   }
