@@ -22,11 +22,11 @@ const INFO: Info = Info::new(
   "Code Review",
   "The pull requests and issues of the repository's host in one place: find, review, comment and hand them to an agent without leaving the app.",
   "gcode",
-  "0.7.0",
+  "0.8.0",
   "icons/git-pull-request.svg",
 )
 .contributes(&["Activity bar: Code Review"])
-.requires(ContractVersion::new(1, 3))
+.requires(ContractVersion::new(1, 4))
 .formerly("issues");
 
 /// How long a list that was read is shown again, when the user comes back to its tab, before the service is asked once more.
@@ -191,8 +191,8 @@ pub struct ReviewPanel {
   pub(crate) label: Option<String>,
   /// The items the user pinned to the top, by [`key`]; kept in the extension's own data for the project.
   pub(crate) pinned: BTreeSet<String>,
-  /// Whether the page of the chosen item shows its timeline instead of its summary.
-  pub(crate) timeline: bool,
+  /// Whether the comment field shows the preview of its text instead of the text being written.
+  pub(crate) previewing: bool,
   /// The question field under an item gets a new id after each question, which empties it.
   pub(crate) ask_serial: u32,
   /// The connected account's name, which the participation filter compares with.
@@ -258,7 +258,7 @@ impl Default for ReviewPanel {
       order: Order::Newest,
       label: None,
       pinned: BTreeSet::new(),
-      timeline: false,
+      previewing: false,
       ask_serial: 0,
       login: None,
       pulls_error: String::new(),
@@ -371,6 +371,15 @@ impl ReviewPanel {
   /// The id of the field in which a comment is written.
   pub fn comment_field(&self) -> String {
     format!("comment-{}", self.comment_serial)
+  }
+
+  /// What is written in the comment field. While its preview is shown there is no field, so the kept text is the one.
+  fn written(&self, fields: &Fields) -> String {
+    if self.previewing {
+      self.comment_text.trim().to_string()
+    } else {
+      fields.get(&self.comment_field()).trim().to_string()
+    }
   }
 
   /// The id of a field of the edit form.
@@ -556,7 +565,7 @@ impl ReviewPanel {
     self.deleting_comment = None;
     self.comment_text.clear();
     self.comment_serial += 1;
-    self.timeline = false;
+    self.previewing = false;
     self.ask_serial += 1;
   }
 
@@ -572,14 +581,11 @@ impl ReviewPanel {
     }
   }
 
-  /// Closes the chosen issue with the chosen reason, or opens it again, and reads the list again. A comment written in the comment
+  /// Closes the chosen issue with the chosen reason, or opens it again, and reads the list again. The comment written in the comment
   /// field goes first when `with_comment` is set, as `gh issue close --comment` does.
   fn toggle(&mut self, fields: &Fields, host: &dyn Host, with_comment: bool) -> Vec<Effect> {
     let Some(current) = self.selected.clone() else { return Vec::new() };
-    let text = fields.get(&self.comment_field()).trim().to_string();
-    if with_comment && text.is_empty() {
-      return vec![Effect::Error("Write the comment first.".into())];
-    }
+    let text = self.written(fields);
     let reason = self.reason;
     let pull = current.pull.is_some();
     let result = with_item(host, pull, |tracker| {
@@ -596,6 +602,7 @@ impl ReviewPanel {
       self.threads.remove(&key(&current));
       self.comment_serial += 1;
       self.comment_text.clear();
+      self.previewing = false;
     }
     // The answer of a state change knows nothing of a pull request's branches, so the pull request is read again.
     let result = result.and_then(|changed| if pull { fresh(host, &current) } else { Ok(changed) });
@@ -679,7 +686,7 @@ impl ReviewPanel {
   /// Sends the comment field: a new comment, or the new text of the comment that is being changed. The field is emptied afterwards.
   fn send_comment(&mut self, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
     let Some(current) = self.selected.clone() else { return Vec::new() };
-    let text = fields.get(&self.comment_field()).trim().to_string();
+    let text = self.written(fields);
     let editing = self.editing_comment.clone();
     let result = with_item(host, current.pull.is_some(), |tracker| match &editing {
       Some(id) => tracker.edit_comment(current.number, id, &text),
@@ -690,6 +697,7 @@ impl ReviewPanel {
         self.editing_comment = None;
         self.comment_text.clear();
         self.comment_serial += 1;
+        self.previewing = false;
         self.threads.remove(&key(&current));
         // The count on the item changes with a new comment.
         if let Ok(now) = fresh(host, &current) {
@@ -708,6 +716,7 @@ impl ReviewPanel {
       self.comment_text = found.body.clone();
       self.editing_comment = Some(id.to_string());
       self.deleting_comment = None;
+      self.previewing = false;
       self.comment_serial += 1;
     }
   }
@@ -716,6 +725,7 @@ impl ReviewPanel {
   fn cancel_comment_edit(&mut self) {
     self.editing_comment = None;
     self.comment_text.clear();
+    self.previewing = false;
     self.comment_serial += 1;
   }
 
@@ -949,6 +959,7 @@ impl ReviewPanel {
           _ => Participation::Everyone,
         }
       }
+      "reason" => self.reason = Reason::parse(value).unwrap_or(Reason::Completed),
       // An empty name is the choice of every label.
       "label" => self.label = (!value.is_empty()).then(|| value.to_string()),
       "state" => {
@@ -1035,8 +1046,11 @@ impl ReviewPanel {
       "delete-yes" if self.confirm_delete => return self.delete(host),
       "accounts" => return vec![Effect::OpenAccounts],
       "trust" => return vec![Effect::AskTrust],
-      "toggle" if self.selected.is_some() => return self.toggle(fields, host, false),
-      "toggle-comment" if self.selected.is_some() => return self.toggle(fields, host, true),
+      // A new comment in the field goes with the change; the text of a comment being changed does not.
+      "toggle" if self.selected.is_some() => {
+        let with_comment = self.editing_comment.is_none() && !self.written(fields).is_empty();
+        return self.toggle(fields, host, with_comment);
+      }
       "browser" => return self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
       "start" => return self.selected.iter().map(|issue| Effect::Compose(task(issue))).collect(),
       _ => {
@@ -1069,7 +1083,13 @@ impl Panel for ReviewPanel {
       Event::Menu { item, action } => return self.menu(item, action, fields, host),
       Event::Tab { id, value } if id == "kind" => self.kind = value.clone(),
       Event::Tab { id, value } if id == "reason" => self.reason = Reason::parse(value).unwrap_or(Reason::Completed),
-      Event::Tab { id, value } if id == "page" => self.timeline = value == "timeline",
+      Event::Tab { id, value } if id == "compose" => {
+        // The field goes away with the preview, so its text is kept first and given back to the field that returns.
+        if !self.previewing {
+          self.comment_text = fields.get(&self.comment_field()).to_string();
+        }
+        self.previewing = value == "preview";
+      }
       Event::Tab { id, value } if id == "scope" => {
         self.scope = match value.as_str() {
           "pulls" => Scope::Pulls,

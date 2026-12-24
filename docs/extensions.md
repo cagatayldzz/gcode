@@ -18,7 +18,7 @@ does not download or interpret anything: extensions are compiled in, and the use
 
 ## Contract version
 
-The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.3**. An extension's own
+The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.4**. An extension's own
 `version` is unrelated.
 
 - An extension needs `1.0` unless it says otherwise with `Info::requires`. It says so when it uses something added later.
@@ -36,6 +36,7 @@ The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/s
 | 1.1 | `Host::boards` and `Board`: the GitHub Projects of the repository and of an issue |
 | 1.2 | `Host::login`, `Effect::Copy`, the nodes `Menu`, `Segments`, `Entry`, `Timeline` and `Reading`, `Info::formerly`; Enter in a one-line field sends `Click("enter:ID")` |
 | 1.3 | the node `Split`: main content with a column at its right |
+| 1.4 | the nodes `Title` and `Post` |
 
 Third-party loading, isolation, permissions and distribution are designed in
 [Third-party extensions](./extensions-third-party.md) and not built.

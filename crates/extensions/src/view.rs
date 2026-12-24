@@ -237,6 +237,28 @@ pub enum Node {
     main: Box<Node>,
     side: Box<Node>,
   },
+  /// A large heading followed by the number of the thing it names, drawn muted. Since contract 1.4.
+  Title {
+    text: String,
+    number: String,
+  },
+  /// Something a person wrote, in a bordered block: a header with who and when, over its content. Since contract 1.4.
+  Post(Box<Post>),
+}
+
+/// What a [`Node::Post`] holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Post {
+  /// Tells the blocks of one view apart.
+  pub id: String,
+  pub author: String,
+  /// What the author did and when ("commented 4h ago").
+  pub meta: String,
+  /// A word about the author shown at the right of the header; empty for none.
+  pub badge: String,
+  /// The choices of the header's menu; no menu when empty.
+  pub menu: Vec<MenuEntry>,
+  pub children: Vec<Node>,
 }
 
 /// What a panel shows: the sidebar, and a page for the main area when there is one.
@@ -369,6 +391,16 @@ impl Node {
   /// `main` with a narrow column, `side`, at its right.
   pub fn split(main: Node, side: Node) -> Node {
     Node::Split { main: Box::new(main), side: Box::new(side) }
+  }
+
+  /// A heading with the number of what it names.
+  pub fn title(text: impl Into<String>, number: impl Into<String>) -> Node {
+    Node::Title { text: text.into(), number: number.into() }
+  }
+
+  /// A block with what a person wrote.
+  pub fn post(post: Post) -> Node {
+    Node::Post(Box::new(post))
   }
 
   /// A thin line across the width.
@@ -567,6 +599,7 @@ impl Node {
       | Node::Scroll { children, .. }
       | Node::Card { children }
       | Node::Reading { children } => children.iter().for_each(|child| child.walk(visit)),
+      Node::Post(post) => post.children.iter().for_each(|child| child.walk(visit)),
       Node::Split { main, side } => {
         main.walk(visit);
         side.walk(visit);

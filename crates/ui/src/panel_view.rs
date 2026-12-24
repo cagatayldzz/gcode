@@ -39,8 +39,8 @@ use std::{
   sync::{Arc, Mutex},
 };
 use ws_extensions::{
-  Board, ButtonStyle, Capability, Confirm, Effect, Entry, Event, Fields, Gap, Host, ItemAction, MenuEntry, Moment, Node, Panel, PanelSpec, Provider,
-  Repository, TextStyle, Tone, View, NOT_TRUSTED,
+  Board, ButtonStyle, Capability, Confirm, Effect, Entry, Event, Fields, Gap, Host, ItemAction, MenuEntry, Moment, Node, Panel, PanelSpec, Post,
+  Provider, Repository, TextStyle, Tone, View, NOT_TRUSTED,
 };
 use ws_hosting::{Accounts, RepoRef};
 
@@ -777,6 +777,61 @@ fn draw_timeline(moments: &[Moment], cx: &App) -> AnyElement {
     .into_any_element()
 }
 
+/// What a person wrote, in a bordered block: who and when in a tinted header with its badge and menu, the content under it.
+fn draw_post(post: &Post, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> AnyElement {
+  let palette = colors(cx);
+  // The first letter only: a name of several words would give two.
+  let initial: String = post.author.chars().take(1).collect();
+  let header = h_flex()
+    .w_full()
+    .gap_2()
+    .px_3()
+    .py_1p5()
+    .items_center()
+    .bg(palette.surface_alt)
+    .border_b_1()
+    .border_color(palette.border)
+    .when(!initial.is_empty(), |row| row.child(Avatar::new().name(initial).xsmall()))
+    .child(Label::new(post.author.clone()).font_weight(FontWeight::SEMIBOLD))
+    .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(post.meta.clone()))
+    .child(div().flex_1())
+    .when(!post.badge.is_empty(), |row| {
+      row.child(
+        div()
+          .flex_none()
+          .px_1p5()
+          .rounded_full()
+          .border_1()
+          .border_color(palette.border)
+          .text_size(FONT_SIZE_SM)
+          .text_color(palette.text_secondary)
+          .child(tr(&post.badge).to_string()),
+      )
+    })
+    .when(!post.menu.is_empty(), |row| {
+      let (weak, entries) = (view.downgrade(), post.menu.clone());
+      row.child(
+        Button::new(SharedString::from(format!("{}-{}-menu", data.key, post.id)))
+          .ghost()
+          .small()
+          .icon(Icon::empty().path("icons/ellipsis.svg").text_color(cx.theme().muted_foreground))
+          .accessibility_label(tr("commonMore").to_string())
+          .native_dropdown_menu(move |menu, window, cx| menu_entries(menu, &entries, &weak, window, cx)),
+      )
+    });
+  // The id scopes the ids of the content, so that the Markdown of one block never takes the state of another's.
+  v_flex()
+    .id(SharedString::from(format!("{}-post-{}", data.key, post.id)))
+    .w_full()
+    .rounded_md()
+    .border_1()
+    .border_color(palette.border)
+    .overflow_hidden()
+    .child(header)
+    .child(v_flex().w_full().px_3().py_3().gap_3().children(post.children.iter().map(|child| draw(child, view, data, cx))))
+    .into_any_element()
+}
+
 /// The width of a column of text that is comfortable to read, in `rem` so that it follows the interface size.
 const READING_WIDTH: f32 = 48.;
 
@@ -1091,6 +1146,20 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       .justify_center()
       .child(v_flex().w_full().max_w(rems(READING_WIDTH)).gap_4().px_6().py_4().children(children.iter().map(|child| draw(child, view, data, cx))))
       .into_any_element(),
+    // The number follows the last word of the heading, so both are one run of text that wraps together.
+    Node::Title { text, number } => {
+      let whole = format!("{text} {number}");
+      let muted = HighlightStyle { color: Some(palette.text_secondary), ..HighlightStyle::default() };
+      let range = text.len() + 1..whole.len();
+      div()
+        .w_full()
+        .text_2xl()
+        .line_height(relative(1.3))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(StyledText::new(whole).with_highlights([(range, muted)]))
+        .into_any_element()
+    }
+    Node::Post(post) => draw_post(post, view, data, cx),
     // The side keeps its width and the main content takes the rest; both are bounded in height so that each scrolls by itself.
     Node::Split { main, side } => h_flex()
       .w_full()

@@ -394,18 +394,18 @@ fn comments_are_added_and_deleted() {
   assert!(host.log().contains(&"DELETE repos/o/r/issues/comments/11".to_string()));
 }
 
-/// Closing goes out with the reason chosen, and with the comment when that button is used.
+/// Closing goes out with the reason chosen, and with the comment when one is written.
 #[test]
 fn closing_carries_the_reason_and_the_comment() {
   let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
   panel.update(&Event::Tab { id: "reason".into(), value: "not-planned".into() }, &Fields::default(), &host);
-  // A comment is required for the button that closes with one.
-  let effects = panel.update(&click("toggle-comment"), &Fields::default(), &host);
-  assert!(matches!(effects.as_slice(), [Effect::Error(_)]));
+  // What is written goes with the change, also when its preview is what is shown.
   let field = panel.comment_field();
-  panel.update(&click("toggle-comment"), &fields(&[(&field, "Out of scope")]), &host);
+  let preview = Event::Tab { id: "compose".into(), value: "preview".into() };
+  panel.update(&preview, &fields(&[(&field, "Out of scope")]), &host);
+  panel.update(&click("toggle"), &Fields::default(), &host);
   assert_eq!(host.sent("POST repos/o/r/issues/2/comments").unwrap()["body"], "Out of scope");
   assert_eq!(host.sent("PATCH repos/o/r/issues/2").unwrap()["state_reason"], "not_planned");
 }
