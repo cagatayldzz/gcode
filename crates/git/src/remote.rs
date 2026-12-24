@@ -75,9 +75,63 @@ pub fn merged_on_remote(path: &Path, branch: &str, base: &str) -> bool {
   })
 }
 
-/// Fetches the remote of the current branch (`git fetch`). Changes nothing in the working tree.
+/// A local branch and where the branch of the same name it follows was before the remote was asked.
+struct Followed {
+  name: String,
+  /// The full name of the remote-tracking reference.
+  reference: String,
+  /// The commit that reference was at.
+  tip: git2::Oid,
+}
+
+/// The local branches that follow a branch of their own name which is still known here.
+fn followed_branches(path: &Path) -> Vec<Followed> {
+  let Ok(repository) = Repository::discover(path) else { return Vec::new() };
+  let Ok(branches) = repository.branches(Some(git2::BranchType::Local)) else { return Vec::new() };
+  branches
+    .filter_map(Result::ok)
+    .filter_map(|(branch, _)| {
+      let name = branch.name().ok()?.to_string();
+      let upstream = branch.upstream().ok()?;
+      let reference = upstream.get().name().ok()?.to_string();
+      // A branch started from another one (`topic` following `origin/main`) is not that branch's local copy.
+      reference.ends_with(&format!("/{name}")).then_some(())?;
+      let tip = upstream.get().target()?;
+      Some(Followed { name, reference, tip })
+    })
+    .collect()
+}
+
+/// Deletes the local branches whose remote branch the last command pruned. One with commits the remote branch never had is kept,
+/// as are the default branch and (by [`delete_branch`]) a branch that is checked out here or in a worktree.
+fn delete_gone_branches(path: &Path, followed: Vec<Followed>) {
+  let Ok(repository) = Repository::discover(path) else { return };
+  let default = main_branch(path);
+  for Followed { name, reference, tip } in followed {
+    if default.as_ref() == Some(&name) || repository.find_reference(&reference).is_ok() {
+      continue;
+    }
+    let local = repository.find_branch(&name, git2::BranchType::Local).ok().and_then(|branch| branch.get().target());
+    let Some(local) = local else { continue };
+    // Everything on the branch was on the remote, so nothing that exists only here goes with it.
+    if local == tip || repository.graph_descendant_of(tip, local).unwrap_or(false) {
+      // The remote command has its own outcome; a branch that cannot be deleted simply stays in the list.
+      if let Err(error) = delete_branch(path, &name) {
+        ws_activity::error("git", || format!("the branch removed on the remote was kept here: {error}"));
+      }
+    }
+  }
+}
+
+/// Fetches the remote of the current branch (`git fetch --prune`): branches removed there leave the list here too (see
+/// [`delete_gone_branches`]). Changes nothing in the working tree.
 pub fn fetch(path: &Path, credentials: Option<&Credentials>, mut on_progress: impl FnMut(&str)) -> Result<String, String> {
-  with_login(path, credentials, |credentials| finish(run_git(path, &["fetch"], credentials, &mut on_progress)?, "git fetch failed."))
+  // Read before the command, which removes the references that say what each branch had on the remote.
+  let followed = followed_branches(path);
+  let result =
+    with_login(path, credentials, |credentials| finish(run_git(path, &["fetch", "--prune"], credentials, &mut on_progress)?, "git fetch failed."));
+  delete_gone_branches(path, followed);
+  result
 }
 
 /// Brings in the remote's new commits with `git pull`: a branch that only fell behind moves forward, and one
@@ -88,8 +142,10 @@ pub fn pull(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
   let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
   operation::require_idle(&repository)?;
   let rebase_configured = repository.config().is_ok_and(|config| config.get_entry("pull.rebase").is_ok());
-  let arguments: &[&str] = if rebase_configured { &["pull"] } else { &["pull", "--no-rebase", "--no-edit"] };
-  with_login(path, credentials, |credentials| {
+  let arguments: &[&str] = if rebase_configured { &["pull", "--prune"] } else { &["pull", "--prune", "--no-rebase", "--no-edit"] };
+  // Read before the command, which removes the references that say what each branch had on the remote.
+  let followed = followed_branches(path);
+  let result = with_login(path, credentials, |credentials| {
     let result = run_git(path, arguments, credentials, &mut on_progress)?;
     // git reports the conflicting files on its standard output, which is not read: the state of the repository says it.
     if !result.0 {
@@ -102,7 +158,10 @@ pub fn pull(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
       }
     }
     finish(result, "git pull failed.")
-  })
+  });
+  // Also after a failure: the fetch half may have pruned already.
+  delete_gone_branches(path, followed);
+  result
 }
 
 /// Pulls over uncommitted changes: they are stashed first and put back after the pull. If putting them back conflicts, or the pull
@@ -123,6 +182,14 @@ pub fn pull_over_local_changes(path: &Path, credentials: Option<&Credentials>, o
       pulled.err().unwrap_or_else(|| "The pull finished, but your changes could not be put back.".to_string())
     )),
   }
+}
+
+/// Whether a branch is neither here nor on `origin`, as last fetched: it was removed there and [`fetch`] removed it here.
+pub fn branch_is_gone(path: &Path, name: &str) -> bool {
+  Repository::discover(path).is_ok_and(|repository| {
+    repository.find_branch(name, git2::BranchType::Local).is_err()
+      && repository.find_branch(&format!("origin/{name}"), git2::BranchType::Remote).is_err()
+  })
 }
 
 /// Whether a remote branch already has the commit.

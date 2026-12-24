@@ -7,19 +7,21 @@ use Step::{Act, At, Click, Key, Menu, MenuAt};
 pub type Scenario = (&'static str, &'static str, Start, Vec<Step>);
 
 /// The pages of Settings, by the names its list shows.
-const SETTINGS: [&str; 15] = [
+const SETTINGS: [&str; 17] = [
   "General",
   "Appearance",
-  "Editor",
   "Keyboard shortcuts",
+  "Editor",
+  "Terminal",
   "Language servers",
-  "Agents",
-  "Accounts",
-  "Projects folder",
-  "Profiles",
+  "Commits",
   "Git accounts",
+  "Agents",
+  "Agent accounts",
+  "Projects folder",
   "Secrets",
   "Trust",
+  "Profiles",
   "Backup",
   "Experimental",
   "About",
