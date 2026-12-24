@@ -180,6 +180,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | --- | --- |
 | `terminal_layout.rs` | `Arrangement`, `Node`, `Direction`: tabs and split panes as data |
 | `selection.rs` | terminal selection math (words, extending, arrow keys) |
+| `session_host.rs` | whether a new shell is the app's own or kept by the session host, and reattaching (see session-host.md) |
 | `close_order.rs` | the order `⌘W` closes tabs in |
 | `job_board.rs` | the register of background jobs: owner, kind, progress, state (running, succeeded, failed, cancelled, superseded). Its stop request is the `ws_process::CancelToken`, so one request ends the job and the programs it runs. Remote Git work and project search are on it; closing a project cancels its jobs and quitting cancels all |
 | `labels.rs` | short texts for numbers: "5m ago", sizes |
