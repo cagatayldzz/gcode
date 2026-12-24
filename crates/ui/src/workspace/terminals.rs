@@ -1,6 +1,7 @@
 //! Terminal tabs and pane layout.
 
 use super::*;
+use crate::terminal::SshNotice;
 use crate::terminal_layout::{Full, Preset};
 use crate::{CopySelection, GoToFile, OpenCommandPalette, PasteClipboard, SaveFile, SearchProject, ShowShortcuts};
 
@@ -167,7 +168,15 @@ impl Workspace {
       }
     };
     let terminal = cx.new(|cx| Terminal::new(started, cx));
+    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, notice: &SshNotice, window, cx| match notice {
+      SshNotice::Reconnect => this.restart_pane(terminal.clone(), window, cx),
+      SshNotice::Close => this.close_pane(terminal.clone(), window, cx),
+    }));
     self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, exited: &TerminalExited, window, cx| {
+      // A failed SSH connection keeps its pane, so the reason stays readable.
+      if terminal.update(cx, |terminal, cx| terminal.keep_after_exit(exited.0, cx)) {
+        return;
+      }
       if !this.script_exited(terminal, exited.0, window, cx) {
         this.close_pane(terminal.clone(), window, cx);
       }
@@ -236,35 +245,15 @@ impl Workspace {
       window.push_notification(Notification::info("No terminal is running a command."), cx);
       return;
     }
-    window.open_dialog(cx, move |dialog, _, cx| {
-      let muted = cx.theme().muted_foreground;
-      let rows = running.iter().enumerate().map(|(position, (root, terminal))| {
-        let (stop, quit) = (terminal.clone(), terminal.clone());
-        let project = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        h_flex()
-          .gap_3()
-          .py_1()
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .child(Label::new(terminal.read(cx).title()).whitespace_nowrap().overflow_hidden().text_ellipsis())
-              .child(Label::new(project).text_size(crate::theme::FONT_SIZE_SM).text_color(muted)),
-          )
-          // Terminals have no stable name, and the list is rebuilt each time it opens.
-          .child(Button::new(("stop-command", position)).small().label("Stop").on_click(move |_, _, cx| stop.read(cx).interrupt()))
-          .child(Button::new(("force-quit-command", position)).small().label("Force quit").on_click(move |_, window, cx| {
-            if let Err(error) = quit.read(cx).terminate() {
-              window.push_notification(crate::failure(format!("Could not end the terminal: {error}")), cx);
-            }
-          }))
-      });
+    let view = cx.new(|cx| crate::running_commands::RunningCommands::new(running, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
         .title("Running commands")
+        .width(crate::components::MODAL_WIDE)
         .p_5()
-        .child(v_flex().max_h_96().overflow_y_scrollbar().children(rows))
+        .child(view.clone())
     });
   }
 
@@ -505,8 +494,7 @@ impl Workspace {
           }
         };
         let command = profile.command()?;
-        let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
-        let Some(terminal) = this.start_program(root.clone(), Some(command), launch, "ssh", window, cx) else { return Ok(()) };
+        let Some(terminal) = this.start_ssh(root.clone(), command, window, cx) else { return Ok(()) };
         this.terminal_tabs.entry(root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
         this.reveal_new_shell();
         this.focus_pane(&terminal, window, cx);
@@ -514,6 +502,15 @@ impl Workspace {
         Ok(())
       },
     );
+  }
+
+  /// Starts `ssh` with `command` and titles the terminal after the destination, the last argument.
+  fn start_ssh(&mut self, root: PathBuf, command: (String, Vec<String>), window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Terminal>> {
+    let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
+    let terminal = self.start_program(root, Some(command.clone()), launch, "ssh", window, cx)?;
+    let title = format!("ssh {}", command.1.last().map_or("", String::as_str));
+    terminal.update(cx, |terminal, cx| terminal.connected_over_ssh(command, title.into(), cx));
+    Some(terminal)
   }
 
   /// Splits a pane in two: a new shell beside it or below it, and it gets the keyboard.
@@ -534,11 +531,15 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Replace the pane’s shell in the same place and folder.
+  /// Replace the pane’s program in the same place: a new shell in the same folder, or the same SSH connection again.
   pub(crate) fn restart_pane(&mut self, target: Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.terminal_root() else { return };
     let directory = target.read(cx).directory().filter(|directory| directory.is_dir()).unwrap_or_else(|| root.clone());
-    let Some(terminal) = self.start_terminal(directory, window, cx) else { return };
+    let started = match target.read(cx).ssh_command() {
+      Some(command) => self.start_ssh(directory, command, window, cx),
+      None => self.start_terminal(directory, window, cx),
+    };
+    let Some(terminal) = started else { return };
     let replaced = self.terminal_tabs.get_mut(&root).is_some_and(|tabs| tabs.replace(&target, terminal.clone()));
     if !replaced {
       window.push_notification(crate::failure("Could not restart this pane: it is not a shell of this project."), cx);

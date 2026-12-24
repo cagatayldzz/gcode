@@ -75,6 +75,11 @@ impl CommandLog {
     true
   }
 
+  /// The key the marks of this session carry; empty without shell integration.
+  pub(crate) fn nonce(&self) -> &str {
+    &self.nonce
+  }
+
   /// The commands, oldest first.
   pub(crate) fn records(&self) -> Vec<CommandRecord> {
     self.records.iter().cloned().collect()

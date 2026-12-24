@@ -73,7 +73,9 @@ Output itself is never dropped: it goes straight into the terminal grid, which a
 
 ## Running commands
 
-**Terminal: Show Running Commands** lists the terminals of every project that have foreground work. **Stop** sends Ctrl+C, like the key does.
+**Terminal: Show Running Commands** lists the terminals of every project that have foreground work, with the command line (the
+program's name without shell integration), how long it has run and the last line it printed; the list is read again every second.
+**Stop** sends Ctrl+C, like the key does.
 **Force quit** ends the whole shell and what it started (`Session::terminate`, a kill of the process group), for a program that ignores
 Ctrl+C; the tab then closes. Nothing is stopped without a click.
 
@@ -97,6 +99,24 @@ which the script restores before reading anything of the user's; bash loads it f
 carrying a key made for that session and removed from the environment, so printed text cannot add commands. Other shells are
 untouched.
 
-**Terminal: Command History…** searches the commands with their exit status, types one at the prompt without running it, copies it
-or scrolls to it. **Terminal: Export Output…** previews the history with secrets replaced (values the app gave the shell, common token
+**Terminal: Command History…** searches the commands with their exit status, shows and copies what each one printed, types one at
+the prompt without running it, copies it or scrolls to it. **Terminal: Export Output…** previews the history with secrets replaced (values the app gave the shell, common token
 formats, credential assignments, authorization headers, URL passwords, private keys) before saving. This cannot find every secret.
+
+## Command blocks
+
+With shell integration the scripts also wrap the prompt and the command line in an OSC 8 hyperlink that carries the session's key and
+the command's number. Terminal cells keep it through scrolling and reflow, so `Session::command_blocks` finds where each command and
+its output are without guessing from the text, and printed text cannot forge a boundary. The mark is not a link: it is left out of
+the snapshot's hyperlinks.
+
+The view draws a line above each command and a bar beside its first row (green succeeded, red failed, yellow running). `⌘↑` and `⌘↓`
+(`Ctrl+Shift+↑/↓` elsewhere) jump between commands. A block's output is gone once its lines leave the scrollback or are cleared.
+With a prompt of several lines, all of them belong to the command they introduce.
+
+## SSH connections
+
+**Terminal: New SSH Session** runs the user's own `ssh`. It exits with status 255 for its own failures, so in that case the pane stays
+with its last lines and a notice (`ws_terminal::ssh_failure`) that names the reason it printed and what to do, with **Reconnect** and
+**Close**. **Restart** on such a pane reconnects too. Any other exit closes the pane. A restored layout starts local shells in place of
+SSH panes.

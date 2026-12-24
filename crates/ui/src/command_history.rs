@@ -19,12 +19,17 @@ use gpui_kit::{
 };
 use ws_terminal::CommandRecord;
 
+/// The most lines of output drawn in the list; copying takes all of them.
+const SHOWN_LINES: usize = 500;
+
 /// The content of the dialog.
 pub(crate) struct CommandHistory {
   terminal: WeakEntity<Terminal>,
   /// Newest first, as they were when the dialog opened.
   commands: Vec<CommandRecord>,
   search: Entity<InputState>,
+  /// The command whose output is open, with what it printed.
+  opened: Option<(u64, SharedString)>,
   _search: Subscription,
 }
 
@@ -36,7 +41,55 @@ impl CommandHistory {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search commands"));
     let subscription = cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify());
     search.update(cx, |search, cx| search.focus(window, cx));
-    Self { terminal: terminal.downgrade(), commands, search, _search: subscription }
+    Self { terminal: terminal.downgrade(), commands, search, opened: None, _search: subscription }
+  }
+
+  /// Show or hide what command `number` printed. Output that has left the history is said to be gone.
+  fn toggle_output(&mut self, number: u64, cx: &mut Context<Self>) {
+    if self.opened.as_ref().is_some_and(|(opened, _)| *opened == number) {
+      self.opened = None;
+    } else {
+      let output = self.terminal.read_with(cx, |terminal, _| terminal.block_output(number)).ok().flatten();
+      let text = match output {
+        Some(text) if text.is_empty() => "It printed nothing.".to_owned(),
+        Some(text) => text,
+        None => "Its output is no longer in the terminal's history.".to_owned(),
+      };
+      self.opened = Some((number, text.into()));
+    }
+    cx.notify();
+  }
+
+  /// The output of the open command, under its row.
+  fn output(&self, number: u64, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    let (_, text) = self.opened.as_ref().filter(|(opened, _)| *opened == number)?;
+    let copy = text.clone();
+    Some(
+      v_flex()
+        .gap_1()
+        .pl_12()
+        .pb_2()
+        .child(
+          div()
+            .id(("command-output", number))
+            .max_h_48()
+            .overflow_scroll()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(FONT_SIZE_SM)
+            .children(
+              text.lines().take(SHOWN_LINES).map(|line| div().whitespace_nowrap().child(SharedString::from(line.to_owned()))).collect::<Vec<_>>(),
+            ),
+        )
+        .child(
+          h_flex().child(
+            Button::new(("copy-output", number))
+              .ghost()
+              .small()
+              .label("Copy output")
+              .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.to_string()))),
+          ),
+        ),
+    )
   }
 
   /// One command with its outcome and actions.
@@ -62,6 +115,13 @@ impl CommandHistory {
           .child(Label::new(record.command.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis()),
       )
       .children(duration.map(|text| Label::new(text).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground)))
+      .child(
+        Button::new(("show-output", number))
+          .ghost()
+          .small()
+          .label("Output")
+          .on_click(cx.listener(move |this, _, _, cx| this.toggle_output(number, cx))),
+      )
       .child(Button::new(("insert-command", number)).small().label("Insert").tooltip("Type it at the prompt without running it").on_click(
         cx.listener(move |this, _, window, cx| {
           window.close_dialog(cx);
@@ -78,7 +138,12 @@ impl CommandHistory {
       .child(Button::new(("find-command", number)).ghost().small().label("Find").tooltip("Scroll to it in the output").on_click(cx.listener(
         move |this, _, window, cx| {
           window.close_dialog(cx);
-          let _ = this.terminal.update(cx, |terminal, cx| terminal.reveal_text(&find, cx));
+          let _ = this.terminal.update(cx, |terminal, cx| {
+            // The block mark is exact; a search of the text is the fallback for a command without one.
+            if !terminal.reveal_command(number, cx) {
+              terminal.reveal_text(&find, cx);
+            }
+          });
         },
       )))
   }
@@ -90,7 +155,8 @@ impl Render for CommandHistory {
     let muted = cx.theme().muted_foreground;
     let query = self.search.read(cx).value().to_lowercase();
     let found: Vec<CommandRecord> = self.commands.iter().filter(|record| record.command.to_lowercase().contains(&query)).cloned().collect();
-    let rows: Vec<_> = found.iter().map(|record| self.row(record, cx).into_any_element()).collect();
+    let rows: Vec<_> =
+      found.iter().map(|record| v_flex().child(self.row(record, cx)).children(self.output(record.number, cx)).into_any_element()).collect();
     v_flex()
       .gap_2()
       .child(soft_input(&self.search, cx))

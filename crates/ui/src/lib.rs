@@ -110,6 +110,7 @@ mod quick_open;
 mod recent;
 pub mod refresh_gate;
 mod repository_picker;
+mod running_commands;
 mod secrets_list;
 mod selection;
 mod settings;

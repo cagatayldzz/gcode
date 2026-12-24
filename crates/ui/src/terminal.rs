@@ -10,9 +10,12 @@ use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    label::Label,
     menu::PopupMenuItem,
     scroll::{ScrollableElement as _, ScrollbarHandle},
-    ActiveTheme as _,
+    v_flex, ActiveTheme as _, Sizable as _,
   },
   *,
 };
@@ -29,7 +32,7 @@ use std::{
 use unicode_width::UnicodeWidthChar as _;
 use ws_terminal::{
   dropped_paths, encode_key, encode_mouse, paste_bytes, CursorShape, Modes, Modifiers as TermModifiers, MouseAction, MouseButton as TermButton,
-  MouseEvent as TermMouse, Palette, Rgb, Session, SessionEvent, SessionOptions, Snapshot,
+  MouseEvent as TermMouse, Palette, Rgb, Session, SessionEvent, SessionOptions, Snapshot, SshFailure,
 };
 
 const FONT_SIZE: Pixels = px(12.);
@@ -50,6 +53,26 @@ pub(crate) struct TerminalActivityChanged;
 pub(crate) struct TerminalJobFinished(pub Duration);
 
 impl EventEmitter<TerminalJobFinished> for Terminal {}
+
+/// What the person chose on the notice of a failed SSH connection.
+pub(crate) enum SshNotice {
+  Reconnect,
+  Close,
+}
+
+impl EventEmitter<SshNotice> for Terminal {}
+
+/// The SSH connection a terminal holds: what reconnecting starts again, and why it ended.
+struct Ssh {
+  /// The program and arguments of the connection.
+  command: (String, Vec<String>),
+  failure: Option<SshFailure>,
+}
+
+/// Height of the bar and the line that mark where a command starts.
+const BLOCK_LINE: Pixels = px(1.);
+/// Width of the colored bar at the left of a command's first row.
+const BLOCK_BAR: Pixels = px(3.);
 
 /// A running shell that is not yet in a view.
 pub(crate) struct Started {
@@ -102,6 +125,8 @@ pub(crate) struct Terminal {
   /// The cell of the last mouse event sent to the program, so motion is reported once per cell.
   mouse_cell: Option<(usize, usize)>,
   hovered: bool,
+  /// Set for a terminal that runs `ssh`.
+  ssh: Option<Ssh>,
   _events_task: Task<()>,
   _activity_task: Option<Task<()>>,
 }
@@ -324,6 +349,7 @@ impl Terminal {
       mouse_button: None,
       mouse_cell: None,
       hovered: false,
+      ssh: None,
       _events_task: events_task,
       _activity_task: activity_task,
     }
@@ -337,6 +363,68 @@ impl Terminal {
   /// Close the running session and let the workspace handle its exit.
   pub(crate) fn terminate(&self) -> std::io::Result<()> {
     self.session.terminate()
+  }
+
+  /// Remember that this terminal runs `ssh`, so a failed connection is explained and can be started again.
+  pub(crate) fn connected_over_ssh(&mut self, command: (String, Vec<String>), title: SharedString, cx: &mut Context<Self>) {
+    self.ssh = Some(Ssh { command, failure: None });
+    self.set_title(title, cx);
+  }
+
+  /// The command of the SSH connection, if this terminal runs one.
+  pub(crate) fn ssh_command(&self) -> Option<(String, Vec<String>)> {
+    self.ssh.as_ref().map(|ssh| ssh.command.clone())
+  }
+
+  /// Called when the program ended. `true` keeps the pane, with its last lines and the reason, because the connection failed.
+  pub(crate) fn keep_after_exit(&mut self, code: Option<i32>, cx: &mut Context<Self>) -> bool {
+    let Some(ssh) = &mut self.ssh else { return false };
+    ssh.failure = ws_terminal::ssh_failure(code, &self.session.redacted_text());
+    cx.notify();
+    ssh.failure.is_some()
+  }
+
+  /// The notice over a failed connection, with the reason and what can be done.
+  fn ssh_notice(&self, failure: SshFailure, cx: &mut Context<Self>) -> impl IntoElement {
+    let theme = colors(cx);
+    v_flex()
+      .id("ssh-notice")
+      .absolute()
+      .bottom_2()
+      .left_2()
+      .right_2()
+      .gap_2()
+      .p_3()
+      .rounded_md()
+      .border_1()
+      .border_color(theme.deleted)
+      .bg(cx.theme().popover)
+      .occlude()
+      .child(Label::new(failure.reason).text_size(crate::theme::FONT_SIZE))
+      .child(Label::new(failure.advice).text_size(crate::theme::FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
+      .child(
+        h_flex()
+          .gap_2()
+          .child(Button::new("ssh-reconnect").small().primary().label("Reconnect").on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))))
+          .child(Button::new("ssh-close").small().label("Close").on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close)))),
+      )
+  }
+
+  /// The last line on the screen, to follow a running command from elsewhere.
+  pub(crate) fn last_line(&self) -> Option<String> {
+    self.session.last_line()
+  }
+
+  /// What command `number` printed, while its lines are still in the history.
+  pub(crate) fn block_output(&self, number: u64) -> Option<String> {
+    self.session.block_output(number)
+  }
+
+  /// Scroll to the command line of `number`; `false` when it is no longer in the history.
+  pub(crate) fn reveal_command(&mut self, number: u64, cx: &mut Context<Self>) -> bool {
+    let found = self.session.reveal_command(number);
+    cx.notify();
+    found
   }
 
   /// Update the title shown for this terminal pane.
@@ -504,6 +592,14 @@ impl Terminal {
         }
         _ => {}
       }
+    }
+    // ⌘↑ and ⌘↓ (Control+Shift elsewhere) jump between command blocks, when the shell marks them.
+    let jumping = command && !held.alt && matches!(keystroke.key.as_str(), "up" | "down") && !self.session.modes().alt_screen;
+    if jumping && self.session.scroll_to_adjacent_command(keystroke.key == "up") {
+      self.selection = None;
+      cx.stop_propagation();
+      cx.notify();
+      return;
     }
     // ⇧PageUp, ⇧PageDown, ⇧Home and ⇧End move through the history instead of reaching the program.
     let paging =
@@ -881,6 +977,25 @@ impl Render for Terminal {
           .text_color(color(palette.foreground))
           .child(rows(&snapshot, &font)),
       )
+      // A line above each command and a colored bar beside it show where one command's output ends and the next begins.
+      .children(snapshot.blocks.iter().filter(|_| !self.session.modes().alt_screen).map(|block| {
+        let theme = colors(cx);
+        let color = match block.status {
+          Some(0) => theme.new,
+          Some(_) => theme.deleted,
+          None => theme.modified,
+        };
+        let top = PADDING + LINE_HEIGHT * block.row as f32;
+        div()
+          .absolute()
+          .top(top)
+          .left_0()
+          .right_0()
+          .h(LINE_HEIGHT)
+          .child(div().absolute().top_0().left(PADDING).right(PADDING).h(BLOCK_LINE).bg(cx.theme().border))
+          .child(div().absolute().top_0().left(BLOCK_BAR).w(BLOCK_BAR).h_full().bg(color))
+      }))
+      .when_some(self.ssh.as_ref().and_then(|ssh| ssh.failure), |this, failure| this.child(self.ssh_notice(failure, cx)))
       .when_some(selection, |this, (anchor, end)| {
         let (start, end) = if anchor < end { (anchor, end) } else { (end, anchor) };
         // Intersect the history selection with the visible rows before painting.

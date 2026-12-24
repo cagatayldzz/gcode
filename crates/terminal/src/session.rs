@@ -1,10 +1,11 @@
 //! Owns the PTY, terminal emulator, child process, and delivery of session events.
 
 use crate::{
+  blocks::{self, CommandBlock},
   palette::Palette,
   search::{find_in_row, find_regex_in_row, fold_query, Highlight, Match, RowCell},
   shell_integration::{integration_environment, nonce, CommandLog, CommandRecord},
-  snapshot::{spans, Cursor, CursorShape, Glyph, Snapshot},
+  snapshot::{spans, BlockMark, Cursor, CursorShape, Glyph, Snapshot},
 };
 use alacritty_terminal::{
   event::{Event, EventListener, WindowSize},
@@ -453,6 +454,67 @@ impl Session {
     self.commands.lock().unwrap_or_else(|error| error.into_inner()).records()
   }
 
+  /// The key of the shell integration marks, copied so the terminal is not locked while the command log is.
+  fn nonce(&self) -> String {
+    self.commands.lock().unwrap_or_else(|error| error.into_inner()).nonce().to_owned()
+  }
+
+  /// Where the commands still in the buffer are, oldest first. Empty without shell integration.
+  pub fn command_blocks(&self) -> Vec<CommandBlock> {
+    let nonce = self.nonce();
+    blocks::blocks(&self.term.lock(), &nonce)
+  }
+
+  /// What command `number` printed; `None` once its lines left the history or were cleared.
+  pub fn block_output(&self, number: u64) -> Option<String> {
+    let nonce = self.nonce();
+    let term = self.term.lock();
+    let block = blocks::blocks(&term, &nonce).into_iter().find(|block| block.number == number)?;
+    // The output ends inside a row when the next prompt followed it without a newline.
+    let end = match block.end_column {
+      0 => (block.output < block.end).then(|| Point::new(Line(block.end - 1), Column(term.columns() - 1))),
+      column => (block.output <= block.end).then(|| Point::new(Line(block.end), Column(column - 1))),
+    };
+    let Some(end) = end else { return Some(String::new()) };
+    let start = Point::new(Line(block.output), Column(0));
+    Some(term.bounds_to_string(start, end).trim_end().to_owned())
+  }
+
+  /// Scrolls so the command line of `number` is at the top; returns whether it is still in the buffer.
+  pub fn reveal_command(&self, number: u64) -> bool {
+    let Some(block) = self.command_blocks().into_iter().find(|block| block.number == number) else { return false };
+    self.scroll_to((-block.line).max(0) as usize);
+    true
+  }
+
+  /// Scrolls to the command line before (`up`) or after the top of the view. Past the last one it returns to the live screen.
+  /// Returns whether the view moved.
+  pub fn scroll_to_adjacent_command(&self, up: bool) -> bool {
+    let blocks = self.command_blocks();
+    if blocks.is_empty() {
+      return false;
+    }
+    let top = -(self.term.lock().grid().display_offset() as i32);
+    let target = if up {
+      blocks.iter().rev().find(|block| block.line < top).map(|block| block.line)
+    } else {
+      blocks.iter().find(|block| block.line > top).map(|block| block.line)
+    };
+    match target {
+      Some(line) => self.scroll_to((-line).max(0) as usize),
+      None => !up && self.scroll_to(0),
+    }
+  }
+
+  /// The last line with text on the live screen, to tell what a program is doing without opening its terminal.
+  pub fn last_line(&self) -> Option<String> {
+    let term = self.term.lock();
+    (0..term.screen_lines() as i32)
+      .rev()
+      .map(|line| row_cells(&term, line).iter().map(|cell| cell.character).collect::<String>().trim().to_owned())
+      .find(|line| !line.is_empty())
+  }
+
   /// The history and the screen as text, with secrets removed, ready to be saved. Wrapped rows are joined.
   pub fn redacted_text(&self) -> String {
     let text = {
@@ -658,6 +720,11 @@ impl Session {
 
   /// The current screen, colored with `palette`.
   pub fn snapshot(&self, palette: &Palette) -> Snapshot {
+    // Read the command log before the terminal is locked: the reader thread takes the two in the other order.
+    let (nonce, records) = {
+      let log = self.commands.lock().unwrap_or_else(|error| error.into_inner());
+      (log.nonce().to_owned(), log.records())
+    };
     let term = self.term.lock();
     let (columns, lines) = (term.columns(), term.screen_lines());
     let content = term.renderable_content();
@@ -673,7 +740,8 @@ impl Session {
         continue;
       }
       let cell = indexed.cell;
-      if let Some(link) = cell.hyperlink() {
+      // The marks of the shell integration are not links for the person.
+      if let Some(link) = cell.hyperlink().filter(|link| !link.uri().starts_with("si:")) {
         hyperlinks.insert((line as usize, column), link.uri().to_owned());
       }
       if cell.flags.contains(Flags::WRAPLINE) {
@@ -717,7 +785,20 @@ impl Session {
       rows[cursor.line][cursor.column].invert(palette);
     }
     let lines = rows.iter().map(spans).collect();
-    Snapshot { lines, cursor, columns, scrolled: offset, history_size: term.grid().history_size(), hyperlinks, wrapped }
+    // A command starts on the row whose mark differs from the row above; only commands that ran are shown.
+    let top = -(term.grid().history_size() as i32);
+    let marks = (0..term.screen_lines())
+      .filter_map(|row| {
+        let line = row as i32 - offset as i32;
+        let (number, _) = blocks::row_number(&term, line, &nonce)?;
+        if line > top && blocks::row_number(&term, line - 1, &nonce).is_some_and(|(above, _)| above == number) {
+          return None;
+        }
+        let record = records.iter().find(|record| record.number == number)?;
+        Some(BlockMark { row, status: record.status })
+      })
+      .collect();
+    Snapshot { lines, cursor, columns, scrolled: offset, history_size: term.grid().history_size(), hyperlinks, wrapped, blocks: marks }
   }
 }
 

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for `ssh`: notes that it was started and fails the way a refused sign-in does.
+echo "$@" >> "$SSH_STAND_IN_LOG"
+echo "git@example.test: Permission denied (publickey)."
+exit 255

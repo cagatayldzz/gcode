@@ -35,6 +35,14 @@ pub struct Cursor {
   pub shape: CursorShape,
 }
 
+/// The first row of a command on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockMark {
+  pub row: usize,
+  /// The exit status; `None` while the command runs.
+  pub status: Option<i32>,
+}
+
 /// The visible screen, one `Vec<Span>` per line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
@@ -49,6 +57,8 @@ pub struct Snapshot {
   pub hyperlinks: HashMap<(usize, usize), String>,
   /// Whether each line continues on the next one because the text wrapped, not because of a newline.
   pub wrapped: Vec<bool>,
+  /// Where commands start among the visible rows, from the shell integration.
+  pub blocks: Vec<BlockMark>,
 }
 
 impl Snapshot {

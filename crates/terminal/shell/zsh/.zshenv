@@ -10,7 +10,7 @@ unset SHELL_INTEGRATION_ZDOTDIR
 
 # The marks carry a key only this shell knows, so that printed text cannot pass for one.
 if [[ -o interactive && -n $SHELL_INTEGRATION_NONCE ]]; then
-  typeset -g __si_nonce=$SHELL_INTEGRATION_NONCE __si_ran=
+  typeset -g __si_nonce=$SHELL_INTEGRATION_NONCE __si_ran= __si_count=0
   # The app keeps the accounts in use in a file, one VARIABLE=folder per line. It is read before every command, so that a
   # terminal that was already open follows a change. An empty folder stands for the agent's own sign-in: the variable is then
   # removed, but only while it points into the app's folders, never a value of the user's own.
@@ -28,8 +28,11 @@ if [[ -o interactive && -n $SHELL_INTEGRATION_NONCE ]]; then
   }
   __si_preexec() {
     __si_accounts
+    # The command line ends here: what the command prints is not marked as part of it.
+    printf '\033]8;;\033\\'
     local text=${1//[[:cntrl:]]/ }
     __si_ran=1
+    (( __si_count += 1 ))
     # A semicolon would split the sequence, so it travels as a private-use character.
     printf '\033]2;si:%s:C:%s\007' $__si_nonce ${text//;/$''}
   }
@@ -37,6 +40,8 @@ if [[ -o interactive && -n $SHELL_INTEGRATION_NONCE ]]; then
     local code=$?
     [[ -n $__si_ran ]] && printf '\033]2;si:%s:D:%s\007' $__si_nonce $code
     __si_ran=
+    # A hyperlink on the prompt and the command typed at it, numbered like the command, marks where its block starts.
+    printf '\033]8;;si:%s:%s\033\\' $__si_nonce $(( __si_count + 1 ))
   }
   autoload -Uz add-zsh-hook
   add-zsh-hook preexec __si_preexec

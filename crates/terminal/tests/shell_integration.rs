@@ -145,3 +145,53 @@ fn tokens_keys_and_passwords_are_removed_from_text() {
   }
   assert!(redacted.contains("plain") && redacted.ends_with("done\n") && redacted.contains("https://user:[redacted]@host/x"), "{redacted}");
 }
+
+/// Run commands in a real shell and check that each one's block holds exactly what it printed.
+fn check_blocks(program: &str, arguments: &[&str]) {
+  if !Path::new(program).exists() {
+    return;
+  }
+  let home = tempfile::tempdir().unwrap();
+  let (session, _events) = shell(program, arguments, home.path());
+  std::thread::sleep(Duration::from_millis(500));
+  let run = |number: usize, line: &'static [u8]| {
+    session.write(line);
+    wait_for(&session, |commands| commands.len() == number && commands[number - 1].status.is_some());
+  };
+  // The output of the first command looks like a command line and a mark, and must not be taken for either.
+  run(1, b"printf 'alpha\\n$ false\\n\\033]8;;si:guess:9\\033\\\\beta\\033]8;;\\033\\\\\\n'\r");
+  run(2, b"i=0; while [ $i -lt 100 ]; do echo row$i; i=$((i+1)); done\r");
+  // An empty line at the prompt runs nothing and must not shift the numbers.
+  session.write(&b"\r"[..]);
+  run(3, b"printf partial; false\r");
+  run(4, b"true\r");
+  std::thread::sleep(Duration::from_millis(300));
+  let first = session.block_output(1).expect("the first block");
+  assert_eq!(first.lines().collect::<Vec<_>>(), ["alpha", "$ false", "beta"], "{program}");
+  let second = session.block_output(2).expect("the second block");
+  assert!(second.starts_with("row0\n") && second.contains("row99"), "{program}: {second}");
+  assert!(session.block_output(3).expect("the third block").starts_with("partial"), "{program}");
+  assert_eq!(session.block_output(4).as_deref(), Some(""), "{program}");
+  assert_eq!(session.block_output(99), None);
+
+  // The second command line scrolled into the history; jumping to it puts it at the top of the view.
+  assert!(session.reveal_command(2), "{program}");
+  let snapshot = session.snapshot(&ws_terminal::Palette::dark());
+  assert!(snapshot.line_text(0).contains("while"), "{program}: {}", snapshot.text());
+  assert_eq!(snapshot.blocks.first().map(|mark| (mark.row, mark.status)), Some((0, Some(0))), "{program}");
+  assert!(snapshot.link_at(0, 0).is_none(), "{program}: a block mark is not a link");
+  assert!(session.scroll_to_adjacent_command(true), "{program}");
+  assert!(session.snapshot(&ws_terminal::Palette::dark()).line_text(0).contains("printf"), "{program}");
+  assert!(session.scroll_to_adjacent_command(false), "{program}");
+  assert!(session.snapshot(&ws_terminal::Palette::dark()).line_text(0).contains("while"), "{program}");
+}
+
+#[test]
+fn zsh_output_is_split_into_blocks() {
+  check_blocks("/bin/zsh", &["-i"]);
+}
+
+#[test]
+fn bash_output_is_split_into_blocks() {
+  check_blocks("/bin/bash", &["--noprofile", "--norc", "-i"]);
+}

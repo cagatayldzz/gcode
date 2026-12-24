@@ -117,3 +117,44 @@ fn the_card_lists_the_commands_of_the_project_file(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// A refused SSH sign-in keeps the pane with the reason, and Reconnect runs the same connection again.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_failed_ssh_connection_stays_and_can_be_tried_again(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  let log = data.path().join("ssh.log");
+  let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+  // Restored below; the scratch directory's turn keeps other window tests from starting programs meanwhile.
+  let path = std::env::var_os("PATH").unwrap_or_default();
+  std::env::set_var("PATH", std::env::join_paths(std::iter::once(fixtures).chain(std::env::split_paths(&path))).unwrap());
+  std::env::set_var("SSH_STAND_IN_LOG", &log);
+
+  cx.dispatch_action(handle, ws_ui::NewSshTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.input("git@example.test", cx)).unwrap();
+  cx.simulate_keystrokes(handle, "enter");
+  let attempts = |log: &Path| fs::read_to_string(log).map_or(0, |text| text.lines().count());
+  let wait_for_notice = |cx: &mut TestAppContext, count: usize| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut shown = false;
+    while !shown && std::time::Instant::now() < deadline {
+      std::thread::sleep(std::time::Duration::from_millis(20));
+      draw_every_window(cx);
+      shown = attempts(&log) == count
+        && cx
+          .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.try_find("ssh-reconnect").is_some()
+          })
+          .unwrap();
+    }
+    assert!(shown, "no notice after attempt {count}: {:?}", fs::read_to_string(&log));
+  };
+  wait_for_notice(cx, 1);
+  cx.update_window(handle, |_, window, cx| window.click("ssh-reconnect", cx)).unwrap();
+  wait_for_notice(cx, 2);
+  std::env::set_var("PATH", path);
+  std::env::remove_var("SSH_STAND_IN_LOG");
+  assert_eq!(fs::read_to_string(&log).unwrap(), "-- git@example.test\n".repeat(2));
+}

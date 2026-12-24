@@ -10,6 +10,7 @@ if [[ -n $SHELL_INTEGRATION_NONCE && -z $(trap -p DEBUG) ]]; then
   __si_nonce=$SHELL_INTEGRATION_NONCE
   __si_ran=
   __si_ready=
+  __si_count=0
   # bash 3.2 does not expand $'…' inside a replacement, so the character is kept in a variable.
   __si_semicolon=$'\xef\x80\xbb'
   __si_precmd() {
@@ -17,6 +18,8 @@ if [[ -n $SHELL_INTEGRATION_NONCE && -z $(trap -p DEBUG) ]]; then
     [[ -n $__si_ran ]] && printf '\033]2;si:%s:D:%s\007' "$__si_nonce" "$code"
     __si_ran=
     __si_ready=
+    # A hyperlink on the prompt and the command typed at it, numbered like the command, marks where its block starts.
+    printf '\033]8;;si:%s:%s\033\\' "$__si_nonce" "$((__si_count + 1))"
     return $code
   }
   __si_arm() {
@@ -42,6 +45,9 @@ if [[ -n $SHELL_INTEGRATION_NONCE && -z $(trap -p DEBUG) ]]; then
     case $BASH_COMMAND in __si_*) return 0 ;; esac
     __si_ready=
     __si_ran=1
+    __si_count=$((__si_count + 1))
+    # The command line ends here: what the command prints is not marked as part of it.
+    printf '\033]8;;\033\\'
     __si_accounts
     local text
     text=$(HISTTIMEFORMAT= builtin history 1)
@@ -53,5 +59,7 @@ if [[ -n $SHELL_INTEGRATION_NONCE && -z $(trap -p DEBUG) ]]; then
   PROMPT_COMMAND="__si_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}; __si_arm"
 fi
 unset SHELL_INTEGRATION_NONCE SHELL_INTEGRATION_SCRIPT __si_rest
+# The first prompt follows without another PROMPT_COMMAND, so its block is marked here.
+[[ -n $__si_nonce ]] && printf '\033]8;;si:%s:1\033\\' "$__si_nonce"
 # Last, so that nothing above is taken for a command the user typed. The first prompt is ready now.
 __si_ready=${__si_nonce:+1}
