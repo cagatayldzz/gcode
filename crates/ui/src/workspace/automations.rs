@@ -144,14 +144,10 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Starts a run the user asked for and shows its conversation beside the Activity list.
+  /// Starts a run the user asked for and shows its conversation.
   pub(crate) fn run_automation_now(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) {
     let Some(chat) = self.run_automation(automation, window, cx) else { return };
-    self.leave_settings();
-    self.activity_open = true;
-    self.load_project_status(cx);
-    let target = super::activity::Target::Chat(chat);
-    self.open_activity_drawer(Self::session_id(&target), &target, window, cx);
+    self.show_chat(&chat, window, cx);
   }
 
   /// Starts one run: the automation's prompt, sent to a conversation in the folder of its project. Returns that conversation,

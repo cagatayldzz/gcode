@@ -2,9 +2,9 @@
 
 use super::file_actions::FileActions;
 use super::{
-  approvals, projects, thread_selection, usage_button, BranchTab, ConversationPanels, GitView, PullRequests, SidebarTab, Workspace,
-  ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY, COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH,
-  TERMINAL_PULSE_INTERVAL, WATCHED_REFRESH_EVERY,
+  projects, thread_selection, usage_button, BranchTab, ConversationPanels, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT,
+  BACKGROUND_REFRESH_EVERY, COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, TERMINAL_PULSE_INTERVAL,
+  WATCHED_REFRESH_EVERY,
 };
 use crate::project_state::Retained;
 use crate::strings::{tr, trf};
@@ -82,7 +82,6 @@ impl Workspace {
       TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("Ask anything. @ files, $ skills, / commands"))
     });
     let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Branch name (optional)")));
-    let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search conversations")));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search sessions")));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find a project")));
     let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr(COMMIT_PLACEHOLDER)));
@@ -177,10 +176,8 @@ impl Workspace {
       _chat_sync: None,
       _automations: None,
       history_filter: history_filter.clone(),
-      activity_open: false,
       automations_open: false,
       automations_page: None,
-      activity_search: activity_search.clone(),
       navigator_search: navigator_search.clone(),
       projects_menu_open: false,
       projects_menu_bounds: Rc::default(),
@@ -192,15 +189,8 @@ impl Workspace {
       navigator_archived: false,
       navigator_undo: None,
       _navigator_undo_expiry: None,
-      activity_projects: HashSet::new(),
-      activity_programs: HashSet::new(),
       // The approved ones are out of the way until asked for.
-      activity_folded: HashSet::new(),
-      activity_done_shown: approvals::DONE_PAGE,
       issue_counts: Default::default(),
-      activity_selected: None,
-      activity_focus: cx.focus_handle(),
-      activity_drawer: None,
       project_branches: HashMap::new(),
       commit_message: commit_message.clone(),
       git_tree: false,
@@ -345,7 +335,6 @@ impl Workspace {
         // Refresh commit readiness when the summary changes, including programmatic edits that do not emit InputEvent.
         cx.observe(&history_filter, |this, _, cx| this.rebuild_history(cx)),
         cx.observe(&commit_message, |_, _, cx| cx.notify()),
-        cx.observe(&activity_search, |_, _, cx| cx.notify()),
         cx.observe(&navigator_search, |_, _, cx| cx.notify()),
         cx.observe(&project_filter, |_, _, cx| cx.notify()),
         // ⌘↩ in the message of a new conversation sends it.
@@ -461,7 +450,6 @@ impl Workspace {
       side_shell: None,
       adopted_terminals: Default::default(),
       side_views: Default::default(),
-      activity_status: None,
       _terminal_subscriptions: Vec::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
         let preferences = this.settings.read(cx).preferences.clone();
