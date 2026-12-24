@@ -506,8 +506,12 @@ impl Workspace {
     self.compare_epoch += 1;
     let epoch = self.compare_epoch;
     self.head_repair = None;
+    let hidden = self.hidden_branches(&root, cx);
     let work = cx.background_executor().spawn(async move {
-      let found = ws_git::compare_choices(&root);
+      let found = ws_git::compare_choices(&root).map(|mut found| {
+        found.branches.retain(|branch| !hidden.contains(&branch.name));
+        found
+      });
       // Only a failed read is looked into: a missing branch can be offered to be repaired.
       let repair = found.as_ref().err().and_then(|_| ws_git::head_repair(&root));
       (found, repair)
@@ -896,7 +900,7 @@ impl Workspace {
     if open {
       self.branch_tab = BranchTab::Branches;
       if let Some(root) = &self.projects.active {
-        self.branches = ws_git::branch_entries(root).unwrap_or_default();
+        self.branches = self.listed_branches(root, cx);
       }
       // Reopening always returns to the branch tab and its search prompt.
       self.branch_filter.update(cx, |input, cx| {

@@ -3907,3 +3907,112 @@ fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// A project whose repository has a commit on `main`, with one saved conversation, and its window.
+fn open_project_with_thread(cx: &mut TestAppContext, thread: serde_json::Value) -> (Scratch, git2::Repository, gpui_kit::AnyWindowHandle) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  let repository = git2::Repository::init(&project).unwrap();
+  repository.set_head("refs/heads/main").unwrap();
+  {
+    let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+    let tree = repository.find_tree(repository.index().unwrap().write_tree().unwrap()).unwrap();
+    repository.commit(Some("HEAD"), &signature, &signature, "start", &tree, &[]).unwrap();
+  }
+  trust(&data, &project);
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let mut saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  saved.as_object_mut().unwrap().extend(thread.as_object().unwrap().clone());
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  (data, repository, handle)
+}
+
+/// Whether the branch menu offers `name`.
+fn branch_is_listed(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) -> bool {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("title-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("branch-main").is_some(), "the menu is open");
+    window.try_find(SharedString::from(format!("branch-{name}"))).is_some()
+  })
+  .unwrap()
+}
+
+/// The branch a turn was committed to is offered only once the user approved the work.
+#[gpui_kit::test]
+fn an_unapproved_thread_branch_is_not_listed(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1" });
+  let (_data, repository, handle) = open_project_with_thread(cx, thread);
+  repository.branch("pr-1", &repository.head().unwrap().peel_to_commit().unwrap(), false).unwrap();
+  assert!(!branch_is_listed(cx, handle, "pr-1"));
+}
+
+/// Once its pull request is open, the branch is listed like any other.
+#[gpui_kit::test]
+fn an_approved_thread_branch_is_listed(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main", "pushed": true, "pull_request": 3 }, "branch_name": "pr-1" });
+  let (_data, repository, handle) = open_project_with_thread(cx, thread);
+  repository.branch("pr-1", &repository.head().unwrap().peel_to_commit().unwrap(), false).unwrap();
+  assert!(branch_is_listed(cx, handle, "pr-1"));
+}
+
+/// A chosen name is a branch at once, without switching to it, and renaming again leaves no old one behind.
+#[gpui_kit::test]
+fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  let (data, repository, handle) = open_project_with_thread(cx, serde_json::json!({ "branch_name": "pr-1" }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  for name in ["1 1 3 6 4", "4 2"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click("summary-own-branch", cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, &format!("cmd-a {name} enter"));
+    draw_every_window(cx);
+  }
+  let mut names: Vec<String> = repository.branches(None).unwrap().map(|branch| branch.unwrap().0.name().unwrap().to_owned()).collect();
+  names.sort();
+  assert_eq!(names, ["42", "main"]);
+  assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
+  assert!(branch_is_listed(cx, handle, "42"));
+  let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  assert_eq!(saved["branch_named"], true);
+}

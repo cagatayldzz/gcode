@@ -287,6 +287,15 @@ impl Workspace {
       window.push_notification(crate::failure(format!("Could not delete the conversation: {error}")), cx);
       return;
     }
+    // The branch made for a name the user chose goes with the thread when no work ever reached it.
+    let conversation = &chat.read(cx).conversation;
+    if let Some(name) = conversation.branch_name.as_ref().filter(|_| conversation.branch_named && conversation.branch.is_none()) {
+      if ws_git::is_empty_branch(&conversation.folder, name) {
+        if let Err(error) = ws_git::delete_branch(&conversation.folder, name) {
+          ws_activity::error("git", || format!("the empty branch {name} was kept: {error}"));
+        }
+      }
+    }
     let relay = chat.read(cx).relay_folder(cx);
     chat.update(cx, |chat, _| chat.end_process());
     cx.background_executor()
