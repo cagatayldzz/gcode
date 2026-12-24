@@ -663,7 +663,12 @@ impl SettingsWindow {
         vec![
           link("link-repository", "Repository", base.clone()),
           link("link-releases", "Releases", format!("{base}/releases")),
-          link("link-issues", "Report an issue", format!("{base}/issues")),
+          link("link-issues", "Issues", format!("{base}/issues")),
+          plain_row(
+            "Report a problem or suggest something",
+            Button::new("send-feedback").label("Send Feedback…").small().on_click(|_, _, cx| cx.dispatch_action(&crate::SendFeedback)),
+            &palette,
+          ),
         ],
       )
     });

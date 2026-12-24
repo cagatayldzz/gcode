@@ -66,13 +66,19 @@ When a newer release is published on GitHub, gCode tells you **once** with a not
 gCode only asks GitHub for the latest release and sends nothing about you. Updates work in release builds that run from `gCode.app`,
 not in development builds, and only on Apple Silicon.
 
+## Feedback
+
+**Send Feedback…** (in the application menu, the command palette and Settings → About) opens a new GitHub issue in your browser,
+filled in with the app's version and your operating system. Nothing is sent until you submit it, and the issue is public. gCode
+collects no usage data.
+
 ## Menu bar
 
 Only what is needed:
 
 | Menu | Items |
 | --- | --- |
-| **gCode** | Settings…, Check for Updates…, Quit gCode |
+| **gCode** | Settings…, Check for Updates…, Send Feedback…, Quit gCode |
 | **File** | Add Project…, Go to File…, Save, Close Tab |
 | **View** | Command Palette…, Toggle Terminal |
 | **Repository** | **View on GitHub / GitLab / Azure DevOps** (the host's name for any other; disabled while the project has no remote) |

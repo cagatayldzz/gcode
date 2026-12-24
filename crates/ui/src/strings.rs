@@ -60,6 +60,7 @@ const TURKISH_COMMANDS: &[(&str, &str)] = &[
   ("Add Project", "Proje Ekle"),
   ("Settings", "Ayarlar"),
   ("Check for Updates", "Güncellemeleri Denetle"),
+  ("Send Feedback", "Geri Bildirim Gönder"),
   ("Show Welcome", "Karşılamayı Göster"),
   ("Show Notifications", "Bildirimleri Göster"),
   ("Keyboard Shortcuts", "Klavye Kısayolları"),

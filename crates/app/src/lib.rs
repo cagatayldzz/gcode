@@ -150,6 +150,12 @@ pub fn run() {
     ws_ui::enable_background_chats(cx);
     ws_ui::enable_native_menus(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
+    // Feedback needs no window: it only opens the browser on a filled-in issue of the repository.
+    cx.on_action(|_: &ws_ui::SendFeedback, cx| {
+      if let Some(address) = ws_ui::feedback_url() {
+        cx.open_url(&address);
+      }
+    });
     // The Profiles menu is handled by `ws_ui::init`.
     ws_ui::open_last_window(cx);
     // The launch counts as finished once a window has stayed up for a moment: a crash while starting never gets here.

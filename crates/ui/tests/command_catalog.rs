@@ -34,7 +34,7 @@ fn a_menu_item_is_placed_once_and_the_menus_keep_their_order() {
     items.sort_by_key(|(_, _, group)| *group);
     items.into_iter().map(|(_, label, _)| *label).collect::<Vec<_>>()
   };
-  assert_eq!(menu("Product"), ["Settings…", "Check for Updates…"]);
+  assert_eq!(menu("Product"), ["Settings…", "Check for Updates…", "Send Feedback…"]);
   assert_eq!(menu("File"), ["Add Project…", "Go to File…", "Save", "Close Tab", "Back Up Now", "Restore from a Backup…"]);
   assert_eq!(menu("View"), ["Command Palette…", "Toggle Side Panel", "Toggle Bottom Terminal", "Toggle Terminal", "Toggle Activity Log"]);
 }

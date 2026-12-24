@@ -19,6 +19,8 @@ mod command_catalog;
 mod command_history;
 mod command_palette;
 mod command_ranking;
+mod feedback;
+pub use feedback::{feedback_address, feedback_url};
 
 /// The titles of the command palette's commands, in English, so a test can check that every translated title names one.
 pub fn palette_command_titles() -> Vec<&'static str> {
@@ -154,6 +156,8 @@ actions!(
     FocusSettingsSearch,
     // Requests a release lookup and shows update status.
     CheckForUpdates,
+    // Opens a new issue of the project in the browser, for a problem or a wish.
+    SendFeedback,
     // Opens the active project's text search controls.
     SearchProject,
     // Go to file: the dialog that opens a file by a few letters of its path.

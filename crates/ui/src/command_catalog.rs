@@ -5,7 +5,7 @@
 use crate::{
   AddLineComment, AddProfile, AddProject, CheckForUpdates, CloseTab, DebugNodeFile, DeleteLine, DuplicateLineDown, DuplicateLineUp, EditProfiles,
   EnableProjectLanguageServers, FindInFile, FindReferences, GoToFile, GoToLine, MoveLineDown, MoveLineUp, NewTerminal, OpenCommandPalette,
-  OpenSettings, Quit, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence, ShowOutline,
+  OpenSettings, Quit, RemoveLineComment, ReplaceInFile, RevokeProjectTrust, SaveFile, SearchProject, SelectNextOccurrence, SendFeedback, ShowOutline,
   ShowShortcuts, SplitDown, SplitRight, ToggleAllChanges, ToggleBlockComment, ToggleLineComment, ToggleTerminal, TrustProject, ViewOnHost,
 };
 use gpui_kit::*;
@@ -190,6 +190,7 @@ pub(crate) fn catalog() -> Vec<Spec> {
     spec("Theme: Edit Custom Colors…", &["appearance", "import", "export", "contrast"], crate::EditThemeColors),
     spec("Settings", &["preferences", "theme", "font"], OpenSettings).menu("Product", "Settings…", 0).key("cmd-,", None),
     spec("Check for Updates", &["version", "upgrade"], CheckForUpdates).menu("Product", "Check for Updates…", 0),
+    spec("Send Feedback", &["report", "bug", "issue", "problem"], SendFeedback).menu("Product", "Send Feedback…", 0),
   ]);
   commands.push(spec("Command Palette", &[], OpenCommandPalette).hidden().menu("View", "Command Palette…", 0).key("cmd-shift-p", None));
   commands.push(spec("Quit", &[], Quit).hidden().key("cmd-q", None));
