@@ -439,7 +439,7 @@ impl AutomationsPage {
           RunOutcome::Succeeded => ("Succeeded".to_string(), palette.text_secondary),
           RunOutcome::Failed(reason) => (format!("Failed: {reason}"), cx.theme().danger),
         };
-        let attempt = (run.attempt > 1).then(|| format!(" (try {})", run.attempt)).unwrap_or_default();
+        let attempt = if run.attempt > 1 { format!(" (try {})", run.attempt) } else { String::new() };
         h_flex()
           .gap_3()
           .items_start()
