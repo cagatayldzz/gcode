@@ -125,6 +125,10 @@ pub(crate) struct Terminal {
   /// The cell of the last mouse event sent to the program, so motion is reported once per cell.
   mouse_cell: Option<(usize, usize)>,
   hovered: bool,
+  /// The login shell, as opposed to a program that was started in a terminal of its own.
+  is_shell: bool,
+  /// The program ended; the pane only shows what it left.
+  exited: bool,
   /// Set for a terminal that runs `ssh`.
   ssh: Option<Ssh>,
   _events_task: Task<()>,
@@ -350,6 +354,8 @@ impl Terminal {
       mouse_cell: None,
       hovered: false,
       ssh: None,
+      is_shell,
+      exited: false,
       _events_task: events_task,
       _activity_task: activity_task,
     }
@@ -363,6 +369,18 @@ impl Terminal {
   /// Close the running session and let the workspace handle its exit.
   pub(crate) fn terminate(&self) -> std::io::Result<()> {
     self.session.terminate()
+  }
+
+  /// What would be lost if the app ended now: the program of a terminal that runs one, or the command running in a shell.
+  /// An idle shell and an ended program give `None`.
+  pub(crate) fn unfinished_work(&self) -> Option<SharedString> {
+    if self.exited {
+      return None;
+    }
+    match self.is_shell {
+      false => Some(self.title()),
+      true => self.has_foreground_job.then(|| self.program().unwrap_or_else(|| self.title())),
+    }
   }
 
   /// Remember that this terminal runs `ssh`, so a failed connection is explained and can be started again.
@@ -535,7 +553,10 @@ impl Terminal {
       SessionEvent::Title(title) => self.title = title.into(),
       SessionEvent::Directory(path) => self.directory = Some(path),
       SessionEvent::ClipboardStore(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-      SessionEvent::Exit(code) => cx.emit(TerminalExited(code)),
+      SessionEvent::Exit(code) => {
+        self.exited = true;
+        cx.emit(TerminalExited(code));
+      }
     }
     cx.notify();
   }

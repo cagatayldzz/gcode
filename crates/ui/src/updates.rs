@@ -200,27 +200,34 @@ impl SettingsModel {
     }));
   }
 
-  /// Preserves unsaved text from every profile, then installs the verified update. Every restart button comes through here.
+  /// Asks before ending running commands, preserves unsaved text from every profile, then installs the verified update.
+  /// Every restart button comes through here.
   pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
-    // Complete the test in place instead of quitting or calling the installer.
-    if ws_simulations::is_active(cx) && matches!(self.updates.update, AppUpdate::Ready(_)) {
-      self.updates.report_rail_result = false;
-      self.updates.update = AppUpdate::UpToDate;
-      self.updates.checked = Some(SystemTime::now());
-      cx.notify();
+    let simulated = ws_simulations::is_active(cx) && matches!(self.updates.update, AppUpdate::Ready(_));
+    if !simulated && !UPDATES_ENABLED {
       return;
     }
-    if !UPDATES_ENABLED {
-      return;
-    }
-    // The click is still updating its own window, which cannot be read until it returns; the check covers every window.
+    // The click is still updating its own window, which cannot be read until it returns; the checks cover every window.
     let model = cx.entity();
     cx.defer(move |cx| {
-      // Nothing is replaced while an edit could be lost; the staged update stays ready for another try.
-      if crate::profiles::preserve_unsaved_text("restarting", cx) {
-        model.update(cx, |model, cx| model.install_staged(cx));
-      }
+      crate::profiles::confirm_ending_commands(cx, move |cx| {
+        // Complete the test in place instead of quitting or calling the installer.
+        if simulated {
+          model.update(cx, |model, cx| model.finish_simulated_restart(cx));
+        // Nothing is replaced while an edit could be lost; the staged update stays ready for another try.
+        } else if crate::profiles::preserve_unsaved_text("restarting", cx) {
+          model.update(cx, |model, cx| model.install_staged(cx));
+        }
+      });
     });
+  }
+
+  /// Ends the simulated update the way a restart into the new version would look.
+  fn finish_simulated_restart(&mut self, cx: &mut Context<Self>) {
+    self.updates.report_rail_result = false;
+    self.updates.update = AppUpdate::UpToDate;
+    self.updates.checked = Some(SystemTime::now());
+    cx.notify();
   }
 
   /// Hands the staged update to the installer and quits.

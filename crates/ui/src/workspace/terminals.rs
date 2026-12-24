@@ -231,6 +231,22 @@ impl Workspace {
     }
   }
 
+  /// What the terminals of this window are running, as `project: program`, for a question before the app ends.
+  pub(crate) fn unfinished_work(&self, cx: &App) -> Vec<String> {
+    let tabbed = self.terminal_tabs.iter().flat_map(|(root, tabs)| tabs.panes().into_iter().map(move |terminal| (root, terminal)));
+    let side = self.side_shells.iter().map(|(root, terminal)| (root, terminal));
+    let mut seen = std::collections::HashSet::new();
+    tabbed
+      .chain(side)
+      .filter(|(_, terminal)| seen.insert(terminal.entity_id()))
+      .filter_map(|(root, terminal)| {
+        let work = terminal.read(cx).unfinished_work()?;
+        let project = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        Some(format!("{project}: {work}"))
+      })
+      .collect()
+  }
+
   /// Lists every terminal with foreground work, in every project. **Stop** sends Ctrl+C like the keys do; **Force quit** ends the whole
   /// shell and what it started, for a program that ignores Ctrl+C. Nothing is stopped without a click.
   pub(super) fn show_running_commands(&mut self, _: &crate::ShowRunningCommands, window: &mut Window, cx: &mut Context<Self>) {

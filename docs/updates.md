@@ -48,9 +48,23 @@ cannot update themselves. Losing the private key means users have to install the
 
 ## Restart
 
-Every **Restart to Update** button calls `restart_to_update`, which first preserves unsaved editor text in every profile window. When
+Every **Restart to Update** button calls `restart_to_update`. When a terminal of any window is running a command, a script or another
+program, the front window first names what would be ended, and nothing happens without a **Restart**. It then preserves unsaved editor
+text in every profile window. When
 one cannot be preserved (a save is still running, the recovery journal cannot be written) that window says so and nothing is replaced;
 the verified update stays ready.
+
+### What survives a restart
+
+| What | After the restart |
+| --- | --- |
+| Running chat turns | Go on; they are handed over (see [Persistence](./persistence.md)) |
+| Terminal tabs and panes | The layout comes back with new shells |
+| Commands, scripts, SSH connections and other programs in terminals | **Ended.** The app asks first |
+| Unsaved editor text | Kept by editor recovery, or the restart does not happen |
+
+Terminals are still owned by the app. The [session host](./session-host.md) is the groundwork for keeping them: its protocol already
+agrees on a version between a newer app and an older host, but the app does not use it, and it is not bundled or signed.
 
 ## Install (macOS)
 

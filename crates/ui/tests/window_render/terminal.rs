@@ -158,3 +158,45 @@ fn a_failed_ssh_connection_stays_and_can_be_tried_again(cx: &mut TestAppContext)
   std::env::remove_var("SSH_STAND_IN_LOG");
   assert_eq!(fs::read_to_string(&log).unwrap(), "-- git@example.test\n".repeat(2));
 }
+
+/// Restarting into an update while a script still runs says what would be ended and goes on only when confirmed. The simulated
+/// update is used: nothing is downloaded or installed.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn restarting_for_an_update_asks_before_ending_running_commands(cx: &mut TestAppContext) {
+  cx.update(|cx| cx.set_global(ws_simulations::Simulation));
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  let project = data.path().join("project");
+  fs::write(project.join("Makefile"), "wait:\n\tsleep 30\n").unwrap();
+  let has = |cx: &mut TestAppContext, id: &'static str| {
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find(id).is_some()
+    })
+    .unwrap()
+  };
+  let click = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+
+  assert!(has(cx, "rail-update"));
+  click(cx, "rail-update");
+  for (delay, _) in ws_simulations::UPDATE_TIMELINE {
+    cx.executor().advance_clock(delay);
+    cx.run_until_parked();
+  }
+  cx.dispatch_action(handle, ws_ui::ShowProjectScripts);
+  draw_every_window(cx);
+  click(cx, "script-Makefile-wait-Run");
+  allow_shell_threads(cx);
+  click(cx, "rail-update");
+  assert!(has(cx, "rail-update"), "the update must wait for an answer");
+  cx.simulate_keystrokes(handle, "enter");
+  assert!(!has(cx, "rail-update"), "confirmed: the simulated restart ran");
+}

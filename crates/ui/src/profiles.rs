@@ -162,6 +162,56 @@ pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
   preserved
 }
 
+/// The most commands a question before a restart names; the rest are counted.
+const NAMED_COMMANDS: usize = 6;
+
+/// Runs `proceed` when no window's terminals are running anything. Otherwise the front window first says what would be ended,
+/// since it cannot be kept over a restart, and `proceed` runs only when the user agrees.
+pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) + 'static) {
+  let mut windows = cx.windows();
+  if let Some(active) = cx.active_window() {
+    windows.sort_by_key(|handle| *handle != active);
+  }
+  let mut running = Vec::new();
+  let mut front = None;
+  for handle in windows {
+    let Some(root) = handle.downcast::<gpui_kit::base::Root>() else { continue };
+    let Ok(root_view) = root.read(cx) else { continue };
+    let Ok(workspace) = root_view.view().clone().downcast::<Workspace>() else { continue };
+    running.extend(workspace.read(cx).unfinished_work(cx));
+    front.get_or_insert(handle);
+  }
+  let Some(front) = front.filter(|_| !running.is_empty()) else { return proceed(cx) };
+  let mut named = running.iter().take(NAMED_COMMANDS).cloned().collect::<Vec<_>>().join(", ");
+  if running.len() > NAMED_COMMANDS {
+    named.push_str(&format!(" and {} more", running.len() - NAMED_COMMANDS));
+  }
+  let description = SharedString::from(format!("Terminals cannot be kept over a restart. These would be ended: {named}."));
+  let proceed = std::rc::Rc::new(proceed);
+  let _ = front.update(cx, |_, window, cx| {
+    use crate::components::CenteredModal as _;
+    use gpui_kit::component::{button::ButtonVariant, WindowExt as _};
+
+    window.activate_window();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let proceed = proceed.clone();
+      alert
+        .centered_modal()
+        .title("Restart and end running commands?")
+        .description(description.clone())
+        .confirm()
+        .ok_text("Restart")
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, _, cx| {
+          let proceed = proceed.clone();
+          // Deferred: what follows reads and updates the windows, this one among them.
+          cx.defer(move |cx| proceed(cx));
+          true
+        })
+    });
+  });
+}
+
 /// Leaves the running turns of every window to the next version of the app, which an update is about to start.
 pub(crate) fn hand_over_chats(cx: &mut App) {
   for handle in cx.windows() {
