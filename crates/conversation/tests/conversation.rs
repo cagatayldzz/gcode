@@ -388,3 +388,33 @@ fn a_conversation_takes_in_another_with_both_histories_in_order() {
   kept.forget_files(&PathBuf::from("/project"));
   assert!(kept.loose_files().is_empty());
 }
+
+/// What can be put back after a message is what was written since it, and a withdrawn message takes its checkpoint with it.
+#[test]
+fn a_checkpoint_covers_what_was_written_since_its_message() {
+  let mut conversation = Conversation::new("/p".into(), "/p".into(), "helper");
+  let write = |conversation: &mut Conversation, id: &str, file: &str| {
+    conversation.apply(Event::Tool { id: id.into(), name: "Write".into(), summary: file.into() });
+    conversation.apply(Event::Output { id: id.into(), text: String::new(), failed: false });
+  };
+  conversation.said("first");
+  write(&mut conversation, "a", "one");
+  conversation.said("second");
+  write(&mut conversation, "b", "two");
+  conversation.touched.push("/p/made-by-a-command".into());
+  assert_eq!(conversation.files_since(2), [PathBuf::from("/p/two"), "/p/made-by-a-command".into()]);
+  conversation.said("third");
+  conversation.checkpoints.extend([0, 2, 4]);
+  conversation.withdraw();
+  assert_eq!(conversation.checkpoints.iter().copied().collect::<Vec<_>>(), [0, 2]);
+}
+
+/// Only the first message's issue line of the same repository links a conversation to an issue.
+#[test]
+fn a_conversation_started_from_an_issue_names_it() {
+  let mut conversation = Conversation::new("/p".into(), "/p".into(), "helper");
+  conversation.said("Work on this issue.\n\nIssue #7: https://github.com/Owner/name/issues/7\nA title");
+  conversation.said("Issue #8: https://github.com/owner/name/issues/8");
+  assert_eq!(ws_conversation::linked_issue(&conversation.items, "owner/name"), Some(7));
+  assert_eq!(ws_conversation::linked_issue(&conversation.items, "other/name"), None);
+}

@@ -380,6 +380,15 @@ development build) for each running turn, with how much of the output is in the 
 Any other quit, closing a window or deleting the conversation ends the assistant; a relay that no app is attached to for ten
 minutes ends it too. Only turns started by a version with relays survive an update.
 
+Before a message is written to the assistant, the working tree (every file Git does not ignore) is saved as a commit under
+`refs/<name>/checkpoints/<conversation>/<message>` of the project's repository (`ws-git` `checkpoint.rs`), built with a copy of the
+index so that neither the index nor HEAD changes. The message waits until it is saved. *Restore files* on a message puts back the
+files the conversation changed since then, after asking; the state before the restore is saved too, for Undo. The references are
+removed with the conversation. A folder outside Git has no checkpoints.
+
+A conversation started from an issue (*Start conversation* in the Issues panel) names it in its first message, and the pull request
+opened from it ends with `Closes #N`. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
+
 Conversations take turns on files (`ws-conversation` `edits.rs`, `chat/edit_queue.rs`). The app asks the assistant, with a
 `PreToolUse` hook in its first request, to wait before `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. The first conversation
 to change a file keeps it until its turn ends; the others wait in the order they asked, and are then told to read the file again

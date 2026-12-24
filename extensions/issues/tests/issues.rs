@@ -250,6 +250,9 @@ fn an_issue_is_chosen_and_closed_through_the_service() {
   assert!(panel.selected().is_some_and(|issue| !issue.open));
   let effects = panel.update(&click("browser"), &Fields::default(), &host);
   assert!(matches!(effects.as_slice(), [Effect::OpenUrl(url)] if url == "https://example.com/2"));
+  // A conversation starts from the issue with the line that later links the pull request to it.
+  let effects = panel.update(&click("start"), &Fields::default(), &host);
+  assert!(matches!(effects.as_slice(), [Effect::Compose(text)] if text.contains("\nIssue #2: https://example.com/2\nIssue 2")));
 }
 
 /// A new issue needs a title, is previewed with its destination, and is published only after the preview.

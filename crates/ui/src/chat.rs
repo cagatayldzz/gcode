@@ -1,5 +1,7 @@
 //! The screen of one conversation: the messages, the requests waiting for an answer, and the box the next message is written in.
 
+mod checkpoint;
+pub(crate) use checkpoint::checkpoint_prefix;
 mod cite;
 mod completion;
 mod composer;
@@ -92,6 +94,8 @@ pub(crate) enum ChatEvent {
   ToggleSide,
   /// The user approves the work, which merges it.
   Approve,
+  /// The user asked to put the files back to how they were before the message at this position.
+  Restore(usize),
   /// The user asked to bring this branch of the folder up to `origin`.
   UpdateBase(String),
   /// The user asked to have the conflicts of the pull request fixed.
@@ -131,6 +135,8 @@ pub(crate) struct Chat {
   saved: Instant,
   /// Messages sent before the process was there.
   queued: Vec<String>,
+  /// The running save of the files before a turn; nothing is written to the assistant until it is done.
+  checkpoint: Option<Task<()>>,
   input: Entity<TextareaState>,
   /// The long pastes behind the marks in the box (see `pasted.rs`). They stay after sending, so that a message taken back or edited
   /// shows its marks again.
@@ -367,6 +373,7 @@ impl Chat {
       position: 0,
       saved: Instant::now(),
       queued: Vec::new(),
+      checkpoint: None,
       input,
       pasted: Vec::new(),
       list,

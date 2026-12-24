@@ -114,6 +114,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/discard_work.rs` | discarding the work of a conversation: the dialog that lists what goes, and the remote branch and pull request when ticked |
 | `workspace/work_branches.rs`, `folder_claims.rs` | the branch of a conversation: committing, pushing, its pull request and its merge, finding it merged elsewhere, and which conversation changed what in a shared folder |
 | `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |
+| `chat/checkpoint.rs`, `workspace/checkpoints.rs` | the files are saved before each turn; putting what a conversation changed back to before a message |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
 | `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`) |
 | `account_names.rs` | the person's name behind an agent sign-in and its masked form, for the account choice of a new conversation |

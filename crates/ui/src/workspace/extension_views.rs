@@ -46,6 +46,7 @@ impl Workspace {
       let requests = cx.subscribe_in(&view, window, |this, _, event: &PanelViewEvent, window, cx| match event {
         PanelViewEvent::OpenAccounts => this.open_settings_page("Git accounts", window, cx),
         PanelViewEvent::AskTrust => this.trust_project(&TrustProject, window, cx),
+        PanelViewEvent::Compose(text) => this.compose_with(text, window, cx),
         PanelViewEvent::ShowDevice { id, name, detail } => this.show_device(id.clone(), name.clone().into(), detail.clone().into(), window, cx),
       });
       self.contributed.push(ContributedView {

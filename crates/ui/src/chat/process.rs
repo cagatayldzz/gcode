@@ -57,6 +57,10 @@ impl Chat {
       outgoing = format!("{note}\n\n{outgoing}");
     }
     self.queued.push(self.protocol().user_line(&outgoing));
+    // Before anything reaches the assistant, so that nothing of this turn is in it. Combining conflicts happens elsewhere.
+    if self.resolving.is_none() {
+      self.take_checkpoint(cx);
+    }
     if self.process.is_some() {
       self.mark_busy(true);
       self.flush(cx);
@@ -89,6 +93,7 @@ impl Chat {
     self.generation += 1;
     self.process = None;
     self.queued.clear();
+    self.checkpoint = None;
     self.restore_to_box(&message, window, cx);
     self.changed(cx);
   }
@@ -161,6 +166,15 @@ impl Chat {
     if running {
       cx.emit(ChatEvent::TurnEnded);
     }
+    self.changed(cx);
+  }
+
+  /// Ends a turn whose message never left.
+  fn failed_quietly(&mut self, cx: &mut Context<Self>) {
+    self.mark_busy(false);
+    self.conversation.working = false;
+    self.conversation.items.push(Item::Notice { text: "Stopped before the message was sent.".into() });
+    cx.emit(ChatEvent::TurnEnded);
     self.changed(cx);
   }
 
@@ -311,6 +325,10 @@ impl Chat {
       self.end_process();
       return;
     }
+    // A message still waiting for its checkpoint is sent now, so that the next version does not lose it.
+    if self.checkpoint.take().is_some() {
+      self.flush(cx);
+    }
     let Some(process) = self.process.take() else { return };
     self.generation += 1;
     let conversation = &self.conversation;
@@ -390,6 +408,10 @@ impl Chat {
 
   /// Writes the lines that wait.
   pub(super) fn flush(&mut self, cx: &mut Context<Self>) {
+    // Sent once the files are saved.
+    if self.checkpoint.is_some() {
+      return;
+    }
     let lines = std::mem::take(&mut self.queued);
     for line in lines {
       self.write(&line, cx);
@@ -411,6 +433,14 @@ impl Chat {
   pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
     // Remembered here, since an interrupted turn does not always end with an error.
     self.stop = Stop::ByUser;
+    // The message has not left yet, so there is no turn to interrupt: it is simply not sent.
+    if self.checkpoint.take().is_some() {
+      let first = self.protocol().initialize_line();
+      self.queued.retain(|line| *line == first);
+      self.flush(cx);
+      self.failed_quietly(cx);
+      return;
+    }
     let line = self.protocol().interrupt_line(self.generation);
     self.write(&line, cx);
     cx.notify();

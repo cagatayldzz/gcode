@@ -4,6 +4,10 @@
 mod guard;
 pub use guard::set_trusted_projects;
 
+// Snapshots of the working tree that can be put back.
+mod checkpoint;
+pub use checkpoint::{drop_checkpoints, restore_checkpoint, take_checkpoint};
+
 // Stopping a running `git` program.
 mod cancel;
 pub use cancel::{with_cancel, CancelToken, CANCELLED};
@@ -47,8 +51,9 @@ pub mod editor_diff;
 
 mod branch;
 pub use branch::{
-  branch_entries, create_branch_with, delete_branch, delete_remote_branch, discard_stash, discard_stash_by_id, has_changes, has_stash, rename_branch,
-  restore_stash, restore_stash_by_id, stash_changes, stash_ids, switch_branch_with, upstream_remote, BranchEntry, Changes, SWITCH_OVERWRITE,
+  branch_entries, create_branch_with, delete_branch, delete_merged_branch, delete_remote_branch, discard_stash, discard_stash_by_id, has_changes,
+  has_stash, rename_branch, restore_stash, restore_stash_by_id, stash_changes, stash_ids, switch_branch_with, upstream_remote, BranchEntry, Changes,
+  SWITCH_OVERWRITE,
 };
 
 mod commit;

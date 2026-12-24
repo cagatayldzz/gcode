@@ -363,6 +363,7 @@ fn actions(panel: &IssuesPanel, issue: &crate::Issue) -> Node {
   if service.is_some_and(Service::can_lock) {
     row.push(button("lock", if issue.locked { "Unlock conversation" } else { "Lock conversation" }, ButtonStyle::Outline));
   }
+  row.push(button("start", "Start conversation", ButtonStyle::Primary));
   row.push(button("browser", "Open in browser", ButtonStyle::Outline));
   if service.is_some_and(Service::can_delete) {
     if panel.confirm_delete {

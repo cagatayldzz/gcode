@@ -143,6 +143,8 @@ pub enum Effect {
   PickImage,
   /// Asks the user for a file; the app answers with [`Event::File`] under the same id when one is chosen.
   PickFile { id: String, prompt: String },
+  /// Opens the box of a new conversation in the open project with this text in it. Nothing is sent: the user reads it first.
+  Compose(String),
   /// Asks the user to trust the open project, which is what lifts the denial of a [`Capability`].
   AskTrust,
   /// Opens Settings on the Accounts page, where the user connects an account or gives its token more permissions.

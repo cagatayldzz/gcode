@@ -218,6 +218,15 @@ impl Chat {
             .icon(Icon::empty().path("icons/pencil.svg"))
             .tooltip("Edit and send again")
             .on_click(cx.listener(move |this, _, window, cx| this.start_edit(at, window, cx)));
+          // Only where the files were saved before the message, and not under a running turn.
+          let restore = (!self.conversation.working && self.conversation.checkpoints.contains(&at)).then(|| {
+            Button::new(SharedString::from(format!("chat-restore-{at}")))
+              .ghost()
+              .xsmall()
+              .icon(Icon::empty().path("icons/rotate-ccw.svg"))
+              .tooltip("Restore files to before this message")
+              .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(at))))
+          });
           // While the message is being changed, the box for that stands in its place.
           if let Some(editor) = self.render_edit(at, cx) {
             shown.push(editor);
@@ -265,6 +274,7 @@ impl Chat {
                   .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
                   .child(edit)
                   .child(reply)
+                  .children(restore)
                   .children(undo),
               )
               .into_any_element(),

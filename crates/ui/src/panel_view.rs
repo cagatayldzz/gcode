@@ -267,6 +267,8 @@ pub(crate) struct PanelView {
 
 /// What a view asks of the workspace that holds it.
 pub(crate) enum PanelViewEvent {
+  /// A panel asked for the box of a new conversation with this text.
+  Compose(String),
   /// The panel asked for the Accounts page of the Settings.
   OpenAccounts,
   /// The panel was refused a capability and asks the user to trust the project.
@@ -451,6 +453,7 @@ impl PanelView {
         // The view does not own the Settings window, so it tells the workspace that holds it.
         Effect::OpenAccounts => cx.emit(PanelViewEvent::OpenAccounts),
         Effect::AskTrust => cx.emit(PanelViewEvent::AskTrust),
+        Effect::Compose(text) => cx.emit(PanelViewEvent::Compose(text)),
         // The screen of a device is the window's to draw: the view only passes the request on.
         Effect::ShowDevice { id, name, detail } => cx.emit(PanelViewEvent::ShowDevice { id, name, detail }),
         // Follow-up work only makes sense for the project that is shown; the view it asked for is already applied above.

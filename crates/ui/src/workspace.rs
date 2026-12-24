@@ -88,6 +88,7 @@ mod changes;
 mod chat_sync;
 mod chat_titles;
 mod chats;
+mod checkpoints;
 mod combine_threads;
 mod command_palette;
 mod commit;

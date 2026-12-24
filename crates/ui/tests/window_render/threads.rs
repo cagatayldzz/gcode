@@ -1311,3 +1311,58 @@ fn deleting_the_open_conversation_shows_the_activity_page(cx: &mut TestAppContex
   })
   .unwrap();
 }
+
+/// The files are saved before a turn, and what the turn wrote is put back with one button and a confirmation.
+#[gpui_kit::test]
+fn a_turn_is_taken_back_from_its_checkpoint(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  let initialized = std::process::Command::new("git").arg("-C").arg(&project).args(["init", "-q"]).status().unwrap();
+  assert!(initialized.success());
+  fs::write(project.join("notes.txt"), "before\n").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let assistant = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), assistant);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "change");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  let wait_until = |cx: &mut TestAppContext, what: &str, ready: &dyn Fn(&mut TestAppContext) -> bool| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      draw_every_window(cx);
+      if ready(cx) {
+        return;
+      }
+      assert!(std::time::Instant::now() < deadline, "{what}");
+      std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+  };
+  wait_until(cx, "the finished turn offers to restore", &|cx| {
+    cx.update_window(handle, |_, window, _| window.try_find("chat-restore-0").is_some()).unwrap()
+  });
+  let notes = project.join("notes.txt");
+  assert_eq!(fs::read_to_string(&notes).unwrap(), "after\n");
+  cx.update_window(handle, |_, window, cx| window.click("chat-restore-0", cx)).unwrap();
+  draw_every_window(cx);
+  assert_eq!(fs::read_to_string(&notes).unwrap(), "after\n", "nothing changes before the question is answered");
+  cx.update_window(handle, |_, window, cx| window.click("ok", cx)).unwrap();
+  wait_until(cx, "the file is back", &|_| fs::read_to_string(&notes).is_ok_and(|text| text == "before\n"));
+}

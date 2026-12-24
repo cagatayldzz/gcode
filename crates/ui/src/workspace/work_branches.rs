@@ -166,6 +166,15 @@ pub(super) fn settled(path: &Path) -> PathBuf {
   resolved.unwrap_or_else(|| path.to_owned())
 }
 
+/// Removes the local branch the app made for a conversation once its work is merged. A name the user chose is theirs to keep.
+fn clean_up(folder: &Path, branch: &WorkBranch, named: bool) {
+  if !named {
+    if let Err(error) = ws_git::delete_merged_branch(folder, &branch.name, &branch.base) {
+      ws_activity::error("git", || format!("the merged branch {} was kept: {error}", branch.name));
+    }
+  }
+}
+
 /// Reads what the conversation has to commit. `parts` are the changes known to be its own; the rest of `files` (absolute) can only be
 /// taken whole, as can those in `unclear`. `others` are the files other unmerged conversations of the same folder changed.
 fn plan_branch(
@@ -568,7 +577,8 @@ impl Workspace {
     let files = conversation.loose_files();
     let names = BranchNames {
       open: conversation.open_branch().cloned(),
-      kept: conversation.branch_name.clone(),
+      // A name whose branch was merged is not used again: the remote may still have that branch.
+      kept: conversation.branch_name.clone().filter(|name| !conversation.branch.as_ref().is_some_and(|branch| branch.merged && branch.name == *name)),
       named: conversation.branch_named,
       code: self.branch_code(&project),
       taken: self.taken_branches(cx),
@@ -801,6 +811,8 @@ impl Workspace {
     let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
     let accounts = self.settings.read(cx).accounts.clone();
     let (source, base) = (target.name.clone(), target.base.clone());
+    // An issue the conversation was started from is closed by the request once it is merged.
+    let items = conversation.items.clone();
     self.run_branch_job(
       id,
       move || {
@@ -810,7 +822,11 @@ impl Workspace {
           return Ok(found.number);
         }
         // The conversation is named after what the user typed, which is not for others to read; the commits say what was done.
-        let (title, description) = ws_git::branch_message(&folder, &source, &base)?;
+        let (title, mut description) = ws_git::branch_message(&folder, &source, &base)?;
+        let name = format!("{}/{}", repository.namespace, repository.name);
+        if let Some(number) = ws_conversation::linked_issue(&items, &name) {
+          description = format!("{description}\n\nCloses #{number}").trim().to_string();
+        }
         let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false };
         ws_hosting::create_pull_request(&connection, &repository, &new)
           .map(|request| request.number)
@@ -898,7 +914,7 @@ impl Workspace {
       .filter_map(|chat| {
         let conversation = &chat.read(cx).conversation;
         let branch = conversation.open_branch().filter(|_| conversation.board_status() == Status::PullRequest && !conversation.pushing)?;
-        Some((chat.downgrade(), conversation.folder.clone(), branch.clone()))
+        Some((chat.downgrade(), conversation.folder.clone(), branch.clone(), conversation.branch_named))
       })
       .collect();
     if waiting.is_empty() {
@@ -911,7 +927,7 @@ impl Workspace {
     let work = cx.background_executor().spawn(async move {
       let mut fetched = HashSet::new();
       let mut merged = Vec::new();
-      for (chat, folder, branch) in waiting {
+      for (chat, folder, branch, named) in waiting {
         if fetch && fetched.insert(folder.clone()) {
           let credentials = credentials_for_repository(&accounts, &folder);
           // Nobody asked for this, so a remote that cannot be reached is only logged.
@@ -921,6 +937,7 @@ impl Workspace {
         }
         // A branch removed on the remote and pruned here has nothing left to merge either.
         if ws_git::merged_on_remote(&folder, &branch.name, &branch.base) || (branch.pushed && ws_git::branch_is_gone(&folder, &branch.name)) {
+          clean_up(&folder, &branch, named);
           merged.push((chat, branch));
         }
       }

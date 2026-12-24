@@ -64,6 +64,20 @@ impl Workspace {
   fn branch_thread(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
     let (project, line) = (conversation.project.clone(), format!("Continue from thread {}", conversation.id));
+    self.compose_in(project, line, window, cx);
+  }
+
+  /// Opens the box of a new conversation in the open project with `text` in it, for the user to read and send.
+  pub(super) fn compose_with(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(project) = self.projects.active.clone() else {
+      window.push_notification(crate::failure("Open a project first."), cx);
+      return;
+    };
+    self.compose_in(project, text.to_string(), window, cx);
+  }
+
+  /// Opens the box of a new conversation in `project` and puts `line` above what is written there.
+  fn compose_in(&mut self, project: PathBuf, line: String, window: &mut Window, cx: &mut Context<Self>) {
     self.open_composer(project, window, cx);
     self.composer_input.update(cx, |input, cx| {
       // What was already being written stays, under the reference.
@@ -99,6 +113,7 @@ impl Workspace {
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
+      ChatEvent::Restore(at) => this.confirm_restore(chat.clone(), *at, window, cx),
       ChatEvent::UpdateBase(base) => {
         let folder = chat.read(cx).conversation.folder.clone();
         this.catch_up(folder, base.clone(), false, window, cx);
@@ -319,6 +334,17 @@ impl Workspace {
         }
       }
     }
+    let (folder, prefix) = (conversation.folder.clone(), crate::chat::checkpoint_prefix(&conversation.id));
+    cx.background_executor()
+      .spawn(async move {
+        // A folder outside Git never had any.
+        if ws_git::repository_root(&folder).is_ok() {
+          if let Err(error) = ws_git::drop_checkpoints(&folder, &prefix) {
+            ws_activity::error("git", || format!("the checkpoints of the deleted conversation were kept: {error}"));
+          }
+        }
+      })
+      .detach();
     let relay = chat.read(cx).relay_folder(cx);
     chat.update(cx, |chat, _| chat.end_process());
     cx.background_executor()

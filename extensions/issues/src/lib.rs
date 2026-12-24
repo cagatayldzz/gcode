@@ -42,6 +42,15 @@ impl Cached {
   }
 }
 
+/// The most of an issue's text that goes into the message of a conversation, in characters.
+const TASK_LIMIT: usize = 4_000;
+
+/// The message that starts work on an issue. The line `Issue #N: <address>` is what later links a pull request back to it.
+fn task(issue: &Issue) -> String {
+  let body: String = issue.body.chars().take(TASK_LIMIT).collect();
+  format!("Work on this issue.\n\nIssue #{}: {}\n{}\n\n{}", issue.number, issue.url, issue.title, body.trim()).trim_end().to_string()
+}
+
 /// The Issues extension.
 pub struct Issues;
 
@@ -743,6 +752,7 @@ impl IssuesPanel {
       "toggle" if self.selected.is_some() => return self.toggle(fields, host, false),
       "toggle-comment" if self.selected.is_some() => return self.toggle(fields, host, true),
       "browser" => return self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
+      "start" => return self.selected.iter().map(|issue| Effect::Compose(task(issue))).collect(),
       _ => {}
     }
     Vec::new()

@@ -166,6 +166,15 @@ pub fn delete_branch(path: &Path, name: &str) -> Result<(), String> {
   branch.delete().map_err(message)
 }
 
+/// Deletes a local branch whose work the base on the remote already has, also when it was squashed into it. One that is not
+/// merged, or checked out somewhere, is kept. Returns whether it was deleted.
+pub fn delete_merged_branch(path: &Path, name: &str, base: &str) -> Result<bool, String> {
+  if !crate::merged_on_remote(path, name, base) || crate::checked_out_branch(path).as_deref() == Some(name) {
+    return Ok(false);
+  }
+  delete_branch(path, name).map(|()| true)
+}
+
 /// Deletes the branch on the remote that has it (`git push <remote> --delete`).
 pub fn delete_remote_branch(
   path: &Path,

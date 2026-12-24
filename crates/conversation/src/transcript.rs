@@ -151,6 +151,22 @@ fn interleaved(first: Vec<Item>, second: Vec<Item>) -> Vec<Item> {
   all.into_iter().flat_map(|(_, turn)| turn).collect()
 }
 
+/// The number of the issue a conversation was started from: its first message names it on a line `Issue #N: <address>` whose
+/// address ends in `/issues/N` within `repository` (such as `owner/name`).
+pub fn linked_issue(items: &[Item], repository: &str) -> Option<u64> {
+  let first = items.iter().find_map(|item| match item {
+    Item::User { text, .. } => Some(text),
+    _ => None,
+  })?;
+  first.lines().find_map(|line| {
+    let (number, address) = line.strip_prefix("Issue #")?.split_once(": ")?;
+    let number: u64 = number.parse().ok()?;
+    let address = address.trim().to_lowercase();
+    let own = address.contains(&format!("/{}/", repository.to_lowercase())) && address.ends_with(&format!("/issues/{number}"));
+    own.then_some(number)
+  })
+}
+
 /// The name a conversation takes from its first message.
 pub(crate) fn title_of(message: &str) -> String {
   message.lines().next().unwrap_or_default().chars().take(80).collect()
@@ -198,6 +214,8 @@ pub struct Conversation {
   /// What the earlier sessions of this conversation were reported to cost.
   pub earlier_cost: f64,
   pub items: Vec<Item>,
+  /// The messages of the user, by their position in `items`, before which the files were saved so that they can be put back.
+  pub checkpoints: BTreeSet<usize>,
   pub updated: u64,
   /// The assistant changed code that was not merged yet.
   pub changed: bool,
@@ -281,6 +299,7 @@ impl Conversation {
   pub fn withdraw(&mut self) -> Option<String> {
     let at = self.withdrawable()?;
     let Some(Item::User { text, .. }) = self.items.drain(at..).next() else { return None };
+    self.checkpoints.retain(|checkpoint| *checkpoint < at);
     self.writing.clear();
     self.pondering.clear();
     self.waiting.clear();
@@ -552,6 +571,14 @@ impl Conversation {
     self.items.push(Item::Notice {
       text: "The assistant no longer has this session. The next message starts a new one, which does not know what was said before.".into(),
     });
+  }
+
+  /// The files to put back to how they were before the message at `at`: what its tools wrote since then, and what its
+  /// commands changed, which is not told apart by turn.
+  pub fn files_since(&self, at: usize) -> Vec<PathBuf> {
+    let mut files = written_in(self.items.get(at..).unwrap_or_default(), &self.folder);
+    files.extend(self.touched.iter().filter(|file| !files.contains(file)).cloned().collect::<Vec<_>>());
+    files
   }
 
   /// Takes in one event of the assistant.
