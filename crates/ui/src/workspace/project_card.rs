@@ -112,38 +112,50 @@ impl Workspace {
   /// interface thread, one count at a time, and only while the card is on screen; showing the conversation again starts it anew.
   pub(super) fn watch_card_changes(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
     let chat = chat.downgrade();
-    self.card_changes = Some(cx.spawn(async move |this, cx| loop {
-      let folder = this.read_with(cx, |this, cx| {
-        let chat = chat.upgrade()?;
-        // A conversation is on screen in its own place or in the drawer of the activity page.
-        let shown = this.shown_chat.as_ref() == Some(&chat) || this.activity_drawer == Some(Self::session_id(&Target::Chat(chat.clone())));
-        let chat = chat.read(cx);
-        (shown && chat.summary_open).then(|| chat.conversation.folder.clone())
-      });
-      let Ok(Some(folder)) = folder else { return };
-      // The branch is told first: counting the lines can take long.
-      let place = folder.clone();
-      let branch = cx.background_executor().spawn(async move { Chat::branch(&place) }).await;
-      let told = chat.update(cx, |chat, cx| {
-        if chat.checked_out != branch {
-          chat.checked_out = branch;
-          cx.notify();
+    self.card_changes = Some(cx.spawn(async move |this, cx| {
+      // The repository read that the numbers on the card were counted after.
+      let mut counted_after = None;
+      loop {
+        let folder = this.read_with(cx, |this, cx| {
+          let chat = chat.upgrade()?;
+          // A conversation is on screen in its own place or in the drawer of the activity page.
+          let shown = this.shown_chat.as_ref() == Some(&chat) || this.activity_drawer == Some(Self::session_id(&Target::Chat(chat.clone())));
+          let chat = chat.read(cx);
+          let folder = (shown && chat.summary_open).then(|| chat.conversation.folder.clone())?;
+          // Where file events report every change of the folder, nothing is read again until they led to a new read.
+          let read = (this.watched && this.projects.active.as_ref() == Some(&folder)).then_some(this.refresh_shown);
+          Some((folder, read))
+        });
+        let Ok(Some((folder, read))) = folder else { return };
+        if read.is_some() && read == counted_after {
+          cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
+          continue;
         }
-      });
-      if told.is_err() {
-        return;
-      }
-      let totals = cx.background_executor().spawn(async move { changed_lines(&folder) }).await;
-      let told = chat.update(cx, |chat, cx| {
-        if chat.changed_lines != totals {
-          chat.changed_lines = totals;
-          cx.notify();
+        counted_after = read;
+        // The branch is told first: counting the lines can take long.
+        let place = folder.clone();
+        let branch = cx.background_executor().spawn(async move { Chat::branch(&place) }).await;
+        let told = chat.update(cx, |chat, cx| {
+          if chat.checked_out != branch {
+            chat.checked_out = branch;
+            cx.notify();
+          }
+        });
+        if told.is_err() {
+          return;
         }
-      });
-      if told.is_err() {
-        return;
+        let totals = cx.background_executor().spawn(async move { changed_lines(&folder) }).await;
+        let told = chat.update(cx, |chat, cx| {
+          if chat.changed_lines != totals {
+            chat.changed_lines = totals;
+            cx.notify();
+          }
+        });
+        if told.is_err() {
+          return;
+        }
+        cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
       }
-      cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
     }));
   }
 

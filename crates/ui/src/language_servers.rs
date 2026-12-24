@@ -21,7 +21,10 @@ use gpui_kit::{
   },
   *,
 };
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+  collections::{HashMap, HashSet},
+  path::PathBuf,
+};
 use ws_language::{Adapter, ADAPTERS};
 
 /// The programs found for the families, by family.
@@ -34,6 +37,8 @@ pub(crate) struct LanguageServers {
   workspace: Entity<Workspace>,
   /// The program each family would use; looked up off the interface thread.
   found: Option<Found>,
+  /// Chosen programs that are not on the disk, found by the same lookup.
+  missing: HashSet<PathBuf>,
   _lookup: Task<()>,
   _observe: Subscription,
 }
@@ -43,7 +48,7 @@ impl LanguageServers {
   pub fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
     // A choice made here or in another window changes which programs are used.
     let observe = cx.observe(&model, |this, _, cx| this.look_up(cx));
-    let mut this = Self { model, workspace, found: None, _lookup: Task::ready(()), _observe: observe };
+    let mut this = Self { model, workspace, found: None, missing: HashSet::new(), _lookup: Task::ready(()), _observe: observe };
     this.look_up(cx);
     this
   }
@@ -52,12 +57,16 @@ impl LanguageServers {
   fn look_up(&mut self, cx: &mut Context<Self>) {
     let settings = server_settings(&self.model.read(cx).preferences);
     let task = cx.background_executor().spawn(async move {
-      ADAPTERS.iter().filter_map(|adapter| Some((adapter.family, ws_language::installed_program(adapter.family, &settings)?))).collect::<Found>()
+      let found =
+        ADAPTERS.iter().filter_map(|adapter| Some((adapter.family, ws_language::installed_program(adapter.family, &settings)?))).collect::<Found>();
+      let missing = settings.programs.into_values().filter(|path| !path.is_file()).collect::<HashSet<_>>();
+      (found, missing)
     });
     self._lookup = cx.spawn(async move |this, cx| {
-      let found = task.await;
+      let (found, missing) = task.await;
       let _ = this.update(cx, |this, cx| {
         this.found = Some(found);
+        this.missing = missing;
         cx.notify();
       });
     });
@@ -96,7 +105,8 @@ impl LanguageServers {
       (Some(None), _) if family == "typescript" => "No global server. A project's own or the bundled server is used when there is one.".to_owned(),
       (Some(None), _) => format!("Not found. Install it with: {}", adapter.install),
     };
-    let broken = chosen.as_ref().filter(|path| !path.is_file()).map(|path| format!("The chosen program {} does not exist.", display_path(path)));
+    let broken =
+      chosen.as_ref().filter(|path| self.missing.contains(*path)).map(|path| format!("The chosen program {} does not exist.", display_path(path)));
     let store = Store(self.model.clone());
     let reset = Store(self.model.clone());
     h_flex()

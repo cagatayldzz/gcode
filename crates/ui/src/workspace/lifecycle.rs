@@ -56,6 +56,7 @@ impl Workspace {
     self.excluded.clear();
     self.history.clear();
     self.recent_authors.clear();
+    self.branches.clear();
     self.history_stamp = None;
     self.rebuild_history(cx);
     self.compare = None;

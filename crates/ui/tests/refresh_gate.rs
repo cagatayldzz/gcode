@@ -1,7 +1,7 @@
 //! Checks that a burst of refresh requests becomes one follow-up read.
 
 use std::time::{Duration, Instant};
-use ws_ui::refresh_gate::{ChangeThrottle, RefreshGate};
+use ws_ui::refresh_gate::{events_cover_repository, ChangeThrottle, RefreshGate};
 
 #[test]
 fn requests_during_a_read_become_one_follow_up() {
@@ -42,4 +42,15 @@ fn a_stream_of_changes_is_read_rarely_and_once_after_it_stops() {
   assert!(!throttle.poll(false, at(40)));
   assert!(throttle.poll(false, at(42)), "the last changes are shown after the writing stops");
   assert!(!throttle.poll(false, at(80)));
+}
+
+#[test]
+fn file_events_cover_a_folder_unless_its_repository_is_elsewhere() {
+  let folder = tempfile::tempdir().unwrap();
+  let root = folder.path();
+  std::fs::create_dir(root.join("inside")).unwrap();
+  assert!(events_cover_repository(&root.join("inside")), "without a repository there is nothing to miss");
+  std::fs::create_dir(root.join(".git")).unwrap();
+  assert!(events_cover_repository(root), "the Git folder is watched with the project");
+  assert!(!events_cover_repository(&root.join("inside")), "the Git folder of the parent is not watched");
 }

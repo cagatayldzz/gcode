@@ -1,8 +1,24 @@
 //! The `[Image #N]`, `[Video #N]`, `[File #N]` and `[Folder #N]` marks that stand in a message for what is attached to it. All kinds
 //! share one numbering, the same as on the tiles above the box, so a number names exactly one attachment.
 
+use std::collections::HashMap;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+
+/// Whether a path without a known extension is a folder, as the disk said the first time. Messages ask again on every frame.
+static FOLDERS: LazyLock<Mutex<HashMap<PathBuf, bool>>> = LazyLock::new(Default::default);
+
+/// Asks the disk once whether `path` is a folder. A path that cannot be read is asked about again.
+fn is_folder(path: &Path) -> bool {
+  let mut known = FOLDERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  if let Some(&folder) = known.get(path) {
+    return folder;
+  }
+  let Ok(metadata) = std::fs::metadata(path) else { return false };
+  known.insert(path.to_path_buf(), metadata.is_dir());
+  metadata.is_dir()
+}
 
 /// What an attached path is, which decides the word of its mark and how it is previewed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,13 +33,13 @@ impl Kind {
   /// Every kind, for looking for their marks.
   const ALL: [Kind; 4] = [Kind::Image, Kind::Video, Kind::File, Kind::Folder];
 
-  /// Reads the kind from the extension; only a path without a known one is asked from the disk whether it is a folder.
+  /// Reads the kind from the extension; only a path without a known one is asked from the disk whether it is a folder, once.
   pub fn of(path: &Path) -> Self {
     let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
     match extension.as_deref() {
       Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp") => Kind::Image,
       Some("mov" | "mp4" | "m4v" | "webm" | "mkv" | "avi") => Kind::Video,
-      _ if path.is_dir() => Kind::Folder,
+      _ if is_folder(path) => Kind::Folder,
       _ => Kind::File,
     }
   }

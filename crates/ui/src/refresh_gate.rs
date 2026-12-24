@@ -1,7 +1,17 @@
 //! Lets one repository read run at a time. Requests that arrive while it runs are folded into a single follow-up, so a burst of
 //! changes (a branch switch, a checkout, saving many files) costs one more read instead of one per request.
 
-use std::time::{Duration, Instant};
+use std::{
+  path::Path,
+  time::{Duration, Instant},
+};
+
+/// Whether watching the folder `root` reports every change of its repository: the Git folder is inside it, or there is no
+/// repository at all, in which case making one is an event too. A project that is a folder of a repository, or a linked
+/// worktree, has its Git files elsewhere, where nothing watches.
+pub fn events_cover_repository(root: &Path) -> bool {
+  root.join(".git").is_dir() || !root.ancestors().any(|folder| folder.join(".git").exists())
+}
 
 /// The state of the read in flight and of what is waiting behind it. `T` is what a request wants done once its read is shown.
 #[derive(Debug, Default)]

@@ -416,14 +416,13 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Create a pull request").p_5().child(form.clone()));
   }
 
-  /// Opens or closes the branch menu; opening reads the local branches and clears the filter.
+  /// Opens or closes the branch menu; opening reads the local branches again and clears the filter.
   pub(super) fn set_branch_menu(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
     self.branch_menu_open = open;
     if open {
       self.branch_tab = BranchTab::Branches;
-      if let Some(root) = &self.projects.active {
-        self.branches = self.listed_branches(root, cx);
-      }
+      // The list read last is shown at once; a newer one replaces it from the background.
+      self.reload_branches(cx);
       // Reopening always returns to the branch tab and its search prompt.
       self.branch_filter.update(cx, |input, cx| {
         input.set_placeholder("Find or create a branch", window, cx);

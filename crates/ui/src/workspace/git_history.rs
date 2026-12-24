@@ -240,7 +240,7 @@ impl Workspace {
     self.compare_epoch += 1;
     let epoch = self.compare_epoch;
     self.head_repair = None;
-    let hidden = self.hidden_branches(&root, cx);
+    let hidden = self.hidden_branches(&root, self.git.as_ref().map(|git| git.branch.as_str()), cx);
     let work = cx.background_executor().spawn(async move {
       let found = ws_git::compare_choices(&root).map(|mut found| {
         found.branches.retain(|branch| !hidden.contains(&branch.name));

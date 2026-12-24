@@ -275,21 +275,35 @@ impl Workspace {
     names.flatten().collect()
   }
 
-  /// The branches of `root` as the lists offer them.
-  pub(super) fn listed_branches(&self, root: &Path, cx: &App) -> Vec<ws_git::BranchEntry> {
-    let hidden = self.hidden_branches(root, cx);
-    let mut entries = ws_git::branch_entries(root).unwrap_or_default();
-    entries.retain(|entry| entry.remote.is_some() || !hidden.contains(&entry.name));
-    entries
+  /// Reads the branches of the open project off the interface thread and keeps them as the lists offer them.
+  pub(super) fn reload_branches(&mut self, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { (ws_git::branch_entries(&root).unwrap_or_default(), ws_git::checked_out_branch(&root)) }
+    });
+    cx.spawn(async move |this, cx| {
+      let (mut entries, current) = work.await;
+      let _ = this.update(cx, |this, cx| {
+        // Another project may have been opened while this was reading.
+        if this.projects.active.as_ref() != Some(&root) {
+          return;
+        }
+        let hidden = this.hidden_branches(&root, current.as_deref(), cx);
+        entries.retain(|entry| entry.remote.is_some() || !hidden.contains(&entry.name));
+        this.branches = entries;
+        cx.notify();
+      });
+    })
+    .detach();
   }
 
   /// The branches a turn was committed to that the lists leave out until the user approves the work: not those they named or
   /// have checked out, and none when merging needs no approval.
-  pub(super) fn hidden_branches(&self, root: &Path, cx: &App) -> HashSet<String> {
+  pub(super) fn hidden_branches(&self, root: &Path, current: Option<&str>, cx: &App) -> HashSet<String> {
     if self.merges_by_itself(cx) {
       return HashSet::new();
     }
-    let current = ws_git::checked_out_branch(root);
     self
       .chats
       .iter()
@@ -299,7 +313,7 @@ impl Workspace {
         let approved = branch.pushed || branch.pull_request.is_some() || conversation.branch_named;
         (conversation.project == root && !approved && branch.name != branch.base).then(|| branch.name.clone())
       })
-      .filter(|name| current.as_ref() != Some(name))
+      .filter(|name| current != Some(name.as_str()))
       .collect()
   }
 

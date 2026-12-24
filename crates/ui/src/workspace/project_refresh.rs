@@ -16,18 +16,17 @@ impl Workspace {
       self.index_task = Task::ready(());
       return;
     };
-    // A project that is a folder of a repository, or a linked worktree, has its Git files elsewhere, where nothing watches.
-    let sees_repository = root.join(".git").is_dir();
     let work = cx.background_executor().spawn(async move {
       let cache = ws_storage::index_dir();
-      ws_index::ProjectWatcher::start(&cache, &root).inspect_err(|error| {
+      let covers = crate::refresh_gate::events_cover_repository(&root);
+      ws_index::ProjectWatcher::start(&cache, &root).map(|watcher| (watcher, covers)).inspect_err(|error| {
         ws_activity::error("index", || format!("Could not watch {}: {error}", root.display()));
         ws_index::ProjectIndex::open(&cache, &root);
       })
     });
     self.index_task = cx.spawn(async move |this, cx| {
-      let Ok(mut watcher) = work.await else { return };
-      if this.update(cx, |this, _| this.watched = sees_repository).is_err() {
+      let Ok((mut watcher, covers)) = work.await else { return };
+      if this.update(cx, |this, _| this.watched = covers).is_err() {
         return;
       }
       // A build or a checkout that keeps writing must not keep the repository being read.
@@ -268,6 +267,8 @@ impl Workspace {
           this.history_stamp = stamp;
           if history_changed {
             this.read_recent_authors(root.clone(), cx);
+            // The branch menu and the cherry-pick list show these without reading the repository when they open.
+            this.reload_branches(cx);
           }
           // Retry a failed read even when the refs stay the same.
           if (history_changed || this.history_error.is_some()) && this.sidebar_tab == SidebarTab::Git && this.git_view != GitView::Changes {

@@ -229,10 +229,23 @@ impl Workspace {
 
   /// List the commits a branch at a reflog entry would bring back, with the button that makes it.
   fn preview_recovery(&mut self, root: PathBuf, id: String, window: &mut Window, cx: &mut Context<Self>) {
-    let commits = match ws_git::lost_commits(&root, &id, ws_git::REFLOG_LIMIT) {
-      Ok(commits) => Rc::new(commits),
-      Err(error) => return window.push_notification(crate::failure(error), cx),
-    };
+    // Walking the history can take long, so the dialog opens once the commits are read.
+    let work = cx.background_executor().spawn({
+      let (root, id) = (root.clone(), id.clone());
+      async move { ws_git::lost_commits(&root, &id, ws_git::REFLOG_LIMIT) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let commits = work.await;
+      let _ = this.update_in(cx, |this, window, cx| match commits {
+        Ok(commits) => this.show_recovery(root, id, Rc::new(commits), window, cx),
+        Err(error) => window.push_notification(crate::failure(error), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// The dialog that lists what a branch at `id` brings back.
+  fn show_recovery(&mut self, root: PathBuf, id: String, commits: Rc<Vec<ws_git::CommitInfo>>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
     window.open_dialog(cx, move |dialog, _, cx| {
       let muted = cx.theme().muted_foreground;

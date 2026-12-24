@@ -64,8 +64,9 @@ the folder tree — on a background thread:
                   AND  the data differs              ← no needless redraws
 ```
 
-The project's watcher reports changes of its files and of `.git`, so the timer is only a fallback while it runs. A project without
-a `.git` folder of its own (a subfolder of a repository, a linked worktree) keeps the 2 s interval.
+The project's watcher reports changes of its files and of `.git`, so the timer is only a fallback while it runs. A project whose
+repository lies elsewhere (a subfolder of a repository, a linked worktree) keeps the 2 s interval. The counts on a conversation's
+card follow the same rule: in a watched project they are read again only after a new read of the repository.
 
 So edits made in another app show up by themselves, and an old answer never overwrites a newer state. After an action that changes the
 repository (commit, switch, merge…) the workspace calls `refresh_project()` directly.
