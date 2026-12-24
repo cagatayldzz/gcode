@@ -26,6 +26,15 @@ pub struct Check {
   pub conclusion: Option<String>,
 }
 
+/// The names of the checks that ended without passing. A skipped or neutral one did not fail, and a running one has not ended.
+pub fn failed_checks(checks: &[Check]) -> Vec<&str> {
+  checks
+    .iter()
+    .filter(|check| matches!(check.conclusion.as_deref(), Some("failure" | "timed_out" | "cancelled" | "action_required" | "startup_failure")))
+    .map(|check| check.name.as_str())
+    .collect()
+}
+
 /// Where a pull request stands.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReviewStatus {

@@ -37,7 +37,7 @@ pub use error::{ErrorKind, HostingError};
 pub use protection::{branch_protection, BranchProtection};
 pub use remote::{permalink, remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use reviews::{
-  pull_request_diff, review_status, submit_review, Check, LineComment, PostedComment, PullRequestDiff, Review, ReviewStatus, Verdict,
+  failed_checks, pull_request_diff, review_status, submit_review, Check, LineComment, PostedComment, PullRequestDiff, Review, ReviewStatus, Verdict,
 };
 pub use secrets::{
   environment as secret_environment, files_directory as secret_files_directory, filter_granted as filter_granted_secrets,
