@@ -75,7 +75,8 @@ pub fn format_report(seconds: u64, version: &str, thread: &str, location: &str, 
 pub fn write_report(dir: &Path, report: &str, seconds: u64) -> io::Result<PathBuf> {
   fs::create_dir_all(dir)?;
   let path = dir.join(format!("{PREFIX}{}-{}{SUFFIX}", stamp(seconds, false), std::process::id()));
-  fs::write(&path, report)?;
+  // A panic message can quote what the user was working on, so the report is for its owner alone.
+  crate::write_private(&path, report.as_bytes())?;
   prune(dir)?;
   Ok(path)
 }

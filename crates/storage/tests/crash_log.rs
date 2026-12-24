@@ -63,3 +63,13 @@ fn a_report_does_not_show_a_credential_from_the_panic_message() {
   let report = format_report(0, "0.1.0", "main", "a.rs:1:1", &format!("request failed with token {token}"), "");
   assert!(!report.contains(&token) && report.contains("[REDACTED"), "{report}");
 }
+
+/// A report can quote what the user was working on, so only its owner may read it.
+#[cfg(unix)]
+#[test]
+fn a_report_is_readable_by_its_owner_alone() {
+  use std::os::unix::fs::PermissionsExt as _;
+  let dir = tempfile::tempdir().unwrap();
+  let path = write_report(dir.path(), "report", 1_795_769_258).unwrap();
+  assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+}
