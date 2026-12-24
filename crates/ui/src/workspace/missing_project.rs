@@ -30,7 +30,8 @@ impl Workspace {
   /// Asks for the folder the project is in now, and points the project at it.
   fn locate_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(old) = self.projects.active.clone() else { return };
-    let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr("Locate").into()) });
+    let picked =
+      cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr("missingProjectLocate").into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(new) = paths.into_iter().next() else { return };
@@ -42,7 +43,7 @@ impl Workspace {
   /// Points the missing project `old` at the folder `new`, which must not be a listed project already.
   fn relocate_missing(&mut self, old: PathBuf, new: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if old != new && self.projects.projects.iter().any(|project| project.path == new) {
-      window.push_notification(crate::failure(trf("{} is already in the project list.", &[&(display_path(&new))])), cx);
+      window.push_notification(crate::failure(trf("missingProjectIsAlreadyInTheProjectList", &[&(display_path(&new))])), cx);
       return;
     }
     self.missing_projects.remove(&old);
@@ -73,7 +74,7 @@ impl Workspace {
     let accounts = self.settings.read(cx).accounts.clone();
     let parent = old.parent().map(Path::to_path_buf).unwrap_or_else(|| old.clone());
     let work = cx.background_executor().spawn(async move {
-      std::fs::create_dir_all(&parent).map_err(|error| trf("Could not create {}: {error}", &[&parent.display(), &error]))?;
+      std::fs::create_dir_all(&parent).map_err(|error| trf("commonCouldNotCreateError", &[&parent.display(), &error]))?;
       ws_git::clone(&url, &parent, crate::connections::credentials_for_url(&accounts, &url).as_ref())
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -105,13 +106,13 @@ impl Workspace {
       .justify_center()
       .gap_4()
       .bg(crate::theme::surface(palette.background, cx))
-      .child(div().text_2xl().child(trf("Can't find \"{name}\"", &[&name])))
+      .child(div().text_2xl().child(trf("missingProjectCantFindName", &[&name])))
       .child(
         h_flex()
           .gap_1()
           .items_center()
           .text_color(palette.text_secondary)
-          .child(tr("It was last seen at"))
+          .child(tr("missingProjectItWasLastSeenAt"))
           .child(
             div()
               .px_1()
@@ -127,11 +128,11 @@ impl Workspace {
             div()
               .id("missing-check-again")
               .keyboard_row(cx)
-              .aria_label(tr("Check again"))
+              .aria_label(tr("commonCheckAgain"))
               .cursor_pointer()
               .text_color(palette.link)
               .hover(|link| link.underline())
-              .child(tr("Check again."))
+              .child(tr("missingProjectCheckAgain"))
               .on_click(cx.listener(|this, _, window, cx| this.check_again(window, cx))),
           ),
       )
@@ -141,7 +142,7 @@ impl Workspace {
           .child(
             Button::new("missing-locate")
               .primary()
-              .label(tr("Locate…"))
+              .label(tr("missingProjectLocateEllipsis"))
               .disabled(recovering)
               .on_click(cx.listener(|this, _, window, cx| this.locate_project(window, cx))),
           )
@@ -149,12 +150,12 @@ impl Workspace {
             buttons.child(
               Button::new("missing-clone")
                 .outline()
-                .label(if recovering { tr("Cloning…") } else { tr("Clone Again") })
+                .label(if recovering { tr("missingProjectCloning") } else { tr("missingProjectCloneAgain") })
                 .disabled(recovering)
                 .on_click(cx.listener(|this, _, window, cx| this.clone_again(window, cx))),
             )
           })
-          .child(Button::new("missing-remove").outline().label(tr("Remove")).disabled(recovering).on_click({
+          .child(Button::new("missing-remove").outline().label(tr("commonRemove")).disabled(recovering).on_click({
             let root = root.clone();
             cx.listener(move |this, _, window, cx| this.remove_project(&root, window, cx))
           })),

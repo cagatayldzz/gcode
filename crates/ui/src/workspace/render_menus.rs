@@ -72,7 +72,10 @@ impl Workspace {
             let tab = if *index == 1 { BranchTab::PullRequests } else { BranchTab::Branches };
             workspace.update(cx, |this, cx| this.set_branch_tab(tab, window, cx));
           })
-          .children([Tab::new().cursor_pointer().label(tr("Branches")), Tab::new().cursor_pointer().label(trf("Pull Requests{count}", &[&count]))])
+          .children([
+            Tab::new().cursor_pointer().label(tr("renderMenusBranches")),
+            Tab::new().cursor_pointer().label(trf("renderMenusPullRequestsCount", &[&count])),
+          ])
       });
 
       // The list takes what the header and the tabs leave of the cap.
@@ -139,12 +142,12 @@ impl Workspace {
               // A branch kept after its remote one was removed may hold the only copy of its work: say so and offer to delete it.
               .when(gone, |row| {
                 let (workspace, name) = (menu_workspace.clone(), menu_name.clone());
-                row.child(Label::new(tr("Remote gone")).text_size(FONT_SIZE_SM).text_color(theme.warning).flex_none()).child(
+                row.child(Label::new(tr("renderMenusRemoteGone")).text_size(FONT_SIZE_SM).text_color(theme.warning).flex_none()).child(
                   Button::new(SharedString::from(format!("branch-gone-delete-{name}")))
                     .ghost()
                     .xsmall()
                     .icon(Icon::empty().path("icons/trash.svg"))
-                    .tooltip(tr("Delete Branch…"))
+                    .tooltip(tr("renderMenusDeleteBranch"))
                     .on_click(move |_, window, cx| {
                       // The row's own click would switch to the branch.
                       cx.stop_propagation();
@@ -161,20 +164,22 @@ impl Workspace {
                   let (delete_workspace, delete_name, delete_remote) = (menu_workspace.clone(), menu_name.clone(), menu_remote.clone());
                   menu
                     .item(
-                      PopupMenuItem::new(tr("Rebase Current Branch onto This…"))
+                      PopupMenuItem::new(tr("renderMenusRebaseCurrentBranchOntoThis"))
                         .disabled(selected)
                         .on_click(move |_, window, cx| focus.dispatch_action(&rebase, window, cx)),
                     )
                     .item(
-                      PopupMenuItem::new(tr("Rename…"))
+                      PopupMenuItem::new(tr("commonRenameEllipsis"))
                         .icon(Icon::empty().path("icons/pencil.svg"))
                         .disabled(menu_remote.is_some())
                         .on_click(move |_, window, cx| rename_workspace.update(cx, |this, cx| this.rename_branch(rename_name.clone(), window, cx))),
                     )
                     .separator()
-                    .item(PopupMenuItem::new(tr("Delete…")).icon(Icon::empty().path("icons/trash.svg")).on_click(move |_, window, cx| {
-                      delete_workspace.update(cx, |this, cx| this.confirm_delete_branch(delete_name.clone(), delete_remote.clone(), window, cx))
-                    }))
+                    .item(PopupMenuItem::new(tr("commonDeleteEllipsis")).icon(Icon::empty().path("icons/trash.svg")).on_click(
+                      move |_, window, cx| {
+                        delete_workspace.update(cx, |this, cx| this.confirm_delete_branch(delete_name.clone(), delete_remote.clone(), window, cx))
+                      },
+                    ))
                 },
                 cx,
               )
@@ -183,8 +188,12 @@ impl Workspace {
           let mut rows: Vec<AnyElement> = Vec::new();
           // The default branch is the first row and needs no heading; it gets room above it instead, as the last row has below.
           let starts_with_row = !defaults.is_empty();
-          let sections =
-            [(None, defaults), (Some(tr("Favorites")), favorites), (Some(tr("Recent Branches")), recent), (Some(tr("Other Branches")), others)];
+          let sections = [
+            (None, defaults),
+            (Some(tr("commonFavorites")), favorites),
+            (Some(tr("commonRecentBranches")), recent),
+            (Some(tr("commonOtherBranches")), others),
+          ];
           for (label, entries) in sections {
             if entries.is_empty() {
               continue;
@@ -206,7 +215,7 @@ impl Workspace {
             let (workspace, suggestion) = (workspace.clone(), query.trim().to_string());
             Button::new("branch-create")
               .outline()
-              .label(tr("New Branch"))
+              .label(tr("renderMenusNewBranch"))
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.new_branch(suggestion.clone(), window, cx)))
           };
           v_flex()
@@ -226,7 +235,9 @@ impl Workspace {
                 v_flex()
                   .pb_3()
                   .when(starts_with_row, |list| list.pt_3())
-                  .when(rows.is_empty(), |list| list.child(Label::new(tr("No matching branches")).px_2().py_1().text_color(theme.muted_foreground)))
+                  .when(rows.is_empty(), |list| {
+                    list.child(Label::new(tr("commonNoMatchingBranches")).px_2().py_1().text_color(theme.muted_foreground))
+                  })
                   .children(rows),
               ),
             )
@@ -238,7 +249,7 @@ impl Workspace {
             Button::new("pull-requests-refresh")
               .outline()
               .icon(Icon::empty().path("icons/rotate-cw.svg"))
-              .tooltip(tr("Refresh"))
+              .tooltip(tr("commonRefresh"))
               .on_click(move |_, _, cx| workspace.update(cx, |this, cx| this.load_pull_requests(true, cx)))
           };
           // Keep the next-page action visible even when none of the loaded rows matches the filter.
@@ -262,7 +273,7 @@ impl Workspace {
               .items_center()
               .justify_center()
               .child(Spinner::new().small())
-              .child(Label::new(tr("Loading pull requests…")).text_color(theme.muted_foreground))
+              .child(Label::new(tr("renderMenusLoadingPullRequests")).text_color(theme.muted_foreground))
               .into_any_element(),
             PullRequests::Failed(message) => Label::new(message).p_2().text_color(theme.danger).into_any_element(),
             PullRequests::Loaded(found) => {
@@ -278,9 +289,9 @@ impl Workspace {
                 .cloned()
                 .collect();
               if found.items.is_empty() && found.next.is_none() {
-                Label::new(tr("No open pull requests")).px_2().py_3().text_center().text_color(theme.muted_foreground).into_any_element()
+                Label::new(tr("renderMenusNoOpenPullRequests")).px_2().py_3().text_center().text_color(theme.muted_foreground).into_any_element()
               } else if shown.is_empty() {
-                Label::new(tr("No matching pull requests in loaded results")).px_2().py_1().text_color(theme.muted_foreground).into_any_element()
+                Label::new(tr("renderMenusNoMatchingPullRequestsInLoaded")).px_2().py_1().text_color(theme.muted_foreground).into_any_element()
               } else {
                 Self::scrolling_list(
                   div().id("pull-request-list").max_h(menu_height).overflow_y_scroll().track_scroll(&self.branch_scroll).child(v_flex().children(
@@ -295,7 +306,7 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(|row| row.bg(palette.hover))
                         .child(
-                          Label::new(if request.draft { trf("{} (draft)", &[&request.title]) } else { request.title.clone() })
+                          Label::new(if request.draft { trf("renderMenusDraft", &[&request.title]) } else { request.title.clone() })
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis(),
@@ -326,7 +337,7 @@ impl Workspace {
               .outline()
               .w_full()
               .icon(Icon::empty().path("icons/git-pull-request-create.svg"))
-              .label(tr("Create pull request…"))
+              .label(tr("renderMenusCreatePullRequest"))
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.open_pull_request_form(window, cx)))
           };
           v_flex()

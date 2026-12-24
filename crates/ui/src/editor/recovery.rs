@@ -76,18 +76,15 @@ impl EditorPanel {
             let restored = this.restore_drafts(drafts, &roots, window, cx);
             if restored > 0 {
               window.push_notification(
-                gpui_kit::component::notification::Notification::info(trf("Recovered unsaved edits in {restored} file(s).", &[&restored])),
+                gpui_kit::component::notification::Notification::info(trf("recoveryRecoveredUnsavedEditsInRestoredFile", &[&restored])),
                 cx,
               );
             }
             if unreadable > 0 {
-              window.push_notification(
-                crate::failure(trf("Could not read {unreadable} recovery file(s). They remain in the profile’s recovery folder.", &[&unreadable])),
-                cx,
-              );
+              window.push_notification(crate::failure(trf("recoveryCouldNotReadUnreadableRecoveryFile", &[&unreadable])), cx);
             }
           }
-          Err(error) => window.push_notification(crate::failure(trf("Could not load editor recovery: {error}", &[&error])), cx),
+          Err(error) => window.push_notification(crate::failure(trf("recoveryCouldNotLoadEditorRecoveryError", &[&error])), cx),
         }
       });
     }));
@@ -121,8 +118,7 @@ impl EditorPanel {
           Ok(()) => reported = false,
           Err(error) if !reported => {
             let _ = this.update_in(cx, |_, window, cx| {
-              window
-                .push_notification(crate::failure(trf("Could not checkpoint unsaved edits: {error}. Save your work before closing.", &[&error])), cx);
+              window.push_notification(crate::failure(trf("recoveryCouldNotCheckpointUnsavedEditsError", &[&error])), cx);
             });
             reported = true;
           }

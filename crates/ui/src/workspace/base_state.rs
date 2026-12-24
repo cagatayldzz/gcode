@@ -82,13 +82,10 @@ impl Workspace {
         // Files in the way leave everything as it was, which is as much a failure to the user as an error is.
         let result = result.and_then(|moved| match moved.kept.is_empty() {
           true => Ok(()),
-          false => Err(trf(
-            "Uncommitted or staged changes overlap the new commits in {}. Nothing was changed.",
-            &[&(super::pull_request_work::listed(&moved.kept))],
-          )),
+          false => Err(trf("baseStateUncommittedOrStagedChangesOverlapThe", &[&(super::pull_request_work::listed(&moved.kept))])),
         });
         if let Err(error) = result {
-          let said = if merged { trf("The work is merged, but the folder was not updated. {error}", &[&error]) } else { error };
+          let said = if merged { trf("baseStateTheWorkIsMergedButThe", &[&error]) } else { error };
           this.offer_update(retry.clone(), base, said, in_the_way, window, cx);
         }
         this.refresh_job_status(&retry, cx);
@@ -107,7 +104,7 @@ impl Workspace {
       let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
         this.catch_up(folder.clone(), base.clone(), false, window, cx);
       };
-      self.offer(said, tr("Try again"), again, window, cx);
+      self.offer(said, tr("commonTryAgain"), again, window, cx);
       return;
     };
     let resolve = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
@@ -116,6 +113,6 @@ impl Workspace {
         this.resolve_base(chat, base.clone(), window, cx);
       }
     };
-    self.offer(said, tr("Resolve"), resolve, window, cx);
+    self.offer(said, tr("commonResolve"), resolve, window, cx);
   }
 }

@@ -31,16 +31,22 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
     .size_7()
     .rounded_md()
     .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
-    .tooltip(tr("Attach files or a folder"))
+    .tooltip(tr("messageBoxAttachFilesOrAFolder"))
     .native_dropdown_menu_with_anchor(
       // The box sits at the bottom of the window, so the menu opens upward.
       Anchor::BottomLeft,
       move |menu, _, _| {
         let (files, folder) = (on_pick.clone(), on_pick.clone());
         menu
-          .item(PopupMenuItem::new(tr("Files…")).icon(Icon::empty().path("icons/file.svg")).on_click(move |_, window, cx| files(false, window, cx)))
           .item(
-            PopupMenuItem::new(tr("Folder…")).icon(Icon::empty().path("icons/folder.svg")).on_click(move |_, window, cx| folder(true, window, cx)),
+            PopupMenuItem::new(tr("messageBoxFiles"))
+              .icon(Icon::empty().path("icons/file.svg"))
+              .on_click(move |_, window, cx| files(false, window, cx)),
+          )
+          .item(
+            PopupMenuItem::new(tr("messageBoxFolder"))
+              .icon(Icon::empty().path("icons/folder.svg"))
+              .on_click(move |_, window, cx| folder(true, window, cx)),
           )
       },
     )
@@ -114,7 +120,7 @@ pub(crate) fn stop_button(id: &'static str, on_click: impl Fn(&ClickEvent, &mut 
     .size_7()
     .rounded_md()
     .icon(Icon::empty().path("icons/square.svg"))
-    .tooltip(tr("Stop"))
+    .tooltip(tr("commonStop"))
     .on_click(on_click)
 }
 

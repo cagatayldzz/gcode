@@ -183,9 +183,9 @@ impl SettingsWindow {
     let scheme = h_flex()
       .gap_3()
       .items_stretch()
-      .child(scheme_card_for("scheme-system", tr("System"), ThemeChoice::System, system))
-      .child(scheme_card_for("scheme-light", tr("Light"), ThemeChoice::Light, window_picture(&light)))
-      .child(scheme_card_for("scheme-dark", tr("Dark"), ThemeChoice::Dark, window_picture(&dark)));
+      .child(scheme_card_for("scheme-system", tr("commonSystem"), ThemeChoice::System, system))
+      .child(scheme_card_for("scheme-light", tr("appearanceLight"), ThemeChoice::Light, window_picture(&light)))
+      .child(scheme_card_for("scheme-dark", tr("appearanceDark"), ThemeChoice::Dark, window_picture(&dark)));
 
     // The themes: one card each, the chosen one ringed.
     let theme_card_for = |id: &'static str, name: SharedString, family: PaletteChoice| {
@@ -193,7 +193,7 @@ impl SettingsWindow {
       theme_card(id, name, family, preferences.palette == family, move |_, cx| store.update(cx, |preferences| preferences.palette = family), cx)
     };
     let customize = Button::new("custom-colors")
-      .label(tr("Customize colors"))
+      .label(tr("appearanceCustomizeColors"))
       .icon(Icon::empty().path("icons/paintbrush.svg"))
       .small()
       .outline()
@@ -206,15 +206,8 @@ impl SettingsWindow {
       .child(theme_card_for("theme-carbon", "Carbon".into(), PaletteChoice::Carbon));
 
     // The window: how much of the desktop shows through the window.
-    let interface = card(
-      &palette,
-      vec![row(
-        tr("Window opacity"),
-        tr("Lower lets more of the desktop show through the glass. Dark appearance only."),
-        self.opacity_control(cx),
-        &palette,
-      )],
-    );
+    let interface =
+      card(&palette, vec![row(tr("commonWindowOpacity"), tr("appearanceLowerLetsMoreOfTheDesktop"), self.opacity_control(cx), &palette)]);
 
     // The typography: each font with its size, and a preview under it.
     let sample = div()
@@ -226,23 +219,23 @@ impl SettingsWindow {
       .border_1()
       .border_color(palette.border)
       .bg(palette.background)
-      .child(Label::new(tr("Ask anything. Use @ to mention files, $ for skills and / for commands, then press Enter to send.")));
+      .child(Label::new(tr("appearanceAskAnythingUseToMentionFiles")));
     let fonts = card(
       &palette,
       vec![
-        v_flex().child(row(tr("Interface font"), tr("Menus, lists and text."), self.font_picker(cx), &palette)).child(sample),
+        v_flex().child(row(tr("appearanceInterfaceFont"), tr("appearanceMenusListsAndText"), self.font_picker(cx), &palette)).child(sample),
         v_flex()
-          .child(row(tr("Code font"), tr("Diffs, the editor, file previews and terminals."), self.code_font_picker(cx), &palette))
+          .child(row(tr("appearanceCodeFont"), tr("appearanceDiffsTheEditorFilePreviewsAnd"), self.code_font_picker(cx), &palette))
           .child(row(
-            tr("Code size"),
-            tr("The size of code in the editor and in a file's changes."),
+            tr("appearanceCodeSize"),
+            tr("appearanceTheSizeOfCodeInThe"),
             self.size_control("code-size", DEFAULT_CODE_FONT_SIZE, |preferences| &mut preferences.code_font_size, cx),
             &palette,
           ))
           .child(self.font_preview(cx)),
         row(
-          tr("Explorer size"),
-          tr("The size of file and folder names in Explorer."),
+          tr("appearanceExplorerSize"),
+          tr("appearanceTheSizeOfFileAndFolder"),
           self.size_control("explorer-size", DEFAULT_EXPLORER_FONT_SIZE, |preferences| &mut preferences.explorer_font_size, cx),
           &palette,
         ),
@@ -251,9 +244,9 @@ impl SettingsWindow {
 
     v_flex()
       .gap_8()
-      .child(v_flex().gap_3().child(heading(tr("Color scheme"), None)).child(scheme))
-      .child(v_flex().gap_3().child(heading(tr("Themes"), Some(customize.into_any_element()))).child(themes))
-      .child(v_flex().gap_3().child(heading(tr("Window"), None)).child(interface))
-      .child(v_flex().gap_3().child(heading(tr("Typography"), None)).child(fonts))
+      .child(v_flex().gap_3().child(heading(tr("appearanceColorScheme"), None)).child(scheme))
+      .child(v_flex().gap_3().child(heading(tr("appearanceThemes"), Some(customize.into_any_element()))).child(themes))
+      .child(v_flex().gap_3().child(heading(tr("appearanceWindow"), None)).child(interface))
+      .child(v_flex().gap_3().child(heading(tr("appearanceTypography"), None)).child(fonts))
   }
 }

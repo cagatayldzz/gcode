@@ -220,8 +220,10 @@ fn a_translation_has_no_unknown_keys_and_no_places_of_its_own() {
 #[test]
 fn every_palette_command_has_a_translated_title() {
   for locale in translated() {
-    let missing: Vec<&str> =
-      ws_ui::palette_command_titles().into_iter().filter(|title| !key_of(title).is_some_and(|key| locale.catalog().contains_key(key))).collect();
+    let missing: Vec<&str> = ws_ui::palette_command_titles()
+      .into_iter()
+      .filter(|title| !key_of(title).is_some_and(|key| locale.catalog().contains_key(key)))
+      .collect();
     assert!(missing.is_empty(), "{locale:?} lacks the commands {missing:#?}");
   }
 }

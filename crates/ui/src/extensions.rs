@@ -112,7 +112,7 @@ impl EventEmitter<ExtensionSelected> for ExtensionsPanel {}
 impl ExtensionsPanel {
   /// Initialize the extension sidebar.
   pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search extensions")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("extensionsSearchExtensions")));
     let subscription = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
     Self { search, list_scroll: ScrollHandle::new(), selected: None, recommended: HashSet::new(), _search_subscription: subscription }
   }
@@ -129,7 +129,7 @@ impl ExtensionsPanel {
   /// Switches an extension on or off for every window. One that needs a restart says so and waits for it.
   pub(crate) fn set_enabled(&mut self, id: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
     let result = cx.update_global::<ExtensionState, _>(|state, _| {
-      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new(tr("That extension is not part of this build.")))?.info();
+      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new(tr("extensionsThatExtensionIsNotPartOf")))?.info();
       state.enablement().set(&info, enabled).map(|()| info)
     });
     match result {
@@ -191,11 +191,11 @@ impl ExtensionsPanel {
       div().flex_none().px_1p5().rounded_md().bg(color.opacity(0.14)).text_size(FONT_SIZE_SM).text_color(color).child(text)
     };
     let mark: Option<AnyElement> = if info.planned {
-      Some(tint(tr("Soon"), palette.text_secondary).into_any_element())
+      Some(tint(tr("extensionsSoon"), palette.text_secondary).into_any_element())
     } else if entry.restart_due {
-      Some(tint(tr("Restart"), cx.theme().warning).into_any_element())
+      Some(tint(tr("commonRestart"), cx.theme().warning).into_any_element())
     } else if !entry.enabled && (self.recommended.contains(info.id) || self.recommended.contains(info.formerly)) {
-      Some(tint(tr("Recommended"), cx.theme().success).into_any_element())
+      Some(tint(tr("extensionsRecommended"), cx.theme().success).into_any_element())
     } else {
       None
     };
@@ -271,14 +271,18 @@ impl Render for ExtensionsPanel {
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.list_scroll)
-                .child(self.heading(tr("Enabled"), enabled_rows.len(), cx))
+                .child(self.heading(tr("commonEnabled"), enabled_rows.len(), cx))
                 .when(enabled_rows.is_empty(), |list| {
-                  list.child(nothing(if query.is_empty() { tr("No extensions are switched on.") } else { tr("No matching extensions.") }))
+                  list.child(nothing(if query.is_empty() { tr("extensionsNoExtensionsAreSwitchedOn") } else { tr("extensionsNoMatchingExtensions") }))
                 })
                 .children(enabled_rows)
-                .child(self.heading(tr("Available"), available_rows.len(), cx))
+                .child(self.heading(tr("commonAvailable"), available_rows.len(), cx))
                 .when(available_rows.is_empty(), |list| {
-                  list.child(nothing(if query.is_empty() { tr("Every extension is switched on.") } else { tr("No matching extensions.") }))
+                  list.child(nothing(if query.is_empty() {
+                    tr("extensionsEveryExtensionIsSwitchedOn")
+                  } else {
+                    tr("extensionsNoMatchingExtensions")
+                  }))
                 })
                 .children(available_rows),
             ),
@@ -330,7 +334,9 @@ impl ExtensionPage {
   fn fact(name: &'static str, value: String, copyable: bool, striped: bool, cx: &App) -> impl IntoElement {
     let palette = colors(cx);
     let copy = copyable.then(|| {
-      Clipboard::new(SharedString::from(format!("copy-extension-{name}"))).value(value.clone()).tooltip(trf("Copy the {}", &[&name.to_lowercase()]))
+      Clipboard::new(SharedString::from(format!("copy-extension-{name}")))
+        .value(value.clone())
+        .tooltip(trf("extensionsCopyThe", &[&name.to_lowercase()]))
     });
     h_flex()
       .gap_3()
@@ -353,7 +359,7 @@ impl Render for ExtensionPage {
     let Some(entry) = self.panel.read(cx).selected_entry(cx) else {
       return Empty::new()
         .size_full()
-        .child(EmptyHeader::new().title(EmptyTitle::new().child(tr("This extension is not available."))))
+        .child(EmptyHeader::new().title(EmptyTitle::new().child(tr("commonThisExtensionIsNotAvailable"))))
         .into_any_element();
     };
     let info = entry.info;
@@ -367,35 +373,35 @@ impl Render for ExtensionPage {
     };
     let id = info.id;
     let actions: AnyElement = if info.planned {
-      Label::new(tr("Coming soon")).text_color(palette.text_secondary).into_any_element()
+      Label::new(tr("extensionsComingSoon")).text_color(palette.text_secondary).into_any_element()
     } else {
       let enabled = entry.enabled;
       h_flex()
         .gap_2()
         .items_center()
-        .child(button(if enabled { tr("Disable") } else { tr("Enable") }, !enabled && !entry.restart_due).on_click(cx.listener(
+        .child(button(if enabled { tr("commonDisable") } else { tr("commonEnable") }, !enabled && !entry.restart_due).on_click(cx.listener(
           move |this, _, window, cx| {
             this.panel.update(cx, |panel, cx| panel.set_enabled(id, !enabled, window, cx));
           },
         )))
         .when(entry.restart_due, |row| {
-          row.child(button(tr("Restart"), true).on_click(cx.listener(|this, _, _, cx| this.panel.update(cx, |panel, cx| panel.restart(cx)))))
+          row.child(button(tr("commonRestart"), true).on_click(cx.listener(|this, _, _, cx| this.panel.update(cx, |panel, cx| panel.restart(cx)))))
         })
         .into_any_element()
     };
     let status = match (info.planned, entry.enabled, entry.restart_due) {
-      (true, ..) => tr("In development"),
-      (_, true, true) => tr("On after a restart"),
-      (_, false, true) => tr("Off after a restart"),
-      (_, true, false) => tr("On"),
-      (_, false, false) => tr("Off"),
+      (true, ..) => tr("extensionsInDevelopment"),
+      (_, true, true) => tr("extensionsOnAfterARestart"),
+      (_, false, true) => tr("extensionsOffAfterARestart"),
+      (_, true, false) => tr("extensionsOn"),
+      (_, false, false) => tr("commonOff"),
     };
     let facts = [
-      (tr("Identifier"), info.id.to_string(), true),
-      (tr("Version"), format!("v{}", info.version), false),
-      (tr("Publisher"), info.publisher.to_string(), false),
-      (tr("Status"), status.to_string(), false),
-      (tr("Applies"), if info.restart { tr("After a restart") } else { tr("At once") }.to_string(), false),
+      (tr("extensionsIdentifier"), info.id.to_string(), true),
+      (tr("commonVersion"), format!("v{}", info.version), false),
+      (tr("extensionsPublisher"), info.publisher.to_string(), false),
+      (tr("commonStatus"), status.to_string(), false),
+      (tr("extensionsApplies"), if info.restart { tr("extensionsAfterARestart") } else { tr("extensionsAtOnce") }.to_string(), false),
     ];
     // Key the detail tree by extension so switching entries cannot reuse its text selection.
     v_flex()
@@ -440,7 +446,7 @@ impl Render for ExtensionPage {
               .child(Self::detail("publisher-version", format!("{} · v{}", info.publisher, info.version)).text_color(palette.text_secondary))
               .child(Self::detail("summary", tr(info.description)))
               .when(entry.restart_due, |column| {
-                column.child(Self::detail("restart-note", trf("Restart {} to apply this change.", &[&ws_product::NAME])).text_color(theme.warning))
+                column.child(Self::detail("restart-note", trf("extensionsRestartToApplyThisChange", &[&ws_product::NAME])).text_color(theme.warning))
               })
               // Keep the buttons at their natural width, like the other action groups.
               .child(h_flex().items_center().pt_1().child(actions)),
@@ -450,7 +456,7 @@ impl Render for ExtensionPage {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/x.svg"))
-              .tooltip(tr("Close"))
+              .tooltip(tr("commonClose"))
               .on_click(cx.listener(|this, _, _, cx| this.panel.update(cx, |panel, cx| panel.select(None, cx)))),
           ),
       )
@@ -470,16 +476,16 @@ impl Render for ExtensionPage {
               .flex_1()
               .min_w(rems(20.))
               .gap_3()
-              .child(Self::heading(tr("About")))
+              .child(Self::heading(tr("commonAbout")))
               .child(Self::detail("description", tr(info.description)))
               .when(!info.contributes.is_empty(), |column| {
                 column
-                  .child(Self::heading(tr("Contributes")))
+                  .child(Self::heading(tr("extensionsContributes")))
                   .child(Self::detail("places", info.contributes.iter().map(|place| tr(place)).collect::<Vec<_>>().join("\n")))
               }),
           )
           .child(
-            v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading(tr("Details"))).child(
+            v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading(tr("extensionsDetails"))).child(
               v_flex().rounded_md().border_1().border_color(theme.border).overflow_hidden().children(
                 facts.into_iter().enumerate().map(|(index, (name, value, copyable))| Self::fact(name, value, copyable, index % 2 == 0, cx)),
               ),

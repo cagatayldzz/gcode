@@ -104,8 +104,8 @@ impl EditorPanel {
           .size_7()
           .rounded_md()
           .icon(Icon::empty().path(if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" }))
-          .tooltip(if maximized { tr("Restore panel (⌥⌘E)") } else { tr("Maximize panel (⌥⌘E)") })
-          .accessibility_label(if maximized { tr("Restore the panel") } else { tr("Maximize the panel") })
+          .tooltip(if maximized { tr("tabActionsRestorePanelE") } else { tr("tabActionsMaximizePanelE") })
+          .accessibility_label(if maximized { tr("tabActionsRestoreThePanel") } else { tr("tabActionsMaximizeThePanel") })
           .on_click(move |_, window, cx| {
             if first {
               window.dispatch_action(Box::new(crate::ToggleFirstMaximize), cx)
@@ -136,7 +136,7 @@ impl EditorPanel {
           .rounded_md()
           .icon(Icon::empty().path("icons/panel-bottom.svg"))
           .selected(self.bottom_terminal)
-          .tooltip(tr("Toggle Bottom Terminal"))
+          .tooltip(tr("commonToggleBottomTerminal"))
           .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleBottomTerminal), cx)),
       )
       .child(
@@ -146,7 +146,7 @@ impl EditorPanel {
           .size_7()
           .rounded_md()
           .icon(Icon::empty().path("icons/columns-2.svg"))
-          .tooltip(tr("Toggle Split Editor"))
+          .tooltip(tr("commonToggleSplitEditor"))
           .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleEditorSplit), cx)),
       )
   }
@@ -158,19 +158,19 @@ impl EditorPanel {
       crate::components::Surface { id, title, about, icon, open: Box::new(move |window, cx| focus.dispatch_action(action.as_ref(), window, cx)) }
     };
     let mut surfaces =
-      vec![surface("surface-terminal", "Terminal", tr("A shell in this project"), "icons/terminal.svg", Box::new(crate::ShowTerminalPane))];
+      vec![surface("surface-terminal", "Terminal", tr("tabActionsAShellInThisProject"), "icons/terminal.svg", Box::new(crate::ShowTerminalPane))];
     surfaces.push(surface(
       "surface-browser",
-      tr("Browser"),
-      tr("A page, such as your local server"),
+      tr("commonBrowser"),
+      tr("commonAPageSuchAsYourLocal"),
       "icons/globe.svg",
       Box::new(crate::ShowBrowserPane),
     ));
     if self.surfaces.unwrap_or(false) {
       surfaces.push(surface(
         "surface-device",
-        tr("Device"),
-        tr("A simulator or an emulator"),
+        tr("commonDevice"),
+        tr("commonASimulatorOrAnEmulator"),
         "icons/smartphone.svg",
         Box::new(crate::ShowSimulatorPane),
       ));
@@ -187,7 +187,12 @@ impl EditorPanel {
       OpenedEditors { panel: panel.downgrade(), state: state.clone(), _changes: changes }
     });
     window.open_dialog(cx, move |dialog, _, _| {
-      dialog.text_size(crate::theme::FONT_SIZE).title(tr("Opened Editors")).width(crate::components::PICKER_WIDTH).p_3().child(picker.clone())
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .title(tr("tabActionsOpenedEditors"))
+        .width(crate::components::PICKER_WIDTH)
+        .p_3()
+        .child(picker.clone())
     });
     window.defer(cx, move |window, cx| state.update(cx, |state, cx| state.focus(window, cx)));
   }
@@ -238,7 +243,7 @@ impl Render for OpenedEditors {
               .ghost()
               .xsmall()
               .icon(IconName::Close)
-              .tooltip(tr("Close Editor"))
+              .tooltip(tr("tabActionsCloseEditor"))
               .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 let _ = panel.update(cx, |editor, cx| {
@@ -253,8 +258,8 @@ impl Render for OpenedEditors {
     let mut picker = Command::new(&self.state)
       .bordered(false)
       .max_h(rems(18.))
-      .placeholder(tr("Filter opened editors"))
-      .empty(|_, _, cx| Label::new(tr("No matching open editors.")).text_color(cx.theme().muted_foreground).p_2())
+      .placeholder(tr("tabActionsFilterOpenedEditors"))
+      .empty(|_, _, cx| Label::new(tr("tabActionsNoMatchingOpenEditors")).text_color(cx.theme().muted_foreground).p_2())
       .items(rows);
     if let Some((title, _)) = &editor.search_report {
       targets.push(None);

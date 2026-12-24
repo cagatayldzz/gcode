@@ -120,7 +120,7 @@ impl Workspace {
   pub(super) fn render_git_header(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let switching = self.switching_branch.clone();
-    let branch = SharedString::from(switching.clone().map_or_else(|| git.branch.clone(), |target| trf("Switching to {target}", &[&target])));
+    let branch = SharedString::from(switching.clone().map_or_else(|| git.branch.clone(), |target| trf("gitPanelSwitchingToTarget", &[&target])));
     let slot = self.branch_trigger_bounds.clone();
     // The menu may be open from the title band's button, which leaves this one as it is.
     let open = self.branch_menu_open && !self.branch_menu_from_title;
@@ -129,7 +129,7 @@ impl Workspace {
       .small()
       .selected(open)
       .disabled(switching.is_some())
-      .tooltip(tr("Current branch"))
+      .tooltip(tr("gitPanelCurrentBranch"))
       .child(
         h_flex()
           .min_w_0()
@@ -147,18 +147,18 @@ impl Workspace {
     // transfer runs the same button shows how far it is and stops it, so no second button appears beside it.
     let sync = git.sync.as_ref().filter(|_| git.operation == ws_git::Operation::Idle).map(|sync| {
       let (icon, title, count) = if !sync.upstream {
-        ("icons/upload.svg", tr("Publish branch").to_string(), 0)
+        ("icons/upload.svg", tr("gitPanelPublishBranch").to_string(), 0)
       } else if sync.behind > 0 {
-        ("icons/arrow-down.svg", trf("Pull {}", &[&sync.remote]), sync.behind)
+        ("icons/arrow-down.svg", trf("gitPanelPull", &[&sync.remote]), sync.behind)
       } else if sync.ahead > 0 {
-        ("icons/arrow-up.svg", trf("Push {}", &[&sync.remote]), sync.ahead)
+        ("icons/arrow-up.svg", trf("gitPanelPush", &[&sync.remote]), sync.ahead)
       } else {
-        ("icons/rotate-cw.svg", trf("Fetch {}", &[&sync.remote]), 0)
+        ("icons/rotate-cw.svg", trf("gitPanelFetch", &[&sync.remote]), 0)
       };
       let work = self.remote_work_here();
       let cancel = work.map(|work| work.cancel.clone());
       let tooltip = match work {
-        Some(work) => trf("{} · Click to cancel", &[&(work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))]),
+        Some(work) => trf("gitPanelClickToCancel", &[&(work.progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))]),
         None => title,
       };
       // A ring around a cross: the ring is the progress git reports, and turns on its own until the first percentage arrives.
@@ -179,7 +179,7 @@ impl Workspace {
         .small()
         // A running transfer keeps the button enabled: it is the way to stop it.
         .disabled(cancel.is_none() && (!sync.has_commits || !self.remote_sync_ready()))
-        .when(cancel.is_some(), |button| button.accessibility_label(tr("Cancel the transfer")))
+        .when(cancel.is_some(), |button| button.accessibility_label(tr("gitPanelCancelTheTransfer")))
         .tooltip(tooltip)
         .child(h_flex().gap_1().items_center().child(mark).when(count > 0, |row| row.child(Label::new(count.to_string()).text_size(FONT_SIZE_SM))))
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &cancel {
@@ -216,7 +216,7 @@ impl Workspace {
     let branch = git.branch.clone();
     let (changed, all_changes) = (git.changed(), self.all_changes_open);
     let busy = self.committing || self.discarding;
-    Button::new("git-more").ghost().small().icon(IconName::Ellipsis).tooltip(tr("More Git actions")).native_dropdown_menu_with_anchor(
+    Button::new("git-more").ghost().small().icon(IconName::Ellipsis).tooltip(tr("gitPanelMoreGitActions")).native_dropdown_menu_with_anchor(
       Anchor::TopRight,
       move |mut menu: crate::menu::Menu, _, _| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
@@ -227,20 +227,23 @@ impl Workspace {
         };
         if let Some(sync) = &sync {
           let remote = &sync.remote;
-          let publish = if sync.upstream { trf("Push {remote}", &[&remote]) } else { tr("Publish branch").to_string() };
+          let publish = if sync.upstream { trf("gitPanelPushRemote", &[&remote]) } else { tr("gitPanelPublishBranch").to_string() };
           menu = menu.item(item(publish, "icons/arrow-up.svg", |this, window, cx| this.sync_remote(window, cx)).disabled(!ready));
           if sync.upstream {
             menu = menu
-              .item(item(trf("Pull {remote}", &[&remote]), "icons/arrow-down.svg", |this, window, cx| this.pull_remote(window, cx)).disabled(!ready))
               .item(
-                item(trf("Fetch {remote}", &[&remote]), "icons/rotate-cw.svg", |this, window, cx| this.fetch_remote(window, cx)).disabled(!ready),
+                item(trf("gitPanelPullRemote", &[&remote]), "icons/arrow-down.svg", |this, window, cx| this.pull_remote(window, cx)).disabled(!ready),
+              )
+              .item(
+                item(trf("gitPanelFetchRemote", &[&remote]), "icons/rotate-cw.svg", |this, window, cx| this.fetch_remote(window, cx))
+                  .disabled(!ready),
               );
           }
         }
         if hosted {
-          menu = menu.item(item(tr("Create pull request").into(), "icons/plus.svg", |this, window, cx| this.open_pull_request_form(window, cx)));
+          menu = menu.item(item(tr("commonCreatePullRequest").into(), "icons/plus.svg", |this, window, cx| this.open_pull_request_form(window, cx)));
         }
-        let all = if all_changes { tr("Close all changes") } else { tr("Show all changes") };
+        let all = if all_changes { tr("gitPanelCloseAllChanges") } else { tr("gitPanelShowAllChanges") };
         menu = menu
           .separator()
           .item(
@@ -248,7 +251,7 @@ impl Workspace {
               .disabled(changed == 0 && !all_changes),
           )
           .item(
-            item(tr("Discard all changes…").into(), "icons/trash.svg", |this, window, cx| {
+            item(tr("gitPanelDiscardAllChanges").into(), "icons/trash.svg", |this, window, cx| {
               if let Some(git) = &this.git {
                 let files = git.changes.iter().map(|change| change.path.clone()).collect();
                 this.confirm_discard_changes(files, window, cx);
@@ -259,8 +262,8 @@ impl Workspace {
         if let Some(sync) = sync.as_ref().filter(|sync| sync.upstream) {
           menu = menu
             .separator()
-            .item(PopupMenuItem::new(trf("{branch} → {}", &[&branch, &sync.remote])).disabled(true))
-            .item(PopupMenuItem::new(trf("{} ahead · {} behind", &[&sync.ahead, &sync.behind])).disabled(true));
+            .item(PopupMenuItem::new(trf("gitPanelBranch", &[&branch, &sync.remote])).disabled(true))
+            .item(PopupMenuItem::new(trf("gitPanelAheadBehind", &[&sync.ahead, &sync.behind])).disabled(true));
         }
         menu
       },
@@ -283,22 +286,25 @@ impl Workspace {
         .py_2()
         .gap_2()
         .items_center()
-        .child(Label::new(trf("{} in progress", &[&operation.label()])))
+        .child(Label::new(trf("commonInProgress", &[&operation.label()])))
         .when(operation == ws_git::Operation::Merge || operation.can_resume(), |row| {
-          let label = if operation == ws_git::Operation::Merge { tr("Resolve") } else { tr("Continue") };
+          let label = if operation == ws_git::Operation::Merge { tr("commonResolve") } else { tr("commonContinue") };
           row.child(
             button("continue-git-operation", label).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ContinueGitOperation), cx)),
           )
         })
         .when(operation.can_resume(), |row| {
           row
-            .child(button("skip-git-operation", tr("Skip")).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::SkipGitOperation), cx)))
             .child(
-              button("abort-git-operation", tr("Abort")).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AbortGitOperation), cx)),
+              button("skip-git-operation", tr("commonSkip")).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::SkipGitOperation), cx)),
+            )
+            .child(
+              button("abort-git-operation", tr("commonAbort"))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AbortGitOperation), cx)),
             )
         })
         .when(!operation.can_resume() && operation != ws_git::Operation::Merge, |row| {
-          row.child(Label::new(tr("Finish in the terminal")).text_color(cx.theme().muted_foreground))
+          row.child(Label::new(tr("gitPanelFinishInTheTerminal")).text_color(cx.theme().muted_foreground))
         })
         .into_any_element(),
     )
@@ -310,7 +316,7 @@ impl Workspace {
     // Only a clone takes room in the panel: a push, pull or fetch is told by a notification when it starts, and the toolbar's button shows
     // its step as a tooltip and stops it.
     let work = self.clone_work.as_ref().filter(|work| self.projects.active.as_ref() == Some(&work.root))?;
-    let (title, detail, fraction) = (SharedString::from(tr("Cloning repository")), step(&work.progress), &work.fraction);
+    let (title, detail, fraction) = (SharedString::from(tr("commonCloningRepository")), step(&work.progress), &work.fraction);
     let palette = colors(cx);
     let done = fraction.load(Ordering::Relaxed) as f32 / 1000.;
     Some(
@@ -351,10 +357,10 @@ impl Workspace {
   fn render_next_step(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
     let step = self.next_step(git, cx)?;
     let (icon, label) = match step {
-      NextStep::Publish => ("icons/upload.svg", tr("Publish branch").to_string()),
-      NextStep::Pull(count) => ("icons/arrow-down.svg", trn(count, "Pull {} commit", "Pull {} commits")),
-      NextStep::Push(count) => ("icons/arrow-up.svg", trn(count, "Push {} commit", "Push {} commits")),
-      NextStep::PullRequest => ("icons/git-pull-request.svg", tr("Create pull request").to_string()),
+      NextStep::Publish => ("icons/upload.svg", tr("gitPanelPublishBranch").to_string()),
+      NextStep::Pull(count) => ("icons/arrow-down.svg", trn(count, "gitPanelPullCommit", "gitPanelPullCommits")),
+      NextStep::Push(count) => ("icons/arrow-up.svg", trn(count, "gitPanelPushCommit", "gitPanelPushCommits")),
+      NextStep::PullRequest => ("icons/git-pull-request.svg", tr("commonCreatePullRequest").to_string()),
     };
     Some(
       Button::new("git-next-step")
@@ -394,8 +400,8 @@ impl Workspace {
     let written = !self.commit_parts(cx).0.is_empty();
     let ready = chosen > 0 && !busy && written;
     let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
-    let files = trn(chosen, "{} file", "{} files");
-    let label = if can_push { trf("Commit & Push {files}", &[&files]) } else { trf("Commit {files}", &[&files]) };
+    let files = trn(chosen, "commonFile2", "commonFiles");
+    let label = if can_push { trf("gitPanelCommitPushFiles", &[&files]) } else { trf("gitPanelCommitFiles", &[&files]) };
     // Filled only while it can act (or is acting): a washed-out fill reads worse than a plain button, and the arrow beside it follows.
     let filled = ready || self.committing;
     let commit = Button::new("commit")
@@ -404,7 +410,7 @@ impl Workspace {
       .cursor_pointer()
       .icon(IconName::Check)
       .label(label)
-      .tooltip(if written { trf("Commit {files} to {}", &[&files, &git.branch]) } else { tr("Write a commit message first").to_string() })
+      .tooltip(if written { trf("gitPanelCommitFilesTo", &[&files, &git.branch]) } else { tr("gitPanelWriteACommitMessageFirst").to_string() })
       .loading(self.committing)
       .disabled(!ready)
       .on_click(cx.listener(move |this, _, window, cx| this.commit_then(if can_push { AfterCommit::Push } else { AfterCommit::Stay }, window, cx)));
@@ -414,7 +420,7 @@ impl Workspace {
     let caret = Button::new("commit-split-more")
       .when(filled, |button| button.primary())
       .dropdown_caret(true)
-      .accessibility_label(tr("Other ways to commit"))
+      .accessibility_label(tr("gitPanelOtherWaysToCommit"))
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
@@ -425,32 +431,35 @@ impl Workspace {
         let author_workspace = workspace.clone();
         let authors = authors.clone();
         menu
-          .item(item(tr("Commit only").into(), "icons/check.svg", |this, window, cx| this.commit_changes(window, cx)).disabled(!ready))
+          .item(item(tr("gitPanelCommitOnly").into(), "icons/check.svg", |this, window, cx| this.commit_changes(window, cx)).disabled(!ready))
           .item(
-            item(tr("Commit, push and create pull request").into(), "icons/git-pull-request.svg", |this, window, cx| {
+            item(tr("gitPanelCommitPushAndCreatePullRequest").into(), "icons/git-pull-request.svg", |this, window, cx| {
               this.commit_then(AfterCommit::PullRequest, window, cx)
             })
             .disabled(!ready || !can_request),
           )
           .when(partial, |menu| {
             menu.item(
-              item(trf("Commit staged ({staged})", &[&staged]), "icons/check.svg", |_, window, cx| {
+              item(trf("gitPanelCommitStagedStaged", &[&staged]), "icons/check.svg", |_, window, cx| {
                 window.dispatch_action(Box::new(crate::CommitStagedChanges), cx)
               })
               .disabled(busy || !written),
             )
           })
           .separator()
-          .item(item(tr("Amend Last Commit").into(), "icons/file-pen-line.svg", |this, window, cx| this.amend_commit(window, cx)).disabled(busy))
           .item(
-            item(tr("Undo Last Commit").into(), "icons/undo-2.svg", |this, window, cx| this.undo_last_commit(window, cx)).disabled(busy || !undoable),
+            item(tr("gitPanelAmendLastCommit").into(), "icons/file-pen-line.svg", |this, window, cx| this.amend_commit(window, cx)).disabled(busy),
           )
-          .submenu(tr("Add Co-author"), window, cx, move |submenu, _, _| {
+          .item(
+            item(tr("gitPanelUndoLastCommit").into(), "icons/undo-2.svg", |this, window, cx| this.undo_last_commit(window, cx))
+              .disabled(busy || !undoable),
+          )
+          .submenu(tr("gitPanelAddCoAuthor"), window, cx, move |submenu, _, _| {
             if authors.is_empty() {
-              return submenu.item(PopupMenuItem::new(tr("No other authors in this repository")).disabled(true));
+              return submenu.item(PopupMenuItem::new(tr("gitPanelNoOtherAuthorsInThisRepository")).disabled(true));
             }
             authors.clone().into_iter().fold(submenu, |submenu, (name, email)| {
-              let (workspace, label) = (author_workspace.clone(), trf("{name} <{email}>", &[&name, &email]));
+              let (workspace, label) = (author_workspace.clone(), trf("commonNameEmail", &[&name, &email]));
               submenu.item(
                 PopupMenuItem::new(label)
                   .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.add_co_author(&name, &email, window, cx))),
@@ -479,7 +488,7 @@ impl Workspace {
     if git.changed() == 0 && self.switching_branch.is_none() {
       let (icon, text) = match &git.status_error {
         Some(error) => (IconName::TriangleAlert, SharedString::from(error.clone())),
-        None => (IconName::Check, SharedString::from(tr("Working tree clean"))),
+        None => (IconName::Check, SharedString::from(tr("gitPanelWorkingTreeClean"))),
       };
       return v_flex()
         .flex_1()
@@ -494,9 +503,9 @@ impl Workspace {
     }
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let title = match (git.changed(), git.status_error.is_some()) {
-      (count, true) => trf("{count} changed files (last known)", &[&count]),
-      (1, false) => tr("1 changed file").to_string(),
-      (count, false) => trf("{count} changed files", &[&count]),
+      (count, true) => trf("gitPanelCountChangedFilesLastKnown", &[&count]),
+      (1, false) => tr("gitPanel1ChangedFile").to_string(),
+      (count, false) => trf("gitPanelCountChangedFiles", &[&count]),
     };
     // Only the rows in view are built: a project can have thousands of changed files.
     let query = self.changes_filter.read(cx).value().trim().to_lowercase();
@@ -582,7 +591,7 @@ impl Workspace {
               .small()
               .selected(self.git_tree)
               .icon(Icon::empty().path("icons/layout-list.svg").size_4())
-              .tooltip(if self.git_tree { tr("Show as a list") } else { tr("Show as a tree") })
+              .tooltip(if self.git_tree { tr("gitPanelShowAsAList") } else { tr("gitPanelShowAsATree") })
               .on_click(cx.listener(|this, _, _, cx| {
                 this.git_tree = !this.git_tree;
                 cx.notify();
@@ -625,7 +634,7 @@ impl Workspace {
     } else if let Some(view) = &self.compare {
       self.render_compare(view, cx)
     } else {
-      Label::new(tr("Choose a branch to compare with.")).px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element()
+      Label::new(tr("gitPanelChooseABranchToCompareWith")).px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element()
     };
     v_flex()
       .flex_1()
@@ -678,9 +687,9 @@ impl Workspace {
             }
           }))
           .children([
-            Tab::new().cursor_pointer().label(tr("Uncommitted")),
-            Tab::new().cursor_pointer().label(tr("Branch")),
-            Tab::new().cursor_pointer().label(tr("History")),
+            Tab::new().cursor_pointer().label(tr("gitPanelUncommitted")),
+            Tab::new().cursor_pointer().label(tr("commonBranch")),
+            Tab::new().cursor_pointer().label(tr("commonHistory")),
           ]),
       );
     let body = match view {

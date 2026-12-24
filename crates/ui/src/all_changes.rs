@@ -150,7 +150,7 @@ impl AllChanges {
           Err(error) => {
             this.patch = None;
             this.diff = None;
-            this.error = Some(trf("Could not read all changes: {error}", &[&error]).into());
+            this.error = Some(trf("allChangesCouldNotReadAllChangesError", &[&error]).into());
           }
         }
         cx.notify();
@@ -200,8 +200,8 @@ impl AllChanges {
       .small()
       .icon(Icon::empty().path("icons/files.svg"))
       // The narrow panel has room for the marks only.
-      .when(!compact, |button| button.label(tr("Jump to file")))
-      .when(compact, |button| button.tooltip(tr("Jump to file")))
+      .when(!compact, |button| button.label(tr("allChangesJumpToFile")))
+      .when(compact, |button| button.tooltip(tr("allChangesJumpToFile")))
       .child(Icon::new(IconName::ChevronDown).size_3())
       .native_dropdown_menu(move |menu, _, _| {
         files.iter().fold(menu.scrollable(true).max_h(px(360.)), |menu, (path, added, removed)| {
@@ -228,7 +228,7 @@ impl AllChanges {
           .gap_2()
           .items_center()
           .text_size(FONT_SIZE_SM)
-          .child(Label::new(if count == 1 { tr("1 file").to_string() } else { trf("{count} files", &[&count]) }).text_color(muted))
+          .child(Label::new(if count == 1 { tr("common1File").to_string() } else { trf("allChangesCountFiles", &[&count]) }).text_color(muted))
           .child(div().text_color(palette.new).child(format!("+{added}")))
           .child(div().text_color(palette.deleted).child(format!("−{removed}"))),
       )
@@ -238,8 +238,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/arrow-down-to-line.svg"))
-          .when(!compact, |button| button.label(tr("Next unviewed")))
-          .when(compact, |button| button.tooltip(tr("Next unviewed")))
+          .when(!compact, |button| button.label(tr("allChangesNextUnviewed")))
+          .when(compact, |button| button.tooltip(tr("allChangesNextUnviewed")))
           .disabled(all_viewed)
           .on_click(cx.listener(|this, _, _, cx| this.next_unviewed(cx))),
       )
@@ -248,8 +248,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/chevrons-down-up.svg"))
-          .tooltip(tr("Collapse all files"))
-          .accessibility_label(tr("Collapse all files"))
+          .tooltip(tr("allChangesCollapseAllFiles"))
+          .accessibility_label(tr("allChangesCollapseAllFiles"))
           .on_click(cx.listener(|this, _, _, cx| this.set_all_collapsed(true, cx))),
       )
       .child(
@@ -257,8 +257,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/chevrons-up-down.svg"))
-          .tooltip(tr("Expand all files"))
-          .accessibility_label(tr("Expand all files"))
+          .tooltip(tr("allChangesExpandAllFiles"))
+          .accessibility_label(tr("allChangesExpandAllFiles"))
           .on_click(cx.listener(|this, _, _, cx| this.set_all_collapsed(false, cx))),
       )
       .child(
@@ -268,9 +268,12 @@ impl AllChanges {
           .text_size(FONT_SIZE_SM)
           .text_color(if all_viewed { palette.new } else { muted })
           .child(
-            ProgressCircle::new("viewed-progress").accessibility_label(tr("Files viewed")).xsmall().value(100. * viewed as f32 / count.max(1) as f32),
+            ProgressCircle::new("viewed-progress")
+              .accessibility_label(tr("allChangesFilesViewed"))
+              .xsmall()
+              .value(100. * viewed as f32 / count.max(1) as f32),
           )
-          .child(if compact { format!("{viewed}/{count}") } else { trf("{viewed} / {count} viewed", &[&viewed, &count]) }),
+          .child(if compact { format!("{viewed}/{count}") } else { trf("allChangesViewedCountViewed", &[&viewed, &count]) }),
       )
   }
 }
@@ -291,10 +294,15 @@ impl Render for AllChanges {
       return Label::new(error.clone()).p_4().text_color(cx.theme().danger).into_any_element();
     }
     if self.patch.as_deref() == Some("") {
-      return Label::new(tr("No changes to preview.")).p_4().text_color(muted).into_any_element();
+      return Label::new(tr("allChangesNoChangesToPreview")).p_4().text_color(muted).into_any_element();
     }
     let Some(diff) = &self.diff else {
-      return h_flex().gap_2().p_4().child(Spinner::new().small()).child(Label::new(tr("Loading changes…")).text_color(muted)).into_any_element();
+      return h_flex()
+        .gap_2()
+        .p_4()
+        .child(Spinner::new().small())
+        .child(Label::new(tr("allChangesLoadingChanges")).text_color(muted))
+        .into_any_element();
     };
     if !diff.is_ready() {
       return crate::components::skeleton_lines(16);
@@ -423,7 +431,7 @@ impl Render for AllChanges {
                   .ghost()
                   .xsmall()
                   .icon(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown })
-                  .accessibility_label(if collapsed { tr("Expand file") } else { tr("Collapse file") })
+                  .accessibility_label(if collapsed { tr("allChangesExpandFile") } else { tr("allChangesCollapseFile") })
                   .on_click(move |_, _, cx| {
                     state.update(cx, |state, cx| state.set_file_collapsed(&path, !collapsed, cx));
                   }),
@@ -540,8 +548,8 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
                 .ghost()
                 .xsmall()
                 .icon(Icon::empty().path("icons/code-xml.svg"))
-                .tooltip(tr("Open in Explorer"))
-                .accessibility_label(tr("Open in Explorer"))
+                .tooltip(tr("allChangesOpenInExplorer"))
+                .accessibility_label(tr("allChangesOpenInExplorer"))
                 .on_click(move |_, window, cx| match &panel_open {
                   Some(open) => open(modified.clone(), window, cx),
                   None => window.dispatch_action(Box::new(OpenChangedFile(modified.clone())), cx),
@@ -552,7 +560,7 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
         .child(
           div()
             .cursor_pointer()
-            .child(Clipboard::new(SharedString::from(format!("copy-diff-path-{path}"))).value(path.clone()).tooltip(tr("Copy relative path"))),
+            .child(Clipboard::new(SharedString::from(format!("copy-diff-path-{path}"))).value(path.clone()).tooltip(tr("commonCopyRelativePath"))),
         ),
     )
     .when(total > 0, |row| {
@@ -576,21 +584,23 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
     })
     // The diff area shows a text cursor; the controls in the header are clickable.
     .child(div().cursor_pointer().child(
-      Checkbox::new(SharedString::from(format!("diff-viewed-{path}"))).label(tr("Viewed")).checked(checked).on_click(move |checked, _, cx| {
-        let _ = view.update(cx, |this, cx| {
-          if *checked {
-            let fingerprint = this.fingerprints.get(&path).copied().unwrap_or_default();
-            this.viewed.insert(path.clone(), fingerprint);
-          } else {
-            this.viewed.remove(&path);
-          }
-          // A file that has been reviewed folds away; unchecking opens it again.
-          if let Some(diff) = &this.diff {
-            diff.state().update(cx, |state, cx| state.set_file_collapsed(&path, *checked, cx));
-          }
-          cx.notify();
-        });
-      }),
+      Checkbox::new(SharedString::from(format!("diff-viewed-{path}"))).label(tr("allChangesViewed")).checked(checked).on_click(
+        move |checked, _, cx| {
+          let _ = view.update(cx, |this, cx| {
+            if *checked {
+              let fingerprint = this.fingerprints.get(&path).copied().unwrap_or_default();
+              this.viewed.insert(path.clone(), fingerprint);
+            } else {
+              this.viewed.remove(&path);
+            }
+            // A file that has been reviewed folds away; unchecking opens it again.
+            if let Some(diff) = &this.diff {
+              diff.state().update(cx, |state, cx| state.set_file_collapsed(&path, *checked, cx));
+            }
+            cx.notify();
+          });
+        },
+      ),
     ))
 }
 

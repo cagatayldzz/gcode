@@ -1,6 +1,6 @@
-//! The one layer every interface text goes through. Screen code writes the English text where it is shown and asks [`tr`] (or [`trf`]
-//! for a text with values in it) for it in the language in use. A language is a data file in `locales/` that maps the English text to
-//! its translation; a text without one is shown in English, so a partial translation never shows an empty label.
+//! The one layer every interface text goes through. A language is a data file in `locales/` that maps a key to a text. Screen code
+//! asks [`tr`] (or [`trf`] for a text with values in it) for a key in the language in use. A text a language does not have is shown
+//! in English, so a partial translation never shows an empty label.
 
 use std::{
   collections::HashMap,
@@ -45,17 +45,25 @@ impl Locale {
   /// Every language, in the order a picker lists them.
   pub const ALL: [Locale; 2] = [Locale::English, Locale::Turkish];
 
-  /// The translations of this language. English is the source text itself and has none.
-  pub fn catalog(self) -> Option<&'static HashMap<String, String>> {
+  /// The texts of this language by their keys.
+  pub fn catalog(self) -> &'static HashMap<String, String> {
     match self {
-      Self::English => None,
-      Self::Turkish => Some(&TURKISH),
+      Self::English => &ENGLISH,
+      Self::Turkish => &TURKISH,
     }
   }
 }
 
+/// The English texts, read once from their file. They are what a language without a text falls back to.
+static ENGLISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| serde_json::from_str(include_str!("../locales/en.json")).unwrap_or_default());
+
 /// The Turkish texts, read once from their file. A broken file shows English; the tests keep it from being broken.
 static TURKISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| serde_json::from_str(include_str!("../locales/tr.json")).unwrap_or_default());
+
+/// The key of each English text, for the texts that reach the interface as data (command titles, templates, the words of extensions)
+/// and so are known by what they say rather than by a key.
+static KEYS: LazyLock<HashMap<&'static str, &'static str>> =
+  LazyLock::new(|| ENGLISH.iter().map(|(key, english)| (english.as_str(), key.as_str())).collect());
 
 /// The language in use, as its position in [`Locale::ALL`]. It is one for the whole process, so that code without a view's context can
 /// ask for a text; English until the preferences are read.
@@ -72,20 +80,31 @@ pub fn locale() -> Locale {
   Locale::ALL.get(usize::from(CURRENT.load(Ordering::Relaxed))).copied().unwrap_or_default()
 }
 
-/// `english` as `locale` says it; `english` itself when that language has no translation.
-pub fn translate(locale: Locale, english: &str) -> &str {
-  locale.catalog().and_then(|catalog| catalog.get(english)).map_or(english, String::as_str)
+/// The key `text` names: itself when it is a key, the key of the same English sentence when it is data, and none for any other text.
+pub fn key_of(text: &str) -> Option<&str> {
+  if ENGLISH.contains_key(text) {
+    Some(text)
+  } else {
+    KEYS.get(text).copied()
+  }
 }
 
-/// `english` in the language in use.
-pub fn tr(english: &str) -> &str {
-  translate(locale(), english)
+/// What `locale` says for `text`, a key or an English sentence that came as data. English stands in for a text the language lacks, and
+/// `text` itself for one no file has.
+pub fn translate(locale: Locale, text: &str) -> &str {
+  let Some(key) = key_of(text) else { return text };
+  locale.catalog().get(key).or_else(|| ENGLISH.get(key)).map_or(text, String::as_str)
 }
 
-/// A text with values in it, in the language in use. `english` marks the places with `{}` or `{name}`; `args` are the values of those
-/// places, in the order the English text has them.
-pub fn trf(english: &'static str, args: &[&dyn Display]) -> String {
-  fill(english, tr(english), args)
+/// `text` in the language in use.
+pub fn tr(text: &str) -> &str {
+  translate(locale(), text)
+}
+
+/// A text with values in it, in the language in use. The text of `key` marks the places with `{}` or `{name}`; `args` are the values
+/// of those places, in the order the English text has them.
+pub fn trf(key: &'static str, args: &[&dyn Display]) -> String {
+  fill(translate(Locale::English, key), tr(key), args)
 }
 
 /// A counted text: `one` when `count` is one and `many` otherwise, with the count in its place. Languages that do not change the word

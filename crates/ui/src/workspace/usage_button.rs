@@ -1,4 +1,4 @@
-//! The usage card under the search field of the thread column, and asking the assistants how much of their limits is taken.
+//! The usage row under the search field of the thread column, and asking the assistants how much of their limits is taken.
 
 use super::*;
 use crate::strings::tr;
@@ -111,6 +111,11 @@ impl Workspace {
       let conversation = &chat.read(cx).conversation;
       return Some((conversation.assistant.clone(), conversation.account.clone()));
     }
+    self.new_conversation_account(cx)
+  }
+
+  /// The agent and the added account a new conversation starts on: those chosen in the one being written, else the defaults.
+  pub(crate) fn new_conversation_account(&self, cx: &App) -> Option<Key> {
     let agents = &self.settings.read(cx).preferences.agents;
     if let Some(composer) = &self.composer {
       let account = super::composer::composer_account(composer, agents, &composer.assistant);
@@ -126,7 +131,7 @@ impl Workspace {
   /// the box of a new conversation.
   fn account_labels(&self, agent: &str, cx: &App) -> Vec<(Option<String>, String)> {
     let added = self.settings.read(cx).preferences.agents.accounts.iter().filter(|account| account.agent == agent);
-    let accounts = std::iter::once((None, tr("Built-in"))).chain(added.map(|account| (Some(account.id.clone()), account.name.as_str())));
+    let accounts = std::iter::once((None, tr("commonBuiltIn"))).chain(added.map(|account| (Some(account.id.clone()), account.name.as_str())));
     let (ids, labels): (Vec<_>, Vec<_>) = accounts
       .map(|(id, label)| {
         let person = self.account_names.get(&(agent.to_string(), id.clone()));
@@ -136,16 +141,16 @@ impl Workspace {
     ids.into_iter().zip(told_apart(labels)).collect()
   }
 
-  /// The card under the search field: which account is in use and how much of its 5-hour and weekly limits is taken. It looks like
-  /// the search field, and a click opens the usage window with every account and what was used.
-  pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+  /// The row under the search field: which account is in use and how much of its 5-hour and weekly limits is taken. It is as tall
+  /// as the search field, the times the limits start over are under the pointer, and a click opens the usage window.
+  pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
     let palette = colors(cx);
     let muted = palette.text_secondary;
     let now = crate::usage_window::now();
     let active = self.active_account(cx);
     let agents = &self.settings.read(cx).preferences.agents;
     let assistant = active.as_ref().and_then(|key| enabled(agents).into_iter().find(|assistant| assistant.id == key.0));
-    let name: SharedString = assistant.as_ref().map_or_else(|| tr("Usage").into(), |assistant| assistant.name.clone().into());
+    let name: SharedString = assistant.as_ref().map_or_else(|| tr("usageButtonUsage").into(), |assistant| assistant.name.clone().into());
     let icon: SharedString = assistant.and_then(|assistant| assistant.icon.clone()).map_or_else(|| "icons/gauge.svg".into(), Into::into);
     // Which account, when the assistant has more than one to be told apart.
     let account = active.as_ref().and_then(|key| {
@@ -160,10 +165,10 @@ impl Workspace {
     });
     let usage = usage.unwrap_or_default();
     let windows = [
-      (tr("5h"), FIVE_HOURS, usage.limits.five_hours, usage.five_hours_resets.as_deref()),
-      (tr("1w"), WEEK, usage.limits.week, usage.week_resets.as_deref()),
+      (tr("usageButton5h"), FIVE_HOURS, usage.limits.five_hours, usage.five_hours_resets.as_deref()),
+      (tr("usageButton1w"), WEEK, usage.limits.week, usage.week_resets.as_deref()),
     ];
-    // The same facts as one line, for a screen reader and the tests.
+    // The same facts as one line, for the tooltip, a screen reader and the tests.
     let mut said = vec![name.to_string()];
     said.extend(account.clone());
     let rows = windows.map(|(title, length, limit, words): (&'static str, u64, Option<Limit>, Option<&str>)| {
@@ -172,7 +177,7 @@ impl Workspace {
       // Claude Code may say only in words when a window starts over.
       let again = limit
         .and_then(|limit| (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| words.and_then(|text| ws_conversation::reset_time(text, now))));
-      // The card shows no words about it, as the mark on the bar tells the pace; a screen reader cannot see the mark and is told.
+      // The row shows no words about it, as the mark on the bar tells the pace.
       let resets = again.map(crate::chat::remaining);
       said.push([Some(format!("{title} {percent}")), resets].into_iter().flatten().collect::<Vec<_>>().join(", "));
       let tint = match share {
@@ -181,24 +186,22 @@ impl Workspace {
         _ => cx.theme().primary,
       };
       h_flex()
-        .gap_2()
+        .flex_none()
+        .gap_1()
         .items_center()
-        .child(div().w_6().flex_none().text_color(muted).child(title))
+        .child(div().text_color(muted).child(title))
         // The same mark as in the usage window, so that the pace shows without opening it.
-        .child(limit_bar(share, passed_share(again, length, now), tint, palette.border, cx))
-        .child(h_flex().w_10().flex_none().justify_end().child(percent))
+        .child(h_flex().w_8().child(limit_bar(share, passed_share(again, length, now), tint, palette.border, cx)))
+        .child(div().child(percent))
     });
-    let head = h_flex()
+    let said = SharedString::from(said.join(" · "));
+    let detail = said.clone();
+    let card = h_flex()
+      .id("usage-open")
+      .h_8()
+      .px_2p5()
       .gap_2()
       .items_center()
-      .child(Icon::empty().path(icon).size_3p5().text_color(muted))
-      .child(div().flex_none().child(name))
-      .children(account.map(|account| div().flex_1().min_w_0().truncate().text_color(muted).child(account)));
-    let card = v_flex()
-      .id("usage-open")
-      .px_2p5()
-      .py_2()
-      .gap_1p5()
       .rounded_md()
       .border_1()
       .border_color(palette.border)
@@ -206,15 +209,37 @@ impl Workspace {
       .cursor_pointer()
       .hover(|card| card.bg(palette.hover))
       .text_size(crate::theme::FONT_SIZE_SM)
-      .child(head)
-      .children(rows);
+      .child(Icon::empty().path(icon).size_3p5().flex_none().text_color(muted))
+      // The icon tells the agent, so the words name the account where there is more than one.
+      .child(div().flex_1().min_w_0().truncate().child(account.map_or(name, SharedString::from)))
+      .children(rows)
+      .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx));
     // A plain element tells neither a screen reader nor the tests about itself unless it is asked to.
     card
       .test_support()
       .role(gpui_kit::accesskit::Role::Button)
-      .aria_label(tr("Usage"))
-      .aria_value(SharedString::from(said.join(" · ")))
+      .aria_label(tr("usageButtonUsage"))
+      .aria_value(said)
       .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
+  }
+
+  /// Makes `account` of `agent` the one new conversations start on, as picked in the usage window. A conversation being written
+  /// moves to it too; conversations already held stay on their own.
+  pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    let store = crate::settings::Store(self.settings.clone());
+    crate::agent_accounts::use_for_new(&store, agent.clone(), account, cx);
+    crate::agent_settings::update_agents(&store, cx, |agents| agents.default_agent = agent.clone());
+    if let Some(composer) = &mut self.composer {
+      // An account picked in the box would otherwise stand over the choice made here.
+      composer.account = None;
+      // Choosing the model it already has would reset it, so only another agent is applied.
+      if composer.assistant != agent {
+        self.composer_action(crate::model_card::CardAction::Model { agent, name: None }, window, cx);
+      } else {
+        self.keep_draft(cx);
+      }
+    }
+    cx.notify();
   }
 
   /// Opens the usage window: the limits, and what the session logs of this computer say was used.
@@ -256,7 +281,7 @@ impl Workspace {
     let limits = self.usage_answers(cx);
     let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
     let width = window.rem_size() * 40.;
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Usage")).width(width).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("usageButtonUsage")).width(width).p_5().child(view.clone()));
   }
 
   /// Asks for the limits of every account again now, as opening the window and its refresh button do.

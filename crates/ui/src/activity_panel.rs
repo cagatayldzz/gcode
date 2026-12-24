@@ -46,9 +46,9 @@ impl Filter {
   /// Provide the filter name used by the activity menu.
   fn label(self) -> &'static str {
     match self {
-      Self::All => tr("All"),
-      Self::Slow => tr("Slow & errors"),
-      Self::Errors => tr("Errors"),
+      Self::All => tr("commonAll"),
+      Self::Slow => tr("activityPanelSlowErrors"),
+      Self::Errors => tr("activityPanelErrors"),
     }
   }
 
@@ -152,13 +152,13 @@ impl ActivityLog {
     let selected = self.editor.read(cx).selected_text().to_string();
     let (text, what) = if selected.is_empty() {
       let count = self.entries.iter().filter(|entry| self.filter.matches(entry)).count();
-      (Self::text_of(&self.entries, self.filter), trn(count, "{} log line", "{} log lines"))
+      (Self::text_of(&self.entries, self.filter), trn(count, "activityPanelLogLine", "activityPanelLogLines"))
     } else {
       let count = selected.lines().count();
-      (selected, trn(count, "{} selected line", "{} selected lines"))
+      (selected, trn(count, "activityPanelSelectedLine", "activityPanelSelectedLines"))
     };
     cx.write_to_clipboard(ClipboardItem::new_string(text));
-    window.push_notification(Notification::info(trf("Copied {what}.", &[&what])), cx);
+    window.push_notification(Notification::info(trf("activityPanelCopiedWhat", &[&what])), cx);
   }
 }
 
@@ -205,13 +205,13 @@ impl Render for ActivityLog {
               .child(chip(Filter::Slow, cx))
               .child(chip(Filter::Errors, cx))
               .child(
-                Label::new(trf("{} lines · {errors} errors · {slow} slow · times are UTC", &[&self.entries.len(), &errors, &slow]))
+                Label::new(trf("activityPanelLinesErrorsErrorsSlowSlowTimes", &[&self.entries.len(), &errors, &slow]))
                   .text_size(FONT_SIZE_SM)
                   .text_color(palette.text_secondary)
                   .ml_2(),
               )
               .when(self.waiting, |bar| {
-                bar.child(Label::new(tr("· new lines wait while text is selected")).text_size(FONT_SIZE_SM).text_color(palette.modified))
+                bar.child(Label::new(tr("activityPanelNewLinesWaitWhileTextIs")).text_size(FONT_SIZE_SM).text_color(palette.modified))
               }),
           )
           .child(
@@ -220,17 +220,19 @@ impl Render for ActivityLog {
               .child(
                 Button::new("activity-copy")
                   .small()
-                  .label(tr("Copy"))
-                  .tooltip(tr("Copy the selection, or every line"))
+                  .label(tr("commonCopy"))
+                  .tooltip(tr("activityPanelCopyTheSelectionOrEveryLine"))
                   .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
               )
-              .child(Button::new("activity-clear").small().label(tr("Clear")).on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))))
+              .child(
+                Button::new("activity-clear").small().label(tr("commonClear")).on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+              )
               .child(
                 Button::new("activity-close")
                   .small()
                   .ghost()
                   .icon(Icon::new(IconName::Close))
-                  .tooltip(tr("Close"))
+                  .tooltip(tr("commonClose"))
                   .on_click(cx.listener(|_, _, _, cx| cx.emit(ActivityClosed))),
               ),
           ),

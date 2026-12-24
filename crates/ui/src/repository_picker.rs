@@ -59,7 +59,7 @@ pub(crate) struct RepositoryPicker {
 impl RepositoryPicker {
   /// Initialize the clone source picker from the profile's connected accounts.
   pub fn new(accounts: Vec<Account>, keychain: KeychainStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Filter loaded repositories")));
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("repositoryPickerFilterLoadedRepositories")));
     let subscription = cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify());
     let mut this = Self {
       accounts,
@@ -102,9 +102,7 @@ impl RepositoryPicker {
     cx.notify();
     let keychain = self.keychain.clone();
     let work = cx.background_executor().spawn(async move {
-      let token = keychain
-        .get(&account.key())
-        .ok_or_else(|| tr("The token is not in the Keychain any more. Disconnect the account in Settings and connect it again.").to_string())?;
+      let token = keychain.get(&account.key()).ok_or_else(|| tr("repositoryPickerTheTokenIsNotInThe").to_string())?;
       ws_hosting::repository_page(&ws_hosting::Connection { account, token }, cursor.as_ref())
     });
     self.task = Some(cx.spawn(async move |this, cx| {
@@ -153,7 +151,7 @@ impl Render for RepositoryPicker {
         .p_2()
         .items_center()
         .child(Spinner::new().small())
-        .child(Label::new(tr("Loading repositories…")).text_color(theme.muted_foreground))
+        .child(Label::new(tr("repositoryPickerLoadingRepositories")).text_color(theme.muted_foreground))
         .into_any_element(),
       Listing::Failed(message) => Label::new(message.clone()).text_color(theme.danger).p_2().into_any_element(),
       Listing::Loaded(found) => {
@@ -229,9 +227,9 @@ impl Render for RepositoryPicker {
           .collect();
         if rows.is_empty() {
           Label::new(if found.items.is_empty() && found.next.is_none() {
-            tr("This account has no repositories.")
+            tr("repositoryPickerThisAccountHasNoRepositories")
           } else {
-            tr("No repository matches in loaded results.")
+            tr("repositoryPickerNoRepositoryMatchesInLoadedResults")
           })
           .text_color(theme.muted_foreground)
           .p_2()
@@ -248,9 +246,9 @@ impl Render for RepositoryPicker {
       .when(matches!(self.listing, Listing::Loaded(ref found) if !found.items.is_empty()), |column| {
         column.child(
           Label::new(if cfg!(target_os = "macos") {
-            tr("⌘-click to select multiple repositories")
+            tr("repositoryPickerClickToSelectMultipleRepositories")
           } else {
-            tr("Ctrl-click to select multiple repositories")
+            tr("repositoryPickerCtrlClickToSelectMultipleRepositories")
           })
           .text_size(FONT_SIZE_SM)
           .text_color(theme.muted_foreground),

@@ -47,9 +47,10 @@ pub(crate) struct RepositoryTool {
 impl RepositoryTool {
   /// Open a tool for a repository and read its state.
   fn new(tool: Tool, root: PathBuf, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let placeholder = if tool == Tool::Lfs { tr("Pattern to track, for example *.psd") } else { tr("Commit with the problem, for example HEAD") };
+    let placeholder =
+      if tool == Tool::Lfs { tr("gitMaintenancePatternToTrackForExamplePsd") } else { tr("gitMaintenanceCommitWithTheProblemForExample") };
     let first = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-    let second = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Older commit without it: a tag, branch or id")));
+    let second = cx.new(|cx| InputState::new(window, cx).placeholder(tr("gitMaintenanceOlderCommitWithoutItATag")));
     let mut this = Self { tool, root, workspace, read: Read::default(), inspected: None, first, second, busy: false, notice: None, _task: None };
     this.run(|_| Ok(None), cx);
     this
@@ -109,9 +110,9 @@ impl RepositoryTool {
   fn confirm_drop(&mut self, entry: StashEntry, window: &mut Window, cx: &mut Context<Self>) {
     let answer = window.prompt(
       PromptLevel::Warning,
-      &trf("Drop {}?", &[&entry.selector]),
-      Some(&trf("“{}” and the changes it holds are removed. This cannot be undone here.", &[&entry.subject])),
-      &[PromptButton::ok(tr("Drop")), PromptButton::cancel(tr("Keep"))],
+      &trf("gitMaintenanceDrop", &[&entry.selector]),
+      Some(&trf("gitMaintenanceAndTheChangesItHoldsAre", &[&entry.subject])),
+      &[PromptButton::ok(tr("gitMaintenanceDrop2")), PromptButton::cancel(tr("commonKeep"))],
       cx,
     );
     cx.spawn(async move |this, cx| {
@@ -120,7 +121,7 @@ impl RepositoryTool {
       }
       let _ = this.update(cx, |this, cx| {
         this.inspected = None;
-        this.run(move |root| ws_git::drop_stash(root, &entry.id).map(|()| Some(tr("The stash was dropped.").into())), cx);
+        this.run(move |root| ws_git::drop_stash(root, &entry.id).map(|()| Some(tr("gitMaintenanceTheStashWasDropped").into())), cx);
       });
     })
     .detach();
@@ -140,26 +141,26 @@ impl RepositoryTool {
             .flex_1()
             .min_w_0()
             .child(Label::new(entry.subject.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
-            .child(Label::new(trf("{} · {when}", &[&entry.selector, &when])).text_size(FONT_SIZE_SM).text_color(muted)),
+            .child(Label::new(trf("gitMaintenanceWhen", &[&entry.selector, &when])).text_size(FONT_SIZE_SM).text_color(muted)),
         )
         .child(
           Button::new(SharedString::from(format!("stash-inspect-{}", entry.id)))
             .ghost()
             .small()
-            .label(tr("Inspect"))
+            .label(tr("gitMaintenanceInspect"))
             .on_click(cx.listener(move |this, _, _, cx| this.inspect(inspect.clone(), cx))),
         )
-        .child(Button::new(SharedString::from(format!("stash-apply-{}", entry.id))).small().label(tr("Apply")).disabled(self.busy).on_click(
+        .child(Button::new(SharedString::from(format!("stash-apply-{}", entry.id))).small().label(tr("commonApply")).disabled(self.busy).on_click(
           cx.listener(move |this, _, _, cx| {
             let id = apply.clone();
-            this.run(move |root| ws_git::apply_stash(root, &id).map(|()| Some(tr("Applied. The stash is kept until you drop it.").into())), cx);
+            this.run(move |root| ws_git::apply_stash(root, &id).map(|()| Some(tr("gitMaintenanceAppliedTheStashIsKeptUntil").into())), cx);
           }),
         ))
         .child(
           Button::new(SharedString::from(format!("stash-drop-{}", entry.id)))
             .ghost()
             .small()
-            .label(tr("Drop…"))
+            .label(tr("gitMaintenanceDropEllipsis"))
             .disabled(self.busy)
             .on_click(cx.listener(move |this, _, window, cx| this.confirm_drop(drop.clone(), window, cx))),
         )
@@ -167,7 +168,7 @@ impl RepositoryTool {
     v_flex()
       .gap_2()
       .child(v_flex().id("stash-list").max_h_64().overflow_y_scroll().children(rows))
-      .when(self.read.stashes.is_empty() && !self.busy, |view| view.child(Label::new(tr("Nothing is stashed.")).text_color(muted)))
+      .when(self.read.stashes.is_empty() && !self.busy, |view| view.child(Label::new(tr("gitMaintenanceNothingIsStashed")).text_color(muted)))
       .children(self.inspected.as_ref().map(|(_, patch)| {
         div()
           .id("stash-patch")
@@ -189,17 +190,19 @@ impl RepositoryTool {
     let Some(bisect) = &self.read.bisect else {
       return v_flex()
         .gap_2()
-        .child(Label::new(tr("Bisect finds the commit that introduced a problem. It checks out commits for you to test.")).text_color(muted))
+        .child(Label::new(tr("gitMaintenanceBisectFindsTheCommitThatIntroduced")).text_color(muted))
         .child(soft_input(&self.first, cx))
         .child(soft_input(&self.second, cx))
-        .child(h_flex().justify_end().child(Button::new("bisect-start").primary().small().label(tr("Start")).disabled(self.busy).on_click(
-          cx.listener(|this, _, _, cx| {
-            let bad = this.first.read(cx).value().to_string();
-            let good = this.second.read(cx).value().to_string();
-            let bad = if bad.trim().is_empty() { "HEAD".to_owned() } else { bad };
-            this.run(move |root| ws_git::bisect_start(root, &bad, &good).map(|step| Some(step.message)), cx);
-          }),
-        )));
+        .child(h_flex().justify_end().child(
+          Button::new("bisect-start").primary().small().label(tr("gitMaintenanceStart")).disabled(self.busy).on_click(cx.listener(
+            |this, _, _, cx| {
+              let bad = this.first.read(cx).value().to_string();
+              let good = this.second.read(cx).value().to_string();
+              let bad = if bad.trim().is_empty() { "HEAD".to_owned() } else { bad };
+              this.run(move |root| ws_git::bisect_start(root, &bad, &good).map(|step| Some(step.message)), cx);
+            },
+          )),
+        ));
     };
     let verdict = |id: &'static str, label: &'static str, mark: Mark, cx: &mut Context<Self>| {
       Button::new(id)
@@ -210,49 +213,46 @@ impl RepositoryTool {
     };
     v_flex()
       .gap_2()
-      .child(Label::new(tr("Testing")).text_color(muted))
+      .child(Label::new(tr("gitMaintenanceTesting")).text_color(muted))
       .child(Label::new(bisect.current.clone()).font_weight(FontWeight::SEMIBOLD))
       .child(
         h_flex()
           .gap_2()
-          .child(verdict("bisect-bad", tr("Has the problem"), Mark::Bad, cx))
-          .child(verdict("bisect-good", tr("Works"), Mark::Good, cx))
-          .child(verdict("bisect-skip", tr("Cannot test"), Mark::Skip, cx))
+          .child(verdict("bisect-bad", tr("gitMaintenanceHasTheProblem"), Mark::Bad, cx))
+          .child(verdict("bisect-good", tr("gitMaintenanceWorks"), Mark::Good, cx))
+          .child(verdict("bisect-skip", tr("gitMaintenanceCannotTest"), Mark::Skip, cx))
           .child(div().flex_1())
-          .child(
-            Button::new("bisect-reset")
-              .ghost()
-              .small()
-              .label(tr("Stop and Go Back"))
-              .disabled(self.busy)
-              .on_click(cx.listener(|this, _, _, cx| this.run(|root| ws_git::bisect_reset(root).map(|()| Some(tr("The bisect ended.").into())), cx))),
-          ),
+          .child(Button::new("bisect-reset").ghost().small().label(tr("gitMaintenanceStopAndGoBack")).disabled(self.busy).on_click(
+            cx.listener(|this, _, _, cx| this.run(|root| ws_git::bisect_reset(root).map(|()| Some(tr("gitMaintenanceTheBisectEnded").into())), cx)),
+          )),
       )
   }
 
   /// The tracked patterns and files, with download and track actions.
   fn render_lfs(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
-    let patterns = if self.read.lfs.patterns.is_empty() { tr("No tracked patterns.").to_owned() } else { self.read.lfs.patterns.join("  ") };
+    let patterns =
+      if self.read.lfs.patterns.is_empty() { tr("gitMaintenanceNoTrackedPatterns").to_owned() } else { self.read.lfs.patterns.join("  ") };
     let files = self.read.lfs.files.iter().map(|file| {
-      h_flex()
-        .gap_2()
-        .child(Label::new(file.path.clone()).flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis())
-        .child(Label::new(if file.downloaded { tr("downloaded") } else { tr("pointer only") }).text_size(FONT_SIZE_SM).text_color(muted))
+      h_flex().gap_2().child(Label::new(file.path.clone()).flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis()).child(
+        Label::new(if file.downloaded { tr("gitMaintenanceDownloaded") } else { tr("gitMaintenancePointerOnly") })
+          .text_size(FONT_SIZE_SM)
+          .text_color(muted),
+      )
     });
     v_flex()
       .gap_2()
       .child(Label::new(patterns).text_color(muted))
       .child(v_flex().id("lfs-files").max_h_64().overflow_y_scroll().children(files))
       .child(h_flex().gap_2().child(div().flex_1().child(soft_input(&self.first, cx))).child(
-        Button::new("lfs-track").small().label(tr("Track")).disabled(self.busy).on_click(cx.listener(|this, _, _, cx| {
+        Button::new("lfs-track").small().label(tr("gitMaintenanceTrack")).disabled(self.busy).on_click(cx.listener(|this, _, _, cx| {
           let pattern = this.first.read(cx).value().to_string();
-          this.run(move |root| ws_git::lfs_track(root, &pattern).map(|()| Some(tr("Tracked. Commit .gitattributes to share it.").into())), cx);
+          this.run(move |root| ws_git::lfs_track(root, &pattern).map(|()| Some(tr("gitMaintenanceTrackedCommitGitattributesToShareIt").into())), cx);
         })),
       ))
       .child(h_flex().justify_end().child(
-        Button::new("lfs-pull").primary().small().label(tr("Download Files")).disabled(self.busy).on_click(
-          cx.listener(|this, _, _, cx| this.run(|root| ws_git::lfs_pull(root).map(|()| Some(tr("The files were downloaded.").into())), cx)),
+        Button::new("lfs-pull").primary().small().label(tr("gitMaintenanceDownloadFiles")).disabled(self.busy).on_click(
+          cx.listener(|this, _, _, cx| this.run(|root| ws_git::lfs_pull(root).map(|()| Some(tr("gitMaintenanceTheFilesWereDownloaded").into())), cx)),
         ),
       ))
   }
@@ -269,7 +269,7 @@ impl Render for RepositoryTool {
     v_flex()
       .gap_3()
       .children(self.notice.clone().map(|(kind, text)| feedback(kind, text, cx)))
-      .when(self.busy, |view| view.child(feedback(Feedback::Loading, tr("Working"), cx)))
+      .when(self.busy, |view| view.child(feedback(Feedback::Loading, tr("gitMaintenanceWorking"), cx)))
       .child(body)
   }
 }
@@ -278,7 +278,7 @@ impl Workspace {
   /// Open one of the repository dialogs for the active project.
   fn show_repository_tool(&mut self, tool: Tool, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone().filter(|_| self.git.is_some()) else {
-      window.push_notification(crate::failure(tr("Open a Git project first.")), cx);
+      window.push_notification(crate::failure(tr("commonOpenAGitProjectFirst")), cx);
       return;
     };
     let workspace = cx.entity().downgrade();
@@ -288,16 +288,16 @@ impl Workspace {
 
   /// List every stash with its actions.
   pub(super) fn show_stashes(&mut self, _: &crate::ShowStashes, window: &mut Window, cx: &mut Context<Self>) {
-    self.show_repository_tool(Tool::Stash, tr("Stashes"), window, cx);
+    self.show_repository_tool(Tool::Stash, tr("gitMaintenanceStashes"), window, cx);
   }
 
   /// Start or continue a bisect.
   pub(super) fn show_bisect(&mut self, _: &crate::ShowBisect, window: &mut Window, cx: &mut Context<Self>) {
-    self.show_repository_tool(Tool::Bisect, tr("Bisect"), window, cx);
+    self.show_repository_tool(Tool::Bisect, tr("commonBisect"), window, cx);
   }
 
   /// Show what Git LFS keeps.
   pub(super) fn show_lfs(&mut self, _: &crate::ShowLfs, window: &mut Window, cx: &mut Context<Self>) {
-    self.show_repository_tool(Tool::Lfs, tr("Git LFS"), window, cx);
+    self.show_repository_tool(Tool::Lfs, tr("gitMaintenanceGitLfs"), window, cx);
   }
 }

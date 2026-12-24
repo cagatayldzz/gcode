@@ -36,10 +36,10 @@ impl Workspace {
   /// The title and icon of a tab, or `None` when its extension is switched off.
   fn pane_tab_look(&self, tab: &PaneTab) -> Option<(SharedString, SharedString)> {
     Some(match tab {
-      PaneTab::Files => (tr("Files").into(), "icons/copy.svg".into()),
-      PaneTab::Changes => (tr("Changes").into(), "icons/git-compare.svg".into()),
-      PaneTab::Search => (tr("Search").into(), "icons/search.svg".into()),
-      PaneTab::Extensions => (tr("Extensions").into(), "icons/blocks.svg".into()),
+      PaneTab::Files => (tr("commonFiles2").into(), "icons/copy.svg".into()),
+      PaneTab::Changes => (tr("commonChanges").into(), "icons/git-compare.svg".into()),
+      PaneTab::Search => (tr("commonSearch").into(), "icons/search.svg".into()),
+      PaneTab::Extensions => (tr("commonExtensions").into(), "icons/blocks.svg".into()),
       PaneTab::Terminal => ("Terminal".into(), "icons/terminal.svg".into()),
       PaneTab::Contributed(id) => {
         let view = self.contributed.iter().find(|view| &view.id == id)?;
@@ -272,22 +272,22 @@ impl Workspace {
       .gap_0p5()
       .items_center()
       .child(
-        action("explorer-search", "icons/search.svg", tr("Search in files"))
+        action("explorer-search", "icons/search.svg", tr("renderPanelsSearchInFiles"))
           .selected(self.explorer_search)
           .on_click(cx.listener(|this, _, window, cx| this.toggle_explorer_search(window, cx))),
       )
       .child(
-        action("explorer-new-entry", "icons/plus.svg", tr("New file or folder"))
+        action("explorer-new-entry", "icons/plus.svg", tr("renderPanelsNewFileOrFolder"))
           .on_click(cx.listener(|this, _, window, cx| this.new_entry_choice(window, cx))),
       )
       .child(crate::components::SpinButton::new(
         "explorer-refresh-turns",
-        Button::new("explorer-refresh").ghost().small().size_7().rounded_md().tooltip(tr("Refresh")).accessibility_label(tr("Refresh")),
+        Button::new("explorer-refresh").ghost().small().size_7().rounded_md().tooltip(tr("commonRefresh")).accessibility_label(tr("commonRefresh")),
         cx.theme().muted_foreground,
         cx.listener(|this, _, _, cx| this.refresh_with_explorer_reveal(None, cx)),
       ))
       .child(
-        action("explorer-collapse", "icons/square-minus.svg", tr("Collapse folders"))
+        action("explorer-collapse", "icons/square-minus.svg", tr("renderPanelsCollapseFolders"))
           .on_click(cx.listener(|this, _, _, cx| this.collapse_folders(cx))),
       );
     let header = h_flex()
@@ -332,11 +332,11 @@ impl Workspace {
       SidebarTab::Extensions => self.extensions_panel.clone().into_any_element(),
       SidebarTab::Contributed => match self.active_contributed() {
         Some(view) => view.view.clone().into_any_element(),
-        None => Label::new(tr("This extension is not available.")).text_color(cx.theme().muted_foreground).p_3().into_any_element(),
+        None => Label::new(tr("commonThisExtensionIsNotAvailable")).text_color(cx.theme().muted_foreground).p_3().into_any_element(),
       },
       SidebarTab::Git => match self.render_git(window, cx) {
         Some(git) => git.into_any_element(),
-        None => Label::new(tr("Not a Git repository")).text_color(cx.theme().muted_foreground).p_3().into_any_element(),
+        None => Label::new(tr("commonNotAGitRepository")).text_color(cx.theme().muted_foreground).p_3().into_any_element(),
       },
     };
     // The tabs over the panel and the main area choose the view.
@@ -394,7 +394,7 @@ impl Workspace {
   /// Adds the project's terminals to the tab row and shows them under it.
   pub(super) fn show_terminal_pane(&mut self, _: &crate::ShowTerminalPane, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {
-      window.push_notification(Notification::info(tr("Open a project to show its terminal.")), cx);
+      window.push_notification(Notification::info(tr("commonOpenAProjectToShowIts")), cx);
       return;
     }
     // In a conversation the terminal opens under it, in the drawer, and the conversation stays on screen.
@@ -437,7 +437,7 @@ impl Workspace {
         self.toggle_editor_split(&crate::ToggleEditorSplit, window, cx);
         self.open_device_pane(id, cx);
       }
-      None => window.push_notification(Notification::info(tr("Turn on the Simulator extension first.")), cx),
+      None => window.push_notification(Notification::info(tr("renderPanelsTurnOnTheSimulatorExtensionFirst")), cx),
     }
   }
 
@@ -524,7 +524,7 @@ impl Workspace {
       .child(activity_tab(
         "terminal-full-toggle",
         Icon::empty().path("icons/terminal.svg"),
-        if terminal_active { tr("Terminal — command running") } else { "Terminal" },
+        if terminal_active { tr("renderPanelsTerminalCommandRunning") } else { "Terminal" },
         terminal_selected,
         &palette,
         move |_, window, cx| terminal_focus.dispatch_action(&ShowFullTerminal, window, cx),
@@ -556,7 +556,7 @@ impl Workspace {
         .child(rail_tab(
           "code-view",
           Icon::empty().path("icons/layout-grid.svg"),
-          tr("Code"),
+          tr("commonCode"),
           !self.full_area_open() && !matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Git | SidebarTab::Contributed),
           true,
           &palette,
@@ -619,10 +619,10 @@ impl Workspace {
   pub(super) fn render_terminal_area(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let (Some(root), Some(arrangement)) = (self.terminal_root(), self.arrangement()) else {
-      return Label::new(tr("No terminal is open.")).text_color(theme.muted_foreground).p_3().into_any_element();
+      return Label::new(tr("renderPanelsNoTerminalIsOpen")).text_color(theme.muted_foreground).p_3().into_any_element();
     };
     let Some(node) = arrangement.current().cloned() else {
-      return Label::new(tr("No terminal is open.")).text_color(theme.muted_foreground).p_3().into_any_element();
+      return Label::new(tr("renderPanelsNoTerminalIsOpen")).text_color(theme.muted_foreground).p_3().into_any_element();
     };
     // Several tabs show a strip, also in the computer's own terminal.
     let strip = (arrangement.tabs.len() > 1).then(|| {
@@ -650,7 +650,7 @@ impl Workspace {
           .ghost()
           .xsmall()
           .icon(Icon::empty().path("icons/plus.svg").size_4())
-          .tooltip(tr("New terminal tab"))
+          .tooltip(tr("renderPanelsNewTerminalTab"))
           .mx_2()
           .on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))),
       )
@@ -729,30 +729,30 @@ impl Workspace {
       .occlude()
       .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
       .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-      .child(tool("split-columns", "icons/square-split-horizontal.svg", tr("Split Terminal Horizontally (⌘D)")).on_click(move |_, window, cx| {
-        split_columns.update(cx, |this, cx| this.split_pane(columns_terminal.clone(), Direction::Columns, window, cx))
-      }))
+      .child(tool("split-columns", "icons/square-split-horizontal.svg", tr("renderPanelsSplitTerminalHorizontallyD")).on_click(
+        move |_, window, cx| split_columns.update(cx, |this, cx| this.split_pane(columns_terminal.clone(), Direction::Columns, window, cx)),
+      ))
       .child(divider())
       .child(
-        tool("split-rows", "icons/square-split-vertical.svg", tr("Split Terminal Vertically (⇧⌘D)"))
+        tool("split-rows", "icons/square-split-vertical.svg", tr("renderPanelsSplitTerminalVerticallyD"))
           .on_click(move |_, window, cx| split_rows.update(cx, |this, cx| this.split_pane(rows_terminal.clone(), Direction::Rows, window, cx))),
       )
       // The plus opens a new terminal as a tab of its own; a drawer has that button in its row of tabs.
       .when(!self.drawer_shown(), |group| {
         group.child(divider()).child(
-          tool("new", "icons/plus.svg", tr("New Terminal (⌘T)"))
+          tool("new", "icons/plus.svg", tr("renderPanelsNewTerminalT"))
             .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
         )
       })
       .child(divider())
       .child(
-        tool("close", "icons/trash.svg", tr("Close Terminal"))
+        tool("close", "icons/trash.svg", tr("renderPanelsCloseTerminal"))
           .on_click(move |_, window, cx| close.update(cx, |this, cx| this.confirm_close_pane(close_terminal.clone(), window, cx))),
       )
       // Hiding takes every shell of the dock away, so the button is only on a lone shell; with several, the trash closes just one.
       .when(can_hide, |group| {
         group.child(divider()).child(
-          tool("hide", "icons/x.svg", tr("Hide Terminal (⌘J)"))
+          tool("hide", "icons/x.svg", tr("renderPanelsHideTerminalJ"))
             .on_click(move |_, window, cx| hide.update(cx, |this, cx| this.hide_terminal(window, cx))),
         )
       })
@@ -766,10 +766,10 @@ impl Workspace {
       let (workspace, terminal) = (workspace.clone(), terminal.clone());
       alert
         .centered_modal()
-        .title(trf("Close terminal \"{title}\"?", &[&title]))
-        .description(tr("This stops the running process and clears its history."))
+        .title(trf("renderPanelsCloseTerminalTitle", &[&title]))
+        .description(tr("renderPanelsThisStopsTheRunningProcessAnd"))
         .confirm()
-        .ok_text(tr("Confirm"))
+        .ok_text(tr("renderPanelsConfirm"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| this.close_pane(terminal.clone(), window, cx));
@@ -802,7 +802,7 @@ impl Workspace {
         .bg(theme.warning)
         .text_color(theme.warning_foreground)
         .child(Icon::new(IconName::TriangleAlert).size_3())
-        .tooltip(|window, cx| Tooltip::new(tr("An account needs attention")).build(window, cx))
+        .tooltip(|window, cx| Tooltip::new(tr("renderPanelsAnAccountNeedsAttention")).build(window, cx))
         .on_click(cx.listener(|this, _, window, cx| this.open_settings_page("Git accounts", window, cx)))
     })
   }
@@ -826,8 +826,8 @@ pub(super) fn pane_add_button(id: &'static str, menu: PaneMenu) -> impl IntoElem
     .size_7()
     .rounded_md()
     .icon(IconName::Plus)
-    .tooltip(tr("Open in this pane"))
-    .accessibility_label(tr("Open in this pane"))
+    .tooltip(tr("commonOpenInThisPane"))
+    .accessibility_label(tr("commonOpenInThisPane"))
     .native_dropdown_menu(move |menu, _, _| {
       let entry = |label: &'static str, icon: &'static str, shown: bool, action: Box<dyn Action>| {
         PopupMenuItem::new(label).icon(Icon::empty().path(icon)).checked(shown).action(action)
@@ -838,10 +838,10 @@ pub(super) fn pane_add_button(id: &'static str, menu: PaneMenu) -> impl IntoElem
         false,
         Box::new(crate::ShowTerminalPane),
       ));
-      let menu = menu.item(entry(tr("Browser"), "icons/globe.svg", false, Box::new(crate::ShowBrowserPane)));
+      let menu = menu.item(entry(tr("commonBrowser"), "icons/globe.svg", false, Box::new(crate::ShowBrowserPane)));
       // The simulator comes with an extension, which can be switched off.
       if has_simulator {
-        menu.item(entry(tr("Device"), "icons/smartphone.svg", simulating, Box::new(crate::ShowSimulatorPane)))
+        menu.item(entry(tr("commonDevice"), "icons/smartphone.svg", simulating, Box::new(crate::ShowSimulatorPane)))
       } else {
         menu
       }

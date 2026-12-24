@@ -44,7 +44,7 @@ impl SecretsList {
                 .ghost()
                 .xsmall()
                 .icon(Icon::empty().path("icons/chevron-down.svg"))
-                .tooltip(tr("Pick an existing category"))
+                .tooltip(tr("rowsPickAnExistingCategory"))
                 .native_dropdown_menu(move |menu, _, _| {
                   let mut menu = menu;
                   for category in &categories {
@@ -68,11 +68,11 @@ impl SecretsList {
             div()
               .flex_1()
               .when(chosen.is_none(), |cell| cell.child(soft_input(&self.value, cx).mask_toggle()))
-              .when_some(chosen.clone(), |cell, name| cell.child(Label::new(trf("File: {name}", &[&name])).text_color(theme.muted_foreground))),
+              .when_some(chosen.clone(), |cell, name| cell.child(Label::new(trf("rowsFileName", &[&name])).text_color(theme.muted_foreground))),
           )
           .child(
             Button::new("secret-file")
-              .label(if chosen.is_some() { tr("Change file…") } else { tr("Use a file…") })
+              .label(if chosen.is_some() { tr("rowsChangeFile") } else { tr("rowsUseAFile") })
               .icon(Icon::empty().path("icons/file.svg"))
               .small()
               .outline()
@@ -80,7 +80,7 @@ impl SecretsList {
           )
           .child(
             Button::new("secret-add")
-              .label(tr("Save"))
+              .label(tr("commonSave"))
               .icon(Icon::empty().path("icons/plus.svg"))
               .small()
               .outline()
@@ -94,8 +94,8 @@ impl SecretsList {
   pub(super) fn row(&self, item: &ws_hosting::Secret, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let (icon, detail) = match &item.kind {
-      SecretKind::Text => ("icons/key-round.svg", tr("Value").to_string()),
-      SecretKind::File { file_name } => ("icons/file.svg", trf("File: {file_name}", &[&file_name])),
+      SecretKind::Text => ("icons/key-round.svg", tr("commonValue").to_string()),
+      SecretKind::File { file_name } => ("icons/file.svg", trf("rowsFileFileName", &[&file_name])),
     };
     let (moved, started, ticked) = (item.name.clone(), item.name.clone(), item.name.clone());
     let (categories, current, list) = (self.secrets.categories(), item.category.clone(), cx.entity());
@@ -118,7 +118,7 @@ impl SecretsList {
       .hover(|row| row.bg(palette.hover))
       .child(
         Checkbox::new(SharedString::from(format!("secret-pick-{}", item.name)))
-          .accessibility_label(trf("Select {}", &[&item.name]))
+          .accessibility_label(trf("rowsSelect", &[&item.name]))
           .checked(selected)
           .on_click(cx.listener(move |this, checked: &bool, _, cx| this.toggle(&ticked, *checked, cx))),
       )
@@ -136,7 +136,7 @@ impl SecretsList {
               .ghost()
               .xsmall()
               .icon(Icon::empty().path("icons/x.svg"))
-              .tooltip(tr("Cancel"))
+              .tooltip(tr("commonCancel"))
               .on_click(cx.listener(|this, _, _, cx| {
                 this.renaming = None;
                 cx.notify();
@@ -158,7 +158,7 @@ impl SecretsList {
                   .ghost()
                   .xsmall()
                   .icon(Icon::empty().path("icons/x.svg"))
-                  .tooltip(tr("Cancel"))
+                  .tooltip(tr("commonCancel"))
                   .on_click(cx.listener(|this, _, _, cx| {
                     this.describing = None;
                     cx.notify();
@@ -179,29 +179,29 @@ impl SecretsList {
           .ghost()
           .xsmall()
           .icon(Icon::empty().path("icons/ellipsis.svg"))
-          .tooltip(tr("Actions"))
+          .tooltip(tr("commonActions"))
           .native_dropdown_menu(move |menu, _, cx| {
             let (rename, replace, delete) = (menu_list.clone(), menu_list.clone(), menu_list.clone());
             let (n1, n2, n3, n4, n5) = (name.clone(), name.clone(), name.clone(), name.clone(), name.clone());
             let (describe, n6) = (menu_list.clone(), name.clone());
             let mut menu = menu
               .item(
-                PopupMenuItem::new(tr("Rename"))
+                PopupMenuItem::new(tr("commonRename"))
                   .on_click(move |_, window, cx| rename.update(cx, |this, cx| this.start_rename(n1.clone(), window, cx))),
               )
               .item(
-                PopupMenuItem::new(tr("Edit description"))
+                PopupMenuItem::new(tr("commonEditDescription"))
                   .on_click(move |_, window, cx| describe.update(cx, |this, cx| this.start_describing(n6.clone(), window, cx))),
               )
               .item(
-                PopupMenuItem::new(tr("Replace value…"))
+                PopupMenuItem::new(tr("rowsReplaceValue"))
                   .on_click(move |_, window, cx| replace.update(cx, |this, cx| this.start_replace(&n2, window, cx))),
               )
-              .item(PopupMenuItem::new(tr("Copy name")).on_click(move |_, _, cx| {
+              .item(PopupMenuItem::new(tr("rowsCopyName")).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(n3.clone()));
               }))
               .separator()
-              .label(tr("Move to"));
+              .label(tr("rowsMoveTo"));
             for category in categories.iter().filter(|category| **category != current) {
               let (list, name, target) = (menu_list.clone(), moved.clone(), category.clone());
               menu = menu
@@ -209,27 +209,27 @@ impl SecretsList {
             }
             let (list_new, name_new) = (menu_list.clone(), started.clone());
             menu = menu.item(
-              PopupMenuItem::new(tr("New category…"))
+              PopupMenuItem::new(tr("rowsNewCategory"))
                 .on_click(move |_, window, cx| list_new.update(cx, |this, cx| this.start_moving(name_new.clone(), window, cx))),
             );
             if !current.is_empty() {
               let (list, name) = (menu_list.clone(), moved.clone());
-              menu =
-                menu.item(PopupMenuItem::new(tr("No category")).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_to(&name, "", cx))));
+              menu = menu
+                .item(PopupMenuItem::new(tr("commonNoCategory")).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_to(&name, "", cx))));
             }
             let menu = menu
               .separator()
-              .label(tr("Who may receive it"))
-              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Shell), tr("Shells in every trusted project"), cx))
-              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Script), tr("Scripts in every trusted project"), cx))
-              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Agent), tr("Agents in every trusted project"), cx));
+              .label(tr("rowsWhoMayReceiveIt"))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Shell), tr("rowsShellsInEveryTrustedProject"), cx))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Script), tr("rowsScriptsInEveryTrustedProject"), cx))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Agent), tr("rowsAgentsInEveryTrustedProject"), cx));
             // A project grant is listed for each trusted project: an untrusted one gets nothing even if it is ticked.
             let menu = model.read(cx).trust.projects.clone().into_iter().fold(menu, |menu, project| {
               let folder = project.file_name().map_or_else(|| project.display().to_string(), |name| name.to_string_lossy().into_owned());
-              menu.item(access_item(&menu_list, &model, &n5, Some(project), None, &trf("Everything in {folder}", &[&folder]), cx))
+              menu.item(access_item(&menu_list, &model, &n5, Some(project), None, &trf("rowsEverythingInFolder", &[&folder]), cx))
             });
             menu.separator().item(
-              PopupMenuItem::new(tr("Delete"))
+              PopupMenuItem::new(tr("commonDelete"))
                 .on_click(move |_, window, cx| delete.update(cx, |this, cx| this.confirm_delete(vec![n4.clone()], window, cx))),
             )
           }),
@@ -242,15 +242,15 @@ impl SecretsList {
     let trust = &self.model.read(cx).trust;
     let grants = trust.grants.iter().filter(|grant| grant.secret == name);
     let kinds = grants.clone().filter(|grant| grant.project.is_none()).filter_map(|grant| grant.process).map(|process| match process {
-      ProcessKind::Shell => tr("Shells"),
-      ProcessKind::Script => tr("Scripts"),
-      ProcessKind::Agent => tr("Agents"),
+      ProcessKind::Shell => tr("rowsShells"),
+      ProcessKind::Script => tr("rowsScripts"),
+      ProcessKind::Agent => tr("commonAgents"),
     });
     let mut words: Vec<String> = kinds.map(str::to_owned).collect();
     match grants.filter(|grant| grant.project.is_some()).count() {
       0 => {}
-      1 => words.push(tr("1 project").to_owned()),
-      count => words.push(trf("{count} projects", &[&count])),
+      1 => words.push(tr("rows1Project").to_owned()),
+      count => words.push(trf("rowsCountProjects", &[&count])),
     }
     words
   }
@@ -259,7 +259,7 @@ impl SecretsList {
   pub(super) fn group_header(&self, category: &str, names: Vec<String>, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let folded = self.collapsed.contains(category);
-    let title = if category.is_empty() { tr("No category").to_string() } else { category.to_owned() };
+    let title = if category.is_empty() { tr("commonNoCategory").to_string() } else { category.to_owned() };
     let key = category.to_owned();
     let count = names.len();
     let all = names.iter().all(|name| self.selected.contains(name));
@@ -270,7 +270,7 @@ impl SecretsList {
       .py_2p5()
       .child(
         Checkbox::new(SharedString::from(format!("secret-group-pick-{category}")))
-          .accessibility_label(trf("Select all in {category}", &[&category]))
+          .accessibility_label(trf("rowsSelectAllInCategory", &[&category]))
           .checked(all)
           .on_click(cx.listener(move |this, checked: &bool, _, cx| {
             for name in &names {
@@ -321,15 +321,15 @@ impl SecretsList {
         let (env, bundle, sealed) = (list.clone(), list.clone(), list.clone());
         let (env_names, bundle_names, sealed_names) = (names.clone(), names.clone(), names.clone());
         menu
-          .item(PopupMenuItem::new(tr("As encrypted bundle (values and files)")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("rowsAsEncryptedBundleValuesAndFiles")).on_click(move |_, window, cx| {
             sealed.update(cx, |this, cx| this.confirm_export(sealed_names.clone(), ExportFormat::Encrypted, window, cx))
           }))
           .item(
-            PopupMenuItem::new(tr("As .env file (values only)"))
+            PopupMenuItem::new(tr("rowsAsEnvFileValuesOnly"))
               .on_click(move |_, window, cx| env.update(cx, |this, cx| this.confirm_export(env_names.clone(), ExportFormat::Env, window, cx))),
           )
           .item(
-            PopupMenuItem::new(tr("As plain bundle (values and files)")).on_click(move |_, window, cx| {
+            PopupMenuItem::new(tr("rowsAsPlainBundleValuesAndFiles")).on_click(move |_, window, cx| {
               bundle.update(cx, |this, cx| this.confirm_export(bundle_names.clone(), ExportFormat::Bundle, window, cx))
             }),
           )
@@ -342,12 +342,12 @@ impl SecretsList {
     let theme = cx.theme().clone();
     let files = draft.items.iter().filter(|item| matches!(item.content, Content::File { .. })).count();
     let fresh = draft.items.len() - draft.conflicts;
-    let mut summary = trf("{} secret(s): {fresh} new", &[&draft.items.len(), &fresh]);
+    let mut summary = trf("rowsSecretSFreshNew", &[&draft.items.len(), &fresh]);
     if draft.conflicts > 0 {
-      summary.push_str(&trf(", {} already stored", &[&draft.conflicts]));
+      summary.push_str(&trf("rowsAlreadyStored", &[&draft.conflicts]));
     }
     if files > 0 {
-      summary.push_str(&trf(", {files} file(s)", &[&files]));
+      summary.push_str(&trf("rowsFilesFileS", &[&files]));
     }
     v_flex()
       .gap_2()
@@ -355,12 +355,12 @@ impl SecretsList {
       .rounded_md()
       .border_1()
       .border_color(palette.border)
-      .child(Label::new(trf("Import {}", &[&draft.source])).font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(trf("rowsImport", &[&draft.source])).font_weight(FontWeight::SEMIBOLD))
       .child(Label::new(summary).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       .when(draft.conflicts > 0, |panel| {
         panel.child(
           Checkbox::new("secret-import-replace")
-            .label(trf("Replace the {} that already exist (otherwise they are kept)", &[&draft.conflicts]))
+            .label(trf("rowsReplaceTheThatAlreadyExistOtherwise", &[&draft.conflicts]))
             .checked(draft.replace)
             .on_click(cx.listener(|this, checked: &bool, _, cx| {
               if let Some(draft) = this.import.as_mut() {
@@ -375,14 +375,14 @@ impl SecretsList {
           .gap_2()
           .child(
             Button::new("secret-import-run")
-              .label(tr("Import"))
+              .label(tr("commonImport"))
               .icon(Icon::empty().path("icons/download.svg"))
               .small()
               .outline()
               .disabled(self.working)
               .on_click(cx.listener(|this, _, window, cx| this.run_import(window, cx))),
           )
-          .child(Button::new("secret-import-cancel").label(tr("Cancel")).small().ghost().on_click(cx.listener(|this, _, _, cx| {
+          .child(Button::new("secret-import-cancel").label(tr("commonCancel")).small().ghost().on_click(cx.listener(|this, _, _, cx| {
             this.import = None;
             cx.notify();
           }))),
@@ -401,24 +401,22 @@ impl SecretsList {
       .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
       .child(soft_input(&self.password, cx).mask_toggle())
       .when(confirm, |panel| {
-        panel.child(soft_input(&self.password_again, cx).mask_toggle()).child(
-          Label::new(tr("The password cannot be recovered. Without it the file cannot be opened."))
-            .text_size(FONT_SIZE_SM)
-            .text_color(cx.theme().muted_foreground),
-        )
+        panel
+          .child(soft_input(&self.password_again, cx).mask_toggle())
+          .child(Label::new(tr("rowsThePasswordCannotBeRecoveredWithout")).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
       })
       .child(
         h_flex()
           .gap_2()
           .child(
             Button::new("secret-password-run")
-              .label(if confirm { tr("Choose where…") } else { tr("Unlock") })
+              .label(if confirm { tr("commonChooseWhere") } else { tr("rowsUnlock") })
               .small()
               .outline()
               .disabled(self.working)
               .on_click(cx.listener(move |this, _, window, cx| if confirm { this.seal_export(window, cx) } else { this.unlock(window, cx) })),
           )
-          .child(Button::new("secret-password-cancel").label(tr("Cancel")).small().ghost().on_click(cx.listener(|this, _, window, cx| {
+          .child(Button::new("secret-password-cancel").label(tr("commonCancel")).small().ghost().on_click(cx.listener(|this, _, window, cx| {
             (this.sealing, this.locked, this.error) = (None, None, None);
             this.clear_passwords(window, cx);
             cx.notify();
@@ -443,10 +441,10 @@ impl SecretsList {
       .rounded_md()
       .border_1()
       .border_color(palette.border)
-      .child(div().flex_1().child(Label::new(trf("{} selected", &[&names.len()])).text_color(theme.muted_foreground)))
+      .child(div().flex_1().child(Label::new(trf("rowsSelected", &[&names.len()])).text_color(theme.muted_foreground)))
       .child(
         Button::new("secret-bulk-move")
-          .label(tr("Move to"))
+          .label(tr("rowsMoveTo"))
           .icon(Icon::empty().path("icons/folder-input.svg"))
           .small()
           .outline()
@@ -458,13 +456,13 @@ impl SecretsList {
                 .item(PopupMenuItem::new(category.clone()).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, &target, cx))));
             }
             let (list, names) = (list.clone(), move_names.clone());
-            menu.item(PopupMenuItem::new(tr("No category")).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, "", cx))))
+            menu.item(PopupMenuItem::new(tr("commonNoCategory")).on_click(move |_, _, cx| list.update(cx, |this, cx| this.move_many(&names, "", cx))))
           }),
       )
-      .child(self.export_menu("secret-bulk-export", tr("Export"), names, cx))
+      .child(self.export_menu("secret-bulk-export", tr("rowsExport"), names, cx))
       .child(
         Button::new("secret-bulk-delete")
-          .label(tr("Delete"))
+          .label(tr("commonDelete"))
           .icon(Icon::empty().path("icons/trash.svg"))
           .small()
           .outline()
@@ -474,7 +472,7 @@ impl SecretsList {
             delete_list.update(cx, |this, cx| this.confirm_delete(names, window, cx));
           }),
       )
-      .child(Button::new("secret-bulk-clear").label(tr("Clear")).small().ghost().on_click(cx.listener(|this, _, _, cx| {
+      .child(Button::new("secret-bulk-clear").label(tr("commonClear")).small().ghost().on_click(cx.listener(|this, _, _, cx| {
         this.selected.clear();
         cx.notify();
       })))

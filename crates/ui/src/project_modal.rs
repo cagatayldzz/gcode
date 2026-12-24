@@ -67,8 +67,8 @@ impl ProjectModal {
     let field = |value: String, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
       cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(value))
     };
-    let name = field(project.name(), tr("Name"), window, cx);
-    let new_category = field(String::new(), tr("New category"), window, cx);
+    let name = field(project.name(), tr("commonName"), window, cx);
+    let new_category = field(String::new(), tr("commonNewCategory"), window, cx);
     let observers = [cx.observe(&name, |_, _, cx| cx.notify()), cx.observe(&new_category, |_, _, cx| cx.notify())];
     let root = project.path.clone();
     let work = cx.background_executor().spawn(async move {
@@ -134,7 +134,7 @@ impl ProjectModal {
       .iter()
       .enumerate()
       .map(|(at, listed)| {
-        let origin = if listed.from_project { tr("Project") } else { tr("Profile") };
+        let origin = if listed.from_project { tr("projectModalProject") } else { tr("commonProfile") };
         let id = SharedString::from(format!("tool-server-{origin}-{}-{}", listed.server.name, listed.server.signature()));
         h_flex()
           .gap_2()
@@ -143,13 +143,13 @@ impl ProjectModal {
             v_flex()
               .flex_1()
               .min_w_0()
-              .child(Label::new(trf("{} · {origin}", &[&listed.server.name, &origin])))
+              .child(Label::new(trf("projectModalOrigin", &[&listed.server.name, &origin])))
               .child(Label::new(listed.server.runs()).truncate().text_size(FONT_SIZE_SM).text_color(muted)),
           )
           .child(
             Button::new(id)
               .small()
-              .label(if listed.approved { tr("Allowed") } else { tr("Allow") })
+              .label(if listed.approved { tr("projectModalAllowed") } else { tr("projectModalAllow") })
               .when(listed.approved, |button| button.primary())
               .on_click(cx.listener(move |this, _, window, cx| this.toggle_server(at, window, cx))),
           )
@@ -157,12 +157,13 @@ impl ProjectModal {
       .collect();
     let file = |id: &'static str, label: String| Button::new(id).ghost().small().label(label);
     let instructions = INSTRUCTION_FILES.into_iter().map(|name| {
-      file(name, trf("Edit {name}", &[&name])).on_click(cx.listener(move |this, _, window, cx| {
+      file(name, trf("projectModalEditName", &[&name])).on_click(cx.listener(move |this, _, window, cx| {
         let project = this.saved.path.clone();
         this.leave_for(window, cx, |workspace, window, cx| workspace.edit_instructions(project, name, window, cx));
       }))
     });
-    let servers = [("tool-servers-project", tr("Edit project servers"), false), ("tool-servers-profile", tr("Edit profile servers"), true)];
+    let servers =
+      [("tool-servers-project", tr("projectModalEditProjectServers"), false), ("tool-servers-profile", tr("projectModalEditProfileServers"), true)];
     let servers = servers.into_iter().map(|(id, label, profile)| {
       file(id, label.to_string()).on_click(cx.listener(move |this, _, window, cx| {
         let project = this.saved.path.clone();
@@ -175,11 +176,11 @@ impl ProjectModal {
       .border_color(palette.border)
       .p_2()
       .gap_2()
-      .child(Label::new(tr("Tool servers")))
-      .child(Label::new(tr("A server runs only in the projects you allow it in.")).text_size(FONT_SIZE_SM).text_color(muted))
+      .child(Label::new(tr("projectModalToolServers")))
+      .child(Label::new(tr("projectModalAServerRunsOnlyInThe")).text_size(FONT_SIZE_SM).text_color(muted))
       .children(rows)
       .child(h_flex().flex_wrap().gap_1().children(servers))
-      .child(Label::new(tr("Instructions for assistants")))
+      .child(Label::new(tr("projectModalInstructionsForAssistants")))
       .child(h_flex().flex_wrap().gap_1().children(instructions))
   }
 
@@ -196,10 +197,12 @@ impl ProjectModal {
     let modal = cx.entity();
     let chosen = self.draft.category.clone();
     let categories = self.choices.categories.clone();
-    let shown =
-      categories.iter().find(|category| Some(&category.id) == chosen.as_ref()).map_or(tr("No category").to_owned(), |category| category.name.clone());
+    let shown = categories
+      .iter()
+      .find(|category| Some(&category.id) == chosen.as_ref())
+      .map_or(tr("commonNoCategory").to_owned(), |category| category.name.clone());
     let pick = Button::new("project-category").small().label(shown).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
-      let options = std::iter::once((None, tr("No category").to_owned()))
+      let options = std::iter::once((None, tr("commonNoCategory").to_owned()))
         .chain(categories.iter().map(|category| (Some(category.id.clone()), category.name.clone())));
       for (id, label) in options {
         let modal = modal.clone();
@@ -212,7 +215,7 @@ impl ProjectModal {
     let pinned = cx.entity();
     v_flex().gap_2().child(h_flex().gap_2().items_center().child(pick).child(div().flex_1().child(Input::new(&self.new_category).small()))).child(
       Switch::new("project-pinned")
-        .label(tr("Keep at the top of the navigator"))
+        .label(tr("projectModalKeepAtTheTopOfThe"))
         .checked(self.draft.pinned)
         .on_click(move |value, _, cx| Self::change(&pinned, cx, |project| project.pinned = *value)),
     )
@@ -221,7 +224,7 @@ impl ProjectModal {
   /// A switch for every assistant: off keeps it from being offered in this project.
   fn render_assistants(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let modal = cx.entity();
-    v_flex().gap_2().child(Label::new(tr("Assistants")).font_weight(FontWeight::SEMIBOLD)).children(self.choices.assistants.iter().map(
+    v_flex().gap_2().child(Label::new(tr("projectModalAssistants")).font_weight(FontWeight::SEMIBOLD)).children(self.choices.assistants.iter().map(
       |(id, name)| {
         let (modal, id) = (modal.clone(), id.clone());
         Switch::new(SharedString::from(format!("project-assistant-{id}")))
@@ -245,7 +248,7 @@ impl ProjectModal {
     let settings = self.draft.editor;
     let (tabs, endings, hard, format) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
     let tab_size =
-      Button::new("project-tab-size").small().label(trf("Tab size: {}", &[&settings.tab_size])).dropdown_caret(true).native_dropdown_menu(
+      Button::new("project-tab-size").small().label(trf("projectModalTabSize", &[&settings.tab_size])).dropdown_caret(true).native_dropdown_menu(
         move |mut menu, _, _| {
           for size in 1..=8 {
             let tabs = tabs.clone();
@@ -259,13 +262,13 @@ impl ProjectModal {
         },
       );
     let ending_name = |ending| match ending {
-      LineEndings::Preserve => tr("Keep the file's"),
+      LineEndings::Preserve => tr("projectModalKeepTheFiles"),
       LineEndings::Lf => "LF",
       LineEndings::Crlf => "CRLF",
     };
     let line_endings = Button::new("project-line-endings")
       .small()
-      .label(trf("Line endings: {}", &[&ending_name(settings.line_endings)]))
+      .label(trf("projectModalLineEndings", &[&ending_name(settings.line_endings)]))
       .dropdown_caret(true)
       .native_dropdown_menu(move |mut menu, _, _| {
         for ending in [LineEndings::Preserve, LineEndings::Lf, LineEndings::Crlf] {
@@ -280,17 +283,17 @@ impl ProjectModal {
       });
     v_flex()
       .gap_2()
-      .child(Label::new(tr("Editor")).font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("commonEditor")).font_weight(FontWeight::SEMIBOLD))
       .child(h_flex().gap_2().child(tab_size).child(line_endings))
       .child(
         Switch::new("project-hard-tabs")
-          .label(tr("Indent with tabs"))
+          .label(tr("projectModalIndentWithTabs"))
           .checked(settings.hard_tabs)
           .on_click(move |value, _, cx| Self::change(&hard, cx, |project| project.editor.hard_tabs = *value)),
       )
       .child(
         Switch::new("project-format-on-save")
-          .label(tr("Format on save"))
+          .label(tr("projectModalFormatOnSave"))
           .checked(settings.format_on_save)
           .on_click(move |value, _, cx| Self::change(&format, cx, |project| project.editor.format_on_save = *value)),
       )
@@ -301,25 +304,27 @@ impl ProjectModal {
     let look = avatar_look(&self.draft, false, cx);
     let modal = cx.entity();
     let current = self.draft.icon.clone();
-    let pencil =
-      Button::new("project-icon").ghost().xsmall().icon(Icon::empty().path("icons/pencil.svg")).tooltip(tr("Choose an icon")).native_dropdown_menu(
-        move |mut menu, _, _| {
-          for (icon, label) in std::iter::once((None, tr("First letter"))).chain(PROJECT_ICONS.iter().map(|icon| (Some(*icon), *icon))) {
-            let (modal, chosen) = (modal.clone(), icon.map(str::to_string));
-            let mut item = PopupMenuItem::new(label).checked(current.as_deref() == icon);
-            if let Some(path) = icon.and_then(icon_path) {
-              item = item.icon(Icon::empty().path(path));
-            }
-            menu = menu.item(item.on_click(move |_, _, cx| {
-              modal.update(cx, |this, cx| {
-                this.draft.icon = chosen.clone();
-                cx.notify();
-              })
-            }));
+    let pencil = Button::new("project-icon")
+      .ghost()
+      .xsmall()
+      .icon(Icon::empty().path("icons/pencil.svg"))
+      .tooltip(tr("projectModalChooseAnIcon"))
+      .native_dropdown_menu(move |mut menu, _, _| {
+        for (icon, label) in std::iter::once((None, tr("projectModalFirstLetter"))).chain(PROJECT_ICONS.iter().map(|icon| (Some(*icon), *icon))) {
+          let (modal, chosen) = (modal.clone(), icon.map(str::to_string));
+          let mut item = PopupMenuItem::new(label).checked(current.as_deref() == icon);
+          if let Some(path) = icon.and_then(icon_path) {
+            item = item.icon(Icon::empty().path(path));
           }
-          menu
-        },
-      );
+          menu = menu.item(item.on_click(move |_, _, cx| {
+            modal.update(cx, |this, cx| {
+              this.draft.icon = chosen.clone();
+              cx.notify();
+            })
+          }));
+        }
+        menu
+      });
     div()
       .relative()
       .flex_none()
@@ -363,21 +368,21 @@ impl Render for ProjectModal {
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
     // The avatar beside the name and the folder, and under them what the repository says.
     let named = h_flex().gap_4().items_start().child(self.render_avatar(cx)).child(
-      v_flex().flex_1().min_w_0().gap_1p5().child(field(tr("Name"), muted, Input::new(&self.name).border_color(palette.border))).child(
+      v_flex().flex_1().min_w_0().gap_1p5().child(field(tr("commonName"), muted, Input::new(&self.name).border_color(palette.border))).child(
         h_flex()
           .gap_1()
           .items_center()
           .child(Label::new(display_path(&self.draft.path)).min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted))
-          .child(Clipboard::new("project-copy-path").value(self.draft.path.display().to_string()).tooltip(tr("Copy path"))),
+          .child(Clipboard::new("project-copy-path").value(self.draft.path.display().to_string()).tooltip(tr("commonCopyPath"))),
       ),
     );
     let identity = v_flex().gap_3().child(named).child(
       h_flex()
         .gap_2()
         .children(self.standing.branch.clone().map(chip))
-        .when(self.standing.changed > 0, |chips| chips.child(chip(tr("Uncommitted changes").to_string())))
+        .when(self.standing.changed > 0, |chips| chips.child(chip(tr("projectModalUncommittedChanges").to_string())))
         .when(self.standing.remotes > 0, |chips| {
-          chips.child(chip(trf("{} remote{s}", &[&self.standing.remotes, &(if self.standing.remotes == 1 { "" } else { "s" })])))
+          chips.child(chip(trf("projectModalRemoteS", &[&self.standing.remotes, &(if self.standing.remotes == 1 { "" } else { "s" })])))
         }),
     );
     let actions = card()
@@ -391,12 +396,12 @@ impl Render for ProjectModal {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/undo-2.svg"))
-              .label(tr("Reset to defaults"))
+              .label(tr("projectModalResetToDefaults"))
               .disabled(at_defaults)
               .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))),
           )
           .child(div().flex_1())
-          .when(at_defaults, |row| row.child(note(tr("At defaults")))),
+          .when(at_defaults, |row| row.child(note(tr("projectModalAtDefaults")))),
       )
       .child(
         h_flex()
@@ -410,7 +415,7 @@ impl Render for ProjectModal {
               .ghost()
               .small()
               .icon(IconName::Delete)
-              .label(trf("Remove from {}…", &[&ws_product::NAME]))
+              .label(trf("projectModalRemoveFrom", &[&ws_product::NAME]))
               .text_color(cx.theme().danger)
               .on_click(cx.listener(|this, _, window, cx| {
                 window.close_dialog(cx);
@@ -419,12 +424,19 @@ impl Render for ProjectModal {
               })),
           )
           .child(div().flex_1())
-          .child(note(tr("Files stay on disk"))),
+          .child(note(tr("projectModalFilesStayOnDisk"))),
       );
     v_flex()
-      .child(h_flex().px_4().py_3().items_center().child(Label::new(tr("Project settings")).flex_1().font_weight(FontWeight::SEMIBOLD)).child(
-        Button::new("project-close").tooltip(tr("Close")).ghost().xsmall().icon(IconName::Close).on_click(|_, window, cx| window.close_dialog(cx)),
-      ))
+      .child(
+        h_flex().px_4().py_3().items_center().child(Label::new(tr("commonProjectSettings")).flex_1().font_weight(FontWeight::SEMIBOLD)).child(
+          Button::new("project-close")
+            .tooltip(tr("commonClose"))
+            .ghost()
+            .xsmall()
+            .icon(IconName::Close)
+            .on_click(|_, window, cx| window.close_dialog(cx)),
+        ),
+      )
       .child(
         div().id("project-modal-body").max_h(rems(30.)).overflow_y_scroll().child(
           v_flex()
@@ -447,12 +459,14 @@ impl Render for ProjectModal {
           .justify_end()
           .border_t_1()
           .border_color(palette.border)
-          .child(Button::new("project-cancel").small().label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-          .child(Button::new("project-save").primary().small().label(tr("Save")).disabled(!changed).on_click(cx.listener(|this, _, window, cx| {
-            let (edited, category) = (this.edited(cx), this.new_category.read(cx).value().to_string());
-            let _ = this.workspace.update(cx, |workspace, cx| workspace.save_project(edited, &category, cx));
-            window.close_dialog(cx);
-          }))),
+          .child(Button::new("project-cancel").small().label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(Button::new("project-save").primary().small().label(tr("commonSave")).disabled(!changed).on_click(cx.listener(
+            |this, _, window, cx| {
+              let (edited, category) = (this.edited(cx), this.new_category.read(cx).value().to_string());
+              let _ = this.workspace.update(cx, |workspace, cx| workspace.save_project(edited, &category, cx));
+              window.close_dialog(cx);
+            },
+          ))),
       )
   }
 }

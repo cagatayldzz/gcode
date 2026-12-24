@@ -100,16 +100,16 @@ impl LanguageServers {
     let found = self.found.as_ref().map(|found| found.get(family).cloned());
     // The project's own TypeScript server and the bundled one are found per project, so their absence here says little.
     let state = match (&found, running) {
-      (_, 1..) => trf("Running for {running} project folder{s}.", &[&running, &(if running == 1 { "" } else { "s" })]),
-      (None, _) => tr("Looking for the program…").to_owned(),
-      (Some(Some(program)), _) => trf("Ready: {}", &[&display_path(program)]),
-      (Some(None), _) if family == "typescript" => {
-        tr("No global server. A project's own or the bundled server is used when there is one.").to_owned()
-      }
-      (Some(None), _) => trf("Not found. Install it with: {}", &[&adapter.install]),
+      (_, 1..) => trf("languageServersRunningForRunningProjectFolderS", &[&running, &(if running == 1 { "" } else { "s" })]),
+      (None, _) => tr("languageServersLookingForTheProgram").to_owned(),
+      (Some(Some(program)), _) => trf("languageServersReady", &[&display_path(program)]),
+      (Some(None), _) if family == "typescript" => tr("languageServersNoGlobalServerAProjectsOwn").to_owned(),
+      (Some(None), _) => trf("languageServersNotFoundInstallItWith", &[&adapter.install]),
     };
-    let broken =
-      chosen.as_ref().filter(|path| self.missing.contains(*path)).map(|path| trf("The chosen program {} does not exist.", &[&display_path(path)]));
+    let broken = chosen
+      .as_ref()
+      .filter(|path| self.missing.contains(*path))
+      .map(|path| trf("languageServersTheChosenProgramDoesNotExist", &[&display_path(path)]));
     let store = Store(self.model.clone());
     let reset = Store(self.model.clone());
     h_flex()
@@ -144,7 +144,7 @@ impl LanguageServers {
                 .small()
                 .ghost()
                 .icon(Icon::empty().path("icons/copy.svg"))
-                .tooltip(tr("Copy install command"))
+                .tooltip(tr("languageServersCopyInstallCommand"))
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(adapter.install.to_owned()))),
             )
           })
@@ -153,21 +153,23 @@ impl LanguageServers {
               .small()
               .ghost()
               .icon(Icon::empty().path("icons/folder-open.svg"))
-              .tooltip(tr("Choose program…"))
+              .tooltip(tr("languageServersChooseProgram"))
               .on_click(cx.listener(move |this, _, _, cx| this.choose_program(family, cx))),
           )
           .when(chosen.is_some(), |actions| {
-            actions.child(Button::new(SharedString::from(format!("server-default-{family}"))).small().ghost().label(tr("Use default")).on_click(
-              move |_, _, cx| {
-                reset.update(cx, |preferences| {
-                  preferences.language_server_programs.remove(family);
-                })
-              },
-            ))
+            actions.child(
+              Button::new(SharedString::from(format!("server-default-{family}"))).small().ghost().label(tr("languageServersUseDefault")).on_click(
+                move |_, _, cx| {
+                  reset.update(cx, |preferences| {
+                    preferences.language_server_programs.remove(family);
+                  })
+                },
+              ),
+            )
           })
           .child(
             Switch::new(SharedString::from(format!("server-enabled-{family}")))
-              .accessibility_label(trf("Enable {family}", &[&family]))
+              .accessibility_label(trf("languageServersEnableFamily", &[&family]))
               .checked(enabled)
               .on_click(move |value, _, cx| {
                 let on = *value;
@@ -202,7 +204,7 @@ impl Render for LanguageServers {
           .small()
           .outline()
           .icon(Icon::empty().path("icons/refresh-cw.svg"))
-          .label(tr("Restart language servers"))
+          .label(tr("languageServersRestartLanguageServers"))
           .on_click(cx.listener(move |this, _, window, cx| {
             workspace.update(cx, |workspace, cx| workspace.restart_language_servers(window, cx));
             this.look_up(cx);
