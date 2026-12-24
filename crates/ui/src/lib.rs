@@ -188,11 +188,6 @@ actions!(
     ToggleActivityLog,
     // Opens the window of a new conversation that belongs to no project.
     NewThread,
-    NextApproval,
-    PreviousApproval,
-    ApproveConversation,
-    OpenApproval,
-    CloseDrawer,
     // Puts away the picture shown large over the window.
     CloseImagePreview,
     ClearThreadSelection,

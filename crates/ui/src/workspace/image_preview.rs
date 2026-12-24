@@ -68,9 +68,10 @@ impl Workspace {
           .bg(gpui_kit::black().opacity(0.8))
           .cursor_pointer()
           // The box has the same share of every window; the picture fits inside it without being cut.
-          .child(
-            div().w(relative(PICTURE_SHARE)).h(relative(PICTURE_SHARE)).child(img(shown.path.clone()).size_full().object_fit(ObjectFit::Contain)),
-          )
+          // The picture is taken out of the flow: in it, `img` sizes its height from its own proportions and runs past the window.
+          .child(div().relative().w(relative(PICTURE_SHARE)).h(relative(PICTURE_SHARE)).child(
+            img(shown.path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).id("image-preview-picture").test_support(),
+          ))
           .child(
             div().absolute().top_4().right_4().child(
               Button::new("image-preview-close")

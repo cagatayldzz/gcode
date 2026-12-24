@@ -73,7 +73,6 @@ use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowP
 
 mod accounts;
 mod activity;
-mod approvals;
 mod automations;
 // Keeps track of bases that fell behind `origin` and of pull requests that conflict.
 mod base_state;
@@ -557,13 +556,10 @@ pub struct Workspace {
   _chat_sync: Option<Task<()>>,
   /// Looks at the schedule of the automations once a minute.
   _automations: Option<Task<()>>,
-  /// The activity list has the main area, with what it is narrowed to.
-  activity_open: bool,
   /// The Automations page takes the main area.
   automations_open: bool,
   /// That page, made when it is first shown: its search field needs a window.
   automations_page: Option<Entity<crate::automations_page::AutomationsPage>>,
-  activity_search: Entity<InputState>,
   /// The search field over the column of projects and threads.
   navigator_search: Entity<InputState>,
   /// The project menu under the folders button of the title band is open.
@@ -585,19 +581,8 @@ pub struct Workspace {
   /// The last change of a conversation's place, offered in a notification to be taken back for a few seconds.
   navigator_undo: Option<navigator::Undo>,
   _navigator_undo_expiry: Option<Task<()>>,
-  activity_projects: HashSet<PathBuf>,
-  activity_programs: HashSet<SharedString>,
-  activity_folded: HashSet<ws_conversation::Status>,
-  /// How many finished conversations the Activity page lists.
-  activity_done_shown: usize,
   /// The open issues of each project as the project menu shows them, with when they were last asked.
   issue_counts: std::collections::HashMap<PathBuf, (std::time::Instant, Option<SharedString>)>,
-  /// The card of the approval queue the keyboard is on; `None` is the first.
-  activity_selected: Option<SharedString>,
-  /// The keyboard's place on the Activity page.
-  activity_focus: FocusHandle,
-  /// The row whose conversation is shown in the drawer of the activity list.
-  activity_drawer: Option<SharedString>,
   /// The branch of each open project that is not the one shown.
   project_branches: HashMap<PathBuf, String>,
   /// The commit box: the first line is the summary, the rest the description.
@@ -864,8 +849,6 @@ pub struct Workspace {
   adopted_terminals: std::collections::HashSet<PathBuf>,
   /// The changes and the code shown inside the panel at the right.
   side_views: side_views::SideViews,
-  /// The status chosen in the list of the Activity page; `None` shows every one.
-  activity_status: Option<ws_conversation::Status>,
   _terminal_subscriptions: Vec<Subscription>,
   /// The welcome screen is drawn instead of the workspace.
   welcome_open: bool,

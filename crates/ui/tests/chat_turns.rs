@@ -517,7 +517,7 @@ fn click_at(window: &mut gpui_kit::Window, point: gpui_kit::Point<gpui_kit::Pixe
   window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
 }
 
-/// Opens a window on a saved conversation whose change still waits, from its card on the Activity page.
+/// Opens a window on a saved conversation whose change still waits, from its card in the thread column.
 fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppContext) {
   let mut conversation = ws_conversation::Conversation::new(desk.project.clone(), desk.project.clone(), assistant);
   // Only a conversation with something said is listed.
@@ -540,14 +540,11 @@ fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppCo
   draw(cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-"));
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
     let point = card.expect("the card of the conversation").bounds().center();
     click_at(window, point, cx);
   })
   .unwrap();
-  draw(cx);
-  // Until the drawer has slid in, its box is outside the window.
-  cx.executor().advance_clock(Duration::from_millis(250));
   draw(cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);

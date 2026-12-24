@@ -250,8 +250,6 @@ pub(crate) struct Chat {
   pub(crate) move_waits: bool,
   /// How often in a row the app asked for such a fix by itself, so that one which never succeeds reaches the user.
   pub(crate) fixes: u8,
-  /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
-  pub(crate) drawer_actions: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
   outputs_open: bool,
   sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
@@ -446,7 +444,6 @@ impl Chat {
       resolving: None,
       move_waits: false,
       fixes: 0,
-      drawer_actions: None,
       outputs_open: false,
       sources_all: false,
       generation: 0,
