@@ -111,3 +111,27 @@ A target can be considered only when all of these hold in two separate benchmark
 
 and every test passes, the application starts without a crash report, and every LLVM fallback is understood. Both tools take the
 same `Cargo.toml`, but they do not apply the same link-time optimization (see Compatibility), so the runtime limit is not optional.
+
+## Artifact validation
+
+**Actions → Forge validate** (`.github/workflows/forge-validate.yml`, started by hand) builds the standard and the Forge artifacts
+of one commit on each target and applies these gates to the Forge ones. A failed step fails the job, and a failed job blocks the
+target.
+
+| Release gate | What the workflow does |
+| --- | --- |
+| Tests | the release-profile tests with `forge test`: the full workspace on macOS, the core packages on Linux |
+| Startup and crashes | starts the built application and requires that it stays up and writes no crash report (X11 and Wayland on Linux) |
+| Native dependencies | the same dynamic libraries and macOS minimum version as the standard build (`compare-artifacts.sh`) |
+| Packaging and updater | `release.sh package`, with the same file list in the archive as the standard one |
+| Signing | an ad-hoc signature with the hardened runtime verifies |
+| Runtime performance | every benchmark case within 1.10 of the standard build on the same runner (`compare-benchmarks.sh`) |
+
+**Not covered:** Developer ID signing, notarization, Gatekeeper and a real self-update of a Forge-built macOS app. They need the
+signing secrets, which must not be given to a job that runs an unvetted compiler. Before a macOS target can be validated, that
+needs a decision: for example, a separate signing job that receives only the finished bundle. Also not covered: the Linux
+interface tests (the release does not run them either) and Windows.
+
+The archives are uploaded as `experimental-forge-*` workflow artifacts, kept for 7 days, and are never attached to a release.
+
+**Results: none yet.** The workflow has not been run.

@@ -99,7 +99,8 @@ compile() {
   local profile_flags=()
   [[ "$configuration" == release ]] && profile_flags=(--release)
 
-  cargo build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
+  # BUILD_TOOL=forge is for the experimental validation workflow only (docs/forge.md); everything else builds with cargo.
+  "${BUILD_TOOL:-cargo}" build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.

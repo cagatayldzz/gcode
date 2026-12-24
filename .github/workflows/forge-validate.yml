@@ -1,0 +1,115 @@
+# The release gates applied to Forge-built artifacts (docs/forge.md): tests, application startup, linked libraries, packaging and
+# runtime speed against the standard build of the same commit. Started by hand only. Nothing is published and no secret is given
+# to a job: Forge is unvetted code, so signing with the Developer ID and notarization are not exercised here.
+
+name: Forge validate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Any well-formed tag: the archives are only compared and kept as artifacts.
+  RELEASE_TAG: v0.0.0
+
+jobs:
+  validate:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: macOS arm64, runner: macos-15, scope: full }
+          - { label: Linux x86_64, runner: ubuntu-24.04, scope: core }
+          - { label: Linux aarch64, runner: ubuntu-24.04-arm, scope: core }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/forge-setup
+      - name: Install the desktop services
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/ci/install-linux-libraries.sh xvfb xauth weston mesa-vulkan-drivers gnome-keyring dbus
+
+      # The standard build and its package come first and are kept aside, for the comparisons.
+      - name: Build and package with the standard compiler
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            bash scripts/build/app.sh release --build
+          else
+            cargo build --locked --release -p ws-desktop
+          fi
+          bash scripts/release/release.sh package
+          mkdir -p standard
+          cp target/release/ws-desktop standard/
+          mv dist/*.zip dist/*.tar.gz standard/ 2>/dev/null || true
+          rm -rf dist target/release
+      - name: Build and package with Forge
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            BUILD_TOOL=forge bash scripts/build/app.sh release --build 2>&1 | tee forge-build.log
+          else
+            forge build --locked --release -p ws-desktop 2>&1 | tee forge-build.log
+          fi
+          bash scripts/ci/forge/report-fallbacks.sh forge-build.log >>"$GITHUB_STEP_SUMMARY"
+          bash scripts/release/release.sh package
+
+      - name: Compare the linked libraries and the archive contents
+        shell: bash
+        run: |
+          bash scripts/ci/forge/compare-artifacts.sh standard/ws-desktop target/release/ws-desktop | tee -a "$GITHUB_STEP_SUMMARY"
+          # The updater expects the layout of the standard archive.
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            diff <(zipinfo -1 standard/*.zip | sort) <(zipinfo -1 dist/*.zip | sort)
+          else
+            diff <(tar -tzf standard/*.tar.gz | sort) <(tar -tzf dist/*.tar.gz | sort)
+          fi
+      # An ad-hoc signature with the hardened runtime: the executable can be sealed and verified. It does not replace Developer ID
+      # signing and notarization.
+      - name: Verify that the bundle can be sealed
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app="dist/$(bash scripts/lib/product.sh name).app"
+          codesign --force --deep --sign - --options runtime "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      - name: Start the Forge-built app
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            name="$(bash scripts/lib/product.sh name)"
+            bash scripts/ci/smoke-launch.sh "dist/$name.app/Contents/MacOS/$name"
+          else
+            dbus-run-session -- bash scripts/ci/test-linux-desktop.sh target/release/ws-desktop
+          fi
+      - name: Run the tests with Forge
+        shell: bash
+        env:
+          BUILD_TOOL: forge
+          CI_CARGO_FLAGS: --locked --release
+        run: bash scripts/ci/test-workspace.sh ${{ matrix.scope }}
+
+      # The suite lives in the interface package, whose system libraries every runner here has.
+      - name: Compare the runtime benchmarks
+        shell: bash
+        run: |
+          cargo bench --locked -p ws-ui --bench performance | tee benchmarks-standard.csv
+          forge bench --locked -p ws-ui --bench performance | tee benchmarks-forge.csv
+          bash scripts/ci/forge/compare-benchmarks.sh benchmarks-standard.csv benchmarks-forge.csv | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: experimental-forge-${{ matrix.runner }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            benchmarks-*.csv
+            forge-build.log
+          retention-days: 7
