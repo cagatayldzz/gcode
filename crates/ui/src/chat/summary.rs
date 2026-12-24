@@ -4,7 +4,7 @@ use super::{Chat, ChatEvent};
 use crate::components::KeyboardStop as _;
 use crate::strings::{tr, trf};
 use crate::{
-  components::{action_rows, server_rows, side_card, CardAct},
+  components::{actions_section, server_rows, side_card, CardAct},
   mentions::mentions,
   menu::MenuOnRightClick as _,
   theme::{colors, FONT_SIZE_SM},
@@ -239,12 +239,7 @@ impl Chat {
     });
     // Each group of rows stands under a quiet word for what it is.
     let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
-    let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption(tr("Actions"))).children(action_rows(
-      &self.actions,
-      self.saved_actions,
-      act,
-      cx,
-    ));
+    let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(actions_section(&self.actions, self.saved_actions, act, cx));
     let middle =
       v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption(tr("Repository"))).children(own).children(checked_out).child(
         Self::summary_row("summary-changes".into(), "icons/file-diff.svg", tr("Changes").to_string(), cx)
