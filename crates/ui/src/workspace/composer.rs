@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::assistants::configured;
-use crate::components::{action_rows, layout_switch, server_rows, side_card, status_mark, CardAct};
+use crate::components::{actions_section, layout_switch, server_rows, side_card, status_mark, CardAct};
 use crate::menu::MenuButton as _;
 use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
@@ -861,7 +861,7 @@ impl Workspace {
     let (actions, saved) = self.actions_of(&root);
     Some(
       side_card(cx)
-        .child(section(tr("Actions")).children(action_rows(&actions, saved, act.clone(), cx)))
+        .child(v_flex().p_1p5().child(actions_section(&actions, saved, act.clone(), cx)))
         .children(branch.map(|branch| section(tr("Repository")).border_t_1().child(branch).children(name)))
         .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
     )
