@@ -5,17 +5,17 @@ set -euo pipefail
 
 cache_dir="$1"
 destination="$2"
-version=7.0.2
+version=7.1.2
 
 # Pin each published archive to the registry's SHA-512 integrity value.
 case "$(uname -m)" in
   arm64)
     arch=arm64
-    checksum=828c336abf4cc12fda456a7a7f76b8294ab34630198ceb2618d08ce8b713817ba6f9d05f82c05530df8082f38209b82e5f289c93a2c986906ccf131e6c9f2cc8
+    checksum=44e56087c76d8a9a1910f17ff624f42978e649862a12f264134959d38842397b8933b69a664fdcaa8ae48d34f14e0e5f94d3668139229c830a2eca3bc6ca9000
     ;;
   x86_64)
     arch=x64
-    checksum=499f716489ea02936534673db345b5552b24b5848e7bd705a8d388aa63751acf129a48ca65816dd35ec6e15c0fc404889ce0ee01d6d35bbb1788551ff3ddd180
+    checksum=33a958a8ffd1464fd1eea842d7fd70e76f536bd8fec4f98f0b4ed556a25f7cf443712795ea06a916edf3ea4a63bfca6de43dee9238e89c6ece67eea569ae00f5
     ;;
   *)
     echo "No bundled TypeScript language server is available for this architecture." >&2
