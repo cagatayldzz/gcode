@@ -81,3 +81,33 @@ pinned release with `scripts/ci/forge/install.sh`, runs `forge doctor` and `forg
 lists the fallbacks. The job has no secrets and uploads only its log.
 
 Do not run Forge on a machine with signing keys or credentials: it is unvetted third-party code.
+
+## Benchmark
+
+**Actions → Forge benchmark** (`.github/workflows/forge-benchmark.yml`, started by hand) compares the two tools on one commit, one
+runner and one `Cargo.toml` per target:
+
+- **cold**: an empty target directory, and for Forge an empty store;
+- **warm**: what each tool's CI cache would hold (Cargo's target directory, Forge's store with a new target directory) after a
+  comment was added to every workspace library, so that both compile the workspace again and reuse the dependencies.
+
+Each is repeated (3 times by default) with the tool order alternating. The job summary has the medians of build time, CPU time,
+peak memory of the largest process and executable size, every LLVM fallback, and the result of the core tests in the release
+profile with each tool. The raw rows are kept as an artifact. `scripts/ci/forge/benchmark.sh` does the measuring.
+
+**Results: none yet.** The workflow has not been run.
+
+## Adoption thresholds
+
+A target can be considered only when all of these hold in two separate benchmark runs, and in the validation of the artifacts:
+
+| Measure (median, Forge / Cargo) | Limit |
+| --- | ---: |
+| Warm release build time | at most 0.75 |
+| Cold release build time | at most 1.10 |
+| Peak memory | at most 1.25 |
+| Executable size | at most 1.10 |
+| Runtime benchmark, each case | at most 1.10 |
+
+and every test passes, the application starts without a crash report, and every LLVM fallback is understood. Both tools take the
+same `Cargo.toml`, but they do not apply the same link-time optimization (see Compatibility), so the runtime limit is not optional.

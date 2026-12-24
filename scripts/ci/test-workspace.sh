@@ -44,7 +44,8 @@ read -r -a flags <<<"${CI_CARGO_FLAGS:---locked}"
 case "${2:-test}" in
   check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
   lint) cargo clippy "${flags[@]}" "${selection[@]}" --all-targets -- -D warnings ;;
-  test) cargo test "${flags[@]}" "${selection[@]}" ;;
+  # BUILD_TOOL=forge runs the same tests in the experimental Forge workflows.
+  test) "${BUILD_TOOL:-cargo}" test "${flags[@]}" "${selection[@]}" ;;
   # Only that it compiles: what the oldest supported compiler is asked.
   check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
   # The tests with generated input; PROPTEST_CASES says how many cases each tries.
