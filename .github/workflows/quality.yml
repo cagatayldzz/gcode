@@ -43,6 +43,28 @@ jobs:
           name: coverage
           path: coverage.lcov
 
+  # The interface packages need the macOS frameworks, so they are measured apart from the core ones.
+  interface-coverage:
+    name: Coverage / interface
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: Measure the coverage of the interface packages
+        shell: bash
+        run: |
+          bash scripts/ci/test-workspace.sh interface coverage | tee summary.txt
+          { echo '```'; cat summary.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-interface
+          path: coverage.lcov
+
   fuzz:
     name: Fuzz
     runs-on: ubuntu-24.04
