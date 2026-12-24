@@ -1,5 +1,6 @@
-//! The branch of a conversation, from its first commit to the merge. Every conversation has a branch of its own, whose name (after the
-//! project) is kept for it from the start. When a turn ends its work is committed there, unless the preference `branch_after_turn` is
+//! The branch of a conversation, from its first commit to the merge. A conversation that changes code has a branch of its own, whose
+//! name (after the project) is kept for it from its first change; one that only talks has none. When a turn ends its work is
+//! committed there, unless the preference `branch_after_turn` is
 //! off. With `merge_after_turn` the commit is pushed, its pull request opened and merged without being asked. Otherwise the user
 //! approves twice. First the changed code: what is left is committed, the branch is pushed to `origin` and a pull
 //! request is opened. Then the pull request, which the hosting service merges into the base. The app never commits to the local base.
@@ -266,7 +267,7 @@ const MERGE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 
 impl Workspace {
   /// The branch names of every conversation, so that no two get the same one.
-  fn taken_branches(&self, cx: &App) -> Vec<String> {
+  pub(super) fn taken_branches(&self, cx: &App) -> Vec<String> {
     let names = self.chats.iter().flat_map(|chat| {
       let conversation = &chat.read(cx).conversation;
       [conversation.branch.as_ref().map(|branch| branch.name.clone()), conversation.branch_name.clone()]
@@ -322,7 +323,7 @@ impl Workspace {
     ws_git::project_code(&entry.map_or_else(|| Project::new(project.to_owned()).name(), Project::name))
   }
 
-  /// Keeps a branch name for every conversation that has none yet, the oldest first. One after the other, since each name depends on
+  /// Keeps a branch name for every conversation that changed code and has none yet, the oldest first. One after the other, since each name depends on
   /// those before it; a conversation outside a repository is passed over. Conversations added meanwhile have their turn too.
   pub(super) fn keep_branch_names(&mut self, cx: &mut Context<Self>) {
     if self.naming_branches.is_some() {
@@ -334,7 +335,7 @@ impl Workspace {
         let next = this.update(cx, |this, cx| {
           let waiting = this.chats.iter().filter(|chat| {
             let conversation = &chat.read(cx).conversation;
-            conversation.own_branch().is_none() && !passed.contains(&conversation.id)
+            conversation.needs_branch_name() && !passed.contains(&conversation.id)
           });
           let next = waiting.min_by_key(|chat| chat.read(cx).conversation.updated).cloned();
           // Cleared in the same step that finds nothing left, so that a conversation added next starts a new round.
@@ -354,7 +355,7 @@ impl Workspace {
         let kept = this.update(cx, |_, cx| {
           let _ = chat.update(cx, |chat, cx| {
             // Its work may have been committed while the name was looked for.
-            if chat.conversation.own_branch().is_none() {
+            if chat.conversation.branch.is_none() && chat.conversation.branch_name.is_none() {
               chat.keep_branch_name(name, cx);
             }
           });
