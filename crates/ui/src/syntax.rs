@@ -232,30 +232,12 @@ fn github_syntax(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
   }
 }
 
-/// The code colors of the Carbon themes, over [`apply_palette`]: GitHub Dark and GitHub Light, which Synara highlights code with.
+/// The keyword, function, string and comment colors of the Carbon themes, over [`apply_palette`].
 pub(crate) fn apply_carbon(syntax: &mut SyntaxColors, dark: bool) {
-  let (keyword, function, string, literal, comment, tag) =
-    if dark { (0xf97583, 0xb392f0, 0x9ecbff, 0x79b8ff, 0x6a737d, 0x85e89d) } else { (0xd73a49, 0x6f42c1, 0x032f62, 0x005cc5, 0x6a737d, 0x22863a) };
+  let (keyword, function, string, comment) = if dark { (0xd19dff, 0x9eb1ff, 0x3dd68c, 0x818181) } else { (0x8e4ec6, 0x3e63dd, 0x18794e, 0xa1a1aa) };
   syntax.keyword = syntax_color(hex(keyword));
-  syntax.preproc = syntax.keyword;
-  syntax.operator = syntax.keyword;
-  // Declared names share one color: functions, types, classes and markup attributes.
   syntax.function = syntax_color(hex(function));
-  syntax.type_ = syntax.function;
-  syntax.constructor = syntax.function;
-  syntax.attribute = syntax.function;
   syntax.string = syntax_color(hex(string));
-  syntax.string_escape = syntax.string;
-  syntax.string_regex = syntax.string;
-  syntax.string_special = syntax.string;
-  syntax.string_special_symbol = syntax.string;
-  syntax.link_uri = syntax.string;
-  let literal = syntax_color(hex(literal));
-  syntax.boolean = literal;
-  syntax.constant = literal;
-  syntax.number = literal;
-  syntax.property = literal;
-  syntax.tag = syntax_color(hex(tag));
   syntax.comment = syntax_color(hex(comment));
   syntax.comment_doc = syntax.comment;
 }

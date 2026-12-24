@@ -126,7 +126,7 @@ pub enum PaletteChoice {
   /// The GitHub Default colors.
   #[default]
   GitHub,
-  /// Near-black or white with an orange accent: Carbon Light and Carbon Dark.
+  /// Neutral grays: Carbon Light and Carbon Dark.
   Carbon,
   /// The product's own colors: near-black and white surfaces with a blue accent.
   Own,
