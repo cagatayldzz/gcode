@@ -130,12 +130,13 @@ impl Chat {
     let heading = |title: &'static str| h_flex().px_2().h_8().items_center().child(Label::new(title).flex_1().text_color(muted));
     let note = |text: &'static str| div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child(text);
 
+    // Outputs is left out altogether until the assistant has written a file: an empty list has nothing to open.
     let written = self.conversation.written_files();
-    let outputs_empty = written.is_empty();
-    let chevron = if self.outputs_open { IconName::ChevronDown } else { IconName::ChevronRight };
-    let mut outputs = v_flex().child(
-      h_flex()
+    let outputs = (!written.is_empty()).then(|| {
+      let chevron = if self.outputs_open { IconName::ChevronDown } else { IconName::ChevronRight };
+      let toggle = h_flex()
         .id("summary-outputs")
+        .test_support()
         .px_2()
         .h_8()
         .gap_1()
@@ -146,14 +147,10 @@ impl Chat {
         .on_click(cx.listener(|this, _, _, cx| {
           this.outputs_open = !this.outputs_open;
           cx.notify();
-        })),
-    );
-    if self.outputs_open {
-      if written.is_empty() {
-        outputs = outputs.child(note("No files written yet."));
-      }
-      outputs = outputs.children(written.into_iter().map(|path| self.file_row("output", path, "icons/file-text.svg", cx)));
-    }
+        }));
+      let files = self.outputs_open.then(|| written.into_iter().map(|path| self.file_row("output", path, "icons/file-text.svg", cx)));
+      v_flex().child(toggle).children(files.into_iter().flatten())
+    });
 
     let given = self.sources(cx);
     let add = Button::new("summary-attach")
@@ -255,8 +252,8 @@ impl Chat {
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
     );
     // The files the assistant wrote and the files it was given, when there are any, under the rows.
-    let files = (!outputs_empty || total > 0)
-      .then(|| v_flex().id("summary-body").p_1p5().gap_1p5().border_t_1().border_color(palette.border).child(outputs).child(sources));
+    let files = (outputs.is_some() || total > 0)
+      .then(|| v_flex().id("summary-body").p_1p5().gap_1p5().border_t_1().border_color(palette.border).children(outputs).child(sources));
     // The session and the context come first, as the figure in the header promises.
     let session = self.render_session_card(cx);
     div()
