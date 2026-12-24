@@ -8,8 +8,11 @@ use crate::{
   chat::Chat,
   trust_gate::Permission,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use ws_conversation::{Conversation, Limits};
+use std::{
+  sync::OnceLock,
+  time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use ws_conversation::{Conversation, Item, Limits};
 use ws_storage::Automation;
 
 /// The id of the extension in `extensions/automations` that switches this feature on.
@@ -18,9 +21,22 @@ const EXTENSION: &str = "automations";
 /// How often the schedule is looked at.
 const TICK: Duration = Duration::from_secs(60);
 
+/// Seconds since the epoch.
+fn now() -> u64 {
+  SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
+}
+
+/// When this run of the app began to look after automations: runs older than that have nobody left to report on them.
+fn started_at() -> u64 {
+  static STARTED: OnceLock<u64> = OnceLock::new();
+  *STARTED.get_or_init(now)
+}
+
 impl Workspace {
   /// Looks at the schedule every minute for as long as the window is open.
   pub(super) fn watch_automations(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+    // Noted before any window can start a run.
+    started_at();
     cx.spawn_in(window, async move |this, cx| loop {
       cx.background_executor().timer(TICK).await;
       if this.update_in(cx, |this, window, cx| this.run_due_automations(window, cx)).is_err() {
@@ -35,19 +51,53 @@ impl Workspace {
     if !Self::automations_enabled(cx) {
       return;
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs());
-    let due: Vec<Automation> =
-      self.settings.read(cx).preferences.agents.automations.iter().filter(|automation| automation.due(now)).cloned().collect();
-    if due.is_empty() {
-      return;
-    }
+    let now = now();
+    let since = started_at();
+    let mut due = Vec::new();
+    // The windows of a profile share one model and take turns on one thread, so a time claimed here is claimed for all of them.
     self.settings.update(cx, |model, cx| {
-      model.preferences.agents.automations.iter_mut().filter(|automation| automation.due(now)).for_each(|automation| automation.advance(now));
-      cx.notify();
+      let mut changed = false;
+      for automation in &mut model.preferences.agents.automations {
+        changed |= automation.interrupt_runs(since);
+        if automation.claim(now) {
+          due.push(automation.clone());
+          changed = true;
+        }
+      }
+      if changed {
+        cx.notify();
+      }
     });
     for automation in due {
       self.run_automation(automation, window, cx);
     }
+  }
+
+  /// Records how the run in the conversation of `chat` ended, if one was going. A turn that ends on a notice failed.
+  pub(super) fn end_automation_run(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
+    let conversation = &chat.read(cx).conversation;
+    let id = conversation.id.clone();
+    let failure = match conversation.items.last() {
+      Some(Item::Notice { text }) => Some(text.clone()),
+      _ => None,
+    };
+    let now = now();
+    self.settings.update(cx, |model, cx| {
+      let automations = &mut model.preferences.agents.automations;
+      if automations.iter_mut().any(|automation| automation.finish_run(now, &id, failure.clone())) {
+        cx.notify();
+      }
+    });
+  }
+
+  /// Changes the saved automation `id`, when it is one: a ready-made one run on the spot is not saved.
+  fn note_run(&mut self, id: &str, cx: &mut Context<Self>, note: impl FnOnce(&mut Automation)) {
+    self.settings.update(cx, |model, cx| {
+      if let Some(automation) = model.preferences.agents.automations.iter_mut().find(|automation| automation.id == id) {
+        note(automation);
+        cx.notify();
+      }
+    });
   }
 
   /// The projects an automation can work in, with their names.
@@ -104,9 +154,19 @@ impl Workspace {
   fn run_automation(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Chat>> {
     let agents = self.settings.read(cx).preferences.agents.clone();
     let name = automation.name.clone();
-    let failed = move |reason: &str| crate::failure(format!("{name} did not run: {reason}"));
+    let id = automation.id.clone();
+    let running = self.settings.read(cx).preferences.agents.automations.iter().any(|saved| saved.id == id && saved.running(now()));
+    if running {
+      window.push_notification(crate::failure(format!("{name} is still running.")), cx);
+      return None;
+    }
+    // Said on screen and kept in the history, since nobody may be looking.
+    let failed = move |this: &mut Self, reason: &str, window: &mut Window, cx: &mut Context<Self>| {
+      this.note_run(&id, cx, |automation| automation.refused_run(now(), reason));
+      window.push_notification(crate::failure(format!("{name} did not run: {reason}")), cx);
+    };
     let Some(assistant) = enabled(&agents).into_iter().find(|assistant| assistant.id == automation.agent && !assistant.chat.is_empty()) else {
-      window.push_notification(failed("its agent is switched off."), cx);
+      failed(self, "its agent is switched off.", window, cx);
       return None;
     };
     // One that keeps a conversation goes on in it, unless that was archived, deleted or belongs to another project or agent by now.
@@ -135,11 +195,11 @@ impl Workspace {
     let unrestricted = unrestricted(&assistant.modes, mode.as_deref());
     match crate::trust_gate::needed(&self.settings.read(cx).trust, &automation.project, &automation.project, unrestricted) {
       Some(Permission::Trust(_)) => {
-        window.push_notification(failed("trust its project first."), cx);
+        failed(self, "trust its project first.", window, cx);
         return None;
       }
       Some(Permission::FullAccess(_)) => {
-        window.push_notification(failed("start a conversation with full access in its project once to confirm it."), cx);
+        failed(self, "start a conversation with full access in its project once to confirm it.", window, cx);
         return None;
       }
       None => {}
@@ -149,7 +209,7 @@ impl Workspace {
         let conversation = &chat.read(cx).conversation;
         // A second message would cut into the turn, or answer a question nobody read.
         if conversation.working || !conversation.waiting.is_empty() {
-          window.push_notification(failed("its conversation is still busy."), cx);
+          failed(self, "its conversation is still busy.", window, cx);
           return None;
         }
         chat.update(cx, |chat, cx| chat.send(automation.prompt, cx));
@@ -162,6 +222,8 @@ impl Workspace {
       }
     };
     self.keep_automation_conversation(&automation.id, &chat, cx);
+    let conversation = chat.read(cx).conversation.id.clone();
+    self.note_run(&automation.id, cx, |saved| saved.begin_run(now(), conversation));
     Some(chat)
   }
 

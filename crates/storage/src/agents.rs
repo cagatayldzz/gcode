@@ -160,6 +160,42 @@ impl Every {
   }
 }
 
+/// How many runs of an automation are remembered.
+const KEPT_RUNS: usize = 10;
+
+/// How often one due run is tried before it is given up.
+const ATTEMPTS: u32 = 3;
+
+/// How long after a failure the next try waits, for each try made so far.
+const RETRY_DELAY: u64 = 5 * 60;
+
+/// A run that has said nothing for this long no longer holds back the next one: whoever was to report its end is gone.
+const RUN_LIMIT: u64 = 6 * 60 * 60;
+
+/// How a run of an automation ended, if it did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunOutcome {
+  #[default]
+  Running,
+  Succeeded,
+  /// With what was said about it.
+  Failed(String),
+}
+
+/// One run of an automation.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutomationRun {
+  /// When it started, in seconds since the epoch.
+  pub started: u64,
+  pub outcome: RunOutcome,
+  /// The id of the conversation it runs in; empty when it could not start.
+  pub conversation: String,
+  /// Which try for its due time it is, counted from 1.
+  pub attempt: u32,
+}
+
 /// A prompt an agent is given again and again, or once, while the app is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -184,12 +220,94 @@ pub struct Automation {
   pub same_conversation: bool,
   /// The id of the conversation of the last run.
   pub conversation: String,
+  /// The latest runs, the newest last.
+  pub runs: Vec<AutomationRun>,
+  /// When a failed run is tried again, in seconds since the epoch; zero when none is waiting.
+  pub retry_at: u64,
 }
 
 impl Automation {
   /// Whether it should start at `now`. A time missed while the app was closed counts once.
   pub fn due(&self, now: u64) -> bool {
+    !self.running(now) && (self.scheduled(now) || self.retry_due(now))
+  }
+
+  /// Whether the schedule itself asks for a run at `now`.
+  fn scheduled(&self, now: u64) -> bool {
     self.enabled && !self.completed && now >= self.next_run()
+  }
+
+  /// Whether a failed run waits to be tried again at `now`. A single run is switched off once started, but its retries still happen;
+  /// pausing a repeating one calls them off.
+  fn retry_due(&self, now: u64) -> bool {
+    self.retry_at != 0 && now >= self.retry_at && (self.enabled || self.completed)
+  }
+
+  /// Whether the latest run has not ended yet.
+  pub fn running(&self, now: u64) -> bool {
+    self.runs.last().is_some_and(|run| run.outcome == RunOutcome::Running && now.saturating_sub(run.started) < RUN_LIMIT)
+  }
+
+  /// Takes the run that is due at `now`, so that nothing else starts it: the schedule moves on and the retry is used up.
+  pub fn claim(&mut self, now: u64) -> bool {
+    if !self.due(now) {
+      return false;
+    }
+    if self.scheduled(now) {
+      // A new due time starts its tries over.
+      self.retry_at = 0;
+      self.advance(now);
+    }
+    true
+  }
+
+  /// Notes that a run started in `conversation`.
+  pub fn begin_run(&mut self, now: u64, conversation: impl Into<String>) {
+    let waiting = self.runs.last().filter(|run| self.retry_at != 0 && matches!(run.outcome, RunOutcome::Failed(_)));
+    let attempt = waiting.map_or(1, |run| run.attempt + 1);
+    self.retry_at = 0;
+    self.push_run(AutomationRun { started: now, outcome: RunOutcome::Running, conversation: conversation.into(), attempt });
+  }
+
+  /// Notes a run that could not start at all. It is not tried again: what stops it does not pass by itself.
+  pub fn refused_run(&mut self, now: u64, reason: impl Into<String>) {
+    self.retry_at = 0;
+    self.push_run(AutomationRun { started: now, outcome: RunOutcome::Failed(reason.into()), conversation: String::new(), attempt: 1 });
+  }
+
+  /// Notes how the run in `conversation` ended, and plans the next try of a failed one. Returns whether such a run was going.
+  pub fn finish_run(&mut self, now: u64, conversation: &str, failure: Option<String>) -> bool {
+    let Some(run) = self.runs.iter_mut().rev().find(|run| run.outcome == RunOutcome::Running && run.conversation == conversation) else {
+      return false;
+    };
+    let attempt = run.attempt;
+    match failure {
+      None => run.outcome = RunOutcome::Succeeded,
+      Some(reason) => {
+        run.outcome = RunOutcome::Failed(reason);
+        if attempt < ATTEMPTS {
+          self.retry_at = now + RETRY_DELAY * u64::from(attempt);
+        }
+      }
+    }
+    true
+  }
+
+  /// Ends the runs that were going before `since`, when the app started: nothing is left to report on them.
+  pub fn interrupt_runs(&mut self, since: u64) -> bool {
+    let mut any = false;
+    for run in self.runs.iter_mut().filter(|run| run.outcome == RunOutcome::Running && run.started < since) {
+      run.outcome = RunOutcome::Failed("The app closed during the run.".into());
+      any = true;
+    }
+    any
+  }
+
+  /// Adds a run, forgetting the oldest beyond what is kept.
+  fn push_run(&mut self, run: AutomationRun) {
+    self.runs.push(run);
+    let beyond = self.runs.len().saturating_sub(KEPT_RUNS);
+    self.runs.drain(..beyond);
   }
 
   /// When it starts next, in seconds since the epoch.

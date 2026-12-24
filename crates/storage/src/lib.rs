@@ -35,7 +35,7 @@ mod shapes;
 mod trust;
 mod window;
 
-pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, Every};
+pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, Every, RunOutcome};
 pub use backup::{
   is_valid_name as is_backup_section_name, split_name, Archive, Manifest, ProfileEntry, SectionInfo, Verification,
   FORMAT_VERSION as BACKUP_FORMAT_VERSION, KNOWN_KINDS, MAX_ARCHIVE_BYTES, MAX_SECTIONS, SECRETS_SECTION,
