@@ -2,6 +2,7 @@
 
 use crate::close_order::CloseOrder;
 use crate::components::strip;
+use crate::disk_seen::SeenFiles;
 use crate::editor_budget::{may_evict, over_budget};
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
@@ -441,46 +442,52 @@ impl EditorPanel {
         cx.notify();
       });
     });
-    let refresh_task = cx.spawn_in(window, async move |this, cx| loop {
-      cx.background_executor().timer(Duration::from_secs(2)).await;
-      let Ok(files) = this.update(cx, |this, _| {
-        this
-          .files
-          .iter()
-          .filter(|(_, file)| !file.dirty)
-          .map(|(path, file)| (path.clone(), file.state.entity_id(), file.disk.clone()))
-          .collect::<Vec<_>>()
-      }) else {
-        break;
-      };
-      let work = cx.background_executor().spawn(async move {
-        files
-          .into_iter()
-          .filter_map(|(path, id, original)| {
-            let metadata = fs::metadata(&path).ok()?;
-            if metadata.len() > MAX_FILE_BYTES {
-              return None;
+    let refresh_task = cx.spawn_in(window, async move |this, cx| {
+      // What the file system said about each file when it was last found unchanged, so that it is not read again for nothing.
+      let mut seen = SeenFiles::default();
+      loop {
+        cx.background_executor().timer(Duration::from_secs(2)).await;
+        let Ok(files) = this.update(cx, |this, _| {
+          this
+            .files
+            .iter()
+            .filter(|(_, file)| !file.dirty)
+            .map(|(path, file)| (path.clone(), file.state.entity_id(), file.disk.clone()))
+            .collect::<Vec<_>>()
+        }) else {
+          break;
+        };
+        let work = cx.background_executor().spawn(async move {
+          let changes = files
+            .into_iter()
+            .filter_map(|(path, id, original)| {
+              let metadata = fs::metadata(&path).ok()?;
+              if metadata.len() > MAX_FILE_BYTES {
+                return None;
+              }
+              let (text, version) = seen.changed(&path, &metadata, original.as_ref(), || read_editor_text(&path).ok())?;
+              Some((path, id, original, text, version))
+            })
+            .collect::<Vec<_>>();
+          (seen, changes)
+        });
+        let (checked, changes) = work.await;
+        seen = checked;
+        if this
+          .update_in(cx, |this, window, cx| {
+            for (path, id, original, text, version) in changes {
+              if this.files.get(&path).is_some_and(|file| !file.dirty && file.state.entity_id() == id && file.disk == original) {
+                let cursor = this.files[&path].state.read(cx).cursor_position();
+                this.install_text(&path, text, Some(version), window, cx);
+                this.files[&path].state.update(cx, |state, cx| state.set_cursor_position(cursor, window, cx));
+                cx.notify();
+              }
             }
-            let (text, version) = read_editor_text(&path).ok()?;
-            (Some(&version) != original.as_ref()).then_some((path, id, original, text, version))
           })
-          .collect::<Vec<_>>()
-      });
-      let changes = work.await;
-      if this
-        .update_in(cx, |this, window, cx| {
-          for (path, id, original, text, version) in changes {
-            if this.files.get(&path).is_some_and(|file| !file.dirty && file.state.entity_id() == id && file.disk == original) {
-              let cursor = this.files[&path].state.read(cx).cursor_position();
-              this.install_text(&path, text, Some(version), window, cx);
-              this.files[&path].state.update(cx, |state, cx| state.set_cursor_position(cursor, window, cx));
-              cx.notify();
-            }
-          }
-        })
-        .is_err()
-      {
-        break;
+          .is_err()
+        {
+          break;
+        }
       }
     });
     Self {

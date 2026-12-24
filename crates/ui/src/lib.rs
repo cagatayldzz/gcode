@@ -40,6 +40,7 @@ mod device_screen;
 mod diff_model;
 mod diff_table;
 mod diff_view;
+pub mod disk_seen;
 mod disk_usage;
 mod dock_skin;
 mod editor;
