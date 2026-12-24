@@ -128,8 +128,8 @@ pub(crate) use command::{describe_git, describe_output, finish, last_line, overw
 // Operations with a remote, and the address of it.
 mod remote;
 pub use remote::{
-  clone, clone_with_progress, fetch, merged_on_remote, pull, pull_over_local_changes, push, push_branch, remote_count, remote_url, repository_name,
-  set_remote_url, undo_commit,
+  branch_is_gone, clone, clone_with_progress, fetch, merged_on_remote, pull, pull_over_local_changes, push, push_branch, remote_count, remote_url,
+  repository_name, set_remote_url, undo_commit,
 };
 // Shared with the other modules of the crate.
 pub(crate) use remote::on_remote;

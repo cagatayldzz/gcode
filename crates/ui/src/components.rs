@@ -652,11 +652,12 @@ pub(crate) enum CardRequest {
   Open(u16),
 }
 
-/// The frame of the card at the right of a conversation, shared by a running conversation and a new one. Its fill goes through
+/// The frame of the card at the right of a conversation, shared by a running conversation and a new one. It is filled like the page
+/// under it, so the border alone marks it; the sidebar's color would stand on the page as a dark patch. The fill goes through
 /// `raised`, so on a see-through window it takes the tint behind it instead of sitting there as an opaque block.
 pub(crate) fn side_card(cx: &App) -> Div {
   let palette = colors(cx);
-  v_flex().w_full().rounded_md().border_1().border_color(palette.border).bg(crate::theme::raised(palette.surface, cx))
+  v_flex().w_full().rounded_md().border_1().border_color(palette.border).bg(crate::theme::raised(palette.background, cx))
 }
 
 /// Carries a row's request to whoever owns the card.
