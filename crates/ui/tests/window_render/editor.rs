@@ -43,7 +43,7 @@ fn an_explorer_click_opens_a_png_in_a_preview_tab(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContext) {
+fn a_message_keeps_its_attachments_while_it_is_edited_in_place(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
   let data = scratch_data_dir();
   let project = data.path().join("project");
@@ -79,13 +79,13 @@ fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContex
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(drawn(window, "chat-attachment-remove-") && drawn(window, "plan.txt"), "both files wait above the box again");
+    assert!(drawn(window, "chat-editing") && drawn(window, "chat-edit-attachment-remove-"), "the message is changed where it stands");
     let remove = window
       .elements()
       .into_iter()
       .find(|element| {
         let path = format!("{:?}", element.path());
-        path.contains("chat-attachment-remove-") && path.contains("notes.txt")
+        path.contains("chat-edit-attachment-remove-") && path.contains("notes.txt")
       })
       .expect("the cross of the first file");
     click(window, remove.bounds().center(), cx);
@@ -97,10 +97,17 @@ fn attachments_return_to_the_box_when_a_message_is_edited(cx: &mut TestAppContex
     let waiting = |window: &mut gpui_kit::Window, name: &str| {
       window.elements().iter().any(|element| {
         let path = format!("{:?}", element.path());
-        path.contains("chat-attachment-remove-") && path.contains(name)
+        path.contains("chat-edit-attachment-remove-") && path.contains(name)
       })
     };
     assert!(!waiting(window, "notes.txt") && waiting(window, "plan.txt"), "only the second file is left");
+    window.click("chat-edit-cancel", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!drawn(window, "chat-editing") && drawn(window, "chat-sent-0-attachment-"), "cancelling leaves the message as it was");
   })
   .unwrap();
 }

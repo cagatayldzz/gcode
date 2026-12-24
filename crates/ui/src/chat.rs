@@ -432,7 +432,7 @@ impl Chat {
 
   /// The assistant this conversation is with.
   pub fn assistant(&self, cx: &App) -> Option<Assistant> {
-    configured(&self.settings.read(cx).preferences.agents).into_iter().find(|assistant| assistant.id == self.conversation.assistant)
+    configured_one(&self.settings.read(cx).preferences.agents, &self.conversation.assistant)
   }
 
   /// A conversation from a folder that is gone, such as a removed worktree, goes on in its project. The assistant's session was
