@@ -410,7 +410,10 @@ impl Workspace {
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
       _ if discarded => (Some(tr("Discarded").into()), muted),
-      _ if awaits => (Some(tr("Review").into()), cx.theme().primary),
+      // The word takes the color of the status, which tells changed code, a pull request and finished work apart. A permission
+      // question takes that of the warning at the start of the row, since the status's own is the color of plain text.
+      Status::Approval if awaits => (Some(tr("Review").into()), cx.theme().warning),
+      _ if awaits => (Some(tr("Review").into()), crate::components::status_look(status, conflicted, cx).1),
       _ => (None, muted),
     };
     // The icons of the second line: a folder, or a speech bubble for a conversation without a project.
