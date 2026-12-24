@@ -276,7 +276,8 @@ impl Workspace {
       .rounded_md()
       .border_1()
       .border_color(palette.border)
-      .bg(crate::theme::raised(palette.surface, cx))
+      // Filled like the page, as the card for an empty queue is: the border alone marks the section.
+      .bg(crate::theme::raised(palette.background, cx))
       .child(heading)
       .children(open.then(|| v_flex().p_1().border_t_1().border_color(palette.border).children(rows)))
       .into_any_element()

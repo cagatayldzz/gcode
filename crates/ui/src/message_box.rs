@@ -67,7 +67,8 @@ pub(crate) fn message_card_with(
     .rounded_md()
     .border_1()
     .border_color(frame)
-    .bg(crate::theme::raised(palette.surface, cx))
+    // Filled like the page, as the other cards are: the frame alone marks the box.
+    .bg(crate::theme::raised(palette.background, cx))
     .children(top)
     // A long paste is taken over by the owner of the box before the field would lay all of it out.
     // The marks of attachments are underlined tokens of the field, and resting on one shows what it stands for.
