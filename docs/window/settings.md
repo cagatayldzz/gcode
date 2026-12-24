@@ -1,0 +1,44 @@
+# Settings, projects and usage
+
+Settings, project dialogs, assistant updates and the usage window. Part of the [window layout](../window-layout.md).
+
+**Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
+rows. The pages are grouped as *Application* (General,
+Appearance, Keyboard shortcuts), *Code* (Editor, Terminal, Language servers), *Git* (Commits, Git accounts), *Agents* (Agents,
+Agent accounts), *Projects* (Projects folder, Secrets, Trust) and *System* (Profiles, Backup, Experimental, About). *General* holds
+the language and notifications; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check
+and what follows a turn; *Keyboard shortcuts* every
+command with its key as the keymap has it. *Backup* shows the last backup and **Back up now**, then the folder and schedule;
+the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance, Editor, Terminal and Commits offer **Restore defaults** while something differs.
+
+**Agents in Settings.** *Agents* and *Agent accounts* are pages under their own heading; the hosting accounts are *Git
+accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
+directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
+of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. 
+
+**Project settings** (`project_modal.rs`). A dialog: icon and name, category and keeping it at the top of the navigator, the assistants
+offered in the project, the editor's indentation, line endings and format on save, reset and removal. Nothing is kept until Save.
+The title band's project menu lists the categories between the favorites and the other projects; a category's header folds it, and its
+menu renames, orders and deletes it (the projects stay). A category is created by naming it in the dialog.
+
+**All projects.** **Projects: Show Dashboard** in the command palette opens a dialog with every project of the navigator, its branch,
+changed files and commits to push or pull. Enter in its field searches all of them (plain text, 50 matches shown per project); choosing
+a project or a match opens it. A window still has one repository root at a time, and dev containers are not supported.
+
+**Assistant updates** (`tool_updates.rs`). When a newer version of an assistant program is published (asked of the npm
+registry every six hours), an "Agent updates" card stands under the list of sessions (`workspace/tool_update_card.rs`). A click
+opens the offers over it: each with its versions and command, an Update button, "Update all" and "Skip these versions" (saved in the
+preferences). The programs install with their own `update` command. Closing the card hides those offers until the next start or a
+newer version. In views without the list, a round blue badge on the rail above the profile stands for each offer instead.
+
+**Open issues in the project menu** (`workspace/issue_counts.rs`). A row whose remote belongs to a connected account shows how many
+issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
+
+**Usage** (`usage_window.rs`). The gauge icon beside the new-thread button of the thread column opens a window with three pages. *Limits*: the 5-hour
+and weekly limits of every account (each asked when the window opens; the ones in use also every five minutes while the update check on launch is on; completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
+for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
+(`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
+anywhere and no message text is kept.
+Between the project filter and the gauge, a note (`usage_button.rs`) tells how much of the active agent's 5-hour limit is used: quiet text from
+50%, a tinted label with the time until the reset from 75%. The active agent is that of the conversation shown, else of the one being
+written, else the default one.
