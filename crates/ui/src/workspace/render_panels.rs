@@ -508,7 +508,7 @@ impl Workspace {
     let terminal_active =
       [self.projects.active.clone(), std::env::home_dir()].iter().flatten().any(|root| self.project_has_terminal_activity(root, cx));
     let terminal_focus = self.focus_handle.clone();
-    let terminal_selected = self.system_terminal && !self.activity_open && !self.automations_open;
+    let terminal_selected = self.system_terminal && !self.full_terminal_covered();
     let terminal = button_frame()
       // The same kind of button as the rest of the rail, so its tooltip appears where theirs do.
       .child(activity_tab(
