@@ -125,6 +125,10 @@ pub use command::{
 // Shared with the other modules of the crate.
 pub(crate) use command::{describe_git, describe_output, finish, last_line, overwritten_files_message, run_git, with_login};
 
+// The branch of a folder, read without opening the repository.
+mod folder_branch;
+pub use folder_branch::folder_branch;
+
 // Operations with a remote, and the address of it.
 mod remote;
 pub use remote::{
