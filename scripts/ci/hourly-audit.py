@@ -95,7 +95,7 @@ def collect_findings():
         findings.append(make_finding(
             "git-whitespace", "P3", "enhancement", "Repository: fix whitespace errors in main",
             "Committed whitespace errors can create avoidable diffs and parser problems.",
-            f"Commit: \`{sha}\`\n\n\`\`\`text\n{output[:1500]}\n\`\`\`",
+            f"Commit: {sha}\\n\\n{output[:1500]}",
             ["Correct the reported lines.", "Add or improve automated whitespace validation."],
             "The main checkout passes git whitespace checks.",
         ))
@@ -144,7 +144,7 @@ def collect_findings():
             f"workflow-{workflow}", "P1", "bug",
             f"CI: investigate failing {workflow} workflow on main",
             "The latest completed push workflow on main failed and needs triage before release.",
-            f"Conclusion: \`{run['conclusion']}\`. [Workflow run]({run['html_url']}). Commit: \`{run['head_sha']}\`.",
+            f"Conclusion: {run['conclusion']}. [Workflow run]({run['html_url']}). Commit: {run['head_sha']}.",
             ["Inspect the failing job logs and reproduce the failure.", "Fix the root cause, or document an infrastructure-only incident.", "Confirm a new main run succeeds."],
             "The relevant workflow completes successfully on main.",
             f".github/workflows/{workflow}",
@@ -161,7 +161,7 @@ def render(finding):
         f"## Evidence\n{finding['evidence']}\n\n"
         f"## Tasks\n{tasks}\n\n"
         f"## Done when\n{finding['done']}\n\n"
-        f"---\nAutomated review of the latest \`main\` checkout. "
+        f"---\\nAutomated review of the latest main checkout. "
         f"[Audit run]({RUN_URL}). Findings require human verification before changes."
     )
 
@@ -203,7 +203,7 @@ def main():
             "title": finding["title"], "body": body, "labels": tags,
         })
         created += 1
-    report = f"### Hourly audit\n- Findings: {len(findings)}\n- Created: {created}\n- Updated: {updated}\n- Skipped: {skipped}\n"
+    report = f"### Hourly audit\\n- Findings: {len(findings)}\\n- Created: {created}\\n- Skipped: {skipped}\\n"
     print(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
