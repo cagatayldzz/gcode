@@ -320,9 +320,9 @@ fn now() -> u64 {
 pub(crate) fn remaining(resets_at: u64) -> String {
   let minutes = resets_at.saturating_sub(now()) / 60;
   match minutes {
-    0..60 => trf("Resets in {minutes}m", &[&minutes]),
-    60..1440 => trf("Resets in {}h {}m", &[&(minutes / 60), &(minutes % 60)]),
-    _ => trf("Resets in {}d {}h", &[&(minutes / 1440), &(minutes % 1440 / 60)]),
+    0..60 => trf("chatResetsInMinutesM", &[&minutes]),
+    60..1440 => trf("chatResetsInHM", &[&(minutes / 60), &(minutes % 60)]),
+    _ => trf("chatResetsInDH", &[&(minutes / 1440), &(minutes % 1440 / 60)]),
   }
 }
 
@@ -427,7 +427,7 @@ impl Chat {
   /// user's own scrolling and sending decide, moves the list to its end.
   pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = self.save_now() {
-      crate::failures::save_failed(tr("the conversation"), error, cx);
+      crate::failures::save_failed(tr("commonTheConversation"), error, cx);
     }
     cx.emit(ChatEvent::Changed);
     cx.notify();

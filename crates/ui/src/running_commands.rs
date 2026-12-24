@@ -61,10 +61,10 @@ impl RunningCommands {
             this.child(div().font_family(mono).text_size(FONT_SIZE_SM).text_color(muted).whitespace_nowrap().overflow_hidden().child(line))
           }),
       )
-      .child(Button::new(("stop-command", id)).small().label(tr("Stop")).on_click(move |_, _, cx| stop.read(cx).interrupt()))
-      .child(Button::new(("force-quit-command", id)).small().label(tr("Force quit")).on_click(move |_, window, cx| {
+      .child(Button::new(("stop-command", id)).small().label(tr("commonStop")).on_click(move |_, _, cx| stop.read(cx).interrupt()))
+      .child(Button::new(("force-quit-command", id)).small().label(tr("runningCommandsForceQuit")).on_click(move |_, window, cx| {
         if let Err(error) = quit.read(cx).terminate() {
-          window.push_notification(crate::failure(trf("Could not end the terminal: {error}", &[&error])), cx);
+          window.push_notification(crate::failure(trf("runningCommandsCouldNotEndTheTerminalError", &[&error])), cx);
         }
       }))
   }
@@ -92,7 +92,7 @@ impl Render for RunningCommands {
     v_flex()
       .max_h_96()
       .overflow_y_scrollbar()
-      .when(rows.is_empty(), |this| this.child(Label::new(tr("Every command has ended.")).text_color(cx.theme().muted_foreground)))
+      .when(rows.is_empty(), |this| this.child(Label::new(tr("runningCommandsEveryCommandHasEnded")).text_color(cx.theme().muted_foreground)))
       .children(rows)
   }
 }

@@ -74,12 +74,12 @@ impl ToolState {
 /// The line under the card's title, from how many offers are being installed, are installed and are listed.
 pub fn update_summary(updating: usize, updated: usize, listed: usize) -> String {
   if updating > 0 {
-    trf("Updating {} of {}…", &[&(updated + 1), &(updated + updating)])
+    trf("toolUpdatesUpdatingOf", &[&(updated + 1), &(updated + updating)])
   } else if updated == listed {
-    tr("All updated").to_string()
+    tr("toolUpdatesAllUpdated").to_string()
   } else {
     let waiting = listed - updated;
-    trn(waiting, "{} update available", "{} updates available")
+    trn(waiting, "toolUpdatesUpdateAvailable", "toolUpdatesUpdatesAvailable")
   }
 }
 
@@ -197,11 +197,11 @@ impl SettingsModel {
             *this.tools.installed.entry(assistant.id.clone()).or_default() += 1;
             crate::model_discovery::refresh(&this.preferences.agents, cx);
             if announce {
-              window.push_notification(Notification::success(trf("{} was updated. New messages use the new version.", &[&assistant.name])), cx);
+              window.push_notification(Notification::success(trf("toolUpdatesWasUpdatedNewMessagesUseThe", &[&assistant.name])), cx);
             }
           }
           Err(error) => {
-            window.push_notification(crate::failure(trf("{} could not be updated: {error}", &[&assistant.name, &error])), cx);
+            window.push_notification(crate::failure(trf("toolUpdatesCouldNotBeUpdatedError", &[&assistant.name, &error])), cx);
           }
         }
         cx.notify();

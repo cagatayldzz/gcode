@@ -25,7 +25,7 @@ struct Failure;
 
 /// Reports that the user's data could not be written; `what` names it, as in "the project list".
 pub(crate) fn save_failed(what: &str, error: impl Display, cx: &mut App) {
-  report(trf("Could not save {what}: {error}", &[&what, &error]), cx);
+  report(trf("failuresCouldNotSaveWhatError", &[&what, &error]), cx);
 }
 
 /// Shows a failure in the app window in front, or keeps it for the first window when none is open yet. It is logged and added to the

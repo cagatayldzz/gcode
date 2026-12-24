@@ -36,11 +36,11 @@ impl Workspace {
   /// Initialize and wire the editor, panels, and persisted state for a profile window.
   pub fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
     // The first window of a profile loads its settings; later windows of it share them.
-    let history_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search commits")));
+    let history_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSearchCommits")));
     let settings = settings_for(&profile, cx);
     // Label the simulated workspace in the system window title and the visible title band.
-    let title_suffix = if ws_simulations::is_active(cx) { tr(" — Simulation") } else { "" };
-    window.set_window_title(&trf("{} — {}{title_suffix}", &[&ws_product::NAME, &profile.name, &title_suffix]));
+    let title_suffix = if ws_simulations::is_active(cx) { tr("constructSimulation") } else { "" };
+    window.set_window_title(&trf("constructTitleSuffix", &[&ws_product::NAME, &profile.name, &title_suffix]));
     {
       let preferences = settings.read(cx).preferences.clone();
       apply_theme(&preferences, window, cx);
@@ -76,20 +76,20 @@ impl Workspace {
       let settings = settings.clone();
       |_| ChangeView::new(settings)
     });
-    let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search models…")));
+    let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearchModels")));
     let composer_input = cx.new(|cx| {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
-      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("Ask anything. @ files, $ skills, / commands"))
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("commonAskAnythingFilesSkillsCommands"))
     });
-    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Branch name (optional)")));
-    let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search sessions")));
-    let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find a project")));
+    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructBranchNameOptional")));
+    let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSearchSessions")));
+    let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructFindAProject")));
     let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr(COMMIT_PLACEHOLDER)));
-    let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find or create a branch")));
-    let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Filter")));
+    let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFindOrCreateABranch")));
+    let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFilter")));
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
-    let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Select Branch to Compare…")));
+    let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSelectBranchToCompare")));
     let mut this = Self {
       projects,
       profile,
@@ -136,11 +136,11 @@ impl Workspace {
       explorer_scroll: UniformListScrollHandle::default(),
       search_open: false,
       explorer_search: false,
-      search_state: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search"))),
+      search_state: cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearch"))),
       search_subscriptions: Vec::new(),
-      search_replace: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Replace"))),
-      search_include: cx.new(|cx| InputState::new(window, cx).placeholder(tr("e.g. *.rs, src"))),
-      search_exclude: cx.new(|cx| InputState::new(window, cx).placeholder(tr("e.g. *.lock, vendor"))),
+      search_replace: cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonReplace"))),
+      search_include: cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonEGRsSrc"))),
+      search_exclude: cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonEGLockVendor"))),
       search_options: Default::default(),
       search_show_replace: false,
       search_preserve_case: false,
@@ -406,7 +406,7 @@ impl Workspace {
             }
           }
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
-            crate::failures::save_failed(tr("the settings"), error, cx);
+            crate::failures::save_failed(tr("constructTheSettings"), error, cx);
           }
           // The theme, colors, fonts, opacity, agents and their accounts are the same in every profile.
           crate::settings::share_across_profiles(&settings, cx);

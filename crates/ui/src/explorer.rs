@@ -141,22 +141,22 @@ fn number_prefix(name: &[u8]) -> (&[u8], &[u8]) {
 pub(crate) fn create(parent: &Path, name: &str, is_dir: bool) -> Result<PathBuf, String> {
   let name = name.trim();
   if name.is_empty() {
-    return Err(tr("Enter a name.").into());
+    return Err(tr("explorerEnterAName").into());
   }
   let relative = Path::new(name);
   if relative.is_absolute() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
-    return Err(tr("The name must stay inside the folder.").into());
+    return Err(tr("explorerTheNameMustStayInsideThe").into());
   }
   let path = parent.join(relative);
   if path.exists() {
-    return Err(trf("{name} already exists.", &[&name]));
+    return Err(trf("explorerNameAlreadyExists", &[&name]));
   }
   let made = if is_dir {
     fs::create_dir_all(&path)
   } else {
     path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::File::create_new(&path).map(drop))
   };
-  made.map(|()| path).map_err(|error| trf("Could not create {name}: {error}", &[&name, &error]))
+  made.map(|()| path).map_err(|error| trf("explorerCouldNotCreateNameError", &[&name, &error]))
 }
 
 /// Moves a file without replacing an existing destination.
@@ -194,7 +194,7 @@ pub(crate) fn copy_file(source: &Path, target: &Path, metadata: &fs::Metadata, d
       result => return result.map(|()| candidate),
     }
   }
-  Err(std::io::Error::other(tr("No available name for a copy.")))
+  Err(std::io::Error::other(tr("explorerNoAvailableNameForACopy")))
 }
 
 /// Generate a sibling filename for the next available copy number.
@@ -240,7 +240,7 @@ fn copy_to_new_file(source: &Path, target: &Path, metadata: &fs::Metadata) -> st
 /// Reproduce directory contents at a new destination.
 fn copy_directory(source: &Path, target: &Path, metadata: &fs::Metadata) -> std::io::Result<()> {
   if target.starts_with(source) {
-    return Err(std::io::Error::other(tr("A folder cannot be copied into itself.")));
+    return Err(std::io::Error::other(tr("explorerAFolderCannotBeCopiedInto")));
   }
   fs::create_dir(target)?;
   let result = (|| {

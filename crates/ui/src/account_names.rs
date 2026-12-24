@@ -41,7 +41,7 @@ pub(crate) fn told_apart(labels: Vec<String>) -> Vec<String> {
     .enumerate()
     .map(|(at, label)| match labels[..at].iter().filter(|earlier| *earlier == label).count() {
       0 => label.clone(),
-      earlier => trf("{label} ({})", &[&label, &(earlier + 1)]),
+      earlier => trf("accountNamesLabel", &[&label, &(earlier + 1)]),
     })
     .collect()
 }

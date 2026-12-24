@@ -9,7 +9,7 @@ impl Workspace {
   pub(super) fn show_projects_dashboard(&mut self, _: &crate::ShowProjectsDashboard, window: &mut Window, cx: &mut Context<Self>) {
     let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
     if projects.is_empty() {
-      window.push_notification(Notification::info(tr("Add a project to see it here.")), cx);
+      window.push_notification(Notification::info(tr("overviewAddAProjectToSeeIt")), cx);
       return;
     }
     let workspace = cx.weak_entity();
@@ -18,7 +18,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("All projects"))
+        .title(tr("commonAllProjects"))
         .width(crate::components::MODAL_WIDE)
         .p_5()
         .child(view.clone())

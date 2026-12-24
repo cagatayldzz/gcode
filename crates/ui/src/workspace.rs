@@ -302,11 +302,11 @@ impl SidebarTab {
   /// Provide the sidebar tab's name for user-facing controls.
   fn label(self) -> &'static str {
     match self {
-      SidebarTab::Explorer => tr("Explorer"),
-      SidebarTab::Search => tr("Search"),
+      SidebarTab::Explorer => tr("workspaceExplorer"),
+      SidebarTab::Search => tr("commonSearch"),
       SidebarTab::Git => "Git",
-      SidebarTab::Extensions => tr("Extensions"),
-      SidebarTab::Contributed => tr("Extension"),
+      SidebarTab::Extensions => tr("commonExtensions"),
+      SidebarTab::Contributed => tr("workspaceExtension"),
     }
   }
 }

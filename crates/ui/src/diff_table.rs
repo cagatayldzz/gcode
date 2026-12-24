@@ -75,7 +75,7 @@ impl PreparedDiff {
 pub(crate) fn prepare(theme: &Arc<HighlightTheme>, patch: &str, file: &Path) -> Result<PreparedDiff, String> {
   let patch = Patch::parse(patch);
   if patch.lines.is_empty() {
-    return Err(tr("This file has no text changes to show.").into());
+    return Err(tr("diffTableThisFileHasNoTextChanges").into());
   }
   let language = language_for(file);
   let styles = color(theme, &patch, language);
@@ -505,10 +505,10 @@ impl DiffTable {
           }),
         )
         .when_some(target, |number, (group, state)| {
-          let label = if state == Staging::Staged { tr("Unstage these changes") } else { tr("Stage these changes") };
+          let label = if state == Staging::Staged { tr("diffTableUnstageTheseChanges") } else { tr("diffTableStageTheseChanges") };
           number
             .tab_index(0)
-            .aria_label(trf("{} at line {}", &[&label, &value.unwrap_or_default()]))
+            .aria_label(trf("diffTableAtLine", &[&label, &value.unwrap_or_default()]))
             .focus_visible(|style| style.bg(palette.accent).text_color(palette.on_accent))
             .hover(|style| style.bg(palette.accent).text_color(palette.on_accent))
             .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
@@ -582,7 +582,7 @@ impl DiffTable {
       .native_context_menu(
         move |menu, _, _| {
           let table = table.clone();
-          menu.item(PopupMenuItem::new(tr("Copy")).icon(Icon::empty().path("icons/copy.svg")).on_click(move |_, _, cx| {
+          menu.item(PopupMenuItem::new(tr("commonCopy")).icon(Icon::empty().path("icons/copy.svg")).on_click(move |_, _, cx| {
             if let Some(text) = table.read(cx).copy_text(Some(ix)) {
               cx.write_to_clipboard(ClipboardItem::new_string(text));
             }
@@ -608,7 +608,7 @@ impl DiffTable {
         .text_color(palette.diff_band_text)
         .child(Icon::empty().path(if up { "icons/arrow-up.svg" } else { "icons/arrow-down.svg" }).size_4())
         .tooltip({
-          let text = if up { tr("Expand Up") } else { tr("Expand Down") };
+          let text = if up { tr("diffTableExpandUp") } else { tr("diffTableExpandDown") };
           move |window, cx| Tooltip::new(text).build(window, cx)
         })
         .on_click(cx.listener(move |this, _, _, cx| this.expand(base, &hidden, up, cx)))
@@ -764,8 +764,8 @@ pub(crate) fn table_controls(table: &Entity<DiffTable>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(IconName::ChevronUp)
-        .tooltip(tr("Previous change"))
-        .accessibility_label(tr("Previous change"))
+        .tooltip(tr("commonPreviousChange"))
+        .accessibility_label(tr("commonPreviousChange"))
         .on_click(move |_, _, cx| previous.update(cx, |table, cx| table.step(false, cx))),
     )
     .child(
@@ -773,8 +773,8 @@ pub(crate) fn table_controls(table: &Entity<DiffTable>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(IconName::ChevronDown)
-        .tooltip(tr("Next change"))
-        .accessibility_label(tr("Next change"))
+        .tooltip(tr("commonNextChange"))
+        .accessibility_label(tr("commonNextChange"))
         .on_click(move |_, _, cx| next.update(cx, |table, cx| table.step(true, cx))),
     )
     .child(
@@ -782,8 +782,8 @@ pub(crate) fn table_controls(table: &Entity<DiffTable>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(Icon::empty().path("icons/settings-2.svg"))
-        .tooltip(tr("Diff options"))
-        .accessibility_label(tr("Diff options"))
+        .tooltip(tr("commonDiffOptions"))
+        .accessibility_label(tr("commonDiffOptions"))
         .native_dropdown_menu(move |menu, _, cx| {
           let (split, emphasis) = {
             let table = options.read(cx);
@@ -791,21 +791,21 @@ pub(crate) fn table_controls(table: &Entity<DiffTable>) -> impl IntoElement {
           };
           let wrap = wraps(cx);
           let mut menu = menu;
-          for (label, choice) in [(tr("Unified"), false), (tr("Side by side"), true)] {
+          for (label, choice) in [(tr("commonUnified"), false), (tr("commonSideBySide"), true)] {
             let table = options.clone();
             menu = menu.item(
               PopupMenuItem::new(label).checked(split == choice).on_click(move |_, _, cx| table.update(cx, |table, cx| table.set_split(choice, cx))),
             );
           }
-          menu = menu.separator().item(PopupMenuItem::new(tr("Wrap long lines")).checked(wrap).on_click(move |_, _, cx| {
+          menu = menu.separator().item(PopupMenuItem::new(tr("commonWrapLongLines")).checked(wrap).on_click(move |_, _, cx| {
             set_wraps(!wrap, cx);
             cx.refresh_windows();
           }));
           menu = menu.separator();
           for (label, choice) in [
-            (tr("Highlight changed words"), Emphasis::Words),
-            (tr("Highlight changed characters"), Emphasis::Characters),
-            (tr("Highlight whole lines"), Emphasis::Lines),
+            (tr("commonHighlightChangedWords"), Emphasis::Words),
+            (tr("commonHighlightChangedCharacters"), Emphasis::Characters),
+            (tr("commonHighlightWholeLines"), Emphasis::Lines),
           ] {
             let table = options.clone();
             menu = menu.item(

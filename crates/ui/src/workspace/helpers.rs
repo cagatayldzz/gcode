@@ -5,7 +5,7 @@ use crate::strings::{tr, trf, trn};
 
 /// Toggle a branch favorite from either picker without activating the surrounding branch row.
 pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Workspace>) -> Button {
-  let label = if favorite { tr("Remove from favorites") } else { tr("Add to favorites") };
+  let label = if favorite { tr("commonRemoveFromFavorites") } else { tr("commonAddToFavorites") };
   let palette = colors(cx);
   let branch = name.to_owned();
   Button::new(SharedString::from(format!("branch-star-{name}")))
@@ -13,7 +13,7 @@ pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Wo
     .xsmall()
     .size_6()
     .flex_none()
-    .accessibility_label(trf("{label}: {name}", &[&label, &name]))
+    .accessibility_label(trf("helpersLabelName", &[&label, &name]))
     .tooltip(label)
     .child(Icon::empty().path(if favorite { "icons/star-fill.svg" } else { "icons/star.svg" }).size_3().text_color(if favorite {
       palette.modified
@@ -51,10 +51,10 @@ pub(super) fn ago_long(seconds_since_epoch: i64) -> String {
   let seconds = (now - seconds_since_epoch).max(0);
   let plural = |count: i64, one: &'static str, many: &'static str| trn(count.try_into().unwrap_or_default(), one, many);
   match seconds {
-    0..=59 => tr("just now").to_string(),
+    0..=59 => tr("commonJustNow").to_string(),
     60..=3599 => plural(seconds / 60, "{} minute ago", "{} minutes ago"),
     3600..=86399 => plural(seconds / 3600, "{} hour ago", "{} hours ago"),
-    86400..=172799 => tr("yesterday").to_string(),
+    86400..=172799 => tr("helpersYesterday").to_string(),
     172800..=2_591_999 => plural(seconds / 86400, "{} day ago", "{} days ago"),
     2_592_000..=31_535_999 => plural(seconds / 2_592_000, "{} month ago", "{} months ago"),
     _ => plural(seconds / 31_536_000, "{} year ago", "{} years ago"),
@@ -66,12 +66,12 @@ pub(super) fn ago_short(seconds_since_epoch: i64) -> String {
   let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64);
   let seconds = (now - seconds_since_epoch).max(0);
   match seconds {
-    0..=59 => tr("just now").to_string(),
-    60..=3599 => trf("{}m ago", &[&(seconds / 60)]),
-    3600..=86399 => trf("{}h ago", &[&(seconds / 3600)]),
-    86400..=2_591_999 => trf("{}d ago", &[&(seconds / 86400)]),
-    2_592_000..=31_535_999 => trf("{}mo ago", &[&(seconds / 2_592_000)]),
-    _ => trf("{}y ago", &[&(seconds / 31_536_000)]),
+    0..=59 => tr("commonJustNow").to_string(),
+    60..=3599 => trf("commonMAgo", &[&(seconds / 60)]),
+    3600..=86399 => trf("commonHAgo", &[&(seconds / 3600)]),
+    86400..=2_591_999 => trf("commonDAgo", &[&(seconds / 86400)]),
+    2_592_000..=31_535_999 => trf("helpersMoAgo", &[&(seconds / 2_592_000)]),
+    _ => trf("helpersYAgo", &[&(seconds / 31_536_000)]),
   }
 }
 

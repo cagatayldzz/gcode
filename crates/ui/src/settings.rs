@@ -92,7 +92,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     if simulated { Some(format!("simulator:{}:{}", ws_storage::data_dir().display(), profile.id)) } else { profile.keychain_namespace() };
   // Approvals of language servers given before workspace trust existed become trust, so that nobody is asked again.
   if let Err(error) = ws_storage::migrate_language_approvals(&profile.preferences_path(), &profile.trust_path()) {
-    crate::failures::report(trf("Could not move the language server approvals to the trusted projects: {error}", &[&error]), cx);
+    crate::failures::report(trf("settingsCouldNotMoveTheLanguageServer", &[&error]), cx);
   }
   let mut preferences = Preferences::load(&profile.preferences_path());
   // The appearance and the agents are the same in every profile: a profile other than the default takes them from the default one,
@@ -150,7 +150,7 @@ fn gather_agent_accounts(cx: &mut App) {
   // The file is only written when there was something to take over.
   if stored.agents.accounts.len() != before {
     if let Err(error) = stored.save(&default.preferences_path()) {
-      crate::failures::save_failed(tr("the shared agent accounts"), error, cx);
+      crate::failures::save_failed(tr("settingsTheSharedAgentAccounts"), error, cx);
     }
   }
 }
@@ -195,7 +195,7 @@ pub(crate) fn share_across_profiles(source: &Entity<SettingsModel>, cx: &mut App
     if !same_shared(&stored, &shown) {
       adopt_shared(&mut stored, &shown);
       if let Err(error) = stored.save(&default.preferences_path()) {
-        crate::failures::save_failed(tr("the shared settings"), error, cx);
+        crate::failures::save_failed(tr("settingsTheSharedSettings"), error, cx);
       }
     }
   }

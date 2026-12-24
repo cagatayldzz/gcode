@@ -9,13 +9,13 @@ impl Workspace {
   pub(crate) fn insert_snippet(&mut self, _: &crate::InsertSnippet, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     let Some(language) = editor.read(cx).snippet_language() else {
-      window.push_notification(Notification::info(tr("Open a text file to insert a snippet.")), cx);
+      window.push_notification(Notification::info(tr("snippetsOpenATextFileToInsert")), cx);
       return;
     };
     let file = self.settings.read(cx).profile.preferences_path().with_file_name("snippets.json");
     let snippets = match ws_index::snippets::snippets_for(language, &file) {
       Ok(snippets) if snippets.is_empty() => {
-        window.push_notification(Notification::info(trf("No snippets for this language. Add your own in {}.", &[&file.display()])), cx);
+        window.push_notification(Notification::info(trf("snippetsNoSnippetsForThisLanguageAdd", &[&file.display()])), cx);
         return;
       }
       Ok(snippets) => snippets,
@@ -51,7 +51,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("Insert snippet"))
+        .title(tr("snippetsInsertSnippet"))
         .p_5()
         .child(v_flex().id("snippets").max_h_96().overflow_y_scroll().children(rows))
     });

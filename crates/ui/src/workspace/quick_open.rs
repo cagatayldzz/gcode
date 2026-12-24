@@ -15,7 +15,7 @@ impl Workspace {
   /// Open the file picker against the active project's path index.
   pub fn go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info(tr("Open a project to go to one of its files.")), cx);
+      window.push_notification(Notification::info(tr("quickOpenOpenAProjectToGoTo")), cx);
       return;
     };
     let folders = self.added_folders().to_vec();
@@ -26,7 +26,7 @@ impl Workspace {
     }));
     let shown = picker.clone();
     window.open_dialog(cx, move |dialog, _, _| {
-      dialog.text_size(crate::theme::FONT_SIZE).title(tr("Go to file")).width(crate::components::PICKER_WIDTH).p_3().child(shown.clone())
+      dialog.text_size(crate::theme::FONT_SIZE).title(tr("commonGoToFile")).width(crate::components::PICKER_WIDTH).p_3().child(shown.clone())
     });
     window.defer(cx, move |window, cx| picker.update(cx, |picker, cx| picker.focus(window, cx)));
   }

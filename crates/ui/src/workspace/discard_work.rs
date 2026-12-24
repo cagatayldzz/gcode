@@ -106,17 +106,17 @@ impl Render for DiscardChoice {
     let plan = &self.plan;
     let mut notes = Vec::new();
     if self.merged {
-      notes.push(tr("Work that was merged stays in the base. Revert it from the history if it should be undone.").to_string());
+      notes.push(tr("discardWorkWorkThatWasMergedStaysIn").to_string());
     }
     notes.extend(plan.staying.clone());
     if let Some(branch) = &self.pushed {
-      notes.push(trf("{branch} was pushed to origin. Its commits stay there unless you choose otherwise.", &[&branch]));
+      notes.push(trf("discardWorkBranchWasPushedToOriginIts", &[&branch]));
     }
     if !self.has_effect() {
-      notes.push(tr("There is nothing that can be discarded.").to_string());
+      notes.push(tr("discardWorkThereIsNothingThatCanBe").to_string());
     }
     let delete_remote = self.pushed.clone().map(|branch| {
-      Checkbox::new("discard-delete-remote").label(trf("Also delete {branch} on origin", &[&branch])).checked(self.delete_remote).on_click(
+      Checkbox::new("discard-delete-remote").label(trf("discardWorkAlsoDeleteBranchOnOrigin", &[&branch])).checked(self.delete_remote).on_click(
         cx.listener(|this, checked: &bool, _, cx| {
           this.delete_remote = *checked;
           cx.notify();
@@ -124,7 +124,7 @@ impl Render for DiscardChoice {
       )
     });
     let close_request = self.request.map(|number| {
-      Checkbox::new("discard-close-request").label(trf("Also close pull request #{number}", &[&number])).checked(self.close_request).on_click(
+      Checkbox::new("discard-close-request").label(trf("discardWorkAlsoClosePullRequestNumber", &[&number])).checked(self.close_request).on_click(
         cx.listener(|this, checked: &bool, _, cx| {
           this.close_request = *checked;
           cx.notify();
@@ -136,11 +136,11 @@ impl Render for DiscardChoice {
       .max_h_80()
       .overflow_y_scrollbar()
       .gap_2()
-      .children(section(tr("Changes that are removed").into(), &shown(&plan.files)))
-      .children(section(tr("Left as they are, since other edits cannot be told apart").into(), &shown(&plan.kept)))
-      .children(section(trf("{} deleted", &[&(trn(plan.commits.len(), "{} commit", "{} commits"))]), &plan.commits))
-      .children(plan.deleted_branch.as_ref().map(|branch| div().child(trf("The branch {branch} is deleted.", &[&branch]))))
-      .children(plan.rewound_branch.as_ref().map(|branch| div().child(trf("The branch {branch} goes back to where it was.", &[&branch]))))
+      .children(section(tr("discardWorkChangesThatAreRemoved").into(), &shown(&plan.files)))
+      .children(section(tr("discardWorkLeftAsTheyAreSinceOther").into(), &shown(&plan.kept)))
+      .children(section(trf("discardWorkDeleted", &[&(trn(plan.commits.len(), "commonCommit", "commonCommits"))]), &plan.commits))
+      .children(plan.deleted_branch.as_ref().map(|branch| div().child(trf("discardWorkTheBranchBranchIsDeleted", &[&branch]))))
+      .children(plan.rewound_branch.as_ref().map(|branch| div().child(trf("discardWorkTheBranchBranchGoesBackTo", &[&branch]))))
       .children(notes.into_iter().map(|note| div().text_color(warning).child(note)))
       .children(delete_remote)
       .children(close_request)
@@ -150,20 +150,20 @@ impl Render for DiscardChoice {
 /// What the transcript and the notification say after a discard.
 fn report(discarded: &Discarded) -> String {
   let done = &discarded.done;
-  let mut text = trf("The work of this thread was discarded: {} restored", &[&(trn(done.files.len(), "{} file", "{} files"))]);
+  let mut text = trf("discardWorkTheWorkOfThisThreadWas", &[&(trn(done.files.len(), "commonFile2", "commonFiles"))]);
   if let Some(branch) = &done.deleted_branch {
-    text.push_str(&trf(", the branch {branch} deleted", &[&branch]));
+    text.push_str(&trf("discardWorkTheBranchBranchDeleted", &[&branch]));
   }
   if let Some(branch) = &done.rewound_branch {
-    text.push_str(&trf(", the branch {branch} taken back to where it was", &[&branch]));
+    text.push_str(&trf("discardWorkTheBranchBranchTakenBackTo", &[&branch]));
   }
   text.push('.');
   if !done.kept.is_empty() {
-    text.push_str(&trf(" Left as they are: {}.", &[&(done.kept.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join(", "))]));
+    text.push_str(&trf("discardWorkLeftAsTheyAre", &[&(done.kept.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join(", "))]));
   }
-  text.extend(done.staying.iter().map(|staying| trf(" {staying}", &[&staying])));
+  text.extend(done.staying.iter().map(|staying| trf("discardWorkStaying", &[&staying])));
   if let Some(restore) = &discarded.restore {
-    text.push_str(&trf("\n\nTo restore what was removed, run in the project:\n{restore}", &[&restore]));
+    text.push_str(&trf("discardWorkToRestoreWhatWasRemovedRun", &[&restore]));
   }
   text
 }
@@ -229,7 +229,7 @@ impl Workspace {
       let (workspace, chat, chosen) = (workspace.clone(), chat.clone(), choice.clone());
       let effect = choice.read(cx).has_effect();
       let discard = effect.then(|| {
-        Button::new("discard-confirm").label(tr("Discard work")).danger().on_click(move |_, window, cx| {
+        Button::new("discard-confirm").label(tr("discardWorkDiscardWork")).danger().on_click(move |_, window, cx| {
           window.close_dialog(cx);
           let (remote, request) = {
             let choice = chosen.read(cx);
@@ -238,11 +238,11 @@ impl Workspace {
           workspace.update(cx, |this, cx| this.discard(chat.clone(), remote, request, window, cx));
         })
       });
-      let cancel = Button::new("discard-cancel").label(if effect { tr("Cancel") } else { tr("Close") }).primary();
+      let cancel = Button::new("discard-cancel").label(if effect { tr("commonCancel") } else { tr("commonClose") }).primary();
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("Discard the work of this thread?"))
+        .title(tr("discardWorkDiscardTheWorkOfThisThread"))
         .p_5()
         .child(choice.clone())
         .footer(DialogFooter::new().child(cancel.on_click(|_, window, cx| window.close_dialog(cx))).children(discard))
@@ -296,7 +296,7 @@ impl Workspace {
     let said = report(&discarded);
     if let Some(failure) = &discarded.failure {
       // The thread keeps its work, so that the discard can be tried again.
-      window.push_notification(crate::failure(trf("Not everything was discarded. {failure}", &[&failure])).autohide(false), cx);
+      window.push_notification(crate::failure(trf("discardWorkNotEverythingWasDiscardedFailure", &[&failure])).autohide(false), cx);
       let root = ws_git::repository_root(&chat.read(cx).conversation.folder).unwrap_or_default();
       let gone: Vec<PathBuf> = discarded.done.files.iter().map(|file| root.join(file)).collect();
       let parts: Vec<ws_git::Part> =
@@ -309,7 +309,7 @@ impl Workspace {
     chat.update(cx, |chat, cx| chat.discard(said, deleted, cx));
     // The thread gets a name for its next branch.
     self.keep_branch_names(cx);
-    window.push_notification(Notification::success(tr("The work of this thread was discarded. The transcript says how to restore it.")), cx);
+    window.push_notification(Notification::success(tr("discardWorkTheWorkOfThisThreadWasDiscardedThe")), cx);
   }
 
   /// Closes the pull request and deletes the branch on `origin`, as the user chose.
@@ -330,16 +330,16 @@ impl Workspace {
         if let Some(number) = request {
           let (connection, repository) = repository_of(&accounts, &folder)?;
           ws_hosting::close_pull_request(&connection, &repository, number)
-            .map_err(|error| trf("Pull request #{number} is still open: {error}", &[&number, &error]))?;
+            .map_err(|error| trf("discardWorkPullRequestNumberIsStillOpen", &[&number, &error]))?;
         }
         if let Some(branch) = branch {
           let credentials = credentials_for_repository(&accounts, &folder);
           ws_git::delete_remote_branch(&folder, "origin", &branch, credentials.as_ref(), |_| {})
-            .map_err(|error| trf("{branch} is still on origin: {error}", &[&branch, &error]))?;
+            .map_err(|error| trf("discardWorkBranchIsStillOnOriginError", &[&branch, &error]))?;
         }
         Ok(())
       },
-      |_, (), window, cx| window.push_notification(Notification::success(tr("The remote was updated.")), cx),
+      |_, (), window, cx| window.push_notification(Notification::success(tr("discardWorkTheRemoteWasUpdated")), cx),
       window,
       cx,
     );

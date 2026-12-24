@@ -14,7 +14,7 @@ pub(super) fn listed(files: &[PathBuf]) -> String {
   let shown: Vec<String> = files.iter().take(3).map(|file| file.display().to_string()).collect();
   let further = files.len().saturating_sub(shown.len());
   if further > 0 {
-    trf("{} and {further} more", &[&(shown.join(", ")), &further])
+    trf("commonAndFurtherMore", &[&(shown.join(", ")), &further])
   } else {
     shown.join(", ")
   }
@@ -85,11 +85,11 @@ impl Workspace {
               chat.update(cx, |chat, cx| chat.set_aside(true, cx));
             }
             if !moved.kept.is_empty() {
-              let said = trf("Left in the folder, since other edits overlap: {}", &[&(listed(&moved.kept))]);
+              let said = trf("pullRequestWorkLeftInTheFolderSinceOther", &[&(listed(&moved.kept))]);
               window.push_notification(Notification::warning(said), cx);
             }
           }
-          Err(error) => window.push_notification(crate::failure(trf("The work stays in the folder. {error}", &[&error])), cx),
+          Err(error) => window.push_notification(crate::failure(trf("pullRequestWorkTheWorkStaysInTheFolder", &[&error])), cx),
         }
         this.refresh_job_status(&project, cx);
         if let Some((target, number)) = merge {
@@ -130,7 +130,7 @@ impl Workspace {
             let mut message = message;
             if !moved.kept.is_empty() {
               let files = listed(&moved.kept);
-              window.push_notification(Notification::warning(trf("{} could not be brought back into: {files}", &[&branch.name, &files])), cx);
+              window.push_notification(Notification::warning(trf("pullRequestWorkCouldNotBeBroughtBackInto", &[&branch.name, &files])), cx);
               message = format!("{message}\n\n[These files lack the earlier changes of `{}`, since other edits overlap: {files}]", branch.name);
             }
             chat.update(cx, |chat, cx| {
@@ -156,7 +156,7 @@ impl Workspace {
     let chat = chat.downgrade();
     self.offer(
       said,
-      tr("Fix"),
+      tr("commonFix"),
       move |workspace, window, cx| {
         // The conversation may have been deleted while the notification stood there.
         if let Some(chat) = chat.upgrade() {
@@ -173,7 +173,7 @@ impl Workspace {
     let chat = chat.downgrade();
     self.offer_in(
       notification,
-      tr("Merge pull request"),
+      tr("commonMergePullRequest"),
       move |workspace, window, cx| {
         // The notification stays, so the request may be merged or gone by now. Approving then would push new work instead.
         let open = |chat: &Entity<Chat>| {
@@ -234,7 +234,7 @@ impl Workspace {
     let Some(branch) = conversation.open_branch().cloned() else { return };
     let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
     let accounts = self.settings.read(cx).accounts.clone();
-    window.push_notification(Notification::info(trf("Reading the conflicts of {}…", &[&branch.name])), cx);
+    window.push_notification(Notification::info(trf("pullRequestWorkReadingTheConflictsOf", &[&branch.name])), cx);
     self.run_branch_job(
       id,
       move || {
@@ -247,7 +247,7 @@ impl Workspace {
         let Some((resolution, root)) = prepared else {
           // The fetch showed that the conflict is gone; until that is read, merging would look for it again.
           this.check_bases(cx);
-          let said = Notification::info(tr("There is no conflict any more. Merge the pull request again."));
+          let said = Notification::info(tr("pullRequestWorkThereIsNoConflictAnyMore"));
           this.offer_merge(&chat, said, window, cx);
           return;
         };
@@ -302,9 +302,9 @@ impl Workspace {
       move || resolution.publish(&place),
       move |this, result, window, cx| {
         match result {
-          Ok(moved) if moved.kept.is_empty() => window.push_notification(Notification::success(trf("Updated {}.", &[&base])), cx),
+          Ok(moved) if moved.kept.is_empty() => window.push_notification(Notification::success(trf("pullRequestWorkUpdated", &[&base])), cx),
           Ok(moved) => {
-            let said = trf("These files changed while the conflicts were resolved: {}. Nothing was changed.", &[&(listed(&moved.kept))]);
+            let said = trf("pullRequestWorkTheseFilesChangedWhileTheConflicts", &[&(listed(&moved.kept))]);
             this.offer_update(retry.clone(), base, said, true, window, cx);
           }
           Err(error) => this.offer_update(retry.clone(), base, error, true, window, cx),
@@ -360,7 +360,7 @@ impl Workspace {
               None => {
                 // The pushed branch no longer conflicts, which the button of the notification has to know.
                 this.check_bases(cx);
-                let said = Notification::success(trf("Fixed the conflicts of {done}. Merge the pull request again.", &[&done]));
+                let said = Notification::success(trf("pullRequestWorkFixedTheConflictsOfDoneMerge", &[&done]));
                 this.offer_merge(&chat, said, window, cx);
               }
             }

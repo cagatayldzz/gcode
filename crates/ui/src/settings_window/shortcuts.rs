@@ -17,7 +17,7 @@ pub(crate) struct ShortcutList {
 impl ShortcutList {
   /// An empty search, so every shortcut is listed.
   pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search commands")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearchCommands")));
     let _search = cx.observe(&search, |_, _, cx| cx.notify());
     Self { search, _search }
   }
@@ -39,7 +39,7 @@ impl Render for ShortcutList {
       })
       .collect();
     let list = if rows.is_empty() {
-      div().py_6().text_center().text_color(cx.theme().muted_foreground).child(tr("No command matches.")).into_any_element()
+      div().py_6().text_center().text_color(cx.theme().muted_foreground).child(tr("commonNoCommandMatches")).into_any_element()
     } else {
       card(&palette, rows).into_any_element()
     };

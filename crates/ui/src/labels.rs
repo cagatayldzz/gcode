@@ -6,10 +6,10 @@ use crate::strings::{tr, trf};
 pub(crate) fn time_ago(time: std::time::SystemTime) -> String {
   let seconds = time.elapsed().map_or(0, |elapsed| elapsed.as_secs());
   match seconds {
-    0..=59 => tr("just now").to_string(),
-    60..=3599 => trf("{}m ago", &[&(seconds / 60)]),
-    3600..=86399 => trf("{}h ago", &[&(seconds / 3600)]),
-    _ => trf("{}d ago", &[&(seconds / 86400)]),
+    0..=59 => tr("commonJustNow").to_string(),
+    60..=3599 => trf("commonMAgo", &[&(seconds / 60)]),
+    3600..=86399 => trf("commonHAgo", &[&(seconds / 3600)]),
+    _ => trf("commonDAgo", &[&(seconds / 86400)]),
   }
 }
 

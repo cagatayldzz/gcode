@@ -346,7 +346,7 @@ pub(crate) fn tile(
         .xsmall()
         .rounded_md()
         .icon(IconName::Close)
-        .tooltip(tr("Remove"))
+        .tooltip(tr("commonRemove"))
         // The cross must not also open what is under it.
         .on_click(move |event, window, cx| {
           cx.stop_propagation();

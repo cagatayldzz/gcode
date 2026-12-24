@@ -53,7 +53,7 @@ impl Workspace {
   pub(super) fn run_image_command(&mut self, command: ImageCommand, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     // The file may have been removed since it was drawn.
     if !path.is_file() {
-      window.push_notification(crate::failure(trf("{} is not there any more.", &[&path.display()])), cx);
+      window.push_notification(crate::failure(trf("commonIsNotThereAnyMore", &[&path.display()])), cx);
       return;
     }
     match command {
@@ -93,7 +93,7 @@ impl Workspace {
       _ => None,
     });
     let Some(format) = format else {
-      window.push_notification(crate::failure(tr("This kind of picture cannot be copied.")), cx);
+      window.push_notification(crate::failure(tr("imagePreviewThisKindOfPictureCannotBe")), cx);
       return;
     };
     let read = cx.background_executor().spawn(async move { std::fs::read(path) });
@@ -101,7 +101,7 @@ impl Workspace {
       let read = read.await;
       let _ = this.update_in(cx, |_, window, cx| match read {
         Ok(bytes) => cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(format, bytes))),
-        Err(error) => window.push_notification(crate::failure(trf("Could not copy the picture: {}", &[&error])), cx),
+        Err(error) => window.push_notification(crate::failure(trf("imagePreviewCouldNotCopyThePicture", &[&error])), cx),
       });
     })
     .detach();
@@ -121,7 +121,7 @@ impl Workspace {
       let copied = cx.background_executor().spawn(async move { std::fs::copy(path, target) }).await;
       if let Err(error) = copied {
         let _ = this.update_in(cx, |_, window, cx| {
-          window.push_notification(crate::failure(trf("Could not save the picture: {}", &[&error])), cx);
+          window.push_notification(crate::failure(trf("imagePreviewCouldNotSaveThePicture", &[&error])), cx);
         });
       }
     })
@@ -173,7 +173,7 @@ impl Workspace {
                   .rounded_md()
                   .size_9()
                   .icon(Icon::empty().path("icons/download.svg").text_color(gpui_kit::white()))
-                  .tooltip(tr("Download a Copy"))
+                  .tooltip(tr("commonDownloadACopy"))
                   .on_click(move |_, window, cx| {
                     // The click must not also reach the backdrop, which closes.
                     cx.stop_propagation();
@@ -186,7 +186,7 @@ impl Workspace {
                   .rounded_md()
                   .size_9()
                   .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
-                  .tooltip(tr("Close (Esc)"))
+                  .tooltip(tr("commonCloseEsc"))
                   .on_click(cx.listener(|this, _, window, cx| {
                     // The click must not also reach the backdrop, which closes too.
                     cx.stop_propagation();

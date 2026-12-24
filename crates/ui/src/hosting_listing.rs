@@ -51,6 +51,6 @@ pub(crate) fn listing_footer(
 ) -> AnyElement {
   v_flex()
     .children(status.map(|text| Label::new(text).text_color(cx.theme().muted_foreground)))
-    .children(next.then(|| Button::new("hosting-load-more").small().label(tr("Load more")).loading(busy).on_click(load)))
+    .children(next.then(|| Button::new("hosting-load-more").small().label(tr("commonLoadMore")).loading(busy).on_click(load)))
     .into_any_element()
 }

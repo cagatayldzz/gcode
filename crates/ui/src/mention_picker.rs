@@ -47,7 +47,7 @@ pub struct MentionPicker {
 impl MentionPicker {
   /// Initialize a mention search using the projects supplied by the workspace.
   pub fn new(choices: Vec<MentionChoice>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find a project to mention")));
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("mentionPickerFindAProjectToMention")));
     let subscription = cx.subscribe(&filter, |this, _, event: &InputEvent, cx| match event {
       // Shift+Enter ticks or unticks the row the arrows are on; Enter inserts.
       InputEvent::PressEnter { shift: true, .. } => this.toggle_active(cx),
@@ -170,7 +170,7 @@ impl Render for MentionPicker {
       }))
       .child(crate::components::soft_input(&self.filter, cx))
       .child(if rows.is_empty() {
-        Label::new(tr("No project matches.")).text_color(theme.muted_foreground).p_2().into_any_element()
+        Label::new(tr("mentionPickerNoProjectMatches")).text_color(theme.muted_foreground).p_2().into_any_element()
       } else {
         // The scrollbar sits over a frame that does not scroll, so it stays at the edge of the list instead of moving with the rows.
         div()
@@ -188,12 +188,12 @@ impl Render for MentionPicker {
         h_flex()
           .justify_between()
           .items_center()
-          .child(Label::new(tr("↑↓ move · Enter inserts · Shift+Enter ticks")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .child(Label::new(tr("mentionPickerMoveEnterInsertsShiftEnterTicks")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           .child(
             Button::new("mention-insert")
               .small()
               .primary()
-              .label(if count > 0 { trf("Insert {count}", &[&count]) } else { tr("Insert").to_owned() })
+              .label(if count > 0 { trf("mentionPickerInsertCount", &[&count]) } else { tr("commonInsert").to_owned() })
               .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
           ),
       )

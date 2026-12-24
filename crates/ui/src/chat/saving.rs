@@ -52,7 +52,7 @@ impl Chat {
     });
     self.saves.task = Some(cx.spawn(async move |_, cx| {
       if let Err(error) = work.await {
-        cx.update(|cx| crate::failures::save_failed(tr("the conversation"), error, cx));
+        cx.update(|cx| crate::failures::save_failed(tr("commonTheConversation"), error, cx));
       }
     }));
   }

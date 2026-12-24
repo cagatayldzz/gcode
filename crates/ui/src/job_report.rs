@@ -18,5 +18,5 @@ pub fn duration_text(elapsed: Duration) -> String {
 
 /// The notification for a command that ran for `elapsed` in `place`, or `None` when it was too short to announce.
 pub fn finished_message(place: &str, elapsed: Duration) -> Option<String> {
-  (elapsed >= ANNOUNCE_AFTER).then(|| trf("A command in {place} finished after {}.", &[&place, &duration_text(elapsed)]))
+  (elapsed >= ANNOUNCE_AFTER).then(|| trf("jobReportACommandInPlaceFinishedAfter", &[&place, &duration_text(elapsed)]))
 }

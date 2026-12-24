@@ -36,10 +36,10 @@ pub(super) fn said_at(at: u64) -> (String, String) {
   let today = jiff::Timestamp::now().to_zoned_datetime(zone).date();
   let time = moment.strftime("%-I:%M %p").to_string();
   let text = match today.since(moment.date()).map(|span| span.get_days()) {
-    Ok(0) => trf("today at {time}", &[&time]),
-    Ok(1) => trf("yesterday at {time}", &[&time]),
-    _ if moment.year() == today.year() => trf("{} at {time}", &[&(moment.strftime("%-d %b")), &time]),
-    _ => trf("{} at {time}", &[&(moment.strftime("%-d %b %Y")), &time]),
+    Ok(0) => trf("turnsTodayAtTime", &[&time]),
+    Ok(1) => trf("turnsYesterdayAtTime", &[&time]),
+    _ if moment.year() == today.year() => trf("turnsAtTime", &[&(moment.strftime("%-d %b")), &time]),
+    _ => trf("turnsAtTime", &[&(moment.strftime("%-d %b %Y")), &time]),
   };
   (text, moment.strftime("%-I:%M %p, %-d %B %Y").to_string())
 }
@@ -101,7 +101,7 @@ impl Chat {
       .ghost()
       .xsmall()
       .icon(Icon::empty().path(if copied { "icons/check.svg" } else { "icons/copy.svg" }))
-      .tooltip(if copied { tr("Copied") } else { tr("Copy") })
+      .tooltip(if copied { tr("turnsCopied") } else { tr("commonCopy") })
       .on_click(cx.listener(move |this, _, _, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
         this.copied = Some(pressed.clone());
@@ -136,10 +136,10 @@ impl Chat {
       |menu, _, _| {
         // An answer is only read, so cutting and pasting are shown but not offered.
         menu
-          .item(PopupMenuItem::new(tr("Cut")).action(Box::new(Cut)).disabled(true))
-          .item(PopupMenuItem::new(tr("Copy")).action(Box::new(Copy)))
-          .item(PopupMenuItem::new(tr("Paste")).action(Box::new(Paste)).disabled(true))
-          .item(PopupMenuItem::new(tr("Select All")).action(Box::new(SelectAll)))
+          .item(PopupMenuItem::new(tr("commonCut")).action(Box::new(Cut)).disabled(true))
+          .item(PopupMenuItem::new(tr("commonCopy")).action(Box::new(Copy)))
+          .item(PopupMenuItem::new(tr("commonPaste")).action(Box::new(Paste)).disabled(true))
+          .item(PopupMenuItem::new(tr("commonSelectAll")).action(Box::new(SelectAll)))
       },
       cx,
     )
@@ -201,21 +201,21 @@ impl Chat {
             }
             false => words.clone(),
           };
-          let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("Reply to this message"), cx);
+          let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyToThisMessage"), cx);
           // Only the last message can be taken back, and only while nothing waits behind it.
           let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
             Button::new(SharedString::from(format!("chat-undo-{at}")))
               .ghost()
               .xsmall()
               .icon(Icon::empty().path("icons/undo-2.svg"))
-              .tooltip(tr("Undo send"))
+              .tooltip(tr("turnsUndoSend"))
               .on_click(cx.listener(|this, _, window, cx| this.withdraw(window, cx)))
           });
           let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
             .ghost()
             .xsmall()
             .icon(Icon::empty().path("icons/pencil.svg"))
-            .tooltip(tr("Edit and send again"))
+            .tooltip(tr("turnsEditAndSendAgain"))
             .on_click(cx.listener(move |this, _, window, cx| this.start_edit(at, window, cx)));
           // Only where the files were saved before the message, and not under a running turn.
           let restore = (!self.conversation.working && self.conversation.checkpoints.contains(&at)).then(|| {
@@ -223,7 +223,7 @@ impl Chat {
               .ghost()
               .xsmall()
               .icon(Icon::empty().path("icons/rotate-ccw.svg"))
-              .tooltip(tr("Restore files to before this message"))
+              .tooltip(tr("turnsRestoreFilesToBeforeThisMessage"))
               .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(at))))
           });
           // While the message is being changed, the box for that stands in its place.
@@ -304,7 +304,7 @@ impl Chat {
       work.push(Step::Line(self.render_thinking()));
     }
     if !working && !replies.is_empty() {
-      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("Reply to this response"), cx);
+      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("turnsReplyToThisResponse"), cx);
       // Every answer keeps its actions in sight, but faint; what is used less is behind the last button.
       answer.push(
         h_flex()
@@ -375,8 +375,8 @@ impl Chat {
     let first = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
     let preview = first.trim_start_matches(['#', ' ']).replace("**", "");
     let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), "icons/brain.svg", cx)
-      .aria_label(tr("Thought"))
-      .child(div().flex_1().min_w_0().truncate().child(if open { tr("Thought").to_string() } else { preview }))
+      .aria_label(tr("turnsThought"))
+      .child(div().flex_1().min_w_0().truncate().child(if open { tr("turnsThought").to_string() } else { preview }))
       .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
     v_flex()
       .gap_1()
@@ -389,7 +389,7 @@ impl Chat {
   /// title of its own, a line in bold, names what is being thought about; the rest of it is not shown while it arrives.
   fn render_thinking(&self) -> AnyElement {
     let title = self.conversation.pondering.lines().rev().find_map(|line| line.trim().strip_prefix("**")?.strip_suffix("**"));
-    let words = title.map_or_else(|| tr("Thinking").to_string(), str::to_string);
+    let words = title.map_or_else(|| tr("commonThinking").to_string(), str::to_string);
     h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(ShimmerText::new(words)).into_any_element()
   }
 
@@ -427,11 +427,11 @@ impl Chat {
       .ghost()
       .xsmall()
       .icon(Icon::empty().path("icons/ellipsis.svg"))
-      .tooltip(tr("More"))
+      .tooltip(tr("commonMore"))
       .native_dropdown_menu(move |menu, _, _| {
         let retry = asked.clone().map(|message| {
           let chat = chat.clone();
-          PopupMenuItem::new(tr("Retry")).icon(Icon::empty().path("icons/rotate-cw.svg")).disabled(working).on_click(move |_, _, cx| {
+          PopupMenuItem::new(tr("turnsRetry")).icon(Icon::empty().path("icons/rotate-cw.svg")).disabled(working).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |chat, cx| {
               // Asking again is sending, so the list goes to where the new turn is.
               chat.stick_to_end();
@@ -442,7 +442,7 @@ impl Chat {
         // A new thread is given the whole of this one, so only its last answer is a place to branch from.
         let branch = last.then(|| {
           let chat = chat.clone();
-          PopupMenuItem::new(tr("Branch in new thread")).icon(Icon::empty().path("icons/git-fork.svg")).on_click(move |_, _, cx| {
+          PopupMenuItem::new(tr("turnsBranchInNewThread")).icon(Icon::empty().path("icons/git-fork.svg")).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Branch));
           })
         });
@@ -480,18 +480,18 @@ impl Chat {
       .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3());
     let head = match (active, calls.as_slice()) {
       (Some((call, name, summary)), _) => Self::fold_line(id.clone(), ToolKind::of(name).icon(), cx)
-        .aria_label(trf("{}: {summary}", &[&(tool_steps::verb(name, true)), &summary]))
+        .aria_label(trf("turnsSummary", &[&(tool_steps::verb(name, true)), &summary]))
         .child(self.tool_words(call, name, summary, true).flex_initial()),
       (None, &[(call, name, summary, _)]) => Self::fold_line(id.clone(), ToolKind::of(name).icon(), cx)
-        .aria_label(trf("{}: {summary}", &[&(tool_steps::verb(name, false)), &summary]))
+        .aria_label(trf("turnsSummary", &[&(tool_steps::verb(name, false)), &summary]))
         .child(self.tool_words(call, name, summary, false).flex_initial())
-        .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(tr("Failed")))),
+        .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(tr("commonFailed")))),
       (None, _) => {
         let (icon, words) = tool_steps::group(&calls.iter().map(|call| (call.1, call.2)).collect::<Vec<_>>());
         Self::fold_line(id.clone(), icon, cx)
           .aria_label(words.clone())
           .child(div().min_w_0().truncate().child(words))
-          .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(trf("{failed} failed", &[&failed]))))
+          .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(trf("turnsFailedFailed", &[&failed]))))
       }
     }
     .group(id.clone())
@@ -568,9 +568,9 @@ impl Chat {
     let muted = cx.theme().muted_foreground;
     let open = self.open_turns.contains(&turn);
     let title = match (working, took) {
-      (true, _) => trf("Working for {}s", &[&now().saturating_sub(asked_at)]),
-      (false, Some(seconds)) => trf("Worked for {seconds}s", &[&seconds]),
-      (false, None) => tr("Stopped").to_string(),
+      (true, _) => trf("turnsWorkingForS", &[&now().saturating_sub(asked_at)]),
+      (false, Some(seconds)) => trf("turnsWorkedForSecondsS", &[&seconds]),
+      (false, None) => tr("commonStopped").to_string(),
     };
     let header = h_flex()
       .id(SharedString::from(format!("chat-work-{turn}")))
@@ -661,7 +661,7 @@ impl Chat {
   pub(super) fn render_written(&self, turn: usize, files: Vec<PathBuf>, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let heading = trn(files.len(), "{} file changed", "{} files changed");
+    let heading = trn(files.len(), "turnsFileChanged", "turnsFilesChanged");
     let rows = files.into_iter().map(|path| {
       let shown = path.strip_prefix(&self.conversation.folder).unwrap_or(&path).display().to_string();
       h_flex()
@@ -697,7 +697,7 @@ impl Chat {
               .ghost()
               .xsmall()
               .cursor_pointer()
-              .label(tr("Review changes"))
+              .label(tr("commonReviewChanges"))
               .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
           ),
       )

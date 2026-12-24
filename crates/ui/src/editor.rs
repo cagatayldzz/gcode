@@ -680,9 +680,9 @@ impl EditorPanel {
     let name = display_name(&path);
     let answer = window.prompt(
       PromptLevel::Warning,
-      &trf("Do you want to save the changes you made to {name}?", &[&name]),
-      Some(tr("Your changes will be lost if you don't save them.")),
-      &[tr("Save"), tr("Don't Save"), tr("Cancel")],
+      &trf("editorDoYouWantToSaveThe", &[&name]),
+      Some(tr("editorYourChangesWillBeLostIf")),
+      &[tr("commonSave"), tr("editorDontSave"), tr("commonCancel")],
       cx,
     );
     // The answer arrives later; the tab is found again by path because the list may have changed meanwhile.
@@ -789,12 +789,12 @@ fn project_tab_size(settings: ProjectEditorSettings) -> TabSize {
 pub(crate) fn read_editor_text(path: &Path) -> io::Result<(String, FileVersion)> {
   let target = path.canonicalize()?;
   if !fs::metadata(&target)?.is_file() {
-    return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("The destination is not a regular file.")));
+    return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("commonTheDestinationIsNotARegular")));
   }
   let mut text = String::new();
   fs::File::open(&target)?.take(MAX_DEFINITION_FILE_BYTES + 1).read_to_string(&mut text)?;
   if text.len() as u64 > MAX_DEFINITION_FILE_BYTES {
-    return Err(io::Error::other(tr("The disk file is too large to open in the editor.")));
+    return Err(io::Error::other(tr("editorTheDiskFileIsTooLarge")));
   }
   let version = FileVersion::from_contents(&target, text.as_bytes());
   Ok((text, version))
@@ -912,7 +912,7 @@ impl Panel for EditorPanel {
   }
 
   fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    div().child(tr("Editor"))
+    div().child(tr("commonEditor"))
   }
 
   /// The panel draws its own tabs (`render_tabs`).

@@ -74,7 +74,7 @@ pub(crate) fn scan_files(root: &Path) -> Vec<PathBuf> {
 pub(crate) fn load_skills(folder: &Path) -> Vec<Skill> {
   let personal = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude/skills"));
   let mut skills = Vec::new();
-  for (directory, group) in [(personal, tr("Personal Skill")), (Some(folder.join(".claude/skills")), tr("Project Skill"))] {
+  for (directory, group) in [(personal, tr("completionPersonalSkill")), (Some(folder.join(".claude/skills")), tr("completionProjectSkill"))] {
     let Some(entries) = directory.and_then(|directory| std::fs::read_dir(directory).ok()) else { continue };
     for entry in entries.flatten() {
       let Ok(text) = std::fs::read_to_string(entry.path().join("SKILL.md")) else { continue };

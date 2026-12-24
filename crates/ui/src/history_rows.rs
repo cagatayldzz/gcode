@@ -20,10 +20,10 @@ pub const NOT_PUSHED: &str = "Not pushed";
 fn period_of(age: i64) -> &'static str {
   const DAY: i64 = 24 * 60 * 60;
   match age {
-    ..DAY => tr("Last 24 hours"),
-    age if age < 7 * DAY => tr("This week"),
-    age if age < 30 * DAY => tr("This month"),
-    _ => tr("Older"),
+    ..DAY => tr("historyRowsLast24Hours"),
+    age if age < 7 * DAY => tr("historyRowsThisWeek"),
+    age if age < 30 * DAY => tr("historyRowsThisMonth"),
+    _ => tr("commonOlder"),
   }
 }
 

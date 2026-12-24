@@ -40,7 +40,7 @@ impl Workspace {
       .ghost()
       .xsmall()
       .icon(Icon::new(IconName::Close).text_color(muted))
-      .tooltip(tr("Close the terminal"))
+      .tooltip(tr("commonCloseTheTerminal"))
       .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx)));
     h_flex()
       .id("split-terminal-tab")
@@ -72,8 +72,8 @@ impl Workspace {
       .ghost()
       .small()
       .icon(IconName::Close)
-      .tooltip(tr("Close"))
-      .accessibility_label(tr("Close settings"))
+      .tooltip(tr("commonClose"))
+      .accessibility_label(tr("windowPartsCloseSettings"))
       .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)));
     // Drawn after everything else in the window, so that a terminal or a device under it cannot show through or over the window.
     deferred(

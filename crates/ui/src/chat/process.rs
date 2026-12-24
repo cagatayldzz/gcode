@@ -121,7 +121,7 @@ impl Chat {
     let (process, events, opening) =
       match start.and_then(|(start, opening)| Process::start(&start).map(|(process, events)| (process, events, opening))) {
         Ok(started) => started,
-        Err(error) => return self.failed(trf("Could not start the assistant: {error}", &[&error]), cx),
+        Err(error) => return self.failed(trf("processCouldNotStartTheAssistantError", &[&error]), cx),
       };
     ws_activity::record("chat", || "the assistant started".to_string());
     self.generation += 1;
@@ -179,7 +179,7 @@ impl Chat {
   fn failed_quietly(&mut self, cx: &mut Context<Self>) {
     self.mark_busy(false);
     self.conversation.working = false;
-    self.conversation.items.push(Item::Notice { text: tr("Stopped before the message was sent.").into() });
+    self.conversation.items.push(Item::Notice { text: tr("processStoppedBeforeTheMessageWasSent").into() });
     cx.emit(ChatEvent::TurnEnded);
     self.changed(cx);
   }
@@ -376,7 +376,7 @@ impl Chat {
     let left = save(&self.store, conversation).and_then(|()| process.hand_over(handoff));
     if let Err(error) = left {
       ws_activity::error("chat", || format!("a running turn could not be handed over: {error}"));
-      crate::failures::save_failed(tr("the running conversation"), error, cx);
+      crate::failures::save_failed(tr("processTheRunningConversation"), error, cx);
     }
     // The next version takes the files again.
     self.release_edits();
@@ -456,7 +456,7 @@ impl Chat {
     let Some(process) = self.process.as_mut() else { return };
     if let Err(error) = process.send(&line) {
       self.process = None;
-      self.failed(trf("The assistant cannot be reached: {error}", &[&error]), cx);
+      self.failed(trf("processTheAssistantCannotBeReachedError", &[&error]), cx);
     }
   }
 

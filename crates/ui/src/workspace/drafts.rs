@@ -127,7 +127,7 @@ impl Workspace {
       }
       let written = cx.background_executor().spawn(async move { waiting.iter().try_for_each(|(id, draft)| write_draft(id, draft.as_ref())) }).await;
       if let Err(error) = written {
-        let _ = this.update(cx, |_, cx| crate::failures::save_failed(tr("the draft"), error, cx));
+        let _ = this.update(cx, |_, cx| crate::failures::save_failed(tr("draftsTheDraft"), error, cx));
       }
     }));
   }
@@ -136,7 +136,7 @@ impl Workspace {
   pub(super) fn flush_drafts(&mut self, cx: &mut Context<Self>) {
     for id in std::mem::take(&mut self.unsaved_drafts) {
       if let Err(error) = write_draft(&id, self.thread_drafts.iter().find(|draft| draft.id == id)) {
-        crate::failures::save_failed(tr("the draft"), error, cx);
+        crate::failures::save_failed(tr("draftsTheDraft"), error, cx);
       }
     }
   }
@@ -221,10 +221,10 @@ impl Workspace {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
         .centered_modal()
-        .title(tr("Delete this draft?"))
-        .description(tr("The message was not sent and cannot be brought back."))
+        .title(tr("draftsDeleteThisDraft"))
+        .description(tr("draftsTheMessageWasNotSentAnd"))
         .confirm()
-        .ok_text(tr("Delete"))
+        .ok_text(tr("commonDelete"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| {

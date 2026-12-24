@@ -117,7 +117,7 @@ impl CommandPalette {
     let projects = projects
       .into_iter()
       .map(|(path, name)| Entry {
-        label: trf("Open Project: {name}", &[&name]).into(),
+        label: trf("commandPaletteOpenProjectName", &[&name]).into(),
         english: "",
         detail: display_path(&path).into(),
         keywords: &["switch", "project"],
@@ -130,7 +130,7 @@ impl CommandPalette {
     for entry in &mut commands {
       entry.label = crate::strings::translate(locale, entry.english).into();
     }
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Type a command or a project")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commandPaletteTypeACommandOrAProject")));
     let typed = cx.subscribe_in(&search, window, |this, search, event: &InputEvent, window, cx| {
       if let InputEvent::Change = event {
         this.query = search.read(cx).value();
@@ -163,9 +163,9 @@ impl CommandPalette {
       .into_iter()
       .map(|index| &self.projects[index])
       .collect();
-    let favorites = (tr("Favorites"), commands.iter().copied().filter(starred).collect::<Vec<_>>());
-    let actions = (tr("Actions"), commands.iter().copied().filter(|entry| !starred(entry)).collect());
-    let projects = (tr("Projects"), projects);
+    let favorites = (tr("commonFavorites"), commands.iter().copied().filter(starred).collect::<Vec<_>>());
+    let actions = (tr("commonActions"), commands.iter().copied().filter(|entry| !starred(entry)).collect());
+    let projects = (tr("commonProjects"), projects);
     // The navigator already lists the projects: the palette finds one only by what is typed, after the commands.
     let sections = match self.query.is_empty() {
       true => vec![favorites, actions],
@@ -231,7 +231,7 @@ fn item(entry: &Entry, starred: bool, palette: WeakEntity<CommandPalette>) -> Co
           } else {
             muted
           }))
-          .tooltip(if starred { tr("Remove from favorites") } else { tr("Add to favorites") })
+          .tooltip(if starred { tr("commonRemoveFromFavorites") } else { tr("commonAddToFavorites") })
           .on_click(move |_, _, cx| {
             cx.stop_propagation();
             let _ = palette.update(cx, |this, cx| {
@@ -302,10 +302,10 @@ fn footer(cx: &App) -> Div {
     .border_color(cx.theme().border)
     .text_xs()
     .text_color(cx.theme().muted_foreground)
-    .child(h_flex().gap_1().child("↑↓").child(tr("Navigate")))
-    .child(h_flex().gap_1().child("↵").child(tr("Open")))
+    .child(h_flex().gap_1().child("↑↓").child(tr("commandPaletteNavigate")))
+    .child(h_flex().gap_1().child("↵").child(tr("commonOpen")))
     .child(div().flex_1())
-    .child(h_flex().gap_1().child("esc").child(tr("Close")))
+    .child(h_flex().gap_1().child("esc").child(tr("commonClose")))
 }
 
 impl Render for CommandPalette {
@@ -326,9 +326,9 @@ impl Render for CommandPalette {
       .bg(colors(cx).background)
       .rounded(cx.theme().radius_lg)
       .max_h(LIST_HEIGHT)
-      .empty(move |_, _, _| Label::new(tr("No command matches.")).text_color(muted).p_4());
+      .empty(move |_, _, _| Label::new(tr("commonNoCommandMatches")).text_color(muted).p_4());
     for (title, entries) in self.sections() {
-      let starred = title == tr("Favorites");
+      let starred = title == tr("commonFavorites");
       palette = palette.group(CommandGroup::new().label(title).items(entries.into_iter().map(|entry| item(entry, starred, this.clone()))));
     }
     v_flex().child(palette.on_confirm(move |index, _, cx| {

@@ -110,7 +110,7 @@ impl Chat {
   pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
     self.conversation.branch_name = Some(name);
     if let Err(error) = self.save_now() {
-      crate::failures::save_failed(tr("the conversation"), error, cx);
+      crate::failures::save_failed(tr("commonTheConversation"), error, cx);
     }
     cx.notify();
   }
