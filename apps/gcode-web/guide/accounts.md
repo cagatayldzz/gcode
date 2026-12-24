@@ -13,7 +13,7 @@ the token needs, named as the service names them:
 
 | Service | Token permission |
 | --- | --- |
-| **GitHub** | Contents, Pull requests and Issues, *Read and write* (or the `repo` scope of a classic token) |
+| **GitHub** | Contents, Pull requests, Issues and Actions, *Read and write* (or the `repo` scope of a classic token); Projects, *Read-only* (classic: `read:project`), to show project boards |
 | **GitLab** | the `api` scope |
 | **Azure DevOps** | Code, *Read & write*, with the token's organization set to **yours**, not "All accessible organizations" (that choice stops working on December 1, 2026) |
 

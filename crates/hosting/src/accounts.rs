@@ -60,9 +60,11 @@ impl Provider {
           ("Contents: Read and write", "clone, fetch, pull and push"),
           ("Pull requests: Read and write", "list and open pull requests"),
           ("Issues: Read and write", "list, publish, and manage issues with the Issues extension"),
+          ("Actions: Read and write", "read workflow runs and logs, rerun and cancel them"),
+          ("Projects: Read-only", "optional: show GitHub Projects in the Issues extension"),
           ("Metadata: Read-only", "added automatically"),
         ],
-        note: "Choose the repositories the token may use (All repositories, or only the ones you work on). A classic token needs the `repo` scope instead.",
+        note: "Choose the repositories the token may use (All repositories, or only the ones you work on). A classic token needs the `repo` scope instead, and `read:project` for Projects.",
       },
       Self::GitLab => TokenGuide {
         place: "GitLab → Preferences → Access tokens → Add new token.",

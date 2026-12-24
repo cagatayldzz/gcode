@@ -164,7 +164,9 @@ name and before any request ("Using reviews with GitLab is not available yet.").
 | Project boards (GitHub Projects) | ✓ | | |
 
 Settings → Git accounts lists, under each account, what works with its service and what does not. The pull request dialog asks the
-service beforehand whether the token may open one and says which permission is missing. `repository_boards` reads GitHub Projects with
+service beforehand whether the token may open one and says which permission is missing, and the review dialog does the same before a
+verdict can be sent. Whether a token may rerun or cancel a workflow run cannot be asked without doing it, so the confirmation names the
+permission it needs. `repository_boards` reads GitHub Projects with
 the two queries in `crates/hosting/src/queries/`; a token without the `read:project` permission is answered with that sentence. The
 Issues panel reaches it through `Host::boards`: **Show projects** on an issue lists the boards it is on with its status, the button in
 the sidebar the boards of the repository. Boards are read only.
@@ -218,7 +220,7 @@ and the request goes through the same cache, rate-limit handling and activity lo
 
 ## Issues for GitHub, GitLab and Azure Boards (`ws-tracker`)
 
-The Issues extension (`extensions/issues`) is not registered in the app at present; the command line uses the tracker.
+The Issues extension (`extensions/issues`) and the command line both use the tracker.
 
 `ws-tracker` does with issues what `gh issue` does, for the three services, and knows nothing of the interface or the Keychain. A `Tracker` is made from a
 `Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). The Issues panel implements the

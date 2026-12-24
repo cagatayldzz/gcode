@@ -138,10 +138,12 @@ impl WorkflowRuns {
     } else {
       ("Rerun", "A new attempt of every job starts and uses the repository's runners.")
     };
+    // Whether a token may change runs cannot be asked without changing one, so what it needs is said before the request.
+    let detail = format!("{detail} The token needs Actions: Read and write (a classic token: the `repo` scope).");
     let answer = window.prompt(
       PromptLevel::Warning,
       &format!("{verb} the run \"{}\"?", if run.title.is_empty() { &run.name } else { &run.title }),
-      Some(detail),
+      Some(&detail),
       &[PromptButton::ok(verb), PromptButton::cancel("Keep as is")],
       cx,
     );

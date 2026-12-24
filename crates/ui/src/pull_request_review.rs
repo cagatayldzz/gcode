@@ -30,6 +30,8 @@ pub(crate) struct PullRequestReview {
   busy: bool,
   /// The last failure or result, in words.
   notice: Option<SharedString>,
+  /// The service says beforehand that the token may not send a review here.
+  refused: Option<SharedString>,
   _task: Option<Task<()>>,
 }
 
@@ -50,9 +52,11 @@ impl PullRequestReview {
       lines: Vec::new(),
       busy: false,
       notice: None,
+      refused: None,
       _task: None,
     };
     this.load(cx);
+    this.check_permission(cx);
     this
   }
 
@@ -61,6 +65,27 @@ impl PullRequestReview {
     self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| {
       "No connected account serves this repository, or its token is missing from the Keychain. Connect it in Settings → Git accounts.".into()
     })
+  }
+
+  /// Asks the service, without changing anything, whether the token may write to pull requests, which sending a review needs, so
+  /// that a missing permission is explained before a review is written.
+  fn check_permission(&self, cx: &mut Context<Self>) {
+    let (accounts, url) = (self.accounts.clone(), self.remote_url.clone());
+    // The Keychain and the network are read off the interface thread.
+    let work = cx.background_executor().spawn(async move {
+      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain())?;
+      let provider = connection.account.provider;
+      let allowed = ws_hosting::verify_permissions(&connection, &repository, &url).pull_requests;
+      (allowed == Some(false)).then(|| format!("This token may not send reviews here. Give it {}.", provider.pull_request_permission()))
+    });
+    cx.spawn(async move |this, cx| {
+      let refused = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.refused = refused.map(SharedString::from);
+        cx.notify();
+      });
+    })
+    .detach();
   }
 
   /// Read the diff and its comments away from the interface thread.
@@ -240,7 +265,8 @@ impl Render for PullRequestReview {
       ),
       None => (Vec::new(), Vec::new()),
     };
-    let ready = self.status.is_some() && !self.busy;
+    // A verdict the service would refuse cannot be sent; the message above the buttons says why.
+    let ready = self.status.is_some() && !self.busy && self.refused.is_none();
     let section = |title: &'static str, lines: Vec<String>, empty: &'static str| {
       v_flex().gap_0p5().child(Label::new(title).font_weight(FontWeight::SEMIBOLD)).children(if lines.is_empty() {
         vec![Label::new(empty).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)]
@@ -278,6 +304,7 @@ impl Render for PullRequestReview {
               .on_click(cx.listener(|this, _, window, cx| this.comment_on_selection(window, cx))),
           ),
       )
+      .children(self.refused.clone().map(|refused| crate::components::feedback(crate::components::Feedback::Error, refused, cx)))
       .child(
         h_flex()
           .gap_2()
