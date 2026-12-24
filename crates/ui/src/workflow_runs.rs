@@ -1,6 +1,7 @@
 //! The workflow runs of the open repository (GitHub Actions): runs with their status, jobs, job logs, and rerun or cancel after a
 //! confirmation. All requests run off the interface thread.
 
+use crate::strings::{tr, trf};
 use crate::theme::FONT_SIZE_SM;
 use gpui_kit::{
   component::{
@@ -46,7 +47,7 @@ impl WorkflowRuns {
   // The connection and repository of the open project, or why there is none.
   fn target(&self) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
     self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| {
-      "No connected account serves this repository, or its token is missing from the Keychain. Connect it in Settings → Git accounts.".to_string()
+      tr("No connected account serves this repository, or its token is missing from the Keychain. Connect it in Settings → Git accounts.").to_string()
     })
   }
 
@@ -134,17 +135,17 @@ impl WorkflowRuns {
   /// Ask for confirmation, then rerun (`cancel` false) or cancel a run and read the list again.
   fn change(&mut self, run: WorkflowRun, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (verb, detail) = if cancel {
-      ("Cancel", "The jobs that are running stop; the ones that finished stay as they are.")
+      (tr("Cancel"), tr("The jobs that are running stop; the ones that finished stay as they are."))
     } else {
-      ("Rerun", "A new attempt of every job starts and uses the repository's runners.")
+      (tr("Rerun"), tr("A new attempt of every job starts and uses the repository's runners."))
     };
     // Whether a token may change runs cannot be asked without changing one, so what it needs is said before the request.
-    let detail = format!("{detail} The token needs Actions: Read and write (a classic token: the `repo` scope).");
+    let detail = trf("{detail} The token needs Actions: Read and write (a classic token: the `repo` scope).", &[&detail]);
     let answer = window.prompt(
       PromptLevel::Warning,
-      &format!("{verb} the run \"{}\"?", if run.title.is_empty() { &run.name } else { &run.title }),
+      &trf("{verb} the run \"{}\"?", &[&verb, &(if run.title.is_empty() { &run.name } else { &run.title })]),
       Some(&detail),
-      &[PromptButton::ok(verb), PromptButton::cancel("Keep as is")],
+      &[PromptButton::ok(verb), PromptButton::cancel(tr("Keep as is"))],
       cx,
     );
     cx.spawn_in(window, async move |this, cx| {
@@ -168,7 +169,7 @@ impl WorkflowRuns {
             this.load(false, cx);
           },
         );
-        window.push_notification(Notification::info(format!("{verb} requested. The list updates when GitHub has started it.")), cx);
+        window.push_notification(Notification::info(trf("{verb} requested. The list updates when GitHub has started it.", &[&verb])), cx);
       });
     })
     .detach();
@@ -178,12 +179,12 @@ impl WorkflowRuns {
 // The words and mark for a run or job: how it ended, or how far it is.
 fn state(status: &str, conclusion: Option<&str>) -> (&'static str, String) {
   match (status, conclusion) {
-    ("completed", Some("success")) => ("✓", "Succeeded".into()),
-    ("completed", Some("failure" | "timed_out")) => ("✕", "Failed".into()),
-    ("completed", Some("cancelled")) => ("⊘", "Cancelled".into()),
+    ("completed", Some("success")) => ("✓", tr("Succeeded").into()),
+    ("completed", Some("failure" | "timed_out")) => ("✕", tr("Failed").into()),
+    ("completed", Some("cancelled")) => ("⊘", tr("Cancelled").into()),
     ("completed", Some(other)) => ("•", other.replace('_', " ")),
-    ("in_progress", _) => ("◔", "Running".into()),
-    ("queued" | "waiting" | "pending", _) => ("◌", "Queued".into()),
+    ("in_progress", _) => ("◔", tr("Running").into()),
+    ("queued" | "waiting" | "pending", _) => ("◌", tr("Queued").into()),
     (other, _) => ("•", other.replace('_', " ")),
   }
 }
@@ -207,7 +208,7 @@ impl Render for WorkflowRuns {
         v_flex()
           .gap_0p5()
           .child(
-            h_flex().justify_between().child(Label::new(format!("{mark} {} · {words}", job.name))).child(
+            h_flex().justify_between().child(Label::new(trf("{mark} {} · {words}", &[&mark, &job.name, &words]))).child(
               Button::new(("job-log", job.id))
                 .small()
                 .label("Log")
@@ -216,16 +217,16 @@ impl Render for WorkflowRuns {
             ),
           )
           .when(!failed.is_empty(), |column| {
-            column.child(Label::new(format!("Failed: {}", failed.join(", "))).text_size(FONT_SIZE_SM).text_color(muted))
+            column.child(Label::new(trf("Failed: {}", &[&(failed.join(", "))])).text_size(FONT_SIZE_SM).text_color(muted))
           })
       });
       let log = detail.log.as_ref().map(|(name, log)| {
         let lines: Vec<&str> = log.text.lines().collect();
         let shown = lines[lines.len().saturating_sub(LOG_LINES)..].join("\n");
-        let note = if log.truncated { "The start of this log was left out because it is long." } else { "" };
+        let note = if log.truncated { tr("The start of this log was left out because it is long.") } else { "" };
         v_flex()
           .gap_1()
-          .child(Label::new(format!("Log of {name}")).font_weight(FontWeight::SEMIBOLD))
+          .child(Label::new(trf("Log of {name}", &[&name])).font_weight(FontWeight::SEMIBOLD))
           .child(Label::new(note).text_size(FONT_SIZE_SM).text_color(muted))
           .child(
             div()
@@ -247,7 +248,7 @@ impl Render for WorkflowRuns {
         .child(
           h_flex()
             .gap_2()
-            .child(Button::new("back-to-runs").small().label("Back").on_click(cx.listener(|this, _, _, cx| {
+            .child(Button::new("back-to-runs").small().label(tr("Back")).on_click(cx.listener(|this, _, _, cx| {
               this.detail = None;
               cx.notify();
             })))
@@ -256,14 +257,14 @@ impl Render for WorkflowRuns {
             .child(
               Button::new("rerun-run")
                 .small()
-                .label("Rerun")
+                .label(tr("Rerun"))
                 .disabled(self.busy || !finished)
                 .on_click(cx.listener(move |this, _, window, cx| this.change(rerun_run.clone(), false, window, cx))),
             )
             .child(
               Button::new("cancel-run")
                 .small()
-                .label("Cancel run")
+                .label(tr("Cancel run"))
                 .disabled(self.busy || finished)
                 .on_click(cx.listener(move |this, _, window, cx| this.change(cancel_run.clone(), true, window, cx))),
             ),
@@ -288,7 +289,7 @@ impl Render for WorkflowRuns {
           .child(
             Button::new(("open-run", run.id))
               .small()
-              .label("Jobs")
+              .label(tr("Jobs"))
               .disabled(self.busy)
               .on_click(cx.listener(move |this, _, _, cx| this.open(opened.clone(), cx))),
           )
@@ -296,22 +297,26 @@ impl Render for WorkflowRuns {
       v_flex()
         .gap_2()
         .child(v_flex().id("workflow-runs").max_h_96().overflow_y_scroll().children(rows).when(self.runs.is_empty() && !self.busy, |list| {
-          list.child(crate::components::feedback(crate::components::Feedback::Empty, "No workflow runs.", cx))
+          list.child(crate::components::feedback(crate::components::Feedback::Empty, tr("No workflow runs."), cx))
         }))
         .child(
           h_flex()
             .gap_2()
             .child(
-              Button::new("reload-runs").small().label("Refresh").disabled(self.busy).on_click(cx.listener(|this, _, _, cx| this.load(false, cx))),
+              Button::new("reload-runs")
+                .small()
+                .label(tr("Refresh"))
+                .disabled(self.busy)
+                .on_click(cx.listener(|this, _, _, cx| this.load(false, cx))),
             )
             .child(
               Button::new("more-runs")
                 .small()
-                .label("Load more")
+                .label(tr("Load more"))
                 .disabled(self.busy || self.next.is_none())
                 .on_click(cx.listener(|this, _, _, cx| this.load(true, cx))),
             )
-            .when(self.busy, |row| row.child(crate::components::feedback(crate::components::Feedback::Loading, "Loading", cx))),
+            .when(self.busy, |row| row.child(crate::components::feedback(crate::components::Feedback::Loading, tr("Loading"), cx))),
         )
         .into_any_element()
     };

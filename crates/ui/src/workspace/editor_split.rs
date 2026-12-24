@@ -1,6 +1,7 @@
 //! Ownership and focus for the optional second editable group.
 
 use super::*;
+use crate::strings::tr;
 
 impl Workspace {
   /// Enumerate the editable groups, including a retained split that is currently hidden.
@@ -181,14 +182,14 @@ impl Workspace {
   /// Move a file into the secondary group only when the main group can safely release it.
   pub(super) fn edit_in_split(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.editor_panel.read(cx).recovery_is_loading() {
-      window.push_notification(Notification::info("Wait for editor recovery to finish, then try again."), cx);
+      window.push_notification(Notification::info(tr("Wait for editor recovery to finish, then try again.")), cx);
       return;
     }
     if self.editor_panel.read(cx).protects_buffer(&path) {
       self.reveal_editor_groups(window, cx);
       self.open_file_as(path, false, window, cx);
       self.editor_panel.update(cx, |editor, cx| editor.focus_document(window, cx));
-      window.push_notification(Notification::info("This file is already open in the first editor."), cx);
+      window.push_notification(Notification::info(tr("This file is already open in the first editor.")), cx);
       return;
     }
     let editor = self.ensure_split_editor(window, cx);

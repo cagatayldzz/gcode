@@ -2,6 +2,7 @@
 //! The extensions of this build and the choice of the user are one global shared by every window.
 
 use crate::components::KeyboardStop as _;
+use crate::strings::{tr, trf};
 use crate::{
   components::soft_input,
   theme::{colors, FONT_SIZE_SM},
@@ -111,7 +112,7 @@ impl EventEmitter<ExtensionSelected> for ExtensionsPanel {}
 impl ExtensionsPanel {
   /// Initialize the extension sidebar.
   pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search extensions"));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search extensions")));
     let subscription = cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify());
     Self { search, list_scroll: ScrollHandle::new(), selected: None, recommended: HashSet::new(), _search_subscription: subscription }
   }
@@ -128,13 +129,13 @@ impl ExtensionsPanel {
   /// Switches an extension on or off for every window. One that needs a restart says so and waits for it.
   pub(crate) fn set_enabled(&mut self, id: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
     let result = cx.update_global::<ExtensionState, _>(|state, _| {
-      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new("That extension is not part of this build."))?.info();
+      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new(tr("That extension is not part of this build.")))?.info();
       state.enablement().set(&info, enabled).map(|()| info)
     });
     match result {
       Ok(info) if info.restart => {
-        let verb = if enabled { "on" } else { "off" };
-        window.push_notification(Notification::info(format!("Restart {} to switch {} {verb}.", ws_product::NAME, info.name)), cx);
+        let restart = if enabled { "Restart {} to switch {} on." } else { "Restart {} to switch {} off." };
+        window.push_notification(Notification::info(trf(restart, &[&ws_product::NAME, &info.name])), cx);
       }
       Ok(_) => {}
       Err(error) => window.push_notification(crate::failure(error.to_string()), cx),
@@ -190,11 +191,11 @@ impl ExtensionsPanel {
       div().flex_none().px_1p5().rounded_md().bg(color.opacity(0.14)).text_size(FONT_SIZE_SM).text_color(color).child(text)
     };
     let mark: Option<AnyElement> = if info.planned {
-      Some(tint("Soon", palette.text_secondary).into_any_element())
+      Some(tint(tr("Soon"), palette.text_secondary).into_any_element())
     } else if entry.restart_due {
-      Some(tint("Restart", cx.theme().warning).into_any_element())
+      Some(tint(tr("Restart"), cx.theme().warning).into_any_element())
     } else if !entry.enabled && self.recommended.contains(info.id) {
-      Some(tint("Recommended", cx.theme().success).into_any_element())
+      Some(tint(tr("Recommended"), cx.theme().success).into_any_element())
     } else {
       None
     };
@@ -202,7 +203,7 @@ impl ExtensionsPanel {
     h_flex()
       .id(SharedString::from(format!("extension-{}", info.id)))
       .keyboard_row(cx)
-      .aria_label(info.name)
+      .aria_label(tr(info.name))
       .gap_3()
       .px_3()
       .py_2()
@@ -221,10 +222,10 @@ impl ExtensionsPanel {
             h_flex()
               .gap_2()
               .items_center()
-              .child(Label::new(info.name).font_weight(FontWeight::SEMIBOLD).flex_1().min_w_0().truncate())
+              .child(Label::new(tr(info.name)).font_weight(FontWeight::SEMIBOLD).flex_1().min_w_0().truncate())
               .children(mark),
           )
-          .child(Label::new(info.description).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
+          .child(Label::new(tr(info.description)).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
           .child(Label::new(meta).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate()),
       )
       .on_click(cx.listener(move |this, _, _, cx| this.select(Some(info.id.to_string()), cx)))
@@ -243,7 +244,10 @@ impl Render for ExtensionsPanel {
     let theme = cx.theme().clone();
     let query = self.search.read(cx).value().trim().to_lowercase();
     let matches = |entry: &Entry| {
-      query.is_empty() || [entry.info.name, entry.info.description, entry.info.publisher].iter().any(|text| text.to_lowercase().contains(&query))
+      query.is_empty()
+        || [entry.info.name, entry.info.description, entry.info.publisher, tr(entry.info.name), tr(entry.info.description)]
+          .iter()
+          .any(|text| text.to_lowercase().contains(&query))
     };
     let (on, off) = self.entries(cx);
     let enabled_rows: Vec<AnyElement> = on.iter().filter(|entry| matches(entry)).map(|entry| self.row(entry, cx).into_any_element()).collect();
@@ -267,14 +271,14 @@ impl Render for ExtensionsPanel {
                 .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.list_scroll)
-                .child(self.heading("Enabled", enabled_rows.len(), cx))
+                .child(self.heading(tr("Enabled"), enabled_rows.len(), cx))
                 .when(enabled_rows.is_empty(), |list| {
-                  list.child(nothing(if query.is_empty() { "No extensions are switched on." } else { "No matching extensions." }))
+                  list.child(nothing(if query.is_empty() { tr("No extensions are switched on.") } else { tr("No matching extensions.") }))
                 })
                 .children(enabled_rows)
-                .child(self.heading("Available", available_rows.len(), cx))
+                .child(self.heading(tr("Available"), available_rows.len(), cx))
                 .when(available_rows.is_empty(), |list| {
-                  list.child(nothing(if query.is_empty() { "Every extension is switched on." } else { "No matching extensions." }))
+                  list.child(nothing(if query.is_empty() { tr("Every extension is switched on.") } else { tr("No matching extensions.") }))
                 })
                 .children(available_rows),
             ),
@@ -326,7 +330,7 @@ impl ExtensionPage {
   fn fact(name: &'static str, value: String, copyable: bool, striped: bool, cx: &App) -> impl IntoElement {
     let palette = colors(cx);
     let copy = copyable.then(|| {
-      Clipboard::new(SharedString::from(format!("copy-extension-{name}"))).value(value.clone()).tooltip(format!("Copy the {}", name.to_lowercase()))
+      Clipboard::new(SharedString::from(format!("copy-extension-{name}"))).value(value.clone()).tooltip(trf("Copy the {}", &[&name.to_lowercase()]))
     });
     h_flex()
       .gap_3()
@@ -349,7 +353,7 @@ impl Render for ExtensionPage {
     let Some(entry) = self.panel.read(cx).selected_entry(cx) else {
       return Empty::new()
         .size_full()
-        .child(EmptyHeader::new().title(EmptyTitle::new().child("This extension is not available.")))
+        .child(EmptyHeader::new().title(EmptyTitle::new().child(tr("This extension is not available."))))
         .into_any_element();
     };
     let info = entry.info;
@@ -363,35 +367,35 @@ impl Render for ExtensionPage {
     };
     let id = info.id;
     let actions: AnyElement = if info.planned {
-      Label::new("Coming soon").text_color(palette.text_secondary).into_any_element()
+      Label::new(tr("Coming soon")).text_color(palette.text_secondary).into_any_element()
     } else {
       let enabled = entry.enabled;
       h_flex()
         .gap_2()
         .items_center()
-        .child(button(if enabled { "Disable" } else { "Enable" }, !enabled && !entry.restart_due).on_click(cx.listener(
+        .child(button(if enabled { tr("Disable") } else { tr("Enable") }, !enabled && !entry.restart_due).on_click(cx.listener(
           move |this, _, window, cx| {
             this.panel.update(cx, |panel, cx| panel.set_enabled(id, !enabled, window, cx));
           },
         )))
         .when(entry.restart_due, |row| {
-          row.child(button("Restart", true).on_click(cx.listener(|this, _, _, cx| this.panel.update(cx, |panel, cx| panel.restart(cx)))))
+          row.child(button(tr("Restart"), true).on_click(cx.listener(|this, _, _, cx| this.panel.update(cx, |panel, cx| panel.restart(cx)))))
         })
         .into_any_element()
     };
     let status = match (info.planned, entry.enabled, entry.restart_due) {
-      (true, ..) => "In development",
-      (_, true, true) => "On after a restart",
-      (_, false, true) => "Off after a restart",
-      (_, true, false) => "On",
-      (_, false, false) => "Off",
+      (true, ..) => tr("In development"),
+      (_, true, true) => tr("On after a restart"),
+      (_, false, true) => tr("Off after a restart"),
+      (_, true, false) => tr("On"),
+      (_, false, false) => tr("Off"),
     };
     let facts = [
-      ("Identifier", info.id.to_string(), true),
-      ("Version", format!("v{}", info.version), false),
-      ("Publisher", info.publisher.to_string(), false),
-      ("Status", status.to_string(), false),
-      ("Applies", if info.restart { "After a restart" } else { "At once" }.to_string(), false),
+      (tr("Identifier"), info.id.to_string(), true),
+      (tr("Version"), format!("v{}", info.version), false),
+      (tr("Publisher"), info.publisher.to_string(), false),
+      (tr("Status"), status.to_string(), false),
+      (tr("Applies"), if info.restart { tr("After a restart") } else { tr("At once") }.to_string(), false),
     ];
     // Key the detail tree by extension so switching entries cannot reuse its text selection.
     v_flex()
@@ -432,11 +436,11 @@ impl Render for ExtensionPage {
               .flex_1()
               .min_w_0()
               .gap_1p5()
-              .child(Self::detail("title", info.name).text_2xl().font_weight(FontWeight::SEMIBOLD))
+              .child(Self::detail("title", tr(info.name)).text_2xl().font_weight(FontWeight::SEMIBOLD))
               .child(Self::detail("publisher-version", format!("{} · v{}", info.publisher, info.version)).text_color(palette.text_secondary))
-              .child(Self::detail("summary", info.description))
+              .child(Self::detail("summary", tr(info.description)))
               .when(entry.restart_due, |column| {
-                column.child(Self::detail("restart-note", format!("Restart {} to apply this change.", ws_product::NAME)).text_color(theme.warning))
+                column.child(Self::detail("restart-note", trf("Restart {} to apply this change.", &[&ws_product::NAME])).text_color(theme.warning))
               })
               // Keep the buttons at their natural width, like the other action groups.
               .child(h_flex().items_center().pt_1().child(actions)),
@@ -446,7 +450,7 @@ impl Render for ExtensionPage {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/x.svg"))
-              .tooltip("Close")
+              .tooltip(tr("Close"))
               .on_click(cx.listener(|this, _, _, cx| this.panel.update(cx, |panel, cx| panel.select(None, cx)))),
           ),
       )
@@ -466,14 +470,16 @@ impl Render for ExtensionPage {
               .flex_1()
               .min_w(rems(20.))
               .gap_3()
-              .child(Self::heading("About"))
-              .child(Self::detail("description", info.description))
+              .child(Self::heading(tr("About")))
+              .child(Self::detail("description", tr(info.description)))
               .when(!info.contributes.is_empty(), |column| {
-                column.child(Self::heading("Contributes")).child(Self::detail("places", info.contributes.join("\n")))
+                column
+                  .child(Self::heading(tr("Contributes")))
+                  .child(Self::detail("places", info.contributes.iter().map(|place| tr(place)).collect::<Vec<_>>().join("\n")))
               }),
           )
           .child(
-            v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading("Details")).child(
+            v_flex().w(PAGE_FACTS_WIDTH).flex_none().gap_2().child(Self::heading(tr("Details"))).child(
               v_flex().rounded_md().border_1().border_color(theme.border).overflow_hidden().children(
                 facts.into_iter().enumerate().map(|(index, (name, value, copyable))| Self::fact(name, value, copyable, index % 2 == 0, cx)),
               ),

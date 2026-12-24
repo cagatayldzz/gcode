@@ -1,6 +1,7 @@
 //! Talking to the assistant program: starting it, reading its events and writing to it.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 /// How long an assistant is kept after its last turn. Each process holds a few hundred megabytes; the next message starts
 /// another one, which goes on with the same session.
@@ -120,7 +121,7 @@ impl Chat {
     let (process, events, opening) =
       match start.and_then(|(start, opening)| Process::start(&start).map(|(process, events)| (process, events, opening))) {
         Ok(started) => started,
-        Err(error) => return self.failed(format!("Could not start the assistant: {error}"), cx),
+        Err(error) => return self.failed(trf("Could not start the assistant: {error}", &[&error]), cx),
       };
     ws_activity::record("chat", || "the assistant started".to_string());
     self.generation += 1;
@@ -178,7 +179,7 @@ impl Chat {
   fn failed_quietly(&mut self, cx: &mut Context<Self>) {
     self.mark_busy(false);
     self.conversation.working = false;
-    self.conversation.items.push(Item::Notice { text: "Stopped before the message was sent.".into() });
+    self.conversation.items.push(Item::Notice { text: tr("Stopped before the message was sent.").into() });
     cx.emit(ChatEvent::TurnEnded);
     self.changed(cx);
   }
@@ -375,7 +376,7 @@ impl Chat {
     let left = save(&self.store, conversation).and_then(|()| process.hand_over(handoff));
     if let Err(error) = left {
       ws_activity::error("chat", || format!("a running turn could not be handed over: {error}"));
-      crate::failures::save_failed("the running conversation", error, cx);
+      crate::failures::save_failed(tr("the running conversation"), error, cx);
     }
     // The next version takes the files again.
     self.release_edits();
@@ -454,7 +455,7 @@ impl Chat {
     let Some(process) = self.process.as_mut() else { return };
     if let Err(error) = process.send(&line) {
       self.process = None;
-      self.failed(format!("The assistant cannot be reached: {error}"), cx);
+      self.failed(trf("The assistant cannot be reached: {error}", &[&error]), cx);
     }
   }
 

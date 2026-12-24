@@ -4,6 +4,7 @@
 use super::*;
 use crate::activity_state::{age, conversation_title, SessionState};
 use crate::menu::MenuButton as _;
+use crate::strings::{tr, trf};
 use gpui_kit::component::menu::PopupMenuItem;
 use std::time::Duration;
 use ws_conversation::Status;
@@ -127,7 +128,7 @@ impl Workspace {
     let button = activity_tab(
       "activity-toggle",
       Icon::empty().path("icons/radar.svg"),
-      "Activity",
+      tr("Activity"),
       self.activity_open || self.shown_chat.is_some() || self.composer.is_some(),
       &palette,
       move |_, window, cx| {
@@ -182,14 +183,14 @@ impl Workspace {
       .size_8()
       .rounded_md()
       .icon(Icon::empty().path("icons/list-filter.svg").text_color(tint))
-      .tooltip("Filter")
-      .accessibility_label("Filter")
+      .tooltip(tr("Filter"))
+      .accessibility_label(tr("Filter"))
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-        menu = menu.check_side(gpui_kit::component::Side::Right).item(PopupMenuItem::label("Project"));
+        menu = menu.check_side(gpui_kit::component::Side::Right).item(PopupMenuItem::label(tr("Project")));
         for (root, name, count) in &projects {
           let (workspace, root) = (workspace.clone(), root.clone());
           let checked = chosen_projects.contains(&root);
-          menu = menu.item(PopupMenuItem::new(format!("{name}  ({count})")).checked(checked).on_click(move |_, _, cx| {
+          menu = menu.item(PopupMenuItem::new(trf("{name}  ({count})", &[&name, &count])).checked(checked).on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               if !this.activity_projects.remove(&root) {
                 this.activity_projects.insert(root.clone());
@@ -199,13 +200,13 @@ impl Workspace {
           }));
         }
         if projects.is_empty() {
-          menu = menu.item(PopupMenuItem::new("No conversations").disabled(true));
+          menu = menu.item(PopupMenuItem::new(tr("No conversations")).disabled(true));
         }
-        menu = menu.separator().item(PopupMenuItem::label("Agent"));
+        menu = menu.separator().item(PopupMenuItem::label(tr("Agent")));
         for (program, name, count) in &programs {
           let (workspace, program) = (workspace.clone(), program.clone());
           let checked = chosen_programs.contains(&program);
-          menu = menu.item(PopupMenuItem::new(format!("{name}  ({count})")).checked(checked).on_click(move |_, _, cx| {
+          menu = menu.item(PopupMenuItem::new(trf("{name}  ({count})", &[&name, &count])).checked(checked).on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               if !this.activity_programs.remove(&program) {
                 this.activity_programs.insert(program.clone());
@@ -257,7 +258,7 @@ impl Workspace {
             h_flex()
               .gap_1()
               .items_center()
-              .child(Button::new("activity-drawer-open").ghost().small().label("Open").tooltip("Open in its project").on_click(
+              .child(Button::new("activity-drawer-open").ghost().small().label(tr("Open")).tooltip(tr("Open in its project")).on_click(
                 move |_, window, cx| {
                   open_workspace.update(cx, |this, cx| {
                     this.activity_drawer = None;
@@ -271,7 +272,7 @@ impl Workspace {
                   .ghost()
                   .small()
                   .icon(IconName::Close)
-                  .tooltip("Close")
+                  .tooltip(tr("Close"))
                   .on_click(move |_, window, cx| close_workspace.update(cx, |this, cx| this.close_activity_drawer(window, cx))),
               )
               .into_any_element()
@@ -340,7 +341,7 @@ impl Workspace {
           .border_b_1()
           .border_color(palette.border)
           .child(Label::new(session.project.clone()).flex_1().min_w_0().text_color(muted).truncate())
-          .child(Button::new("activity-drawer-open").ghost().small().label("Open").tooltip("Open in its project").on_click(cx.listener(
+          .child(Button::new("activity-drawer-open").ghost().small().label(tr("Open")).tooltip(tr("Open in its project")).on_click(cx.listener(
             move |this, _, window, cx| {
               this.activity_drawer = None;
               this.clear_drawer_actions(cx);
@@ -356,7 +357,7 @@ impl Workspace {
               .ghost()
               .small()
               .icon(IconName::Close)
-              .tooltip("Close")
+              .tooltip(tr("Close"))
               .on_click(cx.listener(|this, _, window, cx| this.close_activity_drawer(window, cx))),
           )
       }))

@@ -2,6 +2,7 @@
 
 use super::project_scripts::ScriptList;
 use super::*;
+use crate::strings::tr;
 use std::collections::HashMap;
 use ws_index::test_explorer::{command, discover, find_tests, test_at, TestCase};
 use ws_terminal::project_scripts::Script;
@@ -20,7 +21,7 @@ impl Workspace {
   /// Reads the project's files off the interface thread and lists their tests.
   pub(super) fn show_project_tests(&mut self, _: &crate::ShowProjectTests, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info("Open a project to see its tests."), cx);
+      window.push_notification(Notification::info(tr("Open a project to see its tests.")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -59,7 +60,7 @@ impl Workspace {
     });
     match found {
       Some((script, root)) => self.run_script(root, script, false, window, cx),
-      None => window.push_notification(Notification::info("Put the cursor in a test of a file of the open project."), cx),
+      None => window.push_notification(Notification::info(tr("Put the cursor in a test of a file of the open project.")), cx),
     }
   }
 }

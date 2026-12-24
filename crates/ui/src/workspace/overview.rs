@@ -1,6 +1,7 @@
 //! Opening the dashboard of all projects, and going from it to a project or a match.
 
 use super::*;
+use crate::strings::tr;
 use crate::{project_search::Match, projects_overview::ProjectsOverview};
 
 impl Workspace {
@@ -8,13 +9,19 @@ impl Workspace {
   pub(super) fn show_projects_dashboard(&mut self, _: &crate::ShowProjectsDashboard, window: &mut Window, cx: &mut Context<Self>) {
     let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
     if projects.is_empty() {
-      window.push_notification(Notification::info("Add a project to see it here."), cx);
+      window.push_notification(Notification::info(tr("Add a project to see it here.")), cx);
       return;
     }
     let workspace = cx.weak_entity();
     let view = cx.new(|cx| ProjectsOverview::new(projects, workspace, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("All projects").width(crate::components::MODAL_WIDE).p_5().child(view.clone())
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .centered_modal()
+        .title(tr("All projects"))
+        .width(crate::components::MODAL_WIDE)
+        .p_5()
+        .child(view.clone())
     });
   }
 

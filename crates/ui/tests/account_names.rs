@@ -1,5 +1,11 @@
 //! Checks reading the name behind an agent's sign-in and masking it for the screen.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/account_names.rs"]
 mod account_names;
 

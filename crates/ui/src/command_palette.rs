@@ -3,6 +3,7 @@
 //! A command is an `Action`, the same one a button, a menu item or a key runs, and comes from the catalog (`command_catalog`), so the
 //! palette adds no command of its own.
 
+use crate::strings::{tr, trf};
 use crate::{
   command_catalog::{catalog, Spec},
   command_ranking::{rank, ranked},
@@ -116,7 +117,7 @@ impl CommandPalette {
     let projects = projects
       .into_iter()
       .map(|(path, name)| Entry {
-        label: format!("Open Project: {name}").into(),
+        label: trf("Open Project: {name}", &[&name]).into(),
         english: "",
         detail: display_path(&path).into(),
         keywords: &["switch", "project"],
@@ -127,9 +128,9 @@ impl CommandPalette {
     // The titles are shown in the interface language; the English ones are still found by typing them.
     let mut commands = commands();
     for entry in &mut commands {
-      entry.label = crate::strings::command_title(locale, entry.english).into();
+      entry.label = crate::strings::translate(locale, entry.english).into();
     }
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder("Type a command or a project"));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Type a command or a project")));
     let typed = cx.subscribe_in(&search, window, |this, search, event: &InputEvent, window, cx| {
       if let InputEvent::Change = event {
         this.query = search.read(cx).value();
@@ -162,9 +163,9 @@ impl CommandPalette {
       .into_iter()
       .map(|index| &self.projects[index])
       .collect();
-    let favorites = ("Favorites", commands.iter().copied().filter(starred).collect::<Vec<_>>());
-    let actions = ("Actions", commands.iter().copied().filter(|entry| !starred(entry)).collect());
-    let projects = ("Projects", projects);
+    let favorites = (tr("Favorites"), commands.iter().copied().filter(starred).collect::<Vec<_>>());
+    let actions = (tr("Actions"), commands.iter().copied().filter(|entry| !starred(entry)).collect());
+    let projects = (tr("Projects"), projects);
     // The navigator already lists the projects: the palette finds one only by what is typed, after the commands.
     let sections = match self.query.is_empty() {
       true => vec![favorites, actions],
@@ -230,7 +231,7 @@ fn item(entry: &Entry, starred: bool, palette: WeakEntity<CommandPalette>) -> Co
           } else {
             muted
           }))
-          .tooltip(if starred { "Remove from favorites" } else { "Add to favorites" })
+          .tooltip(if starred { tr("Remove from favorites") } else { tr("Add to favorites") })
           .on_click(move |_, _, cx| {
             cx.stop_propagation();
             let _ = palette.update(cx, |this, cx| {
@@ -301,10 +302,10 @@ fn footer(cx: &App) -> Div {
     .border_color(cx.theme().border)
     .text_xs()
     .text_color(cx.theme().muted_foreground)
-    .child(h_flex().gap_1().child("↑↓").child("Navigate"))
-    .child(h_flex().gap_1().child("↵").child("Open"))
+    .child(h_flex().gap_1().child("↑↓").child(tr("Navigate")))
+    .child(h_flex().gap_1().child("↵").child(tr("Open")))
     .child(div().flex_1())
-    .child(h_flex().gap_1().child("esc").child("Close"))
+    .child(h_flex().gap_1().child("esc").child(tr("Close")))
 }
 
 impl Render for CommandPalette {
@@ -325,9 +326,9 @@ impl Render for CommandPalette {
       .bg(colors(cx).background)
       .rounded(cx.theme().radius_lg)
       .max_h(LIST_HEIGHT)
-      .empty(move |_, _, _| Label::new("No command matches.").text_color(muted).p_4());
+      .empty(move |_, _, _| Label::new(tr("No command matches.")).text_color(muted).p_4());
     for (title, entries) in self.sections() {
-      let starred = title == "Favorites";
+      let starred = title == tr("Favorites");
       palette = palette.group(CommandGroup::new().label(title).items(entries.into_iter().map(|entry| item(entry, starred, this.clone()))));
     }
     v_flex().child(palette.on_confirm(move |index, _, cx| {

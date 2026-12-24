@@ -1,6 +1,7 @@
 //! The structured viewers: a JSON document as a tree that folds, CSV and TSV as a table that follow the unsaved text, and a
 //! binary file as read-only hexadecimal rows. Only the rows in view are built.
 
+use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -175,7 +176,7 @@ impl Render for StructuredView {
     let palette = colors(cx);
     let note = |text: SharedString| Label::new(text).p_3().text_size(FONT_SIZE_SM).text_color(palette.text_secondary);
     let (body, truncated) = match &self.content {
-      Content::Reading => (note("Reading…".into()).into_any_element(), false),
+      Content::Reading => (note(tr("Reading…").into()).into_any_element(), false),
       Content::Failed(message) => (note(message.clone()).into_any_element(), false),
       Content::Tree(tree) => (
         uniform_list("json-tree", self.visible.len(), cx.processor(|this, range, _, cx| this.tree_rows(range, cx))).size_full().into_any_element(),
@@ -192,7 +193,7 @@ impl Render for StructuredView {
       .size_full()
       .font_family(cx.theme().mono_font_family.clone())
       .text_size(FONT_SIZE_SM)
-      .children(truncated.then(|| note("Only the beginning is shown: the file is over the viewer's limit.".into())))
+      .children(truncated.then(|| note(tr("Only the beginning is shown: the file is over the viewer's limit.").into())))
       .child(div().flex_1().min_h_0().child(body))
   }
 }
@@ -216,9 +217,9 @@ impl Render for HexView {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let note = if (self.bytes.len() as u64) < self.size {
-      format!("Read-only. The first {} KB of {} bytes.", self.bytes.len() / 1024, self.size)
+      trf("Read-only. The first {} KB of {} bytes.", &[&(self.bytes.len() / 1024), &self.size])
     } else {
-      format!("Read-only. {} bytes.", self.size)
+      trf("Read-only. {} bytes.", &[&self.size])
     };
     let bytes = self.bytes.clone();
     let rows = uniform_list("hex-rows", self.bytes.len().div_ceil(16), move |range, _, _| {

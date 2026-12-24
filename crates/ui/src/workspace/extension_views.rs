@@ -51,7 +51,7 @@ impl Workspace {
       });
       self.contributed.push(ContributedView {
         id,
-        title: panel.title.into(),
+        title: crate::strings::tr(panel.title).to_string().into(),
         icon: panel.icon.into(),
         view,
         page,

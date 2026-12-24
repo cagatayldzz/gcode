@@ -1,6 +1,7 @@
 //! The "Add project" dialog: create a new project, clone a repository or import an existing folder.
 
 use crate::components::KeyboardStop as _;
+use crate::strings::{tr, trf};
 use crate::{
   repository_picker::{RepositoryChosen, RepositoryPicker},
   theme::{colors, FONT_SIZE_SM},
@@ -49,9 +50,9 @@ impl SetupMode {
   /// Name the project setup option in the mode selector.
   fn label(self) -> &'static str {
     match self {
-      SetupMode::New => "New",
-      SetupMode::Clone => "Clone",
-      SetupMode::Import => "Import",
+      SetupMode::New => tr("New"),
+      SetupMode::Clone => tr("Clone"),
+      SetupMode::Import => tr("Import"),
     }
   }
 
@@ -67,9 +68,9 @@ impl SetupMode {
   /// A few words under the label on the mode's card.
   fn subtitle(self) -> &'static str {
     match self {
-      SetupMode::New => "Empty Git repository",
-      SetupMode::Clone => "From a Git address",
-      SetupMode::Import => "Existing folders",
+      SetupMode::New => tr("Empty Git repository"),
+      SetupMode::Clone => tr("From a Git address"),
+      SetupMode::Import => tr("Existing folders"),
     }
   }
 }
@@ -93,7 +94,7 @@ pub(crate) struct ProjectSetup {
 impl ProjectSetup {
   /// `location` is where new and cloned projects go unless the user picks another folder.
   pub fn new(location: PathBuf, accounts: Accounts, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Project name"));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Project name")));
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| match event {
       InputEvent::PressEnter { .. } => this.submit(cx),
       InputEvent::Change => {
@@ -124,7 +125,7 @@ impl ProjectSetup {
     if let Some((picker, _)) = &self.picker {
       picker.update(cx, |picker, cx| picker.clear_choice(cx));
     }
-    let placeholder = if mode == SetupMode::Clone { "https://github.com/user/repository.git" } else { "Project name" };
+    let placeholder = if mode == SetupMode::Clone { "https://github.com/user/repository.git" } else { tr("Project name") };
     self.input.update(cx, |input, cx| {
       input.set_value("", window, cx);
       input.set_placeholder(placeholder, window, cx);
@@ -185,18 +186,18 @@ impl ProjectSetup {
       let mut destinations = HashSet::new();
       for url in &urls {
         let Some(name) = ws_git::repository_name(url) else {
-          self.error = Some("Enter a repository URL.".into());
+          self.error = Some(tr("Enter a repository URL.").into());
           cx.notify();
           return;
         };
         let path = self.location.join(name);
         if path.exists() {
-          self.error = Some(format!("{} already exists.", path.display()).into());
+          self.error = Some(trf("{} already exists.", &[&path.display()]).into());
           cx.notify();
           return;
         }
         if !destinations.insert(path.clone()) {
-          self.error = Some(format!("More than one repository would clone into {}.", path.display()).into());
+          self.error = Some(trf("More than one repository would clone into {}.", &[&path.display()]).into());
           cx.notify();
           return;
         }
@@ -299,8 +300,8 @@ impl Render for ProjectSetup {
     let count = self.selected_urls(cx).len();
     let multiple = self.mode == SetupMode::Clone && count > 1;
     let (action, action_icon) = match self.mode {
-      SetupMode::Clone => (if multiple { format!("Clone {count} repositories") } else { "Clone".into() }, "icons/download.svg"),
-      _ => ("Create project".into(), "icons/folder-plus.svg"),
+      SetupMode::Clone => (if multiple { trf("Clone {count} repositories", &[&count]) } else { tr("Clone").into() }, "icons/download.svg"),
+      _ => (tr("Create project").into(), "icons/folder-plus.svg"),
     };
     let cards = h_flex().gap_2().children(MODES.map(|mode| self.mode_card(mode, cx)));
     let location = h_flex()
@@ -314,15 +315,15 @@ impl Render for ProjectSetup {
       .border_color(palette.border)
       .child(Icon::empty().path("icons/folder.svg").size_4().flex_none().text_color(theme.muted_foreground))
       .child(Label::new(crate::components::display_path(&self.location)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-      .child(Button::new("choose-location").label("Change…").small().ghost().on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))));
+      .child(Button::new("choose-location").label(tr("Change…")).small().ghost().on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))));
     let summary = if multiple {
-      Some(("icons/download.svg", format!("Clones into separate folders in {}", crate::components::display_path(&self.location))))
+      Some(("icons/download.svg", trf("Clones into separate folders in {}", &[&(crate::components::display_path(&self.location))])))
     } else {
       self.destination(cx).map(|path| {
         if self.mode == SetupMode::Clone {
-          ("icons/download.svg", format!("Clones into {}", crate::components::display_path(&path)))
+          ("icons/download.svg", trf("Clones into {}", &[&(crate::components::display_path(&path))]))
         } else {
-          ("icons/git-branch.svg", format!("Creates {} with an empty Git repository on main", crate::components::display_path(&path)))
+          ("icons/git-branch.svg", trf("Creates {} with an empty Git repository on main", &[&(crate::components::display_path(&path))]))
         }
       })
     };
@@ -349,7 +350,7 @@ impl Render for ProjectSetup {
     let choose = v_flex()
       .id("import-card")
       .keyboard_stop(cx)
-      .aria_label("Choose folders…")
+      .aria_label(tr("Choose folders…"))
       .items_center()
       .gap_2()
       .py_8()
@@ -369,8 +370,10 @@ impl Render for ProjectSetup {
           .bg(palette.selected)
           .child(Icon::empty().path("icons/folder-open.svg").size_6().text_color(palette.accent)),
       )
-      .child(Label::new("Choose folders…").font_weight(FontWeight::SEMIBOLD))
-      .child(Label::new("Each one is added as a project at once and stays where it is.").text_color(theme.muted_foreground).text_size(FONT_SIZE_SM))
+      .child(Label::new(tr("Choose folders…")).font_weight(FontWeight::SEMIBOLD))
+      .child(
+        Label::new(tr("Each one is added as a project at once and stays where it is.")).text_color(theme.muted_foreground).text_size(FONT_SIZE_SM),
+      )
       .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)));
     let footer = h_flex()
       .gap_2()
@@ -379,7 +382,7 @@ impl Render for ProjectSetup {
       .py_3()
       .border_t_1()
       .border_color(palette.border)
-      .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+      .child(Button::new("cancel").label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
       .when(!importing, |footer| {
         footer.child(
           Button::new("submit").primary().disabled(self.busy).on_click(cx.listener(|this, _, _, cx| this.submit(cx))).child(
@@ -387,13 +390,13 @@ impl Render for ProjectSetup {
               .gap_2()
               .items_center()
               .child(if self.busy { Spinner::new().small().into_any_element() } else { Icon::empty().path(action_icon).size_4().into_any_element() })
-              .child(if self.busy { "Working…".into() } else { action }),
+              .child(if self.busy { tr("Working…").into() } else { action }),
           ),
         )
       });
     // The title is drawn here (the dialog has no padding) so that it has the design's size and spacing.
     v_flex()
-      .child(Label::new("Add project").text_base().font_weight(FontWeight::SEMIBOLD).px_5().pt_4().pb_2())
+      .child(Label::new(tr("Add project")).text_base().font_weight(FontWeight::SEMIBOLD).px_5().pt_4().pb_2())
       .child(
         v_flex()
           .text_size(crate::theme::FONT_SIZE)
@@ -405,25 +408,27 @@ impl Render for ProjectSetup {
           .when(!importing, |form| {
             form
               .when(!multiple, |form| {
-                let caption = if self.mode == SetupMode::Clone { "Repository URL" } else { "Project name" };
+                let caption = if self.mode == SetupMode::Clone { tr("Repository URL") } else { tr("Project name") };
                 form.child(field(caption, theme.muted_foreground, Input::new(&self.input).border_color(palette.border)))
               })
-              .child(field("Location", theme.muted_foreground, location))
+              .child(field(tr("Location"), theme.muted_foreground, location))
           })
           .when_some(destination.filter(|_| !importing), |form, summary| form.child(summary))
           .when(self.mode == SetupMode::Clone, |form| match &self.picker {
-            Some((picker, _)) => form.child(field("Your repositories", theme.muted_foreground, picker.clone())),
+            Some((picker, _)) => form.child(field(tr("Your repositories"), theme.muted_foreground, picker.clone())),
             None => form.child(
               h_flex()
                 .gap_2()
                 .items_start()
                 .child(Icon::empty().path("icons/info.svg").size_4().flex_none().text_color(theme.muted_foreground))
                 .child(
-                  Label::new("Connect GitHub, GitLab or Azure DevOps in Settings → Git accounts to browse your repositories and clone private ones.")
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(FONT_SIZE_SM)
-                    .text_color(theme.muted_foreground),
+                  Label::new(tr(
+                    "Connect GitHub, GitLab or Azure DevOps in Settings → Git accounts to browse your repositories and clone private ones.",
+                  ))
+                  .flex_1()
+                  .min_w_0()
+                  .text_size(FONT_SIZE_SM)
+                  .text_color(theme.muted_foreground),
                 ),
             ),
           })

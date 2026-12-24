@@ -364,6 +364,7 @@ impl Preferences {
       && self.code_font == other.code_font
       && self.code_font_size == other.code_font_size
       && self.explorer_font_size == other.explorer_font_size
+      && self.locale == other.locale
   }
 
   /// Takes over everything the Appearance settings hold from `other`, leaving the rest of these settings as they are.
@@ -376,6 +377,8 @@ impl Preferences {
     self.code_font = other.code_font.clone();
     self.code_font_size = other.code_font_size;
     self.explorer_font_size = other.explorer_font_size;
+    // One process shows one language, so it is the same in every profile.
+    self.locale.clone_from(&other.locale);
   }
 
   /// Reads the settings; a missing or damaged file gives the defaults.

@@ -2,6 +2,7 @@
 //! bar and the list in the Problems panel.
 
 use super::*;
+use crate::strings::{tr, trf};
 use futures::StreamExt as _;
 use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity, Position};
 use gpui_kit::component::{button::Button, notification::Notification};
@@ -168,13 +169,14 @@ impl EditorPanel {
     let label = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == family).map_or(family, |adapter| adapter.label);
     let family = family.to_owned();
     window.push_notification(
-      Notification::info(format!(
-        "The {label} language server is off. Turn it on to see errors and get completions and navigation. It runs code of this project."
+      Notification::info(trf(
+        "The {label} language server is off. Turn it on to see errors and get completions and navigation. It runs code of this project.",
+        &[&label],
       ))
-      .title("Language server")
+      .title(tr("Language server"))
       .action(move |_, _, _| {
         let (store, family) = (store.clone(), family.clone());
-        Button::new("turn-on-language-server").primary().small().label("Turn on").on_click(move |_, window, cx| {
+        Button::new("turn-on-language-server").primary().small().label(tr("Turn on")).on_click(move |_, window, cx| {
           store.update(cx, |preferences| {
             if !preferences.enabled_language_servers.contains(&family) {
               preferences.enabled_language_servers.push(family.clone());
@@ -193,7 +195,7 @@ impl EditorPanel {
     let (session, mut updates) = match Session::start(server) {
       Ok(started) => started,
       Err(error) => {
-        window.push_notification(crate::failure(format!("Could not start the language server: {error}")), cx);
+        window.push_notification(crate::failure(trf("Could not start the language server: {error}", &[&error])), cx);
         return None;
       }
     };
@@ -273,15 +275,18 @@ impl EditorPanel {
     if !started {
       let install = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == server.family).map(|adapter| adapter.install).unwrap_or_default();
       // The server's own sentence often ends with a full stop already, and the message adds its own.
-      let reason = if detail.is_empty() { "it stopped right after it was started".to_string() } else { detail.trim_end_matches('.').to_string() };
+      let reason = if detail.is_empty() { tr("it stopped right after it was started").to_string() } else { detail.trim_end_matches('.').to_string() };
       // A program that is simply not installed gets a short sentence with the fix, not the toolchain's own long error.
       let missing = ["Unknown binary", "not found", "No such file"].iter().any(|marker| reason.contains(marker));
       let message = if missing && !install.is_empty() {
-        format!("The {} language server is not installed. Install it with `{install}`, then disable and enable language servers.", server.family)
+        trf(
+          "The {} language server is not installed. Install it with `{install}`, then disable and enable language servers.",
+          &[&server.family, &install],
+        )
       } else {
-        format!(
+        trf(
           "The {} language server could not start: {reason}. Install it with `{install}`, then disable and enable language servers.",
-          server.family
+          &[&server.family, &reason, &install],
         )
       };
       window.push_notification(crate::failure(message), cx);
@@ -291,15 +296,18 @@ impl EditorPanel {
     match wait {
       Some(wait) => {
         window.push_notification(
-          crate::failure(format!("The {} language server disconnected. Restarting it in {:.1}s.", server.family, wait.as_secs_f32())),
+          crate::failure(trf(
+            "The {} language server disconnected. Restarting it in {:.1}s.",
+            &[&server.family, &format_args!("{:.1}", wait.as_secs_f32())],
+          )),
           cx,
         );
       }
       None => {
         window.push_notification(
-          crate::failure(format!(
+          crate::failure(trf(
             "The {} language server stopped again and again. Check it, then disable and enable language servers to retry.",
-            server.family
+            &[&server.family],
           )),
           cx,
         );
@@ -402,7 +410,7 @@ fn diagnostic(problems: &[Problem]) -> Diagnostic {
   let message = problems
     .iter()
     .map(|problem| {
-      let label = if problem.severity == Severity::Error { "Error" } else { "Warning" };
+      let label = if problem.severity == Severity::Error { tr("Error") } else { tr("Warning") };
       let description = crate::components::plain_markdown(&problem.message);
       let origin = problem_origin(problem);
       if origin.is_empty() {

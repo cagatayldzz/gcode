@@ -1,5 +1,6 @@
 //! Search and replace project text on the background executor.
 
+use crate::strings::tr;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::{Captures, Regex, RegexBuilder};
 use std::{
@@ -167,7 +168,7 @@ fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usi
 /// Search eligible files in the background while checking for cancellation.
 pub(crate) fn search(root: &Path, options: &Options, cancelled: &AtomicBool, index_dir: Option<&Path>) -> Result<Results, String> {
   if !root.is_dir() {
-    return Err("The project folder is unavailable.".into());
+    return Err(tr("The project folder is unavailable.").into());
   }
   if options.query.is_empty() {
     return Ok(Results::default());
@@ -258,7 +259,7 @@ fn replace_file(path: &Path, matcher: &Matcher, options: &Options, replacement: 
     updated.push_str(&replaced);
     updated.push_str(&line[content.len()..]);
     if updated.len() > MAX_REPLACEMENT_BYTES {
-      return Err(TOO_LARGE.into());
+      return Err(tr(TOO_LARGE).into());
     }
   }
   Ok((updated != original).then(|| Replacement { path: path.to_owned(), original, updated }))
@@ -283,7 +284,7 @@ pub(crate) fn replacement_plan(
     let Some(edit) = edit? else { continue };
     bytes += edit.original.len() + edit.updated.len();
     if bytes > MAX_REPLACEMENT_BYTES {
-      return Err(TOO_LARGE.into());
+      return Err(tr(TOO_LARGE).into());
     }
     plan.push(edit);
   }
@@ -293,7 +294,7 @@ pub(crate) fn replacement_plan(
 /// Replace one reviewed file only while its path and contents still match the search snapshot.
 pub(crate) fn apply_replacement(root: &Path, edit: &Replacement) -> std::io::Result<()> {
   let path = &edit.path;
-  let fail = || std::io::Error::other("The file changed since the replacement was prepared. Search again.");
+  let fail = || std::io::Error::other(tr("The file changed since the replacement was prepared. Search again."));
   let metadata = path.symlink_metadata()?;
   if !metadata.is_file() || !path.canonicalize()?.starts_with(root.canonicalize()?) || fs::read_to_string(path)? != edit.original {
     return Err(fail());

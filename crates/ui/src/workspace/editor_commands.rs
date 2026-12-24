@@ -3,6 +3,7 @@
 use super::{SidebarTab, Workspace};
 use crate::line_comments::CommentMode;
 use crate::line_edits::{Direction as LineDirection, Operation as LineOperation};
+use crate::strings::tr;
 use crate::{
   AddLineComment, ClosePane, CloseTab, CutEditorText, DeleteLine, DuplicateLineDown, DuplicateLineUp, FindInFile, MoveLineDown, MoveLineUp,
   RemoveLineComment, ReplaceInFile, RestartPane, SelectNextOccurrence, ToggleBlockComment, ToggleLineComment,
@@ -129,7 +130,7 @@ impl Workspace {
   /// Wait for recovery writes before allowing the application or a profile window to close.
   pub(crate) fn flush_editor_recovery(&self, cx: &mut Context<Self>) -> std::io::Result<()> {
     if !self.editor_saves.is_empty() || !self.editor_formats.is_empty() {
-      return Err(std::io::Error::other("Wait for the current save to finish"));
+      return Err(std::io::Error::other(tr("Wait for the current save to finish")));
     }
     for editor in self.editor_panels() {
       editor.update(cx, |editor, cx| editor.flush_recovery(cx))?;

@@ -1,6 +1,7 @@
 //! What waits for the user: permissions, the assistant's questions and its plan.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 impl Chat {
   /// Picks an option of a question; a question that takes one drops the earlier pick.
@@ -82,14 +83,14 @@ impl Chat {
     let tool = request.tool.as_str();
     // A command is shown whole, as it will run; other tools by their summary.
     let (icon, asks, wanted) = match tool {
-      "Bash" => ("icons/terminal.svg", "wants to run a command", request.input.get("command").and_then(|command| command.as_str())),
-      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", "wants to change a file", None),
-      "Read" => ("icons/file-text.svg", "wants to read a file", None),
-      "WebFetch" | "WebSearch" => ("icons/globe.svg", "wants to use the web", None),
-      _ => ("icons/shield.svg", "wants to use a tool", None),
+      "Bash" => ("icons/terminal.svg", tr("wants to run a command"), request.input.get("command").and_then(|command| command.as_str())),
+      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", tr("wants to change a file"), None),
+      "Read" => ("icons/file-text.svg", tr("wants to read a file"), None),
+      "WebFetch" | "WebSearch" => ("icons/globe.svg", tr("wants to use the web"), None),
+      _ => ("icons/shield.svg", tr("wants to use a tool"), None),
     };
     let wanted = wanted.unwrap_or(&request.summary).to_string();
-    let name = self.assistant(cx).map_or_else(|| "The assistant".to_string(), |assistant| assistant.name);
+    let name = self.assistant(cx).map_or_else(|| tr("The assistant").to_string(), |assistant| assistant.name);
     v_flex()
       .rounded_md()
       .border_1()
@@ -115,8 +116,8 @@ impl Chat {
           .child(
             v_flex()
               .min_w_0()
-              .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("Allow {tool}?")))
-              .child(div().text_xs().text_color(muted).child(format!("{name} {asks}"))),
+              .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("Allow {tool}?", &[&tool])))
+              .child(div().text_xs().text_color(muted).child(trf("{name} {asks}", &[&name, &asks]))),
           ),
       )
       .child(
@@ -146,7 +147,7 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-deny-{}", request.id)))
               .small()
               .ghost()
-              .label("Deny")
+              .label(tr("Deny"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&deny, false, cx))),
           )
           .child(div().flex_1())
@@ -154,15 +155,15 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-always-{}", request.id)))
               .small()
               .outline()
-              .label("Always allow")
-              .tooltip(format!("{tool} runs without asking for the rest of this conversation"))
+              .label(tr("Always allow"))
+              .tooltip(trf("{tool} runs without asking for the rest of this conversation", &[&tool]))
               .on_click(cx.listener(move |this, _, _, cx| this.allow_always(&always, cx))),
           )
           .child(
             Button::new(SharedString::from(format!("chat-allow-{}", request.id)))
               .small()
               .primary()
-              .label("Allow once")
+              .label(tr("Allow once"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&allow, true, cx))),
           ),
       )
@@ -204,19 +205,19 @@ impl Chat {
         h_flex()
           .gap_2()
           .items_center()
-          .child(div().flex_1().text_xs().text_color(muted).child("Or write your own answer below."))
+          .child(div().flex_1().text_xs().text_color(muted).child(tr("Or write your own answer below.")))
           .child(
             Button::new(SharedString::from(format!("chat-skip-{}", request.id)))
               .small()
               .outline()
-              .label("Skip")
+              .label(tr("Skip"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&skip, false, cx))),
           )
           .child(
             Button::new(SharedString::from(format!("chat-answer-{}", request.id)))
               .small()
               .primary()
-              .label("Answer")
+              .label(tr("Answer"))
               .disabled(!answered)
               .on_click(cx.listener(move |this, _, _, cx| this.send_answers(&send, None, cx))),
           ),
@@ -229,7 +230,7 @@ impl Chat {
     let plan = request.input.get("plan").and_then(|plan| plan.as_str()).unwrap_or_default().to_string();
     let (approve, keep) = (request.id.clone(), request.id.clone());
     Self::request_card(cx)
-      .child(Label::new("Ready to code?").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("Ready to code?")).font_weight(FontWeight::SEMIBOLD))
       .child(div().child(plan))
       .child(
         h_flex()
@@ -239,14 +240,14 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-plan-keep-{}", request.id)))
               .small()
               .outline()
-              .label("Keep planning")
+              .label(tr("Keep planning"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&keep, false, cx))),
           )
           .child(
             Button::new(SharedString::from(format!("chat-plan-approve-{}", request.id)))
               .small()
               .primary()
-              .label("Approve plan")
+              .label(tr("Approve plan"))
               .on_click(cx.listener(move |this, _, _, cx| this.approve_plan(&approve, cx))),
           ),
       )

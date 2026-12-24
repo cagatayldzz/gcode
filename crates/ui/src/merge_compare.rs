@@ -1,6 +1,7 @@
 //! The versions of a conflicted file side by side: the common ancestor, both branches and the working file, with how many
 //! conflicts the working file still has.
 
+use crate::strings::{tr, trf};
 use crate::theme::FONT_SIZE_SM;
 use gpui_kit::{
   component::{h_flex, label::Label, v_flex, ActiveTheme as _},
@@ -21,8 +22,8 @@ pub(crate) struct MergeCompare {
 fn lines(text: Option<&str>, binary: bool) -> Lines {
   Rc::new(match text {
     Some(text) => text.lines().map(|line| line.to_owned().into()).collect(),
-    None if binary => vec!["Binary file: choose one side whole.".into()],
-    None => vec!["This side has no such file.".into()],
+    None if binary => vec![tr("Binary file: choose one side whole.").into()],
+    None => vec![tr("This side has no such file.").into()],
   })
 }
 
@@ -33,15 +34,15 @@ impl MergeCompare {
     let result = ws_git::workdir_file(root, Path::new(file)).and_then(|path| std::fs::read_to_string(path).ok());
     let left = result.as_deref().map_or(0, ws_git::unresolved_conflicts);
     let result_title = match left {
-      0 => "Result · no conflict markers".to_owned(),
-      1 => "Result · 1 unresolved conflict".to_owned(),
-      count => format!("Result · {count} unresolved conflicts"),
+      0 => tr("Result · no conflict markers").to_owned(),
+      1 => tr("Result · 1 unresolved conflict").to_owned(),
+      count => trf("Result · {count} unresolved conflicts", &[&count]),
     };
     Ok(Self {
       panes: [
-        ("Base".into(), lines(base.as_deref(), binary)),
-        (format!("Ours · {current}").into(), lines(ours.as_deref(), binary)),
-        (format!("Theirs · {incoming}").into(), lines(theirs.as_deref(), binary)),
+        (tr("Base").into(), lines(base.as_deref(), binary)),
+        (trf("Ours · {current}", &[&current]).into(), lines(ours.as_deref(), binary)),
+        (trf("Theirs · {incoming}", &[&incoming]).into(), lines(theirs.as_deref(), binary)),
         (result_title.into(), lines(result.as_deref(), binary)),
       ],
     })

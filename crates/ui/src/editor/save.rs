@@ -1,6 +1,7 @@
 //! Prepares save requests and detects when a working file changed since it was opened.
 
 use super::*;
+use crate::strings::tr;
 
 /// Reports whether a write succeeded or needs a disk-conflict decision.
 pub(crate) enum SaveOutcome {
@@ -53,7 +54,7 @@ impl EditorPanel {
     cx.notify();
     let Some(file) = self.files.get(path) else { return Ok(None) };
     if self.replacement_files.contains(path) {
-      return Err(io::Error::other("Wait for the project replacement to finish."));
+      return Err(io::Error::other(tr("Wait for the project replacement to finish.")));
     }
     Ok(Some(SaveRequest {
       state: file.state.entity_id(),
@@ -103,7 +104,7 @@ impl EditorPanel {
     cx: &mut Context<Self>,
   ) -> io::Result<bool> {
     if self.replacement_files.contains(path) {
-      return Err(io::Error::other("Wait for the project replacement to finish."));
+      return Err(io::Error::other(tr("Wait for the project replacement to finish.")));
     }
     if let Some(version) = version {
       let (text, current) = read_editor_text(path)?;
@@ -129,10 +130,10 @@ impl EditorPanel {
   pub(crate) fn save_copy(&mut self, path: &Path, destination: &Path, cx: &mut Context<Self>) -> io::Result<bool> {
     let Some(text) = self.buffer_text(path, cx) else { return Ok(false) };
     if destination != path && self.is_dirty(destination) {
-      return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Another editor has unsaved changes for that destination."));
+      return Err(io::Error::new(io::ErrorKind::AlreadyExists, tr("Another editor has unsaved changes for that destination.")));
     }
     if self.replacement_files.contains(path) || self.replacement_files.contains(destination) {
-      return Err(io::Error::other("Wait for the project replacement to finish."));
+      return Err(io::Error::other(tr("Wait for the project replacement to finish.")));
     }
     let text = self.editor_preferences(destination).line_endings.encode(&text);
     ws_storage::write_new(destination, text.as_bytes())?;

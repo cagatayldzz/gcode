@@ -1,6 +1,7 @@
 //! The screen of one conversation: the messages, the requests waiting for an answer, and the box the next message is written in.
 
 mod checkpoint;
+use crate::strings::{tr, trf};
 pub(crate) use checkpoint::checkpoint_prefix;
 mod cite;
 mod completion;
@@ -308,9 +309,9 @@ fn now() -> u64 {
 pub(crate) fn remaining(resets_at: u64) -> String {
   let minutes = resets_at.saturating_sub(now()) / 60;
   match minutes {
-    0..60 => format!("Resets in {minutes}m"),
-    60..1440 => format!("Resets in {}h {}m", minutes / 60, minutes % 60),
-    _ => format!("Resets in {}d {}h", minutes / 1440, minutes % 1440 / 60),
+    0..60 => trf("Resets in {minutes}m", &[&minutes]),
+    60..1440 => trf("Resets in {}h {}m", &[&(minutes / 60), &(minutes % 60)]),
+    _ => trf("Resets in {}d {}h", &[&(minutes / 1440), &(minutes % 1440 / 60)]),
   }
 }
 
@@ -335,7 +336,7 @@ impl Chat {
     // Enter sends the message and Shift+Enter starts a new line, as in other chats.
     let input = cx.new(|cx| {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
-      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder("Ask anything. @ files, $ skills, / commands").submit_on_enter(true)
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("Ask anything. @ files, $ skills, / commands")).submit_on_enter(true)
     });
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
       // Shift+Enter only adds a line break, so it must not send. While the completion list is open, Enter takes a row instead.
@@ -348,13 +349,13 @@ impl Chat {
     });
     // The marks of the box follow from its text, typed or put in by the app; observing covers both.
     let token_subscription = cx.observe(&input, |this, input, cx| crate::attachment_view::sync_tokens(&input, &this.attachments, cx));
-    let model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
+    let model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search models…")));
     let search_subscription = cx.subscribe(&model_search, |_, _, event: &InputEvent, cx| {
       if matches!(event, InputEvent::Change) {
         cx.notify();
       }
     });
-    let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder("Add an optional comment…").submit_on_enter(true));
+    let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("Add an optional comment…")).submit_on_enter(true));
     // Enter keeps the quote for later, ⌘Enter sends it at once.
     let comment_subscription = cx.subscribe_in(&comment, window, |this, _, event: &InputEvent, window, cx| match event {
       InputEvent::PressEnter { shift: false, secondary: true } => this.send_comment(window, cx),
@@ -557,18 +558,18 @@ impl Chat {
     let conversation = &self.conversation;
     let in_request = conversation.board_status() == ws_conversation::Status::PullRequest;
     if let Some(branch) = conversation.open_branch().filter(|_| self.conflicted && in_request && !conversation.working) {
-      let fix = Button::new("chat-fix-conflicts").label("Fix").on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
-      strips.push(crate::components::repository_notice(format!("This pull request conflicts with {}.", branch.base), fix, cx));
+      let fix = Button::new("chat-fix-conflicts").label(tr("Fix")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
+      strips.push(crate::components::repository_notice(trf("This pull request conflicts with {}.", &[&branch.base]), fix, cx));
     }
     if self.move_waits && !conversation.working {
-      let review = Button::new("chat-review-move").label("Review").on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ReviewMove)));
-      strips.push(crate::components::repository_notice("Work waits to be moved until its conflicts are resolved.".to_string(), review, cx));
+      let review = Button::new("chat-review-move").label(tr("Review")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ReviewMove)));
+      strips.push(crate::components::repository_notice(tr("Work waits to be moved until its conflicts are resolved.").to_string(), review, cx));
     }
     // Work on a branch of its own has started already, from where it started.
     if let Some(behind) = self.behind.as_ref().filter(|_| conversation.open_branch().is_none() && !conversation.working) {
       let base = behind.base.clone();
       let update =
-        Button::new("chat-update-base").label("Update").on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::UpdateBase(base.clone()))));
+        Button::new("chat-update-base").label(tr("Update")).on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::UpdateBase(base.clone()))));
       strips.push(crate::components::repository_notice(crate::components::behind_text(behind), update, cx));
     }
     strips
@@ -663,7 +664,7 @@ impl Chat {
   pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
     self.conversation.branch_name = Some(name);
     if let Err(error) = self.save_now() {
-      crate::failures::save_failed("the conversation", error, cx);
+      crate::failures::save_failed(tr("the conversation"), error, cx);
     }
     cx.notify();
   }
@@ -692,7 +693,7 @@ impl Chat {
   /// user's own scrolling and sending decide, moves the list to its end.
   pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = self.save_now() {
-      crate::failures::save_failed("the conversation", error, cx);
+      crate::failures::save_failed(tr("the conversation"), error, cx);
     }
     cx.emit(ChatEvent::Changed);
     cx.notify();
@@ -847,7 +848,7 @@ impl Render for Chat {
         .rounded_md()
         .outline()
         .icon(Icon::empty().path("icons/chevron-down.svg"))
-        .label("Scroll to end")
+        .label(tr("Scroll to end"))
         .on_click(cx.listener(|this, _, _, cx| this.glide_to_end(cx)))
     });
     // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.

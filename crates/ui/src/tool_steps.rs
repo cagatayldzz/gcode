@@ -1,5 +1,6 @@
 //! What the assistant did with its tools, sorted into kinds and put into words for the transcript.
 
+use crate::strings::{tr, trn};
 use std::path::Path;
 
 /// The kind of work a tool does. Each has its own mark and wording, so that a long turn can be read at a glance.
@@ -44,34 +45,34 @@ impl ToolKind {
 
   /// How `count` calls of this kind are summed up, in lower case. For files, `count` is the number of different ones.
   fn counted(self, count: usize) -> String {
-    let (verb, one, many) = match self {
-      Self::Command => ("ran", "command", "commands"),
-      Self::Read => ("read", "file", "files"),
-      Self::Search => ("ran", "search", "searches"),
-      Self::Edit => ("edited", "file", "files"),
-      Self::Web => ("made", "web request", "web requests"),
-      Self::Agent => ("ran", "agent", "agents"),
-      Self::Other => ("used", "tool", "tools"),
+    let (one, many) = match self {
+      Self::Command => ("ran {} command", "ran {} commands"),
+      Self::Read => ("read {} file", "read {} files"),
+      Self::Search => ("ran {} search", "ran {} searches"),
+      Self::Edit => ("edited {} file", "edited {} files"),
+      Self::Web => ("made {} web request", "made {} web requests"),
+      Self::Agent => ("ran {} agent", "ran {} agents"),
+      Self::Other => ("used {} tool", "used {} tools"),
     };
-    format!("{verb} {count} {}", if count == 1 { one } else { many })
+    trn(count, one, many)
   }
 }
 
 /// The first word of one call: what is being done while it runs, and what was done afterwards.
 pub fn verb(name: &str, running: bool) -> String {
   let (now, done) = match (ToolKind::of(name), name) {
-    (ToolKind::Command, _) => ("Running", "Ran"),
-    (ToolKind::Read, _) => ("Reading", "Read"),
-    (ToolKind::Search, _) => ("Searching", "Searched"),
-    (ToolKind::Edit, "Write") => ("Writing", "Wrote"),
-    (ToolKind::Edit, _) => ("Editing", "Edited"),
-    (ToolKind::Web, "WebSearch") => ("Searching the web for", "Searched the web for"),
-    (ToolKind::Web, _) => ("Fetching", "Fetched"),
-    (ToolKind::Agent, _) => ("Delegating", "Delegated"),
+    (ToolKind::Command, _) => (tr("Running"), tr("Ran")),
+    (ToolKind::Read, _) => (tr("Reading"), tr("Read")),
+    (ToolKind::Search, _) => (tr("Searching"), tr("Searched")),
+    (ToolKind::Edit, "Write") => (tr("Writing"), tr("Wrote")),
+    (ToolKind::Edit, _) => (tr("Editing"), tr("Edited")),
+    (ToolKind::Web, "WebSearch") => (tr("Searching the web for"), tr("Searched the web for")),
+    (ToolKind::Web, _) => (tr("Fetching"), tr("Fetched")),
+    (ToolKind::Agent, _) => (tr("Delegating"), tr("Delegated")),
     (ToolKind::Other, _) => {
       // A tool of a connected server is named `mcp__server__tool`, of which only the last two parts mean something.
       let shown = name.strip_prefix("mcp__").map_or_else(|| name.to_string(), |rest| rest.replace("__", ": "));
-      return format!("{} {shown}", if running { "Using" } else { "Used" });
+      return format!("{} {shown}", if running { tr("Using") } else { tr("Used") });
     }
   };
   if running { now } else { done }.to_string()

@@ -1,6 +1,7 @@
 //! Changing a sent message where it stands: its words in a field, with *Cancel* and *Send* under them.
 
 use super::*;
+use crate::strings::tr;
 
 /// The message that is being changed. Sending it adds it to the conversation as a new one; what was said stays.
 pub(super) struct Editing {
@@ -97,8 +98,9 @@ impl Chat {
       })
       .collect();
     let cancel =
-      Button::new("chat-edit-cancel").outline().small().label("Cancel").on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)));
-    let send = Button::new("chat-edit-send").primary().small().label("Send").on_click(cx.listener(|this, _, window, cx| this.send_edit(window, cx)));
+      Button::new("chat-edit-cancel").outline().small().label(tr("Cancel")).on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)));
+    let send =
+      Button::new("chat-edit-send").primary().small().label(tr("Send")).on_click(cx.listener(|this, _, window, cx| this.send_edit(window, cx)));
     Some(
       v_flex()
         .id("chat-editing")

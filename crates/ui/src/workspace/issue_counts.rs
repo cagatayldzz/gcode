@@ -2,6 +2,7 @@
 //! through the account connected for it, when the menu opens; a project without such a remote or account shows none.
 
 use super::*;
+use crate::strings::tr;
 use std::time::{Duration, Instant};
 use ws_hosting::{repository_api_path, repository_request, Account, Provider};
 use ws_tracker::{Query, Requester, Service, Tracker, SCAN_LIMIT};
@@ -31,7 +32,7 @@ fn count(root: &Path, accounts: &[Account], token: impl Fn(&Account) -> Option<S
   };
   let provider = account.provider;
   let Some(prefix) = repository_api_path(provider, &repository) else { return Ok(None) };
-  let token = token(account).ok_or("The account's token is not in the Keychain.")?;
+  let token = token(account).ok_or(tr("The account's token is not in the Keychain."))?;
   let service = match provider {
     Provider::GitHub => Service::GitHub,
     Provider::GitLab => Service::GitLab,

@@ -1,5 +1,6 @@
 //! The commit message settings dialog: how commit messages are generated. The draft is applied when Save is pressed.
 
+use crate::strings::{tr, trf};
 use crate::{
   components::display_path,
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
@@ -52,8 +53,8 @@ fn token_label(tokens: u32) -> String {
     digits.insert(digits.len() - 3, ',');
   }
   match tokens == DEFAULT_MAX_INPUT_TOKENS {
-    true => format!("{digits} tokens (Recommended)"),
-    false => format!("{digits} tokens"),
+    true => trf("{digits} tokens (Recommended)", &[&digits]),
+    false => trf("{digits} tokens", &[&digits]),
   }
 }
 
@@ -94,7 +95,7 @@ impl CommitSettings {
       cx.new(|cx| InputState::new(window, cx).placeholder("https://api.openai.com/v1").default_value(value))
     };
     let text = instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
-    let instructions = cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder("Optional instructions for the model").default_value(text));
+    let instructions = cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder(tr("Optional instructions for the model")).default_value(text));
     Self { config, api_key, api_url, models, model, tokens, language, instructions }
   }
 
@@ -166,40 +167,40 @@ impl Render for CommitSettings {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let generation_rows = vec![
-      Self::row("API key", div().w_64().child(crate::components::soft_input(&self.api_key, cx).mask_toggle())),
-      Self::row("API URL", div().w_64().child(crate::components::soft_input(&self.api_url, cx))),
-      Self::row("Model", div().w_64().child(Select::new(&self.model).menu_width(px(256.)))),
-      Self::row("Largest diff", div().w_64().child(Select::new(&self.tokens).menu_width(px(256.)))),
-      Self::row("Language", div().w_64().child(Select::new(&self.language).menu_width(px(256.)))),
-      Self::row("Commit format", Label::new("Conventional Commits").text_color(muted)),
+      Self::row(tr("API key"), div().w_64().child(crate::components::soft_input(&self.api_key, cx).mask_toggle())),
+      Self::row(tr("API URL"), div().w_64().child(crate::components::soft_input(&self.api_url, cx))),
+      Self::row(tr("Model"), div().w_64().child(Select::new(&self.model).menu_width(px(256.)))),
+      Self::row(tr("Largest diff"), div().w_64().child(Select::new(&self.tokens).menu_width(px(256.)))),
+      Self::row(tr("Language"), div().w_64().child(Select::new(&self.language).menu_width(px(256.)))),
+      Self::row(tr("Commit format"), Label::new(tr("Conventional Commits")).text_color(muted)),
     ];
-    let help = "A larger diff is split per file and the parts are summarized, then merged into one message. A higher limit sends more per request at a higher token cost. Leave the API URL empty for OpenAI; any OpenAI-compatible service works.";
-    let generation = Self::section("Generation", generation_rows, Some(help.into()), cx);
+    let help = tr("A larger diff is split per file and the parts are summarized, then merged into one message. A higher limit sends more per request at a higher token cost. Leave the API URL empty for OpenAI; any OpenAI-compatible service works.");
+    let generation = Self::section(tr("Generation"), generation_rows, Some(help.into()), cx);
     let message = Self::section(
-      "Message",
+      tr("Message"),
       vec![
-        self.toggle("one-line", "One-line commit", self.config.one_line, |config, value| config.one_line = value, cx),
-        self.toggle("description", "Add a description", self.config.description, |config, value| config.description = value, cx),
-        self.toggle("why", "Explain why the change was made", self.config.why, |config, value| config.why = value, cx),
-        self.toggle("emoji", "Use GitMoji", self.config.emoji, |config, value| config.emoji = value, cx),
-        self.toggle("omit-scope", "Omit the scope", self.config.omit_scope, |config, value| config.omit_scope = value, cx),
+        self.toggle("one-line", tr("One-line commit"), self.config.one_line, |config, value| config.one_line = value, cx),
+        self.toggle("description", tr("Add a description"), self.config.description, |config, value| config.description = value, cx),
+        self.toggle("why", tr("Explain why the change was made"), self.config.why, |config, value| config.why = value, cx),
+        self.toggle("emoji", tr("Use GitMoji"), self.config.emoji, |config, value| config.emoji = value, cx),
+        self.toggle("omit-scope", tr("Omit the scope"), self.config.omit_scope, |config, value| config.omit_scope = value, cx),
       ],
       None,
       cx,
     );
     let instructions = v_flex()
       .gap_1p5()
-      .child(Label::new("Commit instructions").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("Commit instructions")).font_weight(FontWeight::SEMIBOLD))
       .child(crate::components::soft_textarea(&self.instructions, cx))
       .child(
-        Label::new("Sent to the model with every generated message, on top of the rules above. Leave empty for none.")
+        Label::new(tr("Sent to the model with every generated message, on top of the rules above. Leave empty for none."))
           .text_size(FONT_SIZE_SM)
           .text_color(muted),
       );
     let git = Self::section(
       "Git",
-      vec![self.toggle("git-push", "Push after commit", self.config.git_push, |config, value| config.git_push = value, cx)],
-      Some(format!("Saved to {}. Without a push target, the branch is published to origin.", display_path(&config_path())).into()),
+      vec![self.toggle("git-push", tr("Push after commit"), self.config.git_push, |config, value| config.git_push = value, cx)],
+      Some(trf("Saved to {}. Without a push target, the branch is published to origin.", &[&(display_path(&config_path()))]).into()),
       cx,
     );
     v_flex()
@@ -221,8 +222,8 @@ impl Render for CommitSettings {
         h_flex()
           .gap_2()
           .justify_between()
-          .child(Button::new("commit-settings-cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-          .child(Button::new("commit-settings-save").label("Save").primary().on_click(cx.listener(|this, _, _, cx| this.save(cx)))),
+          .child(Button::new("commit-settings-cancel").label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(Button::new("commit-settings-save").label(tr("Save")).primary().on_click(cx.listener(|this, _, _, cx| this.save(cx)))),
       )
   }
 }

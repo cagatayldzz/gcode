@@ -2,6 +2,7 @@
 
 use super::debugging::{Debugging, Status};
 use super::*;
+use crate::strings::{tr, trf};
 
 /// The most lines of output the panel draws.
 const SHOWN_LINES: usize = 200;
@@ -53,9 +54,9 @@ impl Workspace {
     let paused = matches!(debugging.status, Status::Paused(_));
     let running = debugging.status == Status::Running;
     let status: SharedString = match &debugging.status {
-      Status::Preparing => "Building and starting…".into(),
-      Status::Running => "Running".into(),
-      Status::Paused(reason) => format!("Paused: {reason}").into(),
+      Status::Preparing => tr("Building and starting…").into(),
+      Status::Running => tr("Running").into(),
+      Status::Paused(reason) => trf("Paused: {reason}", &[&reason]).into(),
       Status::Ended(message) => message.clone(),
     };
     let header = h_flex()
@@ -64,18 +65,18 @@ impl Workspace {
       .py_1()
       .gap_1()
       .items_center()
-      .child(Label::new("Debug").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("Debug")).font_weight(FontWeight::SEMIBOLD))
       .child(Label::new(debugging.title.clone()).text_size(FONT_SIZE_SM))
       .child(Label::new(status).flex_1().min_w_0().text_ellipsis().text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
       .child(if running {
-        self.debug_button("debug-pause", "icons/pause.svg", "Pause", true, Box::new(crate::DebugPause))
+        self.debug_button("debug-pause", "icons/pause.svg", tr("Pause"), true, Box::new(crate::DebugPause))
       } else {
-        self.debug_button("debug-continue", "icons/play.svg", "Continue (F8)", paused, Box::new(crate::DebugContinue))
+        self.debug_button("debug-continue", "icons/play.svg", tr("Continue (F8)"), paused, Box::new(crate::DebugContinue))
       })
-      .child(self.debug_button("debug-over", "icons/redo-dot.svg", "Step Over (F10)", paused, Box::new(crate::DebugStepOver)))
-      .child(self.debug_button("debug-into", "icons/arrow-down-to-dot.svg", "Step Into (F11)", paused, Box::new(crate::DebugStepInto)))
-      .child(self.debug_button("debug-out", "icons/arrow-up-from-dot.svg", "Step Out (Shift+F11)", paused, Box::new(crate::DebugStepOut)))
-      .child(self.debug_button("debug-stop", "icons/x.svg", "Stop and Close (Shift+F5)", true, Box::new(crate::DebugStop)));
+      .child(self.debug_button("debug-over", "icons/redo-dot.svg", tr("Step Over (F10)"), paused, Box::new(crate::DebugStepOver)))
+      .child(self.debug_button("debug-into", "icons/arrow-down-to-dot.svg", tr("Step Into (F11)"), paused, Box::new(crate::DebugStepInto)))
+      .child(self.debug_button("debug-out", "icons/arrow-up-from-dot.svg", tr("Step Out (Shift+F11)"), paused, Box::new(crate::DebugStepOut)))
+      .child(self.debug_button("debug-stop", "icons/x.svg", tr("Stop and Close (Shift+F5)"), true, Box::new(crate::DebugStop)));
     let mut stack = v_flex().id("debug-stack").size_full().overflow_y_scrollbar();
     for frame in &debugging.frames {
       let id = frame.id;

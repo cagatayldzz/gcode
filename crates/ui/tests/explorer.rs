@@ -2,6 +2,12 @@
 
 use std::{collections::HashSet, fs};
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/explorer.rs"]
 mod explorer;
 

@@ -7,6 +7,7 @@
 
 use super::commit_box::commit_key_store;
 use super::*;
+use crate::strings::{tr, trf, trn};
 use crate::{chat::Chat, connections::credentials_for_repository};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -145,7 +146,10 @@ impl Render for FileChoice {
               cx.notify();
             })),
         )
-        .children((!offer.notes.is_empty()).then(|| div().pl_6().text_xs().text_color(warning).child(offer.notes.join(" · "))))
+        .children(
+          (!offer.notes.is_empty())
+            .then(|| div().pl_6().text_xs().text_color(warning).child(offer.notes.iter().map(|note| tr(note)).collect::<Vec<_>>().join(" · "))),
+        )
     });
     v_flex()
       .id("branch-files")
@@ -186,7 +190,7 @@ fn plan_branch(
   others: &[PathBuf],
 ) -> Result<BranchPlan, String> {
   let BranchNames { open, kept, named, code, taken } = names;
-  let current = ws_git::checked_out_branch(folder).ok_or("Open a Git repository with a branch checked out first.")?;
+  let current = ws_git::checked_out_branch(folder).ok_or(tr("Open a Git repository with a branch checked out first."))?;
   // Further work goes on top of the branch that still waits, unless somebody removed it.
   let open = open.filter(|open| ws_git::has_branch(folder, &open.name));
   // The branch made for a chosen name is this conversation's own while it has no commit; it starts from where the work does.
@@ -201,9 +205,9 @@ fn plan_branch(
     // The kept name was used up by a merged branch, or somebody made a branch of that name meanwhile.
     (None, None) => (ws_git::next_work_branch(folder, &code, &taken)?, current.clone()),
   };
-  let summary = ws_git::summary(folder).ok_or("The changes of the project could not be read.")?;
+  let summary = ws_git::summary(folder).ok_or(tr("The changes of the project could not be read."))?;
   if !summary.is_known() {
-    return Err("The changes of the project could not be read. Refresh and try again.".into());
+    return Err(tr("The changes of the project could not be read. Refresh and try again.").into());
   }
   let exists = ws_git::has_branch(folder, &branch);
   let commits = if exists { ws_git::review_branch(folder, &branch, &base)?.commits } else { 0 };
@@ -239,9 +243,9 @@ fn plan_branch(
     exact.into_iter().map(|path| Offer { notes: secret(&path).into_iter().collect(), path, from: None, whole: false, chosen: true }).collect();
   offers.extend(whole.into_iter().map(|change| {
     let shared = if tangled.contains(&change.path) {
-      Some("Builds on unmerged work of others, which would be committed along with it")
+      Some(tr("Builds on unmerged work of others, which would be committed along with it"))
     } else {
-      others.contains(&settled(&root.join(&change.path))).then_some("Holds changes of another conversation, which would be committed too")
+      others.contains(&settled(&root.join(&change.path))).then_some(tr("Holds changes of another conversation, which would be committed too"))
     };
     Offer { notes: [shared, secret(&change.path)].into_iter().flatten().collect(), path: change.path, from: change.from, whole: true, chosen: true }
   }));
@@ -251,19 +255,14 @@ fn plan_branch(
 /// The connected account that serves the repository's `origin`, with the repository there. Reads the Keychain, so call it off the
 /// interface thread.
 pub(super) fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
-  let url = ws_git::remote_url(folder).ok_or("The repository has no origin remote.")?;
+  let url = ws_git::remote_url(folder).ok_or(tr("The repository has no origin remote."))?;
   accounts
     .for_remote(&url, &accounts.keychain())
-    .ok_or_else(|| "No connected account serves this repository. Connect one in Settings → Git accounts, then try again.".into())
+    .ok_or_else(|| tr("No connected account serves this repository. Connect one in Settings → Git accounts, then try again.").into())
 }
 
 /// How often coming back to the window asks the remote about pushed branches.
 const MERGE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
-
-/// The number with its noun.
-pub(super) fn counted(count: usize, noun: &str) -> String {
-  format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
-}
 
 impl Workspace {
   /// The branch names of every conversation, so that no two get the same one.
@@ -374,7 +373,7 @@ impl Workspace {
       return;
     }
     let initial = chat.read(cx).conversation.own_branch().unwrap_or_default().to_owned();
-    self.ask_name("Edit branch", "Branch name", "Press Enter to use this branch for the work of this thread.", &initial, window, cx, {
+    self.ask_name(tr("Edit branch"), tr("Branch name"), tr("Press Enter to use this branch for the work of this thread."), &initial, window, cx, {
       move |this, name, window, cx| this.apply_branch_name(&chat, name.trim(), window, cx)
     });
   }
@@ -388,7 +387,7 @@ impl Workspace {
     }
     // A turn may have begun while the dialog was open.
     if conversation.working || self.branch_jobs.contains_key(&conversation.id) {
-      return Err("Wait until the work on this branch has finished.".into());
+      return Err(tr("Wait until the work on this branch has finished.").into());
     }
     let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
     let open = conversation.open_branch().map(|branch| branch.name.clone());
@@ -402,7 +401,7 @@ impl Workspace {
     }
     // Renaming would rename a branch that was there before this thread.
     if adopted {
-      return Err("This thread works on a branch that was there before, which is not renamed here.".into());
+      return Err(tr("This thread works on a branch that was there before, which is not renamed here.").into());
     }
     self.check_branch_name(&folder, name, cx)?;
     match open.or(reserved).filter(|old| ws_git::has_branch(&folder, old)) {
@@ -413,7 +412,7 @@ impl Workspace {
     }
     chat.update(cx, |chat, cx| chat.name_branch(name, cx));
     self.refresh_job_status(&project, cx);
-    window.push_notification(Notification::success(format!("This thread's work goes to {name}.")), cx);
+    window.push_notification(Notification::success(trf("This thread's work goes to {name}.", &[&name])), cx);
     Ok(())
   }
 
@@ -422,7 +421,7 @@ impl Workspace {
     // Work of two conversations, or of somebody else, must not land on one branch.
     let entries = ws_git::branch_entries(folder)?;
     if self.taken_branches(cx).iter().any(|taken| taken == name) || entries.iter().any(|entry| entry.name == name) {
-      return Err(format!("A branch named {name} already exists."));
+      return Err(trf("A branch named {name} already exists.", &[&name]));
     }
     ws_git::check_new_branch(folder, name).map(drop)
   }
@@ -431,9 +430,9 @@ impl Workspace {
   pub(super) fn can_change_branch(&self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let conversation = &chat.read(cx).conversation;
     let problem = if self.branch_jobs.contains_key(&conversation.id) {
-      "The branch of this conversation is still being worked on."
+      tr("The branch of this conversation is still being worked on.")
     } else if conversation.working || !conversation.waiting.is_empty() {
-      "Wait until the assistant has finished."
+      tr("Wait until the assistant has finished.")
     } else {
       return true;
     };
@@ -483,7 +482,7 @@ impl Workspace {
       chat,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
-          window.push_notification(Notification::info(format!("{} has all of this work already.", plan.branch)), cx);
+          window.push_notification(Notification::info(trf("{} has all of this work already.", &[&plan.branch])), cx);
         } else {
           this.confirm_branch(chat, plan, After::Wait, window, cx);
         }
@@ -559,14 +558,15 @@ impl Workspace {
   /// take the keys from whatever the user is typing.
   fn offer_turn_review(&self, chat: Entity<Chat>, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
     let title = chat.read(cx).conversation.title.clone();
-    let said = format!("\"{title}\" was not committed to {branch}: some files may hold a secret or the work of another conversation.");
+    let said =
+      trf("\"{title}\" was not committed to {branch}: some files may hold a secret or the work of another conversation.", &[&title, &branch]);
     let (workspace, chat) = (cx.entity().downgrade(), chat.downgrade());
     // As content the button sits under the message instead of squeezing it.
     let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
       let (workspace, chat) = (workspace.clone(), chat.clone());
       h_flex()
         .pt_2()
-        .child(Button::new("review-turn-files").label("Review files").small().primary().on_click(cx.listener(move |this, _, window, cx| {
+        .child(Button::new("review-turn-files").label(tr("Review files")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
           this.dismiss(window, cx);
           // The conversation may have been deleted while the notification stood there.
           let Some(chat) = chat.upgrade() else { return };
@@ -618,23 +618,30 @@ impl Workspace {
   fn confirm_branch(&mut self, chat: Entity<Chat>, plan: BranchPlan, after: After, window: &mut Window, cx: &mut Context<Self>) {
     let BranchPlan { branch, base, offers, commits, files: asked, parts, root } = plan;
     let sent = if self.settings.read(cx).commitgen.needs_api_key() {
-      "with a message that names the changed files."
+      tr("with a message that names the changed files.")
     } else {
-      "with a generated message; their changes are sent to your commit message service."
+      tr("with a generated message; their changes are sent to your commit message service.")
     };
     let (title, description, action) = match after {
       After::Wait | After::Stay | After::Merge => (
-        format!("Commit this work to {branch}?"),
-        format!("The ticked files are committed to {branch} {sent} {base} gets no commit."),
-        "Commit to branch",
+        trf("Commit this work to {branch}?", &[&branch]),
+        trf("The ticked files are committed to {branch} {sent} {base} gets no commit.", &[&branch, &sent, &base]),
+        tr("Commit to branch"),
       ),
       After::Push => {
         // Commits that are there already go along, whoever made them.
-        let along = if commits > 0 { format!(" {} already on {branch} will be pushed too.", counted(commits, "commit")) } else { String::new() };
+        let along = if commits > 0 {
+          trf(" {} already on {branch} will be pushed too.", &[&(trn(commits, "{} commit", "{} commits")), &branch])
+        } else {
+          String::new()
+        };
         (
-          format!("Commit and push this work to {branch}?"),
-          format!("The ticked files are committed to {branch} {sent} Then {branch} is pushed to origin.{along} {base} gets no commit."),
-          "Commit & push",
+          trf("Commit and push this work to {branch}?", &[&branch]),
+          trf(
+            "The ticked files are committed to {branch} {sent} Then {branch} is pushed to origin.{along} {base} gets no commit.",
+            &[&branch, &sent, &branch, &along, &base],
+          ),
+          tr("Commit & push"),
         )
       }
     };
@@ -657,7 +664,7 @@ impl Workspace {
           }
           // The dialog stays open until there is something to commit.
           if nothing {
-            window.push_notification(crate::failure("Choose at least one file to commit."), cx);
+            window.push_notification(crate::failure(tr("Choose at least one file to commit.")), cx);
             return false;
           }
           workspace.update(cx, |this, cx| this.commit_to_branch(chat.clone(), target, chosen, after, window, cx));
@@ -698,7 +705,7 @@ impl Workspace {
           return Ok(outcome.warning);
         }
         // The files are read first, so that edits made while the message is written are not committed under it.
-        let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or("The changes are on the branch already.")?;
+        let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or(tr("The changes are on the branch already."))?;
         let (summary, description) = writer.write(&store, &commit.diff);
         commit.publish(&folder, &summary, &description)?;
         Ok(None)
@@ -747,7 +754,7 @@ impl Workspace {
     }
     let conversation = &chat.read(cx).conversation;
     if !conversation.approvable() {
-      window.push_notification(Notification::info("This conversation has no work to push."), cx);
+      window.push_notification(Notification::info(tr("This conversation has no work to push.")), cx);
       return;
     }
     // Without a repository there is nothing to push, and the user's approval is all it takes.
@@ -773,7 +780,7 @@ impl Workspace {
             cx,
           );
         } else {
-          window.push_notification(Notification::info(format!("{} has all of this work already.", plan.base)), cx);
+          window.push_notification(Notification::info(trf("{} has all of this work already.", &[&plan.base])), cx);
           chat.update(cx, |chat, cx| chat.settle(cx));
         }
       },
@@ -844,7 +851,7 @@ impl Workspace {
         let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false };
         ws_hosting::create_pull_request(&connection, &repository, &new)
           .map(|request| request.number)
-          .map_err(|error| format!("The branch is pushed, but no pull request was opened: {error}"))
+          .map_err(|error| trf("The branch is pushed, but no pull request was opened: {error}", &[&error]))
       },
       move |this, number, window, cx| {
         chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
@@ -869,13 +876,13 @@ impl Workspace {
       id,
       move || {
         let (connection, repository) = repository_of(&accounts, &folder)?;
-        let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| format!("There is no local branch named {branch}."))?;
+        let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| trf("There is no local branch named {branch}.", &[&branch]))?;
         // A service that does not require its checks would merge over failed ones, so they are looked at first. Only GitHub
         // reports them; elsewhere, and when they cannot be read, the service decides.
         if let Ok(status) = ws_hosting::review_status(&connection, &repository, number) {
           let failed = ws_hosting::failed_checks(&status.checks);
           if !failed.is_empty() {
-            return Err(format!("Pull request #{number} was not merged because checks failed: {}.", failed.join(", ")));
+            return Err(trf("Pull request #{number} was not merged because checks failed: {}.", &[&number, &(failed.join(", "))]));
           }
         }
         let refused = ws_hosting::merge_pull_request(&connection, &repository, number, &head).err();
@@ -901,7 +908,7 @@ impl Workspace {
             chat.update(cx, |chat, _| chat.fixes += 1);
             this.fix_conflicts(chat, window, cx);
           } else {
-            let said = format!("Pull request #{number} has merge conflicts with {}.", target.base);
+            let said = trf("Pull request #{number} has merge conflicts with {}.", &[&number, &target.base]);
             this.offer_fix(chat, said, window, cx);
           }
           return;

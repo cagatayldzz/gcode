@@ -2,6 +2,7 @@
 //! bookmark a commit and a switch to show the bookmarked ones only.
 
 use super::*;
+use crate::strings::{tr, trf};
 use crate::theme::FONT_SIZE_SM;
 use std::ops::Range;
 use ws_git::GraphRow;
@@ -56,13 +57,17 @@ impl CommitGraph {
           .when(!self.bookmarks_only, |line| line.child(lane_drawing(row.lane, row.edges.clone(), lanes, false, ROW_HEIGHT, palette)))
           .children(row.refs.iter().map(|name| div().flex_none().px_1p5().rounded_md().bg(palette.hover).text_size(FONT_SIZE_SM).child(name.clone())))
           .child(Label::new(row.info.summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-          .child(Label::new(format!("{} · {} · {when}", row.info.short, row.info.author)).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+          .child(
+            Label::new(trf("{} · {} · {when}", &[&row.info.short, &row.info.author, &when]))
+              .text_size(FONT_SIZE_SM)
+              .text_color(palette.text_secondary),
+          )
           .child(
             Button::new(SharedString::from(format!("graph-bookmark-{}", row.info.id)))
               .ghost()
               .xsmall()
               .label(if bookmarked { "★" } else { "☆" })
-              .tooltip(if bookmarked { "Remove bookmark" } else { "Bookmark this commit" })
+              .tooltip(if bookmarked { tr("Remove bookmark") } else { tr("Bookmark this commit") })
               .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 let (root, id) = (this.root.clone(), mark.clone());
@@ -172,8 +177,8 @@ impl Render for CommitGraph {
     v_flex()
       .gap_2()
       .h(px(480.))
-      .child(h_flex().gap_2().child(Label::new("Bookmarked only")).child(
-        Switch::new("graph-bookmarks-only").accessibility_label("Bookmarked only").checked(self.bookmarks_only).on_click(cx.listener(
+      .child(h_flex().gap_2().child(Label::new(tr("Bookmarked only"))).child(
+        Switch::new("graph-bookmarks-only").accessibility_label(tr("Bookmarked only")).checked(self.bookmarks_only).on_click(cx.listener(
           |this, value: &bool, _, cx| {
             this.bookmarks_only = *value;
             cx.notify();
@@ -181,7 +186,7 @@ impl Render for CommitGraph {
         )),
       ))
       .child(if count == 0 {
-        Label::new(if self.bookmarks_only { "No bookmarked commits." } else { "No commits yet." }).text_color(muted).into_any_element()
+        Label::new(if self.bookmarks_only { tr("No bookmarked commits.") } else { tr("No commits yet.") }).text_color(muted).into_any_element()
       } else {
         div().flex_1().min_h_0().child(list).into_any_element()
       })
@@ -192,7 +197,7 @@ impl Workspace {
   /// Read the graph away from the interface thread and show it.
   pub(super) fn show_commit_graph(&mut self, _: &crate::ShowCommitGraph, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure("Open a Git project to see its commit graph."), cx);
+      window.push_notification(crate::failure(tr("Open a Git project to see its commit graph.")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -211,7 +216,7 @@ impl Workspace {
             let workspace = cx.entity().downgrade();
             let graph = cx.new(|_| CommitGraph { root, workspace, rows: Rc::new(rows), bookmarks_only: false });
             window.open_dialog(cx, move |dialog, _, _| {
-              dialog.centered_modal().title("Commit graph").width(crate::components::MODAL_WIDE).p_5().child(graph.clone())
+              dialog.centered_modal().title(tr("Commit graph")).width(crate::components::MODAL_WIDE).p_5().child(graph.clone())
             });
           }
           Err(error) => window.push_notification(crate::failure(error), cx),

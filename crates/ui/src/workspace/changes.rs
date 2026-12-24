@@ -1,6 +1,7 @@
 //! Changed files: viewing, discarding and committing.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 impl Workspace {
   /// Switch between an individual file diff and the combined patch.
@@ -47,7 +48,7 @@ impl Workspace {
     let Some(root) = self.projects.active.clone() else { return };
     match ws_git::workdir_file(&root, file).filter(|path| path.is_file()) {
       Some(path) => self.reveal_file(root, path, window, cx),
-      None => window.push_notification(crate::failure(format!("{} is not on the disk.", file.display())), cx),
+      None => window.push_notification(crate::failure(trf("{} is not on the disk.", &[&file.display()])), cx),
     }
   }
 
@@ -64,20 +65,20 @@ impl Workspace {
           let found = lookup.await;
           let _ = cx.update(|window, cx| match found {
             Some(path) => cx.reveal_path(&path),
-            None => window.push_notification(crate::failure("No containing folder is available."), cx),
+            None => window.push_notification(crate::failure(tr("No containing folder is available.")), cx),
           });
         })
         .detach();
       return;
     }
     let work = cx.background_executor().spawn(async move {
-      let path = ws_git::workdir_file(&root, &file).ok_or("The repository's working folder is unavailable.")?;
+      let path = ws_git::workdir_file(&root, &file).ok_or(tr("The repository's working folder is unavailable."))?;
       let mut command = std::process::Command::new("/usr/bin/open");
       if path.exists() {
         command.arg("-R").arg(path);
       } else {
         let folder = path.parent().and_then(|parent| parent.ancestors().find(|folder| folder.is_dir()));
-        command.arg(folder.ok_or("No containing folder is available.")?);
+        command.arg(folder.ok_or(tr("No containing folder is available."))?);
       }
       let result = command.output().map_err(|error| error.to_string())?;
       if result.status.success() {
@@ -89,7 +90,7 @@ impl Workspace {
     window
       .spawn(cx, async move |cx| {
         if let Err(error) = work.await {
-          let _ = cx.update(|window, cx| window.push_notification(crate::failure(format!("Could not show the file in Finder. {error}")), cx));
+          let _ = cx.update(|window, cx| window.push_notification(crate::failure(trf("Could not show the file in Finder. {error}", &[&error])), cx));
         }
       })
       .detach();
@@ -108,17 +109,17 @@ impl Workspace {
     let count = files.len();
     let (title, description) = if let [file] = files.as_slice() {
       (
-        format!("Discard changes to {}?", file.display()),
-        "Staged and unstaged changes will be lost. New files will be deleted. This cannot be undone.".to_owned(),
+        trf("Discard changes to {}?", &[&file.display()]),
+        tr("Staged and unstaged changes will be lost. New files will be deleted. This cannot be undone.").to_owned(),
       )
     } else {
       let mut names = files.iter().take(5).map(|file| file.display().to_string()).collect::<Vec<_>>().join("\n");
       if count > 5 {
-        names.push_str(&format!("\n… and {} more", count - 5));
+        names.push_str(&trf("\n… and {} more", &[&(count - 5)]));
       }
       (
-        format!("Discard changes to {count} files?"),
-        format!("Staged and unstaged changes will be lost. New files will be deleted. This cannot be undone.\n\n{names}"),
+        trf("Discard changes to {count} files?", &[&count]),
+        trf("Staged and unstaged changes will be lost. New files will be deleted. This cannot be undone.\n\n{names}", &[&names]),
       )
     };
     let workspace = cx.entity();
@@ -132,7 +133,7 @@ impl Workspace {
         .title(title.clone())
         .description(description.clone())
         .confirm()
-        .ok_text("Discard")
+        .ok_text(tr("Discard"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| this.discard_changes(root.clone(), files.to_vec(), window, cx));
@@ -145,13 +146,13 @@ impl Workspace {
   /// brought in. Offers the way out instead: the merge resolver (which can abort) or aborting the operation.
   fn explain_discard_blocked(&self, operation: ws_git::Operation, window: &mut Window, cx: &mut Context<Self>) {
     let is_merge = operation == ws_git::Operation::Merge;
-    let title = SharedString::from(format!("{} in progress", operation.label()));
+    let title = SharedString::from(trf("{} in progress", &[&operation.label()]));
     let description = SharedString::from(if is_merge {
-      "Changes cannot be discarded while a merge is in progress. To get rid of them, abort the merge: the repository returns to its state before the merge."
+      tr("Changes cannot be discarded while a merge is in progress. To get rid of them, abort the merge: the repository returns to its state before the merge.")
     } else if operation.can_resume() {
-      "Changes cannot be discarded while this operation is in progress. Abort it to return to the state before it."
+      tr("Changes cannot be discarded while this operation is in progress. Abort it to return to the state before it.")
     } else {
-      "Changes cannot be discarded while this operation is in progress. Finish it in the terminal first."
+      tr("Changes cannot be discarded while this operation is in progress. Finish it in the terminal first.")
     });
     let can_act = is_merge || operation.can_resume();
     let workspace = cx.entity().downgrade();
@@ -161,7 +162,7 @@ impl Workspace {
       if !can_act {
         return alert;
       }
-      alert.confirm().ok_text(if is_merge { "Open merge…" } else { "Abort…" }).on_ok(move |_, window, cx| {
+      alert.confirm().ok_text(if is_merge { tr("Open merge…") } else { tr("Abort…") }).on_ok(move |_, window, cx| {
         let _ = workspace.update(cx, |this, cx| {
           if is_merge {
             this.merge_compare(window, cx);
@@ -228,9 +229,13 @@ impl Workspace {
         this.refresh_job_status(&root, cx);
         let count = discarded.len();
         if let Some((file, error)) = failures.first() {
-          window.push_notification(crate::failure(format!("Discarded {count} of {} files. {}: {error}", count + failures.len(), file.display())), cx);
+          window.push_notification(
+            crate::failure(trf("Discarded {count} of {} files. {}: {error}", &[&count, &(count + failures.len()), &file.display(), &error])),
+            cx,
+          );
         } else {
-          let message = if count == 1 { "Discarded changes to 1 file.".to_owned() } else { format!("Discarded changes to {count} files.") };
+          let message =
+            if count == 1 { tr("Discarded changes to 1 file.").to_owned() } else { trf("Discarded changes to {count} files.", &[&count]) };
           window.push_notification(Notification::info(message), cx);
         }
         cx.notify();
@@ -312,7 +317,7 @@ impl Workspace {
     let (summary, description) = self.commit_parts(cx);
     // Nothing is committed without a message of the user's own; the key reaches this also while the button is disabled.
     if summary.is_empty() {
-      window.push_notification(crate::failure("Write a commit message first."), cx);
+      window.push_notification(crate::failure(tr("Write a commit message first.")), cx);
       return;
     }
     // The rule is the user's own, so it is checked before anything is staged or any hook runs.
@@ -370,7 +375,7 @@ impl Workspace {
                 if let Some(kind) = refusal_kind(&message) {
                   this.flag_account_issue(&remote_url, kind, cx);
                 }
-                this.push_remote_failure(format!("Committed {}, but the push failed: {message}", commit.id), &remote_url, window, cx)
+                this.push_remote_failure(trf("Committed {}, but the push failed: {message}", &[&commit.id, &message]), &remote_url, window, cx)
               }
             }
           }

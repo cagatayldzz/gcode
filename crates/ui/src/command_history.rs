@@ -1,6 +1,7 @@
 //! The command history of one terminal, from its shell integration: searchable, with each command's exit status and duration.
 //! A command can be typed into the shell again (never run for the user), copied, or found in the output.
 
+use crate::strings::{tr, trf};
 use crate::{
   components::soft_input,
   terminal::Terminal,
@@ -38,7 +39,7 @@ impl CommandHistory {
   pub(crate) fn new(terminal: &Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let mut commands = terminal.read(cx).commands();
     commands.reverse();
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search commands"));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search commands")));
     let subscription = cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify());
     search.update(cx, |search, cx| search.focus(window, cx));
     Self { terminal: terminal.downgrade(), commands, search, opened: None, _search: subscription }
@@ -51,9 +52,9 @@ impl CommandHistory {
     } else {
       let output = self.terminal.read_with(cx, |terminal, _| terminal.block_output(number)).ok().flatten();
       let text = match output {
-        Some(text) if text.is_empty() => "It printed nothing.".to_owned(),
+        Some(text) if text.is_empty() => tr("It printed nothing.").to_owned(),
         Some(text) => text,
-        None => "Its output is no longer in the terminal's history.".to_owned(),
+        None => tr("Its output is no longer in the terminal's history.").to_owned(),
       };
       self.opened = Some((number, text.into()));
     }
@@ -85,7 +86,7 @@ impl CommandHistory {
             Button::new(("copy-output", number))
               .ghost()
               .small()
-              .label("Copy output")
+              .label(tr("Copy output"))
               .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.to_string()))),
           ),
         ),
@@ -97,7 +98,7 @@ impl CommandHistory {
     let palette = colors(cx);
     let (outcome, color) = match record.status {
       Some(0) => ("✓".to_owned(), palette.new),
-      Some(code) => (format!("✗ {code}"), palette.deleted),
+      Some(code) => (trf("✗ {code}", &[&code]), palette.deleted),
       None => ("running".to_owned(), palette.modified),
     };
     let duration = record.duration.map(|duration| format!("{:.1} s", duration.as_secs_f32()));
@@ -119,10 +120,10 @@ impl CommandHistory {
         Button::new(("show-output", number))
           .ghost()
           .small()
-          .label("Output")
+          .label(tr("Output"))
           .on_click(cx.listener(move |this, _, _, cx| this.toggle_output(number, cx))),
       )
-      .child(Button::new(("insert-command", number)).small().label("Insert").tooltip("Type it at the prompt without running it").on_click(
+      .child(Button::new(("insert-command", number)).small().label(tr("Insert")).tooltip(tr("Type it at the prompt without running it")).on_click(
         cx.listener(move |this, _, window, cx| {
           window.close_dialog(cx);
           let _ = this.terminal.update(cx, |terminal, cx| terminal.insert_command(&insert, window, cx));
@@ -132,10 +133,10 @@ impl CommandHistory {
         Button::new(("copy-command", number))
           .ghost()
           .small()
-          .label("Copy")
+          .label(tr("Copy"))
           .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
       )
-      .child(Button::new(("find-command", number)).ghost().small().label("Find").tooltip("Scroll to it in the output").on_click(cx.listener(
+      .child(Button::new(("find-command", number)).ghost().small().label(tr("Find")).tooltip(tr("Scroll to it in the output")).on_click(cx.listener(
         move |this, _, window, cx| {
           window.close_dialog(cx);
           let _ = this.terminal.update(cx, |terminal, cx| {
@@ -162,7 +163,7 @@ impl Render for CommandHistory {
       .child(soft_input(&self.search, cx))
       .child(v_flex().id("command-history").h_80().overflow_y_scroll().children(rows))
       .when(self.commands.is_empty(), |view| {
-        view.child(Label::new("No commands yet. They are recorded in zsh and bash with shell integration on.").text_color(muted))
+        view.child(Label::new(tr("No commands yet. They are recorded in zsh and bash with shell integration on.")).text_color(muted))
       })
   }
 }

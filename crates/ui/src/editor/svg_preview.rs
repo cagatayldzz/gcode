@@ -1,5 +1,6 @@
 //! Fits SVG previews into the editor pane and rasterizes them at display resolution.
 
+use crate::strings::tr;
 use gpui_kit::{
   component::{
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyTitle},
@@ -132,11 +133,9 @@ impl Render for SvgPreview {
         .inset_4(),
       )
       .children(self.error.clone().map(|error| {
-        v_flex().size_full().child(
-          Empty::new()
-            .size_full()
-            .header(EmptyHeader::new().title(EmptyTitle::new().child("Image preview unavailable")).description(EmptyDescription::new().child(error))),
-        )
+        v_flex().size_full().child(Empty::new().size_full().header(
+          EmptyHeader::new().title(EmptyTitle::new().child(tr("Image preview unavailable"))).description(EmptyDescription::new().child(error)),
+        ))
       }))
   }
 }

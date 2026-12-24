@@ -2,6 +2,7 @@
 //! each and a way to add a project. It floats under the button like the branch menu.
 
 use super::*;
+use crate::strings::{tr, trf};
 use crate::theme::Colors;
 use gpui_kit::component::checkbox::Checkbox;
 
@@ -32,7 +33,7 @@ pub(super) fn filter_row(
 
 /// The star of a project row: it stars the project or takes its star away without choosing the row.
 fn project_favorite_button(path: &Path, favorite: bool, cx: &Context<Workspace>) -> Button {
-  let label = if favorite { "Remove from favorites" } else { "Add to favorites" };
+  let label = if favorite { tr("Remove from favorites") } else { tr("Add to favorites") };
   let palette = colors(cx);
   let path = path.to_path_buf();
   Button::new(SharedString::from(format!("project-menu-star-{}", path.display())))
@@ -118,7 +119,7 @@ impl Workspace {
         // The activity list's menu has a box to tick where the title band's has the star.
         .child(if from_column {
           Checkbox::new(SharedString::from(format!("project-menu-check-{}", path.display())))
-            .accessibility_label(format!("Show {}", project.name()))
+            .accessibility_label(trf("Show {}", &[&project.name()]))
             .checked(selected)
             .into_any_element()
         } else {
@@ -142,7 +143,7 @@ impl Workspace {
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
         // The open issues of the project's repository, when a connected account can tell.
         .children(self.issue_count(&project.path).filter(|_| !from_column).map(|count| {
-          let told = SharedString::from(format!("{count} open issues"));
+          let told = SharedString::from(trf("{count} open issues", &[&count]));
           h_flex()
             .id(SharedString::from(format!("project-menu-issues-{}", project.path.display())))
             .flex_none()
@@ -163,7 +164,7 @@ impl Workspace {
               .xsmall()
               .size_6()
               .icon(Icon::empty().path("icons/settings.svg").size_3p5().text_color(theme.muted_foreground))
-              .tooltip("Project settings")
+              .tooltip(tr("Project settings"))
               .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 let path = settings_path.clone();
@@ -202,8 +203,8 @@ impl Workspace {
       let workspace = workspace.clone();
       let selected = none_chosen;
       rows.push(
-        filter_row("project-menu-all", selected, "All projects", &palette)
-          .child(Label::new("All projects").flex_1().min_w_0())
+        filter_row("project-menu-all", selected, tr("All projects"), &palette)
+          .child(Label::new(tr("All projects")).flex_1().min_w_0())
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               this.navigator_project_filter.clear();
@@ -214,13 +215,13 @@ impl Workspace {
       );
     }
     // "No project" lists the conversations that belong to none; it is chosen like a project, but opens none.
-    if from_column && (query.is_empty() || "no project".contains(&query)) {
+    if from_column && (query.is_empty() || tr("no project").contains(&query)) {
       let workspace = workspace.clone();
       let selected = without_project;
       rows.push(
-        filter_row("project-menu-none", selected, "No project", &palette)
+        filter_row("project-menu-none", selected, tr("No project"), &palette)
           .child(Icon::empty().path("icons/square-dashed.svg").size_4().text_color(theme.muted_foreground).flex_none())
-          .child(Label::new("No project").flex_1().min_w_0())
+          .child(Label::new(tr("No project")).flex_1().min_w_0())
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               // Like a project it is ticked or cleared, next to the others.
@@ -256,7 +257,7 @@ impl Workspace {
       );
       rows.extend(projects.into_iter().map(&make_row));
     };
-    section("Favorites", favorites, &mut rows);
+    section(tr("Favorites"), favorites, &mut rows);
     for category in categories {
       let inside: Vec<&Project> = grouped_projects.iter().copied().filter(|project| project.category.as_ref() == Some(&category.id)).collect();
       // An empty category stays listed, so that it can be renamed or deleted, but not among search results.
@@ -269,10 +270,10 @@ impl Workspace {
         rows.extend(inside.into_iter().map(&make_row));
       }
     }
-    section("Other Projects", others, &mut rows);
+    section(tr("Other Projects"), others, &mut rows);
     let add = {
       let workspace = workspace.clone();
-      Button::new("project-menu-add").outline().label("Add").on_click(move |_, window, cx| {
+      Button::new("project-menu-add").outline().label(tr("Add")).on_click(move |_, window, cx| {
         workspace.update(cx, |this, cx| {
           this.projects_menu_open = false;
           cx.notify();
@@ -299,7 +300,7 @@ impl Workspace {
         div().id("project-menu-list").max_h(list_height).overflow_y_scrollbar().child(
           v_flex()
             .py_2()
-            .when(rows.is_empty(), |list| list.child(Label::new("No matching projects").px_3().py_1().text_color(theme.muted_foreground)))
+            .when(rows.is_empty(), |list| list.child(Label::new(tr("No matching projects")).px_3().py_1().text_color(theme.muted_foreground)))
             .children(rows),
         ),
       );

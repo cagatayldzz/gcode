@@ -1,6 +1,7 @@
 //! Commenting out and in whole lines of text, the way the editor's "Add Line Comment" (⌘K ⌘C), "Remove Line Comment"
 //! (⌘K ⌘U) and "Toggle Line Comment" (⌘/) commands do. Works on plain text and byte offsets, so it knows nothing of the editor.
 
+use crate::strings::tr;
 use std::ops::Range;
 
 /// What a command does to the lines it covers.
@@ -208,7 +209,7 @@ pub(crate) fn block_edit(text: &str, selection: Range<usize>, markers: (&str, &s
 
   // A closing delimiter in the selection would otherwise end the new comment prematurely.
   if selected.contains(close) {
-    return Err("The selection contains a block comment closing marker.");
+    return Err(tr("The selection contains a block comment closing marker."));
   }
   let content_start = selection.start + open.len() + 1;
   let content_end = content_start + selected.len();

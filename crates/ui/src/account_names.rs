@@ -1,5 +1,6 @@
 //! Whose sign-in an agent account is: the person's name from the files the agent keeps, and the masked form shown on screen.
 
+use crate::strings::trf;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -40,7 +41,7 @@ pub(crate) fn told_apart(labels: Vec<String>) -> Vec<String> {
     .enumerate()
     .map(|(at, label)| match labels[..at].iter().filter(|earlier| *earlier == label).count() {
       0 => label.clone(),
-      earlier => format!("{label} ({})", earlier + 1),
+      earlier => trf("{label} ({})", &[&label, &(earlier + 1)]),
     })
     .collect()
 }

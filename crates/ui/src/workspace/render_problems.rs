@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::components::KeyboardStop as _;
+use crate::strings::{tr, trf};
 use gpui_kit::component::clipboard::Clipboard;
 use ws_language::Severity;
 
@@ -31,7 +32,7 @@ impl Workspace {
   /// Route diagnostic navigation through the focused group and explain an empty result.
   fn jump_problem(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
     if !self.focused_editor(window, cx).update(cx, |editor, cx| editor.next_diagnostic(backwards, window, cx)) {
-      window.push_notification(Notification::info("No diagnostics in the current file."), cx);
+      window.push_notification(Notification::info(tr("No diagnostics in the current file.")), cx);
     }
   }
 
@@ -88,21 +89,22 @@ impl Workspace {
             .child(Label::new(problem.message.clone()).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
             .child(Label::new(origin).flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
             .child(
-              Label::new(format!("[Ln {}, Col {}]", problem.line + 1, problem.column + 1))
+              Label::new(trf("[Ln {}, Col {}]", &[&(problem.line + 1), &(problem.column + 1)]))
                 .flex_none()
                 .text_size(FONT_SIZE_SM)
                 .text_color(palette.text_secondary),
             )
             // Offer the full message even when the row truncates it.
             .child(
-              div().flex_none().child(Clipboard::new(SharedString::from(format!("{id}-copy"))).value(problem.message).tooltip("Copy diagnostic")),
+              div().flex_none().child(Clipboard::new(SharedString::from(format!("{id}-copy"))).value(problem.message).tooltip(tr("Copy diagnostic"))),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.open_problem(path.clone(), line, column, window, cx))),
         );
       }
     }
     if total == 0 {
-      list = list.child(div().px_3().pt_2().child(Label::new("No problems have been detected in the project.").text_color(palette.text_secondary)));
+      list =
+        list.child(div().px_3().pt_2().child(Label::new(tr("No problems have been detected in the project.")).text_color(palette.text_secondary)));
     }
     Some(
       v_flex()
@@ -119,10 +121,10 @@ impl Workspace {
             .py_1()
             .gap_2()
             .items_center()
-            .child(Label::new("Problems").font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(tr("Problems")).font_weight(FontWeight::SEMIBOLD))
             .child(Label::new(total.to_string()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
             .child(div().flex_1())
-            .child(Button::new("problems-close").ghost().xsmall().icon(Icon::new(IconName::Close)).tooltip("Close").on_click(cx.listener(
+            .child(Button::new("problems-close").ghost().xsmall().icon(Icon::new(IconName::Close)).tooltip(tr("Close")).on_click(cx.listener(
               |this, _, _, cx| {
                 this.problems_open = false;
                 cx.notify();

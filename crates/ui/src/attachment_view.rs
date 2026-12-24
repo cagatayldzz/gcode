@@ -2,6 +2,7 @@
 //! small preview over a mark. A conversation and the window of a new one share all of it.
 
 use crate::attachment_marks::{find, insertion, Kind};
+use crate::strings::tr;
 use crate::theme::colors;
 // Two globs below export the derive of `IntoElement`, so it is named here.
 use gpui_kit::IntoElement;
@@ -345,7 +346,7 @@ pub(crate) fn tile(
         .xsmall()
         .rounded_md()
         .icon(IconName::Close)
-        .tooltip("Remove")
+        .tooltip(tr("Remove"))
         // The cross must not also open what is under it.
         .on_click(move |event, window, cx| {
           cx.stop_propagation();

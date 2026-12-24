@@ -1,6 +1,7 @@
 //! Confirm and run explicit history rewrites for the project that opened the menu.
 
 use super::*;
+use crate::strings::{tr, trf};
 use ws_git::{HistoryHead, Operation, ResetMode};
 
 /// Captures the repository and rewrite chosen from a Git menu.
@@ -36,27 +37,27 @@ impl Rewrite {
         let short: String = id.chars().take(7).collect();
         let description = match mode {
           ResetMode::Soft => {
-            "Move HEAD and keep the staging area and working files. Commits removed from the branch may already have been published."
+            tr("Move HEAD and keep the staging area and working files. Commits removed from the branch may already have been published.")
           }
-          ResetMode::Mixed => "Move HEAD and reset the staging area to this commit. Keep working files and leave their changes unstaged.",
+          ResetMode::Mixed => tr("Move HEAD and reset the staging area to this commit. Keep working files and leave their changes unstaged."),
           ResetMode::Hard => {
-            "Move HEAD and discard staged and unstaged tracked changes. Untracked or ignored files in the way of checkout may also be deleted."
+            tr("Move HEAD and discard staged and unstaged tracked changes. Untracked or ignored files in the way of checkout may also be deleted.")
           }
         };
-        (format!("Reset {label} to {short}?"), description, "Reset")
+        (trf("Reset {label} to {short}?", &[&label, &short]), description, tr("Reset"))
       }
       Self::Rebase { branch, remote } => {
         let base = remote.as_ref().map_or_else(|| branch.clone(), |remote| format!("{remote}/{branch}"));
         (
-          format!("Rebase {label} onto {base}?"),
-          "Replay the current branch's commits on the selected branch. This can rewrite commit IDs that may already have been published.",
-          "Rebase",
+          trf("Rebase {label} onto {base}?", &[&label, &base]),
+          tr("Replay the current branch's commits on the selected branch. This can rewrite commit IDs that may already have been published."),
+          tr("Rebase"),
         )
       }
       Self::Sequence { .. } => (
-        format!("Rewrite commits on {label}?"),
-        "Replay the chosen commit order and combine marked commits with their predecessors.",
-        "Rewrite History",
+        trf("Rewrite commits on {label}?", &[&label]),
+        tr("Replay the chosen commit order and combine marked commits with their predecessors."),
+        tr("Rewrite History"),
       ),
     }
   }
@@ -66,7 +67,7 @@ impl Workspace {
   /// Check the project, pending Git work, and unsaved buffers before a rewrite can proceed.
   fn git_rewrite_available(&self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let error = if self.projects.active.as_deref() != Some(root) {
-      "The active project changed. Open the operation again."
+      tr("The active project changed. Open the operation again.")
     } else if self.merge_task.is_some()
       || self.remote_work.is_some()
       || self.committing
@@ -76,11 +77,11 @@ impl Workspace {
       || self.switching_branch.is_some()
       || self.git.as_ref().is_none_or(|git| git.operation != Operation::Idle)
     {
-      "Finish the current Git operation before rewriting history."
+      tr("Finish the current Git operation before rewriting history.")
     } else if self.has_pending_editor_changes(root, cx)
       || ws_git::workdir_file(root, Path::new("")).is_some_and(|workdir| self.has_pending_editor_changes(&workdir, cx))
     {
-      "Save the affected editor files before rewriting history."
+      tr("Save the affected editor files before rewriting history.")
     } else {
       return true;
     };
@@ -134,17 +135,17 @@ impl Workspace {
         match rewrite {
           Rewrite::Sequence { sequence, rows } => ws_git::rewrite_commit_sequence(&root, &sequence, &rows).map(|state| {
             if state == Operation::Rebase {
-              "History rewrite paused. Resolve and stage the conflicts, then continue, skip, or abort."
+              tr("History rewrite paused. Resolve and stage the conflicts, then continue, skip, or abort.")
             } else {
-              "History rewritten."
+              tr("History rewritten.")
             }
           }),
-          Rewrite::Reset { id, mode } => ws_git::reset_to_commit(&root, &expected, &id, mode).map(|()| "Reset complete."),
+          Rewrite::Reset { id, mode } => ws_git::reset_to_commit(&root, &expected, &id, mode).map(|()| tr("Reset complete.")),
           Rewrite::Rebase { branch, remote } => ws_git::rebase_onto(&root, &expected, &branch, remote.as_deref()).map(|state| {
             if state == Operation::Rebase {
-              "Rebase paused. Resolve and stage the conflicts, then continue, skip, or abort."
+              tr("Rebase paused. Resolve and stage the conflicts, then continue, skip, or abort.")
             } else {
-              "Rebase complete."
+              tr("Rebase complete.")
             }
           }),
         }
@@ -239,7 +240,7 @@ impl Render for SequenceEditor {
           Button::new(SharedString::from(format!("commit-up-{id}")))
             .small()
             .ghost()
-            .label("Up")
+            .label(tr("Up"))
             .disabled(index == 0)
             .on_click(cx.listener(move |this, _, _, cx| this.move_to(index, index.saturating_sub(1), cx))),
         )
@@ -247,11 +248,11 @@ impl Render for SequenceEditor {
           Button::new(SharedString::from(format!("commit-down-{id}")))
             .small()
             .ghost()
-            .label("Down")
+            .label(tr("Down"))
             .disabled(last)
             .on_click(cx.listener(move |this, _, _, cx| this.move_to(index, index + 1, cx))),
         )
-        .child(Checkbox::new(SharedString::from(format!("commit-squash-{id}"))).label("Squash").checked(*squash).disabled(index == 0).on_click(
+        .child(Checkbox::new(SharedString::from(format!("commit-squash-{id}"))).label(tr("Squash")).checked(*squash).disabled(index == 0).on_click(
           cx.listener(move |this, checked, _, cx| {
             this.rows[index].1 = *checked;
             cx.notify();
@@ -260,11 +261,11 @@ impl Render for SequenceEditor {
     });
     v_flex()
       .gap_3()
-      .child(Label::new(format!("{} · oldest first", self.original.head.label())))
-      .child(Label::new("Drag commits to reorder them. Squash combines a commit and its message with the commit above it."))
+      .child(Label::new(trf("{} · oldest first", &[&self.original.head.label()])))
+      .child(Label::new(tr("Drag commits to reorder them. Squash combines a commit and its message with the commit above it.")))
       .child(v_flex().max_h_80().children(rows).overflow_y_scrollbar())
-      .child(Label::new("Applying this plan rewrites commit IDs, including any commits already published.").text_color(theme.muted_foreground))
-      .child(Button::new("apply-commit-sequence").danger().label("Rewrite History").disabled(!changed).on_click(cx.listener(
+      .child(Label::new(tr("Applying this plan rewrites commit IDs, including any commits already published.")).text_color(theme.muted_foreground))
+      .child(Button::new("apply-commit-sequence").danger().label(tr("Rewrite History")).disabled(!changed).on_click(cx.listener(
         |this, _, window, cx| {
           let sequence = this.original.clone();
           let expected = sequence.head.clone();
@@ -304,10 +305,10 @@ impl Workspace {
             let workspace = cx.entity().downgrade();
             let editor = cx.new(|_| SequenceEditor { workspace, root, original, rows });
             window.open_dialog(cx, move |dialog, _, _| {
-              dialog.centered_modal().title("Reorder or Squash Commits").width(crate::components::MODAL_WIDE).p_4().child(editor.clone())
+              dialog.centered_modal().title(tr("Reorder or Squash Commits")).width(crate::components::MODAL_WIDE).p_4().child(editor.clone())
             });
           }
-          Ok(_) => window.push_notification(Notification::info("Choose an older commit to include at least two commits."), cx),
+          Ok(_) => window.push_notification(Notification::info(tr("Choose an older commit to include at least two commits.")), cx),
           Err(error) => window.push_notification(crate::failure(error), cx),
         }
       });

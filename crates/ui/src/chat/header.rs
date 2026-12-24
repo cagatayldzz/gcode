@@ -2,6 +2,7 @@
 
 use super::{turns::thinking_dots, *};
 use crate::components::{layout_switch, status_mark};
+use crate::strings::tr;
 
 impl Chat {
   /// The header: the project and the title as one path, and at the right the verdict, the context figure and, in the drawer, its
@@ -9,7 +10,7 @@ impl Chat {
   pub(super) fn render_header(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let title = if self.conversation.title.is_empty() { "New conversation".to_string() } else { readable_title(&self.conversation.title) };
+    let title = if self.conversation.title.is_empty() { tr("New conversation").to_string() } else { readable_title(&self.conversation.title) };
     // A narrow column wraps the controls to a line of their own, so that neither side is squeezed out.
     h_flex()
       .flex_none()
@@ -82,7 +83,7 @@ impl Chat {
         .cursor_pointer()
         .icon(Icon::empty().path(icon).size_4().text_color(tint))
         .label(approval_label(&self.conversation, conflicted))
-        .tooltip(if conflicted { "Conflicts with its base" } else { status.title() })
+        .tooltip(if conflicted { tr("Conflicts with its base") } else { status.title() })
         .loading(self.conversation.pushing)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
     )
@@ -90,13 +91,15 @@ impl Chat {
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
   fn details_switch(&self, cx: &mut Context<Self>) -> Button {
-    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open, "Toggle thread details").on_click(cx.listener(|this, _, _, cx| {
-      this.summary_open = !this.summary_open;
-      if this.summary_open {
-        cx.emit(ChatEvent::DetailsOpened);
-      }
-      cx.notify();
-    }))
+    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open, tr("Toggle thread details")).on_click(cx.listener(
+      |this, _, _, cx| {
+        this.summary_open = !this.summary_open;
+        if this.summary_open {
+          cx.emit(ChatEvent::DetailsOpened);
+        }
+        cx.notify();
+      },
+    ))
   }
 
   /// The switches of the thread details, the terminal drawer and the panel at the right, which the window shows at the end of its
@@ -107,11 +110,11 @@ impl Chat {
       .items_center()
       .child(self.details_switch(cx))
       .child(
-        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, "Toggle terminal drawer")
+        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("Toggle terminal drawer"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),
       )
       .child(
-        layout_switch("chat-side-button", "icons/panel-right.svg", side_open, "Toggle right panel")
+        layout_switch("chat-side-button", "icons/panel-right.svg", side_open, tr("Toggle right panel"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleSide))),
       )
   }

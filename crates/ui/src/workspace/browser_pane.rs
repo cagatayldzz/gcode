@@ -4,6 +4,7 @@
 use super::*;
 use crate::browser::{Browser, BrowserEvent};
 use crate::menu::{Menu, MenuButton as _};
+use crate::strings::tr;
 use gpui_kit::component::menu::PopupMenuItem;
 use std::collections::HashSet;
 
@@ -238,7 +239,7 @@ impl Workspace {
       }
     } else {
       // A page beside the editor has no message on screen to take the picture.
-      window.push_notification(Notification::info("Open a conversation to attach the screenshot."), cx);
+      window.push_notification(Notification::info(tr("Open a conversation to attach the screenshot.")), cx);
     }
     cx.notify();
   }
@@ -247,7 +248,7 @@ impl Workspace {
   pub(super) fn browser_tab(&self, tab: &BrowserTab, active: bool, cx: &mut Context<Self>) -> AnyElement {
     let (id, place) = (tab.view.entity_id(), tab.place);
     let close =
-      Button::new("browser-tab-close").ghost().xsmall().cursor_pointer().icon(IconName::Close).accessibility_label("Close the tab").on_click(
+      Button::new("browser-tab-close").ghost().xsmall().cursor_pointer().icon(IconName::Close).accessibility_label(tr("Close the tab")).on_click(
         cx.listener(move |this, _, _, cx| {
           cx.stop_propagation();
           this.close_browser(id, cx);
@@ -268,22 +269,22 @@ impl Workspace {
       .flex_none()
       .rounded_md()
       .icon(IconName::Plus)
-      .tooltip("Open in this pane")
-      .accessibility_label("Open in this pane")
+      .tooltip(tr("Open in this pane"))
+      .accessibility_label(tr("Open in this pane"))
       .native_dropdown_menu(move |menu: Menu, _, _| {
         let (terminal, browser, diff, code) = (workspace.clone(), workspace.clone(), workspace.clone(), workspace.clone());
         menu
           .item(PopupMenuItem::new("Terminal").icon(Icon::empty().path("icons/terminal.svg")).on_click(move |_, window, cx| {
             let _ = terminal.update(cx, |this, cx| this.open_side_shell(window, cx));
           }))
-          .item(PopupMenuItem::new("Browser").icon(Icon::empty().path("icons/globe.svg")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("Browser")).icon(Icon::empty().path("icons/globe.svg")).on_click(move |_, window, cx| {
             let _ = browser.update(cx, |this, cx| this.open_browser_home(window, cx));
           }))
-          .item(PopupMenuItem::new("Device").icon(Icon::empty().path("icons/smartphone.svg")).action(Box::new(crate::ShowSimulatorPane)))
-          .item(PopupMenuItem::new("Diff").icon(Icon::empty().path("icons/file-diff.svg")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("Device")).icon(Icon::empty().path("icons/smartphone.svg")).action(Box::new(crate::ShowSimulatorPane)))
+          .item(PopupMenuItem::new(tr("Diff")).icon(Icon::empty().path("icons/file-diff.svg")).on_click(move |_, window, cx| {
             let _ = diff.update(cx, |this, cx| this.open_side_diff(window, cx));
           }))
-          .item(PopupMenuItem::new("Code").icon(Icon::empty().path("icons/code-xml.svg")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("Code")).icon(Icon::empty().path("icons/code-xml.svg")).on_click(move |_, window, cx| {
             let _ = code.update(cx, |this, cx| this.open_side_code(window, cx));
           }))
       })

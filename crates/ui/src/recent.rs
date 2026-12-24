@@ -1,5 +1,6 @@
 //! The files and projects used lately, for the Dock menu: the files edited last on top, the projects opened last below them.
 
+use crate::strings::tr;
 use crate::{profiles, OpenRecentFile, OpenRecentProject};
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ fn update(cx: &mut App, change: impl FnOnce(&mut RecentList)) {
     return;
   }
   if let Err(error) = list.clone().save(&RecentList::default_path()) {
-    crate::failures::save_failed("the recent files and projects", error, cx);
+    crate::failures::save_failed(tr("the recent files and projects"), error, cx);
   }
   refresh_dock_menu(cx);
 }

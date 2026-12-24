@@ -1,5 +1,6 @@
 //! The one way to tell the user that something failed in a place with no window at hand, such as a save inside a model.
 
+use crate::strings::trf;
 use std::{
   fmt::Display,
   time::{Duration, Instant},
@@ -24,7 +25,7 @@ struct Failure;
 
 /// Reports that the user's data could not be written; `what` names it, as in "the project list".
 pub(crate) fn save_failed(what: &str, error: impl Display, cx: &mut App) {
-  report(format!("Could not save {what}: {error}"), cx);
+  report(trf("Could not save {what}: {error}", &[&what, &error]), cx);
 }
 
 /// Shows a failure in the app window in front, or keeps it for the first window when none is open yet. It is logged and added to the

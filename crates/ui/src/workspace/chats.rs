@@ -1,6 +1,7 @@
 //! The conversations of the window: opening them, starting their processes and removing them.
 
 use super::*;
+use crate::strings::{tr, trf};
 use crate::{
   chat::{Chat, ChatEvent},
   trust_gate::Permission,
@@ -20,12 +21,12 @@ fn unreadable_message(unreadable: &[Unreadable]) -> Option<String> {
   let count = unreadable.len();
   let heading = match count {
     0 => return None,
-    1 => "A saved conversation could not be read.".to_string(),
-    _ => format!("{count} saved conversations could not be read."),
+    1 => tr("A saved conversation could not be read.").to_string(),
+    _ => trf("{count} saved conversations could not be read.", &[&count]),
   };
   let named = unreadable.iter().take(NAMED).map(|file| format!("{}: {}", file.path.display(), file.reason)).collect::<Vec<_>>().join("\n");
-  let more = if count > NAMED { format!("\nAnd {} more.", count - NAMED) } else { String::new() };
-  Some(format!("{heading} Nothing was changed or removed.\n{named}{more}"))
+  let more = if count > NAMED { trf("\nAnd {} more.", &[&(count - NAMED)]) } else { String::new() };
+  Some(trf("{heading} Nothing was changed or removed.\n{named}{more}", &[&heading, &named, &more]))
 }
 
 impl Workspace {
@@ -65,14 +66,14 @@ impl Workspace {
   /// message.
   fn branch_thread(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
-    let (project, line) = (conversation.project.clone(), format!("Continue from thread {}", conversation.id));
+    let (project, line) = (conversation.project.clone(), trf("Continue from thread {}", &[&conversation.id]));
     self.compose_in(project, line, window, cx);
   }
 
   /// Opens the box of a new conversation in the open project with `text` in it, for the user to read and send.
   pub(super) fn compose_with(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.active.clone() else {
-      window.push_notification(crate::failure("Open a project first."), cx);
+      window.push_notification(crate::failure(tr("Open a project first.")), cx);
       return;
     };
     self.compose_in(project, text.to_string(), window, cx);
@@ -100,7 +101,7 @@ impl Workspace {
         if !message.is_empty() {
           chat.update(cx, |chat, cx| chat.restore_to_box(message, window, cx));
         }
-        window.push_notification(crate::failure("This conversation is running in another window of the app. Wait until it finishes."), cx);
+        window.push_notification(crate::failure(tr("This conversation is running in another window of the app. Wait until it finishes.")), cx);
       }
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
@@ -165,7 +166,7 @@ impl Workspace {
       ChatEvent::Open(path) => {
         let (project, path) = (chat.read(cx).conversation.project.clone(), path.clone());
         if !path.is_file() {
-          window.push_notification(crate::failure(format!("{} is not there any more.", path.display())), cx);
+          window.push_notification(crate::failure(trf("{} is not there any more.", &[&path.display()])), cx);
           return;
         }
         // A picture is looked at where the user is; the editor is for the other files.
@@ -252,7 +253,7 @@ impl Workspace {
     if chat.read(cx).permission_needed(cx).is_some() {
       chat.update(cx, |chat, cx| {
         if chat.has_queued() {
-          chat.failed("Send the message again to allow the assistant to start.".into(), cx);
+          chat.failed(tr("Send the message again to allow the assistant to start.").into(), cx);
         }
       });
       return;
@@ -265,9 +266,9 @@ impl Workspace {
   fn chat_start(&self, chat: &Entity<Chat>, cx: &App) -> Result<(Start, Vec<String>), String> {
     let chat = chat.read(cx);
     let conversation = &chat.conversation;
-    let assistant = chat.assistant(cx).ok_or("This assistant is not offered any more.")?;
+    let assistant = chat.assistant(cx).ok_or(tr("This assistant is not offered any more."))?;
     if !conversation.folder.is_dir() {
-      return Err("The folder of this conversation is gone.".into());
+      return Err(tr("The folder of this conversation is gone.").into());
     }
     let mut arguments = assistant.chat.clone();
     // Switching the branch would change it under the user and every other conversation of the folder.
@@ -281,8 +282,9 @@ impl Workspace {
       let tools = self.tool_choice(&conversation.project, &conversation.folder, provider.reads_project_servers(), cx);
       arguments.extend(provider.tool_server_arguments(&tools.blocked, &tools.added));
     }
-    let protocol =
-      ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).ok_or("This assistant cannot be shown as a conversation.")?;
+    let protocol = ws_conversation::provider(&assistant.id)
+      .and_then(|provider| provider.protocol())
+      .ok_or(tr("This assistant cannot be shown as a conversation."))?;
     let protocol_resumes = protocol.waits_for_session();
     // A program that names its session first is asked to resume it by its protocol, not by an option.
     let flag = assistant.resume_flag.as_ref().filter(|_| !protocol_resumes);
@@ -297,10 +299,10 @@ impl Workspace {
     // A session is kept with the account that started it, so the conversation stays on that one.
     if let (Some(account), Some(commands)) = (&conversation.account, &assistant.account) {
       let agents = &self.settings.read(cx).preferences.agents;
-      let account = agents.account(account).ok_or("The account of this conversation was removed.")?;
+      let account = agents.account(account).ok_or(tr("The account of this conversation was removed."))?;
       environment.push((commands.variable.clone(), account.folder().to_string_lossy().into_owned()));
     }
-    let program = program.ok_or("There is nothing to run.")?;
+    let program = program.ok_or(tr("There is nothing to run."))?;
     let relay = cx.try_global::<crate::background_chats::BackgroundChats>().map(|background| background.relayed(&conversation.id));
     Ok((Start { program, folder: conversation.folder.clone(), environment, relay, protocol }, opening))
   }
@@ -312,10 +314,10 @@ impl Workspace {
       let (workspace, chat) = (workspace.clone(), chat.clone());
       alert
         .centered_modal()
-        .title("Delete this conversation?")
-        .description("Its messages are removed from this app. Files the assistant changed stay.")
+        .title(tr("Delete this conversation?"))
+        .description(tr("Its messages are removed from this app. Files the assistant changed stay."))
         .confirm()
-        .ok_text("Delete")
+        .ok_text(tr("Delete"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| this.remove_chat(&chat, window, cx));
@@ -342,7 +344,7 @@ impl Workspace {
     chat.update(cx, |chat, _| chat.set_deleted(true));
     if let Err(error) = remove(&conversations_dir(), &id) {
       chat.update(cx, |chat, _| chat.set_deleted(false));
-      window.push_notification(crate::failure(format!("Could not delete the conversation: {error}")), cx);
+      window.push_notification(crate::failure(trf("Could not delete the conversation: {error}", &[&error])), cx);
       return;
     }
     // A move of work this thread is part of cannot go on without it.

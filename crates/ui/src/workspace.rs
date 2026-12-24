@@ -1,5 +1,6 @@
 //! Owns a profile window's project, editor, terminal, Git, and settings state and routes its actions.
 
+use crate::strings::tr;
 use crate::{
   all_changes::{AllChanges, OpenChangedFile},
   change_view::ChangeView,
@@ -302,11 +303,11 @@ impl SidebarTab {
   /// Provide the sidebar tab's name for user-facing controls.
   fn label(self) -> &'static str {
     match self {
-      SidebarTab::Explorer => "Explorer",
-      SidebarTab::Search => "Search",
+      SidebarTab::Explorer => tr("Explorer"),
+      SidebarTab::Search => tr("Search"),
       SidebarTab::Git => "Git",
-      SidebarTab::Extensions => "Extensions",
-      SidebarTab::Contributed => "Extension",
+      SidebarTab::Extensions => tr("Extensions"),
+      SidebarTab::Contributed => tr("Extension"),
     }
   }
 }

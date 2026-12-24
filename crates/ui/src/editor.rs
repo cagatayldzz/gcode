@@ -6,6 +6,7 @@ use crate::find_bar::FindBar;
 use crate::minimap::{line_styles, Minimap};
 use crate::model_viewer::ModelViewer;
 use crate::sticky_scroll::StickyScroll;
+use crate::strings::{tr, trf};
 pub(crate) use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -679,9 +680,9 @@ impl EditorPanel {
     let name = display_name(&path);
     let answer = window.prompt(
       PromptLevel::Warning,
-      &format!("Do you want to save the changes you made to {name}?"),
-      Some("Your changes will be lost if you don't save them."),
-      &["Save", "Don't Save", "Cancel"],
+      &trf("Do you want to save the changes you made to {name}?", &[&name]),
+      Some(tr("Your changes will be lost if you don't save them.")),
+      &[tr("Save"), tr("Don't Save"), tr("Cancel")],
       cx,
     );
     // The answer arrives later; the tab is found again by path because the list may have changed meanwhile.
@@ -788,12 +789,12 @@ fn project_tab_size(settings: ProjectEditorSettings) -> TabSize {
 pub(crate) fn read_editor_text(path: &Path) -> io::Result<(String, FileVersion)> {
   let target = path.canonicalize()?;
   if !fs::metadata(&target)?.is_file() {
-    return Err(io::Error::new(io::ErrorKind::InvalidInput, "The destination is not a regular file."));
+    return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("The destination is not a regular file.")));
   }
   let mut text = String::new();
   fs::File::open(&target)?.take(MAX_DEFINITION_FILE_BYTES + 1).read_to_string(&mut text)?;
   if text.len() as u64 > MAX_DEFINITION_FILE_BYTES {
-    return Err(io::Error::other("The disk file is too large to open in the editor."));
+    return Err(io::Error::other(tr("The disk file is too large to open in the editor.")));
   }
   let version = FileVersion::from_contents(&target, text.as_bytes());
   Ok((text, version))
@@ -911,7 +912,7 @@ impl Panel for EditorPanel {
   }
 
   fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    div().child("Editor")
+    div().child(tr("Editor"))
   }
 
   /// The panel draws its own tabs (`render_tabs`).

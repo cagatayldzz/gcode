@@ -7,6 +7,7 @@ use super::{
   TERMINAL_PULSE_INTERVAL, WATCHED_REFRESH_EVERY,
 };
 use crate::project_state::Retained;
+use crate::strings::{tr, trf};
 use crate::{
   all_changes::AllChanges,
   change_view::ChangeView,
@@ -35,11 +36,11 @@ impl Workspace {
   /// Initialize and wire the editor, panels, and persisted state for a profile window.
   pub fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
     // The first window of a profile loads its settings; later windows of it share them.
-    let history_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search commits"));
+    let history_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search commits")));
     let settings = settings_for(&profile, cx);
     // Label the simulated workspace in the system window title and the visible title band.
-    let title_suffix = if ws_simulations::is_active(cx) { " — Simulation" } else { "" };
-    window.set_window_title(&format!("{} — {}{title_suffix}", ws_product::NAME, profile.name));
+    let title_suffix = if ws_simulations::is_active(cx) { tr(" — Simulation") } else { "" };
+    window.set_window_title(&trf("{} — {}{title_suffix}", &[&ws_product::NAME, &profile.name, &title_suffix]));
     {
       let preferences = settings.read(cx).preferences.clone();
       apply_theme(&preferences, window, cx);
@@ -75,21 +76,21 @@ impl Workspace {
       let settings = settings.clone();
       |_| ChangeView::new(settings)
     });
-    let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models…"));
+    let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search models…")));
     let composer_input = cx.new(|cx| {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
-      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder("Ask anything. @ files, $ skills, / commands")
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("Ask anything. @ files, $ skills, / commands"))
     });
-    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder("Branch name (optional)"));
-    let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
-    let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
-    let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project"));
-    let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(COMMIT_PLACEHOLDER));
-    let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find or create a branch"));
-    let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Branch name (optional)")));
+    let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search conversations")));
+    let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search sessions")));
+    let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find a project")));
+    let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr(COMMIT_PLACEHOLDER)));
+    let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find or create a branch")));
+    let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Filter")));
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
-    let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Select Branch to Compare…"));
+    let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Select Branch to Compare…")));
     let mut this = Self {
       projects,
       profile,
@@ -136,11 +137,11 @@ impl Workspace {
       explorer_scroll: UniformListScrollHandle::default(),
       search_open: false,
       explorer_search: false,
-      search_state: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
+      search_state: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search"))),
       search_subscriptions: Vec::new(),
-      search_replace: cx.new(|cx| InputState::new(window, cx).placeholder("Replace")),
-      search_include: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. *.rs, src")),
-      search_exclude: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. *.lock, vendor")),
+      search_replace: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Replace"))),
+      search_include: cx.new(|cx| InputState::new(window, cx).placeholder(tr("e.g. *.rs, src"))),
+      search_exclude: cx.new(|cx| InputState::new(window, cx).placeholder(tr("e.g. *.lock, vendor"))),
       search_options: Default::default(),
       search_show_replace: false,
       search_preserve_case: false,
@@ -410,11 +411,17 @@ impl Workspace {
             }
           }
           if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
-            crate::failures::save_failed("the settings", error, cx);
+            crate::failures::save_failed(tr("the settings"), error, cx);
           }
           // The theme, colors, fonts, opacity, agents and their accounts are the same in every profile.
           crate::settings::share_across_profiles(&settings, cx);
           apply_theme(&preferences, window, cx);
+          // A newly chosen language redraws every window and rebuilds the menus, which are not drawn from the views.
+          if crate::strings::set_locale(crate::strings::Locale::from_tag(&preferences.locale)) {
+            cx.refresh_windows();
+            this.sync_menus(true, cx);
+            crate::recent::refresh_dock_menu(cx);
+          }
           // A changed choice of language servers applies to the open files at once.
           for editor in this.editor_panels() {
             editor.update(cx, |editor, cx| editor.refresh_language_servers(window, cx));

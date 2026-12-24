@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::chat::{checkpoint_prefix, Chat, TaskRow};
+use crate::strings::{tr, trf};
 use ws_conversation::{descendants, ready, task_report, Conversation, Item};
 
 /// Where the copies the tasks work in are kept.
@@ -25,7 +26,7 @@ impl Workspace {
       composer.parent = Some(id);
     }
     window.push_notification(
-      gpui_kit::component::notification::Notification::info("Write the task. It runs beside the thread, and its answer comes back to it."),
+      gpui_kit::component::notification::Notification::info(tr("Write the task. It runs beside the thread, and its answer comes back to it.")),
       cx,
     );
   }
@@ -33,7 +34,7 @@ impl Workspace {
   /// Makes the copy a task works in, as the files of its parent are now, and then starts it or puts it in line.
   pub(super) fn delegate(&mut self, mut task: Conversation, parent: String, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let Some(from) = self.chat_by_id(&parent, cx) else {
-      window.push_notification(crate::failure("The thread this task came from is gone."), cx);
+      window.push_notification(crate::failure(tr("The thread this task came from is gone.")), cx);
       return;
     };
     let folder = from.read(cx).conversation.folder.clone();
@@ -61,7 +62,7 @@ impl Workspace {
           chat.update(cx, |chat, cx| chat.changed(cx));
           this.start_waiting_tasks(cx);
         }
-        Err(error) => window.push_notification(crate::failure(format!("The task was not delegated: {error}")), cx),
+        Err(error) => window.push_notification(crate::failure(trf("The task was not delegated: {error}", &[&error])), cx),
       });
     })
     .detach();
@@ -110,7 +111,7 @@ impl Workspace {
         let unfinished = waiting || chat.conversation.working;
         chat.conversation.reported |= unfinished;
         if waiting {
-          chat.conversation.items.push(Item::Notice { text: "Stopped before it started.".into() });
+          chat.conversation.items.push(Item::Notice { text: tr("Stopped before it started.").into() });
           chat.changed(cx);
         } else if chat.conversation.working {
           chat.stop(cx);

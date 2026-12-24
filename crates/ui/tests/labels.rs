@@ -1,5 +1,11 @@
 //! Checks compact formatting of file sizes and elapsed times in the interface.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/labels.rs"]
 mod labels;
 

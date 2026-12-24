@@ -1,6 +1,7 @@
 //! Interface pieces used in more than one place.
 
 use crate::menu::MenuOnRightClick as _;
+use crate::strings::{tr, trf};
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -289,7 +290,7 @@ pub(crate) fn tab_close(
     .rounded_md()
     .cursor_pointer()
     .icon(Icon::empty().path("icons/x.svg").size_3p5())
-    .tooltip(if cfg!(target_os = "macos") { "Close (⌘W)" } else { "Close (Ctrl+W)" })
+    .tooltip(if cfg!(target_os = "macos") { tr("Close (⌘W)") } else { tr("Close (Ctrl+W)") })
     .on_click(move |event, window, cx| {
       // The click must not also reach the tab and select it.
       cx.stop_propagation();
@@ -391,7 +392,7 @@ pub(crate) fn file_path_bar(id: &str, path: &str, from: Option<&str>, cx: &App) 
       div()
         .flex_none()
         .cursor_pointer()
-        .child(Clipboard::new(SharedString::from(format!("copy-{id}-path"))).value(path.to_string()).tooltip("Copy relative path")),
+        .child(Clipboard::new(SharedString::from(format!("copy-{id}-path"))).value(path.to_string()).tooltip(tr("Copy relative path"))),
     )
     .child(
       TextView::markdown(SharedString::from(format!("{id}-path")), text)
@@ -592,7 +593,7 @@ pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
 /// What is said about a branch that fell behind `origin`.
 pub(crate) fn behind_text(behind: &ws_git::BehindBase) -> String {
   let commits = if behind.commits == 1 { "commit" } else { "commits" };
-  format!("{} is {} {commits} behind origin, so new work starts from old files.", behind.base, behind.commits)
+  trf("{} is {} {commits} behind origin, so new work starts from old files.", &[&behind.base, &behind.commits, &commits])
 }
 
 /// One line above a message box about the repository, with the button that does something about it.
@@ -635,7 +636,7 @@ pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx:
   let (icon, tint) = status_look(status, conflicted, cx);
   // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
   let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
-    "Pull request: it conflicts with its base.".into()
+    tr("Pull request: it conflicts with its base.").into()
   } else {
     format!("{}: {}", status.title(), status.description()).into()
   };
@@ -649,11 +650,11 @@ pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx:
 /// What approving a conversation does next, as the name of its button.
 pub(crate) fn approval_label(conversation: &ws_conversation::Conversation, conflicted: bool) -> &'static str {
   match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {
-    Some(_) if conflicted => "Fix conflicts",
-    Some(branch) if branch.pull_request.is_some() => "Merge pull request",
+    Some(_) if conflicted => tr("Fix conflicts"),
+    Some(branch) if branch.pull_request.is_some() => tr("Merge pull request"),
     // Opening it failed, so the button tries again.
-    Some(_) => "Open pull request",
-    None => "Commit & push",
+    Some(_) => tr("Open pull request"),
+    None => tr("Commit & push"),
   }
 }
 
@@ -712,7 +713,7 @@ fn picker(surfaces: Vec<Surface>, column: bool, cx: &App) -> Div {
     .justify_center()
     .gap_2()
     .px_3()
-    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child("Open a surface"))
+    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Open a surface")))
     .child(match column {
       true => v_flex().items_center().gap_2().children(tiles),
       false => h_flex().flex_wrap().justify_center().gap_2().children(tiles),
@@ -818,12 +819,12 @@ pub(crate) fn action_rows(actions: &[ProjectAction], saved: usize, act: CardAct,
             let (edit, delete) = (menu.clone(), menu.clone());
             shown
               .item(
-                PopupMenuItem::new("Edit…")
+                PopupMenuItem::new(tr("Edit…"))
                   .icon(Icon::empty().path("icons/pencil.svg"))
                   .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
               )
               .item(
-                PopupMenuItem::new("Delete")
+                PopupMenuItem::new(tr("Delete"))
                   .icon(Icon::empty().path("icons/trash.svg"))
                   .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
               )
@@ -834,7 +835,7 @@ pub(crate) fn action_rows(actions: &[ProjectAction], saved: usize, act: CardAct,
     })
     .collect();
   let add = card_row("card-add-action".into(), "icons/plus.svg".into(), cx)
-    .child("Add action")
+    .child(tr("Add action"))
     .on_click(move |_, window, cx| act(CardRequest::Add, window, cx));
   rows.push(add.into_any_element());
   rows
@@ -855,7 +856,7 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
         .ghost()
         .xsmall()
         .icon(Icon::empty().path("icons/square.svg"))
-        .tooltip(format!("Stop the server on port {port}"))
+        .tooltip(trf("Stop the server on port {port}", &[&port]))
         .loading(stopping)
         .disabled(stopping)
         .on_click(move |_, window, cx| {
@@ -869,7 +870,11 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
     let row = card_row(SharedString::from(format!("card-server-{port}")), "icons/globe.svg".into(), cx)
       .group(group.clone())
       .child(v_flex().min_w_0().child(format!("localhost:{port}")).child(
-        div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(if stopping { "Stopping…".to_string() } else { server.program.clone() }),
+        div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(if stopping {
+          tr("Stopping…").to_string()
+        } else {
+          server.program.clone()
+        }),
       ))
       .children(button)
       .on_click(move |_, window, cx| act(CardRequest::Open(port), window, cx))
@@ -877,16 +882,16 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
     div().id(SharedString::from(format!("card-server-menu-{port}"))).child(row).native_context_menu(
       move |menu, _, _| {
         let (open, stop) = (menu_act.clone(), menu_act.clone());
-        let menu = menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| open(CardRequest::Open(port), window, cx)));
+        let menu = menu.item(PopupMenuItem::new(tr("Open")).on_click(move |_, window, cx| open(CardRequest::Open(port), window, cx)));
         if !stoppable {
           return menu;
         }
-        menu.item(PopupMenuItem::new("Stop Server").disabled(stopping).on_click(move |_, window, cx| stop(CardRequest::Stop(port), window, cx)))
+        menu.item(PopupMenuItem::new(tr("Stop Server")).disabled(stopping).on_click(move |_, window, cx| stop(CardRequest::Stop(port), window, cx)))
       },
       cx,
     )
   });
-  Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child("Servers")).children(rows))
+  Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Servers"))).children(rows))
 }
 
 /// One choice of a [`segmented`] control: what it is called and its mark.
@@ -911,6 +916,7 @@ pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize,
       .keyboard_stop(cx)
       .aria_label(segment.label)
       .flex_1()
+      .min_w_0()
       .h_8()
       .px_2p5()
       .gap_1p5()
@@ -923,7 +929,8 @@ pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize,
       .when(selected, |choice| choice.bg(palette.background).shadow_xs())
       .when(!selected, |choice| choice.text_color(palette.text_secondary).hover(|choice| choice.bg(palette.hover)))
       .child(Icon::empty().path(segment.icon).size_4().flex_none().when(selected, |icon| icon.text_color(accent)))
-      .child(div().whitespace_nowrap().text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM).child(segment.label))
+      // A translated label can be longer than its share of the track: it is cut with an ellipsis.
+      .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM).child(segment.label))
       .on_click(move |_, _, cx| pick(position, cx))
   }))
 }

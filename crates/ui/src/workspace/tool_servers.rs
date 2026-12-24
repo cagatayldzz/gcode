@@ -2,6 +2,7 @@
 //! is started with.
 
 use super::*;
+use crate::strings::trf;
 use ws_storage::{project_tool_servers, tool_servers_in, ToolServer, PROJECT_TOOL_FILE};
 
 /// The files that tell assistants how to work in a project.
@@ -71,7 +72,7 @@ impl Workspace {
     let (name, signature) = (server.name.clone(), server.signature());
     let saved = self.settings.update(cx, |model, cx| model.change_trust(|trust| trust.set_tool_approved(&key, &name, &signature, approved), cx));
     if let Err(error) = saved {
-      window.push_notification(crate::failure(format!("The approval was not saved: {error}")), cx);
+      window.push_notification(crate::failure(trf("The approval was not saved: {error}", &[&error])), cx);
     }
   }
 
@@ -79,7 +80,7 @@ impl Workspace {
   fn edit_settings_file(&mut self, path: PathBuf, start: &str, window: &mut Window, cx: &mut Context<Self>) {
     if !path.exists() {
       if let Err(error) = std::fs::write(&path, start) {
-        window.push_notification(crate::failure(format!("{} could not be made: {error}", path.display())), cx);
+        window.push_notification(crate::failure(trf("{} could not be made: {error}", &[&path.display(), &error])), cx);
         return;
       }
     }

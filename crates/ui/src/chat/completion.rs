@@ -1,5 +1,6 @@
 //! The list that opens above the message box when `@`, `$` or `/` is typed: files to attach, skills to name and commands to run.
 
+use crate::strings::tr;
 use std::path::{Path, PathBuf};
 use ws_conversation::Command;
 use ws_index::fuzzy;
@@ -73,7 +74,7 @@ pub(crate) fn scan_files(root: &Path) -> Vec<PathBuf> {
 pub(crate) fn load_skills(folder: &Path) -> Vec<Skill> {
   let personal = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude/skills"));
   let mut skills = Vec::new();
-  for (directory, group) in [(personal, "Personal Skill"), (Some(folder.join(".claude/skills")), "Project Skill")] {
+  for (directory, group) in [(personal, tr("Personal Skill")), (Some(folder.join(".claude/skills")), tr("Project Skill"))] {
     let Some(entries) = directory.and_then(|directory| std::fs::read_dir(directory).ok()) else { continue };
     for entry in entries.flatten() {
       let Ok(text) = std::fs::read_to_string(entry.path().join("SKILL.md")) else { continue };

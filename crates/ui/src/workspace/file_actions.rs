@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::components::{OPEN_WITH_LABEL, REVEAL_LABEL, TRASH_NAME};
+use crate::strings::{tr, trf};
 use std::{fs, process::Command};
 
 /// Lists commands shared by the Explorer and file context menus.
@@ -103,7 +104,7 @@ impl Workspace {
       let menu = file_menu(menu, root, path, directory, can_paste);
       // The empty space and the Explorer's title offer another folder.
       if target.is_none() {
-        menu.separator().item(PopupMenuItem::new(super::folders::ADD_FOLDER_LABEL).action(Box::new(crate::AddFolderToWindow)))
+        menu.separator().item(PopupMenuItem::new(tr(super::folders::ADD_FOLDER_LABEL)).action(Box::new(crate::AddFolderToWindow)))
       } else {
         menu
       }
@@ -161,7 +162,7 @@ impl Workspace {
       }
       Paste => {
         let Some(source) = self.file_actions.clipboard_file(cx).cloned() else {
-          window.push_notification(Notification::info("Cut or copy an item in Explorer before pasting."), cx);
+          window.push_notification(Notification::info(tr("Cut or copy an item in Explorer before pasting.")), cx);
           return;
         };
         let folder = if *directory { path.as_path() } else { path.parent().unwrap_or(root) };
@@ -178,13 +179,13 @@ impl Workspace {
         let Some(name) = path.file_name() else { return };
         let (root, path) = (root.clone(), path.clone());
         let initial = name.to_string_lossy().into_owned();
-        self.ask_name("Rename", "Name", "Press Enter to rename it.", &initial, window, cx, move |this, name, window, cx| {
+        self.ask_name(tr("Rename"), tr("Name"), tr("Press Enter to rename it."), &initial, window, cx, move |this, name, window, cx| {
           if !this.window_roots().contains(&root) {
-            return Err("The active project changed. Open Rename from the current project.".into());
+            return Err(tr("The active project changed. Open Rename from the current project.").into());
           }
           let name = name.trim();
           if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-            return Err("Enter a single name.".into());
+            return Err(tr("Enter a single name.").into());
           }
           let target = path.with_file_name(name);
           if target != path {
@@ -213,10 +214,10 @@ impl Workspace {
         let root = root.clone();
         let (title, description) = match targets.as_slice() {
           [only] => (
-            format!("Delete {}?", display_path(only)),
-            format!("The {} will be moved to the {TRASH_NAME}.", if only.is_dir() { "folder" } else { "file" }),
+            trf("Delete {}?", &[&display_path(only)]),
+            trf("The {} will be moved to the {TRASH_NAME}.", &[&(if only.is_dir() { tr("folder") } else { tr("file") }), &tr(TRASH_NAME)]),
           ),
-          many => (format!("Delete {} items?", many.len()), format!("The items will be moved to the {TRASH_NAME}.")),
+          many => (trf("Delete {} items?", &[&many.len()]), trf("The items will be moved to the {TRASH_NAME}.", &[&tr(TRASH_NAME)])),
         };
         let title = SharedString::from(title);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -226,7 +227,7 @@ impl Workspace {
             .title(title.clone())
             .description(description.clone())
             .confirm()
-            .ok_text("Delete")
+            .ok_text(tr("Delete"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| {
@@ -248,13 +249,13 @@ impl Workspace {
       return;
     }
     if self.file_mutation_pending() || self.replacement_task.is_some() {
-      window.push_notification(Notification::info("Wait for the current file operation to finish."), cx);
+      window.push_notification(Notification::info(tr("Wait for the current file operation to finish.")), cx);
       return;
     }
     if paths.iter().any(|path| {
       self.editor_panels().any(|panel| panel.read(cx).is_dirty_under(path)) || self.editor_saves.keys().any(|open| open.starts_with(path))
     }) {
-      window.push_notification(crate::failure("Save the files before deleting them."), cx);
+      window.push_notification(crate::failure(tr("Save the files before deleting them.")), cx);
       return;
     }
     for panel in self.editor_panels() {
@@ -298,7 +299,7 @@ impl Workspace {
           this.refresh_after_change(cx);
         }
         if let Some(error) = error {
-          window.push_notification(crate::failure(format!("File operation failed: {error}")), cx);
+          window.push_notification(crate::failure(trf("File operation failed: {error}", &[&error])), cx);
         }
         cx.notify();
       });
@@ -308,13 +309,13 @@ impl Workspace {
   /// Apply a filesystem edit and update the Explorer and editor state afterward.
   fn edit_file(&mut self, path: PathBuf, edit: FileEdit, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_mutation_pending() || self.replacement_task.is_some() {
-      window.push_notification(Notification::info("Wait for the current file operation to finish."), cx);
+      window.push_notification(Notification::info(tr("Wait for the current file operation to finish.")), cx);
       return;
     }
     let moves_source = !matches!(edit, FileEdit::Copy { .. });
     if moves_source {
       if self.editor_panels().any(|panel| panel.read(cx).is_dirty_under(&path)) || self.editor_saves.keys().any(|open| open.starts_with(&path)) {
-        window.push_notification(crate::failure("Save the file before moving or deleting it."), cx);
+        window.push_notification(crate::failure(tr("Save the file before moving or deleting it.")), cx);
         return;
       }
       for panel in self.editor_panels() {
@@ -366,7 +367,7 @@ impl Workspace {
             }
             cx.notify();
           }
-          Err(error) => window.push_notification(crate::failure(format!("File operation failed: {error}")), cx),
+          Err(error) => window.push_notification(crate::failure(trf("File operation failed: {error}", &[&error])), cx),
         }
       });
     }));
@@ -406,7 +407,7 @@ impl Workspace {
       return;
     }
     let picker = (!reveal).then(|| {
-      cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose Application".into()) })
+      cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Choose Application").into()) })
     });
     self.file_actions.system_open = Some(cx.spawn_in(window, async move |this, cx| {
       let result = async {
@@ -415,7 +416,7 @@ impl Workspace {
           let paths = picker.await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
           let Some(application) = paths.and_then(|paths| paths.into_iter().next()) else { return Ok(()) };
           if application.extension().and_then(|extension| extension.to_str()).is_none_or(|extension| !extension.eq_ignore_ascii_case("app")) {
-            return Err("Choose a macOS application (.app).".to_owned());
+            return Err(tr("Choose a macOS application (.app).").to_owned());
           }
           command.arg("-a").arg(application);
         } else {
@@ -436,7 +437,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.file_actions.system_open = None;
         if let Err(error) = result {
-          window.push_notification(crate::failure(format!("Could not open the file: {error}")), cx);
+          window.push_notification(crate::failure(trf("Could not open the file: {error}", &[&error])), cx);
         }
       });
     }));
@@ -447,17 +448,17 @@ impl Workspace {
     let Some(history) = self.editor_panel.read(cx).local_history() else { return };
     let versions = match history.versions(&path) {
       Ok(versions) => Rc::new(versions),
-      Err(error) => return window.push_notification(crate::failure(format!("Could not read the local history: {error}")), cx),
+      Err(error) => return window.push_notification(crate::failure(trf("Could not read the local history: {error}", &[&error])), cx),
     };
-    let title = SharedString::from(format!("Local History · {}", display_path(&path)));
+    let title = SharedString::from(trf("Local History · {}", &[&(display_path(&path))]));
     let workspace = cx.entity().downgrade();
     window.open_dialog(cx, move |dialog, _, cx| {
       let muted = cx.theme().muted_foreground;
       let rows = versions.iter().map(|version| {
         let when = time_ago(std::time::UNIX_EPOCH + Duration::from_millis(version.saved_at as u64));
         let (workspace, history, path, saved_at) = (workspace.clone(), history.clone(), path.clone(), version.saved_at);
-        h_flex().justify_between().gap_3().child(Label::new(format!("Replaced {when} · {} bytes", version.size))).child(
-          Button::new(SharedString::from(format!("version-{saved_at}"))).small().label("Preview").on_click(move |_, window, cx| {
+        h_flex().justify_between().gap_3().child(Label::new(trf("Replaced {when} · {} bytes", &[&when, &version.size]))).child(
+          Button::new(SharedString::from(format!("version-{saved_at}"))).small().label(tr("Preview")).on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let (history, path) = (history.clone(), path.clone());
             let _ = workspace.update(cx, |this, cx| this.preview_version(history, path, saved_at, window, cx));
@@ -466,7 +467,7 @@ impl Workspace {
       });
       dialog.text_size(crate::theme::FONT_SIZE).text_size(crate::theme::FONT_SIZE).centered_modal().title(title.clone()).p_5().child(
         v_flex().id("local-history").max_h(rems(24.)).overflow_y_scrollbar().gap_2().children(rows).when(versions.is_empty(), |list| {
-          list.child(Label::new("No earlier versions yet. Each save keeps the one it replaces.").text_color(muted))
+          list.child(Label::new(tr("No earlier versions yet. Each save keeps the one it replaces.")).text_color(muted))
         }),
       )
     });
@@ -478,8 +479,8 @@ impl Workspace {
     const PREVIEW_LINES: usize = 200;
     let text = match history.read(&path, saved_at).map(String::from_utf8) {
       Ok(Ok(text)) => text,
-      Ok(Err(_)) => return window.push_notification(crate::failure("That version is not text."), cx),
-      Err(error) => return window.push_notification(crate::failure(format!("Could not read that version: {error}")), cx),
+      Ok(Err(_)) => return window.push_notification(crate::failure(tr("That version is not text.")), cx),
+      Err(error) => return window.push_notification(crate::failure(trf("Could not read that version: {error}", &[&error])), cx),
     };
     let shown: Rc<Vec<SharedString>> = Rc::new(text.lines().take(PREVIEW_LINES).map(|line| line.to_owned().into()).collect());
     let more = text.lines().count().saturating_sub(PREVIEW_LINES);
@@ -487,13 +488,13 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, window, cx| {
       let (muted, font) = (cx.theme().muted_foreground, cx.theme().mono_font_family.clone());
       let (workspace, path, text) = (workspace.clone(), path.clone(), text.clone());
-      let restore = Button::new("restore-version").primary().label("Restore into Editor").on_click(move |_, window, cx| {
+      let restore = Button::new("restore-version").primary().label(tr("Restore into Editor")).on_click(move |_, window, cx| {
         window.close_dialog(cx);
         let _ = workspace.update(cx, |this, cx| {
           this.open_file(path.clone(), window, cx);
           let restored = this.editor_for_path(&path, cx).update(cx, |editor, cx| editor.restore_text(&path, text.clone(), window, cx));
           if !restored {
-            window.push_notification(crate::failure("This file cannot be edited right now."), cx);
+            window.push_notification(crate::failure(tr("This file cannot be edited right now.")), cx);
           }
         });
       });
@@ -501,7 +502,7 @@ impl Workspace {
         .text_size(crate::theme::FONT_SIZE)
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title("Version preview")
+        .title(tr("Version preview"))
         .width(window.rem_size() * 48.)
         .p_5()
         .child(
@@ -516,7 +517,7 @@ impl Workspace {
                 .text_size(FONT_SIZE_SM)
                 .children(shown.iter().map(|line| div().child(line.clone()))),
             )
-            .when(more > 0, |column| column.child(Label::new(format!("{more} more lines")).text_color(muted)))
+            .when(more > 0, |column| column.child(Label::new(trf("{more} more lines", &[&more])).text_color(muted)))
             .child(h_flex().justify_end().child(restore)),
         )
     });
@@ -524,7 +525,7 @@ impl Workspace {
 
   /// Load the Git history of the selected path.
   fn open_file_timeline(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    let title = SharedString::from(format!("Timeline · {}", display_path(&path)));
+    let title = SharedString::from(trf("Timeline · {}", &[&(display_path(&path))]));
     let work = cx.background_executor().spawn(async move { ws_git::file_history(&path, 100) });
     self.file_actions.timeline = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -540,7 +541,7 @@ impl Workspace {
                   .max_h(rems(24.))
                   .overflow_y_scrollbar()
                   .gap_2()
-                  .when(commits.is_empty(), |list| list.child(Label::new("No commits for this path.")))
+                  .when(commits.is_empty(), |list| list.child(Label::new(tr("No commits for this path."))))
                   .children(commits.iter().map(|commit| {
                     v_flex()
                       .id(SharedString::from(commit.id.clone()))
@@ -551,7 +552,7 @@ impl Workspace {
               )
             });
           }
-          Err(error) => window.push_notification(crate::failure(format!("Could not load the file timeline: {error}")), cx),
+          Err(error) => window.push_notification(crate::failure(trf("Could not load the file timeline: {error}", &[&error])), cx),
         }
       });
     }));
@@ -564,37 +565,37 @@ fn file_menu(menu: crate::menu::Menu, root: &Path, path: &Path, directory: bool,
   let item = |label, kind| PopupMenuItem::new(label).action(Box::new(FileCommand { kind, root: root.into(), path: path.into(), directory }));
   if directory {
     return menu
-      .item(item(REVEAL_LABEL, Reveal))
+      .item(item(tr(REVEAL_LABEL), Reveal))
       .separator()
-      .item(item("Cut", Cut))
-      .item(item("Copy", Copy))
-      .item(item("Paste", Paste).disabled(!can_paste))
+      .item(item(tr("Cut"), Cut))
+      .item(item(tr("Copy"), Copy))
+      .item(item(tr("Paste"), Paste).disabled(!can_paste))
       .separator()
-      .item(item("Copy Path", CopyPath))
-      .item(item("Copy Relative Path", CopyRelativePath))
+      .item(item(tr("Copy Path"), CopyPath))
+      .item(item(tr("Copy Relative Path"), CopyRelativePath))
       .separator()
-      .item(item("Rename…", Rename))
-      .item(item("Delete…", Delete));
+      .item(item(tr("Rename…"), Rename))
+      .item(item(tr("Delete…"), Delete));
   }
   menu
-    .item(item("Open Preview", Preview))
-    .item(item("Open to the Side", Side))
-    .item(item("Edit in Split", EditInSplit))
-    .item(item(OPEN_WITH_LABEL, OpenWith))
-    .item(item(REVEAL_LABEL, Reveal))
+    .item(item(tr("Open Preview"), Preview))
+    .item(item(tr("Open to the Side"), Side))
+    .item(item(tr("Edit in Split"), EditInSplit))
+    .item(item(tr(OPEN_WITH_LABEL), OpenWith))
+    .item(item(tr(REVEAL_LABEL), Reveal))
     .separator()
-    .item(item("Open Timeline", Timeline))
-    .item(item("Local History", LocalHistory))
+    .item(item(tr("Open Timeline"), Timeline))
+    .item(item(tr("Local History"), LocalHistory))
     .separator()
-    .item(item("Cut", Cut))
-    .item(item("Copy", Copy))
-    .item(item("Paste", Paste).disabled(!can_paste))
+    .item(item(tr("Cut"), Cut))
+    .item(item(tr("Copy"), Copy))
+    .item(item(tr("Paste"), Paste).disabled(!can_paste))
     .separator()
-    .item(item("Copy Path", CopyPath))
-    .item(item("Copy Relative Path", CopyRelativePath))
+    .item(item(tr("Copy Path"), CopyPath))
+    .item(item(tr("Copy Relative Path"), CopyRelativePath))
     .separator()
-    .item(item("Rename…", Rename))
-    .item(item("Delete…", Delete))
+    .item(item(tr("Rename…"), Rename))
+    .item(item(tr("Delete…"), Delete))
 }
 
 /// The menu of a folder's heading in a window with several folders. `added` is false for the project's own folder, which stays.
@@ -602,9 +603,10 @@ fn folder_menu(menu: crate::menu::Menu, root: &Path, added: bool, can_paste: boo
   use CommandKind::*;
   // An added folder is its own root; the menu of the project's heading is built with the project's folder as well.
   let item = |label, kind| PopupMenuItem::new(label).action(Box::new(FileCommand { kind, root: root.into(), path: root.into(), directory: true }));
-  let menu = menu.item(item(REVEAL_LABEL, Reveal)).item(item("Copy Path", CopyPath)).item(item("Paste", Paste).disabled(!can_paste)).separator();
-  let menu = if added { menu.item(item("Open as Project", OpenFolder)).item(item("Remove Folder from Window", RemoveFolder)) } else { menu };
-  menu.item(PopupMenuItem::new(super::folders::ADD_FOLDER_LABEL).action(Box::new(crate::AddFolderToWindow)))
+  let menu =
+    menu.item(item(tr(REVEAL_LABEL), Reveal)).item(item(tr("Copy Path"), CopyPath)).item(item(tr("Paste"), Paste).disabled(!can_paste)).separator();
+  let menu = if added { menu.item(item(tr("Open as Project"), OpenFolder)).item(item(tr("Remove Folder from Window"), RemoveFolder)) } else { menu };
+  menu.item(PopupMenuItem::new(tr(super::folders::ADD_FOLDER_LABEL)).action(Box::new(crate::AddFolderToWindow)))
 }
 
 /// Tracks the filesystem operation and paths that the Explorer may need to refresh.
@@ -619,11 +621,11 @@ impl FileEdit {
   fn apply(self, source: &Path) -> std::io::Result<(Option<PathBuf>, Option<String>)> {
     let metadata = fs::symlink_metadata(source)?;
     if !(metadata.is_file() || metadata.is_symlink() || metadata.is_dir()) {
-      return Err(std::io::Error::other("Select a file or a folder."));
+      return Err(std::io::Error::other(tr("Select a file or a folder.")));
     }
     if let Self::Move { target, .. } = &self {
       if metadata.is_dir() && target.starts_with(source) {
-        return Err(std::io::Error::other("A folder cannot be moved into itself."));
+        return Err(std::io::Error::other(tr("A folder cannot be moved into itself.")));
       }
     }
     match self {
@@ -647,7 +649,7 @@ impl FileEdit {
 #[cfg(target_os = "macos")]
 fn trash_file(source: &Path) -> std::io::Result<()> {
   use objc2_foundation::{NSFileManager, NSURL};
-  let url = NSURL::from_file_path(source).ok_or_else(|| std::io::Error::other("Could not represent the file as a URL."))?;
+  let url = NSURL::from_file_path(source).ok_or_else(|| std::io::Error::other(tr("Could not represent the file as a URL.")))?;
   NSFileManager::defaultManager()
     .trashItemAtURL_resultingItemURL_error(&url, None)
     .map_err(|error| std::io::Error::other(error.localizedDescription().to_string()))

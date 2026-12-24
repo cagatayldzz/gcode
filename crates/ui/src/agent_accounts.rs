@@ -2,6 +2,7 @@
 //! and how much of its limits it has used.
 
 use crate::menu::MenuButton as _;
+use crate::strings::{tr, trf};
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
@@ -148,9 +149,9 @@ impl AgentAccountsPage {
   fn add(&mut self, assistant: Assistant, window: &mut Window, cx: &mut Context<Self>) {
     let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_string();
     let count = self.store.preferences(cx).agents.accounts.iter().filter(|account| account.agent == assistant.id).count();
-    let account = AgentAccount { id, agent: assistant.id.clone(), name: format!("Account {}", count + 2) };
+    let account = AgentAccount { id, agent: assistant.id.clone(), name: trf("Account {}", &[&(count + 2)]) };
     if let Err(error) = std::fs::create_dir_all(account.folder()) {
-      window.push_notification(crate::failure(format!("Could not make the account's folder: {error}")), cx);
+      window.push_notification(crate::failure(trf("Could not make the account's folder: {error}", &[&error])), cx);
       return;
     }
     update_agents(&self.store, cx, |agents| agents.accounts.push(account.clone()));
@@ -181,10 +182,10 @@ impl AgentAccountsPage {
       let (page, account) = (page.clone(), account.clone());
       alert
         .centered_modal()
-        .title("Remove this account?")
-        .description("Its sign-in and the sessions kept with it are deleted from this computer.")
+        .title(tr("Remove this account?"))
+        .description(tr("Its sign-in and the sessions kept with it are deleted from this computer."))
         .confirm()
-        .ok_text("Remove")
+        .ok_text(tr("Remove"))
         .on_ok(move |_, window, cx| {
           page.update(cx, |this, cx| this.remove(&account, window, cx));
           true
@@ -196,7 +197,7 @@ impl AgentAccountsPage {
   fn remove(&mut self, account: &AgentAccount, window: &mut Window, cx: &mut Context<Self>) {
     if let Err(error) = std::fs::remove_dir_all(account.folder()) {
       if error.kind() != std::io::ErrorKind::NotFound {
-        window.push_notification(crate::failure(format!("Could not remove the account: {error}")), cx);
+        window.push_notification(crate::failure(trf("Could not remove the account: {error}", &[&error])), cx);
         return;
       }
     }
@@ -214,12 +215,12 @@ impl AgentAccountsPage {
     let chosen = agents.selected_account(&assistant.id).map(|selected| selected.id.clone()) == key.1;
     let status = self.statuses.get(&key);
     let who = match status {
-      None => "Checking…".to_string(),
+      None => tr("Checking…").to_string(),
       Some(status) if !status.email.is_empty() => status.email.clone(),
-      Some(status) if status.signed_in => "Signed in".to_string(),
-      Some(_) => "Not signed in".to_string(),
+      Some(status) if status.signed_in => tr("Signed in").to_string(),
+      Some(_) => tr("Not signed in").to_string(),
     };
-    let kind = account.as_ref().map_or_else(|| "Built-in".to_string(), |account| account.name.clone());
+    let kind = account.as_ref().map_or_else(|| tr("Built-in").to_string(), |account| account.name.clone());
     let plan = status.map(|status| status.plan.clone()).filter(|plan| !plan.is_empty());
     let detail = [Some(assistant.name.clone()), Some(kind), plan].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     // What the agent said when asked; until then, what the latest conversation on the account was told.
@@ -228,12 +229,12 @@ impl AgentAccountsPage {
       .cloned()
       .flatten()
       .unwrap_or_else(|| Usage { limits: self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx), ..Usage::default() });
-    let windows = [("5-hour", usage.limits.five_hours, usage.five_hours_resets), ("Weekly", usage.limits.week, usage.week_resets)];
+    let windows = [("5-hour", usage.limits.five_hours, usage.five_hours_resets), (tr("Weekly"), usage.limits.week, usage.week_resets)];
     let meters: Vec<Div> = windows
       .into_iter()
       .filter_map(|(title, limit, resets)| {
         let limit = limit?;
-        let resets = resets.map(|at| format!("resets {at}")).or_else(|| (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at)));
+        let resets = resets.map(|at| trf("resets {at}", &[&at])).or_else(|| (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at)));
         Some(usage_meter(title, limit.used, resets, cx).flex_1())
       })
       .collect();
@@ -244,16 +245,17 @@ impl AgentAccountsPage {
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
     let menu = {
       let (assistant, account) = (assistant.clone(), account.clone());
-      Button::new(SharedString::from(menu_id)).tooltip("Account actions").ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(
+      Button::new(SharedString::from(menu_id)).tooltip(tr("Account actions")).ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(
         move |mut menu, _, _| {
           let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
-          menu = menu.item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
+          menu = menu.item(PopupMenuItem::new(if signed_in { tr("Sign out") } else { tr("Sign in") }).on_click(move |_, window, cx| {
             page_sign.update(cx, |this, cx| this.sign(&sign_assistant, sign_account.as_ref(), !signed_in, window, cx))
           }));
           if let Some(account) = account.clone() {
             let page = page.clone();
             menu = menu.item(
-              PopupMenuItem::new("Remove…").on_click(move |_, window, cx| page.update(cx, |this, cx| this.ask_remove(account.clone(), window, cx))),
+              PopupMenuItem::new(tr("Remove…"))
+                .on_click(move |_, window, cx| page.update(cx, |this, cx| this.ask_remove(account.clone(), window, cx))),
             );
           }
           menu
@@ -299,13 +301,13 @@ impl AgentAccountsPage {
           .text_size(FONT_SIZE_SM)
           .font_weight(FontWeight::MEDIUM)
           .child(Icon::empty().path("icons/check.svg").size_3p5())
-          .child("In use")
+          .child(tr("In use"))
           .into_any_element()
       } else {
         Button::new(use_id)
           .small()
           .outline()
-          .label("Use")
+          .label(tr("Use"))
           .on_click(move |_, _, cx| use_for_new(&use_store, use_agent.clone(), use_account.clone(), cx))
           .into_any_element()
       })
@@ -320,7 +322,7 @@ impl AgentAccountsPage {
       .bg(palette.surface)
       .child(head)
       .children((!meters.is_empty()).then(|| h_flex().gap_6().items_start().children(meters)))
-      .children(waiting.then(|| div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child("Reading usage…")))
+      .children(waiting.then(|| div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("Reading usage…"))))
   }
 }
 
@@ -347,19 +349,21 @@ impl Render for AgentAccountsPage {
     let toolbar = h_flex()
       .gap_2()
       .justify_end()
-      .child(Button::new("accounts-refresh").ghost().small().label("Refresh").on_click(cx.listener(|this, _, _, cx| this.check(cx))))
-      .child(Button::new("accounts-add").small().outline().label("Add account…").dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
-        for assistant in &addable {
-          let (page, assistant) = (page.clone(), assistant.clone());
-          menu = menu.item(
-            PopupMenuItem::new(assistant.name.clone())
-              .on_click(move |_, window, cx| page.update(cx, |this, cx| this.add(assistant.clone(), window, cx))),
-          );
-        }
-        menu
-      }));
+      .child(Button::new("accounts-refresh").ghost().small().label(tr("Refresh")).on_click(cx.listener(|this, _, _, cx| this.check(cx))))
+      .child(Button::new("accounts-add").small().outline().label(tr("Add account…")).dropdown_caret(true).native_dropdown_menu(
+        move |mut menu, _, _| {
+          for assistant in &addable {
+            let (page, assistant) = (page.clone(), assistant.clone());
+            menu = menu.item(
+              PopupMenuItem::new(assistant.name.clone())
+                .on_click(move |_, window, cx| page.update(cx, |this, cx| this.add(assistant.clone(), window, cx))),
+            );
+          }
+          menu
+        },
+      ));
     let list = if rows.is_empty() {
-      card(&palette, vec![row("No accounts", "Turn on an agent with accounts on the Agents page.", div(), &palette)])
+      card(&palette, vec![row(tr("No accounts"), tr("Turn on an agent with accounts on the Agents page."), div(), &palette)])
     } else {
       v_flex().gap_2().children(rows)
     };
@@ -367,6 +371,6 @@ impl Render for AgentAccountsPage {
       .gap_3()
       .child(toolbar)
       .child(list)
-      .child(Label::new("New conversations start on the account in use.").text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+      .child(Label::new(tr("New conversations start on the account in use.")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
   }
 }

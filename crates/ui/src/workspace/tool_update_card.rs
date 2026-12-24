@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::model_card::agent_icon;
+use crate::strings::{tr, trf};
 use crate::tool_updates::{update_summary, ToolUpdate, UpdateProgress};
 use gpui_kit::component::popover::Popover;
 
@@ -23,7 +24,7 @@ impl Offer {
       name: tool.name.clone().into(),
       icon: tool.icon.clone(),
       versions: format!("{} → {}", tool.installed, tool.version).into(),
-      command: format!("via · {}", tool.command).into(),
+      command: trf("via · {}", &[&tool.command]).into(),
       state: tool.state,
     }
   }
@@ -65,7 +66,7 @@ impl Workspace {
         v_flex()
           .min_w_0()
           .items_start()
-          .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Agent updates"))
+          .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(tr("Agent updates")))
           .child(div().text_xs().text_color(cx.theme().muted_foreground).child(summary.clone())),
       );
     let trigger = Button::new("tool-updates-card")
@@ -76,7 +77,7 @@ impl Workspace {
       .p_2()
       .rounded_lg()
       .bg(palette.surface_alt)
-      .accessibility_label(SharedString::from(format!("Agent updates: {summary}")))
+      .accessibility_label(SharedString::from(trf("Agent updates: {summary}", &[&summary])))
       .child(face);
     let workspace = cx.entity();
     let popover = Popover::new("tool-updates-popover")
@@ -90,11 +91,12 @@ impl Workspace {
         workspace.update(cx, |this, cx| this.render_tool_update_list(entity, cx))
       });
     // Beside the popover's trigger, not inside it, so that closing the card does not also open the list.
-    let close = Button::new("tool-updates-dismiss").ghost().xsmall().icon(IconName::Close).accessibility_label("Hide the agent updates").on_click(
-      cx.listener(|this, _, _, cx| {
-        this.settings.update(cx, |settings, cx| settings.dismiss_tool_updates(cx));
-      }),
-    );
+    let close =
+      Button::new("tool-updates-dismiss").ghost().xsmall().icon(IconName::Close).accessibility_label(tr("Hide the agent updates")).on_click(
+        cx.listener(|this, _, _, cx| {
+          this.settings.update(cx, |settings, cx| settings.dismiss_tool_updates(cx));
+        }),
+      );
     Some(
       div()
         .flex_none()
@@ -115,13 +117,13 @@ impl Workspace {
     let waiting = offers.iter().any(|offer| offer.state == UpdateProgress::Pending);
     let update_all = (idle && waiting).then(|| {
       let workspace = workspace.clone();
-      Button::new("tool-updates-all").primary().small().label("Update all").on_click(move |_, window, cx| {
+      Button::new("tool-updates-all").primary().small().label(tr("Update all")).on_click(move |_, window, cx| {
         workspace.update(cx, |this, cx| this.settings.update(cx, |settings, cx| settings.update_all_tools(window, cx)));
       })
     });
     let skip = (idle && waiting).then(|| {
       let workspace = workspace.clone();
-      Button::new("tool-updates-skip").ghost().xsmall().label("Skip these versions").on_click(move |_, _, cx| {
+      Button::new("tool-updates-skip").ghost().xsmall().label(tr("Skip these versions")).on_click(move |_, _, cx| {
         workspace.update(cx, |this, cx| this.settings.update(cx, |settings, cx| settings.skip_tool_versions(cx)));
       })
     });
@@ -131,7 +133,7 @@ impl Workspace {
           let (workspace, id) = (workspace.clone(), offer.id.clone());
           Button::new(SharedString::from(format!("tool-updates-one-{}", offer.id)))
             .small()
-            .label("Update")
+            .label(tr("Update"))
             .on_click(move |_, window, cx| {
               workspace.update(cx, |this, cx| this.settings.update(cx, |settings, cx| settings.update_tool(&id, false, window, cx)));
             })
@@ -142,7 +144,7 @@ impl Workspace {
           .gap_1p5()
           .items_center()
           .text_sm()
-          .child("Updated")
+          .child(tr("Updated"))
           .child(Icon::new(IconName::CircleCheck).size_4().text_color(cx.theme().success))
           .into_any_element(),
       };
@@ -174,7 +176,7 @@ impl Workspace {
           .h_7()
           .items_center()
           .justify_between()
-          .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Agent updates"))
+          .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(tr("Agent updates")))
           .children(update_all),
       )
       .children(rows)
@@ -186,7 +188,7 @@ impl Workspace {
           .justify_between()
           .border_t_1()
           .border_color(palette.border)
-          .child(div().flex_1().text_xs().text_color(muted).child("Each runs on this computer with the command shown."))
+          .child(div().flex_1().text_xs().text_color(muted).child(tr("Each runs on this computer with the command shown.")))
           .children(skip),
       )
       .into_any_element()

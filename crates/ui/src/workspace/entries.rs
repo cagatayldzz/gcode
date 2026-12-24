@@ -1,6 +1,7 @@
 //! Explorer entries and opening files.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 impl Workspace {
   /// The one button of the Explorer for a new entry: a dialog with a choice between a file and a folder, and the name field. The place is
@@ -38,15 +39,15 @@ impl Workspace {
       Some(
         h_flex()
           .gap_2()
-          .child(option("new-entry-file", "File", "icons/file.svg", false))
-          .child(option("new-entry-folder", "Folder", "icons/folder.svg", true))
+          .child(option("new-entry-file", tr("File"), "icons/file.svg", false))
+          .child(option("new-entry-folder", tr("Folder"), "icons/folder.svg", true))
           .into_any_element(),
       )
     };
     self.ask_name_with(
-      format!("New in {place}"),
-      "Name",
-      "Choose File or Folder, then press Enter to create it.",
+      trf("New in {place}", &[&place]),
+      tr("Name"),
+      tr("Choose File or Folder, then press Enter to create it."),
       "",
       extra,
       window,
@@ -221,7 +222,7 @@ impl Workspace {
   pub(super) fn open_changed_file(&mut self, action: &OpenChangedFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let Some(path) = Self::changed_file_path(&root, action.0.as_str()) else {
-      window.push_notification(crate::failure("Could not locate the file in the working tree."), cx);
+      window.push_notification(crate::failure(tr("Could not locate the file in the working tree.")), cx);
       return;
     };
     self.reveal_file(root, path, window, cx);

@@ -1,6 +1,7 @@
 //! The card behind the model button of a message box: the favorite models and the assistants in a rail at the left, a searchable list
 //! of models in the middle, how hard the model may think at the right, and below them how much the assistant may do without asking.
 
+use crate::strings::tr;
 use crate::{
   assistants::Choice,
   theme::{colors, FONT_SIZE_SM},
@@ -131,9 +132,9 @@ fn mode_icon(name: Option<&str>) -> &'static str {
 /// What a permission mode is called and what it means; `None` is the assistant's own setting.
 fn mode_text(modes: &[Choice], name: Option<&str>) -> (SharedString, SharedString) {
   let Some(choice) = name.and_then(|name| modes.iter().find(|choice| choice.name == name)) else {
-    return ("Default".into(), "Behave as you set the assistant up.".into());
+    return (tr("Default").into(), tr("Behave as you set the assistant up.").into());
   };
-  (choice.title.clone().unwrap_or_else(|| choice.name.clone()).into(), choice.description.clone().unwrap_or_default().into())
+  (tr(choice.title.as_ref().unwrap_or(&choice.name)).to_string().into(), tr(choice.description.as_deref().unwrap_or_default()).to_string().into())
 }
 
 /// The permissions: one icon per mode side by side, then the name and meaning of the chosen one.
@@ -163,7 +164,7 @@ pub(crate) fn permissions_panel(options: &Options, on_action: OnAction, cx: &App
     .p_2()
     .gap_2()
     .text_size(FONT_SIZE_SM)
-    .child(div().text_xs().text_color(muted).child("Permissions"))
+    .child(div().text_xs().text_color(muted).child(tr("Permissions")))
     .child(h_flex().p_0p5().gap_0p5().rounded_md().bg(crate::theme::raised(palette.surface_alt, cx)).children(segments))
     .child(
       v_flex()
@@ -212,7 +213,7 @@ fn rail(options: &Options, tab: &Tab, on_action: &OnAction, cx: &App) -> Div {
   let favorites = entry(
     "pick-tab-favorites".into(),
     Icon::empty().path("icons/star-fill.svg").text_color(cx.theme().foreground),
-    "Favorites".into(),
+    tr("Favorites").into(),
     Tab::Favorites,
   );
   let agents = options.agents.iter().map(|agent| {
@@ -230,7 +231,7 @@ fn rail(options: &Options, tab: &Tab, on_action: &OnAction, cx: &App) -> Div {
       .size_7()
       .cursor_pointer()
       .icon(Icon::new(IconName::Plus).text_color(cx.theme().muted_foreground))
-      .tooltip("Set up assistants")
+      .tooltip(tr("Set up assistants"))
       .on_click(move |_, window, cx| on_action(CardAction::AddAgent, window, cx))
   });
   v_flex()
@@ -297,7 +298,7 @@ fn entries(options: &Options, tab: &Tab, query: &str) -> Vec<Entry> {
 fn model_row(options: &Options, entry: &Entry, number: Option<usize>, on_action: &OnAction, cx: &App) -> Stateful<Div> {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
-  let name = entry.name.clone().unwrap_or_else(|| "Default".to_string());
+  let name = entry.name.clone().unwrap_or_else(|| tr("Default").to_string());
   let id = SharedString::from(format!("pick-model-{}", favorite_key(&entry.agent, &name)));
   let label = title_of(options, &entry.agent, &name);
   let chosen = options.current == entry.agent && options.model == entry.name;
@@ -315,7 +316,7 @@ fn model_row(options: &Options, entry: &Entry, number: Option<usize>, on_action:
       } else {
         muted
       }))
-      .tooltip(if starred { "Remove from favorites" } else { "Add to favorites" })
+      .tooltip(if starred { tr("Remove from favorites") } else { tr("Add to favorites") })
       // The star must not also choose the model of its row.
       .on_click(move |_, window, cx| {
         cx.stop_propagation();
@@ -382,7 +383,7 @@ fn reasoning(options: &Options, on_action: &OnAction, cx: &App) -> Stateful<Div>
       .rounded_md()
       .cursor_pointer()
       .hover(|row| row.bg(palette.hover))
-      .child(div().flex_1().min_w_0().truncate().child(name.unwrap_or_else(|| "Default".to_string())))
+      .child(div().flex_1().min_w_0().truncate().child(name.map_or_else(|| tr("Default").to_string(), |name| tr(&name).to_string())))
       .children(checked.then(|| Icon::new(IconName::Check).size_3p5()))
       .on_click(move |_, window, cx| on_action(CardAction::Effort(value.clone()), window, cx))
   });
@@ -407,7 +408,7 @@ fn reasoning(options: &Options, on_action: &OnAction, cx: &App) -> Stateful<Div>
         .border_b_1()
         .border_color(palette.border)
         .text_color(muted)
-        .child("Reasoning")
+        .child(tr("Reasoning"))
         .child(div().min_w_0().truncate().text_xs().child(model)),
     )
     .children(levels)
@@ -445,13 +446,13 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
       .ghost()
       .small()
       .cursor_pointer()
-      .label("Show more")
+      .label(tr("Show more"))
       .text_color(muted)
       .on_click(move |_, window, cx| on_action(CardAction::ShowMore, window, cx));
     rows.push(h_flex().flex_none().child(button).into_any_element());
   }
   if rows.is_empty() {
-    let empty = if tab == Tab::Favorites && query.is_empty() { "Star a model to keep it here" } else { "No matching models" };
+    let empty = if tab == Tab::Favorites && query.is_empty() { tr("Star a model to keep it here") } else { tr("No matching models") };
     rows.push(div().h_7().px_2().flex().items_center().text_color(muted).child(empty).into_any_element());
   }
   // The field is a line under its text, not a box.
@@ -524,8 +525,8 @@ fn model_label(options: &Options, cx: &App) -> Div {
   h_flex()
     .gap_1()
     .items_center()
-    .child(Label::new(model.or(agent).unwrap_or_else(|| "Default model".to_string())))
-    .children(options.effort.clone().map(|effort| Label::new(effort).text_color(muted)))
+    .child(Label::new(model.or(agent).unwrap_or_else(|| tr("Default model").to_string())))
+    .children(options.effort.as_deref().map(|effort| Label::new(tr(effort).to_string()).text_color(muted)))
 }
 
 /// The button with the model and its reasoning, opening the card.

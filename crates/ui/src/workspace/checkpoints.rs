@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::chat::{checkpoint_prefix, Chat};
+use crate::strings::{tr, trf};
 use gpui_kit::component::notification::Notification;
 
 /// How many files the question names one by one.
@@ -16,26 +17,33 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let files = conversation.files_since(at);
     if files.is_empty() {
-      window.push_notification(Notification::info("No file was changed by this conversation since that message."), cx);
+      window.push_notification(Notification::info(tr("No file was changed by this conversation since that message.")), cx);
       return;
     }
     let folder = conversation.folder.clone();
     let reference = format!("{}{at}", checkpoint_prefix(&conversation.id));
     let named = files.iter().take(NAMED).map(|file| file.strip_prefix(&folder).unwrap_or(file).display().to_string()).collect::<Vec<_>>();
-    let more = if files.len() > NAMED { format!(" and {} more", files.len() - NAMED) } else { String::new() };
-    let asked: SharedString =
-      format!("These files go back to how they were before the message, also where somebody else changed them since: {}{more}.", named.join(", "))
-        .into();
+    let more = if files.len() > NAMED { trf(" and {} more", &[&(files.len() - NAMED)]) } else { String::new() };
+    let asked: SharedString = trf(
+      "These files go back to how they were before the message, also where somebody else changed them since: {}{more}.",
+      &[&(named.join(", ")), &more],
+    )
+    .into();
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, folder, reference, files) = (workspace.clone(), folder.clone(), reference.clone(), files.clone());
-      alert.centered_modal().title("Restore files?").description(asked.clone()).confirm().ok_text("Restore").ok_variant(ButtonVariant::Danger).on_ok(
-        move |_, window, cx| {
+      alert
+        .centered_modal()
+        .title(tr("Restore files?"))
+        .description(asked.clone())
+        .confirm()
+        .ok_text(tr("Restore"))
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, window, cx| {
           let (folder, reference, files) = (folder.clone(), reference.clone(), files.clone());
           workspace.update(cx, |this, cx| this.restore_files(folder, reference, files, true, window, cx));
           true
-        },
-      )
+        })
     });
   }
 
@@ -54,13 +62,13 @@ impl Workspace {
       let restored = work.await;
       let _ = this.update_in(cx, |this, window, cx| match restored {
         Ok(changed) => {
-          let said = format!("{} files restored.", changed.len());
+          let said = trf("{} files restored.", &[&changed.len()]);
           let mut notification = Notification::info(said).id::<Restored>();
           if undoable && !changed.is_empty() {
             let workspace = cx.entity();
             notification = notification.action(move |_, _, cx| {
               let (workspace, folder, before, files) = (workspace.clone(), folder.clone(), before.clone(), changed.clone());
-              Button::new("restore-undo").label("Undo").on_click(cx.listener(move |note, _, window, cx| {
+              Button::new("restore-undo").label(tr("Undo")).on_click(cx.listener(move |note, _, window, cx| {
                 let (folder, before, files) = (folder.clone(), before.clone(), files.clone());
                 workspace.update(cx, |this, cx| this.restore_files(folder, before, files, false, window, cx));
                 note.dismiss(window, cx);
@@ -70,7 +78,7 @@ impl Workspace {
           window.push_notification(notification, cx);
           this.refresh_after_change(cx);
         }
-        Err(error) => window.push_notification(crate::failure(format!("The files were not restored: {error}")), cx),
+        Err(error) => window.push_notification(crate::failure(trf("The files were not restored: {error}", &[&error])), cx),
       });
     })
     .detach();

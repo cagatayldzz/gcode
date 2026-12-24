@@ -1,5 +1,6 @@
 //! Retained UI state shared by paginated repository and pull request lists.
 
+use crate::strings::tr;
 use gpui_kit::component::{button::Button, label::Label, v_flex, ActiveTheme as _, Sizable as _};
 use gpui_kit::{AnyElement, App, ClickEvent, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window};
 use ws_hosting::{ListingPage, PageCursor};
@@ -50,6 +51,6 @@ pub(crate) fn listing_footer(
 ) -> AnyElement {
   v_flex()
     .children(status.map(|text| Label::new(text).text_color(cx.theme().muted_foreground)))
-    .children(next.then(|| Button::new("hosting-load-more").small().label("Load more").loading(busy).on_click(load)))
+    .children(next.then(|| Button::new("hosting-load-more").small().label(tr("Load more")).loading(busy).on_click(load)))
     .into_any_element()
 }

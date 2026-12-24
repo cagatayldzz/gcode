@@ -1,6 +1,7 @@
 //! Coordinates disk saves, overwrite review, and recovery state for the editor panes in a window.
 
 use super::*;
+use crate::strings::{tr, trf};
 use crate::{
   editor::{read_editor_text, SaveOutcome},
   SaveFile,
@@ -73,12 +74,12 @@ impl Workspace {
           match result {
             Ok(result) => {
               if !this.editor_for_path(&path, cx).update(cx, |editor, cx| editor.apply_format(&path, result, window, cx)) {
-                window.push_notification(crate::failure("The file changed while formatting. Try again with the current text."), cx);
+                window.push_notification(crate::failure(tr("The file changed while formatting. Try again with the current text.")), cx);
                 return;
               }
             }
             Err(error) => {
-              window.push_notification(crate::failure(format!("Could not format the document: {error}")), cx);
+              window.push_notification(crate::failure(trf("Could not format the document: {error}", &[&error])), cx);
             }
           }
           if save_after {
@@ -135,7 +136,7 @@ impl Workspace {
       Ok(Some(request)) => request,
       Ok(None) => return,
       Err(error) => {
-        window.push_notification(crate::failure(format!("Could not save: {error}")), cx);
+        window.push_notification(crate::failure(trf("Could not save: {error}", &[&error])), cx);
         return;
       }
     };
@@ -164,10 +165,10 @@ impl Workspace {
               this.show_disk_conflict(path, version, None, window, cx);
             }
             Ok(SaveOutcome::Conflict(_)) => window.push_notification(
-              crate::failure(format!("{} changed on disk. Open the file and save to resolve the conflict.", display_path(&path))),
+              crate::failure(trf("{} changed on disk. Open the file and save to resolve the conflict.", &[&(display_path(&path))])),
               cx,
             ),
-            Err(error) => window.push_notification(crate::failure(format!("Could not save {}: {error}", display_path(&path))), cx),
+            Err(error) => window.push_notification(crate::failure(trf("Could not save {}: {error}", &[&(display_path(&path)), &error])), cx),
           }
         });
       }),
@@ -185,32 +186,32 @@ impl Workspace {
   ) {
     let workspace = cx.entity().downgrade();
     let missing = version.is_none();
-    let title = if missing { "File was deleted from disk" } else { "File changed on disk" };
-    let description: SharedString = format!("{}\nYour editor still has your text.", display_path(&path)).into();
+    let title = if missing { tr("File was deleted from disk") } else { tr("File changed on disk") };
+    let description: SharedString = trf("{}\nYour editor still has your text.", &[&(display_path(&path))]).into();
     window.open_alert_dialog(cx, move |alert, window, _| {
-      let cancel = Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx));
-      let compare = Button::new("compare").label("Compare Changes").on_click({
+      let cancel = Button::new("cancel").label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx));
+      let compare = Button::new("compare").label(tr("Compare Changes")).on_click({
         let (workspace, path, version) = (workspace.clone(), path.clone(), version.clone());
         move |_, window, cx| {
           window.close_dialog(cx);
           let _ = workspace.update(cx, |this, cx| this.compare_disk_conflict(path.clone(), version.clone(), window, cx));
         }
       });
-      let reload = Button::new("reload").label(if missing { "Discard Edits" } else { "Reload and Discard Edits" }).on_click({
+      let reload = Button::new("reload").label(if missing { tr("Discard Edits") } else { tr("Reload and Discard Edits") }).on_click({
         let (workspace, path, version) = (workspace.clone(), path.clone(), version.clone());
         move |_, window, cx| {
           window.close_dialog(cx);
           let _ = workspace.update(cx, |this, cx| this.reload_conflict(path.clone(), version.as_ref(), window, cx));
         }
       });
-      let save_as = Button::new("save-as").label("Save As…").on_click({
+      let save_as = Button::new("save-as").label(tr("Save As…")).on_click({
         let (workspace, path) = (workspace.clone(), path.clone());
         move |_, window, cx| {
           window.close_dialog(cx);
           let _ = workspace.update(cx, |this, cx| this.save_conflict_copy(path.clone(), window, cx));
         }
       });
-      let overwrite = Button::new("overwrite").danger().label(if missing { "Recreate File" } else { "Overwrite" }).on_click({
+      let overwrite = Button::new("overwrite").danger().label(if missing { tr("Recreate File") } else { tr("Overwrite") }).on_click({
         let (workspace, path, version) = (workspace.clone(), path.clone(), version.clone());
         move |_, window, cx| {
           window.close_dialog(cx);
@@ -255,7 +256,7 @@ impl Workspace {
         .timeout(std::time::Duration::from_millis(200))
         .diff_lines(&disk, &local)
         .unified_diff()
-        .header("On Disk", "In Editor")
+        .header(tr("On Disk"), tr("In Editor"))
         .to_string();
       let files = DiffFile::parse(&patch).map_err(std::io::Error::other)?;
       Ok::<_, std::io::Error>((current, files))
@@ -266,7 +267,7 @@ impl Workspace {
         let (version, diff) = match result {
           Ok((version, files)) => (version, Some(cx.new(|cx| DiffState::new(files, cx)))),
           Err(error) => {
-            window.push_notification(crate::failure(format!("Could not compare changes: {error}")), cx);
+            window.push_notification(crate::failure(trf("Could not compare changes: {error}", &[&error])), cx);
             (approved, None)
           }
         };
@@ -281,9 +282,9 @@ impl Workspace {
       Ok(true) => {}
       Ok(false) => match FileVersion::read(&path) {
         Ok(current) => self.show_disk_conflict(path, current, None, window, cx),
-        Err(error) => window.push_notification(crate::failure(format!("Could not check the disk file: {error}")), cx),
+        Err(error) => window.push_notification(crate::failure(trf("Could not check the disk file: {error}", &[&error])), cx),
       },
-      Err(error) => window.push_notification(crate::failure(format!("Could not reload from disk: {error}")), cx),
+      Err(error) => window.push_notification(crate::failure(trf("Could not reload from disk: {error}", &[&error])), cx),
     };
   }
 
@@ -295,7 +296,7 @@ impl Workspace {
       let selected = selected.await;
       let _ = this.update_in(cx, |this, window, cx| match selected {
         Ok(Ok(Some(destination))) if this.editor_saves.contains_key(&destination) => {
-          window.push_notification(crate::failure("Wait for the current save to finish before choosing that destination."), cx);
+          window.push_notification(crate::failure(tr("Wait for the current save to finish before choosing that destination.")), cx);
         }
         Ok(Ok(Some(destination))) => match this.editor_for_path(&path, cx).update(cx, |editor, cx| editor.save_copy(&path, &destination, cx)) {
           Ok(true) => {
@@ -304,10 +305,10 @@ impl Workspace {
             this.refresh_in_background(cx);
           }
           Ok(false) => {}
-          Err(error) => window.push_notification(crate::failure(format!("Could not save a copy: {error}")), cx),
+          Err(error) => window.push_notification(crate::failure(trf("Could not save a copy: {error}", &[&error])), cx),
         },
         Ok(Ok(None)) => {}
-        Ok(Err(error)) => window.push_notification(crate::failure(format!("Could not open the Save As dialog: {error}")), cx),
+        Ok(Err(error)) => window.push_notification(crate::failure(trf("Could not open the Save As dialog: {error}", &[&error])), cx),
         Err(_) => {}
       });
     }));

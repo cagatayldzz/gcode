@@ -1,6 +1,7 @@
 //! The usage button in the toolbar of the thread column, and asking the assistants how much of their limits is taken.
 
 use super::*;
+use crate::strings::{tr, trf};
 use crate::{
   account_names::{masked, masked_label, told_apart},
   agent_accounts::{read_usage, Key},
@@ -104,8 +105,8 @@ impl Workspace {
       .ghost()
       .small()
       .icon(Icon::empty().path("icons/gauge.svg").text_color(muted))
-      .tooltip("Usage")
-      .accessibility_label("Usage")
+      .tooltip(tr("Usage"))
+      .accessibility_label(tr("Usage"))
       .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
   }
 
@@ -141,7 +142,7 @@ impl Workspace {
   pub(super) fn render_limit_alert(&self, cx: &App) -> Option<AnyElement> {
     let limit = self.active_five_hours(cx)?;
     let alert = limit.alert()?;
-    let used = format!("5h limit {}%", limit.percent());
+    let used = trf("5h limit {}%", &[&limit.percent()]);
     let resets = (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at));
     // The whole text is under the pointer, since a narrow column cuts it short.
     let detail = SharedString::from([Some(used.clone()), resets.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "));
@@ -170,7 +171,7 @@ impl Workspace {
       // One entry for each sign-in. People are shown by their masked name, as in the box of a new conversation; an agent with
       // only its own sign-in needs no name to be told apart.
       let added: Vec<_> = agents.accounts.iter().filter(|account| account.agent == assistant.id).collect();
-      let accounts = std::iter::once((None, "Built-in")).chain(added.iter().map(|account| (Some(account.id.clone()), account.name.as_str())));
+      let accounts = std::iter::once((None, tr("Built-in"))).chain(added.iter().map(|account| (Some(account.id.clone()), account.name.as_str())));
       let (ids, labels): (Vec<_>, Vec<_>) = accounts
         .map(|(id, label)| {
           let person = self.account_names.get(&(assistant.id.clone(), id.clone()));
@@ -206,7 +207,7 @@ impl Workspace {
     let limits = self.usage_answers(cx);
     let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
     let width = window.rem_size() * 40.;
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Usage").width(width).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Usage")).width(width).p_5().child(view.clone()));
   }
 
   /// Asks for the limits of every account again now, as opening the window and its refresh button do.

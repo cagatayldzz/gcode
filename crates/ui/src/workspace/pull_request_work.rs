@@ -2,6 +2,7 @@
 //! conversation works again, and conflicts with the base are handed to the assistant to combine.
 
 use super::*;
+use crate::strings::{tr, trf};
 use crate::{chat::Chat, connections::credentials_for_repository};
 use ws_conversation::WorkBranch;
 
@@ -10,7 +11,7 @@ pub(super) fn listed(files: &[PathBuf]) -> String {
   let shown: Vec<String> = files.iter().take(3).map(|file| file.display().to_string()).collect();
   let further = files.len().saturating_sub(shown.len());
   if further > 0 {
-    format!("{} and {further} more", shown.join(", "))
+    trf("{} and {further} more", &[&(shown.join(", ")), &further])
   } else {
     shown.join(", ")
   }
@@ -69,11 +70,11 @@ impl Workspace {
               chat.update(cx, |chat, cx| chat.set_aside(true, cx));
             }
             if !moved.kept.is_empty() {
-              let said = format!("Left in the folder, since other edits overlap: {}", listed(&moved.kept));
+              let said = trf("Left in the folder, since other edits overlap: {}", &[&(listed(&moved.kept))]);
               window.push_notification(Notification::warning(said), cx);
             }
           }
-          Err(error) => window.push_notification(crate::failure(format!("The work stays in the folder. {error}")), cx),
+          Err(error) => window.push_notification(crate::failure(trf("The work stays in the folder. {error}", &[&error])), cx),
         }
         this.refresh_job_status(&project, cx);
         if let Some((target, number)) = merge {
@@ -114,7 +115,7 @@ impl Workspace {
             let mut message = message;
             if !moved.kept.is_empty() {
               let files = listed(&moved.kept);
-              window.push_notification(Notification::warning(format!("{} could not be brought back into: {files}", branch.name)), cx);
+              window.push_notification(Notification::warning(trf("{} could not be brought back into: {files}", &[&branch.name, &files])), cx);
               message = format!("{message}\n\n[These files lack the earlier changes of `{}`, since other edits overlap: {files}]", branch.name);
             }
             chat.update(cx, |chat, cx| {
@@ -140,7 +141,7 @@ impl Workspace {
     let chat = chat.downgrade();
     self.offer(
       said,
-      "Fix",
+      tr("Fix"),
       move |workspace, window, cx| {
         // The conversation may have been deleted while the notification stood there.
         if let Some(chat) = chat.upgrade() {
@@ -185,7 +186,7 @@ impl Workspace {
     let Some(branch) = conversation.open_branch().cloned() else { return };
     let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
     let accounts = self.settings.read(cx).accounts.clone();
-    window.push_notification(Notification::info(format!("Reading the conflicts of {}…", branch.name)), cx);
+    window.push_notification(Notification::info(trf("Reading the conflicts of {}…", &[&branch.name])), cx);
     self.run_branch_job(
       id,
       move || {
@@ -196,7 +197,7 @@ impl Workspace {
       },
       move |_, prepared, window, cx| {
         let Some((resolution, root)) = prepared else {
-          window.push_notification(Notification::info("There is no conflict any more. Merge the pull request again."), cx);
+          window.push_notification(Notification::info(tr("There is no conflict any more. Merge the pull request again.")), cx);
           return;
         };
         let message = request(&resolution, &root);
@@ -246,7 +247,9 @@ impl Workspace {
             let open = chat.read(cx).conversation.open_branch().cloned().and_then(|branch| Some((branch.pull_request?, branch)));
             match open.filter(|_| this.merges_by_itself(cx)) {
               Some((number, target)) => this.merge_request(chat, target, number, window, cx),
-              None => window.push_notification(Notification::success(format!("Fixed the conflicts of {done}. Merge the pull request again.")), cx),
+              None => {
+                window.push_notification(Notification::success(trf("Fixed the conflicts of {done}. Merge the pull request again.", &[&done])), cx)
+              }
             }
           }
           Err(error) => this.offer_fix(chat, error, window, cx),

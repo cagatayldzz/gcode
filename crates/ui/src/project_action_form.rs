@@ -1,6 +1,7 @@
 //! The dialog that adds or changes a project's action: its icon and name, and the command, typed or picked from the scripts the
 //! project already has.
 
+use crate::strings::tr;
 use crate::{
   components::{segmented, PickSegment, Segment},
   theme::FONT_SIZE_SM,
@@ -92,7 +93,7 @@ impl EventEmitter<ActionSaved> for ActionForm {}
 impl ActionForm {
   /// A form holding `action` (an empty one adds), offering `scripts` to choose a command from.
   pub fn new(action: ProjectAction, scripts: Vec<Script>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let name = cx.new(|cx| InputState::new(window, cx).placeholder("Test").default_value(action.name.clone()));
+    let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Test")).default_value(action.name.clone()));
     let command = cx.new(|cx| TextareaState::new(window, cx).rows(3).placeholder("bun test").default_value(action.command.clone()));
     // The list is long in a large project, so it is grouped under headings and can be searched.
     let choices: Vec<SelectGroup<ScriptChoice>> = group(&scripts)
@@ -124,7 +125,7 @@ impl ActionForm {
     let name = self.name.read(cx).value().trim().to_string();
     let command = self.command.read(cx).value().trim().to_string();
     if name.is_empty() || command.is_empty() {
-      window.push_notification(crate::failure("An action needs a name and a command."), cx);
+      window.push_notification(crate::failure(tr("An action needs a name and a command.")), cx);
       return;
     }
     cx.emit(ActionSaved(ProjectAction { name, icon: self.icon.clone(), command, right: self.right }));
@@ -134,7 +135,8 @@ impl ActionForm {
   /// The choice between the drawer under the conversation and the panel at the right.
   fn place_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let form = cx.entity();
-    let segments = vec![Segment { label: "Bottom", icon: "icons/panel-bottom.svg" }, Segment { label: "Right", icon: "icons/panel-right.svg" }];
+    let segments =
+      vec![Segment { label: tr("Bottom"), icon: "icons/panel-bottom.svg" }, Segment { label: tr("Right"), icon: "icons/panel-right.svg" }];
     let pick: PickSegment = Rc::new(move |position, cx| {
       form.update(cx, |form, cx| {
         form.right = position == 1;
@@ -149,7 +151,7 @@ impl ActionForm {
     let form = cx.entity();
     let chosen = self.icon.clone();
     Popover::new("action-icon")
-      .trigger(Button::new("action-icon-trigger").outline().icon(Icon::empty().path(action_icon(&chosen))).tooltip("Icon"))
+      .trigger(Button::new("action-icon-trigger").outline().icon(Icon::empty().path(action_icon(&chosen))).tooltip(tr("Icon")))
       .open(self.icons_open)
       .on_open_change(cx.listener(|this, open: &bool, _, cx| {
         this.icons_open = *open;
@@ -163,7 +165,7 @@ impl ActionForm {
             .h_16()
             .w_20()
             .selected(chosen == icon || (chosen.is_empty() && icon == "play"))
-            .child(v_flex().items_center().gap_1().child(Icon::empty().path(action_icon(icon)).size_4()).child(Label::new(label).text_xs()))
+            .child(v_flex().items_center().gap_1().child(Icon::empty().path(action_icon(icon)).size_4()).child(Label::new(tr(label)).text_xs()))
             .on_click(move |_, _, cx| {
               form.update(cx, |form, cx| {
                 form.icon = icon.to_string();
@@ -185,28 +187,29 @@ impl Render for ActionForm {
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
     v_flex()
       .gap_3()
-      .child(note("A command of this project, run from the card beside a conversation."))
+      .child(note(tr("A command of this project, run from the card beside a conversation.")))
       .child(
-        field("Name").child(h_flex().gap_2().child(self.icon_picker(cx)).child(div().flex_1().child(crate::components::soft_input(&self.name, cx)))),
+        field(tr("Name"))
+          .child(h_flex().gap_2().child(self.icon_picker(cx)).child(div().flex_1().child(crate::components::soft_input(&self.name, cx)))),
       )
       .child(
-        field("Command")
+        field(tr("Command"))
           .child(
             Select::new(&self.script)
-              .placeholder("Choose from the project's scripts…")
-              .search_placeholder("Search scripts…")
+              .placeholder(tr("Choose from the project's scripts…"))
+              .search_placeholder(tr("Search scripts…"))
               .disabled(self.scripts.is_empty()),
           )
           .child(crate::components::soft_textarea(&self.command, cx)),
       )
-      .child(field("Open in").child(self.place_picker(cx)))
+      .child(field(tr("Open in")).child(self.place_picker(cx)))
       .child(
         h_flex()
           .justify_end()
           .gap_2()
-          .child(Button::new("action-cancel").small().outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(Button::new("action-cancel").small().outline().label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
           .child(
-            Button::new("action-save").small().primary().label("Save action").on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+            Button::new("action-save").small().primary().label(tr("Save action")).on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
           ),
       )
   }

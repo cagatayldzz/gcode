@@ -3,6 +3,7 @@
 //! project of its own.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 /// The folder threads run in: an empty one in the data directory, so that an assistant there starts with no project's files.
 pub(crate) fn threads_dir() -> PathBuf {
@@ -23,7 +24,7 @@ impl Workspace {
   pub(super) fn archive_chat(&mut self, chat: Entity<crate::chat::Chat>, archived: bool, window: &mut Window, cx: &mut Context<Self>) {
     let before = chat.read(cx).conversation.archived;
     chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
-    let message = if archived { "Archived" } else { "Restored" };
+    let message = if archived { tr("Archived") } else { tr("Restored") };
     self.offer_undo(message.into(), (chat, before), window, cx);
   }
 
@@ -33,7 +34,7 @@ impl Workspace {
     let workspace = cx.weak_entity();
     let notification = Notification::success(message).id::<UndoOffer>().action(move |_, _, _| {
       let workspace = workspace.clone();
-      Button::new("navigator-undo").label("Undo").on_click(move |_, window, cx| {
+      Button::new("navigator-undo").label(tr("Undo")).on_click(move |_, window, cx| {
         let _ = workspace.update(cx, |this, cx| this.undo_navigator_change(window, cx));
       })
     });
@@ -121,7 +122,7 @@ impl Workspace {
   pub(super) fn new_thread_without_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let folder = threads_dir();
     if let Err(error) = std::fs::create_dir_all(&folder) {
-      window.push_notification(crate::failure(format!("Could not create the folder for threads: {error}")), cx);
+      window.push_notification(crate::failure(trf("Could not create the folder for threads: {error}", &[&error])), cx);
       return;
     }
     self.open_composer(folder, window, cx);

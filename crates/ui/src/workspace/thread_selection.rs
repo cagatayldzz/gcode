@@ -4,6 +4,7 @@
 use super::activity::Target;
 use super::combine_threads::{thread_title, MoveRequest};
 use super::*;
+use crate::strings::{tr, trf};
 use crate::{chat::Chat, ClearThreadSelection};
 use gpui_kit::component::{dialog::DialogFooter, menu::PopupMenuItem};
 
@@ -63,9 +64,9 @@ impl Render for MergeChoice {
 fn merge_problem(chats: &[Entity<Chat>], cx: &App) -> Option<&'static str> {
   let first = &chats.first()?.read(cx).conversation;
   if chats.iter().any(|chat| chat.read(cx).conversation.project != first.project) {
-    Some("different repositories")
+    Some(tr("different repositories"))
   } else if ws_git::repository_root(&first.folder).is_err() {
-    Some("no repository")
+    Some(tr("no repository"))
   } else {
     None
   }
@@ -82,7 +83,7 @@ pub(super) fn selection_menu(
   let count = chats.len();
   let problem = merge_problem(&chats, cx);
   let archived = chats.iter().all(|chat| chat.read(cx).conversation.archived);
-  let label = problem.map_or_else(|| "Merge threads…".to_string(), |problem| format!("Merge threads ({problem})"));
+  let label = problem.map_or_else(|| tr("Merge threads…").to_string(), |problem| trf("Merge threads ({problem})", &[&problem]));
   let (merging, merged) = (workspace.clone(), chats.clone());
   let (archiving, set_aside) = (workspace.clone(), chats.clone());
   let (removing, removed) = (workspace.clone(), chats);
@@ -95,12 +96,12 @@ pub(super) fn selection_menu(
     )
     .separator()
     .item(
-      PopupMenuItem::new(format!("{} {count} conversations", if archived { "Unarchive" } else { "Archive" }))
+      PopupMenuItem::new(trf("{} {count} conversations", &[&(if archived { tr("Unarchive") } else { tr("Archive") }), &count]))
         .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
         .on_click(move |_, _, cx| archiving.update(cx, |this, cx| this.archive_picked(&set_aside, !archived, cx))),
     )
     .item(
-      PopupMenuItem::new(format!("Delete {count} conversations"))
+      PopupMenuItem::new(trf("Delete {count} conversations", &[&count]))
         .icon(Icon::empty().path("icons/trash.svg"))
         .danger()
         .on_click(move |_, window, cx| removing.update(cx, |this, cx| this.confirm_remove_picked(removed.clone(), window, cx))),
@@ -178,15 +179,15 @@ impl Workspace {
   /// Asks once before deleting all of them.
   fn confirm_remove_picked(&mut self, chats: Vec<Entity<Chat>>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity();
-    let title: SharedString = format!("Delete {} conversations?", chats.len()).into();
+    let title: SharedString = trf("Delete {} conversations?", &[&chats.len()]).into();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chats) = (workspace.clone(), chats.clone());
       alert
         .centered_modal()
         .title(title.clone())
-        .description("Their messages are removed from this app. Files the assistant changed stay.")
+        .description(tr("Their messages are removed from this app. Files the assistant changed stay."))
         .confirm()
-        .ok_text("Delete")
+        .ok_text(tr("Delete"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| {
@@ -211,10 +212,10 @@ impl Workspace {
       .map(|chat| {
         let conversation = &chat.read(cx).conversation;
         let branch = conversation.open_branch().map_or_else(
-          || "No branch yet".to_string(),
+          || tr("No branch yet").to_string(),
           |branch| match branch.pull_request {
-            Some(number) => format!("{} (pull request #{number})", branch.name),
-            None if branch.pushed => format!("{} (pushed)", branch.name),
+            Some(number) => trf("{} (pull request #{number})", &[&branch.name, &number]),
+            None if branch.pushed => trf("{} (pushed)", &[&branch.name]),
             None => branch.name.clone(),
           },
         );
@@ -227,8 +228,8 @@ impl Workspace {
     let workspace = cx.entity();
     window.open_dialog(cx, move |dialog, _, _| {
       let (workspace, chats, chosen) = (workspace.clone(), chats.clone(), choice.clone());
-      let cancel = Button::new("merge-cancel").label("Cancel").primary().on_click(|_, window, cx| window.close_dialog(cx));
-      let next = Button::new("merge-continue").label("Continue").on_click(move |_, window, cx| {
+      let cancel = Button::new("merge-cancel").label(tr("Cancel")).primary().on_click(|_, window, cx| window.close_dialog(cx));
+      let next = Button::new("merge-continue").label(tr("Continue")).on_click(move |_, window, cx| {
         window.close_dialog(cx);
         let keep = chosen.read(cx).keep.clone();
         workspace.update(cx, |this, cx| this.merge_threads(chats.clone(), keep, window, cx));
@@ -236,7 +237,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title("Merge threads: which one remains?")
+        .title(tr("Merge threads: which one remains?"))
         .p_5()
         .child(choice.clone())
         .footer(DialogFooter::new().child(cancel).child(next))
@@ -271,11 +272,11 @@ impl Workspace {
       .or_else(|| chats.iter().find_map(|chat| chat.read(cx).conversation.open_branch().map(|branch| branch.base.clone())))
       .or_else(|| ws_git::checked_out_branch(&folder));
     let Some(base) = base else {
-      return window.push_notification(crate::failure("Open a Git repository with a branch checked out first."), cx);
+      return window.push_notification(crate::failure(tr("Open a Git repository with a branch checked out first.")), cx);
     };
     if self.combining.is_some() {
-      return window.push_notification(Notification::info("Finish or cancel the move that waits for its conflicts first."), cx);
+      return window.push_notification(Notification::info(tr("Finish or cancel the move that waits for its conflicts first.")), cx);
     }
-    self.prepare_move(MoveRequest { keep, others: chats, target, base, ask_assistant: true, action: "Merge threads" }, window, cx);
+    self.prepare_move(MoveRequest { keep, others: chats, target, base, ask_assistant: true, action: tr("Merge threads") }, window, cx);
   }
 }

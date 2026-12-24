@@ -3,6 +3,7 @@
 use super::preview_types::{ImagePreview, PreviewFormat};
 use super::{is_markdown, EditorPanel};
 use crate::markdown_safety;
+use crate::strings::{tr, trf};
 use crate::structured_view::StructuredView;
 use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -37,8 +38,8 @@ impl EditorPanel {
         .xsmall()
         .cursor_pointer()
         .icon(IconName::TriangleAlert)
-        .label(format!("{errors} · {warnings}"))
-        .tooltip(format!("{errors} errors, {warnings} warnings"))
+        .label(trf("{errors} · {warnings}", &[&errors, &warnings]))
+        .tooltip(trf("{errors} errors, {warnings} warnings", &[&errors, &warnings]))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleProblems), cx))
     })
   }
@@ -46,7 +47,7 @@ impl EditorPanel {
   /// The cursor, indentation, encoding, line endings and language of the file in front, at the right of the path above it.
   pub(super) fn render_file_facts(&self, cx: &mut Context<Self>) -> Option<Div> {
     let facts = self.file_facts(cx)?;
-    let indentation = format!("{}: {}", if facts.hard_tabs { "Tab Size" } else { "Spaces" }, facts.tab_size);
+    let indentation = format!("{}: {}", if facts.hard_tabs { tr("Tab Size") } else { tr("Spaces") }, facts.tab_size);
     Some(
       gpui_kit::component::h_flex()
         .flex_none()
@@ -63,8 +64,8 @@ impl EditorPanel {
             .ghost()
             .xsmall()
             .cursor_pointer()
-            .label(format!("Ln {}, Col {}", facts.line, facts.column))
-            .tooltip("Go to line")
+            .label(trf("Ln {}, Col {}", &[&facts.line, &facts.column]))
+            .tooltip(tr("Go to line"))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::GoToLine), cx)),
         )
         .child(indentation)
@@ -80,7 +81,7 @@ impl EditorPanel {
     let preview = self.files.get(&path).filter(|_| shown).map(|file| {
       let text = file.state.read(cx).text();
       if text.len() > markdown_safety::PREVIEW_LIMIT {
-        let note = "This document is too large to preview (512 KB limit).";
+        let note = tr("This document is too large to preview (512 KB limit).");
         return Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child(note))).into_any_element();
       }
       let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -99,14 +100,14 @@ impl EditorPanel {
         })
         .into_any_element()
     });
-    let toggle = Button::new("toggle-markdown-preview").ghost().small().label(if shown { "Hide Preview" } else { "Preview" }).on_click(cx.listener(
-      move |this, _, _, cx| {
+    let toggle = Button::new("toggle-markdown-preview").ghost().small().label(if shown { tr("Hide Preview") } else { tr("Preview") }).on_click(
+      cx.listener(move |this, _, _, cx| {
         if !this.markdown_preview.remove(&path) {
           this.markdown_preview.insert(path.clone());
         }
         cx.notify();
-      },
-    ));
+      }),
+    );
     let body = div()
       .flex()
       .size_full()
@@ -126,8 +127,8 @@ impl EditorPanel {
     cx: &mut Context<Self>,
   ) -> (AnyElement, AnyElement) {
     let view = self.structured_preview.get(&path).cloned();
-    let name = if format == ws_index::structured::Format::Json { "Tree" } else { "Table" };
-    let label = if view.is_some() { format!("Hide {name}") } else { name.to_string() };
+    let name = if format == ws_index::structured::Format::Json { tr("Tree") } else { tr("Table") };
+    let label = if view.is_some() { trf("Hide {name}", &[&name]) } else { name.to_string() };
     let toggle = Button::new("toggle-structured-preview").ghost().small().label(label).on_click(cx.listener(move |this, _, _, cx| {
       if this.structured_preview.remove(&path).is_none() {
         if let Some(state) = this.buffer_state(&path) {
@@ -150,7 +151,7 @@ impl EditorPanel {
 /// The name of a file's language as the path row shows it.
 pub(super) fn language_label(path: &Path) -> &'static str {
   if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("jsonc")) {
-    return "JSON with Comments";
+    return tr("JSON with Comments");
   }
   match language_for(path) {
     "rust" => "Rust",
@@ -187,12 +188,12 @@ pub(super) fn language_label(path: &Path) -> &'static str {
     "julia" => "Julia",
     "ocaml" | "ocaml_interface" => "OCaml",
     "php" => "PHP",
-    "regex" => "Regular Expression",
+    "regex" => tr("Regular Expression"),
     "ruby" => "Ruby",
     "scala" => "Scala",
     "verilog" => "Verilog",
     "wgsl" => "WGSL",
-    _ => "Plain Text",
+    _ => tr("Plain Text"),
   }
 }
 
@@ -215,8 +216,8 @@ impl Render for EditorPanel {
           .header(
             EmptyHeader::new()
               .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::new(IconName::File)))
-              .title(EmptyTitle::new().child("No file open"))
-              .description(EmptyDescription::new().child("Choose a file in the Explorer.")),
+              .title(EmptyTitle::new().child(tr("No file open")))
+              .description(EmptyDescription::new().child(tr("Choose a file in the Explorer."))),
           )
           .into_any_element(),
         Some(path) => {
@@ -229,12 +230,14 @@ impl Render for EditorPanel {
             Some(ImagePreview::Model(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Hex(viewer)) => viewer.clone().into_any_element(),
             Some(ImagePreview::Loading { .. }) => {
-              Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child("Loading preview…"))).into_any_element()
+              Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child(tr("Loading preview…")))).into_any_element()
             }
             Some(ImagePreview::Failed(error)) => Empty::new()
               .size_full()
               .header(
-                EmptyHeader::new().title(EmptyTitle::new().child("Preview unavailable")).description(EmptyDescription::new().child(error.clone())),
+                EmptyHeader::new()
+                  .title(EmptyTitle::new().child(tr("Preview unavailable")))
+                  .description(EmptyDescription::new().child(error.clone())),
               )
               .into_any_element(),
             None => self.files.get(path).map_or_else(
@@ -312,7 +315,7 @@ impl Render for EditorPanel {
               Button::new("toggle-svg-preview")
                 .ghost()
                 .small()
-                .label(if show_source { "Preview" } else { "Source" })
+                .label(if show_source { tr("Preview") } else { tr("Source") })
                 .on_click(cx.listener(move |this, _, window, cx| {
                   if this.svg_source.remove(&path) {
                     this.load_image(path.clone(), PreviewFormat::Svg, cx);

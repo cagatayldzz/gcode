@@ -1,5 +1,6 @@
 //! Attaching a picture from the clipboard to a message: what is on it, and the copy in the data directory the message names.
 
+use crate::strings::{tr, trf};
 use gpui_kit::{App, ClipboardEntry, ClipboardItem, ImageFormat, Task};
 use std::path::{Path, PathBuf};
 
@@ -68,19 +69,19 @@ pub(crate) fn keep(pasted: Pasted, cx: &App) -> Task<Result<Vec<PathBuf>, String
 
 /// A copy of a picture file, so that the message does not depend on a file that may be temporary.
 fn keep_file(file: &Path, folder: &Path) -> Result<PathBuf, String> {
-  let size = std::fs::metadata(file).map_err(|error| format!("Could not read the pasted image: {error}"))?.len();
+  let size = std::fs::metadata(file).map_err(|error| trf("Could not read the pasted image: {error}", &[&error]))?.len();
   if size > MAX_BYTES {
-    return Err("The pasted image is larger than 16 MB.".into());
+    return Err(tr("The pasted image is larger than 16 MB.").into());
   }
-  crate::mentions::keep_copy(file, folder).map_err(|error| format!("Could not keep the pasted image: {error}"))
+  crate::mentions::keep_copy(file, folder).map_err(|error| trf("Could not keep the pasted image: {error}", &[&error]))
 }
 
 /// Writes a picture from the clipboard, as PNG when its own format is one an assistant does not read.
 fn keep_bytes(format: ImageFormat, bytes: Vec<u8>, folder: &Path) -> Result<PathBuf, String> {
   if bytes.len() as u64 > MAX_BYTES * 4 {
-    return Err("The pasted image is larger than 16 MB.".into());
+    return Err(tr("The pasted image is larger than 16 MB.").into());
   }
-  let unreadable = |error: image::ImageError| format!("Could not read the pasted image: {error}");
+  let unreadable = |error: image::ImageError| trf("Could not read the pasted image: {error}", &[&error]);
   let (extension, bytes) = match format {
     ImageFormat::Png => ("png", bytes),
     ImageFormat::Jpeg => ("jpg", bytes),
@@ -92,15 +93,15 @@ fn keep_bytes(format: ImageFormat, bytes: Vec<u8>, folder: &Path) -> Result<Path
       image::load_from_memory(&bytes).map_err(unreadable)?.write_to(&mut png, image::ImageFormat::Png).map_err(unreadable)?;
       ("png", png.into_inner())
     }
-    _ => return Err("The pasted image is in a format that cannot be attached.".into()),
+    _ => return Err(tr("The pasted image is in a format that cannot be attached.").into()),
   };
   if bytes.is_empty() || bytes.len() as u64 > MAX_BYTES {
-    return Err("The pasted image is empty or larger than 16 MB.".into());
+    return Err(tr("The pasted image is empty or larger than 16 MB.").into());
   }
   let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
   let path = folder.join(format!("{stamp}-pasted.{extension}"));
   std::fs::create_dir_all(folder)
     .and_then(|()| ws_storage::write_private(&path, &bytes))
-    .map_err(|error| format!("Could not keep the pasted image: {error}"))?;
+    .map_err(|error| trf("Could not keep the pasted image: {error}", &[&error]))?;
   Ok(path)
 }

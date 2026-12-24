@@ -4,6 +4,7 @@ use super::{
   render_panels, DraggedLogEdge, GitView, NoDragPreview, SidebarTab, Workspace, ACTIVITY_LOG_MAX_HEIGHT, ACTIVITY_LOG_MIN_HEIGHT, PROJECT_RAIL_WIDTH,
   TITLE_BAR_INSET, TOOLBAR_HEIGHT,
 };
+use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -38,8 +39,8 @@ impl Render for Workspace {
         .child(
           EmptyHeader::new()
             .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Spinner::new()))
-            .title(EmptyTitle::new().child("Cloning repository"))
-            .description(EmptyDescription::new().child("The project will open when the clone is complete.")),
+            .title(EmptyTitle::new().child(tr("Cloning repository")))
+            .description(EmptyDescription::new().child(tr("The project will open when the clone is complete."))),
         )
         .into_any_element()
     } else if switching {
@@ -63,17 +64,17 @@ impl Render for Workspace {
       let changed = self.git.as_ref().map_or(0, Summary::changed);
       let (title, description): (_, SharedString) = if let Some(error) = self.git.as_ref().and_then(|git| git.status_error.clone()) {
         // The read failed: an empty list is not a clean tree.
-        ("Git status unavailable", error.into())
+        (tr("Git status unavailable"), error.into())
       } else if changed == 0 {
         let description = match self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.ahead > 0) {
           Some(sync) => {
-            format!("{} local commit{} ready to push to {}.", sync.ahead, if sync.ahead == 1 { " is" } else { "s are" }, sync.remote).into()
+            trf("{} local commit{s} ready to push to {}.", &[&sync.ahead, &(if sync.ahead == 1 { " is" } else { "s are" }), &sync.remote]).into()
           }
-          None => "The working tree has no uncommitted changes.".into(),
+          None => tr("The working tree has no uncommitted changes.").into(),
         };
-        ("No local changes", description)
+        (tr("No local changes"), description)
       } else {
-        ("Select a changed file", "Choose a file in Changes to preview its diff.".into())
+        (tr("Select a changed file"), tr("Choose a file in Changes to preview its diff.").into())
       };
       Empty::new()
         .size_full()
@@ -90,7 +91,7 @@ impl Render for Workspace {
         .child(
           EmptyHeader::new()
             .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path("icons/git-compare.svg")))
-            .title(EmptyTitle::new().child("Select a change to see its diff")),
+            .title(EmptyTitle::new().child(tr("Select a change to see its diff"))),
         )
         .into_any_element()
     } else if let Some(side) = self.file_actions.visible_side(cx) {
@@ -171,7 +172,7 @@ impl Render for Workspace {
           Button::new("no-project-choose")
             .primary()
             .icon(Icon::empty().path("icons/folder-open.svg"))
-            .label("Choose a project")
+            .label(tr("Choose a project"))
             .on_click(cx.listener(|this, _, window, cx| this.set_projects_menu(true, window, cx))),
         )
         .into_any_element()
@@ -566,7 +567,7 @@ impl Render for Workspace {
                   Button::new("leave-zen")
                     .ghost()
                     .xsmall()
-                    .label("Leave Zen Mode")
+                    .label(tr("Leave Zen Mode"))
                     .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
                 )
               } else {

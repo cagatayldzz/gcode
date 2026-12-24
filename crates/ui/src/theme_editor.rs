@@ -1,6 +1,7 @@
 //! The custom color editor: a field for each color of one appearance, a warning where text becomes hard to read, and import and
 //! export of theme files.
 
+use crate::strings::{tr, trf};
 use crate::{
   components::{feedback, soft_input, Feedback},
   settings::{SettingsModel, Store},
@@ -65,18 +66,18 @@ impl ThemeEditor {
       } else if is_color(&value) {
         colors.insert(key, value);
       } else {
-        self.notice = Some((Feedback::Error, format!("{token}: write a color like #1f2328, or leave it empty.").into()));
+        self.notice = Some((Feedback::Error, trf("{token}: write a color like #1f2328, or leave it empty.", &[&token]).into()));
         return cx.notify();
       }
     }
     self.store(colors, cx);
-    self.notice = Some((Feedback::Success, "Applied.".into()));
+    self.notice = Some((Feedback::Success, tr("Applied.").into()));
     cx.notify();
   }
 
   /// Choose a theme file and use its colors.
   fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Import".into()) });
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Import").into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(file) = paths.into_iter().next() else { return };
@@ -84,7 +85,7 @@ impl ThemeEditor {
         .background_spawn(async move {
           // A theme file is a few hundred bytes.
           if std::fs::metadata(&file).map_err(|error| error.to_string())?.len() > 64 * 1024 {
-            return Err("This file is too large to be a theme.".to_string());
+            return Err(tr("This file is too large to be a theme.").to_string());
           }
           import_theme(&std::fs::read_to_string(&file).map_err(|error| error.to_string())?)
         })
@@ -94,7 +95,7 @@ impl ThemeEditor {
           Ok(colors) => {
             this.store(colors, cx);
             this.fill(window, cx);
-            this.notice = Some((Feedback::Success, "The theme was imported.".into()));
+            this.notice = Some((Feedback::Success, tr("The theme was imported.").into()));
           }
           Err(error) => this.notice = Some((Feedback::Error, error.into())),
         }
@@ -114,8 +115,8 @@ impl ThemeEditor {
       let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
       let _ = this.update(cx, |this, cx| {
         this.notice = Some(match written {
-          Ok(()) => (Feedback::Success, "The theme was saved.".into()),
-          Err(error) => (Feedback::Error, format!("Could not write the theme: {error}").into()),
+          Ok(()) => (Feedback::Success, tr("The theme was saved.").into()),
+          Err(error) => (Feedback::Error, trf("Could not write the theme: {error}", &[&error]).into()),
         });
         cx.notify();
       });
@@ -132,7 +133,9 @@ impl Render for ThemeEditor {
     let weak: Vec<String> = contrast_of(preferences.palette, self.dark, &preferences.theme_colors)
       .into_iter()
       .filter(|(_, ratio, least)| ratio < least)
-      .map(|(name, ratio, least)| format!("Hard to read: {name} ({ratio:.1}, needs {least:.1})."))
+      .map(|(name, ratio, least)| {
+        trf("Hard to read: {name} ({ratio:.1}, needs {least:.1}).", &[&name, &format_args!("{:.1}", ratio), &format_args!("{:.1}", least)])
+      })
       .collect();
     let rows = self.fields.iter().zip(THEME_TOKENS).map(|(field, token)| {
       let shown = default_color(preferences.palette, self.dark, token, &preferences.theme_colors);
@@ -144,8 +147,8 @@ impl Render for ThemeEditor {
     });
     v_flex()
       .gap_2()
-      .child(h_flex().gap_2().child(Label::new("Dark appearance")).child(
-        Switch::new("theme-editor-dark").accessibility_label("Dark theme").checked(self.dark).on_click(cx.listener(
+      .child(h_flex().gap_2().child(Label::new(tr("Dark appearance"))).child(
+        Switch::new("theme-editor-dark").accessibility_label(tr("Dark theme")).checked(self.dark).on_click(cx.listener(
           |this, value: &bool, window, cx| {
             this.dark = *value;
             this.notice = None;
@@ -154,24 +157,28 @@ impl Render for ThemeEditor {
           },
         )),
       ))
-      .child(Label::new("An empty field uses the built-in color.").text_size(FONT_SIZE_SM).text_color(muted))
+      .child(Label::new(tr("An empty field uses the built-in color.")).text_size(FONT_SIZE_SM).text_color(muted))
       .child(v_flex().id("theme-colors").gap_1().max_h_80().overflow_y_scroll().children(rows))
       .children(weak.into_iter().map(|text| feedback(Feedback::Error, text, cx)))
       .children(self.notice.clone().map(|(kind, text)| feedback(kind, text, cx)))
       .child(
         h_flex()
           .gap_2()
-          .child(Button::new("theme-import").ghost().small().label("Import…").on_click(cx.listener(|this, _, window, cx| this.import(window, cx))))
-          .child(Button::new("theme-export").ghost().small().label("Export…").on_click(cx.listener(|this, _, window, cx| this.export(window, cx))))
-          .child(Button::new("theme-reset").ghost().small().label("Reset All").on_click(cx.listener(|this, _, window, cx| {
+          .child(
+            Button::new("theme-import").ghost().small().label(tr("Import…")).on_click(cx.listener(|this, _, window, cx| this.import(window, cx))),
+          )
+          .child(
+            Button::new("theme-export").ghost().small().label(tr("Export…")).on_click(cx.listener(|this, _, window, cx| this.export(window, cx))),
+          )
+          .child(Button::new("theme-reset").ghost().small().label(tr("Reset All")).on_click(cx.listener(|this, _, window, cx| {
             this.store(ThemeColors::new(), cx);
             this.fill(window, cx);
-            this.notice = Some((Feedback::Success, "The built-in colors are back.".into()));
+            this.notice = Some((Feedback::Success, tr("The built-in colors are back.").into()));
             cx.notify();
           })))
           .child(div().flex_1())
-          .child(Button::new("theme-close").small().label("Close").on_click(|_, window, cx| window.close_dialog(cx)))
-          .child(Button::new("theme-apply").primary().small().label("Apply").on_click(cx.listener(|this, _, _, cx| this.apply(cx)))),
+          .child(Button::new("theme-close").small().label(tr("Close")).on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(Button::new("theme-apply").primary().small().label(tr("Apply")).on_click(cx.listener(|this, _, _, cx| this.apply(cx)))),
       )
   }
 }

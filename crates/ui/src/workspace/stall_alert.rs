@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::chat::Chat;
+use crate::strings::trf;
 
 /// Shows a notification of the system; a file of its own, built in here.
 #[cfg(target_os = "macos")]
@@ -16,7 +17,7 @@ impl Workspace {
   /// Raises a notification in the window, and one of the system while the window is not the active one.
   pub(super) fn tell_stalled(&mut self, chat: &Entity<Chat>, step: &str, window: &mut Window, cx: &mut Context<Self>) {
     let title = crate::mentions::readable_title(&chat.read(cx).conversation.title);
-    let message = format!("No progress in \"{title}\". Open it to keep waiting or to stop the step.");
+    let message = trf("No progress in \"{title}\". Open it to keep waiting or to stop the step.", &[&title]);
     window.push_notification(Notification::warning(message.clone()), cx);
     if !window.is_window_active() {
       notify_system(format!("{message}\n{step}"), cx);

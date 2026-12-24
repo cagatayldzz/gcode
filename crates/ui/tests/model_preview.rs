@@ -1,5 +1,11 @@
 //! Checks GLB loading and rendered previews using model data constructed in the test.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/model_preview.rs"]
 mod model_preview;
 

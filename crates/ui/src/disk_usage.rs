@@ -1,6 +1,7 @@
 //! The disk usage of the projects folder in Settings: what each project takes, how much of it a build generates again, and the
 //! button that removes those folders.
 
+use crate::strings::{tr, trf};
 use crate::{
   components::{display_path, size_label, CenteredModal as _},
   settings::SettingsModel,
@@ -97,7 +98,7 @@ impl DiskUsage {
     if folders == 0 {
       return;
     }
-    let title = SharedString::from(format!("Remove {folders} generated folder(s), {}?", size_label(bytes)));
+    let title = SharedString::from(trf("Remove {folders} generated folder(s), {}?", &[&folders, &size_label(bytes)]));
     let list = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (list, projects) = (list.clone(), projects.clone());
@@ -105,10 +106,10 @@ impl DiskUsage {
         .centered_modal()
         .title(title.clone())
         .description(
-          "Only folders that a build creates again (target, node_modules, dist…) and that Git ignores are removed. Your source files are not touched. The next build takes longer.",
+          tr("Only folders that a build creates again (target, node_modules, dist…) and that Git ignores are removed. Your source files are not touched. The next build takes longer."),
         )
         .confirm()
-        .ok_text("Remove")
+        .ok_text(tr("Remove"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           // Only the confirmed press removes anything.
@@ -146,9 +147,9 @@ impl DiskUsage {
           }
           this.results.sort_by_key(|usage| Reverse(usage.total));
           this.cleaning = false;
-          window.push_notification(Notification::info(format!("Freed {}.", size_label(freed))), cx);
+          window.push_notification(Notification::info(trf("Freed {}.", &[&size_label(freed)])), cx);
           if !failed.is_empty() {
-            window.push_notification(crate::failure(format!("Kept: {}", failed.join("; "))), cx);
+            window.push_notification(crate::failure(trf("Kept: {}", &[&(failed.join("; "))])), cx);
           }
           cx.notify();
         })
@@ -180,18 +181,18 @@ impl DiskUsage {
       .items_center()
       .child(
         v_flex().flex_1().min_w_0().gap_0p5().child(Label::new(name).font_weight(FontWeight::MEDIUM)).child(
-          Label::new(if detail.is_empty() { SharedString::from("Nothing to clean") } else { detail.into() })
+          Label::new(if detail.is_empty() { SharedString::from(tr("Nothing to clean")) } else { detail.into() })
             .text_size(FONT_SIZE_SM)
             .text_color(palette.text_secondary),
         ),
       )
       .child(v_flex().items_end().child(Label::new(size_label(usage.total))).when(reclaimable > 0, |column| {
-        column.child(Label::new(format!("{}% can go", (share * 100.).round())).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+        column.child(Label::new(trf("{}% can go", &[&((share * 100.).round())])).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
       }))
       .child(div().w_40().flex_none().when(reclaimable > 0, |cell| {
         cell.child(
           Button::new(SharedString::from(format!("disk-clean-{}", usage.root.display())))
-            .label(format!("Clean {}", size_label(reclaimable)))
+            .label(trf("Clean {}", &[&size_label(reclaimable)]))
             .small()
             .outline()
             .disabled(self.cleaning || self.progress.is_some())
@@ -210,17 +211,14 @@ impl Render for DiskUsage {
     let reclaimable: u64 = self.results.iter().map(Usage::reclaimable).sum();
     let scanning = self.progress.is_some();
     let status: SharedString = match (self.progress, &self.root) {
-      (Some((done, count)), _) => format!("Measuring… {done} of {count} projects").into(),
-      (None, Some(root)) if !self.results.is_empty() => format!(
+      (Some((done, count)), _) => trf("Measuring… {done} of {count} projects", &[&done, &count]).into(),
+      (None, Some(root)) if !self.results.is_empty() => trf(
         "{} in {} projects of {}; {} can be generated again.",
-        size_label(total),
-        self.results.len(),
-        display_path(root),
-        size_label(reclaimable)
+        &[&size_label(total), &self.results.len(), &display_path(root), &size_label(reclaimable)],
       )
       .into(),
-      (None, Some(root)) => format!("No project folders in {}.", display_path(root)).into(),
-      (None, None) => "Measure what each project takes and how much of it a build generates again.".into(),
+      (None, Some(root)) => trf("No project folders in {}.", &[&display_path(root)]).into(),
+      (None, None) => tr("Measure what each project takes and how much of it a build generates again.").into(),
     };
     let rows: Vec<_> = self.results.clone();
     let all = self.results.iter().filter(|usage| !usage.artifacts.is_empty()).cloned().collect::<Vec<_>>();
@@ -234,12 +232,12 @@ impl Render for DiskUsage {
             v_flex()
               .flex_1()
               .min_w_0()
-              .child(Label::new("Disk usage").font_weight(FontWeight::SEMIBOLD))
+              .child(Label::new(tr("Disk usage")).font_weight(FontWeight::SEMIBOLD))
               .child(Label::new(status).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
           )
           .child(
             Button::new("disk-scan")
-              .label(if self.root.is_some() { "Measure again" } else { "Measure" })
+              .label(if self.root.is_some() { tr("Measure again") } else { tr("Measure") })
               .icon(Icon::empty().path("icons/folder-sync.svg"))
               .small()
               .outline()
@@ -249,7 +247,7 @@ impl Render for DiskUsage {
           .when(reclaimable > 0, |bar| {
             bar.child(
               Button::new("disk-clean-all")
-                .label(format!("Clean all ({})", size_label(reclaimable)))
+                .label(trf("Clean all ({})", &[&size_label(reclaimable)]))
                 .icon(Icon::empty().path("icons/trash.svg"))
                 .small()
                 .outline()

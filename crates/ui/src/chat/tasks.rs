@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::components::status_mark;
+use crate::strings::tr;
 
 /// One related conversation as the details list it.
 #[derive(Clone, PartialEq)]
@@ -48,20 +49,19 @@ impl Chat {
     let section = v_flex().p_1p5().border_t_1().border_color(colors(cx).border);
     // A task hands out none of its own, which keeps the number of assistants at work bounded.
     if let Some(parent) = &self.task_parent {
-      return section.child(heading("Delegated from")).child(Self::task_row("task-parent", parent, cx));
+      return section.child(heading(tr("Delegated from"))).child(Self::task_row("task-parent", parent, cx));
     }
     let add = Button::new("task-delegate")
       .ghost()
       .small()
       .icon(IconName::Plus)
-      .tooltip("Delegate a task")
+      .tooltip(tr("Delegate a task"))
       .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Delegate)));
-    let stop = self
-      .tasks
-      .iter()
-      .any(|task| task.unfinished)
-      .then(|| Button::new("task-stop-all").ghost().small().label("Stop all").on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::StopTasks))));
+    let stop =
+      self.tasks.iter().any(|task| task.unfinished).then(|| {
+        Button::new("task-stop-all").ghost().small().label(tr("Stop all")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::StopTasks)))
+      });
     let rows: Vec<AnyElement> = self.tasks.iter().map(|task| Self::task_row("task", task, cx)).collect();
-    section.child(heading("Tasks").children(stop).child(add)).children(rows)
+    section.child(heading(tr("Tasks")).children(stop).child(add)).children(rows)
   }
 }

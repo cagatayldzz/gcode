@@ -1,5 +1,11 @@
 //! Checks comment edits and selection mapping for line and block comment syntax.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/line_comments.rs"]
 mod line_comments;
 

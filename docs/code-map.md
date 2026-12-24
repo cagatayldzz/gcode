@@ -142,6 +142,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 
 | File | Owns |
 | --- | --- |
+| `strings.rs`, `locales/` | the language layer: `tr`, `trf`, `trn` and one translation file per language ([Localization](./localization.md)) |
 | `editor.rs` | `EditorPanel`: its state, tabs and the editor cache |
 | `editor/opening.rs`, `editor/editing.rs` | opening files and previews; editing commands and unsaved state |
 | `editor/tab_strip.rs`, `editor/view.rs` | the tab strip and breadcrumb; drawing the document and its previews |
@@ -235,6 +236,7 @@ that file. The cost shown in a conversation is only what the program reports.
 | a Git operation | `crates/git/src/` — a module per concern (`status`, `diff`, `worktree_edit`, `command`, `remote`, `inspect`, `history`, …) re-exported by `lib.rs`; add a test in `crates/git/tests/`, then wire it in `workspace/` |
 | a Settings page | `crates/ui/src/settings_window.rs`, and `crates/storage/src/preferences.rs` for the stored value |
 | colors | `crates/ui/src/theme.rs` |
+| a translation | `crates/ui/locales/` and [Localization](./localization.md) |
 | the product's name, bundle id or environment prefix | `product.toml` (nowhere else) |
 | a language's highlighting | `crates/ui/src/syntax.rs`, and `crates/ui/src/editor.rs` (`language_for`) |
 | a file gCode saves | `crates/storage/src/` and [Persistence](./persistence.md) |

@@ -75,6 +75,7 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Terminals](./terminal.md) · [Session host](./session-host.md) · [Git](./git.md) · [Editor & performance](./editor.md)
 - [Hosting & accounts](./hosting.md) · [Commit messages](./commit-messages.md) · [Updates](./updates.md) · [Extensions](./extensions.md)
 - [Persistence](./persistence.md) — every file gCode writes
+- [Localization](./localization.md) — the language layer and how to add a language
 - [Release profile](./release-profile.md) — measured size and build time of the release settings
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
 - [Forge compiler evaluation](./forge.md) — an experimental release compiler, not used by releases

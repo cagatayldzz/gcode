@@ -1,6 +1,7 @@
 //! The terminals that are running something, in every project: what runs, for how long, and the last line it printed. The list
 //! follows the terminals while it is open, and each command can be stopped here.
 
+use crate::strings::{tr, trf};
 use crate::{
   terminal::Terminal,
   theme::{FONT_SIZE, FONT_SIZE_SM},
@@ -60,10 +61,10 @@ impl RunningCommands {
             this.child(div().font_family(mono).text_size(FONT_SIZE_SM).text_color(muted).whitespace_nowrap().overflow_hidden().child(line))
           }),
       )
-      .child(Button::new(("stop-command", id)).small().label("Stop").on_click(move |_, _, cx| stop.read(cx).interrupt()))
-      .child(Button::new(("force-quit-command", id)).small().label("Force quit").on_click(move |_, window, cx| {
+      .child(Button::new(("stop-command", id)).small().label(tr("Stop")).on_click(move |_, _, cx| stop.read(cx).interrupt()))
+      .child(Button::new(("force-quit-command", id)).small().label(tr("Force quit")).on_click(move |_, window, cx| {
         if let Err(error) = quit.read(cx).terminate() {
-          window.push_notification(crate::failure(format!("Could not end the terminal: {error}")), cx);
+          window.push_notification(crate::failure(trf("Could not end the terminal: {error}", &[&error])), cx);
         }
       }))
   }
@@ -91,7 +92,7 @@ impl Render for RunningCommands {
     v_flex()
       .max_h_96()
       .overflow_y_scrollbar()
-      .when(rows.is_empty(), |this| this.child(Label::new("Every command has ended.").text_color(cx.theme().muted_foreground)))
+      .when(rows.is_empty(), |this| this.child(Label::new(tr("Every command has ended.")).text_color(cx.theme().muted_foreground)))
       .children(rows)
   }
 }

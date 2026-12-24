@@ -1,6 +1,7 @@
 //! The dialog of a long job an extension asked for (see `ws_extensions::Task`): the user agrees first, then follows its progress and
 //! its details, answers its questions, and may cancel. The job runs on a thread of its own and talks to the dialog through messages.
 
+use crate::strings::{tr, trf};
 use futures::{channel::mpsc, StreamExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -243,11 +244,11 @@ impl TaskDialog {
           .flex_1()
           .min_w_0()
           .gap_1()
-          .child(Label::new(name).font_weight(FontWeight::MEDIUM).when(!done && !current, |label| label.text_color(muted)))
-          .child(div().text_sm().text_color(muted).child(detail))
+          .child(Label::new(tr(&name).to_string()).font_weight(FontWeight::MEDIUM).when(!done && !current, |label| label.text_color(muted)))
+          .child(div().text_sm().text_color(muted).child(tr(&detail).to_string()))
           .when(current && working, |step| {
             step
-              .when(!self.step.is_empty(), |step| step.child(div().text_sm().child(self.step.clone())))
+              .when(!self.step.is_empty(), |step| step.child(div().text_sm().child(tr(&self.step).to_string())))
               .child(match self.percent {
                 Some(percent) => Progress::new("task-progress").value(percent),
                 None => Progress::new("task-progress").loading(true),
@@ -275,18 +276,18 @@ impl Render for TaskDialog {
     let steps = self.task.steps();
     let listed = !steps.is_empty();
     let status: SharedString = match &self.phase {
-      Phase::Asking => self.task.intro().into(),
-      Phase::Running if listed => format!("Step {} of {}", self.reached + 1, steps.len()).into(),
+      Phase::Asking => tr(&self.task.intro()).to_string().into(),
+      Phase::Running if listed => trf("Step {} of {}", &[&(self.reached + 1), &steps.len()]).into(),
       Phase::Running => {
         if self.step.is_empty() {
-          "Working…".into()
+          tr("Working…").into()
         } else {
-          self.step.clone()
+          tr(&self.step).to_string().into()
         }
       }
-      Phase::Reviewing { prompt, .. } => prompt.clone(),
-      Phase::Finished(Ok(())) => "Done.".into(),
-      Phase::Finished(Err(message)) => message.clone(),
+      Phase::Reviewing { prompt, .. } => tr(prompt).to_string().into(),
+      Phase::Finished(Ok(())) => tr("Done.").into(),
+      Phase::Finished(Err(message)) => tr(message).to_string().into(),
     };
     let details = self.log.join("\n");
     v_flex()
@@ -294,7 +295,7 @@ impl Render for TaskDialog {
       .child(Label::new(status))
       .when(listed && !reviewing, |body| body.child(self.step_list(steps, cx)))
       .when_some(terms.filter(|_| asking), |body, (label, url)| {
-        body.child(Button::new("task-terms").ghost().label(label).on_click(move |_, _, cx| cx.open_url(&url)))
+        body.child(Button::new("task-terms").ghost().label(tr(&label).to_string()).on_click(move |_, _, cx| cx.open_url(&url)))
       })
       .when(running && !listed, |body| match self.percent {
         Some(percent) => body.child(Progress::new("task-progress").value(percent)),
@@ -308,12 +309,12 @@ impl Render for TaskDialog {
         |body, text| body.child(v_flex().w_full().max_h_64().p_2().child(Label::new(text).text_sm()).overflow_y_scrollbar().id("task-review")),
       )
       .when(!asking && !reviewing && !details.is_empty(), |body| {
-        body.child(Button::new("task-details").ghost().label(if self.details { "Hide details" } else { "Show details" }).on_click(cx.listener(
-          |this, _, _, cx| {
+        body.child(Button::new("task-details").ghost().label(if self.details { tr("Hide details") } else { tr("Show details") }).on_click(
+          cx.listener(|this, _, _, cx| {
             this.details = !this.details;
             cx.notify();
-          },
-        )))
+          }),
+        ))
       })
       .when(self.details && !reviewing && !details.is_empty(), |body| {
         body.child(v_flex().w_full().max_h_64().p_2().child(Label::new(details).text_sm().text_color(muted)).overflow_y_scrollbar().id("task-output"))
@@ -327,17 +328,21 @@ impl Render for TaskDialog {
               .outline()
               .when(succeeded, |button| button.primary())
               .label(if succeeded {
-                "Complete"
+                tr("Complete")
               } else if running || reviewing || asking {
-                "Cancel"
+                tr("Cancel")
               } else {
-                "Close"
+                tr("Close")
               })
               .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
           )
-          .when(asking, |row| row.child(Button::new("task-start").primary().label("Continue").on_click(cx.listener(|this, _, _, cx| this.start(cx)))))
+          .when(asking, |row| {
+            row.child(Button::new("task-start").primary().label(tr("Continue")).on_click(cx.listener(|this, _, _, cx| this.start(cx))))
+          })
           .when(reviewing, |row| {
-            row.child(Button::new("task-accept").primary().label("Accept and continue").on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))))
+            row.child(
+              Button::new("task-accept").primary().label(tr("Accept and continue")).on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))),
+            )
           }),
       )
   }

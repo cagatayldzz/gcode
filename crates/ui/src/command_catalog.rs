@@ -224,7 +224,7 @@ pub(crate) fn menu_items(menu: &str) -> Vec<MenuItem> {
     }
     group = Some(slot.group);
     // The action is already boxed, which `MenuItem::action` does not take, so the item is built as it is.
-    items.push(MenuItem::Action { name: slot.label.into(), action, os_action: None, checked: false, disabled: false });
+    items.push(MenuItem::Action { name: crate::strings::tr(slot.label).into(), action, os_action: None, checked: false, disabled: false });
   }
   items
 }

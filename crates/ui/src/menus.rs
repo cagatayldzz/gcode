@@ -1,5 +1,6 @@
 //! Native menus for the menu bar and Dock icon.
 
+use crate::strings::{tr, trf};
 use crate::{command_catalog, AddProfile, EditProfiles, OpenRecentFile, OpenRecentProject, Quit, SwitchProfile, ViewOnHost};
 use gpui_kit::{component::input, *};
 use ws_storage::{Profile, RecentEntry, RecentList};
@@ -49,7 +50,7 @@ pub(crate) fn dock_menu(profiles: &[Profile], recent: &RecentList) -> Vec<MenuIt
       menu.push(MenuItem::separator());
     }
   }
-  menu.push(MenuItem::action("Profiles", NoAction).disabled(true));
+  menu.push(MenuItem::action(tr("Profiles"), NoAction).disabled(true));
   menu.extend(profiles.iter().map(profile_item));
   menu
 }
@@ -59,30 +60,30 @@ pub(crate) fn dock_menu(profiles: &[Profile], recent: &RecentList) -> Vec<MenuIt
 /// The Profiles menu lists `profiles`, with a check by `current`, the one the window in front shows.
 pub fn menus(host: Option<&str>, profiles: &[Profile], current: &str) -> Vec<Menu> {
   let view = match host {
-    Some(host) => format!("View on {host}"),
-    None => "View on Host".to_string(),
+    Some(host) => trf("View on {host}", &[&host]),
+    None => tr("View on Host").to_string(),
   };
   vec![
     // The items that are commands come from the catalog, with the place it gives them; the rest is dynamic.
     Menu::new(ws_product::NAME).items(
-      command_catalog::menu_items("Product").into_iter().chain([MenuItem::separator(), MenuItem::action(format!("Quit {}", ws_product::NAME), Quit)]),
+      command_catalog::menu_items("Product").into_iter().chain([MenuItem::separator(), MenuItem::action(trf("Quit {}", &[&ws_product::NAME]), Quit)]),
     ),
-    Menu::new("File").items(command_catalog::menu_items("File")),
+    Menu::new(tr("File")).items(command_catalog::menu_items("File")),
     // macOS gives a native view, such as the browser's page, copy and paste only through these items: each sends the system's
     // own command to whatever has the keyboard, and reaches the application's action when that is the window itself.
-    Menu::new("Edit").items([
-      MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
-      MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
-      MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
+    Menu::new(tr("Edit")).items([
+      MenuItem::os_action(tr("Cut"), input::Cut, OsAction::Cut),
+      MenuItem::os_action(tr("Copy"), input::Copy, OsAction::Copy),
+      MenuItem::os_action(tr("Paste"), input::Paste, OsAction::Paste),
       MenuItem::separator(),
-      MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+      MenuItem::os_action(tr("Select All"), input::SelectAll, OsAction::SelectAll),
     ]),
-    Menu::new("View").items(command_catalog::menu_items("View")),
-    Menu::new("Repository").items([MenuItem::action(view, ViewOnHost).disabled(host.is_none())]),
-    Menu::new("Profiles").items(profiles.iter().map(|profile| profile_item(profile).checked(profile.id == current)).chain([
+    Menu::new(tr("View")).items(command_catalog::menu_items("View")),
+    Menu::new(tr("Repository")).items([MenuItem::action(view, ViewOnHost).disabled(host.is_none())]),
+    Menu::new(tr("Profiles")).items(profiles.iter().map(|profile| profile_item(profile).checked(profile.id == current)).chain([
       MenuItem::separator(),
-      MenuItem::action("Edit…", EditProfiles),
-      MenuItem::action("Add Profile…", AddProfile),
+      MenuItem::action(tr("Edit…"), EditProfiles),
+      MenuItem::action(tr("Add Profile…"), AddProfile),
     ])),
   ]
 }

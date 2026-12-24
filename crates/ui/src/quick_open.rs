@@ -1,5 +1,6 @@
 //! Quick Open (⌘P): type a few letters of a file name or path and open the best match.
 
+use crate::strings::tr;
 use crate::theme::FONT_SIZE_SM;
 use gpui_kit::{
   component::{
@@ -144,9 +145,9 @@ impl Render for QuickOpen {
       Command::new(&self.state)
         .filterable(false)
         .bordered(false)
-        .placeholder("Go to file")
+        .placeholder(tr("Go to file"))
         .items(items)
-        .empty(move |_, _, _| Label::new("No file matches.").text_color(muted).p_2())
+        .empty(move |_, _, _| Label::new(tr("No file matches.")).text_color(muted).p_2())
         .on_query(move |query, _, cx| {
           let _ = this.update(cx, |this, cx| this.set_query(query, cx));
         })

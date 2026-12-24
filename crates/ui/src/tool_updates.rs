@@ -1,6 +1,7 @@
 //! Newer versions of the assistant programs: they are looked for now and then, offered on a card under the list of sessions (on
 //! the rail where that list is not shown), and installed with the program's own update command.
 
+use crate::strings::{tr, trf, trn};
 use crate::{
   assistants::{assistants, Assistant},
   settings::SettingsModel,
@@ -73,12 +74,12 @@ impl ToolState {
 /// The line under the card's title, from how many offers are being installed, are installed and are listed.
 pub fn update_summary(updating: usize, updated: usize, listed: usize) -> String {
   if updating > 0 {
-    format!("Updating {} of {}…", updated + 1, updated + updating)
+    trf("Updating {} of {}…", &[&(updated + 1), &(updated + updating)])
   } else if updated == listed {
-    "All updated".to_string()
+    tr("All updated").to_string()
   } else {
     let waiting = listed - updated;
-    format!("{waiting} {} available", if waiting == 1 { "update" } else { "updates" })
+    trn(waiting, "{} update available", "{} updates available")
   }
 }
 
@@ -196,11 +197,11 @@ impl SettingsModel {
             *this.tools.installed.entry(assistant.id.clone()).or_default() += 1;
             crate::model_discovery::refresh(&this.preferences.agents, cx);
             if announce {
-              window.push_notification(Notification::success(format!("{} was updated. New messages use the new version.", assistant.name)), cx);
+              window.push_notification(Notification::success(trf("{} was updated. New messages use the new version.", &[&assistant.name])), cx);
             }
           }
           Err(error) => {
-            window.push_notification(crate::failure(format!("{} could not be updated: {error}", assistant.name)), cx);
+            window.push_notification(crate::failure(trf("{} could not be updated: {error}", &[&assistant.name, &error])), cx);
           }
         }
         cx.notify();

@@ -1,6 +1,7 @@
 //! Profiles: the list shared by the whole application, opening a window for a profile, and the Profiles page of Settings.
 
 use crate::components::KeyboardStop as _;
+use crate::strings::{tr, trf, trn};
 use crate::{
   theme::{colors, FONT_SIZE_SM},
   workspace::{Workspace, TOOLBAR_HEIGHT},
@@ -47,7 +48,7 @@ pub(crate) fn update_profiles<T>(cx: &mut App, change: impl FnOnce(&mut ProfileL
   let saved = list.save(&ProfileList::default_path());
   let changed = list.profiles != previous_profiles;
   if let Err(error) = saved {
-    crate::failures::save_failed("the profiles", error, cx);
+    crate::failures::save_failed(tr("the profiles"), error, cx);
   }
   if changed {
     crate::recent::refresh_dock_menu(cx);
@@ -153,7 +154,10 @@ pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
         use gpui_kit::component::WindowExt as _;
 
         window.activate_window();
-        window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before {action}.")), cx);
+        window.push_notification(
+          crate::failure(trf("Could not preserve unsaved edits: {error}. Save your work before {action}.", &[&error, &action])),
+          cx,
+        );
         return false;
       }
       true
@@ -185,9 +189,9 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
   let Some(front) = front.filter(|_| !running.is_empty()) else { return proceed(cx) };
   let mut named = running.iter().take(NAMED_COMMANDS).cloned().collect::<Vec<_>>().join(", ");
   if running.len() > NAMED_COMMANDS {
-    named.push_str(&format!(" and {} more", running.len() - NAMED_COMMANDS));
+    named.push_str(&trf(" and {} more", &[&(running.len() - NAMED_COMMANDS)]));
   }
-  let description = SharedString::from(format!("These cannot be kept over a restart and would be ended: {named}."));
+  let description = SharedString::from(trf("These cannot be kept over a restart and would be ended: {named}.", &[&named]));
   let proceed = std::rc::Rc::new(proceed);
   let _ = front.update(cx, |_, window, cx| {
     use crate::components::CenteredModal as _;
@@ -198,10 +202,10 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
       let proceed = proceed.clone();
       alert
         .centered_modal()
-        .title("Restart and end running commands?")
+        .title(tr("Restart and end running commands?"))
         .description(description.clone())
         .confirm()
-        .ok_text("Restart")
+        .ok_text(tr("Restart"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, _, cx| {
           let proceed = proceed.clone();
@@ -263,6 +267,9 @@ pub(crate) fn other_open_profiles(cx: &App) -> Vec<String> {
 /// Registers the application-wide actions of profiles and windows.
 pub(crate) fn init(cx: &mut App) {
   ensure_loaded(cx);
+  // The language is chosen before anything is named: it is the same in every profile, and the default one keeps it.
+  let stored = ws_storage::Preferences::load(&Profile::default_profile().preferences_path());
+  crate::strings::set_locale(crate::strings::Locale::from_tag(&stored.locale));
   // The menu bar until the first window sets its own.
   let list = profile_list(cx);
   cx.set_menus(crate::menus(None, &list.profiles, &list.last));
@@ -357,11 +364,6 @@ impl ProfileManager {
   }
 }
 
-/// Format a profile summary count with the appropriate singular or plural label.
-fn count(number: usize, noun: &str) -> String {
-  format!("{number} {noun}{}", if number == 1 { "" } else { "s" })
-}
-
 /// A small label after a profile's name: `tint` is its color.
 fn chip(text: &'static str, tint: Hsla) -> Div {
   h_flex().px_1p5().rounded_md().bg(tint.opacity(0.14)).text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM).text_color(tint).child(text)
@@ -382,7 +384,10 @@ impl Render for ProfileManager {
       let (open, rename, delete) = (id.clone(), id.clone(), id.clone());
       let initial: SharedString = profile.name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
       let summary = self.stats.get(&id).map(|stats| {
-        [("icons/folder-git-2.svg", count(stats.projects, "project")), ("icons/user-round.svg", count(stats.accounts, "connected account"))]
+        [
+          ("icons/folder-git-2.svg", trn(stats.projects, "{} project", "{} projects")),
+          ("icons/user-round.svg", trn(stats.accounts, "{} connected account", "{} connected accounts")),
+        ]
       });
       h_flex()
         .id(SharedString::from(format!("profile-{id}")))
@@ -404,9 +409,9 @@ impl Render for ProfileManager {
                 .gap_2()
                 .items_center()
                 .child(Label::new(profile.name.clone()).font_weight(FontWeight::SEMIBOLD).overflow_hidden().whitespace_nowrap().text_ellipsis())
-                .when(is_current, |row| row.child(chip("This window", theme.primary)))
-                .when(is_open && !is_current, |row| row.child(chip("Open", palette.new)))
-                .when(profile.is_default(), |row| row.child(chip("Default", theme.muted_foreground))),
+                .when(is_current, |row| row.child(chip(tr("This window"), theme.primary)))
+                .when(is_open && !is_current, |row| row.child(chip(tr("Open"), palette.new)))
+                .when(profile.is_default(), |row| row.child(chip(tr("Default"), theme.muted_foreground))),
             )
             .child(
               h_flex().gap_4().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).children(
@@ -420,7 +425,7 @@ impl Render for ProfileManager {
         .when(!is_current, |row| {
           row.child(
             Button::new(SharedString::from(format!("profile-open-{id}")))
-              .label(if is_open { "Switch to" } else { "Open" })
+              .label(if is_open { tr("Switch to") } else { tr("Open") })
               .small()
               .outline()
               .on_click(cx.listener(move |_, _, _, cx| {
@@ -434,7 +439,7 @@ impl Render for ProfileManager {
             .ghost()
             .small()
             .icon(Icon::empty().path("icons/pencil.svg"))
-            .tooltip("Rename")
+            .tooltip(tr("Rename"))
             .on_click(cx.listener(move |this, _, window, cx| {
               this.workspace.update(cx, |workspace, cx| workspace.rename_profile(rename.clone(), window, cx));
             })),
@@ -445,7 +450,7 @@ impl Render for ProfileManager {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/trash.svg"))
-              .tooltip("Delete this profile and its data")
+              .tooltip(tr("Delete this profile and its data"))
               .on_click(cx.listener(move |this, _, window, cx| {
                 this.workspace.update(cx, |workspace, cx| workspace.confirm_delete_profile(delete.clone(), window, cx));
               })),
@@ -457,7 +462,7 @@ impl Render for ProfileManager {
       .id("profile-add")
       .test_support()
       .keyboard_stop(cx)
-      .aria_label("Add profile…")
+      .aria_label(tr("Add profile…"))
       .h_12()
       .gap_2()
       .items_center()
@@ -470,7 +475,7 @@ impl Render for ProfileManager {
       .text_color(theme.muted_foreground)
       .hover(|tile| tile.bg(palette.hover))
       .child(Icon::empty().path("icons/plus.svg").size_4())
-      .child("Add profile…")
+      .child(tr("Add profile…"))
       .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AddProfile), cx));
     v_flex().gap_2().children(cards).child(add)
   }

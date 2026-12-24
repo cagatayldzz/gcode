@@ -1,6 +1,7 @@
 //! The app-wide owner of automatic backups. One entity (not one per window) keeps the timer, runs a backup on a background thread, and tells
 //! the windows what happened, so two windows never make two backups and Settings, the status bar and the reminder all read one state.
 
+use crate::strings::{tr, trf};
 use gpui_kit::*;
 use std::time::Duration;
 use ws_hosting::{
@@ -126,8 +127,8 @@ fn look(trigger: Trigger) -> Look {
     let state = BackupState::load(&env.data_dir);
     let health = health(&settings, &state, env.now, has_secrets);
     let reminder = reminder_due(&settings, &state, env.now, has_secrets).then(|| match &health {
-      Health::Missing => "Your secrets and settings have no backup yet.".to_owned(),
-      Health::Stale(days) => format!("The last backup is {days} day(s) old."),
+      Health::Missing => tr("Your secrets and settings have no backup yet.").to_owned(),
+      Health::Stale(days) => trf("The last backup is {days} day(s) old.", &[&days]),
       _ => String::new(),
     });
     // One reminder per period: the time is written before the reminder is shown.

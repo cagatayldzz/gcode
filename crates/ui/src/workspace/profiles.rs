@@ -4,6 +4,7 @@ use super::*;
 use crate::menu::MenuButton as _;
 use crate::profiles::{other_open_profiles, profile_list, show_profile, update_profiles};
 use crate::settings::release_settings;
+use crate::strings::{tr, trf};
 use crate::SwitchProfile;
 use ws_hosting::Accounts;
 use ws_storage::delete_profile_files;
@@ -48,15 +49,15 @@ impl Workspace {
           .line_height(relative(1.))
           .child(initial),
       )
-      .tooltip(SharedString::from(format!("{} · Profile and settings", self.profile.name)))
-      .accessibility_label(SharedString::from(format!("Profile: {}", self.profile.name)))
+      .tooltip(SharedString::from(trf("{} · Profile and settings", &[&self.profile.name])))
+      .accessibility_label(SharedString::from(trf("Profile: {}", &[&self.profile.name])))
       .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
   }
 
   /// Leaves the current profile by closing its window after preserving unsaved edits.
   pub(super) fn log_out_profile(&mut self, _: &LogOutProfile, window: &mut Window, cx: &mut Context<Self>) {
     if let Err(error) = self.flush_editor_recovery(cx) {
-      window.push_notification(crate::failure(format!("Could not preserve unsaved edits: {error}. Save your work before logging out.")), cx);
+      window.push_notification(crate::failure(trf("Could not preserve unsaved edits: {error}. Save your work before logging out.", &[&error])), cx);
       return;
     }
     window.remove_window();
@@ -70,14 +71,14 @@ impl Workspace {
   /// Profiles → Add Profile…: asks for a name, creates the profile and opens a window with it.
   pub(super) fn add_profile(&mut self, _: &AddProfile, window: &mut Window, cx: &mut Context<Self>) {
     self.ask_name(
-      "New profile",
-      "Profile name",
-      "A profile keeps its own projects, settings and connected accounts.",
+      tr("New profile"),
+      tr("Profile name"),
+      tr("A profile keeps its own projects, settings and connected accounts."),
       "",
       window,
       cx,
       |this, name, window, cx| {
-        let profile = update_profiles(cx, |list| list.add(name)).ok_or("Enter a name for the profile.")?;
+        let profile = update_profiles(cx, |list| list.add(name)).ok_or(tr("Enter a name for the profile."))?;
         this.sync_menus(true, cx);
         // Settings may be open under the dialog; the new window comes forward after this update.
         window.close_all_dialogs(cx);
@@ -91,15 +92,15 @@ impl Workspace {
   /// Asks for a new name for a profile.
   pub(crate) fn rename_profile(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let Some(profile) = profile_list(cx).get(&id).cloned() else { return };
-    self.ask_name("Rename profile", "Profile name", "", &profile.name, window, cx, move |this, name, window, cx| {
+    self.ask_name(tr("Rename profile"), tr("Profile name"), "", &profile.name, window, cx, move |this, name, window, cx| {
       if name.trim().is_empty() {
-        return Err("Enter a name for the profile.".to_string());
+        return Err(tr("Enter a name for the profile.").to_string());
       }
       update_profiles(cx, |list| list.rename(&id, name));
       if this.profile.id == id {
         let name = name.trim();
         this.profile.name = name.to_string();
-        window.set_window_title(&format!("{} — {name}", ws_product::NAME));
+        window.set_window_title(&trf("{} — {name}", &[&ws_product::NAME, &name]));
       }
       this.sync_menus(true, cx);
       cx.notify();
@@ -114,18 +115,18 @@ impl Workspace {
       return;
     }
     if self.profile.id == id || other_open_profiles(cx).contains(&id) {
-      window.push_notification(crate::failure(format!("Close the windows of {} before deleting it.", profile.name)), cx);
+      window.push_notification(crate::failure(trf("Close the windows of {} before deleting it.", &[&profile.name])), cx);
       return;
     }
-    let (title, workspace) = (SharedString::from(format!("Delete {}?", profile.name)), cx.entity());
+    let (title, workspace) = (SharedString::from(trf("Delete {}?", &[&profile.name])), cx.entity());
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
         .centered_modal()
         .title(title.clone())
-        .description("Its project list, settings and connected accounts are deleted. The projects' folders stay on disk.")
+        .description(tr("Its project list, settings and connected accounts are deleted. The projects' folders stay on disk."))
         .confirm()
-        .ok_text("Delete")
+        .ok_text(tr("Delete"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| this.delete_profile(&id, window, cx));
@@ -148,7 +149,7 @@ impl Workspace {
       for account in &accounts.items {
         keychain.delete(&account.key());
       }
-      delete_profile_files(&removed).map_err(|error| format!("Could not delete the files of {}: {error}", removed.name))
+      delete_profile_files(&removed).map_err(|error| trf("Could not delete the files of {}: {error}", &[&removed.name, &error]))
     });
     cx.spawn_in(window, async move |this, cx| {
       if let Err(message) = work.await {
@@ -169,10 +170,10 @@ fn profile_menu(mut menu: crate::menu::Menu, current: &str, focus: &FocusHandle,
   menu = menu
     .separator()
     // Editing, adding and removing profiles are on the Profiles page of Settings.
-    .menu("Manage Profiles…", Box::new(EditProfiles))
+    .menu(tr("Manage Profiles…"), Box::new(EditProfiles))
     .separator();
   if with_settings {
-    menu = menu.menu_with_icon("Settings", Icon::empty().path("icons/settings.svg"), Box::new(crate::OpenSettings));
+    menu = menu.menu_with_icon(tr("Settings"), Icon::empty().path("icons/settings.svg"), Box::new(crate::OpenSettings));
   }
-  menu.menu_with_icon("Log out", Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile))
+  menu.menu_with_icon(tr("Log out"), Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile))
 }

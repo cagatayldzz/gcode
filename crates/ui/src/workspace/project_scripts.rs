@@ -1,6 +1,7 @@
 //! The project's explicitly launched scripts, displayed in the existing terminal.
 
 use super::*;
+use crate::strings::{tr, trf};
 use gpui_kit::component::dialog::DialogFooter;
 use ws_terminal::project_scripts::{add_tasks, discover, Script};
 
@@ -61,10 +62,10 @@ impl Control {
   /// Name the requested script action in the task controls.
   fn label(self) -> &'static str {
     match self {
-      Self::Run => "Run",
-      Self::Stop => "Stop",
-      Self::Restart => "Restart",
-      Self::Output => "Show Output",
+      Self::Run => tr("Run"),
+      Self::Stop => tr("Stop"),
+      Self::Restart => tr("Restart"),
+      Self::Output => tr("Show Output"),
     }
   }
 }
@@ -82,7 +83,7 @@ impl Workspace {
   /// Open the task picker for the active project.
   pub(super) fn show_project_scripts(&mut self, _: &crate::ShowProjectScripts, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info("Open a project to see its scripts."), cx);
+      window.push_notification(Notification::info(tr("Open a project to see its scripts.")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -121,8 +122,8 @@ impl Workspace {
       let mut rows = v_flex().gap_2();
       if scripts.is_empty() {
         rows = rows.child(Label::new(match list {
-          ScriptList::Scripts => "No project scripts were found.",
-          ScriptList::Tests { .. } => "No tests were found.",
+          ScriptList::Scripts => tr("No project scripts were found."),
+          ScriptList::Tests { .. } => tr("No tests were found."),
         }));
       }
       let workspace = workspace.upgrade();
@@ -135,12 +136,12 @@ impl Workspace {
         let key = ScriptKey::new(root.clone(), script);
         let run = workspace.as_ref().and_then(|workspace| workspace.read(cx).script_runs.get(&key));
         let status = match run.map(|run| run.status) {
-          None => "Ready".into(),
-          Some(ScriptStatus::Running) => "Running".into(),
-          Some(ScriptStatus::Stopping) => "Stopping…".into(),
-          Some(ScriptStatus::Stopped) => "Stopped".into(),
-          Some(ScriptStatus::Exited(Some(code))) => format!("Exit {code}"),
-          Some(ScriptStatus::Exited(None)) => "Exited".into(),
+          None => tr("Ready").into(),
+          Some(ScriptStatus::Running) => tr("Running").into(),
+          Some(ScriptStatus::Stopping) => tr("Stopping…").into(),
+          Some(ScriptStatus::Stopped) => tr("Stopped").into(),
+          Some(ScriptStatus::Exited(Some(code))) => trf("Exit {code}", &[&code]),
+          Some(ScriptStatus::Exited(None)) => tr("Exited").into(),
         };
         let controls: &[Control] = match run.map(|run| run.status) {
           Some(ScriptStatus::Running) => &[Control::Output, Control::Stop, Control::Restart],
@@ -180,7 +181,7 @@ impl Workspace {
       }
       if matches!(list, ScriptList::Tests { more: true }) {
         rows = rows.child(
-          Label::new("Only the first tests are listed. Run others from their file with Test: Run Test at Cursor.")
+          Label::new(tr("Only the first tests are listed. Run others from their file with Test: Run Test at Cursor."))
             .text_sm()
             .text_color(cx.theme().muted_foreground),
         );
@@ -188,7 +189,7 @@ impl Workspace {
       let focus = focus.clone();
       // Saving an action belongs to the list of scripts.
       let add = matches!(list, ScriptList::Scripts).then(|| {
-        Button::new("project-scripts-add").label("Add action…").on_click(move |_, window, cx| {
+        Button::new("project-scripts-add").label(tr("Add action…")).on_click(move |_, window, cx| {
           window.close_dialog(cx);
           focus.dispatch_action(&crate::AddProjectAction, window, cx);
         })
@@ -196,8 +197,8 @@ impl Workspace {
       dialog
         .centered_modal()
         .title(match list {
-          ScriptList::Scripts => "Project Scripts",
-          ScriptList::Tests { .. } => "Project Tests",
+          ScriptList::Scripts => tr("Project Scripts"),
+          ScriptList::Tests { .. } => tr("Project Tests"),
         })
         .width(crate::components::MODAL_WIDE)
         .confirm()
@@ -205,7 +206,7 @@ impl Workspace {
         .footer(
           DialogFooter::new()
             .children(add)
-            .child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
+            .child(Button::new("project-scripts-close").label(tr("Close")).on_click(|_, window, cx| window.close_dialog(cx))),
         )
     });
   }
@@ -248,7 +249,7 @@ impl Workspace {
       let (key, script) = (key.clone(), script.clone());
       self.ask_to_trust(
         key.root.clone(),
-        "run its scripts",
+        tr("run its scripts"),
         move |this, window, cx| {
           // A script is shown with its project, so it does not start after the user went elsewhere.
           if this.projects.active.as_ref() == Some(&key.root) {
@@ -271,7 +272,7 @@ impl Workspace {
     });
     // The panel at the right keeps its own shells, apart from the drawer's limit.
     if let Some(Err(_)) = full.filter(|_| !right) {
-      window.push_notification(crate::failure("The project has as many terminal tabs as it keeps. Close one to run a script."), cx);
+      window.push_notification(crate::failure(tr("The project has as many terminal tabs as it keeps. Close one to run a script.")), cx);
       return;
     }
     // Start a new tab after the previous output has been dismissed. Commands are passed as literal arguments.
@@ -361,7 +362,7 @@ impl Workspace {
         if let Err(error) = terminal.read(cx).terminate() {
           run.status = ScriptStatus::Running;
           run.restart = None;
-          window.push_notification(crate::failure(format!("Could not stop {}: {error}", key.name)), cx);
+          window.push_notification(crate::failure(trf("Could not stop {}: {error}", &[&key.name, &error])), cx);
           cx.notify();
         }
       });

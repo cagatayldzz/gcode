@@ -5,6 +5,7 @@ use super::commit_graph::{lane_drawing, lane_lines, ROW_HEIGHT};
 use super::*;
 use crate::history_rows::{history_rows, HistoryRow, NOT_PUSHED};
 use crate::menu::MenuOnRightClick as _;
+use crate::strings::{tr, trf, trn};
 use gpui_kit::component::collapsible::Collapsible;
 use gpui_kit::{list, ListAlignment, ListState};
 
@@ -78,7 +79,7 @@ impl Workspace {
           }
           Err(error) => {
             this.commit_files.remove(&id);
-            let failure = crate::failure(format!("Could not read the commit: {error}"));
+            let failure = crate::failure(trf("Could not read the commit: {error}", &[&error]));
             cx.defer(move |cx| {
               if let Some(window) = cx.active_window() {
                 let _ = window.update(cx, |_, window, cx| window.push_notification(failure, cx));
@@ -175,8 +176,8 @@ impl Workspace {
         button.ghost()
       }
     };
-    let all = choice("history-all", "All".into(), false, cx);
-    let local = choice("history-unpushed", format!("Not pushed {unpushed}"), true, cx);
+    let all = choice("history-all", tr("All").into(), false, cx);
+    let local = choice("history-unpushed", trf("Not pushed {unpushed}", &[&unpushed]), true, cx);
     Some(h_flex().flex_none().px_3().pb_2().gap_1().child(all).child(local))
   }
 
@@ -184,7 +185,7 @@ impl Workspace {
   fn commit_rows(&self, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     if self.history.is_empty() {
-      return Label::new("No commits yet").px_3().py_2().text_color(muted).into_any_element();
+      return Label::new(tr("No commits yet")).px_3().py_2().text_color(muted).into_any_element();
     }
     let history = &self.history_list;
     let rows = list(history.list.clone(), cx.processor(|this, ix: usize, _, cx| this.history_item(ix, cx))).size_full();
@@ -201,7 +202,7 @@ impl Workspace {
       .child(rows);
     // The Kit's scrollbar stays over the list's right edge, so the long history can be seen and dragged.
     let scrollbar = crate::components::ListScrollbar(history.list.clone());
-    let unmatched = (history.rows.is_empty() && history.narrowed).then(|| Label::new("No commits match").px_3().py_2().text_color(muted));
+    let unmatched = (history.rows.is_empty() && history.narrowed).then(|| Label::new(tr("No commits match")).px_3().py_2().text_color(muted));
     v_flex()
       .flex_1()
       .min_h_0()
@@ -222,7 +223,7 @@ impl Workspace {
             .outline()
             .small()
             .w_full()
-            .label(format!("Load {HISTORY_PAGE} more"))
+            .label(trf("Load {HISTORY_PAGE} more", &[&HISTORY_PAGE]))
             .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx))),
         )
         .into_any_element();
@@ -238,7 +239,11 @@ impl Workspace {
     let (lane, edges, lanes) = if narrowed { (0, Vec::new(), 1) } else { (lane, edges, lanes) };
     // What still has to be pushed comes under a heading of its own; the rest under the stretch of time it falls in.
     let heading = heading.map(|heading| {
-      let (text, color) = if commit.unpushed { (format!("{NOT_PUSHED} · {unpushed}"), palette.modified) } else { (heading.to_string(), muted) };
+      let (text, color) = if commit.unpushed {
+        (trf("{NOT_PUSHED} · {unpushed}", &[&tr(NOT_PUSHED), &unpushed]), palette.modified)
+      } else {
+        (heading.to_string(), muted)
+      };
       div().w_full().px_3().pt_2().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color).child(text)
     });
     // The lines that leave this row downwards go on past its files.
@@ -252,7 +257,7 @@ impl Workspace {
       commit.short,
       commit.author,
       ago_long(commit.time),
-      if commit.unpushed { " · not pushed yet" } else { "" }
+      if commit.unpushed { tr(" · not pushed yet") } else { "" }
     ));
     let tip_summary = summary.clone();
     // One commit as two lines: the message with the short hash, then who made it, when, and the marks it carries (the checked-out
@@ -412,13 +417,13 @@ impl Workspace {
       .justify_between()
       .text_xs()
       .text_color(cx.theme().muted_foreground)
-      .child(format!("{count} {}", if count == 1 { "file" } else { "files" }))
+      .child(trn(count, "{} file", "{} files"))
       .child(
         Button::new(SharedString::from(format!("commit-open-{id}")))
           .ghost()
           .xsmall()
           .cursor_pointer()
-          .label("Open commit")
+          .label(tr("Open commit"))
           .on_click(cx.listener(move |this, _, _, cx| this.select_commit(commit.clone(), cx))),
       )
       .into_any_element()

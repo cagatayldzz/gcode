@@ -5,6 +5,7 @@ use super::activity::{Session, Target};
 use super::*;
 use crate::activity_state::{age, SessionState};
 use crate::assistants::{configured, named, Choice};
+use crate::strings::tr;
 use std::time::Duration;
 use ws_conversation::{load_drafts, remove, save_draft, Status, ThreadDraft};
 
@@ -126,7 +127,7 @@ impl Workspace {
       }
       let written = cx.background_executor().spawn(async move { waiting.iter().try_for_each(|(id, draft)| write_draft(id, draft.as_ref())) }).await;
       if let Err(error) = written {
-        let _ = this.update(cx, |_, cx| crate::failures::save_failed("the draft", error, cx));
+        let _ = this.update(cx, |_, cx| crate::failures::save_failed(tr("the draft"), error, cx));
       }
     }));
   }
@@ -135,7 +136,7 @@ impl Workspace {
   pub(super) fn flush_drafts(&mut self, cx: &mut Context<Self>) {
     for id in std::mem::take(&mut self.unsaved_drafts) {
       if let Err(error) = write_draft(&id, self.thread_drafts.iter().find(|draft| draft.id == id)) {
-        crate::failures::save_failed("the draft", error, cx);
+        crate::failures::save_failed(tr("the draft"), error, cx);
       }
     }
   }
@@ -219,10 +220,10 @@ impl Workspace {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
         .centered_modal()
-        .title("Delete this draft?")
-        .description("The message was not sent and cannot be brought back.")
+        .title(tr("Delete this draft?"))
+        .description(tr("The message was not sent and cannot be brought back."))
         .confirm()
-        .ok_text("Delete")
+        .ok_text(tr("Delete"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| {

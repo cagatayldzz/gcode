@@ -5,6 +5,7 @@ use super::EditorPanel;
 use crate::find_bar::{FindBar, FindClosed};
 use crate::line_comments::{self, CommentMode};
 use crate::occurrences::{next_occurrence, word_at};
+use crate::strings::trf;
 use crate::syntax::language_for;
 use gpui_kit::*;
 use std::{path::Path, path::PathBuf};
@@ -20,7 +21,7 @@ impl EditorPanel {
       return Ok(false);
     }
     let Some(markers) = line_comments::markers(language_for(&path)) else {
-      return Err(format!("{} has no line comments.", language_label(&path)));
+      return Err(trf("{} has no line comments.", &[&(language_label(&path))]));
     };
     let text = state.read(cx).value().to_string();
     let selection = state.read(cx).selected_range();
@@ -42,7 +43,7 @@ impl EditorPanel {
       if !state.is_editable() || !state.focus_handle(cx).contains_focused(window, cx) {
         return Ok(());
       }
-      let markers = line_comments::block_markers(language_for(path)).ok_or_else(|| format!("{} has no block comments.", language_label(path)))?;
+      let markers = line_comments::block_markers(language_for(path)).ok_or_else(|| trf("{} has no block comments.", &[&language_label(path)]))?;
       let edit = line_comments::block_edit(&state.text().to_string(), state.selected_range(), markers)?;
       let reversed = state.is_selection_reversed();
       state.set_selected_range(edit.range, cx);

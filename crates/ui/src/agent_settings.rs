@@ -2,6 +2,7 @@
 //! command line.
 
 use crate::menu::MenuButton as _;
+use crate::strings::{tr, trf};
 use crate::{
   assistants::{assistants, configured, Assistant, Choice},
   components::soft_input,
@@ -182,7 +183,7 @@ impl AgentSettings {
       choices.iter().map(|choice| (choice.name.clone(), choice.title.clone().unwrap_or_else(|| choice.name.clone()))).collect();
     let shown = move |name: &str| {
       let title = titles.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, title)| title.clone());
-      title.unwrap_or_else(|| "Agent default".to_string())
+      title.unwrap_or_else(|| tr("Agent default").to_string())
     };
     let label = shown(current);
     let (current, store) = (current.to_string(), self.store.clone());
@@ -220,7 +221,7 @@ impl AgentSettings {
             h_flex()
               .gap_2()
               .child(Label::new(assistant.name.clone()).font_weight(FontWeight::MEDIUM))
-              .when(default, |title| title.child(div().px_1p5().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child("Default"))),
+              .when(default, |title| title.child(div().px_1p5().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(tr("Default")))),
           )
           .child(Label::new(state).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
@@ -231,11 +232,11 @@ impl AgentSettings {
     let palette = colors(cx);
     let id = assistant.id.clone();
     let off = agents.provider(&id).disabled;
-    let state = if assistant.chat.is_empty() { "Runs in a terminal" } else { "Chat and terminal" };
+    let state = if assistant.chat.is_empty() { tr("Runs in a terminal") } else { tr("Chat and terminal") };
     let store = self.store.clone();
     let toggle = {
       let (store, id) = (store.clone(), id.clone());
-      Switch::new(SharedString::from(format!("agent-on-{id}"))).accessibility_label(format!("Enable {}", assistant.name)).checked(!off).on_click(
+      Switch::new(SharedString::from(format!("agent-on-{id}"))).accessibility_label(trf("Enable {}", &[&assistant.name])).checked(!off).on_click(
         move |value, _, cx| {
           let (value, id) = (*value, id.clone());
           update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
@@ -246,27 +247,29 @@ impl AgentSettings {
     let menu = {
       let (store, id, page) = (store.clone(), id.clone(), page.clone());
       Button::new(SharedString::from(format!("agent-menu-{id}")))
-        .tooltip("Agent actions")
+        .tooltip(tr("Agent actions"))
         .ghost()
         .small()
         .icon(IconName::Ellipsis)
         .native_dropdown_menu(move |menu, _, _| {
           let (make, flip, open) = ((store.clone(), id.clone()), (store.clone(), id.clone()), (page.clone(), id.clone()));
           menu
-            .item(PopupMenuItem::new("Make default").disabled(default || off).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(tr("Make default")).disabled(default || off).on_click(move |_, _, cx| {
               let id = make.1.clone();
               update_agents(&make.0, cx, |agents| agents.default_agent = id);
             }))
-            .item(PopupMenuItem::new(if off { "Enable" } else { "Disable" }).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(if off { tr("Enable") } else { tr("Disable") }).on_click(move |_, _, cx| {
               let id = flip.1.clone();
               update_agents(&flip.0, cx, |agents| agents.providers.entry(id).or_default().disabled = !off);
             }))
             .separator()
-            .item(PopupMenuItem::new("Settings…").on_click(move |_, window, cx| open.0.update(cx, |this, cx| this.open(open.1.clone(), window, cx))))
+            .item(
+              PopupMenuItem::new(tr("Settings…")).on_click(move |_, window, cx| open.0.update(cx, |this, cx| this.open(open.1.clone(), window, cx))),
+            )
         })
     };
     let open = Button::new(SharedString::from(format!("agent-open-{id}")))
-      .tooltip("Agent settings")
+      .tooltip(tr("Agent settings"))
       .ghost()
       .small()
       .icon(IconName::ChevronRight)
@@ -290,7 +293,7 @@ impl AgentSettings {
     if !missing.is_empty() {
       let chevron = if self.show_missing { IconName::ChevronDown } else { IconName::ChevronRight };
       rows.push(div().px_2().py_1().child(
-        Button::new("agents-missing").ghost().small().icon(chevron).label(format!("{} not installed", missing.len())).on_click(cx.listener(
+        Button::new("agents-missing").ghost().small().icon(chevron).label(trf("{} not installed", &[&missing.len()])).on_click(cx.listener(
           |this, _, _, cx| {
             this.show_missing = !this.show_missing;
             cx.notify();
@@ -301,13 +304,19 @@ impl AgentSettings {
         for assistant in &missing {
           let id = assistant.id.clone();
           rows.push(
-            h_flex().gap_3().px_4().py_3().items_center().child(Self::identity(assistant, "Not found on your login PATH", false, &palette)).child(
-              Button::new(SharedString::from(format!("agent-command-{id}")))
-                .small()
-                .outline()
-                .label("Set command…")
-                .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx))),
-            ),
+            h_flex()
+              .gap_3()
+              .px_4()
+              .py_3()
+              .items_center()
+              .child(Self::identity(assistant, tr("Not found on your login PATH"), false, &palette))
+              .child(
+                Button::new(SharedString::from(format!("agent-command-{id}")))
+                  .small()
+                  .outline()
+                  .label(tr("Set command…"))
+                  .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx))),
+              ),
           );
         }
       }
@@ -319,7 +328,7 @@ impl AgentSettings {
     let default_picker = Button::new("default-agent")
       .small()
       .outline()
-      .label(default.map_or_else(|| "None".to_string(), |assistant| assistant.name.clone()))
+      .label(default.map_or_else(|| tr("None").to_string(), |assistant| assistant.name.clone()))
       .dropdown_caret(true)
       .native_dropdown_menu(move |mut menu, _, _| {
         for (id, name) in &choices {
@@ -334,7 +343,7 @@ impl AgentSettings {
     let mode_store = self.store.clone();
     let chosen = MODES.iter().position(|(_, value)| agents.mode == *value).unwrap_or(0);
     let icons = ["icons/settings-2.svg", "icons/hand.svg", "icons/pencil.svg", "icons/wand-sparkles.svg", "icons/shield-alert.svg"];
-    let segments = MODES.iter().zip(icons).map(|((label, _), icon)| Segment { label, icon }).collect();
+    let segments = MODES.iter().zip(icons).map(|((label, _), icon)| Segment { label: tr(label), icon }).collect();
     let pick = Rc::new(move |position: usize, cx: &mut App| {
       let value = MODES[position].1;
       update_agents(&mode_store, cx, |agents| agents.mode = value.to_string())
@@ -345,10 +354,10 @@ impl AgentSettings {
       .px_4()
       .py_3()
       .child(
-        v_flex().gap_0p5().child(Label::new("Permission mode").font_weight(FontWeight::MEDIUM)).child(
-          Label::new(
+        v_flex().gap_0p5().child(Label::new(tr("Permission mode")).font_weight(FontWeight::MEDIUM)).child(
+          Label::new(tr(
             "Agent's settings uses the agent's own setup. Full skips every approval and the sandbox. An agent without the chosen mode keeps its own.",
-          )
+          ))
           .text_size(FONT_SIZE_SM)
           .text_color(palette.text_secondary),
         ),
@@ -358,29 +367,29 @@ impl AgentSettings {
     let sessions = card(
       &palette,
       vec![
-        row("Default agent", "Starts new conversations.", default_picker, &palette),
+        row(tr("Default agent"), tr("Starts new conversations."), default_picker, &palette),
         mode,
         row(
-          "Start in plan mode",
-          "For agents that have a plan mode.",
+          tr("Start in plan mode"),
+          tr("For agents that have a plan mode."),
           Switch::new("agent-plan")
-            .accessibility_label("Start in plan mode")
+            .accessibility_label(tr("Start in plan mode"))
             .checked(agents.plan)
             .on_click(move |value, _, cx| update_agents(&plan_store, cx, |agents| agents.plan = *value)),
           &palette,
         ),
         row(
-          "Start as a chat",
-          "Off runs every agent in a terminal.",
+          tr("Start as a chat"),
+          tr("Off runs every agent in a terminal."),
           Switch::new("agent-chat")
-            .accessibility_label("Start as a chat")
+            .accessibility_label(tr("Start as a chat"))
             .checked(agents.chat)
             .on_click(move |value, _, cx| update_agents(&chat_store, cx, |agents| agents.chat = *value)),
           &palette,
         ),
       ],
     );
-    v_flex().gap_6().child(group("Providers", card(&palette, rows))).child(group("New sessions", sessions))
+    v_flex().gap_6().child(group(tr("Providers"), card(&palette, rows))).child(group(tr("New sessions"), sessions))
   }
 
   /// One agent's switch, defaults and command line.
@@ -393,16 +402,21 @@ impl AgentSettings {
       .gap_2()
       .items_center()
       .child(
-        Button::new("agents-back").ghost().small().icon(IconName::ChevronLeft).label("Agents").on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+        Button::new("agents-back")
+          .ghost()
+          .small()
+          .icon(IconName::ChevronLeft)
+          .label(tr("Agents"))
+          .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
       )
       .child(Label::new(assistant.name.clone()).font_weight(FontWeight::SEMIBOLD));
     let (store, id) = (self.store.clone(), detail.id.clone());
     let enabled = card(
       &palette,
       vec![row(
-        "Enabled",
-        "Off hides it from new conversations and automations.",
-        Switch::new("agent-enabled").accessibility_label("Enabled").checked(!provider.disabled).on_click(move |value, _, cx| {
+        tr("Enabled"),
+        tr("Off hides it from new conversations and automations."),
+        Switch::new("agent-enabled").accessibility_label(tr("Enabled")).checked(!provider.disabled).on_click(move |value, _, cx| {
           let (value, id) = (*value, id.clone());
           update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
         }),
@@ -419,26 +433,31 @@ impl AgentSettings {
         .child(Label::new(description).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
         .children(detail.inputs.get(at).map(|input| soft_input(input, cx)))
     };
-    let mut defaults = vec![text(0, "Label", "Replaces the built-in name.")];
+    let mut defaults = vec![text(0, tr("Label"), tr("Replaces the built-in name."))];
     if !assistant.models.is_empty() {
       let id = detail.id.clone();
       let pick = self
         .pick("agent-model", &assistant.models, &provider.model, move |agents, value| agents.providers.entry(id.clone()).or_default().model = value);
-      defaults.push(row("Model", "What new conversations ask for.", pick, &palette));
+      defaults.push(row(tr("Model"), tr("What new conversations ask for."), pick, &palette));
     }
     if !assistant.efforts.is_empty() {
       let id = detail.id.clone();
       let pick = self.pick("agent-effort", &assistant.efforts, &provider.effort, move |agents, value| {
         agents.providers.entry(id.clone()).or_default().effort = value
       });
-      defaults.push(row("Effort", "How hard the model thinks.", pick, &palette));
+      defaults.push(row(tr("Effort"), tr("How hard the model thinks."), pick, &palette));
     }
     let launch = vec![
-      text(1, "Command", "Program name or path. Found on your PATH by default."),
-      text(2, "Prompt argument", "The option the first message is given with. Empty gives it as a plain argument."),
-      text(3, "Resume argument", "Goes before a session's id to continue it, for agents shown as a chat."),
+      text(1, tr("Command"), tr("Program name or path. Found on your PATH by default.")),
+      text(2, tr("Prompt argument"), tr("The option the first message is given with. Empty gives it as a plain argument.")),
+      text(3, tr("Resume argument"), tr("Goes before a session's id to continue it, for agents shown as a chat.")),
     ];
-    v_flex().gap_6().child(back).child(enabled).child(group("Defaults", card(&palette, defaults))).child(group("Launch", card(&palette, launch)))
+    v_flex()
+      .gap_6()
+      .child(back)
+      .child(enabled)
+      .child(group(tr("Defaults"), card(&palette, defaults)))
+      .child(group(tr("Launch"), card(&palette, launch)))
   }
 }
 

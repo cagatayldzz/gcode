@@ -1,6 +1,7 @@
 //! Update notifications and account connections.
 
 use super::*;
+use crate::strings::{tr, trf};
 use ws_simulations::{update_control, UpdatePhase};
 
 impl Workspace {
@@ -22,9 +23,9 @@ impl Workspace {
     let undone = self.settings.update(cx, |model, _| model.updates.undone.take());
     if let Some(version) = undone {
       window.push_notification(
-        crate::failure(format!(
+        crate::failure(trf(
           "{} {version} did not start, so the previous version was restored. {version} is skipped; the next release will be offered.",
-          ws_product::NAME
+          &[&ws_product::NAME, &version, &version],
         )),
         cx,
       );
@@ -32,7 +33,7 @@ impl Workspace {
     if let Some((tag, version)) = announce {
       self.settings.update(cx, |model, _| model.updates.announced = Some(tag));
       window.push_notification(
-        Notification::info(format!("{} {version} is available. Use the update button in the sidebar to download it.", ws_product::NAME)),
+        Notification::info(trf("{} {version} is available. Use the update button in the sidebar to download it.", &[&ws_product::NAME, &version])),
         cx,
       );
     }
@@ -53,7 +54,7 @@ impl Workspace {
     };
     self.settings.update(cx, |model, _| model.updates.report_rail_result = false);
     if let Some(message) = failure {
-      window.push_notification(crate::failure(format!("The update failed: {message}. Try again in Settings → About.")), cx);
+      window.push_notification(crate::failure(trf("The update failed: {message}. Try again in Settings → About.", &[&message])), cx);
     }
   }
 
@@ -103,7 +104,7 @@ impl Workspace {
         });
         // Make completion visible while keeping the simulated workspace open.
         if ready && simulated {
-          window.push_notification(Notification::info("Simulated update installed."), cx);
+          window.push_notification(Notification::info(tr("Simulated update installed.")), cx);
         }
       }),
     ))
@@ -112,7 +113,7 @@ impl Workspace {
   /// Opens the dialog that connects a GitHub, GitLab or Azure DevOps account. With `existing`, the service and host are filled
   /// in and only a new token is needed: the account keeps its place in the list and its warning is replaced by the new check.
   pub(crate) fn open_connect_account(&mut self, existing: Option<ws_hosting::Account>, window: &mut Window, cx: &mut Context<Self>) {
-    let title = if existing.is_some() { "Reconnect the account" } else { "Connect an account" };
+    let title = if existing.is_some() { tr("Reconnect the account") } else { tr("Connect an account") };
     let form = {
       let keychain = self.settings.read(cx).accounts.keychain();
       cx.new(|cx| ConnectAccount::new(keychain, existing, window, cx))
@@ -125,17 +126,17 @@ impl Workspace {
       this.settings.update(cx, |model, cx| {
         model.accounts.add(account);
         if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-          crate::failures::save_failed("the accounts", error, cx);
+          crate::failures::save_failed(tr("the accounts"), error, cx);
         }
         cx.notify();
       });
       window.close_dialog(cx);
       if !warnings.is_empty() {
-        window.push_notification(Notification::warning(format!("Connected {described}, but: {}", warnings.join(" "))), cx);
+        window.push_notification(Notification::warning(trf("Connected {described}, but: {}", &[&described, &(warnings.join(" "))])), cx);
       } else if let Some(note) = unchecked {
-        window.push_notification(Notification::info(format!("Connected {described}. {note}")), cx);
+        window.push_notification(Notification::info(trf("Connected {described}. {note}", &[&described, &note])), cx);
       } else {
-        window.push_notification(Notification::info(format!("Connected {described}.")), cx);
+        window.push_notification(Notification::info(trf("Connected {described}.", &[&described])), cx);
       }
     }));
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title).p_5().child(form.clone()));
@@ -152,13 +153,13 @@ impl Workspace {
     self.settings.update(cx, |model, cx| {
       model.accounts.items.retain(|account| account.key() != key);
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-        crate::failures::save_failed("the accounts", error, cx);
+        crate::failures::save_failed(tr("the accounts"), error, cx);
       }
       cx.notify();
     });
     cx.spawn(async move |_, _| work.await).detach();
     if let Some(described) = described {
-      window.push_notification(Notification::info(format!("Disconnected {described}.")), cx);
+      window.push_notification(Notification::info(trf("Disconnected {described}.", &[&described])), cx);
     }
   }
 }

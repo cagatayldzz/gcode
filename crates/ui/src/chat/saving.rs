@@ -2,6 +2,7 @@
 //! write; a lock and a count keep an older copy from ever replacing a newer one.
 
 use super::*;
+use crate::strings::tr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// What has reached the file.
@@ -51,7 +52,7 @@ impl Chat {
     });
     self.saves.task = Some(cx.spawn(async move |_, cx| {
       if let Err(error) = work.await {
-        cx.update(|cx| crate::failures::save_failed("the conversation", error, cx));
+        cx.update(|cx| crate::failures::save_failed(tr("the conversation"), error, cx));
       }
     }));
   }

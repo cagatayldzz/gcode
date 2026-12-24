@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::components::icon_tile;
+use crate::strings::{tr, trf};
 
 /// A count of tokens in thousands, without an empty decimal.
 pub(super) fn thousands(tokens: u64) -> String {
@@ -89,12 +90,12 @@ impl Chat {
     let muted = cx.theme().muted_foreground;
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
     let limits = self.conversation.limits;
-    let name = self.assistant(cx).map_or_else(|| "Assistant".to_string(), |assistant| assistant.name);
+    let name = self.assistant(cx).map_or_else(|| tr("Assistant").to_string(), |assistant| assistant.name);
     // The assistant's own logo, in its accent color; a generic mark when it has none.
     let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
     let model = self.conversation.reported_model.as_str();
     // Who answers, and under the name which model and how much of its context is taken.
-    let taken = (window > 0).then(|| format!("{} of {}", thousands(used), thousands(window)));
+    let taken = (window > 0).then(|| trf("{} of {}", &[&thousands(used), &thousands(window)]));
     let under: Vec<String> = [Some(model_name(model)).filter(|model| !model.is_empty()), taken].into_iter().flatten().collect();
     let tint = cx.theme().warning;
     let head = h_flex().gap_2p5().items_center().child(icon_tile(logo, Some(tint), &colors(cx))).child(
@@ -105,18 +106,19 @@ impl Chat {
     );
     let context = (window > 0).then(|| {
       let percent = (used.saturating_mul(100) / window).min(100);
-      let detail = format!("{} tokens left", thousands(window.saturating_sub(used)));
-      Self::meter("context-used", "Context", percent, Self::meter_tint(percent, cx), detail, cx)
+      let detail = trf("{} tokens left", &[&thousands(window.saturating_sub(used))]);
+      Self::meter("context-used", tr("Context"), percent, Self::meter_tint(percent, cx), detail, cx)
     });
-    let usage =
-      [("usage-five-hours", "5 hours", limits.five_hours), ("usage-week", "Week", limits.week)].into_iter().filter_map(|(id, title, limit)| {
+    let usage = [("usage-five-hours", tr("5 hours"), limits.five_hours), ("usage-week", tr("Week"), limits.week)].into_iter().filter_map(
+      |(id, title, limit)| {
         let limit = limit?;
         let percent = (limit.used * 100.).round() as u64;
         Some(Self::meter(id, title, percent, Self::meter_tint(percent, cx), remaining(limit.resets_at), cx))
-      });
+      },
+    );
     // Only what the assistant itself reports; the app estimates no price for a conversation.
     let cost = self.conversation.reported_cost().map(|cost| {
-      let figure = format!("Cost reported by the assistant: ${cost:.2}");
+      let figure = trf("Cost reported by the assistant: ${cost:.2}", &[&format_args!("{:.2}", cost)]);
       div().id("session-cost").test_support().text_size(FONT_SIZE_SM).text_color(muted).child(figure)
     });
     v_flex().w_full().p_3().gap_2p5().child(head).children(context).children(usage).children(cost)

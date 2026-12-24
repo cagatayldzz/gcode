@@ -1,5 +1,11 @@
 //! Exercises editor SVG preview sizing against small icons and rectangular artwork.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/editor/svg_preview.rs"]
 #[allow(dead_code)]
 mod svg_preview;

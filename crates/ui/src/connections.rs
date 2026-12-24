@@ -1,5 +1,6 @@
 //! Connected accounts (GitHub, GitLab, Azure DevOps): the helpers every part of the interface shares, and the list in Settings.
 
+use crate::strings::{tr, trf};
 use crate::{
   settings::SettingsModel,
   theme::{colors, FONT_SIZE_SM},
@@ -88,7 +89,7 @@ impl Render for AccountsList {
             .small()
             .ghost()
             .icon(Icon::empty().path(if open { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" }))
-            .tooltip(if open { "Hide permissions" } else { "Show permissions" })
+            .tooltip(if open { tr("Hide permissions") } else { tr("Show permissions") })
             .on_click({
               let key = key.clone();
               cx.listener(move |this, _, _, cx| {
@@ -107,7 +108,7 @@ impl Render for AccountsList {
             .child(Label::new(account.provider.label()).font_weight(FontWeight::SEMIBOLD))
             .child(Label::new(account.label()).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
         )
-        .child(Button::new(SharedString::from(format!("account-reconnect-{key}"))).label("Reconnect").small().outline().on_click({
+        .child(Button::new(SharedString::from(format!("account-reconnect-{key}"))).label(tr("Reconnect")).small().outline().on_click({
           let key = key.clone();
           let model = self.model.clone();
           let workspace = self.workspace.clone();
@@ -116,7 +117,7 @@ impl Render for AccountsList {
             workspace.update(cx, |workspace, cx| workspace.open_connect_account(existing, window, cx));
           }
         }))
-        .child(Button::new(SharedString::from(format!("account-remove-{key}"))).label("Disconnect").small().outline().on_click({
+        .child(Button::new(SharedString::from(format!("account-remove-{key}"))).label(tr("Disconnect")).small().outline().on_click({
           let key = key.clone();
           let workspace = self.workspace.clone();
           move |_, window, cx| {
@@ -143,18 +144,18 @@ impl Render for AccountsList {
               .gap_2()
               .items_center()
               .child(Icon::empty().path("icons/triangle-alert.svg").size_4().text_color(theme.warning))
-              .child(Label::new("This account needs attention").font_weight(FontWeight::SEMIBOLD)),
+              .child(Label::new(tr("This account needs attention")).font_weight(FontWeight::SEMIBOLD)),
           )
           .child(Label::new(issue).text_size(FONT_SIZE_SM))
           .child(
-            Label::new(format!("Create a new token with {needed}, disconnect this account and connect it again, or fix the permissions of the current token. Then check again."))
+            Label::new(trf("Create a new token with {needed}, disconnect this account and connect it again, or fix the permissions of the current token. Then check again.", &[&needed]))
               .text_size(FONT_SIZE_SM)
               .text_color(theme.muted_foreground),
           )
           .child(
             h_flex().gap_2().items_center().child(
               Button::new(SharedString::from(format!("account-recheck-{key}")))
-                .label(if checking { "Checking…" } else { "Check again" })
+                .label(if checking { tr("Checking…") } else { tr("Check again") })
                 .small()
                 .primary()
                 .loading(checking)
@@ -168,7 +169,7 @@ impl Render for AccountsList {
                 .small()
                 .outline()
                 .icon(Icon::empty().path("icons/external-link.svg"))
-                .tooltip("Open the token page in the browser")
+                .tooltip(tr("Open the token page in the browser"))
                 .on_click(move |_, _, cx| cx.open_url(&tokens_url)),
             ),
           )
@@ -177,8 +178,8 @@ impl Render for AccountsList {
       let permissions = open.then(|| {
         let guide = account.provider.token_guide();
         let status = match &account.issue {
-          Some(_) => ("icons/triangle-alert.svg", theme.warning, "A permission is missing"),
-          None => ("icons/check.svg", theme.success, "No missing permission found"),
+          Some(_) => ("icons/triangle-alert.svg", theme.warning, tr("A permission is missing")),
+          None => ("icons/check.svg", theme.success, tr("No missing permission found")),
         };
         v_flex()
           .gap_1p5()
@@ -201,12 +202,12 @@ impl Render for AccountsList {
               .child(Label::new(*usage).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           }))
           .child(Label::new(guide.note).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
-          .child(feature_line(account.provider, true, "Works with this account"))
+          .child(feature_line(account.provider, true, tr("Works with this account")))
           .children(
             Capability::ALL
               .iter()
               .any(|capability| !account.provider.supports(*capability))
-              .then(|| feature_line(account.provider, false, "Not available for this service")),
+              .then(|| feature_line(account.provider, false, tr("Not available for this service"))),
           )
       });
       v_flex().gap_1().child(row).children(permissions).children(alert)
@@ -214,14 +215,14 @@ impl Render for AccountsList {
     v_flex()
       .gap_2()
       .child(h_flex().child(
-        Button::new("connect-account").label("Connect an account…").icon(Icon::empty().path("icons/plus.svg")).small().outline().on_click({
+        Button::new("connect-account").label(tr("Connect an account…")).icon(Icon::empty().path("icons/plus.svg")).small().outline().on_click({
           let workspace = self.workspace.clone();
           move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_connect_account(None, window, cx))
         }),
       ))
       .children(rows)
       .when(accounts.is_empty(), |list| {
-        list.child(Label::new("No account is connected yet.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+        list.child(Label::new(tr("No account is connected yet.")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
   }
 }
@@ -230,7 +231,7 @@ impl Render for AccountsList {
 fn feature_line(provider: Provider, supported: bool, heading: &str) -> impl IntoElement {
   let names =
     Capability::ALL.iter().filter(|capability| provider.supports(**capability) == supported).map(|capability| capability.label()).collect::<Vec<_>>();
-  Label::new(format!("{heading}: {}.", names.join(", "))).text_size(FONT_SIZE_SM)
+  Label::new(trf("{heading}: {}.", &[&heading, &(names.join(", "))])).text_size(FONT_SIZE_SM)
 }
 
 /// How an account is named in a message.

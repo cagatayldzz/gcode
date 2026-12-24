@@ -3,6 +3,7 @@
 use crate::components::CenteredModal as _;
 use crate::menu::MenuButton as _;
 use crate::merge_compare::MergeCompare;
+use crate::strings::{tr, trf};
 use crate::{theme::colors, ToggleTerminal};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -149,10 +150,10 @@ impl MergeDialog {
       let dialog = dialog.clone();
       alert
         .centered_modal()
-        .title("Abort this merge?")
-        .description("The repository will return to its state before the merge. Conflict resolutions from this merge will be discarded.")
+        .title(tr("Abort this merge?"))
+        .description(tr("The repository will return to its state before the merge. Conflict resolutions from this merge will be discarded."))
         .confirm()
-        .ok_text("Abort merge")
+        .ok_text(tr("Abort merge"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           let _ = dialog.update(cx, |this, cx| this.run(Operation::Finish(true), window, cx));
@@ -167,12 +168,12 @@ impl MergeDialog {
     let busy = self.task.is_some();
     let palette = colors(cx);
     let (detail, color) = if let Some(file) = file {
-      (format!("{} conflict{}", file.conflicts, if file.conflicts == 1 { "" } else { "s" }), palette.conflicted)
+      (trf("{} conflict{s}", &[&file.conflicts, &(if file.conflicts == 1 { "" } else { "s" })]), palette.conflicted)
     } else {
       let detail = match chosen {
-        Some(MergeSide::Current) => format!("Using {}", self.state.current_branch),
-        Some(MergeSide::Incoming) => format!("Using {}", self.source),
-        None => "Resolved".into(),
+        Some(MergeSide::Current) => trf("Using {}", &[&self.state.current_branch]),
+        Some(MergeSide::Incoming) => trf("Using {}", &[&self.source]),
+        None => tr("Resolved").into(),
       };
       (detail, palette.new)
     };
@@ -205,27 +206,29 @@ impl MergeDialog {
       Button::new(SharedString::from(format!("merge-resolve-{name}")))
         .small()
         .outline()
-        .label("Resolve")
+        .label(tr("Resolve"))
         .dropdown_caret(true)
         .disabled(busy)
         .native_dropdown_menu(move |menu, _, _| {
           let (keep_view, keep_path) = (keep_view.clone(), keep_path.clone());
           let (drop_view, drop_path) = (drop_view.clone(), drop_path.clone());
           menu
-            .item(PopupMenuItem::new(format!("Use the modified file from {keep_branch}")).on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(trf("Use the modified file from {keep_branch}", &[&keep_branch])).on_click(move |_, window, cx| {
               let _ = keep_view.update(cx, |this, cx| this.run(Operation::Choose(keep_path.clone(), keep_side), window, cx));
             }))
-            .item(PopupMenuItem::new(format!("Do not include this file, as {drop_branch} did")).on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(trf("Do not include this file, as {drop_branch} did", &[&drop_branch])).on_click(move |_, window, cx| {
               let _ = drop_view.update(cx, |this, cx| this.run(Operation::Choose(drop_path.clone(), drop_side), window, cx));
             }))
         })
     });
     let note = match (&one_sided, chosen) {
-      (Some((_, _, _, drop_branch)), _) if file.is_some() => Some((format!("File does not exist on {drop_branch}."), palette.conflicted)),
+      (Some((_, _, _, drop_branch)), _) if file.is_some() => {
+        Some((trf("File does not exist on {drop_branch}.", &[&drop_branch]), palette.conflicted))
+      }
       (_, Some(side)) if file.is_none() => {
         let branch = if side == MergeSide::Current { self.state.current_branch.clone() } else { self.source.to_string() };
-        let what = if self.deleted.contains(path) { "the deleted file" } else { "the file" };
-        Some((format!("Using {what} from {branch}"), palette.new))
+        let what = if self.deleted.contains(path) { tr("the deleted file") } else { tr("the file") };
+        Some((trf("Using {what} from {branch}", &[&what, &branch]), palette.new))
       }
       _ => None,
     };
@@ -244,9 +247,9 @@ impl MergeDialog {
           let view = view.clone();
           let choice = menu_path.to_string();
           let (label, tip) = if exists {
-            (format!("Use {branch}"), format!("Resolve the whole file with the version from {branch}"))
+            (trf("Use {branch}", &[&branch]), trf("Resolve the whole file with the version from {branch}", &[&branch]))
           } else {
-            (format!("Delete as in {branch}"), format!("Resolve by deleting the file, as {branch} did"))
+            (trf("Delete as in {branch}", &[&branch]), trf("Resolve by deleting the file, as {branch} did", &[&branch]))
           };
           Button::new(SharedString::from(format!("merge-use-{side:?}-{name}"))).small().outline().label(label).tooltip(tip).disabled(busy).on_click(
             move |_, window, cx| {
@@ -265,7 +268,7 @@ impl MergeDialog {
             .small()
             .primary()
             .icon(Icon::empty().path("icons/pencil.svg"))
-            .label("Resolve in editor")
+            .label(tr("Resolve in editor"))
             .disabled(busy)
             .on_click({
               let view = view.clone();
@@ -282,7 +285,7 @@ impl MergeDialog {
             .ghost()
             .disabled(busy)
             .icon(IconName::Ellipsis)
-            .accessibility_label("More options")
+            .accessibility_label(tr("More options"))
             .native_dropdown_menu(move |menu, _, _| {
               let (compare_root, compare_file) = (workspace.clone(), menu_path.clone());
               let (current, incoming) = compare_branches.clone();
@@ -291,7 +294,7 @@ impl MergeDialog {
               let open_file = menu_path.clone();
               let reveal_file = menu_path.clone();
               menu
-                .item(PopupMenuItem::new("Compare Versions").on_click(move |_, window, cx| {
+                .item(PopupMenuItem::new(tr("Compare Versions")).on_click(move |_, window, cx| {
                   match MergeCompare::load(&compare_root, &compare_file, &current, &incoming) {
                     Ok(compare) => {
                       let view = cx.new(|_| compare);
@@ -302,14 +305,14 @@ impl MergeDialog {
                     Err(error) => window.push_notification(crate::failure(error), cx),
                   }
                 }))
-                .item(PopupMenuItem::new("Open with default app").on_click(move |_, window, cx| {
+                .item(PopupMenuItem::new(tr("Open with default app")).on_click(move |_, window, cx| {
                   if let Some(path) = ws_git::workdir_file(&open_root, Path::new(open_file.as_str())).filter(|path| path.exists()) {
                     cx.open_with_system(&path);
                   } else {
-                    window.push_notification(crate::failure("This file is missing from the working tree."), cx);
+                    window.push_notification(crate::failure(tr("This file is missing from the working tree.")), cx);
                   }
                 }))
-                .item(PopupMenuItem::new(crate::components::REVEAL_LABEL).on_click(move |_, _, cx| {
+                .item(PopupMenuItem::new(tr(crate::components::REVEAL_LABEL)).on_click(move |_, _, cx| {
                   if let Some(path) = ws_git::workdir_file(&reveal_root, Path::new(reveal_file.as_str())) {
                     cx.reveal_path(&path);
                   }
@@ -346,8 +349,8 @@ impl MergeDialog {
                 .small()
                 .ghost()
                 .icon(Icon::empty().path("icons/pencil.svg"))
-                .label("Review")
-                .tooltip("Open the merged file in the editor. The merge stays in progress.")
+                .label(tr("Review"))
+                .tooltip(tr("Open the merged file in the editor. The merge stays in progress."))
                 .disabled(busy)
                 .on_click(move |_, _, cx| {
                   let path = review_path.clone();
@@ -361,7 +364,7 @@ impl MergeDialog {
                 .small()
                 .ghost()
                 .icon(Icon::empty().path("icons/undo-2.svg"))
-                .label("Undo")
+                .label(tr("Undo"))
                 .disabled(busy)
                 .on_click(cx.listener(move |this, _, window, cx| this.run(Operation::Undo(undo_path.clone()), window, cx))),
             )
@@ -412,7 +415,7 @@ impl Render for MergeDialog {
               .items_center()
               .min_w_0()
               .child(Icon::empty().path("icons/git-merge.svg").size_4().text_color(muted))
-              .child(Label::new("Merging").text_color(muted))
+              .child(Label::new(tr("Merging")).text_color(muted))
               .child(bold(self.source.clone()))
               .child(Label::new("into").text_color(muted))
               .child(bold(self.state.current_branch.clone().into())),
@@ -425,11 +428,11 @@ impl Render for MergeDialog {
                   .ghost()
                   .small()
                   .icon(Icon::empty().path("icons/rotate-cw.svg"))
-                  .label("Refresh")
+                  .label(tr("Refresh"))
                   .disabled(busy)
                   .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
               )
-              .child(Button::new("close-merge").ghost().small().label("Close").disabled(busy).on_click(|_, window, cx| window.close_dialog(cx))),
+              .child(Button::new("close-merge").ghost().small().label(tr("Close")).disabled(busy).on_click(|_, window, cx| window.close_dialog(cx))),
           ),
       )
       .when(remaining == 0, |body| {
@@ -441,7 +444,7 @@ impl Render for MergeDialog {
             .rounded_md()
             .bg(palette.diff_added)
             .child(Icon::new(IconName::Check).size_4().text_color(palette.new))
-            .child(Label::new("All conflicted files have been resolved.")),
+            .child(Label::new(tr("All conflicted files have been resolved."))),
         )
       })
       .child(
@@ -451,10 +454,10 @@ impl Render for MergeDialog {
             h_flex()
               .justify_between()
               .items_center()
-              .child(Label::new(format!("{resolved} of {total} resolved")).font_weight(FontWeight::SEMIBOLD))
+              .child(Label::new(trf("{resolved} of {total} resolved", &[&resolved, &total])).font_weight(FontWeight::SEMIBOLD))
               .when(remaining > 0, |row| {
                 row.child(
-                  Label::new(format!("{remaining} still need{} a decision", if remaining == 1 { "s" } else { "" }))
+                  Label::new(trf("{remaining} still need{s} a decision", &[&remaining, &(if remaining == 1 { "s" } else { "" })]))
                     .text_sm()
                     .text_color(palette.conflicted),
                 )
@@ -476,8 +479,8 @@ impl Render for MergeDialog {
             Button::new(SharedString::from(format!("merge-all-{side:?}")))
               .small()
               .outline()
-              .label(format!("Use {branch} for all {count}"))
-              .tooltip(format!("Resolve {count} conflicted files with the version from {branch}"))
+              .label(trf("Use {branch} for all {count}", &[&branch, &count]))
+              .tooltip(trf("Resolve {count} conflicted files with the version from {branch}", &[&count, &branch]))
               .disabled(busy)
               .on_click(cx.listener(move |this, _, window, cx| this.run(Operation::ChooseAll(files.clone(), side), window, cx)))
           });
@@ -489,9 +492,9 @@ impl Render for MergeDialog {
           .max_h(rems(24.))
           .overflow_y_scrollbar()
           .gap_2()
-          .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new("Needs resolution").text_xs().text_color(muted)))
+          .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new(tr("Needs resolution")).text_xs().text_color(muted)))
           .children(open.iter().map(|(path, side)| self.file_row(path, *side, cx)))
-          .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new("Resolved").text_xs().text_color(muted).pt_2()))
+          .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new(tr("Resolved")).text_xs().text_color(muted).pt_2()))
           .children(done.iter().map(|(path, side)| self.file_row(path, *side, cx))),
       )
       .child(
@@ -505,13 +508,13 @@ impl Render for MergeDialog {
               .cursor_pointer()
               .text_color(palette.link)
               .hover(|link| link.text_color(palette.link_hover).underline())
-              .child("Open in command line")
+              .child(tr("Open in command line"))
               .on_click(|_, window, cx| {
                 window.close_dialog(cx);
                 window.defer(cx, |window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx));
               }),
           )
-          .child(", your tool of choice, or close to resolve manually."),
+          .child(tr(", your tool of choice, or close to resolve manually.")),
       )
       .child(
         h_flex()
@@ -521,17 +524,19 @@ impl Render for MergeDialog {
           .pt_3()
           .border_t_1()
           .border_color(palette.border)
-          .when(remaining > 0, |row| row.child(Label::new(format!("Resolve {remaining} more to continue")).text_sm().text_color(muted).flex_1()))
+          .when(remaining > 0, |row| {
+            row.child(Label::new(trf("Resolve {remaining} more to continue", &[&remaining])).text_sm().text_color(muted).flex_1())
+          })
           .child(
             Button::new("abort-merge")
-              .label("Abort merge")
+              .label(tr("Abort merge"))
               .disabled(busy)
               .on_click(cx.listener(|this, _, window, cx| this.confirm_abort(window, cx))),
           )
           .child(
             Button::new("continue-merge")
               .primary()
-              .label("Continue merge")
+              .label(tr("Continue merge"))
               .loading(busy)
               .disabled(busy || remaining != 0)
               .on_click(cx.listener(|this, _, window, cx| this.run(Operation::Finish(false), window, cx))),

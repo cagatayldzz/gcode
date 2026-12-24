@@ -44,7 +44,7 @@ impl Kind {
     }
   }
 
-  /// The word inside the mark.
+  /// The word inside the mark. It is part of the message that is sent and read back, so it is not translated.
   fn word(self) -> &'static str {
     match self {
       Kind::Image => "Image",

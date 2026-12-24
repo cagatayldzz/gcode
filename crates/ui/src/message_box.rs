@@ -2,6 +2,7 @@
 //! the left, and the model button (see `model_card.rs`) and the send button at the right.
 
 use crate::menu::MenuButton as _;
+use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::{
   component::{
@@ -30,15 +31,17 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
     .size_7()
     .rounded_md()
     .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
-    .tooltip("Attach files or a folder")
+    .tooltip(tr("Attach files or a folder"))
     .native_dropdown_menu_with_anchor(
       // The box sits at the bottom of the window, so the menu opens upward.
       Anchor::BottomLeft,
       move |menu, _, _| {
         let (files, folder) = (on_pick.clone(), on_pick.clone());
         menu
-          .item(PopupMenuItem::new("Files…").icon(Icon::empty().path("icons/file.svg")).on_click(move |_, window, cx| files(false, window, cx)))
-          .item(PopupMenuItem::new("Folder…").icon(Icon::empty().path("icons/folder.svg")).on_click(move |_, window, cx| folder(true, window, cx)))
+          .item(PopupMenuItem::new(tr("Files…")).icon(Icon::empty().path("icons/file.svg")).on_click(move |_, window, cx| files(false, window, cx)))
+          .item(
+            PopupMenuItem::new(tr("Folder…")).icon(Icon::empty().path("icons/folder.svg")).on_click(move |_, window, cx| folder(true, window, cx)),
+          )
       },
     )
 }
@@ -111,7 +114,7 @@ pub(crate) fn stop_button(id: &'static str, on_click: impl Fn(&ClickEvent, &mut 
     .size_7()
     .rounded_md()
     .icon(Icon::empty().path("icons/square.svg"))
-    .tooltip("Stop")
+    .tooltip(tr("Stop"))
     .on_click(on_click)
 }
 

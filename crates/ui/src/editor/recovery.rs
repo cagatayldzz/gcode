@@ -1,6 +1,7 @@
 //! Queues editor recovery drafts and applies saved drafts when their projects are opened.
 
 use super::*;
+use crate::strings::trf;
 use std::sync::Mutex;
 use ws_storage::{Draft, RecoveryJournal};
 
@@ -75,18 +76,18 @@ impl EditorPanel {
             let restored = this.restore_drafts(drafts, &roots, window, cx);
             if restored > 0 {
               window.push_notification(
-                gpui_kit::component::notification::Notification::info(format!("Recovered unsaved edits in {restored} file(s).")),
+                gpui_kit::component::notification::Notification::info(trf("Recovered unsaved edits in {restored} file(s).", &[&restored])),
                 cx,
               );
             }
             if unreadable > 0 {
               window.push_notification(
-                crate::failure(format!("Could not read {unreadable} recovery file(s). They remain in the profile’s recovery folder.")),
+                crate::failure(trf("Could not read {unreadable} recovery file(s). They remain in the profile’s recovery folder.", &[&unreadable])),
                 cx,
               );
             }
           }
-          Err(error) => window.push_notification(crate::failure(format!("Could not load editor recovery: {error}")), cx),
+          Err(error) => window.push_notification(crate::failure(trf("Could not load editor recovery: {error}", &[&error])), cx),
         }
       });
     }));
@@ -120,7 +121,8 @@ impl EditorPanel {
           Ok(()) => reported = false,
           Err(error) if !reported => {
             let _ = this.update_in(cx, |_, window, cx| {
-              window.push_notification(crate::failure(format!("Could not checkpoint unsaved edits: {error}. Save your work before closing.")), cx);
+              window
+                .push_notification(crate::failure(trf("Could not checkpoint unsaved edits: {error}. Save your work before closing.", &[&error])), cx);
             });
             reported = true;
           }

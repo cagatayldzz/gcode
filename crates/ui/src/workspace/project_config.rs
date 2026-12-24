@@ -3,6 +3,7 @@
 //! starts. Nothing in the folder runs by itself or approves anything.
 
 use super::*;
+use crate::strings::trf;
 use ws_storage::ProjectConfig;
 
 impl Workspace {
@@ -42,7 +43,7 @@ impl Workspace {
     let Some(first) = config.problems.first() else { return };
     let more = config.problems.len() - 1;
     let folder = ws_storage::config_folder();
-    let message = if more == 0 { format!("{folder}/{first}") } else { format!("{folder}/{first} (and {more} more)") };
+    let message = if more == 0 { format!("{folder}/{first}") } else { trf("{folder}/{first} (and {more} more)", &[&folder, &first, &more]) };
     window.push_notification(crate::failure(message), cx);
   }
 }

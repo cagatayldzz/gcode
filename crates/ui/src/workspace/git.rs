@@ -3,6 +3,7 @@
 use super::helpers::{progress_fraction, refusal_kind};
 use super::{BranchTab, IssueKind, ProjectStatus, PullRequests, RemoteWork, Workspace, PROGRESS_INTERVAL, REMOTE_FINISH};
 use crate::job_scope::{self};
+use crate::strings::{tr, trf};
 use crate::{
   components::CenteredModal as _,
   connections::credentials_for_repository,
@@ -65,12 +66,12 @@ impl Workspace {
     }
     let (title, description, button) = if step == ws_git::OperationStep::Abort {
       (
-        format!("Abort {}?", operation.label().to_lowercase()),
-        "Git will try to return to the state before the operation. Any work resolving this operation may be lost.",
-        "Abort",
+        trf("Abort {}?", &[&operation.label().to_lowercase()]),
+        tr("Git will try to return to the state before the operation. Any work resolving this operation may be lost."),
+        tr("Abort"),
       )
     } else {
-      ("Skip the current commit?".into(), "Git will leave out the current commit and discard any work resolving its conflicts.", "Skip")
+      (tr("Skip the current commit?").into(), tr("Git will leave out the current commit and discard any work resolving its conflicts."), tr("Skip"))
     };
     let title: SharedString = title.into();
     let workspace = cx.entity().downgrade();
@@ -105,7 +106,7 @@ impl Workspace {
       return;
     }
     if self.has_pending_editor_changes(&root, cx) {
-      window.push_notification(crate::failure("Save the affected editor files before resuming the Git operation."), cx);
+      window.push_notification(crate::failure(tr("Save the affected editor files before resuming the Git operation.")), cx);
       return;
     }
     let work = cx.background_executor().spawn({
@@ -119,11 +120,11 @@ impl Workspace {
         this.settle_job(&root, cx);
         match result {
           Ok(ws_git::Operation::Idle) => {
-            let result = if step == ws_git::OperationStep::Abort { "aborted" } else { "finished" };
-            window.push_notification(Notification::info(this.say_where(&root, format!("{} {result}.", operation.label()))), cx);
+            let result = if step == ws_git::OperationStep::Abort { "{} aborted." } else { "{} finished." };
+            window.push_notification(Notification::info(this.say_where(&root, trf(result, &[&tr(operation.label())]))), cx);
           }
           Ok(remaining) => {
-            window.push_notification(Notification::info(this.say_where(&root, format!("{} is still in progress.", remaining.label()))), cx)
+            window.push_notification(Notification::info(this.say_where(&root, trf("{} is still in progress.", &[&tr(remaining.label())]))), cx)
           }
           Err(message) => window.push_notification(crate::failure(this.say_where(&root, message)), cx),
         }
@@ -184,16 +185,16 @@ impl Workspace {
     let remote = sync.remote.clone();
     let remote_url = sync.url.clone();
     let title = if sync.behind > 0 {
-      format!("Pulling from {remote}")
+      trf("Pulling from {remote}", &[&remote])
     } else if !sync.upstream {
-      "Publishing branch".to_string()
+      tr("Publishing branch").to_string()
     } else if sync.ahead > 0 {
-      format!("Pushing to {remote}")
+      trf("Pushing to {remote}", &[&remote])
     } else {
-      format!("Fetching {remote}")
+      trf("Fetching {remote}", &[&remote])
     };
     let pushing = sync.behind == 0 && (sync.ahead > 0 || !sync.upstream);
-    let progress = Arc::new(Mutex::new(String::from(if pushing { "Preparing push…" } else { "Connecting…" })));
+    let progress = Arc::new(Mutex::new(String::from(if pushing { tr("Preparing push…") } else { tr("Connecting…") })));
     let fraction = Arc::new(AtomicU32::new(0));
     // The board owns the request to stop: the button, closing the project and quitting all end the `git` programs through it.
     let (job, stop) = self.jobs.start(&root.to_string_lossy(), "remote-sync");
@@ -232,9 +233,9 @@ impl Workspace {
             }
           } else if sync.ahead > 0 || !sync.upstream {
             let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
-            report(0.85, 0.15, "Connecting…");
+            report(0.85, 0.15, tr("Connecting…"));
             ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line))
-              .map_err(|error| format!("Push succeeded, but fetching failed: {error}"))?;
+              .map_err(|error| trf("Push succeeded, but fetching failed: {error}", &[&error]))?;
             Ok(pushed)
           } else {
             ws_git::fetch(&root, credentials.as_ref(), |line| report(0., 1., line))
@@ -324,7 +325,11 @@ impl Workspace {
     self.branch_tab = tab;
     // Make it clear that the PR filter searches only the rows already loaded.
     self.branch_filter.update(cx, |input, cx| {
-      input.set_placeholder(if tab == BranchTab::PullRequests { "Filter loaded pull requests" } else { "Find or create a branch" }, window, cx);
+      input.set_placeholder(
+        if tab == BranchTab::PullRequests { tr("Filter loaded pull requests") } else { tr("Find or create a branch") },
+        window,
+        cx,
+      );
       input.set_value("", window, cx);
     });
     if tab == BranchTab::PullRequests {
@@ -362,7 +367,7 @@ impl Workspace {
     let work = cx.background_executor().spawn(async move {
       let (connection, repository) = accounts
         .for_remote(&url, &accounts.keychain())
-        .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.")?;
+        .ok_or(tr("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts."))?;
       if fresh {
         connection.expire();
       }
@@ -404,7 +409,7 @@ impl Workspace {
     self._dialog_subscription = Some(cx.subscribe_in(&form, window, |this, form, event: &PullRequestEvent, window, cx| match event {
       PullRequestEvent::Opened(opened) => {
         window.close_dialog(cx);
-        window.push_notification(Notification::info(format!("Opened pull request #{}: {}", opened.number, opened.title)), cx);
+        window.push_notification(Notification::info(trf("Opened pull request #{}: {}", &[&opened.number, &opened.title])), cx);
         cx.open_url(&opened.url);
         this.load_pull_requests(false, cx);
       }
@@ -413,7 +418,7 @@ impl Workspace {
         this.flag_account_issue(&url, IssueKind::PullRequests, cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Create a pull request").p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Create a pull request")).p_5().child(form.clone()));
   }
 
   /// Opens or closes the branch menu; opening reads the local branches again and clears the filter.
@@ -425,7 +430,7 @@ impl Workspace {
       self.reload_branches(cx);
       // Reopening always returns to the branch tab and its search prompt.
       self.branch_filter.update(cx, |input, cx| {
-        input.set_placeholder("Find or create a branch", window, cx);
+        input.set_placeholder(tr("Find or create a branch"), window, cx);
         input.set_value("", window, cx);
       });
       // The filter takes the keyboard, as the project menu's does; its field is made on the next frame.
@@ -441,11 +446,14 @@ impl Workspace {
     let Some(current) = self.git.as_ref().map(|git| git.branch.clone()) else { return };
     let default = self.branches.iter().find(|entry| entry.default && entry.remote.is_none()).map(|entry| entry.name.clone());
     let about_default = match default {
-      Some(default) if default == current => format!(" {default} is the default branch for your repository."),
-      Some(default) => format!(" The default branch of your repository is {default}."),
+      Some(default) if default == current => trf(" {default} is the default branch for your repository.", &[&default]),
+      Some(default) => trf(" The default branch of your repository is {default}.", &[&default]),
       None => String::new(),
     };
-    let text = SharedString::from(format!("Your new branch will be based on your currently checked out branch ({current}).{about_default}"));
+    let text = SharedString::from(trf(
+      "Your new branch will be based on your currently checked out branch ({current}).{about_default}",
+      &[&current, &about_default],
+    ));
     let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
     // Keep the checkbox state across dialog rebuilds and share it between Enter and the submit button.
     let favorite = Rc::new(Cell::new(false));
@@ -465,15 +473,15 @@ impl Workspace {
       let (toggle_favorite, submit_favorite) = (favorite.clone(), favorite.clone());
       dialog
         .centered_modal()
-        .title("Create a Branch")
+        .title(tr("Create a Branch"))
         .p_5()
         .child(
           v_flex()
             .gap_2()
-            .child(Label::new("Name").font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(tr("Name")).font_weight(FontWeight::SEMIBOLD))
             .child(crate::components::soft_input(&field, cx))
             .child(Label::new(text.clone()).text_size(FONT_SIZE_SM).text_color(muted))
-            .child(Checkbox::new("new-branch-favorite").label("Add to favorites").checked(favorite.get()).on_click(move |checked, window, _| {
+            .child(Checkbox::new("new-branch-favorite").label(tr("Add to favorites")).checked(favorite.get()).on_click(move |checked, window, _| {
               toggle_favorite.set(*checked);
               window.refresh();
             })),
@@ -482,8 +490,8 @@ impl Workspace {
           h_flex()
             .gap_2()
             .justify_end()
-            .child(Button::new("new-branch-cancel").outline().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-            .child(Button::new("new-branch-create").primary().label("Create Branch").on_click(move |_, window, cx| {
+            .child(Button::new("new-branch-cancel").outline().label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+            .child(Button::new("new-branch-create").primary().label(tr("Create Branch")).on_click(move |_, window, cx| {
               let name = name.read(cx).value().to_string();
               create.update(cx, |this, cx| this.create_branch_asking(name, submit_favorite.get(), window, cx));
             })),

@@ -2,6 +2,7 @@
 //! startup messages need before the window can show them.
 
 use super::*;
+use crate::strings::trf;
 use gpui_kit::component::StyledExt as _;
 
 /// How many times a startup message waits for the window's root layer before it is dropped.
@@ -56,9 +57,9 @@ impl Workspace {
   /// Tells the user that this window opened without restoring anything, and how to get back to the project.
   pub(super) fn announce_safe_start(&mut self, outcome: ws_storage::LaunchOutcome, window: &mut Window, cx: &mut Context<Self>) {
     let reason =
-      if outcome.forced { "Safe mode was requested".to_string() } else { format!("{} did not finish starting the last time", ws_product::NAME) };
+      if outcome.forced { tr("Safe mode was requested").to_string() } else { trf("{} did not finish starting the last time", &[&ws_product::NAME]) };
     let message =
-      format!("{reason}, so no project was opened. Pick a project to continue. Crash reports are in the logs folder of the data directory.");
+      trf("{reason}, so no project was opened. Pick a project to continue. Crash reports are in the logs folder of the data directory.", &[&reason]);
     self.when_window_ready(window, cx, move |_, window, cx| {
       window.push_notification(Notification::warning(message), cx);
     });
@@ -87,8 +88,6 @@ impl Workspace {
 
   /// The first-launch screen, drawn instead of the workspace: the app icon over a soft glow, a greeting and one button.
   pub(super) fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
-    use crate::strings::{text, Locale};
-    let locale = Locale::from_tag(&self.settings.read(cx).preferences.locale);
     let theme = cx.theme();
     // The graphics library has no radial gradient: a widely blurred shadow of a centered circle gives the same soft light.
     let glow = BoxShadow {
@@ -118,20 +117,20 @@ impl Workspace {
               .px_6()
               .text_center()
               .child(img(crate::assets::APP_ICON).size_40())
-              .child(div().mt_4().text_3xl().font_bold().child(text(locale, "welcome.headline")))
+              .child(div().mt_4().text_3xl().font_bold().child(tr("Hi. Let's set up your workspace.")))
               .child(
                 div()
                   .max_w_96()
                   .text_base()
                   .text_color(theme.muted_foreground)
-                  .child(text(locale, "welcome.tagline").replace("{name}", ws_product::NAME)),
+                  .child(trf("{name} keeps your projects, terminals and coding agents in one window.", &[&ws_product::NAME])),
               )
-              .child(div().mt_2().child(Button::new("welcome-start").primary().large().rounded_md().label(text(locale, "welcome.start")).on_click(
-                cx.listener(|this, _, _, cx| {
+              .child(div().mt_2().child(Button::new("welcome-start").primary().large().rounded_md().label(tr("Get started")).on_click(cx.listener(
+                |this, _, _, cx| {
                   this.welcome_open = false;
                   cx.notify();
-                }),
-              ))),
+                },
+              )))),
           ),
       )
       .into_any_element()

@@ -7,6 +7,7 @@ use crate::components::status_look;
 use crate::components::KeyboardStop as _;
 use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
+use crate::strings::{tr, trf};
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
@@ -50,17 +51,17 @@ impl Workspace {
   fn render_no_threads(&self, cx: &mut Context<Self>) -> AnyElement {
     let searching = !self.navigator_query(cx).is_empty();
     let (icon, title, description) = if self.navigator_archived && self.navigator_statuses.is_empty() {
-      ("icons/archive.svg", "No archived threads", "Threads you archive are kept here.")
+      ("icons/archive.svg", tr("No archived threads"), tr("Threads you archive are kept here."))
     } else if searching {
-      ("icons/search.svg", "No matching threads", "Try another word, or clear the search.")
+      ("icons/search.svg", tr("No matching threads"), tr("Try another word, or clear the search."))
     } else if !self.navigator_statuses.is_empty() {
-      ("icons/list-filter.svg", "No threads with this status", "Choose other statuses, or all of them.")
+      ("icons/list-filter.svg", tr("No threads with this status"), tr("Choose other statuses, or all of them."))
     } else if self.navigator_project_filter.contains(&super::navigator::threads_dir()) {
-      ("icons/message-square.svg", "No threads without a project", "Start one to ask something with no project.")
+      ("icons/message-square.svg", tr("No threads without a project"), tr("Start one to ask something with no project."))
     } else if !self.navigator_project_filter.is_empty() {
-      ("icons/message-square.svg", "No threads in this project", "Start one to talk with an assistant about it.")
+      ("icons/message-square.svg", tr("No threads in this project"), tr("Start one to talk with an assistant about it."))
     } else {
-      ("icons/message-square.svg", "No threads yet", "Start one to talk with an assistant.")
+      ("icons/message-square.svg", tr("No threads yet"), tr("Start one to talk with an assistant."))
     };
     let start = !self.navigator_archived && !searching;
     Empty::new()
@@ -77,7 +78,7 @@ impl Workspace {
           .outline()
           .small()
           .icon(Icon::empty().path("icons/square-pen.svg"))
-          .label("New thread")
+          .label(tr("New thread"))
           .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)))
       }))
       .into_any_element()
@@ -102,7 +103,7 @@ impl Workspace {
               this.navigator_archived = *index == 1;
               cx.notify();
             }))
-            .children([Tab::new().cursor_pointer().label("Threads"), Tab::new().cursor_pointer().label("Archived")]),
+            .children([Tab::new().cursor_pointer().label(tr("Threads")), Tab::new().cursor_pointer().label(tr("Archived"))]),
         ),
       )
   }
@@ -114,8 +115,8 @@ impl Workspace {
       .ghost()
       .small()
       .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
-      .tooltip("New thread (⇧⌘O)")
-      .accessibility_label("New thread")
+      .tooltip(tr("New thread (⇧⌘O)"))
+      .accessibility_label(tr("New thread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
     // The two icons share one group, so that they stay together at the right edge.
     let actions = h_flex().flex_none().items_center().gap_1().child(self.render_usage_button(cx)).child(new_thread);
@@ -135,7 +136,7 @@ impl Workspace {
     let tint = if chosen.is_empty() { cx.theme().muted_foreground } else { cx.theme().primary };
     // The names in the order a conversation goes through them, so that the tooltip reads the same however they were chosen.
     let names: Vec<&str> = Status::ALL.into_iter().filter(|status| chosen.contains(status)).map(Status::title).collect();
-    let tooltip: SharedString = if names.is_empty() { "Status".into() } else { format!("Status: {}", names.join(", ")).into() };
+    let tooltip: SharedString = if names.is_empty() { tr("Status").into() } else { trf("Status: {}", &[&(names.join(", "))]).into() };
     let workspace = cx.entity();
     let trigger = Button::new("navigator-status-filter")
       .ghost()
@@ -143,13 +144,13 @@ impl Workspace {
       .cursor_pointer()
       .icon(Icon::empty().path("icons/circle-dashed.svg").text_color(tint))
       .tooltip(tooltip)
-      .accessibility_label("Status");
+      .accessibility_label(tr("Status"));
     // A popover rather than a menu: a menu closes at the first choice. It is built again with every frame, so the ticks follow.
     Popover::new("navigator-status-popover").p_0().rounded_md().trigger(trigger).content(move |_, _, cx| {
       let palette = colors(cx);
       let all = workspace.clone();
-      let all_row = super::project_menu::filter_row("status-filter-all", chosen.is_empty(), "All statuses", &palette)
-        .child(Label::new("All statuses").flex_1().min_w_0())
+      let all_row = super::project_menu::filter_row("status-filter-all", chosen.is_empty(), tr("All statuses"), &palette)
+        .child(Label::new(tr("All statuses")).flex_1().min_w_0())
         .on_click(move |_, _, cx| {
           all.update(cx, |this, cx| {
             this.navigator_statuses.clear();
@@ -159,7 +160,7 @@ impl Workspace {
       let rows = counts.map(|(status, count)| {
         let workspace = workspace.clone();
         super::project_menu::filter_row(format!("status-filter-{}", status.title()), chosen.contains(&status), status.title(), &palette)
-          .child(Label::new(format!("{}  ({count})", status.title())).flex_1().min_w_0())
+          .child(Label::new(trf("{}  ({count})", &[&status.title(), &count])).flex_1().min_w_0())
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
               // A second click on a status takes it out of the choice again.
@@ -199,9 +200,9 @@ impl Workspace {
       self.navigator_project_filter.iter().filter_map(|path| self.projects.projects.iter().find(|project| &project.path == path)).collect();
     let without_project = self.navigator_project_filter.contains(&super::navigator::threads_dir());
     let label: SharedString = if without_project {
-      "No project".into()
+      tr("No project").into()
     } else if chosen.is_empty() {
-      "All projects".into()
+      tr("All projects").into()
     } else {
       chosen.iter().map(|project| project.name()).collect::<Vec<_>>().join(", ").into()
     };
@@ -250,7 +251,8 @@ impl Workspace {
         },
       )
     };
-    let tooltip: SharedString = if without_project || !chosen.is_empty() { format!("Projects: {label}").into() } else { "Projects".into() };
+    let tooltip: SharedString =
+      if without_project || !chosen.is_empty() { trf("Projects: {label}", &[&label]).into() } else { tr("Projects").into() };
     // A funnel while every project is listed; the chosen projects' avatars (or the dashed square of "No project") once some are chosen.
     let lead = match (chosen.len(), without_project) {
       (0, false) => Icon::empty().path("icons/list-filter.svg").text_color(muted).into_any_element(),
@@ -270,7 +272,7 @@ impl Workspace {
         .when(open, |button| button.bg(palette.explorer_selected))
         .child(lead)
         .tooltip(tooltip)
-        .accessibility_label("Projects")
+        .accessibility_label(tr("Projects"))
         .on_click(toggle)
     } else {
       // The title band's button names the open project, which the code and Git views show: a folder, the name, a pair of chevrons.
@@ -280,8 +282,8 @@ impl Workspace {
         .active
         .as_ref()
         .and_then(|path| self.projects.projects.iter().find(|project| &project.path == path))
-        .map_or_else(|| "Select a project".into(), |project| project.name().into());
-      let tooltip: SharedString = format!("Open project: {label}").into();
+        .map_or_else(|| tr("Select a project").into(), |project| project.name().into());
+      let tooltip: SharedString = trf("Open project: {label}", &[&label]).into();
       Button::new("title-projects-filter")
         .ghost()
         .h_7()
@@ -302,7 +304,7 @@ impl Workspace {
             .child(Icon::empty().path("icons/chevrons-up-down.svg").size_4().text_color(muted).flex_none()),
         )
         .tooltip(tooltip)
-        .accessibility_label("Projects")
+        .accessibility_label(tr("Projects"))
         .on_click(toggle)
     };
     // The menu is placed under the button, whose place is measured here.
@@ -345,10 +347,10 @@ impl Workspace {
     let mut cards = Vec::new();
     for session in sessions {
       let period = match session.idle {
-        _ if session.pinned => "Pinned",
-        0..86_400 => "Last 24 hours",
-        86_400..604_800 => "Last 7 days",
-        _ => "Older",
+        _ if session.pinned => tr("Pinned"),
+        0..86_400 => tr("Last 24 hours"),
+        86_400..604_800 => tr("Last 7 days"),
+        _ => tr("Older"),
       };
       if shown != Some(period) {
         shown = Some(period);
@@ -391,7 +393,7 @@ impl Workspace {
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
     let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
-    let project_name: SharedString = if project_name.is_empty() { "No project".into() } else { project_name };
+    let project_name: SharedString = if project_name.is_empty() { tr("No project").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
     // icons as the Activity page and the conversation's header.
@@ -409,8 +411,8 @@ impl Workspace {
     let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
-      _ if discarded => (Some("Discarded".into()), muted),
-      _ if awaits => (Some("Review".into()), cx.theme().primary),
+      _ if discarded => (Some(tr("Discarded").into()), muted),
+      _ if awaits => (Some(tr("Review").into()), cx.theme().primary),
       Status::Working => (None, muted),
       _ => (Some(age.clone().into()), muted),
     };
@@ -478,14 +480,14 @@ impl Workspace {
       move |menu: crate::menu::Menu, window: &mut Window, cx: &mut App| {
         let settings = workspace.clone();
         let settings_root = settings_root.clone();
-        let project_settings = PopupMenuItem::new("Project settings…")
+        let project_settings = PopupMenuItem::new(tr("Project settings…"))
           .icon(Icon::empty().path("icons/settings.svg"))
           .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_project_modal(settings_root.clone(), window, cx)));
         // Nothing of a draft can be pinned, copied or archived yet; it can only be thrown away.
         if let Some(draft) = draft.clone() {
           let workspace = workspace.clone();
           return menu.item(project_settings).separator().item(
-            PopupMenuItem::new("Delete draft")
+            PopupMenuItem::new(tr("Delete draft"))
               .icon(Icon::empty().path("icons/trash.svg"))
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.confirm_remove_draft(draft.clone(), window, cx))),
           );
@@ -502,7 +504,7 @@ impl Workspace {
         } else {
           let pinning = chat.clone();
           menu.item(
-            PopupMenuItem::new(if pinned { "Unpin thread" } else { "Pin thread" })
+            PopupMenuItem::new(if pinned { tr("Unpin thread") } else { tr("Pin thread") })
               .icon(Icon::empty().path("icons/pin.svg"))
               .on_click(move |_, _, cx| pinning.update(cx, |chat, cx| chat.set_pinned(!pinned, cx))),
           )
@@ -510,15 +512,15 @@ impl Workspace {
         let menu = match copied.clone() {
           Some((id, path)) => {
             let branch = copied_branch.clone();
-            menu.submenu_with_icon(Some(Icon::empty().path("icons/copy.svg")), "Copy", window, cx, move |menu, _, _| {
+            menu.submenu_with_icon(Some(Icon::empty().path("icons/copy.svg")), tr("Copy"), window, cx, move |menu, _, _| {
               let copy = |label: &'static str, text: String| {
                 PopupMenuItem::new(label).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
               };
               menu
-                .item(copy("Thread ID", id.clone()))
+                .item(copy(tr("Thread ID"), id.clone()))
                 .separator()
-                .when_some(branch.clone(), |menu, branch| menu.item(copy("Branch", branch.to_string())))
-                .item(copy("Path", path.clone()))
+                .when_some(branch.clone(), |menu, branch| menu.item(copy(tr("Branch"), branch.to_string())))
+                .item(copy(tr("Path"), path.clone()))
             })
           }
           None => menu,
@@ -532,20 +534,20 @@ impl Workspace {
           .separator()
           // Archiving sets the conversation aside without deleting it; an archived one can be brought back.
           .item(
-            PopupMenuItem::new(if archived { "Unarchive conversation" } else { "Archive conversation" })
+            PopupMenuItem::new(if archived { tr("Unarchive conversation") } else { tr("Archive conversation") })
               .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
               .on_click(move |_, window, cx| archiving.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, window, cx))),
           )
           .when(has_work, |menu| {
             menu.item(
-              PopupMenuItem::new("Discard work…")
+              PopupMenuItem::new(tr("Discard work…"))
                 .icon(Icon::empty().path("icons/undo-2.svg"))
                 .danger()
                 .on_click(move |_, window, cx| discarding.update(cx, |this, cx| this.ask_discard(discard_chat.clone(), window, cx))),
             )
           })
           .item(
-            PopupMenuItem::new("Delete conversation")
+            PopupMenuItem::new(tr("Delete conversation"))
               .icon(Icon::empty().path("icons/trash.svg"))
               .on_click(move |_, window, cx| removing.update(cx, |this, cx| this.confirm_remove_chat(remove_chat.clone(), window, cx))),
           )

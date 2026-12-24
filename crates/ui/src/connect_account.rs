@@ -1,6 +1,7 @@
 //! The dialog that connects an account: the service, where it lives and a personal access token. The token is checked with the
 //! service first and kept in the macOS Keychain; only the account (service, host, user name) goes to `accounts.json`.
 
+use crate::strings::tr;
 use crate::{
   components::selected_style,
   theme::{FONT_SIZE, FONT_SIZE_SM},
@@ -43,7 +44,7 @@ impl ConnectAccount {
   pub fn new(keychain: KeychainStore, existing: Option<Account>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let host = cx.new(|cx| InputState::new(window, cx).placeholder(Provider::GitHub.default_host()));
     let organization = cx.new(|cx| InputState::new(window, cx).placeholder("your-organization"));
-    let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Paste the token"));
+    let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("Paste the token")));
     let provider = existing.as_ref().map_or(Provider::GitHub, |account| account.provider);
     if let Some(account) = &existing {
       host.update(cx, |input, cx| input.set_value(account.host.clone(), window, cx));
@@ -81,12 +82,12 @@ impl ConnectAccount {
     let organization = self.organization.read(cx).value().trim().to_string();
     let token = self.token.read(cx).value().trim().to_string();
     if token.is_empty() {
-      self.error = Some("Paste a personal access token.".into());
+      self.error = Some(tr("Paste a personal access token.").into());
       cx.notify();
       return;
     }
     if provider == Provider::AzureDevOps && organization.is_empty() {
-      self.error = Some("Enter the Azure DevOps organization.".into());
+      self.error = Some(tr("Enter the Azure DevOps organization.").into());
       cx.notify();
       return;
     }
@@ -132,7 +133,7 @@ impl ConnectAccount {
       .rounded_md()
       .border_1()
       .border_color(theme.border)
-      .child(Label::new("Create a token with these permissions").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("Create a token with these permissions")).font_weight(FontWeight::SEMIBOLD))
       .child(Label::new(guide.place).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       .children(guide.permissions.iter().map(|(name, why)| {
         h_flex().gap_2().items_start().child(Icon::empty().path("icons/check.svg").size_4().flex_none().mt_0p5().text_color(theme.success)).child(
@@ -169,35 +170,39 @@ impl Render for ConnectAccount {
       .gap_4()
       .when(!self.reconnecting, |form| form.child(h_flex().gap_2().children(Provider::ALL.map(|provider| self.provider_button(provider, cx)))))
       .child(self.guide(cx))
-      .when(azure, |form| form.child(field("Organization", crate::components::soft_input(&self.organization, cx).into_any_element())))
+      .when(azure, |form| form.child(field(tr("Organization"), crate::components::soft_input(&self.organization, cx).into_any_element())))
       .when(!azure, |form| {
         form.child(field(
-          "Host (leave empty for the service itself, or enter your own server)",
+          tr("Host (leave empty for the service itself, or enter your own server)"),
           crate::components::soft_input(&self.host, cx).into_any_element(),
         ))
       })
-      .child(field("Personal access token", crate::components::soft_input(&self.token, cx).mask_toggle().into_any_element()))
+      .child(field(tr("Personal access token"), crate::components::soft_input(&self.token, cx).mask_toggle().into_any_element()))
       .child(
-        Label::new("The token is checked with the service and kept in the macOS Keychain. Git uses it over HTTPS for this host.")
+        Label::new(tr("The token is checked with the service and kept in the macOS Keychain. Git uses it over HTTPS for this host."))
           .text_size(FONT_SIZE_SM)
           .text_color(muted),
       )
       .when_some(self.error.clone(), |form, error| form.child(Label::new(error).text_color(cx.theme().danger)))
       .child(
-        h_flex().gap_2().justify_end().child(Button::new("connect-cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx))).child(
-          Button::new("connect-submit")
-            .label(if self.busy {
-              "Checking…"
-            } else if self.reconnecting {
-              "Reconnect"
-            } else {
-              "Connect"
-            })
-            .primary()
-            .loading(self.busy)
-            .disabled(self.busy)
-            .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
-        ),
+        h_flex()
+          .gap_2()
+          .justify_end()
+          .child(Button::new("connect-cancel").label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(
+            Button::new("connect-submit")
+              .label(if self.busy {
+                tr("Checking…")
+              } else if self.reconnecting {
+                tr("Reconnect")
+              } else {
+                tr("Connect")
+              })
+              .primary()
+              .loading(self.busy)
+              .disabled(self.busy)
+              .on_click(cx.listener(|this, _, _, cx| this.connect(cx))),
+          ),
       )
   }
 }

@@ -1,5 +1,11 @@
 //! Checks project text search and conflict-safe replacements using local files.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[path = "../src/project_search.rs"]
 mod project_search;
 

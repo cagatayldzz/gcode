@@ -6,6 +6,7 @@
 //! While text is selected the list is not replaced (that would drop the selection); a list the user scrolled up in keeps its place;
 //! a list at the bottom follows the new lines.
 
+use crate::strings::{tr, trf, trn};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::{base::Selectable as _, prelude::FluentBuilder as _};
 use gpui_kit::{
@@ -45,9 +46,9 @@ impl Filter {
   /// Provide the filter name used by the activity menu.
   fn label(self) -> &'static str {
     match self {
-      Self::All => "All",
-      Self::Slow => "Slow & errors",
-      Self::Errors => "Errors",
+      Self::All => tr("All"),
+      Self::Slow => tr("Slow & errors"),
+      Self::Errors => tr("Errors"),
     }
   }
 
@@ -151,13 +152,13 @@ impl ActivityLog {
     let selected = self.editor.read(cx).selected_text().to_string();
     let (text, what) = if selected.is_empty() {
       let count = self.entries.iter().filter(|entry| self.filter.matches(entry)).count();
-      (Self::text_of(&self.entries, self.filter), format!("{count} log {}", if count == 1 { "line" } else { "lines" }))
+      (Self::text_of(&self.entries, self.filter), trn(count, "{} log line", "{} log lines"))
     } else {
       let count = selected.lines().count();
-      (selected, format!("{count} selected {}", if count == 1 { "line" } else { "lines" }))
+      (selected, trn(count, "{} selected line", "{} selected lines"))
     };
     cx.write_to_clipboard(ClipboardItem::new_string(text));
-    window.push_notification(Notification::info(format!("Copied {what}.")), cx);
+    window.push_notification(Notification::info(trf("Copied {what}.", &[&what])), cx);
   }
 }
 
@@ -204,13 +205,13 @@ impl Render for ActivityLog {
               .child(chip(Filter::Slow, cx))
               .child(chip(Filter::Errors, cx))
               .child(
-                Label::new(format!("{} lines · {errors} errors · {slow} slow · times are UTC", self.entries.len()))
+                Label::new(trf("{} lines · {errors} errors · {slow} slow · times are UTC", &[&self.entries.len(), &errors, &slow]))
                   .text_size(FONT_SIZE_SM)
                   .text_color(palette.text_secondary)
                   .ml_2(),
               )
               .when(self.waiting, |bar| {
-                bar.child(Label::new("· new lines wait while text is selected").text_size(FONT_SIZE_SM).text_color(palette.modified))
+                bar.child(Label::new(tr("· new lines wait while text is selected")).text_size(FONT_SIZE_SM).text_color(palette.modified))
               }),
           )
           .child(
@@ -219,17 +220,17 @@ impl Render for ActivityLog {
               .child(
                 Button::new("activity-copy")
                   .small()
-                  .label("Copy")
-                  .tooltip("Copy the selection, or every line")
+                  .label(tr("Copy"))
+                  .tooltip(tr("Copy the selection, or every line"))
                   .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
               )
-              .child(Button::new("activity-clear").small().label("Clear").on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))))
+              .child(Button::new("activity-clear").small().label(tr("Clear")).on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))))
               .child(
                 Button::new("activity-close")
                   .small()
                   .ghost()
                   .icon(Icon::new(IconName::Close))
-                  .tooltip("Close")
+                  .tooltip(tr("Close"))
                   .on_click(cx.listener(|_, _, _, cx| cx.emit(ActivityClosed))),
               ),
           ),

@@ -2,6 +2,7 @@
 //! them along), stashed changes waiting on a branch, renaming and deleting.
 
 use super::*;
+use crate::strings::{tr, trf};
 use gpui_kit::component::radio::Radio;
 use ws_git::Changes;
 
@@ -27,7 +28,7 @@ impl Workspace {
     }
     // With the status unread, "no changes" would be a guess, and the switch could carry or overwrite work nobody was asked about.
     if let Some(problem) = git.problem() {
-      window.push_notification(crate::failure(format!("Cannot switch branch: {problem} Refresh and try again.")), cx);
+      window.push_notification(crate::failure(trf("Cannot switch branch: {problem} Refresh and try again.", &[&problem])), cx);
       return;
     }
     let Some(root) = self.projects.active.clone() else { return };
@@ -42,8 +43,8 @@ impl Workspace {
     } else {
       let target = name.clone();
       self.ask_changes(
-        "Switch Branch",
-        "Switch Branch",
+        tr("Switch Branch"),
+        tr("Switch Branch"),
         current,
         name,
         move |this, changes, window, cx| this.run_switch(root.clone(), target.clone(), Some(changes), window, cx),
@@ -88,13 +89,14 @@ impl Workspace {
           return;
         }
         if occupied {
-          let message = format!("Stayed on {}: another conversation is working in this project. Switch to {main} when it is done.", summary.branch);
+          let message =
+            trf("Stayed on {}: another conversation is working in this project. Switch to {main} when it is done.", &[&summary.branch, &main]);
           window.push_notification(Notification::info(message), cx);
           return;
         }
         // An unread status must not be taken for a clean tree.
         if let Some(problem) = &summary.status_error {
-          window.push_notification(crate::failure(format!("Cannot switch to {main}: {problem}")), cx);
+          window.push_notification(crate::failure(trf("Cannot switch to {main}: {problem}", &[&main, &problem])), cx);
           return;
         }
         this.switch_asking(root, summary.branch, summary.changes.is_empty(), main, window, cx);
@@ -106,7 +108,7 @@ impl Workspace {
   /// stashed on the branch being left. Carry the favorite choice through that confirmation.
   pub(super) fn create_branch_asking(&mut self, name: String, favorite: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure("Open a project first."), cx);
+      window.push_notification(crate::failure(tr("Open a project first.")), cx);
       return;
     };
     // Validate before asking about changes and use the trimmed name for Git and favorites.
@@ -117,7 +119,7 @@ impl Workspace {
     }
     // The same guard as switching: an unread status must not be taken for a clean tree.
     if let Some(problem) = self.git.as_ref().and_then(|git| git.problem()) {
-      window.push_notification(crate::failure(format!("Cannot create a branch: {problem} Refresh and try again.")), cx);
+      window.push_notification(crate::failure(trf("Cannot create a branch: {problem} Refresh and try again.", &[&problem])), cx);
       return;
     }
     window.close_dialog(cx);
@@ -127,8 +129,8 @@ impl Workspace {
     } else {
       let target = name.clone();
       self.ask_changes(
-        "Create a Branch",
-        "Create Branch",
+        tr("Create a Branch"),
+        tr("Create Branch"),
         current,
         name,
         move |this, changes, window, cx| this.run_create(root.clone(), target.clone(), Some(changes), favorite, window, cx),
@@ -222,7 +224,10 @@ impl Workspace {
           v_flex()
             .gap_3()
             .child(
-              div().text_size(FONT_SIZE).text_color(palette.text_secondary).child("Choose what to do with the uncommitted changes on this branch."),
+              div()
+                .text_size(FONT_SIZE)
+                .text_color(palette.text_secondary)
+                .child(tr("Choose what to do with the uncommitted changes on this branch.")),
             )
             .child(
               v_flex()
@@ -230,18 +235,18 @@ impl Workspace {
                 .child(option(
                   "switch-leave-option",
                   Changes::Leave,
-                  format!("Leave my changes on {current}"),
-                  "Stash your changes on the current branch.",
+                  trf("Leave my changes on {current}", &[&current]),
+                  tr("Stash your changes on the current branch."),
                 ))
                 .child(option(
                   "switch-bring-option",
                   Changes::Bring,
-                  format!("Bring my changes to {name}"),
-                  "Keep your changes in the working tree.",
+                  trf("Bring my changes to {name}", &[&name]),
+                  tr("Keep your changes in the working tree."),
                 )),
             ),
         )
-        .footer(h_flex().gap_2().justify_end().child(dialog_button("switch-cancel", "Cancel", false, |_, _| {})).child(dialog_button(
+        .footer(h_flex().gap_2().justify_end().child(dialog_button("switch-cancel", tr("Cancel"), false, |_, _| {})).child(dialog_button(
           "switch-confirm",
           confirm,
           true,
@@ -321,7 +326,7 @@ impl Workspace {
           return;
         }
         match result {
-          Ok(ids) if ids.is_empty() => window.push_notification(Notification::info("No stashed changes on this branch."), cx),
+          Ok(ids) if ids.is_empty() => window.push_notification(Notification::info(tr("No stashed changes on this branch.")), cx),
           Ok(ids) => this.ask_stashed_changes(root, branch, ids, window, cx),
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
@@ -335,7 +340,7 @@ impl Workspace {
     use gpui_kit::component::scroll::ScrollableElement as _;
 
     let workspace = cx.entity().downgrade();
-    let description: SharedString = format!("Stashes on {branch}, newest first.").into();
+    let description: SharedString = trf("Stashes on {branch}, newest first.", &[&branch]).into();
     window.open_alert_dialog(cx, move |dialog, _, _| {
       let rows = ids.iter().map(|id| {
         let button = |label, restore| {
@@ -349,17 +354,17 @@ impl Workspace {
           .gap_2()
           .items_center()
           .child(Label::new(SharedString::from(id.chars().take(12).collect::<String>())).flex_1())
-          .child(button("Restore", true))
-          .child(button("Discard", false))
+          .child(button(tr("Restore"), true))
+          .child(button(tr("Discard"), false))
       });
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title("Stashed changes")
+        .title(tr("Stashed changes"))
         .description(description.clone())
         .confirm()
         .child(v_flex().max_h_64().gap_2().children(rows).overflow_y_scrollbar())
-        .footer(DialogFooter::new().child(Button::new("stash-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))))
+        .footer(DialogFooter::new().child(Button::new("stash-close").label(tr("Close")).on_click(|_, window, cx| window.close_dialog(cx))))
     });
   }
 
@@ -373,7 +378,7 @@ impl Workspace {
       async move {
         if restore {
           if ws_git::summary(&root).is_none_or(|summary| summary.branch != branch) {
-            return Err("Switch back to the stash's branch before restoring it.".into());
+            return Err(tr("Switch back to the stash's branch before restoring it.").into());
           }
           ws_git::restore_stash_by_id(&root, &branch, &id)
         } else {
@@ -388,7 +393,7 @@ impl Workspace {
         this.settle_job(&root, cx);
         match result {
           Ok(()) => {
-            let message = if restore { "Stashed changes restored." } else { "Stashed changes discarded." };
+            let message = if restore { tr("Stashed changes restored.") } else { tr("Stashed changes discarded.") };
             window.push_notification(Notification::info(this.say_where(&root, message.to_string())), cx)
           }
           Err(message) => window.push_notification(crate::failure(message), cx),
@@ -403,17 +408,17 @@ impl Workspace {
     self.branch_menu_open = false;
     cx.notify();
     self.ask_name(
-      "Rename branch",
-      "New branch name",
-      "Press Enter to rename the branch.",
+      tr("Rename branch"),
+      tr("New branch name"),
+      tr("Press Enter to rename the branch."),
       &name.clone(),
       window,
       cx,
       move |this, new_name, window, cx| {
-        let root = this.projects.active.clone().ok_or("Open a project first.")?;
+        let root = this.projects.active.clone().ok_or(tr("Open a project first."))?;
         ws_git::rename_branch(&root, &name, new_name)?;
         this.refresh_after_change(cx);
-        window.push_notification(Notification::info(format!("Renamed {name} to {}.", new_name.trim())), cx);
+        window.push_notification(Notification::info(trf("Renamed {name} to {}.", &[&name, &new_name.trim()])), cx);
         Ok(())
       },
     );
@@ -426,7 +431,7 @@ impl Workspace {
     cx.notify();
     let Some(root) = self.projects.active.clone() else { return };
     if self.git.as_ref().is_some_and(|git| git.branch == name) {
-      window.push_notification(crate::failure("The branch you are on cannot be deleted. Switch to another branch first."), cx);
+      window.push_notification(crate::failure(tr("The branch you are on cannot be deleted. Switch to another branch first.")), cx);
       return;
     }
     let upstream = if remote.is_none() { ws_git::upstream_remote(&root, &name) } else { None };
@@ -437,23 +442,23 @@ impl Workspace {
       let (local_name, both_name, remote_name) = (name.clone(), name.clone(), name.clone());
       let (both_remote, only_remote_remote) = (upstream.clone().unwrap_or_default(), remote.clone().unwrap_or_default());
       let description = match (&remote, &upstream) {
-        (Some(remote), _) => format!("Delete the branch {name} on {remote}? Other people lose it too."),
-        (None, Some(remote)) => format!("Delete the branch {name}? It also exists on {remote}, which you can delete as well."),
-        (None, None) => format!("Delete the branch {name}? Its commits stay in the repository until Git cleans up."),
+        (Some(remote), _) => trf("Delete the branch {name} on {remote}? Other people lose it too.", &[&name, &remote]),
+        (None, Some(remote)) => trf("Delete the branch {name}? It also exists on {remote}, which you can delete as well.", &[&name, &remote]),
+        (None, None) => trf("Delete the branch {name}? Its commits stay in the repository until Git cleans up.", &[&name]),
       };
-      let buttons = h_flex().gap_2().justify_end().child(dialog_button("branch-delete-cancel", "Cancel", false, |_, _| {}));
+      let buttons = h_flex().gap_2().justify_end().child(dialog_button("branch-delete-cancel", tr("Cancel"), false, |_, _| {}));
       let buttons = if remote.is_some() {
-        buttons.child(dialog_button("branch-delete-remote", "Delete on Remote", true, move |window, cx| {
+        buttons.child(dialog_button("branch-delete-remote", tr("Delete on Remote"), true, move |window, cx| {
           let (name, remote) = (remote_name.clone(), only_remote_remote.clone());
           only_remote.update(cx, |this, cx| this.delete_branch(name, false, Some(remote), window, cx));
         }))
       } else {
-        let buttons = buttons.child(dialog_button("branch-delete-local", "Delete", upstream.is_none(), move |window, cx| {
+        let buttons = buttons.child(dialog_button("branch-delete-local", tr("Delete"), upstream.is_none(), move |window, cx| {
           let name = local_name.clone();
           local.update(cx, |this, cx| this.delete_branch(name, true, None, window, cx));
         }));
         if upstream.is_some() {
-          buttons.child(dialog_button("branch-delete-both", "Delete Here and on Remote", true, move |window, cx| {
+          buttons.child(dialog_button("branch-delete-both", tr("Delete Here and on Remote"), true, move |window, cx| {
             let (name, remote) = (both_name.clone(), both_remote.clone());
             both.update(cx, |this, cx| this.delete_branch(name, true, Some(remote), window, cx));
           }))
@@ -464,7 +469,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(format!("Delete {name}?"))
+        .title(trf("Delete {name}?", &[&name]))
         .p_5()
         .child(v_flex().gap_4().child(Label::new(description).text_color(muted)).child(buttons))
     });
@@ -484,7 +489,7 @@ impl Workspace {
           let credentials = credentials_for_repository(&accounts, &root);
           ws_git::delete_remote_branch(&root, &remote, &name, credentials.as_ref(), |_| {}).map_err(|error| {
             if local {
-              format!("Deleted {name} here, but not on the remote: {error}")
+              trf("Deleted {name} here, but not on the remote: {error}", &[&name, &error])
             } else {
               error
             }
@@ -498,7 +503,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.settle_job(&root, cx);
         match result {
-          Ok(()) => window.push_notification(Notification::info(this.say_where(&root, format!("Deleted {name}."))), cx),
+          Ok(()) => window.push_notification(Notification::info(this.say_where(&root, trf("Deleted {name}.", &[&name]))), cx),
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
         cx.notify();
@@ -518,10 +523,10 @@ impl Workspace {
       let (workspace, id) = (workspace.clone(), id.clone());
       alert
         .centered_modal()
-        .title(format!("Revert {short}?"))
-        .description("A new commit is added that undoes the changes of this one. Nothing is rewritten.")
+        .title(trf("Revert {short}?", &[&short]))
+        .description(tr("A new commit is added that undoes the changes of this one. Nothing is rewritten."))
         .confirm()
-        .ok_text("Revert")
+        .ok_text(tr("Revert"))
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| this.revert_commit(id.clone(), window, cx));
           true
@@ -531,12 +536,13 @@ impl Workspace {
 
   /// Request a revert for the commit selected in history.
   fn revert_commit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-    self.run_commit_action("Reverted", id, window, cx, ws_git::revert_commit);
+    self.run_commit_action(tr("Reverted"), id, window, cx, ws_git::revert_commit);
   }
 
   /// Copies a commit onto another branch and leaves that branch checked out.
   pub(super) fn cherry_pick_commit(&mut self, id: String, branch: String, window: &mut Window, cx: &mut Context<Self>) {
-    self.run_commit_action(&format!("Cherry-picked onto {branch} as"), id, window, cx, move |root, id| ws_git::cherry_pick(root, id, &branch));
+    self
+      .run_commit_action(&trf("Cherry-picked onto {branch} as", &[&branch]), id, window, cx, move |root, id| ws_git::cherry_pick(root, id, &branch));
   }
 
   /// Run a history action and route success or failure back to the owning project.
@@ -563,7 +569,7 @@ impl Workspace {
             if here {
               this.load_history(cx);
             }
-            window.push_notification(Notification::info(this.say_where(&root, format!("{done} {short}."))), cx);
+            window.push_notification(Notification::info(this.say_where(&root, trf("{done} {short}.", &[&done, &short]))), cx);
           }
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
@@ -577,14 +583,14 @@ impl Workspace {
   pub(super) fn branch_from_commit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let short: String = id.chars().take(7).collect();
     self.ask_name(
-      format!("New branch at {short}"),
-      "Branch name",
-      "Press Enter to create the branch and switch to it.",
+      trf("New branch at {short}", &[&short]),
+      tr("Branch name"),
+      tr("Press Enter to create the branch and switch to it."),
       "",
       window,
       cx,
       move |this, name, _, cx| {
-        let root = this.projects.active.clone().ok_or("Open a project first.")?;
+        let root = this.projects.active.clone().ok_or(tr("Open a project first."))?;
         ws_git::branch_from_commit(&root, &id, name)?;
         this.refresh_after_change(cx);
         this.load_history(cx);
@@ -608,7 +614,7 @@ impl Workspace {
       let (root, files) = (root.clone(), files.clone());
       async move {
         if summary.trim().is_empty() {
-          (summary, description) = ws_git::head_message(&root).ok_or("There is no commit to amend.")?;
+          (summary, description) = ws_git::head_message(&root).ok_or(tr("There is no commit to amend."))?;
         }
         ws_git::amend_commit(&root, &files, &summary, &description)
       }
@@ -657,9 +663,9 @@ impl Workspace {
             }
             let what = match patterns.as_slice() {
               [one] => one.clone(),
-              many => format!("{} rules", many.len()),
+              many => trf("{} rules", &[&many.len()]),
             };
-            window.push_notification(Notification::info(format!("Added {what} to .gitignore.")), cx);
+            window.push_notification(Notification::info(trf("Added {what} to .gitignore.", &[&what])), cx);
           }
           Err(message) => window.push_notification(crate::failure(message), cx),
         }

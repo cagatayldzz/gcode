@@ -1,6 +1,7 @@
 //! A turn that went quiet: the user is told, and chooses between waiting and stopping the step so that the assistant goes on.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 /// How long a turn may report nothing before the user is told.
 const QUIET_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -33,7 +34,7 @@ impl Chat {
 
   /// What the quiet turn is busy with.
   fn stuck_step(&self) -> String {
-    self.conversation.running_tool().map_or_else(|| "Waiting for the model".to_string(), |(name, summary)| format!("{name}: {summary}"))
+    self.conversation.running_tool().map_or_else(|| tr("Waiting for the model").to_string(), |(name, summary)| format!("{name}: {summary}"))
   }
 
   /// Tells the user once per quiet spell.
@@ -69,7 +70,7 @@ impl Chat {
         this.generation += 1;
         this.process = None;
         this.mark_busy(false);
-        this.conversation.apply(Event::Closed("The assistant did not answer, so it was ended.".to_string()));
+        this.conversation.apply(Event::Closed(crate::strings::tr("The assistant did not answer, so it was ended.").to_string()));
         cx.emit(ChatEvent::TurnEnded);
         // A plain stop pressed meanwhile holds the queue.
         if this.stop == Stop::ToContinue && !this.later.is_empty() {
@@ -87,13 +88,13 @@ impl Chat {
     let muted = cx.theme().muted_foreground;
     Some(
       Self::request_card(cx)
-        .child(Label::new(format!("No progress for {minutes} min")).font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(trf("No progress for {minutes} min", &[&minutes])).font_weight(FontWeight::SEMIBOLD))
         .child(div().text_xs().text_color(muted).truncate().child(self.stuck_step()))
         .child(
           h_flex()
             .gap_2()
             .justify_end()
-            .child(Button::new("chat-stall-wait").small().outline().label("Keep waiting").on_click(cx.listener(|this, _, _, cx| {
+            .child(Button::new("chat-stall-wait").small().outline().label(tr("Keep waiting")).on_click(cx.listener(|this, _, _, cx| {
               this.moved();
               cx.notify();
             })))
@@ -101,7 +102,7 @@ impl Chat {
               Button::new("chat-stall-continue")
                 .small()
                 .primary()
-                .label("Stop and continue")
+                .label(tr("Stop and continue"))
                 .on_click(cx.listener(|this, _, _, cx| this.stop_and_continue(cx))),
             ),
         )

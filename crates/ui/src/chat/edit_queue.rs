@@ -2,6 +2,7 @@
 //! then has its assistant read the file again, so that it builds on the other's work and does not write over it.
 
 use super::*;
+use crate::strings::{tr, trf};
 use ws_conversation::Turn;
 
 /// A tool that waits for its file.
@@ -83,15 +84,15 @@ impl Chat {
   pub(super) fn render_edit_queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let waiting = self.blocked.first()?;
     let file = waiting.file.file_name().unwrap_or(waiting.file.as_os_str()).to_string_lossy();
-    let holder = if waiting.holder.is_empty() { "another conversation".to_string() } else { format!("\"{}\"", waiting.holder) };
+    let holder = if waiting.holder.is_empty() { tr("another conversation").to_string() } else { format!("\"{}\"", waiting.holder) };
     Some(
       Self::request_card(cx)
-        .child(Label::new(format!("Waiting for its turn on {file}")).font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(trf("Waiting for its turn on {file}", &[&file])).font_weight(FontWeight::SEMIBOLD))
         .child(
           div()
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .child(format!("{holder} is changing it. The work goes on by itself when that turn ends.")),
+            .child(trf("{holder} is changing it. The work goes on by itself when that turn ends.", &[&holder])),
         )
         .into_any_element(),
     )

@@ -1,6 +1,7 @@
 //! The kinds of file that open as a preview, and the state of an image while it loads.
 
 use super::*;
+use crate::strings::tr;
 
 /// The file types opened through a preview instead of the text editor.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,7 +42,7 @@ impl PreviewFormat {
         let mut bytes = Vec::new();
         fs::File::open(path).and_then(|file| file.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
         if bytes.len() as u64 > MAX_IMAGE_BYTES {
-          return Err("The image is too large to preview (64 MiB limit).".into());
+          return Err(tr("The image is too large to preview (64 MiB limit).").into());
         }
         Image::from_bytes(format, bytes).to_image_data(renderer).map(DecodedImage::Raster).map_err(|error| error.to_string())
       }
@@ -56,14 +57,14 @@ impl PreviewFormat {
         };
         // Bound disk and unsaved source alike before handing them to the SVG parser.
         if bytes.len() as u64 > MAX_FILE_BYTES {
-          return Err("The SVG is too large to preview.".into());
+          return Err(tr("The SVG is too large to preview.").into());
         }
         SvgDocument::parse(&bytes, &renderer).map(Arc::new).map(DecodedImage::Svg)
       }
-      Self::Glb => Err("A model is shown by the model viewer.".into()),
+      Self::Glb => Err(tr("A model is shown by the model viewer.").into()),
       Self::Icns => {
         if !cfg!(target_os = "macos") {
-          return Err("Icon files (.icns) can only be previewed on macOS.".into());
+          return Err(tr("Icon files (.icns) can only be previewed on macOS.").into());
         }
         let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
         let png = scratch.path().join("preview.png");
@@ -75,7 +76,7 @@ impl PreviewFormat {
           .output()
           .map_err(|error| error.to_string())?;
         if !output.status.success() {
-          return Err("macOS could not decode the icon.".into());
+          return Err(tr("macOS could not decode the icon.").into());
         }
         let bytes = fs::read(png).map_err(|error| error.to_string())?;
         Image::from_bytes(ImageFormat::Png, bytes).to_image_data(renderer).map(DecodedImage::Raster).map_err(|error| error.to_string())

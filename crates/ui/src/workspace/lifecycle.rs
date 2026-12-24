@@ -1,6 +1,7 @@
 //! The life of the open project in the window: what is kept when it is left, and what is restored when it is shown again.
 
 use super::*;
+use crate::strings::tr;
 
 /// What the window shows for a project that is not open at the moment.
 #[derive(Default)]
@@ -46,7 +47,7 @@ impl Workspace {
       self.pull_requests = PullRequests::Idle;
     }
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-      crate::failures::save_failed("the project list", error, cx);
+      crate::failures::save_failed(tr("the project list"), error, cx);
     }
     if let Some(active) = self.projects.active.clone() {
       crate::recent::record_project(&self.profile.id, &active, cx);

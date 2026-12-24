@@ -1,6 +1,7 @@
 //! Commands that navigate to a line, reference, or symbol in the workspace.
 
 use super::*;
+use crate::strings::tr;
 use gpui_kit::component::input::{InputEvent, InputState, Position};
 
 impl Workspace {
@@ -8,10 +9,10 @@ impl Workspace {
   pub(super) fn go_to_line(&mut self, _: &crate::GoToLine, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     let Some(path) = editor.read(cx).active_file().filter(|path| editor.read(cx).contains_buffer(path)).map(Path::to_path_buf) else {
-      window.push_notification(Notification::info("Open a text file to go to a line."), cx);
+      window.push_notification(Notification::info(tr("Open a text file to go to a line.")), cx);
       return;
     };
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Line or line:column"));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Line or line:column")));
     self._dialog_subscription = Some(cx.subscribe_in(&input, window, move |_, input, event: &InputEvent, window, cx| {
       if !matches!(event, InputEvent::PressEnter { .. }) {
         return;
@@ -20,7 +21,7 @@ impl Workspace {
       let (line, column) = value.trim().split_once(':').unwrap_or((&value, "1"));
       let coordinate = |part: &str| part.trim().parse::<u32>().ok()?.checked_sub(1);
       let Some((line, column)) = coordinate(line).zip(coordinate(column)) else {
-        window.push_notification(Notification::info("Enter a positive line number, optionally followed by :column."), cx);
+        window.push_notification(Notification::info(tr("Enter a positive line number, optionally followed by :column.")), cx);
         return;
       };
       window.close_dialog(cx);
@@ -33,7 +34,7 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, _, cx| {
       dialog
         .text_size(crate::theme::FONT_SIZE)
-        .title("Go to Line")
+        .title(tr("Go to Line"))
         .width(crate::components::PICKER_WIDTH)
         .p_3()
         .child(crate::components::soft_input(&field, cx))
@@ -62,7 +63,7 @@ impl Workspace {
           return;
         }
         match result {
-          Ok(locations) if locations.is_empty() => window.push_notification(Notification::info("No references found."), cx),
+          Ok(locations) if locations.is_empty() => window.push_notification(Notification::info(tr("No references found.")), cx),
           Ok(locations) => {
             let targets = locations
               .into_iter()
@@ -73,7 +74,7 @@ impl Workspace {
                 (SharedString::from(label), OpenLocation { path: location.path, start, end })
               })
               .collect();
-            this.open_location_picker("References", targets, window, cx);
+            this.open_location_picker(tr("References"), targets, window, cx);
           }
           Err(message) => window.push_notification(crate::failure(message), cx),
         };
@@ -96,9 +97,9 @@ impl Workspace {
       })
       .collect();
     if targets.is_empty() {
-      window.push_notification(Notification::info("No symbols have been indexed in this file."), cx);
+      window.push_notification(Notification::info(tr("No symbols have been indexed in this file.")), cx);
     } else {
-      self.open_location_picker("Outline", targets, window, cx);
+      self.open_location_picker(tr("Outline"), targets, window, cx);
     }
   }
 

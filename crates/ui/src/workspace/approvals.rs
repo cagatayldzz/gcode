@@ -5,6 +5,7 @@
 use super::activity::{Session, Target};
 use super::*;
 use crate::components::KeyboardStop as _;
+use crate::strings::{tr, trf, trn};
 use crate::{
   activity_state::SessionState,
   chat::Chat,
@@ -147,7 +148,7 @@ impl Workspace {
       .py_1p5()
       .rounded_md()
       .bg(cx.theme().warning.opacity(0.1))
-      .child(Label::new(format!("Allow {}?", request.tool)).font_weight(FontWeight::SEMIBOLD).flex_none())
+      .child(Label::new(trf("Allow {}?", &[&request.tool])).font_weight(FontWeight::SEMIBOLD).flex_none())
       .child(
         div()
           .flex_1()
@@ -158,8 +159,8 @@ impl Workspace {
           .text_color(cx.theme().muted_foreground)
           .child(request.summary.clone()),
       )
-      .child(Button::new(SharedString::from(format!("activity-deny-{}", request.id))).xsmall().ghost().label("Deny").on_click(deny))
-      .child(Button::new(SharedString::from(format!("activity-allow-{}", request.id))).xsmall().primary().label("Allow once").on_click(allow))
+      .child(Button::new(SharedString::from(format!("activity-deny-{}", request.id))).xsmall().ghost().label(tr("Deny")).on_click(deny))
+      .child(Button::new(SharedString::from(format!("activity-allow-{}", request.id))).xsmall().primary().label(tr("Allow once")).on_click(allow))
   }
 
   /// The line every section shows for a conversation: its status, title, project and age. `extra` stands right after the title, so
@@ -269,7 +270,7 @@ impl Workspace {
     if hidden > 0 {
       rows.truncate(self.activity_done_shown);
       let more =
-        Button::new("activity-done-more").small().ghost().w_full().cursor_pointer().label(format!("View {} more", hidden.min(DONE_PAGE))).on_click(
+        Button::new("activity-done-more").small().ghost().w_full().cursor_pointer().label(trf("View {} more", &[&hidden.min(DONE_PAGE)])).on_click(
           cx.listener(|this, _, _, cx| {
             this.activity_done_shown += DONE_PAGE;
             cx.notify();
@@ -308,8 +309,8 @@ impl Workspace {
         v_flex()
           .flex_1()
           .min_w_0()
-          .child(div().font_weight(FontWeight::SEMIBOLD).child("Nothing waits for you."))
-          .child(div().text_sm().text_color(muted).child("New code to approve and questions show up here.")),
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Nothing waits for you.")))
+          .child(div().text_sm().text_color(muted).child(tr("New code to approve and questions show up here."))),
       )
       .child(
         Button::new("activity-new-thread")
@@ -317,7 +318,7 @@ impl Workspace {
           .outline()
           .cursor_pointer()
           .icon(Icon::empty().path("icons/square-pen.svg"))
-          .label("New thread")
+          .label(tr("New thread"))
           .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::NewThread), cx)),
       )
       .into_any_element()
@@ -362,7 +363,7 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     let rows = counts.into_iter().map(|(status, count)| {
       let (icon, tint) = status.map_or(("icons/list.svg", muted), |status| status_look(status, false, cx));
-      let title = status.map_or("All", Status::title);
+      let title = status.map_or(tr("All"), Status::title);
       let chosen = self.activity_status == status;
       h_flex()
         .id(SharedString::from(format!("activity-status-{title}")))
@@ -414,9 +415,9 @@ impl Workspace {
     };
     let mut content: Vec<AnyElement> = Vec::new();
     if total == 0 {
-      content.push(note("activity-empty", "No conversations yet. Start one with + on a project, or run an assistant in a terminal."));
+      content.push(note("activity-empty", tr("No conversations yet. Start one with + on a project, or run an assistant in a terminal.")));
     } else if shown.is_empty() {
-      content.push(note("activity-no-match", "No conversation matches the search or the filters."));
+      content.push(note("activity-no-match", tr("No conversation matches the search or the filters.")));
     } else {
       let queue = self.approval_queue(cx);
       let chosen = queue.get(self.selected_at(&queue)).map(|session| Self::session_id(&session.target));
@@ -437,7 +438,7 @@ impl Workspace {
         }
       }
     }
-    let summary = format!("{total} {} · {waiting} waiting for you", if total == 1 { "conversation" } else { "conversations" });
+    let summary = trf("{} · {waiting} waiting for you", &[&trn(total, "{} conversation", "{} conversations"), &waiting]);
     let header = h_flex()
       .flex_none()
       .flex_wrap()
@@ -448,7 +449,7 @@ impl Workspace {
       .px_4()
       .gap_2()
       .items_center()
-      .child(Label::new("Activity").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("Activity")).font_weight(FontWeight::SEMIBOLD))
       // The summary gives way first when the page is narrow.
       .child(div().flex_1().min_w_0().truncate().text_color(muted).child(summary))
       .child(

@@ -1,5 +1,6 @@
 //! Reads the default scene of a GLB once and draws it, shaded and orthographic, from any angle.
 
+use crate::strings::tr;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use gltf::{buffer::Source, mesh::Mode, texture::WrappingMode};
 use gpui_kit::RenderImage;
@@ -53,12 +54,12 @@ impl Model {
 /// Walk the selected scene, collect bounded triangle and texture data, and fit its bounds to the preview.
 fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
   if !bytes.starts_with(b"glTF") {
-    return Err("Expected a binary glTF file. If it uses Git LFS, fetch the model data first.".into());
+    return Err(tr("Expected a binary glTF file. If it uses Git LFS, fetch the model data first.").into());
   }
   let gltf = gltf::Gltf::from_slice(&bytes).map_err(|error| error.to_string())?;
-  let buffer = gltf.blob.as_deref().ok_or("The model has no embedded geometry.")?;
+  let buffer = gltf.blob.as_deref().ok_or(tr("The model has no embedded geometry."))?;
   validate_geometry(&gltf, buffer.len())?;
-  let scene = gltf.default_scene().or_else(|| gltf.scenes().next()).ok_or("The model has no scene.")?;
+  let scene = gltf.default_scene().or_else(|| gltf.scenes().next()).ok_or(tr("The model has no scene."))?;
   let mut nodes: Vec<_> = scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
   let mut triangles = Vec::new();
   let mut visited = 0;
@@ -70,7 +71,7 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
   while let Some((node, parent)) = nodes.pop() {
     visited += 1;
     if visited > MAX_SCENE_NODES {
-      return Err("The model has too many scene nodes to preview.".into());
+      return Err(tr("The model has too many scene nodes to preview.").into());
     }
     let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     nodes.extend(node.children().map(|child| (child, transform)));
@@ -83,7 +84,7 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
       let position_count = primitive.get(&gltf::Semantic::Positions).map_or(0, |accessor| accessor.count());
       let index_count = primitive.indices().map_or(position_count, |accessor| accessor.count());
       if position_count > MAX_TRIANGLES * 3 || index_count > MAX_TRIANGLES * 3 {
-        return Err("The model has too many vertices or indices to preview.".into());
+        return Err(tr("The model has too many vertices or indices to preview.").into());
       }
       let reader = primitive.reader(|source| match source.source() {
         Source::Bin => Some(buffer),
@@ -91,13 +92,13 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
       });
       let positions: Vec<_> = reader
         .read_positions()
-        .ok_or("The model geometry could not be read. The preview requires embedded, uncompressed geometry.")?
+        .ok_or(tr("The model geometry could not be read. The preview requires embedded, uncompressed geometry."))?
         .map(|point| transform.transform_point3(Vec3::from(point)))
         .collect();
       let indices: Vec<_> = match reader.read_indices() {
         Some(indices) => indices.into_u32().collect(),
         None if primitive.indices().is_none() => (0..positions.len() as u32).collect(),
-        None => return Err("The model's triangle indices could not be read.".into()),
+        None => return Err(tr("The model's triangle indices could not be read.").into()),
       };
       let material = primitive.material().pbr_metallic_roughness();
       let color = material.base_color_factor();
@@ -118,7 +119,7 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
           texture = textures.get(&image.index()).cloned();
           if let Some(accessor) = primitive.get(&gltf::Semantic::TexCoords(info.tex_coord())) {
             if accessor.count() != position_count {
-              return Err("The model's texture coordinates do not match its vertices.".into());
+              return Err(tr("The model's texture coordinates do not match its vertices.").into());
             }
             tex_coords = reader.read_tex_coords(info.tex_coord()).map(|coords| coords.into_f32().map(Vec2::from).collect::<Vec<_>>());
           }
@@ -127,10 +128,10 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
       let step = if mode == Mode::Triangles { 3 } else { 1 };
       for (index, corners) in indices.windows(3).enumerate().step_by(step) {
         if triangles.len() >= MAX_TRIANGLES {
-          return Err("The model has too many triangles to preview.".into());
+          return Err(tr("The model has too many triangles to preview.").into());
         }
         let first = if mode == Mode::TriangleFan { indices[0] } else { corners[0] };
-        let point = |index: u32| positions.get(index as usize).copied().filter(|value| value.is_finite()).ok_or("Invalid model vertex.");
+        let point = |index: u32| positions.get(index as usize).copied().filter(|value| value.is_finite()).ok_or(tr("Invalid model vertex."));
         let mut vertex_indices = [first, corners[1], corners[2]];
         if mode == Mode::TriangleStrip && index % 2 != 0 {
           vertex_indices.swap(0, 1);
@@ -151,7 +152,7 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
   let center = low * 0.5 + high * 0.5;
   let radius = ((high * 0.5 - low * 0.5).abs()).max_element();
   if triangles.is_empty() || !radius.is_finite() || radius <= 0.0 {
-    return Err("The model has no visible triangle geometry.".into());
+    return Err(tr("The model has no visible triangle geometry.").into());
   }
   for triangle in &mut triangles {
     triangle.points = triangle.points.map(|point| (point - center) / radius);
@@ -164,7 +165,7 @@ fn parse(bytes: Vec<u8>) -> Result<Vec<Triangle>, String> {
 fn validate_geometry(gltf: &gltf::Gltf, buffer_len: usize) -> Result<(), String> {
   for view in gltf.views() {
     if matches!(view.buffer().source(), Source::Bin) && view.offset().saturating_add(view.length()) > buffer_len {
-      return Err("The model contains a buffer view outside the embedded data.".into());
+      return Err(tr("The model contains a buffer view outside the embedded data.").into());
     }
   }
   for accessor in gltf.accessors() {
@@ -187,7 +188,7 @@ fn validate_geometry(gltf: &gltf::Gltf, buffer_len: usize) -> Result<(), String>
         && valid_range(values.view(), values.offset(), sparse.count(), accessor.size())
     });
     if !valid_base || !valid_sparse {
-      return Err("The model contains an invalid geometry range.".into());
+      return Err(tr("The model contains an invalid geometry range.").into());
     }
   }
   Ok(())
@@ -195,16 +196,16 @@ fn validate_geometry(gltf: &gltf::Gltf, buffer_len: usize) -> Result<(), String>
 
 /// Load texture pixels for a supported embedded model image.
 fn decode_texture(image: gltf::Image<'_>, buffer: &[u8], budget: usize) -> Result<RgbaImage, String> {
-  let gltf::image::Source::View { view, mime_type } = image.source() else { return Err("Expected an embedded texture.".into()) };
+  let gltf::image::Source::View { view, mime_type } = image.source() else { return Err(tr("Expected an embedded texture.").into()) };
   let format = match mime_type {
     "image/png" => ImageFormat::Png,
     "image/jpeg" => ImageFormat::Jpeg,
-    _ => return Err("The embedded texture must be PNG or JPEG.".into()),
+    _ => return Err(tr("The embedded texture must be PNG or JPEG.").into()),
   };
   let bytes = buffer
     .get(view.offset()..view.offset().saturating_add(view.length()))
     .filter(|_| matches!(view.buffer().source(), Source::Bin))
-    .ok_or("The embedded texture could not be read.")?;
+    .ok_or(tr("The embedded texture could not be read."))?;
   let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
   let mut limits = Limits::default();
   limits.max_image_width = Some(4096);
@@ -213,7 +214,7 @@ fn decode_texture(image: gltf::Image<'_>, buffer: &[u8], budget: usize) -> Resul
   reader.limits(limits);
   let (width, height) = ImageReader::with_format(Cursor::new(bytes), format).into_dimensions().map_err(|error| error.to_string())?;
   if u64::from(width) * u64::from(height) * 4 > budget as u64 {
-    return Err("The embedded textures are too large to preview.".into());
+    return Err(tr("The embedded textures are too large to preview.").into());
   }
   reader.decode().map(|image| image.into_rgba8()).map_err(|error| error.to_string())
 }
@@ -254,7 +255,7 @@ fn render(triangles: &[Triangle], width: u32, height: u32, yaw: f32, pitch: f32,
     let ys = bounds(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y), height);
     pixel_checks += (xs.len() * ys.len()) as u64;
     if pixel_checks > max_checks {
-      return Err("The model is too complex to preview.".into());
+      return Err(tr("The model is too complex to preview.").into());
     }
     for y in ys {
       for x in xs.clone() {

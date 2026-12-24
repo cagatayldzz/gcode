@@ -1,5 +1,6 @@
 //! A shell in a view: draws the screen of a [`Session`] and sends it keys, mouse events and pastes.
 
+use crate::strings::tr;
 use crate::{selection::move_endpoint, theme::colors};
 use futures::StreamExt as _;
 use gpui_kit::{
@@ -453,8 +454,10 @@ impl Terminal {
       .child(
         h_flex()
           .gap_2()
-          .child(Button::new("ssh-reconnect").small().primary().label("Reconnect").on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))))
-          .child(Button::new("ssh-close").small().label("Close").on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close)))),
+          .child(
+            Button::new("ssh-reconnect").small().primary().label(tr("Reconnect")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))),
+          )
+          .child(Button::new("ssh-close").small().label(tr("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close)))),
       )
   }
 

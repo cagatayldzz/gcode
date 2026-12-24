@@ -1,6 +1,7 @@
 //! A commit of the History tab shown in the main area: its message and the diff of one of its files.
 
 use crate::menu::MenuButton as _;
+use crate::strings::{tr, trf};
 use crate::{
   diff_table::{prepare, table_controls, DiffTable},
   settings::SettingsModel,
@@ -90,7 +91,7 @@ impl CommitView {
             .ghost()
             .xsmall()
             .icon(Icon::empty().path(if unfolded { "icons/fold-vertical.svg" } else { "icons/unfold-vertical.svg" }))
-            .tooltip(if unfolded { "Fold the message" } else { "Unfold the message" })
+            .tooltip(if unfolded { tr("Fold the message") } else { tr("Unfold the message") })
             .on_click(cx.listener(|this, _, _, cx| {
               this.message_unfolded = !this.message_unfolded;
               cx.notify();
@@ -127,7 +128,7 @@ impl CommitView {
             this.detail = Load::Ready(detail);
             match first {
               Some(file) => this.select_file(file, cx),
-              None => this.diff = Load::Failed("This commit changed no files.".into()),
+              None => this.diff = Load::Failed(tr("This commit changed no files.").into()),
             }
           }
           Err(message) => this.detail = Load::Failed(message.into()),
@@ -193,7 +194,7 @@ impl CommitView {
     let view = cx.entity();
     let selected = self.selected.clone();
     let files: Vec<PathBuf> = detail.files.iter().map(|change| change.path.clone()).collect();
-    let label = if files.len() == 1 { "1 file".to_string() } else { format!("{} files", files.len()) };
+    let label = if files.len() == 1 { tr("1 file").to_string() } else { trf("{} files", &[&files.len()]) };
     Button::new("commit-files").ghost().xsmall().label(label).dropdown_caret(true).native_dropdown_menu(move |menu, _, _| {
       files.iter().fold(menu.scrollable(true).max_h(FILE_MENU_HEIGHT), |menu, file| {
         let (view, chosen) = (view.clone(), file.clone());
@@ -221,7 +222,7 @@ impl Render for CommitView {
         .p_4()
         .items_center()
         .child(Spinner::new().small())
-        .child(Label::new("Loading…").text_color(theme.muted_foreground))
+        .child(Label::new(tr("Loading…")).text_color(theme.muted_foreground))
         .into_any_element()
     };
     let detail = match &self.detail {
@@ -234,8 +235,8 @@ impl Render for CommitView {
     let copy = |id: String| {
       Clipboard::new(SharedString::from(format!("copy-commit-id-{id}")))
         .value(id)
-        .accessibility_label("Copy the full commit id")
-        .tooltip("Copy the full commit id")
+        .accessibility_label(tr("Copy the full commit id"))
+        .tooltip(tr("Copy the full commit id"))
     };
     let muted = theme.muted_foreground;
     let title = Some(self.title_row(detail.info.summary.clone().into(), cx));
@@ -291,7 +292,11 @@ impl Render for CommitView {
         .py_2()
         .child(author(&detail.info.author, name))
         .children(
-          detail.info.co_authors.iter().map(|(name, email)| author(name, if email.is_empty() { name.clone() } else { format!("{name} <{email}>") })),
+          detail
+            .info
+            .co_authors
+            .iter()
+            .map(|(name, email)| author(name, if email.is_empty() { name.clone() } else { trf("{name} <{email}>", &[&name, &email]) })),
         )
         .child(
           h_flex()
@@ -306,8 +311,8 @@ impl Render for CommitView {
             .gap_2()
             .items_center()
             .child(Icon::empty().path("icons/diff.svg").size_4().text_color(muted))
-            .child(Label::new(format!("{} added lines", detail.additions)).text_size(FONT_SIZE_SM).text_color(palette.new))
-            .child(Label::new(format!("{} removed lines", detail.deletions)).text_size(FONT_SIZE_SM).text_color(palette.deleted)),
+            .child(Label::new(trf("{} added lines", &[&detail.additions])).text_size(FONT_SIZE_SM).text_color(palette.new))
+            .child(Label::new(trf("{} removed lines", &[&detail.deletions])).text_size(FONT_SIZE_SM).text_color(palette.deleted)),
         )
         .into_any_element()
     } else {

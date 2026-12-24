@@ -2,6 +2,7 @@
 
 use super::{Workspace, TOOLBAR_HEIGHT};
 use crate::components::KeyboardStop as _;
+use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -39,7 +40,7 @@ impl Workspace {
       .ghost()
       .xsmall()
       .icon(Icon::new(IconName::Close).text_color(muted))
-      .tooltip("Close the terminal")
+      .tooltip(tr("Close the terminal"))
       .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx)));
     h_flex()
       .id("split-terminal-tab")
@@ -71,8 +72,8 @@ impl Workspace {
       .ghost()
       .small()
       .icon(IconName::Close)
-      .tooltip("Close")
-      .accessibility_label("Close settings")
+      .tooltip(tr("Close"))
+      .accessibility_label(tr("Close settings"))
       .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)));
     // Drawn after everything else in the window, so that a terminal or a device under it cannot show through or over the window.
     deferred(

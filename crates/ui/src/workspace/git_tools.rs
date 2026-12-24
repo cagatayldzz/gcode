@@ -1,6 +1,7 @@
 //! The reflog viewer and the commit signing and hooks dialog.
 
 use super::*;
+use crate::strings::{tr, trf};
 use gpui_kit::component::radio::Radio;
 use ws_git::{Hook, ReflogEntry, Signing, SigningFormat};
 
@@ -22,16 +23,16 @@ struct PolicyForm {
 impl PolicyForm {
   /// Ask the service how the branch is protected, off the interface thread.
   fn load_protection(&mut self, accounts: ws_hosting::Accounts, url: String, branch: String, cx: &mut Context<Self>) {
-    self.protection = Some(format!("Asking about {branch}…").into());
+    self.protection = Some(trf("Asking about {branch}…", &[&branch]).into());
     let work = cx.background_executor().spawn(async move {
       let Some((connection, repository)) = accounts.for_remote(&url, &accounts.keychain()) else {
-        return format!("No connected account can say how {branch} is protected.");
+        return trf("No connected account can say how {branch} is protected.", &[&branch]);
       };
       match ws_hosting::branch_protection(&connection, &repository, &branch) {
-        Ok(Some(found)) if found.protected && found.rules.is_empty() => format!("{branch} is protected."),
-        Ok(Some(found)) if found.protected => format!("{branch} is protected. {}", found.rules.join(" ")),
-        Ok(Some(_)) => format!("{branch} is not protected."),
-        Ok(None) => format!("The service does not say how {branch} is protected."),
+        Ok(Some(found)) if found.protected && found.rules.is_empty() => trf("{branch} is protected.", &[&branch]),
+        Ok(Some(found)) if found.protected => trf("{branch} is protected. {}", &[&branch, &(found.rules.join(" "))]),
+        Ok(Some(_)) => trf("{branch} is not protected.", &[&branch]),
+        Ok(None) => trf("The service does not say how {branch} is protected.", &[&branch]),
         Err(error) => error.user_message(),
       }
     });
@@ -83,12 +84,12 @@ impl Render for PolicyForm {
   /// Show the signing switch, the key and its kind, and the hooks Git would run.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let formats = [("gpg", "GPG", SigningFormat::Gpg), ("ssh", "SSH", SigningFormat::Ssh), ("x509", "X.509", SigningFormat::X509)];
+    let formats = [("gpg", tr("GPG"), SigningFormat::Gpg), ("ssh", tr("SSH"), SigningFormat::Ssh), ("x509", "X.509", SigningFormat::X509)];
     let hooks: Vec<_> = self
       .hooks
       .iter()
       .map(|hook| {
-        let note = if hook.executable { "" } else { "not executable, so Git skips it" };
+        let note = if hook.executable { "" } else { tr("not executable, so Git skips it") };
         let name = hook.name.clone();
         h_flex()
           .gap_2()
@@ -96,7 +97,7 @@ impl Render for PolicyForm {
           .child(div().flex_1().child(Label::new(note).text_size(FONT_SIZE_SM).text_color(muted)))
           .child(
             Switch::new(SharedString::from(format!("hook-{}", hook.name)))
-              .accessibility_label(format!("Run the {} hook", hook.name))
+              .accessibility_label(trf("Run the {} hook", &[&hook.name]))
               .checked(hook.executable)
               .on_click(cx.listener(move |this, value: &bool, window, cx| this.toggle_hook(&name, *value, window, cx))),
           )
@@ -108,11 +109,13 @@ impl Render for PolicyForm {
     });
     v_flex()
       .gap_3()
-      .child(h_flex().justify_between().child(Label::new("Sign commits")).child(
-        Switch::new("sign-commits").accessibility_label("Sign commits").checked(self.signing.enabled).on_change(cx.listener(|this, value, _, cx| {
-          this.signing.enabled = *value;
-          cx.notify();
-        })),
+      .child(h_flex().justify_between().child(Label::new(tr("Sign commits"))).child(
+        Switch::new("sign-commits").accessibility_label(tr("Sign commits")).checked(self.signing.enabled).on_change(cx.listener(
+          |this, value, _, cx| {
+            this.signing.enabled = *value;
+            cx.notify();
+          },
+        )),
       ))
       .child(h_flex().gap_4().children(formats.map(|(id, label, format)| {
         Radio::new(id).label(label).checked(self.signing.format == format).on_change(cx.listener(move |this, _, _, cx| {
@@ -122,27 +125,27 @@ impl Render for PolicyForm {
       })))
       .child(crate::components::soft_input(&self.key, cx))
       .child(
-        Label::new("A key id for GPG, or the path of a public key for SSH. Empty uses the key of your own Git settings.")
+        Label::new(tr("A key id for GPG, or the path of a public key for SSH. Empty uses the key of your own Git settings."))
           .text_size(FONT_SIZE_SM)
           .text_color(muted),
       )
-      .child(Label::new("Hooks").font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("Hooks")).font_weight(FontWeight::SEMIBOLD))
       .children(hooks)
-      .when(self.hooks.is_empty(), |column| column.child(Label::new("This repository has no hooks.").text_color(muted)))
+      .when(self.hooks.is_empty(), |column| column.child(Label::new(tr("This repository has no hooks.")).text_color(muted)))
       .children(self.protection.clone().map(|text| {
-        v_flex().gap_1().child(Label::new("Branch protection").font_weight(FontWeight::SEMIBOLD)).child(Label::new(text).text_color(muted))
+        v_flex().gap_1().child(Label::new(tr("Branch protection")).font_weight(FontWeight::SEMIBOLD)).child(Label::new(text).text_color(muted))
       }))
       .child(
         h_flex()
           .justify_between()
-          .child(Label::new("Repository health").font_weight(FontWeight::SEMIBOLD))
-          .child(Button::new("check-health").small().label("Check").on_click(cx.listener(|this, _, _, cx| this.check_health(cx)))),
+          .child(Label::new(tr("Repository health")).font_weight(FontWeight::SEMIBOLD))
+          .child(Button::new("check-health").small().label(tr("Check")).on_click(cx.listener(|this, _, _, cx| this.check_health(cx)))),
       )
       .children(findings)
       .child(
         h_flex()
           .justify_end()
-          .child(Button::new("save-signing").primary().label("Save").on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))),
+          .child(Button::new("save-signing").primary().label(tr("Save")).on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))),
       )
   }
 }
@@ -152,7 +155,7 @@ impl Workspace {
   /// Read the reflog away from the interface thread and show it.
   pub(super) fn show_reflog(&mut self, _: &crate::ShowReflog, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure("Open a Git project to see its reflog."), cx);
+      window.push_notification(crate::failure(tr("Open a Git project to see its reflog.")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -186,8 +189,8 @@ impl Workspace {
         let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(entry.time.max(0) as u64));
         let lost = match entry.lost {
           0 => String::new(),
-          1 => " · 1 commit not on this branch".to_string(),
-          count => format!(" · {count} commits not on this branch"),
+          1 => tr(" · 1 commit not on this branch").to_string(),
+          count => trf(" · {count} commits not on this branch", &[&count]),
         };
         let (workspace, root, id) = (workspace.clone(), root.clone(), entry.id.clone());
         h_flex()
@@ -198,31 +201,31 @@ impl Workspace {
               .flex_1()
               .min_w_0()
               .child(Label::new(entry.message.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
-              .child(Label::new(format!("{short} · {when}{lost}")).text_size(FONT_SIZE_SM).text_color(muted)),
+              .child(Label::new(trf("{short} · {when}{lost}", &[&short, &when, &lost])).text_size(FONT_SIZE_SM).text_color(muted)),
           )
           // Shows what a branch here would bring back, before anything is made.
           .when(entry.lost > 0, |row| {
             let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
-            row.child(Button::new(("reflog-preview", position)).ghost().small().label("Preview").on_click(move |_, window, cx| {
+            row.child(Button::new(("reflog-preview", position)).ghost().small().label(tr("Preview")).on_click(move |_, window, cx| {
               window.close_dialog(cx);
               let (root, id) = (root.clone(), id.clone());
               let _ = workspace.update(cx, |this, cx| this.preview_recovery(root, id, window, cx));
             }))
           })
           // A reflog has no stable key of its own: the same commit appears many times.
-          .child(Button::new(("reflog-branch", position)).small().label("Branch…").on_click(move |_, window, cx| {
+          .child(Button::new(("reflog-branch", position)).small().label(tr("Branch…")).on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let (root, id) = (root.clone(), id.clone());
             let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
           }))
       });
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Reflog").width(crate::components::MODAL_WIDE).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("Reflog")).width(crate::components::MODAL_WIDE).p_5().child(
         v_flex()
           .id("reflog")
           .max_h_96()
           .overflow_y_scroll()
           .children(rows)
-          .when(entries.is_empty(), |list| list.child(Label::new("HEAD has not moved yet.").text_color(muted))),
+          .when(entries.is_empty(), |list| list.child(Label::new(tr("HEAD has not moved yet.")).text_color(muted))),
       )
     });
   }
@@ -256,9 +259,9 @@ impl Workspace {
           .child(Label::new(format!("{} · {}", commit.short, commit.author)).text_size(FONT_SIZE_SM).text_color(muted))
       });
       let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
-      dialog.centered_modal().title("A branch here brings back").p_5().child(
+      dialog.centered_modal().title(tr("A branch here brings back")).p_5().child(
         v_flex().gap_3().child(v_flex().id("recovery-preview").max_h_80().overflow_y_scroll().children(rows)).child(
-          Button::new("recovery-branch").primary().small().label("Create Branch…").on_click(move |_, window, cx| {
+          Button::new("recovery-branch").primary().small().label(tr("Create Branch…")).on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let (root, id) = (root.clone(), id.clone());
             let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
@@ -272,9 +275,9 @@ impl Workspace {
   fn branch_from_reflog(&mut self, root: PathBuf, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let short: String = id.chars().take(7).collect();
     self.ask_name(
-      format!("Create a branch at {short}"),
-      "Branch name",
-      "Press Enter to create the branch and switch to it. Uncommitted changes come along when they do not collide.",
+      trf("Create a branch at {short}", &[&short]),
+      tr("Branch name"),
+      tr("Press Enter to create the branch and switch to it. Uncommitted changes come along when they do not collide."),
       "",
       window,
       cx,
@@ -282,7 +285,7 @@ impl Workspace {
         ws_git::branch_from_commit(&root, &id, name)?;
         this.load_history(cx);
         this.refresh_after_change(cx);
-        window.push_notification(Notification::info(format!("Switched to {} at {short}.", name.trim())), cx);
+        window.push_notification(Notification::info(trf("Switched to {} at {short}.", &[&name.trim(), &short])), cx);
         Ok(())
       },
     );
@@ -294,39 +297,40 @@ impl Workspace {
       .projects
       .active
       .clone()
-      .ok_or_else(|| "Open a Git project first.".to_string())
+      .ok_or_else(|| tr("Open a Git project first.").to_string())
       .and_then(|root| Ok((ws_git::signing(&root)?, ws_git::hooks(&root)?, root)));
     let (signing, hooks, root) = match loaded {
       Ok(loaded) => loaded,
       Err(error) => return window.push_notification(crate::failure(error), cx),
     };
-    let key = cx.new(|cx| InputState::new(window, cx).placeholder("Signing key (optional)").default_value(signing.key.clone().unwrap_or_default()));
+    let key =
+      cx.new(|cx| InputState::new(window, cx).placeholder(tr("Signing key (optional)")).default_value(signing.key.clone().unwrap_or_default()));
     let form = cx.new(|_| PolicyForm { root, signing, key, hooks, protection: None, findings: Vec::new(), _protection: None, _health: None });
     // The branch's protection is the service's to say, when the repository is on a connected account.
     if let (Some((url, _)), Some(branch)) = (self.hosted_remote(cx), self.git.as_ref().map(|git| git.branch.clone())) {
       let accounts = self.settings.read(cx).accounts.clone();
       form.update(cx, |form, cx| form.load_protection(accounts, url, branch.to_string(), cx));
     }
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Signing, hooks and health").p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Signing, hooks and health")).p_5().child(form.clone()));
   }
 
   /// List the failures that were shown. Each can be dismissed, and all of them cleared; the list outlives restarts.
   pub(super) fn show_notifications(&mut self, _: &crate::ShowNotifications, window: &mut Window, cx: &mut Context<Self>) {
     window.open_dialog(cx, move |dialog, _, cx| {
-      dialog.centered_modal().title("Notifications").width(crate::components::MODAL_WIDE).p_5().child(notifications_body(cx))
+      dialog.centered_modal().title(tr("Notifications")).width(crate::components::MODAL_WIDE).p_5().child(notifications_body(cx))
     });
   }
 
   /// Open the workflow runs of the repository, when a connected account serves it.
   pub(super) fn show_workflow_runs(&mut self, _: &crate::ShowWorkflowRuns, window: &mut Window, cx: &mut Context<Self>) {
     let Some((url, _)) = self.hosted_remote(cx) else {
-      window.push_notification(crate::failure("This project has no repository on a connected account."), cx);
+      window.push_notification(crate::failure(tr("This project has no repository on a connected account.")), cx);
       return;
     };
     let accounts = self.settings.read(cx).accounts.clone();
     let view = cx.new(|cx| crate::workflow_runs::WorkflowRuns::new(accounts, url, cx));
     window.open_dialog(cx, move |dialog, _, _| {
-      dialog.centered_modal().title("Workflow runs").width(crate::components::MODAL_WIDE).p_5().child(view.clone())
+      dialog.centered_modal().title(tr("Workflow runs")).width(crate::components::MODAL_WIDE).p_5().child(view.clone())
     });
   }
 
@@ -334,13 +338,13 @@ impl Workspace {
   pub(super) fn edit_theme_colors(&mut self, _: &crate::EditThemeColors, window: &mut Window, cx: &mut Context<Self>) {
     let settings = self.settings.clone();
     let view = cx.new(|cx| crate::theme_editor::ThemeEditor::new(settings, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Custom colors").p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Custom colors")).p_5().child(view.clone()));
   }
 
   /// Open the editor in which a command's keys are searched, changed and checked for conflicts.
   pub(super) fn edit_shortcuts(&mut self, _: &crate::EditShortcuts, window: &mut Window, cx: &mut Context<Self>) {
     let view = cx.new(|cx| crate::shortcut_editor::ShortcutEditor::new(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title("Edit keyboard shortcuts").p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Edit keyboard shortcuts")).p_5().child(view.clone()));
   }
 
   /// Lists the packages of the open project, found by reading manifests off the interface thread, and shows the chosen one in the
@@ -353,7 +357,7 @@ impl Workspace {
       let packages = task.await;
       let _ = this.update_in(cx, |_, window, cx| {
         if packages.is_empty() {
-          window.push_notification(Notification::info("No package manifests (Cargo.toml, package.json, pyproject.toml, go.mod) were found."), cx);
+          window.push_notification(Notification::info(tr("No package manifests (Cargo.toml, package.json, pyproject.toml, go.mod) were found.")), cx);
           return;
         }
         let workspace = cx.entity().downgrade();
@@ -373,7 +377,9 @@ impl Workspace {
                   .child(Label::new(place).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
                   // The packages of this repository it uses.
                   .when(!package.dependencies.is_empty(), |row| {
-                    row.child(Label::new(format!("uses {}", package.dependencies.join(", "))).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
+                    row.child(
+                      Label::new(trf("uses {}", &[&(package.dependencies.join(", "))])).text_size(crate::theme::FONT_SIZE_SM).text_color(muted),
+                    )
                   }),
               )
               .on_click(move |_, window, cx| {
@@ -388,7 +394,7 @@ impl Workspace {
           dialog
             .text_size(crate::theme::FONT_SIZE)
             .centered_modal()
-            .title("Go to package")
+            .title(tr("Go to package"))
             .p_5()
             .child(v_flex().id("packages").max_h_96().overflow_y_scroll().children(rows))
         });
@@ -400,21 +406,30 @@ impl Workspace {
   /// Asks for a pull request number, then opens its review: reviewers, checks and the three verdicts.
   pub(super) fn review_pull_request(&mut self, _: &crate::ReviewPullRequest, window: &mut Window, cx: &mut Context<Self>) {
     let Some((url, _)) = self.hosted_remote(cx) else {
-      window.push_notification(crate::failure("This project has no repository on a connected account."), cx);
+      window.push_notification(crate::failure(tr("This project has no repository on a connected account.")), cx);
       return;
     };
     let accounts = self.settings.read(cx).accounts.clone();
-    self.ask_name("Review pull request", "Pull request number", "Enter the number, for example 42.", "", window, cx, move |_, text, window, cx| {
-      let number: u64 = text.trim().trim_start_matches('#').parse().map_err(|_| "Enter the pull request number, for example 42.".to_string())?;
-      let view = cx.new(|cx| crate::pull_request_review::PullRequestReview::new(accounts.clone(), url.clone(), number, window, cx));
-      // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
-      window.defer(cx, move |window, cx| {
-        window.open_dialog(cx, move |dialog, _, _| {
-          dialog.centered_modal().title(format!("Pull request #{number}")).width(crate::components::MODAL_WIDE).p_5().child(view.clone())
+    self.ask_name(
+      tr("Review pull request"),
+      tr("Pull request number"),
+      tr("Enter the number, for example 42."),
+      "",
+      window,
+      cx,
+      move |_, text, window, cx| {
+        let number: u64 =
+          text.trim().trim_start_matches('#').parse().map_err(|_| tr("Enter the pull request number, for example 42.").to_string())?;
+        let view = cx.new(|cx| crate::pull_request_review::PullRequestReview::new(accounts.clone(), url.clone(), number, window, cx));
+        // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
+        window.defer(cx, move |window, cx| {
+          window.open_dialog(cx, move |dialog, _, _| {
+            dialog.centered_modal().title(trf("Pull request #{number}", &[&number])).width(crate::components::MODAL_WIDE).p_5().child(view.clone())
+          });
         });
-      });
-      Ok(())
-    });
+        Ok(())
+      },
+    );
   }
 
   /// Writes the project list to a file chosen by the user. Home paths become `~/…` and clone addresses lose any credentials, so the
@@ -428,8 +443,8 @@ impl Workspace {
       let Ok(Ok(Some(destination))) = selected.await else { return };
       let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
       let _ = cx.update(|window, cx| match written {
-        Ok(()) => window.push_notification(Notification::success("The workspace was exported."), cx),
-        Err(error) => window.push_notification(crate::failure(format!("Could not write the workspace file: {error}")), cx),
+        Ok(()) => window.push_notification(Notification::success(tr("The workspace was exported.")), cx),
+        Err(error) => window.push_notification(crate::failure(trf("Could not write the workspace file: {error}", &[&error])), cx),
       });
     })
     .detach();
@@ -447,7 +462,7 @@ impl Workspace {
         .background_spawn(async move {
           // A workspace file is small; anything large is not one.
           if std::fs::metadata(&file).map_err(|error| error.to_string())?.len() > 4 << 20 {
-            return Err("This file is too large to be a workspace file.".to_string());
+            return Err(tr("This file is too large to be a workspace file.").to_string());
           }
           let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
           ws_storage::import_workspace(&text, &home)
@@ -469,8 +484,8 @@ impl Workspace {
           this.persist_projects(cx);
           let added = this.projects.projects.len() - before;
           let note =
-            if imported.missing.is_empty() { String::new() } else { format!(" {} of the folders are not on this machine.", imported.missing.len()) };
-          window.push_notification(Notification::success(format!("Added {added} project(s).{note}")), cx);
+            if imported.missing.is_empty() { String::new() } else { trf(" {} of the folders are not on this machine.", &[&imported.missing.len()]) };
+          window.push_notification(Notification::success(trf("Added {added} project(s).{note}", &[&added, &note])), cx);
           cx.notify();
         }
         Err(message) => window.push_notification(crate::failure(message), cx),
@@ -484,20 +499,20 @@ impl Workspace {
   pub(super) fn rename_symbol(&mut self, _: &crate::RenameSymbol, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     if editor.read(cx).active_file().is_none() {
-      window.push_notification(Notification::info("Open a source file and put the cursor on a symbol to rename it."), cx);
+      window.push_notification(Notification::info(tr("Open a source file and put the cursor on a symbol to rename it.")), cx);
       return;
     }
     self.ask_name(
-      "Rename symbol",
-      "New name",
-      "The language server renames every use in the project.",
+      tr("Rename symbol"),
+      tr("New name"),
+      tr("The language server renames every use in the project."),
       "",
       window,
       cx,
       move |this, name, window, cx| {
         let name = name.trim().to_owned();
         if name.is_empty() || name.chars().any(char::is_whitespace) {
-          return Err("A name has no spaces and is not empty.".into());
+          return Err(tr("A name has no spaces and is not empty.").into());
         }
         let request = editor.read(cx).request_rename(&name, cx)?;
         let editor = editor.clone();
@@ -509,7 +524,7 @@ impl Workspace {
               return;
             }
             match result {
-              Ok(plan) if plan.previews.is_empty() => window.push_notification(Notification::info("Nothing needs to change."), cx),
+              Ok(plan) if plan.previews.is_empty() => window.push_notification(Notification::info(tr("Nothing needs to change.")), cx),
               Ok(plan) => this.preview_rename(editor, plan, window, cx),
               Err(message) => window.push_notification(crate::failure(message), cx),
             }
@@ -533,19 +548,19 @@ impl Workspace {
         h_flex()
           .justify_between()
           .child(Label::new(name))
-          .child(Label::new(format!("{} edit(s)", preview.count)).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
+          .child(Label::new(trf("{} edit(s)", &[&preview.count])).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
       });
       let (editor, plan) = (editor.clone(), shown.clone());
       dialog
         .centered_modal()
-        .title(format!("Rename: {total} edit(s) in {} file(s)", shown.previews.len()))
+        .title(trf("Rename: {total} edit(s) in {} file(s)", &[&total, &shown.previews.len()]))
         .p_5()
         .child(v_flex().gap_2().id("rename-files").max_h_96().overflow_y_scroll().children(rows))
-        .child(Button::new("apply-rename").label("Apply").on_click(move |_, window, cx| {
+        .child(Button::new("apply-rename").label(tr("Apply")).on_click(move |_, window, cx| {
           let applied = editor.update(cx, |editor, cx| editor.apply_rename(&plan, window, cx));
           window.close_dialog(cx);
           match applied {
-            Ok(()) => window.push_notification(Notification::success("The symbol was renamed. Review the changes before committing."), cx),
+            Ok(()) => window.push_notification(Notification::success(tr("The symbol was renamed. Review the changes before committing.")), cx),
             Err(message) => window.push_notification(crate::failure(message), cx),
           }
         }))
@@ -558,24 +573,27 @@ impl Workspace {
     let Some(root) = self.projects.active.clone().map(|root| Self::trust_key(&root)) else { return };
     let (_, active) = ws_storage::Environments::load(&ws_storage::Environments::default_path()).profile_names(&root);
     self.ask_name(
-      format!("Set a variable in \"{active}\""),
-      "NAME=value",
-      "New shells and scripts of this project get it. Secrets belong on the Secrets page.",
+      trf("Set a variable in \"{active}\"", &[&active]),
+      tr("NAME=value"),
+      tr("New shells and scripts of this project get it. Secrets belong on the Secrets page."),
       "",
       window,
       cx,
       move |_, text, window, cx| {
-        let (name, value) = text.split_once('=').ok_or("Write NAME=value.")?;
+        let (name, value) = text.split_once('=').ok_or(tr("Write NAME=value."))?;
         let name = name.trim();
         if ws_terminal::is_credential_name(name) {
-          return Err(format!("{name} looks like a credential. Add it on the Secrets page and grant it to this project instead."));
+          return Err(trf("{name} looks like a credential. Add it on the Secrets page and grant it to this project instead.", &[&name]));
         }
         let path = ws_storage::Environments::default_path();
         let mut environments = ws_storage::Environments::load(&path);
         let (_, active) = environments.profile_names(&root);
         environments.set(&root, &active, name, value)?;
-        environments.save(&path).map_err(|error| format!("Could not save the environment: {error}"))?;
-        window.push_notification(Notification::success(format!("{name} is set in \"{active}\". Open shells keep what they started with.")), cx);
+        environments.save(&path).map_err(|error| trf("Could not save the environment: {error}", &[&error]))?;
+        window.push_notification(
+          Notification::success(trf("{name} is set in \"{active}\". Open shells keep what they started with.", &[&name, &active])),
+          cx,
+        );
         Ok(())
       },
     );
@@ -585,12 +603,13 @@ impl Workspace {
   pub(super) fn switch_environment(&mut self, _: &crate::SwitchEnvironment, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone().map(|root| Self::trust_key(&root)) else { return };
     let (names, active) = ws_storage::Environments::load(&ws_storage::Environments::default_path()).profile_names(&root);
-    let known = if names.is_empty() { "No profiles yet.".to_string() } else { format!("Profiles: {}. Active: {active}.", names.join(", ")) };
+    let known =
+      if names.is_empty() { tr("No profiles yet.").to_string() } else { trf("Profiles: {}. Active: {active}.", &[&(names.join(", ")), &active]) };
     let muted = cx.theme().muted_foreground;
     self.ask_name_with(
-      "Switch environment profile",
-      "development, staging…",
-      "A name that does not exist yet creates an empty profile.",
+      tr("Switch environment profile"),
+      tr("development, staging…"),
+      tr("A name that does not exist yet creates an empty profile."),
       &active,
       move |_, _| Some(Label::new(known.clone()).text_size(crate::theme::FONT_SIZE_SM).text_color(muted).into_any_element()),
       window,
@@ -600,8 +619,8 @@ impl Workspace {
         let path = ws_storage::Environments::default_path();
         let mut environments = ws_storage::Environments::load(&path);
         environments.activate(&root, profile)?;
-        environments.save(&path).map_err(|error| format!("Could not save the environment: {error}"))?;
-        window.push_notification(Notification::success(format!("The environment \"{profile}\" is active for new shells and scripts.")), cx);
+        environments.save(&path).map_err(|error| trf("Could not save the environment: {error}", &[&error]))?;
+        window.push_notification(Notification::success(trf("The environment \"{profile}\" is active for new shells and scripts.", &[&profile])), cx);
         Ok(())
       },
     );
@@ -620,24 +639,24 @@ impl Workspace {
   /// Asks what to look for, searches away from the interface thread and shows the commits found.
   fn ask_commit_search(&mut self, kind: ws_git::SearchKind, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure("Open a Git project to search its history."), cx);
+      window.push_notification(crate::failure(tr("Open a Git project to search its history.")), cx);
       return;
     };
     let (title, hint) = match kind {
-      ws_git::SearchKind::Message => ("Search commit messages", "Text in a message"),
-      ws_git::SearchKind::Content => ("Search commit changes", "Text that was added or removed"),
+      ws_git::SearchKind::Message => (tr("Search commit messages"), tr("Text in a message")),
+      ws_git::SearchKind::Content => (tr("Search commit changes"), tr("Text that was added or removed")),
     };
     self.ask_name(
       title,
       hint,
-      "The text is matched as written, in every branch. At most 100 commits are shown.",
+      tr("The text is matched as written, in every branch. At most 100 commits are shown."),
       "",
       window,
       cx,
       move |_, text, window, cx| {
         let (root, query) = (root.clone(), text.trim().to_owned());
         if query.is_empty() {
-          return Err("Write what to look for.".into());
+          return Err(tr("Write what to look for.").into());
         }
         let work = cx.background_executor().spawn({
           let (root, query) = (root.clone(), query.clone());
@@ -687,19 +706,21 @@ impl Workspace {
               .flex_1()
               .min_w_0()
               .child(Label::new(commit.summary.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
-              .child(Label::new(format!("{short} · {} · {when}", commit.author)).text_size(FONT_SIZE_SM).text_color(muted)),
+              .child(Label::new(trf("{short} · {} · {when}", &[&short, &commit.author, &when])).text_size(FONT_SIZE_SM).text_color(muted)),
           )
           // A commit id is unique, so it names the row.
-          .child(Button::new(SharedString::from(format!("found-branch-{}", commit.id))).small().label("Branch…").on_click(move |_, window, cx| {
-            window.close_dialog(cx);
-            let (root, id) = (root.clone(), id.clone());
-            let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
-          }))
+          .child(Button::new(SharedString::from(format!("found-branch-{}", commit.id))).small().label(tr("Branch…")).on_click(
+            move |_, window, cx| {
+              window.close_dialog(cx);
+              let (root, id) = (root.clone(), id.clone());
+              let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
+            },
+          ))
       });
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(format!("Commits for \"{query}\""))
+        .title(trf("Commits for \"{query}\"", &[&query]))
         .width(crate::components::MODAL_WIDE)
         .p_5()
         .child(
@@ -708,7 +729,7 @@ impl Workspace {
             .max_h_96()
             .overflow_y_scroll()
             .children(rows)
-            .when(found.is_empty(), |list| list.child(Label::new("No commit matches.").text_color(muted))),
+            .when(found.is_empty(), |list| list.child(Label::new(tr("No commit matches.")).text_color(muted))),
         )
     });
   }
@@ -716,7 +737,7 @@ impl Workspace {
   /// Lists the submodules and where each stands, with a button that brings them to the recorded commits.
   pub(super) fn show_submodules(&mut self, _: &crate::ShowSubmodules, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure("Open a Git project to see its submodules."), cx);
+      window.push_notification(crate::failure(tr("Open a Git project to see its submodules.")), cx);
       return;
     };
     let listed = match ws_git::submodules(&root) {
@@ -728,24 +749,24 @@ impl Workspace {
       let muted = cx.theme().muted_foreground;
       let rows = listed.iter().map(|module| {
         let state = match module.state {
-          ws_git::SubmoduleState::Missing => "not cloned yet",
-          ws_git::SubmoduleState::Clean => "at the recorded commit",
-          ws_git::SubmoduleState::Moved => "at another commit than recorded",
-          ws_git::SubmoduleState::Dirty => "has uncommitted changes",
+          ws_git::SubmoduleState::Missing => tr("not cloned yet"),
+          ws_git::SubmoduleState::Clean => tr("at the recorded commit"),
+          ws_git::SubmoduleState::Moved => tr("at another commit than recorded"),
+          ws_git::SubmoduleState::Dirty => tr("has uncommitted changes"),
         };
         v_flex()
           .py_1()
           .child(Label::new(module.path.clone()))
-          .child(Label::new(format!("{state} · {}", module.url)).text_size(FONT_SIZE_SM).text_color(muted))
+          .child(Label::new(trf("{state} · {}", &[&state, &module.url])).text_size(FONT_SIZE_SM).text_color(muted))
       });
       let (workspace, root) = (workspace.clone(), root.clone());
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title("Submodules").p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("Submodules")).p_5().child(
         v_flex()
           .gap_2()
           .children(rows)
-          .when(listed.is_empty(), |list| list.child(Label::new("This repository has no submodules.").text_color(muted)))
+          .when(listed.is_empty(), |list| list.child(Label::new(tr("This repository has no submodules.")).text_color(muted)))
           .when(!listed.is_empty(), |list| {
-            list.child(h_flex().justify_end().child(Button::new("update-submodules").primary().label("Update").on_click(move |_, window, cx| {
+            list.child(h_flex().justify_end().child(Button::new("update-submodules").primary().label(tr("Update")).on_click(move |_, window, cx| {
               window.close_dialog(cx);
               let (workspace, root) = (workspace.clone(), root.clone());
               let work = cx.background_executor().spawn({
@@ -757,7 +778,7 @@ impl Workspace {
                   let result = work.await;
                   let _ = workspace.update_in(cx, |this, window, cx| {
                     match result {
-                      Ok(()) => window.push_notification(Notification::success("Submodules are at their recorded commits."), cx),
+                      Ok(()) => window.push_notification(Notification::success(tr("Submodules are at their recorded commits.")), cx),
                       Err(error) => window.push_notification(crate::failure(error), cx),
                     }
                     this.refresh_after_change(cx);
@@ -774,9 +795,9 @@ impl Workspace {
   pub(super) fn go_to_symbol_in_project(&mut self, _: &crate::GoToSymbolInProject, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     self.ask_name(
-      "Go to symbol in project",
-      "Part of a name",
-      "The language server looks through the whole project.",
+      tr("Go to symbol in project"),
+      tr("Part of a name"),
+      tr("The language server looks through the whole project."),
       "",
       window,
       cx,
@@ -790,21 +811,21 @@ impl Workspace {
               return;
             }
             match result {
-              Ok(found) if found.is_empty() => window.push_notification(Notification::info("No symbol matches."), cx),
+              Ok(found) if found.is_empty() => window.push_notification(Notification::info(tr("No symbol matches.")), cx),
               Ok(found) => {
                 let targets = found
                   .into_iter()
                   .map(|symbol| {
                     let place = display_path(&symbol.path);
                     let label = match &symbol.container {
-                      Some(container) => format!("{}  ({container}) · {place}:{}", symbol.name, symbol.line + 1),
-                      None => format!("{} · {place}:{}", symbol.name, symbol.line + 1),
+                      Some(container) => trf("{}  ({container}) · {place}:{}", &[&symbol.name, &container, &place, &(symbol.line + 1)]),
+                      None => trf("{} · {place}:{}", &[&symbol.name, &place, &(symbol.line + 1)]),
                     };
                     let start = gpui_kit::component::input::Position::new(symbol.line, symbol.column);
                     (SharedString::from(label), OpenLocation { path: symbol.path, start, end: start })
                   })
                   .collect();
-                this.open_location_picker("Symbols", targets, window, cx);
+                this.open_location_picker(tr("Symbols"), targets, window, cx);
               }
               Err(message) => window.push_notification(crate::failure(message), cx),
             }
@@ -851,7 +872,7 @@ pub(super) fn notifications_body(cx: &App) -> impl IntoElement {
           .ghost()
           .xsmall()
           .icon(Icon::empty().path("icons/x.svg").text_color(muted))
-          .tooltip("Dismiss")
+          .tooltip(tr("Dismiss"))
           .on_click(move |_, window, _| {
             crate::notification_log::dismiss(Some(position));
             window.refresh();
@@ -873,10 +894,10 @@ pub(super) fn notifications_body(cx: &App) -> impl IntoElement {
           h_flex()
             .gap_2()
             .items_center()
-            .child(Label::new("Notifications").font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(tr("Notifications")).font_weight(FontWeight::SEMIBOLD))
             .when(!empty, |title| title.child(Label::new(count.to_string()).text_color(muted))),
         )
-        .child(Button::new("clear-notices").ghost().xsmall().label("Clear all").disabled(empty).on_click(|_, window, _| {
+        .child(Button::new("clear-notices").ghost().xsmall().label(tr("Clear all")).disabled(empty).on_click(|_, window, _| {
           crate::notification_log::dismiss(None);
           window.refresh();
         })),
@@ -889,7 +910,7 @@ pub(super) fn notifications_body(cx: &App) -> impl IntoElement {
           .gap_2()
           .items_center()
           .child(Icon::empty().path("icons/inbox.svg").size_6().text_color(muted))
-          .child(Label::new("You are all caught up").text_color(muted)),
+          .child(Label::new(tr("You are all caught up")).text_color(muted)),
       )
     })
 }

@@ -3,6 +3,7 @@
 //! one's repository stands. They are kept per project in the project list.
 
 use super::*;
+use crate::strings::{tr, trf};
 
 /// What adds a folder, in the Explorer's menus.
 pub(super) const ADD_FOLDER_LABEL: &str = "Add Folder to Window…";
@@ -45,9 +46,9 @@ impl FolderState {
 /// The words beside a folder's heading: the branch, then how much changed (`None` when that could not be read).
 fn describe(branch: &str, changed: Option<usize>) -> String {
   match changed {
-    None => format!("{branch} · status unreadable"),
+    None => trf("{branch} · status unreadable", &[&branch]),
     Some(0) => branch.to_owned(),
-    Some(count) => format!("{branch} · {count} changed"),
+    Some(count) => trf("{branch} · {count} changed", &[&branch, &count]),
   }
 }
 
@@ -92,10 +93,10 @@ impl Workspace {
   /// Asks for folders and shows them beside the open project.
   pub(super) fn add_folder_to_window(&mut self, _: &crate::AddFolderToWindow, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info("Open a project to add a folder to its window."), cx);
+      window.push_notification(Notification::info(tr("Open a project to add a folder to its window.")), cx);
       return;
     };
-    let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some("Add".into()) });
+    let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some(tr("Add").into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(folders))) = picked.await else { return };
       let _ = this.update_in(cx, |this, window, cx| {

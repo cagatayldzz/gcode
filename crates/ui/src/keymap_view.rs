@@ -24,5 +24,6 @@ pub fn command_label(action: &str) -> String {
     }
     label.push(character);
   }
-  label
+  // The name read from the action is the command's English title, so it is translated like one.
+  crate::strings::tr(&label).to_string()
 }

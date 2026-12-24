@@ -2,6 +2,7 @@
 //! theme's palette (`Colors::diff_added`, `Colors::diff_removed`), instead of a tint of the status colors.
 
 use crate::menu::MenuButton as _;
+use crate::strings::tr;
 use crate::{editor::language_for, minimap::line_styles, theme::colors};
 use gpui_kit::{
   base::input::Rope,
@@ -331,45 +332,51 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(IconName::ChevronUp)
-        .tooltip("Previous change")
-        .accessibility_label("Previous change")
+        .tooltip(tr("Previous change"))
+        .accessibility_label(tr("Previous change"))
         .on_click(move |_, _, cx| {
           previous.update(cx, DiffState::previous_change);
         }),
     )
-    .child(Button::new("diff-next").ghost().xsmall().icon(IconName::ChevronDown).tooltip("Next change").accessibility_label("Next change").on_click(
-      move |_, _, cx| {
-        next.update(cx, DiffState::next_change);
-      },
-    ))
+    .child(
+      Button::new("diff-next")
+        .ghost()
+        .xsmall()
+        .icon(IconName::ChevronDown)
+        .tooltip(tr("Next change"))
+        .accessibility_label(tr("Next change"))
+        .on_click(move |_, _, cx| {
+          next.update(cx, DiffState::next_change);
+        }),
+    )
     .child(
       Button::new("diff-options")
         .ghost()
         .xsmall()
         .icon(Icon::empty().path("icons/settings-2.svg"))
-        .tooltip("Diff options")
-        .accessibility_label("Diff options")
+        .tooltip(tr("Diff options"))
+        .accessibility_label(tr("Diff options"))
         .native_dropdown_menu(move |menu, _, cx| {
           let state = options.read(cx);
           let mode = state.mode();
           let emphasis = state.inline_unit();
           let mut menu = menu;
           let wrap = wraps(cx);
-          for (label, choice) in [("Unified", DiffMode::Unified), ("Side by side", DiffMode::Split)] {
+          for (label, choice) in [(tr("Unified"), DiffMode::Unified), (tr("Side by side"), DiffMode::Split)] {
             let target = options.clone();
             menu = menu.item(PopupMenuItem::new(label).checked(mode == choice).on_click(move |_, _, cx| {
               target.update(cx, |state, cx| state.set_mode(choice, cx));
             }));
           }
-          menu = menu.separator().item(PopupMenuItem::new("Wrap long lines").checked(wrap).on_click(move |_, _, cx| {
+          menu = menu.separator().item(PopupMenuItem::new(tr("Wrap long lines")).checked(wrap).on_click(move |_, _, cx| {
             cx.set_global(WrapLines(!wrap));
             cx.refresh_windows();
           }));
           menu = menu.separator();
           for (label, choice) in [
-            ("Highlight changed words", Some(DiffInlineUnit::Word)),
-            ("Highlight changed characters", Some(DiffInlineUnit::Character)),
-            ("Highlight whole lines", None),
+            (tr("Highlight changed words"), Some(DiffInlineUnit::Word)),
+            (tr("Highlight changed characters"), Some(DiffInlineUnit::Character)),
+            (tr("Highlight whole lines"), None),
           ] {
             let target = options.clone();
             menu = menu.item(PopupMenuItem::new(label).checked(emphasis == choice).on_click(move |_, _, cx| {
@@ -385,10 +392,10 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
           let copy = options.clone();
           menu
             .separator()
-            .item(action("Expand unchanged lines", DiffState::expand_unchanged))
-            .item(action("Collapse unchanged lines", DiffState::collapse_unchanged))
+            .item(action(tr("Expand unchanged lines"), DiffState::expand_unchanged))
+            .item(action(tr("Collapse unchanged lines"), DiffState::collapse_unchanged))
             .separator()
-            .item(PopupMenuItem::new("Copy selected lines").disabled(state.selected_lines().is_none()).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(tr("Copy selected lines")).disabled(state.selected_lines().is_none()).on_click(move |_, _, cx| {
               let text = copy.read(cx).selected_text(cx);
               cx.write_to_clipboard(ClipboardItem::new_string(text));
             }))

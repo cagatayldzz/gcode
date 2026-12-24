@@ -1,5 +1,6 @@
 //! The picture shown large over the window. Every place that opens a picture comes here, so they all look and close the same way.
 
+use crate::strings::tr;
 use crate::CloseImagePreview;
 use gpui_kit::{
   component::{
@@ -77,7 +78,7 @@ impl Workspace {
                 .rounded_md()
                 .size_9()
                 .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
-                .tooltip("Close (Esc)")
+                .tooltip(tr("Close (Esc)"))
                 .on_click(cx.listener(|this, _, window, cx| {
                   // The click must not also reach the backdrop, which closes too.
                   cx.stop_propagation();

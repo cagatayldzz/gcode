@@ -2,6 +2,7 @@
 //! quotes wait above the message box and go with the next message.
 
 use super::{cite::Cite, Chat};
+use crate::strings::tr;
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::{
   component::{
@@ -75,16 +76,24 @@ impl Chat {
           h_flex()
             .justify_end()
             .gap_1p5()
-            .child(Button::new("cite-cancel").ghost().small().label("Cancel").on_click(cx.listener(|this, _, window, cx| {
+            .child(Button::new("cite-cancel").ghost().small().label(tr("Cancel")).on_click(cx.listener(|this, _, window, cx| {
               this.commenting = None;
               this.focus(window, cx);
               cx.notify();
             })))
             .child(
-              Button::new("cite-save").primary().small().label("Save ⏎").on_click(cx.listener(|this, _, window, cx| this.save_comment(window, cx))),
+              Button::new("cite-save")
+                .primary()
+                .small()
+                .label(tr("Save ⏎"))
+                .on_click(cx.listener(|this, _, window, cx| this.save_comment(window, cx))),
             )
             .child(
-              Button::new("cite-send").outline().small().label("Send ⌘⏎").on_click(cx.listener(|this, _, window, cx| this.send_comment(window, cx))),
+              Button::new("cite-send")
+                .outline()
+                .small()
+                .label(tr("Send ⌘⏎"))
+                .on_click(cx.listener(|this, _, window, cx| this.send_comment(window, cx))),
             ),
         );
       (commenting.at, content)
@@ -100,7 +109,7 @@ impl Chat {
         .cursor_pointer()
         .hover(|row| row.bg(palette.hover))
         .child(Icon::empty().path("icons/quote.svg").size_3p5())
-        .child("Cite")
+        .child(tr("Cite"))
         // On the press: by the release the selection, and with it this bar, may be gone.
         .on_mouse_down(
           MouseButton::Left,
@@ -133,13 +142,16 @@ impl Chat {
           .child(Icon::empty().path("icons/quote.svg").size_3p5().flex_none().text_color(link))
           .child(div().max_w_64().truncate().text_color(link).underline().child(words))
           .child(
-            Button::new(("chat-cite-edit", index)).ghost().xsmall().icon(Icon::empty().path("icons/pencil.svg")).tooltip("Edit comment").on_click(
-              cx.listener(move |this, event: &ClickEvent, window, cx| {
+            Button::new(("chat-cite-edit", index))
+              .ghost()
+              .xsmall()
+              .icon(Icon::empty().path("icons/pencil.svg"))
+              .tooltip(tr("Edit comment"))
+              .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.comment_on(quote.clone(), event.position(), Some(index), window, cx);
-              }),
-            ),
+              })),
           )
-          .child(Button::new(("chat-cite-remove", index)).ghost().xsmall().icon(IconName::Close).tooltip("Remove").on_click(cx.listener(
+          .child(Button::new(("chat-cite-remove", index)).ghost().xsmall().icon(IconName::Close).tooltip(tr("Remove")).on_click(cx.listener(
             move |this, _, _, cx| {
               this.cites.remove(index);
               cx.notify();

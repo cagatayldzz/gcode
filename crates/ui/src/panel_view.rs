@@ -5,6 +5,7 @@
 use crate::components::KeyboardStop as _;
 use crate::components::{SpinButton, REFRESH_ICON};
 use crate::menu::MenuOnRightClick as _;
+use crate::strings::{tr, trf};
 use crate::{
   components::{icon_tile, section_heading, soft_input, soft_textarea, CenteredModal as _},
   task_dialog::TaskDialog,
@@ -104,7 +105,7 @@ impl WorkspaceHost {
     let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match (&context.data_root, &context.project) {
       (Some(root), Some(project)) => Ok(ws_extensions::attachment_dir(root, &self.extension, project)),
-      _ => Err("Open a project to keep files for it.".into()),
+      _ => Err(tr("Open a project to keep files for it.").into()),
     }
   }
 
@@ -118,7 +119,7 @@ impl WorkspaceHost {
     let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match (&context.data_root, &context.project) {
       (Some(root), Some(project)) => Ok(ws_extensions::data_file(root, &self.extension, project)),
-      _ => Err("Open a project to keep data for it.".into()),
+      _ => Err(tr("Open a project to keep data for it.").into()),
     }
   }
 }
@@ -157,10 +158,10 @@ impl Host for WorkspaceHost {
       return Err(NOT_TRUSTED.into());
     }
     let (remote, accounts) = self.current();
-    let url = remote.ok_or("This project has no repository on a connected account.")?;
+    let url = remote.ok_or(tr("This project has no repository on a connected account."))?;
     let (connection, repository) = accounts
       .for_remote(&url, &accounts.keychain())
-      .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.")?;
+      .ok_or(tr("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts."))?;
     // The kind of the failure is kept for the panel, which asks for it instead of reading the text.
     let result = ws_hosting::repository_request(&connection, &repository, method, path, body);
     self.refused.store(result.as_ref().is_err_and(ws_hosting::HostingError::is_credential_problem), std::sync::atomic::Ordering::Relaxed);
@@ -173,10 +174,10 @@ impl Host for WorkspaceHost {
       return Err(NOT_TRUSTED.into());
     }
     let (remote, accounts) = self.current();
-    let url = remote.ok_or("This project has no repository on a connected account.")?;
+    let url = remote.ok_or(tr("This project has no repository on a connected account."))?;
     let (connection, repository) = accounts
       .for_remote(&url, &accounts.keychain())
-      .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.")?;
+      .ok_or(tr("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts."))?;
     let boards = ws_hosting::repository_boards(&connection, &repository, issue).map_err(|error| error.user_message())?;
     Ok(
       boards
@@ -395,10 +396,10 @@ impl PanelView {
       let (view, event, confirm) = (view.clone(), event.clone(), confirm.clone());
       alert
         .centered_modal()
-        .title(confirm.title.clone())
-        .description(confirm.description.clone())
+        .title(tr(&confirm.title).to_string())
+        .description(tr(&confirm.description).to_string())
         .confirm()
-        .ok_text(confirm.ok.clone())
+        .ok_text(tr(&confirm.ok).to_string())
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, _, cx| {
           let _ = view.update(cx, |this, cx| this.send_event(event.clone(), cx));
@@ -472,8 +473,8 @@ impl PanelView {
     }
     for effect in outcome.effects {
       match effect {
-        Effect::Notify(message) => window.push_notification(Notification::info(message), cx),
-        Effect::Error(message) => window.push_notification(crate::failure(message), cx),
+        Effect::Notify(message) => window.push_notification(Notification::info(tr(&message).to_string()), cx),
+        Effect::Error(message) => window.push_notification(crate::failure(tr(&message).to_string()), cx),
         Effect::OpenUrl(url) => cx.open_url(&url),
         Effect::PickImage => self.pick_image(cx),
         Effect::PickFile { id, prompt } => self.pick_file(id, prompt, cx),
@@ -498,7 +499,13 @@ impl PanelView {
             })
           });
           window.open_dialog(cx, move |surface, _, _| {
-            surface.centered_modal().title(task.title()).close_button(false).overlay_closable(false).keyboard(false).child(dialog.clone())
+            surface
+              .centered_modal()
+              .title(tr(&task.title()).to_string())
+              .close_button(false)
+              .overlay_closable(false)
+              .keyboard(false)
+              .child(dialog.clone())
           });
         }
       }
@@ -511,7 +518,8 @@ impl PanelView {
 
   /// Asks the user for a file and tells the panel which one was chosen.
   fn pick_file(&mut self, id: String, prompt: String, cx: &mut Context<Self>) {
-    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt.into()) });
+    let picked =
+      cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr(&prompt).to_string().into()) });
     cx.spawn(async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(path) = paths.into_iter().next() else { return };
@@ -535,7 +543,8 @@ impl PanelView {
         }
         // A file that cannot be read is told to the user, not only dropped.
         Err(error) => {
-          let _ = handle.update(cx, |_, window, cx| window.push_notification(crate::failure(format!("Could not read the image: {error}")), cx));
+          let _ =
+            handle.update(cx, |_, window, cx| window.push_notification(crate::failure(trf("Could not read the image: {error}", &[&error])), cx));
         }
       }
     })
@@ -558,7 +567,7 @@ impl PanelView {
       if let Node::Input { id, placeholder, value, lines, live, .. } = node {
         if !self.fields.contains_key(&id) {
           let field = if lines > 1 {
-            let area = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder.clone()));
+            let area = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr(&placeholder).to_string()));
             // A live text area tells the script at every change, as a live line does; the editor of a note saves from it.
             if live {
               let field_id = id.clone();
@@ -572,7 +581,7 @@ impl PanelView {
             }
             Field::Area(area)
           } else {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.clone()));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr(&placeholder).to_string()));
             if live {
               let field_id = id.clone();
               let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
@@ -597,6 +606,16 @@ impl PanelView {
         }
       }
     }
+  }
+}
+
+/// Text of a panel that may be the user's own (a description, the second line of a row): only a whole sentence or phrase the catalog
+/// knows is translated, so that a one-word name such as a label stays as it was written.
+fn phrase(text: &str) -> &str {
+  if text.contains(' ') {
+    tr(text)
+  } else {
+    text
   }
 }
 
@@ -672,14 +691,16 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
               .gap_2()
               .items_center()
               .child(div().flex_1().child(Progress::new(SharedString::from(format!("working-{id}"))).loading(true).xsmall()))
-              .child(div().flex_none().text_xs().text_color(colors(cx).text_secondary).child(*label)),
+              .child(div().flex_none().text_xs().text_color(colors(cx).text_secondary).child(tr(label).to_string())),
           )
           .into_any_element(),
         None => row.into_any_element(),
       }
     }
     Node::Text { text, style, tone } => {
-      let label = Label::new(text.clone());
+      // A title is what the user or a service wrote; other text may be the extension's own words.
+      let shown = if *style == TextStyle::Title { text.as_str() } else { phrase(text) };
+      let label = Label::new(shown.to_string());
       let label = match style {
         TextStyle::Body => label,
         TextStyle::Title => label.text_2xl().font_weight(FontWeight::SEMIBOLD),
@@ -692,11 +713,13 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       let color = tone_color(*tone, cx).unwrap_or(palette.text_secondary);
       div().flex_none().px_1p5().rounded_md().bg(color.opacity(0.14)).text_size(FONT_SIZE_SM).text_color(color).child(text.clone()).into_any_element()
     }
-    Node::Heading { text, count } => section_heading(text.clone(), (!count.is_empty()).then(|| count.clone().into()), &palette).into_any_element(),
+    Node::Heading { text, count } => {
+      section_heading(tr(text).to_string(), (!count.is_empty()).then(|| count.clone().into()), &palette).into_any_element()
+    }
     Node::Button { id, label, icon, style, disabled, tooltip, confirm } => {
       let button = Button::new(SharedString::from(format!("{}-{id}", data.key))).disabled(*disabled);
       // An icon-only button is as large as the toolbar buttons of the explorer, so it is easy to hit.
-      let button = if label.is_empty() { button.ghost().small() } else { button.small().label(label.clone()) };
+      let button = if label.is_empty() { button.ghost().small() } else { button.small().label(tr(label).to_string()) };
       let button = match style {
         ButtonStyle::Primary => button.primary(),
         ButtonStyle::Outline if label.is_empty() => button,
@@ -706,7 +729,8 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       // Every refresh of a panel turns its mark when clicked.
       if label.is_empty() && icon.as_deref() == Some(REFRESH_ICON) {
         let (view, event) = (view.clone(), Event::Click(id.clone()));
-        let button = button.size_7().when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()).accessibility_label(tooltip.clone()));
+        let button =
+          button.size_7().when(!tooltip.is_empty(), |button| button.tooltip(tr(tooltip).to_string()).accessibility_label(tr(tooltip).to_string()));
         let confirm = confirm.clone();
         return SpinButton::new(format!("{}-{id}-turns", data.key), button, cx.theme().muted_foreground, move |_, window, cx| {
           view.update(cx, |this, cx| this.confirm_then_send(event.clone(), confirm.clone(), window, cx))
@@ -722,7 +746,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
           let glyph = Icon::empty().path(SharedString::from(icon));
           button.icon(if label.is_empty() { glyph.text_color(cx.theme().muted_foreground) } else { glyph.size_4() })
         })
-        .when(!tooltip.is_empty(), |button| button.tooltip(tooltip.clone()).accessibility_label(tooltip.clone()))
+        .when(!tooltip.is_empty(), |button| button.tooltip(tr(tooltip).to_string()).accessibility_label(tr(tooltip).to_string()))
         .on_click({
           let (view, event, confirm) = (view.clone(), Event::Click(id.clone()), confirm.clone());
           move |_, window, cx| view.update(cx, |this, cx| this.confirm_then_send(event.clone(), confirm.clone(), window, cx))
@@ -777,7 +801,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
             view.update(cx, |this, cx| this.send_event(event, cx));
           }
         })
-        .children(items.iter().map(|(_, label)| Tab::new().cursor_pointer().flex_1().justify_center().label(label.clone())))
+        .children(items.iter().map(|(_, label)| Tab::new().cursor_pointer().flex_1().justify_center().label(tr(label).to_string())))
         .into_any_element()
     }
     // A card of rows: each child in a compact row of its own, divided from the one above by a line.
@@ -823,11 +847,11 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
                   .gap_1p5()
                   .items_center()
                   .child(Spinner::new().xsmall())
-                  .child(Label::new(label).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+                  .child(Label::new(tr(label)).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
               )
             })
             .when(pending.is_none_or(|label| label.is_empty()) && !subtitle.is_empty(), |column| {
-              column.child(Label::new(subtitle.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
+              column.child(Label::new(phrase(subtitle).to_string()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).truncate())
             }),
         )
         // A row whose work has no words of its own shows only a small spinner at its end, so the row keeps its text.
@@ -843,7 +867,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
             move |menu, _, _| {
               actions.iter().fold(menu, |menu, action| {
                 let (view, item, action) = (view.clone(), item.clone(), action.clone());
-                let entry = PopupMenuItem::new(action.label.clone()).disabled(busy);
+                let entry = PopupMenuItem::new(tr(&action.label).to_string()).disabled(busy);
                 let entry = match &action.icon {
                   Some(icon) => entry.icon(Icon::empty().path(icon.clone())),
                   None => entry,
@@ -863,7 +887,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       .p_3()
       .items_center()
       .child(Spinner::new().small())
-      .child(Label::new(text.clone()).text_color(palette.text_secondary))
+      .child(Label::new(tr(text).to_string()).text_color(palette.text_secondary))
       .into_any_element(),
     // Placeholder rows with the shape of an item: a tile, a title line and a shorter second line.
     Node::Skeleton { rows } => v_flex()
@@ -890,8 +914,8 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
           .when(!icon.is_empty(), |header| {
             header.media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path(SharedString::from(icon.clone()))))
           })
-          .title(EmptyTitle::new().child(title.clone()))
-          .when(!description.is_empty(), |header| header.description(EmptyDescription::new().child(description.clone()))),
+          .title(EmptyTitle::new().child(tr(title).to_string()))
+          .when(!description.is_empty(), |header| header.description(EmptyDescription::new().child(tr(description).to_string()))),
       )
       .into_any_element(),
     // Let the Kit measure overflow and keep the scroll position under the extension's stable view ID.
@@ -958,7 +982,7 @@ impl Render for PanelPage {
     let palette = colors(cx);
     let content = match data.page() {
       Some(page) => draw(page, &self.view, data, cx),
-      None => Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child("Nothing selected"))).into_any_element(),
+      None => Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child(tr("Nothing selected")))).into_any_element(),
     };
     v_flex().size_full().bg(crate::theme::surface(palette.background, cx)).text_size(FONT_SIZE).child(content)
   }

@@ -1,5 +1,11 @@
 //! Manual benchmarks of the production paths used by the editor and Explorer.
 
+// The included files ask the interface's language layer for their texts.
+#[allow(unused_imports)]
+mod strings {
+  pub use ws_ui::strings::{tr, trf, trn};
+}
+
 #[allow(dead_code)]
 #[path = "../src/explorer.rs"]
 mod explorer;

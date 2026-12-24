@@ -9,6 +9,7 @@ use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
   options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
 };
+use crate::strings::{tr, trf};
 use crate::{
   account_names::{masked, masked_label, read_name, sign_in_file, told_apart},
   agent_accounts::Key as AccountKey,
@@ -129,12 +130,12 @@ impl Workspace {
     let Some(composer) = self.composer.as_ref() else { return };
     // The assistant must not start reading files while a switch is replacing them.
     if let Some(branch) = &self.switching_branch {
-      window.push_notification(crate::failure(format!("Still switching to {branch}. Send the message again in a moment.")), cx);
+      window.push_notification(crate::failure(trf("Still switching to {branch}. Send the message again in a moment.", &[&branch])), cx);
       return;
     }
     let (project, chosen) = (composer.project.clone(), composer.assistant.clone());
     let Some(assistant) = self.enabled_assistants(&project, cx).into_iter().find(|assistant| assistant.id == chosen) else {
-      window.push_notification(crate::failure("Every assistant is switched off for this project. Turn one on in Project settings."), cx);
+      window.push_notification(crate::failure(tr("Every assistant is switched off for this project. Turn one on in Project settings.")), cx);
       return;
     };
     let agents = self.settings.read(cx).preferences.agents.clone();
@@ -178,12 +179,12 @@ impl Workspace {
       conversation
     });
     if conversation.is_some() && message.trim().is_empty() {
-      window.push_notification(crate::failure("Write the first message."), cx);
+      window.push_notification(crate::failure(tr("Write the first message.")), cx);
       return;
     }
     let parent = composer.parent.clone();
     if parent.is_some() && conversation.is_none() {
-      window.push_notification(crate::failure("A task needs an assistant that is shown as a conversation."), cx);
+      window.push_notification(crate::failure(tr("A task needs an assistant that is shown as a conversation.")), cx);
       return;
     }
     if let Some(mut conversation) = conversation {
@@ -287,7 +288,7 @@ impl Workspace {
 
   /// Asks for files or a folder and attaches what is chosen to the message of a new conversation.
   fn pick_composer_attachments(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
+    let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some(tr("Attach").into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = chosen.await else { return };
       let _ = this.update_in(cx, |this, window, cx| this.drop_on_composer(&paths, window, cx));
@@ -427,7 +428,7 @@ impl Workspace {
     let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
     let name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
     let trigger = match without_project {
-      true => Button::new("composer-project").ghost().small().label("Choose a project").text_color(muted),
+      true => Button::new("composer-project").ghost().small().label(tr("Choose a project")).text_color(muted),
       // A long name is shortened rather than running out of the page.
       false => Button::new("composer-project")
         .ghost()
@@ -436,7 +437,7 @@ impl Workspace {
         .max_w_full()
         .child(div().min_w_0().truncate().text_3xl().font_weight(FontWeight::SEMIBOLD).child(name)),
     };
-    let picker = trigger.cursor_pointer().tooltip("Change the project").native_dropdown_menu({
+    let picker = trigger.cursor_pointer().tooltip(tr("Change the project")).native_dropdown_menu({
       let current = composer.project.clone();
       move |mut menu, _, _| {
         for (path, name) in &projects {
@@ -453,8 +454,8 @@ impl Workspace {
             .icon(Icon::empty().path(icon))
             .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.show_project_setup(Some(mode), window, cx)))
         };
-        menu.separator().item(entry("Open folder…", "icons/folder-input.svg", SetupMode::Import)).item(entry(
-          "Clone from URL…",
+        menu.separator().item(entry(tr("Open folder…"), "icons/folder-input.svg", SetupMode::Import)).item(entry(
+          tr("Clone from URL…"),
           "icons/git-fork.svg",
           SetupMode::Clone,
         ))
@@ -462,7 +463,7 @@ impl Workspace {
     });
     let title = |text: &'static str| div().text_3xl().child(text);
     if without_project {
-      return v_flex().items_center().gap_2().pb_2().child(title("What should we work on?")).child(picker).into_any_element();
+      return v_flex().items_center().gap_2().pb_2().child(title(tr("What should we work on?"))).child(picker).into_any_element();
     }
     v_flex()
       .items_center()
@@ -478,7 +479,7 @@ impl Workspace {
           .flex_wrap()
           .justify_center()
           .items_center()
-          .child(title("What should we build in"))
+          .child(title(tr("What should we build in")))
           .child(h_flex().min_w_0().max_w_full().pl_1().child(div().min_w_0().child(picker)).child(title("?"))),
       )
       // A way out for a question that belongs to no project.
@@ -487,7 +488,7 @@ impl Workspace {
           .ghost()
           .small()
           .cursor_pointer()
-          .label("or start without a project")
+          .label(tr("or start without a project"))
           .text_color(muted)
           .on_click(cx.listener(|this, _, window, cx| this.new_thread_without_project(window, cx))),
       )
@@ -550,7 +551,7 @@ impl Workspace {
       return None;
     }
     let chosen = composer_account(composer, agents, &composer.assistant).map(|account| account.id.clone());
-    let (ids, labels): (Vec<_>, Vec<_>) = std::iter::once(shown(None, "Built-in")).chain(added).unzip();
+    let (ids, labels): (Vec<_>, Vec<_>) = std::iter::once(shown(None, tr("Built-in"))).chain(added).unzip();
     let choices: Vec<(Option<String>, String)> = ids.into_iter().zip(told_apart(labels)).collect();
     let label = choices.iter().find(|(id, _)| *id == chosen).map_or_else(String::new, |(_, name)| name.clone());
     let workspace = cx.entity();
@@ -561,7 +562,7 @@ impl Workspace {
         .cursor_pointer()
         .label(label)
         .dropdown_caret(true)
-        .tooltip("Account")
+        .tooltip(tr("Account"))
         .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
           for (id, name) in &choices {
             let (workspace, id, picked) = (workspace.clone(), id.clone(), *id == chosen);
@@ -623,7 +624,7 @@ impl Workspace {
     let send = crate::message_box::send_button(
       "composer-send",
       written,
-      "Start the conversation",
+      tr("Start the conversation"),
       cx.listener(|this, _, window, cx| this.start_conversation(window, cx)),
       cx,
     );
@@ -678,7 +679,7 @@ impl Workspace {
     let behind = self.base_checks.behind.get(&composer.project).map(|behind| {
       let (folder, base) = (composer.project.clone(), behind.base.clone());
       let update = Button::new("composer-update-base")
-        .label("Update")
+        .label(tr("Update"))
         .on_click(cx.listener(move |this, _, window, cx| this.catch_up(folder.clone(), base.clone(), false, window, cx)));
       div().w_full().max_w(rems(46.)).child(crate::components::repository_notice(crate::components::behind_text(behind), update, cx))
     });
@@ -725,9 +726,9 @@ impl Workspace {
       // Nothing was sent yet, so a new thread is a draft, shown where a conversation shows its status.
       .child(status_mark(ws_conversation::Status::Draft, false, cx))
       .children(self.project_mark(&composer.project, cx))
-      .child(div().min_w_0().truncate().text_color(muted).child(project.map_or_else(|| "No project".to_string(), |project| project.name())))
+      .child(div().min_w_0().truncate().text_color(muted).child(project.map_or_else(|| tr("No project").to_string(), |project| project.name())))
       .child(div().text_color(muted).child("/"))
-      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child("New thread"))
+      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(tr("New thread")))
   }
 
   /// The switches of the terminal drawer and the right panel for a new conversation, at the end of the title band.
@@ -737,7 +738,7 @@ impl Workspace {
       h_flex()
         .gap_1()
         .items_center()
-        .child(layout_switch("composer-card-button", "icons/layout-list.svg", composer.card_open, "Toggle project card").on_click(cx.listener(
+        .child(layout_switch("composer-card-button", "icons/layout-list.svg", composer.card_open, tr("Toggle project card")).on_click(cx.listener(
           |this, _, _, cx| {
             if let Some(composer) = &mut this.composer {
               composer.card_open = !composer.card_open;
@@ -746,10 +747,10 @@ impl Workspace {
           },
         )))
         .child(
-          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.panels.drawer, "Toggle terminal drawer")
+          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.panels.drawer, tr("Toggle terminal drawer"))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
         )
-        .child(layout_switch("composer-side-button", "icons/panel-right.svg", self.panels.side, "Toggle right panel").on_click(cx.listener(
+        .child(layout_switch("composer-side-button", "icons/panel-right.svg", self.panels.side, tr("Toggle right panel")).on_click(cx.listener(
           |this, _, _, cx| {
             this.panels.side = !this.panels.side;
             cx.notify();
@@ -764,7 +765,7 @@ impl Workspace {
     let Some(composer) = &self.composer else { return };
     let (open, project) = (!self.panels.drawer, composer.project.clone());
     if open && !self.projects.projects.iter().any(|entry| entry.path == project) {
-      window.push_notification(Notification::info("Choose a project to show its terminal."), cx);
+      window.push_notification(Notification::info(tr("Choose a project to show its terminal.")), cx);
       return;
     }
     if open {
@@ -860,8 +861,8 @@ impl Workspace {
     let (actions, saved) = self.actions_of(&root);
     Some(
       side_card(cx)
-        .child(section("Actions").children(action_rows(&actions, saved, act.clone(), cx)))
-        .children(branch.map(|branch| section("Repository").border_t_1().child(branch).children(name)))
+        .child(section(tr("Actions")).children(action_rows(&actions, saved, act.clone(), cx)))
+        .children(branch.map(|branch| section(tr("Repository")).border_t_1().child(branch).children(name)))
         .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
     )
   }

@@ -1,6 +1,7 @@
 //! The changes of one file of the Git tab, shown in the main area in place of the editor: the path on top,
 //! the diff below. Choosing another file replaces it; no tab is added.
 
+use crate::strings::{tr, trf};
 use crate::{
   commit_view::Load,
   diff_table::{prepare, table_controls, DiffTable, Staging, ToggleGroup},
@@ -147,8 +148,10 @@ impl ImageChanges {
       .items_stretch()
       .gap_4()
       .p_4()
-      .children(self.original.as_ref().map(|image| pane("original-image", if modified { "Before" } else { "Deleted" }, image, palette.deleted)))
-      .children(self.current.as_ref().map(|image| pane("current-image", if modified { "After" } else { "Added" }, image, palette.new)))
+      .children(
+        self.original.as_ref().map(|image| pane("original-image", if modified { tr("Before") } else { tr("Deleted") }, image, palette.deleted)),
+      )
+      .children(self.current.as_ref().map(|image| pane("current-image", if modified { tr("After") } else { tr("Added") }, image, palette.new)))
   }
 }
 
@@ -158,7 +161,7 @@ impl<T> PreviewVersions<T> {
     let versions = ws_git::file_versions_with_original(root, file, from.unwrap_or(file), MAX_IMAGE_BYTES)?;
     let preview = Self { original: versions.original.map(&decode).transpose()?, current: versions.current.map(decode).transpose()? };
     if preview.original.is_none() && preview.current.is_none() {
-      return Err("No file versions are available to preview.".into());
+      return Err(tr("No file versions are available to preview.").into());
     }
     Ok(preview)
   }
@@ -313,7 +316,7 @@ impl ChangeView {
         PreviewVersions::load(&root, &file, from.as_deref(), load_model)
           .map(ChangeDiff::ModelData)
           .map(Some)
-          .map_err(|error| format!("Could not preview the 3D model: {error}"))
+          .map_err(|error| trf("Could not preview the 3D model: {error}", &[&error]))
       } else if prepared.is_some() && patch.lines().any(|line| line.starts_with("Binary files ")) {
         ImageChanges::format(&file)
           .map(|format| {
@@ -321,7 +324,7 @@ impl ChangeView {
               Image::from_bytes(format, bytes).to_image_data(renderer.clone()).map_err(|error| error.to_string())
             })
             .map(ChangeDiff::Image)
-            .map_err(|error| format!("Could not preview the image: {error}"))
+            .map_err(|error| trf("Could not preview the image: {error}", &[&error]))
           })
           .transpose()
       } else {
@@ -403,7 +406,7 @@ impl ChangeView {
         this.preview_task = None;
         this.svg_preview = Some(match result {
           Ok(images) => Load::Ready(images),
-          Err(error) => Load::Failed(format!("Could not preview the SVG: {error}").into()),
+          Err(error) => Load::Failed(trf("Could not preview the SVG: {error}", &[&error]).into()),
         });
         cx.notify();
       });
@@ -448,15 +451,17 @@ impl ChangeView {
       })
       .child(div().flex_1())
       .when(can_preview, |header| {
-        header.child(Button::new("toggle-svg-change-preview").ghost().small().label(if self.show_preview { "Source" } else { "Preview" }).on_click(
-          cx.listener(|this, _, _, cx| {
-            this.show_preview = !this.show_preview;
-            if this.show_preview && this.svg_preview.is_none() {
-              this.load_svg_preview(cx);
-            }
-            cx.notify();
-          }),
-        ))
+        header.child(
+          Button::new("toggle-svg-change-preview").ghost().small().label(if self.show_preview { tr("Source") } else { tr("Preview") }).on_click(
+            cx.listener(|this, _, _, cx| {
+              this.show_preview = !this.show_preview;
+              if this.show_preview && this.svg_preview.is_none() {
+                this.load_svg_preview(cx);
+              }
+              cx.notify();
+            }),
+          ),
+        )
       })
       // How the two sides are laid out.
       .children(match &self.diff {
@@ -471,7 +476,7 @@ impl ChangeView {
               .bg(crate::theme::raised(palette.surface_alt, cx))
               .selected_index(usize::from(split))
               .on_click(move |index, _, cx| table.update(cx, |table, cx| table.set_split(*index == 1, cx)))
-              .children([Tab::new().cursor_pointer().label("Unified"), Tab::new().cursor_pointer().label("Split")]),
+              .children([Tab::new().cursor_pointer().label(tr("Unified")), Tab::new().cursor_pointer().label(tr("Split"))]),
           )
         }
         _ => None,
@@ -488,8 +493,8 @@ impl ChangeView {
           .ghost()
           .xsmall()
           .icon(IconName::Close)
-          .tooltip("Close the diff")
-          .accessibility_label("Close the diff")
+          .tooltip(tr("Close the diff"))
+          .accessibility_label(tr("Close the diff"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(CloseChange))),
       )
   }
@@ -506,7 +511,7 @@ impl Render for ChangeView {
         .p_4()
         .items_center()
         .child(Spinner::new().small())
-        .child(Label::new("Loading…").text_color(theme.muted_foreground))
+        .child(Label::new(tr("Loading…")).text_color(theme.muted_foreground))
         .into_any_element()
     };
     let failed = |message: &SharedString| Label::new(message.clone()).p_4().text_color(theme.muted_foreground).into_any_element();

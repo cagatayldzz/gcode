@@ -2,6 +2,7 @@
 //! drags as touches, and a strip of buttons for its keys, its look, its text size, a picture to keep and its power.
 
 use crate::menu::MenuButton as _;
+use crate::strings::{tr, trf};
 use crate::{components::CenteredModal as _, theme::colors};
 use futures::StreamExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -42,7 +43,7 @@ fn drawn(device: &Device, scratch: &std::path::Path, renderer: SvgRenderer, last
         return Ok((number, None));
       }
       // The pixels are in the order the window draws them, so they go to it as they are.
-      let buffer = image::RgbaImage::from_raw(width, height, pixels.as_ref().clone()).ok_or("The device sent a picture that is cut short.")?;
+      let buffer = image::RgbaImage::from_raw(width, height, pixels.as_ref().clone()).ok_or(tr("The device sent a picture that is cut short."))?;
       return Ok((number, Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))));
     }
     Picture::Jpeg(bytes) => (ImageFormat::Jpeg, bytes),
@@ -157,7 +158,7 @@ impl DeviceScreen {
       appearance: Appearance::Dark,
       text_size: TextSize::Default,
       room: Rc::new(Cell::new(Bounds::default())),
-      step: "Opening device…".into(),
+      step: tr("Opening device…").into(),
       cancel,
       recording: None,
       _link: None,
@@ -175,7 +176,7 @@ impl DeviceScreen {
       // The device that is being restarted is turned off first.
       if let Some(old) = old {
         let _ = this.update(cx, |this, cx| {
-          this.step = "Turning the device off…".into();
+          this.step = tr("Turning the device off…").into();
           cx.notify();
         });
         if let Err(message) = cx.background_executor().spawn(async move { old.shutdown() }).await {
@@ -270,7 +271,7 @@ impl DeviceScreen {
     self.recording = None;
     self.finger = None;
     self.pressed = None;
-    self.step = "Restarting…".into();
+    self.step = tr("Restarting…").into();
     self.frame = None;
     self.cancel = CancelToken::default();
     self._frames = Self::run(self.id.clone(), Some(old), self.cancel.clone(), window, cx);
@@ -380,7 +381,7 @@ impl DeviceScreen {
       let Ok(Ok(Some(path))) = choice.await else { return };
       let result = cx.background_executor().spawn(async move { device.save_screenshot(&path) }).await;
       let _ = cx.update(|window, cx| match result {
-        Ok(()) => window.push_notification(Notification::info("Screenshot saved."), cx),
+        Ok(()) => window.push_notification(Notification::info(tr("Screenshot saved.")), cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })
@@ -391,11 +392,11 @@ impl DeviceScreen {
   fn install_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(device) = self.device.clone() else { return };
     // An `.app` is a folder, though the system shows it as one file.
-    let choice = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: false, prompt: Some("Install".into()) });
+    let choice = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: false, prompt: Some(tr("Install").into()) });
     cx.spawn_in(window, async move |_, cx| {
       let Ok(Ok(Some(paths))) = choice.await else { return };
       let Some(path) = paths.into_iter().next() else { return };
-      let _ = cx.update(|window, cx| window.push_notification(Notification::info("Installing the app…"), cx));
+      let _ = cx.update(|window, cx| window.push_notification(Notification::info(tr("Installing the app…")), cx));
       let result = cx.background_executor().spawn(async move { device.install(&path) }).await;
       let _ = cx.update(|window, cx| match result {
         Ok(message) => window.push_notification(Notification::success(message), cx),
@@ -425,7 +426,7 @@ impl DeviceScreen {
     }));
     let field = input.clone();
     window.open_dialog(cx, move |dialog, _, cx| {
-      dialog.centered_modal().title("Open link on the device").p_5().child(crate::components::soft_input(&field, cx))
+      dialog.centered_modal().title(tr("Open link on the device")).p_5().child(crate::components::soft_input(&field, cx))
     });
     let focus = input.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));
@@ -435,7 +436,7 @@ impl DeviceScreen {
   fn show_log(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(device) = &self.device else { return };
     match device.log_command() {
-      Ok(command) => cx.emit(DeviceScreenEvent::Log { command, title: format!("Log · {}", self.name).into() }),
+      Ok(command) => cx.emit(DeviceScreenEvent::Log { command, title: trf("Log · {}", &[&self.name]).into() }),
       Err(message) => window.push_notification(crate::failure(message), cx),
     }
   }
@@ -460,13 +461,13 @@ impl DeviceScreen {
           let Ok(choice) = cx.update(|_, cx| cx.prompt_for_new_path(&std::env::temp_dir(), Some(&name))) else { return };
           let Ok(Ok(Some(path))) = choice.await else { return };
           cx.background_executor()
-            .spawn(async move { std::fs::copy(video, path).map(drop).map_err(|error| format!("Could not save the video: {error}")) })
+            .spawn(async move { std::fs::copy(video, path).map(drop).map_err(|error| trf("Could not save the video: {error}", &[&error])) })
             .await
         }
         Err(message) => Err(message),
       };
       let _ = cx.update(|window, cx| match result {
-        Ok(()) => window.push_notification(Notification::info("Recording saved."), cx),
+        Ok(()) => window.push_notification(Notification::info(tr("Recording saved.")), cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })
@@ -577,7 +578,7 @@ impl Render for DeviceScreen {
         .child(Label::new(self.name.clone()).font_weight(FontWeight::SEMIBOLD))
         .child(div().text_sm().text_color(theme.muted_foreground).child(self.detail.clone()))
         .child(h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child(Spinner::new().xsmall()).child(self.step.clone()))
-        .child(Button::new("device-cancel").small().label("Cancel").on_click(cx.listener(|_, _, _, cx| cx.emit(DeviceScreenEvent::Back))))
+        .child(Button::new("device-cancel").small().label(tr("Cancel")).on_click(cx.listener(|_, _, _, cx| cx.emit(DeviceScreenEvent::Back))))
         .into_any_element(),
     };
     let light = self.appearance == Appearance::Light;
@@ -600,22 +601,22 @@ impl Render for DeviceScreen {
       .bg(theme.background)
       // The hardware: Android's three keys or the home button, and a turn of the device.
       .when(android, |strip| {
-        strip.child(Self::strip_button("device-back", "icons/chevron-left.svg", "Back").on_click({
+        strip.child(Self::strip_button("device-back", "icons/chevron-left.svg", tr("Back")).on_click({
           let this = this.clone();
           move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, |device| device.android_key("KEYCODE_BACK")))
         }))
       })
-      .child(Self::strip_button("device-home", "icons/house.svg", "Home").on_click({
+      .child(Self::strip_button("device-home", "icons/house.svg", tr("Home")).on_click({
         let this = this.clone();
         move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, Device::home))
       }))
       .when(android, |strip| {
-        strip.child(Self::strip_button("device-overview", "icons/square.svg", "Recent apps").on_click({
+        strip.child(Self::strip_button("device-overview", "icons/square.svg", tr("Recent apps")).on_click({
           let this = this.clone();
           move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, |device| device.android_key("KEYCODE_APP_SWITCH")))
         }))
       })
-      .child(Self::strip_button("device-rotate", "icons/rotate-ccw.svg", "Rotate device").on_click({
+      .child(Self::strip_button("device-rotate", "icons/rotate-ccw.svg", tr("Rotate device")).on_click({
         let this = this.clone();
         move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, Device::rotate))
       }))
@@ -624,14 +625,14 @@ impl Render for DeviceScreen {
         Self::strip_button(
           "device-appearance",
           if light { "icons/moon.svg" } else { "icons/sun.svg" },
-          if light { "Switch device to dark mode" } else { "Switch device to light mode" },
+          if light { tr("Switch device to dark mode") } else { tr("Switch device to light mode") },
         )
         .on_click({
           let this = this.clone();
           move |_, window, cx| this.update(cx, |this, cx| this.toggle_appearance(window, cx))
         }),
       )
-      .child(Self::strip_button("device-text-size", "icons/type.svg", "Device text size").native_dropdown_menu(move |menu, _, _| {
+      .child(Self::strip_button("device-text-size", "icons/type.svg", tr("Device text size")).native_dropdown_menu(move |menu, _, _| {
         TextSize::ALL.into_iter().fold(menu, |menu, size| {
           let sizes = sizes.clone();
           menu.item(
@@ -641,7 +642,7 @@ impl Render for DeviceScreen {
           )
         })
       }))
-      .child(Self::strip_button("device-screenshot", "icons/camera.svg", "Save screenshot").on_click({
+      .child(Self::strip_button("device-screenshot", "icons/camera.svg", tr("Save screenshot")).on_click({
         let this = this.clone();
         move |_, window, cx| this.update(cx, |this, cx| this.save_screenshot(window, cx))
       }))
@@ -649,7 +650,7 @@ impl Render for DeviceScreen {
         Self::strip_button(
           "device-record",
           if recording { "icons/square.svg" } else { "icons/video.svg" },
-          if recording { "Stop recording" } else { "Record the screen" },
+          if recording { tr("Stop recording") } else { tr("Record the screen") },
         )
         .when(recording, |button| button.danger())
         .on_click({
@@ -657,43 +658,43 @@ impl Render for DeviceScreen {
           move |_, window, cx| this.update(cx, |this, cx| this.toggle_recording(window, cx))
         }),
       )
-      .child(Self::strip_button("device-split", "icons/columns-2.svg", "Show two devices side by side").on_click({
+      .child(Self::strip_button("device-split", "icons/columns-2.svg", tr("Show two devices side by side")).on_click({
         let this = this.clone();
         move |_, _, cx| this.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Split))
       }))
-      .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").native_dropdown_menu(move |menu, _, _| {
+      .child(Self::strip_button("device-more", "icons/ellipsis.svg", tr("More")).native_dropdown_menu(move |menu, _, _| {
         let (off, back, again) = (off.clone(), back.clone(), again.clone());
         let (install, link, log) = (tools.clone(), tools.clone(), tools.clone());
         menu
           .item(
-            PopupMenuItem::new("Install app…")
+            PopupMenuItem::new(tr("Install app…"))
               .icon(Icon::empty().path("icons/download.svg"))
               .on_click(move |_, window, cx| install.update(cx, |this, cx| this.install_app(window, cx))),
           )
           .item(
-            PopupMenuItem::new("Open link…")
+            PopupMenuItem::new(tr("Open link…"))
               .icon(Icon::empty().path("icons/link.svg"))
               .on_click(move |_, window, cx| link.update(cx, |this, cx| this.ask_link(window, cx))),
           )
           .item(
-            PopupMenuItem::new("Show device log")
+            PopupMenuItem::new(tr("Show device log"))
               .icon(Icon::empty().path("icons/terminal.svg"))
               .on_click(move |_, window, cx| log.update(cx, |this, cx| this.show_log(window, cx))),
           )
           .separator()
           .item(
-            PopupMenuItem::new("Close device panel")
+            PopupMenuItem::new(tr("Close device panel"))
               .icon(Icon::empty().path("icons/x.svg"))
               .on_click(move |_, _, cx| back.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Close))),
           )
           .separator()
           .item(
-            PopupMenuItem::new("Restart device")
+            PopupMenuItem::new(tr("Restart device"))
               .icon(Icon::empty().path("icons/rotate-cw.svg"))
               .on_click(move |_, window, cx| again.update(cx, |this, cx| this.restart(window, cx))),
           )
           .item(
-            PopupMenuItem::new("Power off device")
+            PopupMenuItem::new(tr("Power off device"))
               .icon(Icon::empty().path("icons/power.svg"))
               .on_click(move |_, _, cx| off.update(cx, |this, cx| this.power_off(cx))),
           )
@@ -752,12 +753,12 @@ impl Render for DeviceScreen {
               .border_1()
               .border_color(palette.border)
               .bg(theme.popover)
-              .child(div().text_sm().child("Clicks need AXe."))
+              .child(div().text_sm().child(tr("Clicks need AXe.")))
               .child(
                 Button::new("device-install-touch")
                   .small()
                   .primary()
-                  .label("Set up")
+                  .label(tr("Set up"))
                   .on_click(cx.listener(|this, _, window, cx| this.install_touch(window, cx))),
               )
           })),

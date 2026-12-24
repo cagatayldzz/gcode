@@ -1,6 +1,7 @@
 //! A 3D model the mouse turns: drag to rotate, scroll to zoom, and buttons for the named views. A changed model shows both of its
 //! versions, which are turned together.
 
+use crate::strings::tr;
 use crate::{
   change_view::{ImageChanges, PreviewVersions},
   model_preview::{Model, ANGLES, DEFAULT_PITCH, PREVIEW_SIZE},
@@ -170,9 +171,9 @@ impl Render for ModelViewer {
       .gap_2()
       .p_2()
       .children(ANGLES.into_iter().map(|(title, yaw)| {
-        Button::new(title).ghost().small().label(title).selected(at_view(yaw)).on_click(cx.listener(move |this, _, _, cx| this.show(yaw, cx)))
+        Button::new(title).ghost().small().label(tr(title)).selected(at_view(yaw)).on_click(cx.listener(move |this, _, _, cx| this.show(yaw, cx)))
       }))
-      .child(Label::new("Drag to rotate, scroll to zoom").text_color(theme.muted_foreground));
+      .child(Label::new(tr("Drag to rotate, scroll to zoom")).text_color(theme.muted_foreground));
     let viewer = cx.entity();
     v_flex()
       .size_full()

@@ -1,6 +1,7 @@
 //! The working tree's changes in one virtualized Kit diff. Each file's header carries the review controls.
 
 use crate::menu::MenuButton as _;
+use crate::strings::{tr, trf};
 use crate::{
   diff_view::{visit_patch_lines, ShownDiff},
   settings::{code_font_size, SettingsModel},
@@ -149,7 +150,7 @@ impl AllChanges {
           Err(error) => {
             this.patch = None;
             this.diff = None;
-            this.error = Some(format!("Could not read all changes: {error}").into());
+            this.error = Some(trf("Could not read all changes: {error}", &[&error]).into());
           }
         }
         cx.notify();
@@ -199,8 +200,8 @@ impl AllChanges {
       .small()
       .icon(Icon::empty().path("icons/files.svg"))
       // The narrow panel has room for the marks only.
-      .when(!compact, |button| button.label("Jump to file"))
-      .when(compact, |button| button.tooltip("Jump to file"))
+      .when(!compact, |button| button.label(tr("Jump to file")))
+      .when(compact, |button| button.tooltip(tr("Jump to file")))
       .child(Icon::new(IconName::ChevronDown).size_3())
       .native_dropdown_menu(move |menu, _, _| {
         files.iter().fold(menu.scrollable(true).max_h(px(360.)), |menu, (path, added, removed)| {
@@ -227,7 +228,7 @@ impl AllChanges {
           .gap_2()
           .items_center()
           .text_size(FONT_SIZE_SM)
-          .child(Label::new(if count == 1 { "1 file".to_string() } else { format!("{count} files") }).text_color(muted))
+          .child(Label::new(if count == 1 { tr("1 file").to_string() } else { trf("{count} files", &[&count]) }).text_color(muted))
           .child(div().text_color(palette.new).child(format!("+{added}")))
           .child(div().text_color(palette.deleted).child(format!("−{removed}"))),
       )
@@ -237,8 +238,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/arrow-down-to-line.svg"))
-          .when(!compact, |button| button.label("Next unviewed"))
-          .when(compact, |button| button.tooltip("Next unviewed"))
+          .when(!compact, |button| button.label(tr("Next unviewed")))
+          .when(compact, |button| button.tooltip(tr("Next unviewed")))
           .disabled(all_viewed)
           .on_click(cx.listener(|this, _, _, cx| this.next_unviewed(cx))),
       )
@@ -247,8 +248,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/chevrons-down-up.svg"))
-          .tooltip("Collapse all files")
-          .accessibility_label("Collapse all files")
+          .tooltip(tr("Collapse all files"))
+          .accessibility_label(tr("Collapse all files"))
           .on_click(cx.listener(|this, _, _, cx| this.set_all_collapsed(true, cx))),
       )
       .child(
@@ -256,8 +257,8 @@ impl AllChanges {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/chevrons-up-down.svg"))
-          .tooltip("Expand all files")
-          .accessibility_label("Expand all files")
+          .tooltip(tr("Expand all files"))
+          .accessibility_label(tr("Expand all files"))
           .on_click(cx.listener(|this, _, _, cx| this.set_all_collapsed(false, cx))),
       )
       .child(
@@ -267,9 +268,9 @@ impl AllChanges {
           .text_size(FONT_SIZE_SM)
           .text_color(if all_viewed { palette.new } else { muted })
           .child(
-            ProgressCircle::new("viewed-progress").accessibility_label("Files viewed").xsmall().value(100. * viewed as f32 / count.max(1) as f32),
+            ProgressCircle::new("viewed-progress").accessibility_label(tr("Files viewed")).xsmall().value(100. * viewed as f32 / count.max(1) as f32),
           )
-          .child(if compact { format!("{viewed}/{count}") } else { format!("{viewed} / {count} viewed") }),
+          .child(if compact { format!("{viewed}/{count}") } else { trf("{viewed} / {count} viewed", &[&viewed, &count]) }),
       )
   }
 }
@@ -290,10 +291,10 @@ impl Render for AllChanges {
       return Label::new(error.clone()).p_4().text_color(cx.theme().danger).into_any_element();
     }
     if self.patch.as_deref() == Some("") {
-      return Label::new("No changes to preview.").p_4().text_color(muted).into_any_element();
+      return Label::new(tr("No changes to preview.")).p_4().text_color(muted).into_any_element();
     }
     let Some(diff) = &self.diff else {
-      return h_flex().gap_2().p_4().child(Spinner::new().small()).child(Label::new("Loading changes…").text_color(muted)).into_any_element();
+      return h_flex().gap_2().p_4().child(Spinner::new().small()).child(Label::new(tr("Loading changes…")).text_color(muted)).into_any_element();
     };
     if !diff.is_ready() {
       return crate::components::skeleton_lines(16);
@@ -422,7 +423,7 @@ impl Render for AllChanges {
                   .ghost()
                   .xsmall()
                   .icon(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown })
-                  .accessibility_label(if collapsed { "Expand file" } else { "Collapse file" })
+                  .accessibility_label(if collapsed { tr("Expand file") } else { tr("Collapse file") })
                   .on_click(move |_, _, cx| {
                     state.update(cx, |state, cx| state.set_file_collapsed(&path, !collapsed, cx));
                   }),
@@ -539,8 +540,8 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
                 .ghost()
                 .xsmall()
                 .icon(Icon::empty().path("icons/code-xml.svg"))
-                .tooltip("Open in Explorer")
-                .accessibility_label("Open in Explorer")
+                .tooltip(tr("Open in Explorer"))
+                .accessibility_label(tr("Open in Explorer"))
                 .on_click(move |_, window, cx| match &panel_open {
                   Some(open) => open(modified.clone(), window, cx),
                   None => window.dispatch_action(Box::new(OpenChangedFile(modified.clone())), cx),
@@ -551,7 +552,7 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
         .child(
           div()
             .cursor_pointer()
-            .child(Clipboard::new(SharedString::from(format!("copy-diff-path-{path}"))).value(path.clone()).tooltip("Copy relative path")),
+            .child(Clipboard::new(SharedString::from(format!("copy-diff-path-{path}"))).value(path.clone()).tooltip(tr("Copy relative path"))),
         ),
     )
     .when(total > 0, |row| {
@@ -574,8 +575,8 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
       )
     })
     // The diff area shows a text cursor; the controls in the header are clickable.
-    .child(div().cursor_pointer().child(Checkbox::new(SharedString::from(format!("diff-viewed-{path}"))).label("Viewed").checked(checked).on_click(
-      move |checked, _, cx| {
+    .child(div().cursor_pointer().child(
+      Checkbox::new(SharedString::from(format!("diff-viewed-{path}"))).label(tr("Viewed")).checked(checked).on_click(move |checked, _, cx| {
         let _ = view.update(cx, |this, cx| {
           if *checked {
             let fingerprint = this.fingerprints.get(&path).copied().unwrap_or_default();
@@ -589,8 +590,8 @@ fn file_header(file: &DiffFile, view: &WeakEntity<AllChanges>, cx: &App) -> Div 
           }
           cx.notify();
         });
-      },
-    )))
+      }),
+    ))
 }
 
 /// The file's name in bold with its folder after it, soft: the name is what the eye looks for. A rename shows both paths.
