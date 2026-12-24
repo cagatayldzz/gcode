@@ -122,6 +122,7 @@ mod selection;
 mod session_host;
 mod settings;
 mod settings_window;
+mod side_diff;
 mod syntax;
 mod task_dialog;
 mod terminal;

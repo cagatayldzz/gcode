@@ -30,7 +30,7 @@ impl Chat {
     let written = editing.and_then(|index| self.cites.get(index)).map(|cite| cite.comment.clone()).unwrap_or_default();
     self.selected = None;
     self.commenting = Some(Commenting { quote, at, editing });
-    self.comment.update(cx, |input, cx| input.set_value(written, window, cx));
+    self.comment.update(cx, |input, cx| crate::message_box::write(input, written, window, cx));
     // The field is made on the next frame, so the focus is asked for after it.
     let input = self.comment.clone();
     window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));

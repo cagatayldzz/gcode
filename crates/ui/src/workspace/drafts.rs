@@ -160,6 +160,8 @@ impl Workspace {
   /// Goes on with a draft: its message, attachments and choices come back into the window of a new conversation.
   pub(super) fn open_draft(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(draft) = self.thread_drafts.iter().find(|draft| draft.id == id).cloned() else { return };
+    // The draft may be the one already in the box, whose cursor then stays where it was left.
+    let left_at = self.composer.as_ref().filter(|composer| composer.draft.as_deref() == Some(id)).map(|_| self.composer_input.read(cx).cursor());
     // Another message being written stays as its own draft.
     self.set_draft_aside(window, cx);
     self.open_composer(draft.project.clone(), window, cx);
@@ -180,7 +182,12 @@ impl Workspace {
     // Before the text, which holds their marks: changing it saves the draft again.
     self.composer_pasted = draft.pasted;
     self.composer_branch.update(cx, |input, cx| input.set_value(draft.branch, window, cx));
-    self.composer_input.update(cx, |input, cx| input.set_value(draft.text, window, cx));
+    self.composer_input.update(cx, |input, cx| {
+      crate::message_box::write(input, draft.text, window, cx);
+      if let Some(cursor) = left_at {
+        input.set_selected_range(cursor..cursor, cx);
+      }
+    });
     cx.notify();
   }
 

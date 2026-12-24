@@ -28,7 +28,7 @@ impl Chat {
     let input = cx.new(|cx| {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
       let mut input = TextareaState::new(window, cx).auto_grow(fewest, most).submit_on_enter(true);
-      input.set_value(words, window, cx);
+      crate::message_box::write(&mut input, words, window, cx);
       input
     });
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
@@ -88,7 +88,7 @@ impl Chat {
     editing.attachments.remove(at);
     editing.input.update(cx, |input, cx| {
       let text = crate::attachment_marks::removed(&input.value(), at + 1);
-      input.set_value(text, window, cx);
+      crate::message_box::write(input, text, window, cx);
     });
     cx.notify();
   }

@@ -22,7 +22,7 @@ impl Chat {
     self.attachments.remove(at);
     self.input.update(cx, |input, cx| {
       let text = crate::attachment_marks::removed(&input.value(), at + 1);
-      input.set_value(text, window, cx);
+      crate::message_box::write(input, text, window, cx);
     });
     cx.notify();
   }
@@ -38,7 +38,7 @@ impl Chat {
     }
     attachments.append(&mut self.attachments);
     self.attachments = attachments;
-    self.input.update(cx, |input, cx| input.set_value(text, window, cx));
+    self.input.update(cx, |input, cx| crate::message_box::write(input, text, window, cx));
     self.focus(window, cx);
     cx.notify();
   }
@@ -47,7 +47,7 @@ impl Chat {
   pub(crate) fn add_to_message(&mut self, line: &str, window: &mut Window, cx: &mut Context<Self>) {
     self.input.update(cx, |input, cx| {
       let text = crate::components::with_line(&input.value(), line);
-      input.set_value(text, window, cx);
+      crate::message_box::write(input, text, window, cx);
     });
     cx.notify();
   }

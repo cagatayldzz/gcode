@@ -20,6 +20,14 @@ use std::rc::Rc;
 /// The fewest and the most lines of text a message box shows: it grows with the text and scrolls only beyond the last.
 pub(crate) const MESSAGE_LINES: (usize, usize) = (3, 8);
 
+/// Writes `text` into a message box and leaves the cursor after it. Setting the value alone puts the cursor at the start of a box of
+/// several lines, where the next letter or attachment would then go before what was already written.
+pub(crate) fn write(input: &mut TextareaState, text: impl Into<SharedString>, window: &mut Window, cx: &mut Context<TextareaState>) {
+  input.set_value(text.into(), window, cx);
+  let end = input.value().len();
+  input.set_selected_range(end..end, cx);
+}
+
 /// The attach button: a paperclip that offers files or a folder.
 pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window, &mut App) + 'static, cx: &App) -> impl IntoElement {
   let on_pick = Rc::new(on_pick);

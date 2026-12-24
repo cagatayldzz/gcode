@@ -5,6 +5,7 @@ use super::browser_pane::surface_tab;
 use super::*;
 use crate::components::{surface_column, Surface};
 use crate::quick_open::{FileChosen, QuickOpen};
+use crate::side_diff::SideDiff;
 use crate::strings::tr;
 
 /// Which of the panel's own views was chosen. A shell or a page chosen after it takes its place on screen.
@@ -27,7 +28,8 @@ pub(super) struct CodeView {
 pub(super) struct SideViews {
   /// The view chosen last.
   pub shown: Option<SideView>,
-  diffs: HashMap<PathBuf, Entity<AllChanges>>,
+  /// Each project's diff view, with the subscription that carries its stage buttons to the workspace.
+  diffs: HashMap<PathBuf, (Entity<SideDiff>, Subscription)>,
   code: HashMap<PathBuf, CodeView>,
 }
 
@@ -54,14 +56,17 @@ impl Workspace {
     if !self.side_views.diffs.contains_key(&root) {
       let (settings, workspace, project) = (self.settings.clone(), cx.entity().downgrade(), root.clone());
       // A file opened from a header opens in the panel's code view, not in the main area.
-      let open: crate::all_changes::OpenFile = Rc::new(move |relative, window, cx| {
+      let open: crate::side_diff::OpenFile = Rc::new(move |relative, window, cx| {
         let _ = workspace.update(cx, |this, cx| match Self::changed_file_path(&project, &relative) {
           Some(path) => this.open_side_code_file(project.clone(), path, window, cx),
           None => window.push_notification(crate::failure(tr("commonLocateFileFailed")), cx),
         });
       });
-      let diff = cx.new(|_| AllChanges::in_panel(settings, open));
-      self.side_views.diffs.insert(root.clone(), diff);
+      let diff = cx.new(|_| SideDiff::new(settings, root.clone(), open));
+      let staging = cx.subscribe_in(&diff, window, |this, _, request: &crate::change_view::StageRequest, window, cx| {
+        this.stage_change(request, window, cx);
+      });
+      self.side_views.diffs.insert(root.clone(), (diff, staging));
     }
     self.select_side_view(SideView::Diff, window, cx);
   }
@@ -107,8 +112,8 @@ impl Workspace {
       return;
     }
     let Some(root) = self.surface_project(cx) else { return };
-    if let Some(diff) = self.side_views.diffs.get(&root) {
-      diff.update(cx, |diff, cx| diff.reload(root.clone(), cx));
+    if let Some((diff, _)) = self.side_views.diffs.get(&root) {
+      diff.update(cx, |diff, cx| diff.reload(cx));
     }
   }
 
@@ -205,7 +210,7 @@ impl Workspace {
   pub(super) fn render_side_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let root = self.surface_project(cx)?;
     match self.side_views.shown? {
-      SideView::Diff => self.side_views.diffs.get(&root).map(|diff| diff.clone().into_any_element()),
+      SideView::Diff => self.side_views.diffs.get(&root).map(|(diff, _)| diff.clone().into_any_element()),
       SideView::Code => self.side_views.code.get(&root).map(|code| self.render_side_code(root.clone(), code, cx)),
     }
   }
