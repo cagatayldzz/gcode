@@ -22,8 +22,9 @@ if [[ "$(uname -s)" == Darwin ]]; then
   peak="$(awk '/maximum resident set size/ { printf "%.0f", $1 / 1048576; exit }' "$report")"
 else
   /usr/bin/time -f '%e %U %S %M' -o "$report" "$@" >&2
-  read -r wall user system resident < <(tail -n 1 "$report")
-  cpu="$(awk -v user="$user" -v system="$system" 'BEGIN { printf "%.1f", user + system }')"
+  read -r wall user_seconds system_seconds resident < <(tail -n 1 "$report")
+  # `system` is a built-in function of awk, which GNU awk refuses as a variable name.
+  cpu="$(awk -v user_time="$user_seconds" -v system_time="$system_seconds" 'BEGIN { printf "%.1f", user_time + system_time }')"
   peak="$(awk -v resident="$resident" 'BEGIN { printf "%.0f", resident / 1024 }')"
 fi
 

@@ -30,7 +30,6 @@ ws-commitgen.workspace = true
 ws-conversation.workspace = true
 ws-language.workspace = true
 anyhow = "1.0.105"
-base64 = "0.23.1"
 lsp-types = { version = "0.97.0", features = ["proposed"] }
 ws-hosting.workspace = true
 ws-tracker.workspace = true
@@ -79,6 +78,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [dev-dependencies]
+base64 = "0.23.1"
 proptest = "1.12"
 git2.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }

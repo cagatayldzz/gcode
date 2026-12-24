@@ -89,6 +89,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
+      - name: Install the Linux libraries
+        run: bash scripts/ci/install-linux-libraries.sh
       - name: Measure the editor and Explorer paths
         # Naming the shell turns `pipefail` on, so a failing benchmark is not hidden behind `tee`.
         shell: bash
