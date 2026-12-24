@@ -334,11 +334,15 @@ impl Workspace {
     self.toggle_terminal_at(TerminalPlace::Bottom, window, cx);
   }
 
+  /// Whether another page lies over the full terminal, so that it is open but not on screen.
+  pub(super) fn full_terminal_covered(&self) -> bool {
+    self.app_settings.is_some() || self.activity_open || self.automations_open || self.composer.is_some() || self.shown_chat.is_some()
+  }
+
   /// The rail's terminal: the computer's own, filling the window and starting in the home folder, whatever project is open. It leaves
   /// the project's terminals as they are.
   pub(super) fn toggle_full_terminal(&mut self, _: &ToggleFullTerminal, window: &mut Window, cx: &mut Context<Self>) {
-    let covered = self.app_settings.is_some() || self.activity_open || self.automations_open || self.composer.is_some() || self.shown_chat.is_some();
-    if self.system_terminal && !covered {
+    if self.system_terminal && !self.full_terminal_covered() {
       self.hide_terminal(window, cx);
       return;
     }
