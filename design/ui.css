@@ -1,8 +1,8 @@
 /* Design tokens mirror crates/ui/src/theme.rs; the gallery switches them with data attributes. */
 :root{--bg:#0d1117;--text:#e6edf3;--muted:#7d8590;--surface:#010409;--alt:#151b23;--widget:#161b22;--btn:#282e33;--border:#8b949e26;--control:#8b949e3d;--sel:#388bfd26;--hover:#6e76811a;--accent:#1f6feb;--on:#fff;--primary:#238636;--link:#2f81f7;--new:#3fb950;--del:#f85149;--mod:#d29922;--warn:#f0883e;--add-bg:#23863626;--del-bg:#da363326}
 [data-mode=light]{--bg:#fff;--text:#1f2328;--muted:#656d76;--surface:#f6f8fa;--alt:#f6f8fa;--widget:#fff;--btn:#ebecf0;--border:#afb8c159;--control:#afb8c18c;--sel:#ddf4ff;--hover:#eaeef280;--accent:#0969da;--primary:#1f883d;--link:#0969da;--new:#1a7f37;--del:#cf222e;--mod:#9a6700;--warn:#bc4c00;--add-bg:#aceebb4d;--del-bg:#ffcecb4d}
-[data-palette=carbon]{--bg:#111111;--text:#fcfcfc;--muted:#a0a5ac;--surface:#111111;--alt:#171717;--widget:#171717;--btn:#1a1a1a;--border:#fcfcfc12;--control:#fcfcfc1e;--sel:#fcfcfc0e;--accent:#f2612d;--on:#111111;--primary:#fcfcfc;--link:#f58056}
-[data-palette=carbon][data-mode=light]{--bg:#fff;--text:#0d0d0d;--muted:#5f6266;--surface:#fff;--alt:#f8f8f8;--widget:#fff;--btn:#f8f8f8;--border:#0d0d0d12;--control:#0d0d0d1f;--sel:#0d0d0d0d;--accent:#c74614;--on:#fff;--primary:#0d0d0d;--link:#c74614}
+[data-palette=carbon]{--bg:#121212;--text:#ebebeb;--muted:#9b9b9b;--surface:#0e0e0e;--alt:#1c1c1c;--widget:#232323;--btn:#262626;--border:#ebebeb14;--control:#ebebeb24;--sel:#ebebeb14;--accent:#ebebeb;--on:#171717;--primary:#ebebeb;--link:#ebebeb}
+[data-palette=carbon][data-mode=light]{--bg:#fff;--text:#111113;--muted:#65656d;--surface:#fafafa;--alt:#f4f4f5;--widget:#fff;--btn:#f0f0f1;--border:#11111317;--control:#1111131f;--sel:#1111130e;--accent:#111113;--on:#fff;--primary:#111113;--link:#111113}
 [data-palette=own]{--bg:#0a0a0a;--text:#f5f5f5;--muted:#818181;--surface:#000;--alt:#111;--widget:#111;--btn:#141414;--border:#f5f5f514;--control:#f5f5f51f;--sel:#f5f5f514;--accent:#346bf1;--primary:#346bf1;--link:#346bf1}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#1b1d21;color:#ddd}

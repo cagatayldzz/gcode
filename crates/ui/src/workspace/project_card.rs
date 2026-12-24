@@ -1,6 +1,5 @@
 //! What the card beside a conversation lists about its project, and what its rows do.
 
-use super::activity::Target;
 use super::git_panel::{LINE_COUNTS_INTERVAL, LINE_COUNTS_LIMIT};
 use super::*;
 use crate::{chat::Chat, components::CardRequest};
@@ -21,11 +20,9 @@ fn changed_lines(folder: &Path) -> Option<(usize, usize)> {
 }
 
 impl Workspace {
-  /// The conversation whose card can be on screen: the one in the drawer of the activity page, or the one in its own place.
+  /// The conversation whose card can be on screen.
   fn card_chat(&self) -> Option<Entity<Chat>> {
-    let drawer = self.activity_drawer.as_ref();
-    let beside = drawer.and_then(|id| self.chats.iter().find(|chat| Self::session_id(&Target::Chat((*chat).clone())) == *id));
-    beside.or(self.shown_chat.as_ref()).cloned()
+    self.shown_chat.clone()
   }
 
   /// The project of the card on screen: that of the conversation, or of the one being written.
@@ -109,7 +106,8 @@ impl Workspace {
   }
 
   /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. They are counted off the
-  /// interface thread, one count at a time, and only while the card is on screen; showing the conversation again starts it anew.
+  /// interface thread, one count at a time, and only while the card is on screen. It ends when another conversation is shown; while the
+  /// card is closed it waits, since another window can open it through the shared setting.
   pub(super) fn watch_card_changes(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
     let chat = chat.downgrade();
     self.card_changes = Some(cx.spawn(async move |this, cx| {
@@ -118,15 +116,24 @@ impl Workspace {
       loop {
         let folder = this.read_with(cx, |this, cx| {
           let chat = chat.upgrade()?;
-          // A conversation is on screen in its own place or in the drawer of the activity page.
-          let shown = this.shown_chat.as_ref() == Some(&chat) || this.activity_drawer == Some(Self::session_id(&Target::Chat(chat.clone())));
+          let shown = this.shown_chat.as_ref() == Some(&chat);
           let chat = chat.read(cx);
-          let folder = (shown && chat.summary_open).then(|| chat.conversation.folder.clone())?;
+          if !shown {
+            return None;
+          }
+          if !chat.summary_open(cx) {
+            return Some(None);
+          }
+          let folder = chat.conversation.folder.clone();
           // Where file events report every change of the folder, nothing is read again until they led to a new read.
           let read = (this.watched && this.projects.active.as_ref() == Some(&folder)).then_some(this.refresh_shown);
-          Some((folder, read))
+          Some(Some((folder, read)))
         });
-        let Ok(Some((folder, read))) = folder else { return };
+        let Ok(Some(open)) = folder else { return };
+        let Some((folder, read)) = open else {
+          cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
+          continue;
+        };
         if read.is_some() && read == counted_after {
           cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
           continue;

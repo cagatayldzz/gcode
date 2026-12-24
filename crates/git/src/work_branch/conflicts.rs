@@ -66,7 +66,7 @@ impl Sides {
 }
 
 /// The start of the lines that only an unfinished file has. The names in them tell them from markers a file holds as its own text.
-fn markers(branch: &str, base: &str) -> [String; 2] {
+pub(super) fn markers(branch: &str, base: &str) -> [String; 2] {
   [format!("<<<<<<< {branch}"), format!(">>>>>>> {base}")]
 }
 
@@ -81,6 +81,11 @@ pub(super) fn marked_text(repository: &Repository, sides: &Sides, names: (&str, 
   let (Some(ancestor), Some(branch), Some(base)) = (content(&sides.ancestor)?, content(&sides.branch)?, content(&sides.base)?) else {
     return Ok(None);
   };
+  three_way(&ancestor, &branch, &base, names).map(Some)
+}
+
+/// Three versions of a text in one, with markers that carry `names` where the last two cannot be combined.
+pub(super) fn three_way(ancestor: &[u8], ours: &[u8], theirs: &[u8], names: (&str, &str)) -> Result<Vec<u8>, String> {
   let input = |content| {
     let mut input = MergeFileInput::new();
     input.content(content).mode(Some(FileMode::Blob));
@@ -92,9 +97,30 @@ pub(super) fn marked_text(repository: &Repository, sides: &Sides, names: (&str, 
   options.ancestor_label("before both").map_err(message)?;
   options.our_label(names.0).map_err(message)?;
   options.their_label(names.1).map_err(message)?;
-  let (ancestor, branch, base) = (input(&ancestor), input(&branch), input(&base));
-  let merged = merge_file(&ancestor, &branch, &base, Some(&mut options)).map_err(message)?;
-  Ok(Some(merged.content().to_vec()))
+  let merged = merge_file(&input(ancestor), &input(ours), &input(theirs), Some(&mut options)).map_err(message)?;
+  Ok(merged.content().to_vec())
+}
+
+/// Writes the files to combine into `folder` of the work folder, which replaces what an earlier try left there.
+pub(super) fn hand_out(workdir: &Path, folder: &Path, files: Vec<(&PathBuf, Vec<u8>)>) -> Result<(), String> {
+  clear(workdir, folder)?;
+  let failed = |error: std::io::Error| format!("Could not write the conflicting files: {error}");
+  fs::create_dir_all(confined(workdir, folder)?).map_err(failed)?;
+  fs::write(confined(workdir, &Path::new(WORK_FOLDER).join(".gitignore"))?, "*\n").map_err(failed)?;
+  for (file, text) in files {
+    let place = confined(workdir, &folder.join(file))?;
+    fs::create_dir_all(place.parent().unwrap_or(workdir)).map_err(failed)?;
+    fs::write(place, text).map_err(failed)?;
+  }
+  Ok(())
+}
+
+/// The text of a combined file, once it is there and no line of it starts with one of the `markers`.
+pub(super) fn finished(workdir: &Path, file: &Path, markers: &[String; 2]) -> Result<Option<Vec<u8>>, String> {
+  let place = confined(workdir, file)?;
+  // A link would bring in a file from somewhere else.
+  let text = place.symlink_metadata().is_ok_and(|found| found.is_file()).then(|| fs::read(&place).ok()).flatten();
+  Ok(text.filter(|text| !text.split(|byte| *byte == b'\n').any(|line| markers.iter().any(|marker| line.starts_with(marker.as_bytes())))))
 }
 
 /// Removes the files handed out for one branch, and the folder around them when no other branch has any.
@@ -164,15 +190,7 @@ pub fn prepare_resolution(path: &Path, branch: &str, base: &str) -> Result<Optio
     return Err(format!("{branch} conflicts with {base} in files that are not text: {}. Choose a version yourself.", names(&unreadable)));
   }
   let folder = Path::new(WORK_FOLDER).join(branch.replace('/', "-"));
-  clear(workdir, &folder)?;
-  let failed = |error: std::io::Error| format!("Could not write the conflicting files: {error}");
-  fs::create_dir_all(confined(workdir, &folder)?).map_err(failed)?;
-  fs::write(confined(workdir, &Path::new(WORK_FOLDER).join(".gitignore"))?, "*\n").map_err(failed)?;
-  for (file, text) in files {
-    let place = confined(workdir, &folder.join(file))?;
-    fs::create_dir_all(place.parent().unwrap_or(workdir)).map_err(failed)?;
-    fs::write(place, text).map_err(failed)?;
-  }
+  hand_out(workdir, &folder, files)?;
   Ok(Some(Resolution { branch: branch.to_owned(), base: base.to_owned(), folder, marked, kept, branch_tip, base_tip }))
 }
 
@@ -200,11 +218,8 @@ impl Resolution {
     let (mut unfinished, mut combined) = (Vec::new(), Vec::new());
     for (file, sides) in &conflicts {
       let Some(model) = sides.model() else { continue };
-      let place = confined(workdir, &self.folder.join(file))?;
-      // A link would bring in a file from somewhere else.
-      let text = place.symlink_metadata().is_ok_and(|found| found.is_file()).then(|| fs::read(&place).ok()).flatten();
-      match text {
-        Some(text) if !text.split(|byte| *byte == b'\n').any(|line| markers.iter().any(|marker| line.starts_with(marker.as_bytes()))) => {
+      match finished(workdir, &self.folder.join(file), &markers)? {
+        Some(text) => {
           let id = repository.blob(&text).map_err(message)?;
           combined.push((file.clone(), IndexEntry { id, mode: model.mode, file_size: 0, flags: 0, flags_extended: 0, ..copy(model) }));
         }

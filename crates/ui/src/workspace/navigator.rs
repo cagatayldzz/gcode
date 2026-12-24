@@ -62,7 +62,7 @@ impl Workspace {
   /// Whether the column of sessions is on screen. Settings and Zen mode have the window to themselves, and the column belongs to
   /// the activity views (the list and the conversations opened from it).
   pub(super) fn navigator_shown(&self) -> bool {
-    !self.zen && (self.activity_open || self.shown_chat.is_some() || self.composer.is_some())
+    !self.zen && (self.shown_chat.is_some() || self.composer.is_some())
   }
 
   /// The rest of the window with the column of projects at its left, at the width the user dragged it to.
@@ -103,7 +103,17 @@ impl Workspace {
   /// all it belongs to none, and so it does when "No project" is the one chosen. The project is put on its main branch. A message that
   /// is being written stays in the list as a draft, and the window starts empty.
   pub(super) fn new_thread(&mut self, _: &crate::NewThread, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(project) = self.show_new_thread(window, cx) {
+      self.switch_to_main(project, window, cx);
+    }
+  }
+
+  /// Puts the window of a new conversation on screen, in the project `new_thread` describes, without touching its branch. Returns
+  /// that project, or `None` when the conversation belongs to none.
+  pub(super) fn show_new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<PathBuf> {
     self.set_draft_aside(window, cx);
+    // The column of threads comes with the window, so what it says about the projects is read again.
+    self.load_project_status(cx);
     // A single chosen project is the one; with several chosen, or none, the open project is.
     let chosen = match self.navigator_project_filter.as_slice() {
       [only] => Some(only.clone()),
@@ -112,9 +122,12 @@ impl Workspace {
     match chosen.or_else(|| self.projects.active.clone()) {
       Some(project) if project != threads_dir() => {
         self.open_composer(project.clone(), window, cx);
-        self.switch_to_main(project, window, cx);
+        Some(project)
       }
-      _ => self.new_thread_without_project(window, cx),
+      _ => {
+        self.new_thread_without_project(window, cx);
+        None
+      }
     }
   }
 

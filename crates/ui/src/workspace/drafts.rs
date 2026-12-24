@@ -184,7 +184,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Adds the drafts to the sessions the thread column and the Activity page list.
+  /// Adds the drafts to the sessions the thread column lists.
   pub(super) fn list_drafts(&self, sessions: &mut Vec<Session>, cx: &App) {
     if self.thread_drafts.is_empty() {
       return;

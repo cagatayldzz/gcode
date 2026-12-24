@@ -792,53 +792,77 @@ fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
     .child(Icon::empty().path(icon).size_4().flex_none().text_color(cx.theme().muted_foreground))
 }
 
-/// The project's actions, each run by a click, and the row that adds one. The first `saved` are the user's own, changed or deleted
-/// from their menu; the others come from the project's `tasks.json` and show their command under the pointer.
-pub(crate) fn action_rows(actions: &[ProjectAction], saved: usize, act: CardAct, cx: &App) -> Vec<AnyElement> {
-  let mut rows: Vec<AnyElement> = actions
-    .iter()
-    .enumerate()
-    .map(|(index, action)| {
-      let id = SharedString::from(format!("card-action-{}", action.name));
-      let (run, menu) = (act.clone(), act.clone());
-      let row = card_row(id.clone(), crate::project_action_form::action_icon(&action.icon), cx)
-        .child(Label::new(action.name.clone()).flex_1().min_w_0().truncate())
-        .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx));
-      // The file is not edited from here, and what it runs was not typed by this user, so it is shown before the click.
-      if index >= saved {
-        let command = SharedString::from(action.command.clone());
-        return row.tooltip(move |window, cx| Tooltip::new(command.clone()).build(window, cx)).test_support().into_any_element();
-      }
-      // A plain element is seen by the headless tests only when it says so.
-      let row = row.test_support();
-      div()
-        .id(SharedString::from(format!("{id}-menu")))
-        .child(row)
-        .native_context_menu(
-          move |shown, _, _| {
-            let (edit, delete) = (menu.clone(), menu.clone());
-            shown
-              .item(
-                PopupMenuItem::new(tr("Edit…"))
-                  .icon(Icon::empty().path("icons/pencil.svg"))
-                  .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
-              )
-              .item(
-                PopupMenuItem::new(tr("Delete"))
-                  .icon(Icon::empty().path("icons/trash.svg"))
-                  .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
-              )
-          },
-          cx,
-        )
-        .into_any_element()
-    })
-    .collect();
-  let add = card_row("card-add-action".into(), "icons/plus.svg".into(), cx)
-    .child(tr("Add action"))
-    .on_click(move |_, window, cx| act(CardRequest::Add, window, cx));
-  rows.push(add.into_any_element());
-  rows
+/// The project's actions under their heading, as a grid of square cards each run by a click, with the button that adds one at the end
+/// of the heading. The first `saved` are the user's own, changed or deleted from their menu; the others come from the project's
+/// `tasks.json` and show their command under the pointer.
+pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: CardAct, cx: &App) -> Div {
+  let palette = colors(cx);
+  let muted = cx.theme().muted_foreground;
+  let cards = actions.iter().enumerate().map(|(index, action)| {
+    let id = SharedString::from(format!("card-action-{}", action.name));
+    let (run, menu) = (act.clone(), act.clone());
+    // A long name is cut off on the card, so the pointer shows it whole. A command from the file was not typed by this user, so
+    // it is what the pointer shows there, before the click.
+    let about = SharedString::from(if index < saved { action.name.clone() } else { action.command.clone() });
+    // The mark stands over the name. A plain element is seen by the headless tests only when it says so.
+    let card = v_flex()
+      .id(id.clone())
+      .w_full()
+      .h_16()
+      .px_1()
+      .gap_1p5()
+      .items_center()
+      .justify_center()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .cursor_pointer()
+      .hover(|card| card.bg(palette.hover))
+      .child(Icon::empty().path(crate::project_action_form::action_icon(&action.icon)).size_4().flex_none().text_color(muted))
+      .child(div().max_w_full().truncate().text_size(FONT_SIZE_SM).child(action.name.clone()))
+      .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+      .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx))
+      .test_support();
+    // The file is not edited from here.
+    if index >= saved {
+      return div().min_w_0().child(card).into_any_element();
+    }
+    div()
+      .id(SharedString::from(format!("{id}-menu")))
+      .min_w_0()
+      .child(card)
+      .native_context_menu(
+        move |shown, _, _| {
+          let (edit, delete) = (menu.clone(), menu.clone());
+          shown
+            .item(
+              PopupMenuItem::new(tr("Edit…"))
+                .icon(Icon::empty().path("icons/pencil.svg"))
+                .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
+            )
+            .item(
+              PopupMenuItem::new(tr("Delete"))
+                .icon(Icon::empty().path("icons/trash.svg"))
+                .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
+            )
+        },
+        cx,
+      )
+      .into_any_element()
+  });
+  // The cards borrow the handler until they are built, so the button keeps its own.
+  let add_act = act.clone();
+  let add = Button::new("card-add-action")
+    .ghost()
+    .xsmall()
+    .cursor_pointer()
+    .icon(Icon::empty().path("icons/plus.svg"))
+    .tooltip(tr("Add action"))
+    .on_click(move |_, window, cx| add_act(CardRequest::Add, window, cx));
+  let heading =
+    h_flex().justify_between().items_center().pl_2().pb_1().child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Actions"))).child(add);
+  // Without actions only the heading is left, with nothing under it.
+  v_flex().child(heading).when(!actions.is_empty(), |section| section.child(div().grid().grid_cols(3).gap_1p5().px_1().children(cards)))
 }
 
 /// The local servers of the project, under their heading; `None` while there are none. A click shows one beside the conversation.

@@ -52,16 +52,7 @@ impl Chat {
           .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
-      .child(
-        h_flex()
-          .flex_none()
-          .gap_2()
-          .items_center()
-          .children(self.render_approval(cx))
-          // In the drawer the title band's switches are not there, so the details have their own here.
-          .children(self.drawer_actions.is_some().then(|| self.details_switch(cx)))
-          .children(self.drawer_actions.as_ref().map(|actions| actions())),
-      )
+      .child(h_flex().flex_none().gap_2().items_center().children(self.render_approval(cx)))
   }
 
   /// The button that approves the changed code or the pull request, while one waits for the user: it wears the status's icon in
@@ -91,10 +82,15 @@ impl Chat {
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
   fn details_switch(&self, cx: &mut Context<Self>) -> Button {
-    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open, tr("Toggle thread details")).on_click(cx.listener(
+    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("Toggle thread details")).on_click(cx.listener(
       |this, _, _, cx| {
-        this.summary_open = !this.summary_open;
-        if this.summary_open {
+        // The choice goes to the settings, which saves it and redraws every window that shows them.
+        let open = !this.summary_open(cx);
+        this.settings.update(cx, |model, cx| {
+          model.preferences.thread_details = open;
+          cx.notify();
+        });
+        if open {
           cx.emit(ChatEvent::DetailsOpened);
         }
         cx.notify();

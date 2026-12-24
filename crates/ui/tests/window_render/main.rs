@@ -78,10 +78,8 @@ fn has_terminal_pane(window: &gpui_kit::Window) -> bool {
   })
 }
 
-/// A sent message shows what was attached to it as tiles; editing it puts them back above the box, where taking one away moves
-/// the numbers of the others down.
-/// Opens the only saved conversation of an open window from the Activity page, in its drawer, and returns the window.
-fn open_saved_conversation_in_drawer(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
+/// Opens the only saved conversation of an open window from the thread column, and returns the window.
+fn open_saved_conversation(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   draw_every_window(cx);
@@ -105,13 +103,10 @@ fn open_saved_conversation_in_drawer(cx: &mut TestAppContext) -> gpui_kit::AnyWi
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the card");
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the card");
     click(window, card.bounds().center(), cx);
   })
   .unwrap();
-  draw_every_window(cx);
-  // Until the drawer has slid in, its buttons are outside the window.
-  cx.executor().advance_clock(std::time::Duration::from_millis(250));
   draw_every_window(cx);
   handle
 }
@@ -306,7 +301,7 @@ fn open_side_card(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the row");
     let point = row.bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);

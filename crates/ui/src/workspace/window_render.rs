@@ -231,8 +231,6 @@ impl Render for Workspace {
                 div().flex_1().min_w_0().h_full().child(composer).into_any_element()
               } else if let Some(page) = self.automations_page.clone().filter(|_| self.automations_open) {
                 div().flex_1().min_w_0().h_full().child(page).into_any_element()
-              } else if self.activity_open {
-                div().flex_1().min_w_0().h_full().child(self.render_activity(cx)).into_any_element()
               } else {
                 // Chosen from the plus button, the terminals sit under the tab row like the other views and the row stays to switch back.
                 let tab_row = self.terminal_pane_tab.then(|| self.render_tab_row(false, false, cx));

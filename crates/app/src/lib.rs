@@ -9,8 +9,8 @@ pub use shortcuts::platform_binding;
 use std::sync::Arc;
 use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
-  ApproveConversation, Assets, ClearBuffer, ClearThreadSelection, CloseDrawer, CloseImagePreview, CopySelection, CutEditorText, MentionProjects,
-  NextApproval, OpenApproval, OpenSearchResults, PasteClipboard, PreviousApproval, Quit, SelectNextRow, SelectPreviousRow,
+  Assets, ClearBuffer, ClearThreadSelection, CloseImagePreview, CopySelection, CutEditorText, MentionProjects, OpenSearchResults, PasteClipboard,
+  Quit, SelectNextRow, SelectPreviousRow,
 };
 
 /// How long a window must stay up before the launch counts as finished.
@@ -98,14 +98,6 @@ pub fn run() {
       .collect();
     shipped.extend([
       bind("cmd-f", ws_ui::FocusSettingsSearch, Some("Workspace")),
-      // The approval queue of the Activity page; its search field keeps these keys for typing.
-      bind("j", NextApproval, Some("Activity && !Input")),
-      bind("down", NextApproval, Some("Activity && !Input")),
-      bind("k", PreviousApproval, Some("Activity && !Input")),
-      bind("up", PreviousApproval, Some("Activity && !Input")),
-      bind("a", ApproveConversation, Some("Activity && !Input")),
-      bind("enter", OpenApproval, Some("Activity && !Input")),
-      bind("escape", CloseDrawer, Some("Activity")),
       // The large picture has the keyboard while it is up.
       bind("escape", CloseImagePreview, Some("ImagePreview")),
       bind("escape", ClearThreadSelection, Some("ThreadSelection")),

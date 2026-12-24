@@ -5,7 +5,7 @@ use crate::claims::Part;
 use crate::commit::{confined, literal, run, validate_paths, Head, IndexTransaction};
 use git2::{BranchType, Index, IndexEntry, Oid, Repository, Tree};
 use std::{
-  collections::HashSet,
+  collections::{HashMap, HashSet},
   ffi::{OsStr, OsString},
   fs,
   path::{Path, PathBuf},
@@ -13,6 +13,7 @@ use std::{
 
 mod aside;
 mod base;
+mod base_conflicts;
 mod combine;
 mod conflicts;
 mod discard;
@@ -20,6 +21,7 @@ mod forward;
 
 pub use aside::{bring_work_back, set_work_aside, MovedWork};
 pub use base::fast_forward;
+pub use base_conflicts::{prepare_base_resolution, BaseResolution};
 pub use combine::{prepare_combination, Combination, Source};
 pub use conflicts::{prepare_resolution, remote_conflicts, Resolution};
 pub use discard::{discard_work, plan_discard, DiscardPlan, Discarded, ThreadWork};
