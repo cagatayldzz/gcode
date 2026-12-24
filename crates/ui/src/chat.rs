@@ -667,7 +667,8 @@ impl Chat {
 
 impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let items = self.conversation.items.clone();
+    // Borrowed, not copied: this runs on every frame of a streaming reply, and a long conversation is large.
+    let items = &self.conversation.items;
     let starts: Vec<usize> = (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect();
     // Asking the handle here, in the same frame the content is laid out, shows the end without a jump.
     let (offset, max) = (self.scroll.offset().y, self.scroll.max_offset().y);
