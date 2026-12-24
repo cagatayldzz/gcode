@@ -150,6 +150,15 @@ pub(crate) const MODAL_WIDTH: Pixels = px(480.);
 /// The width of a modal that shows lists, code or tables.
 pub(crate) const MODAL_WIDE: Pixels = px(720.);
 
+/// The share of the window's width a large modal takes, as the settings and the usage window do.
+pub(crate) const LARGE_MODAL_WIDTH_SHARE: f32 = 0.82;
+
+/// The share of the window's height a large modal takes.
+pub(crate) const LARGE_MODAL_HEIGHT_SHARE: f32 = 0.86;
+
+/// The widest a large modal gets, in root ems, so that its rows stay easy to read on a big screen.
+pub(crate) const LARGE_MODAL_MAX_REMS: f32 = 72.;
+
 /// The width of a modal that searches and picks.
 pub(crate) const PICKER_WIDTH: Pixels = px(560.);
 

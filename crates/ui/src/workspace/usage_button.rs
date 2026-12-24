@@ -6,6 +6,7 @@ use crate::{
   account_names::{masked, masked_label, told_apart},
   agent_accounts::{read_usage, Key},
   assistants::enabled,
+  components::{LARGE_MODAL_HEIGHT_SHARE, LARGE_MODAL_MAX_REMS, LARGE_MODAL_WIDTH_SHARE},
   usage_window::{limit_bar, passed_share, Answer, FIVE_HOURS, WEEK},
 };
 use std::time::Duration;
@@ -281,8 +282,21 @@ impl Workspace {
     self.refresh_usage(cx);
     let limits = self.usage_answers(cx);
     let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
-    let width = window.rem_size() * 40.;
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("usageButtonUsage")).width(width).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, window, _| {
+      // As large as the settings window; measured on every frame, so that it follows the window when that is resized.
+      let viewport = window.viewport_size();
+      let width = (viewport.width * LARGE_MODAL_WIDTH_SHARE).min(window.rem_size() * LARGE_MODAL_MAX_REMS);
+      let view = view.clone();
+      // The content builder, not a child: a child lies in a scrolling body, where the view could not fill the height and keep its
+      // toolbar in place.
+      dialog
+        .centered_modal()
+        .title(tr("usageButtonUsage"))
+        .width(width)
+        .h(viewport.height * LARGE_MODAL_HEIGHT_SHARE)
+        .p_5()
+        .content(move |content, _, _| content.min_h_0().child(view.clone()))
+    });
   }
 
   /// Asks for the limits of every account again now, as opening the window and its refresh button do.

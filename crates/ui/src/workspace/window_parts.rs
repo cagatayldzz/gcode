@@ -1,7 +1,7 @@
 //! Parts of the window layout: the second group's terminals, the settings window and the tab row.
 
 use super::{Workspace, TOOLBAR_HEIGHT};
-use crate::components::KeyboardStop as _;
+use crate::components::{KeyboardStop as _, LARGE_MODAL_HEIGHT_SHARE, LARGE_MODAL_MAX_REMS, LARGE_MODAL_WIDTH_SHARE};
 use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -97,9 +97,9 @@ impl Workspace {
         .child(
           div()
             .relative()
-            .w(relative(0.82))
-            .max_w(rems(72.))
-            .h(relative(0.86))
+            .w(relative(LARGE_MODAL_WIDTH_SHARE))
+            .max_w(rems(LARGE_MODAL_MAX_REMS))
+            .h(relative(LARGE_MODAL_HEIGHT_SHARE))
             .rounded_md()
             .border_1()
             .border_color(palette.border)
