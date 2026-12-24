@@ -76,7 +76,7 @@ impl Chat {
           h_flex()
             .justify_end()
             .gap_1p5()
-            .child(Button::new("cite-cancel").ghost().small().label(tr("Cancel")).on_click(cx.listener(|this, _, window, cx| {
+            .child(Button::new("cite-cancel").ghost().small().label(tr("commonCancel")).on_click(cx.listener(|this, _, window, cx| {
               this.commenting = None;
               this.focus(window, cx);
               cx.notify();
@@ -85,14 +85,14 @@ impl Chat {
               Button::new("cite-save")
                 .primary()
                 .small()
-                .label(tr("Save ⏎"))
+                .label(tr("selectionSave"))
                 .on_click(cx.listener(|this, _, window, cx| this.save_comment(window, cx))),
             )
             .child(
               Button::new("cite-send")
                 .outline()
                 .small()
-                .label(tr("Send ⌘⏎"))
+                .label(tr("selectionSend"))
                 .on_click(cx.listener(|this, _, window, cx| this.send_comment(window, cx))),
             ),
         );
@@ -109,7 +109,7 @@ impl Chat {
         .cursor_pointer()
         .hover(|row| row.bg(palette.hover))
         .child(Icon::empty().path("icons/quote.svg").size_3p5())
-        .child(tr("Cite"))
+        .child(tr("selectionCite"))
         // On the press: by the release the selection, and with it this bar, may be gone.
         .on_mouse_down(
           MouseButton::Left,
@@ -146,12 +146,12 @@ impl Chat {
               .ghost()
               .xsmall()
               .icon(Icon::empty().path("icons/pencil.svg"))
-              .tooltip(tr("Edit comment"))
+              .tooltip(tr("commonEditComment"))
               .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.comment_on(quote.clone(), event.position(), Some(index), window, cx);
               })),
           )
-          .child(Button::new(("chat-cite-remove", index)).ghost().xsmall().icon(IconName::Close).tooltip(tr("Remove")).on_click(cx.listener(
+          .child(Button::new(("chat-cite-remove", index)).ghost().xsmall().icon(IconName::Close).tooltip(tr("commonRemove")).on_click(cx.listener(
             move |this, _, _, cx| {
               this.cites.remove(index);
               cx.notify();

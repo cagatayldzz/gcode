@@ -39,15 +39,15 @@ impl Workspace {
       Some(
         h_flex()
           .gap_2()
-          .child(option("new-entry-file", tr("File"), "icons/file.svg", false))
-          .child(option("new-entry-folder", tr("Folder"), "icons/folder.svg", true))
+          .child(option("new-entry-file", tr("commonFile"), "icons/file.svg", false))
+          .child(option("new-entry-folder", tr("commonFolder"), "icons/folder.svg", true))
           .into_any_element(),
       )
     };
     self.ask_name_with(
-      trf("New in {place}", &[&place]),
-      tr("Name"),
-      tr("Choose File or Folder, then press Enter to create it."),
+      trf("entriesNewInPlace", &[&place]),
+      tr("commonName"),
+      tr("entriesChooseFileOrFolderThenPress"),
       "",
       extra,
       window,
@@ -221,7 +221,7 @@ impl Workspace {
   pub(super) fn open_changed_file(&mut self, action: &OpenChangedFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let Some(path) = Self::changed_file_path(&root, action.0.as_str()) else {
-      window.push_notification(crate::failure(tr("Could not locate the file in the working tree.")), cx);
+      window.push_notification(crate::failure(tr("commonCouldNotLocateTheFileIn")), cx);
       return;
     };
     self.reveal_file(root, path, window, cx);

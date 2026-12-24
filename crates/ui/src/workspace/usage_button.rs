@@ -160,8 +160,7 @@ impl Workspace {
     // Answers are kept by account, so one about another account is never taken for this one's.
     let usage = active.map(|key| {
       let answered = self.usage.get(&key).cloned().flatten().unwrap_or_default();
-      let (reported, reported_at) = self.account_limits(&key.0, key.1.as_deref(), cx);
-      answered.with_reported(reported, reported_at, now)
+      answered.with_reported(self.account_limits(&key.0, key.1.as_deref(), cx), now)
     });
     let usage = usage.unwrap_or_default();
     let windows = [
@@ -296,8 +295,7 @@ impl Workspace {
     let questions = self.usage_questions(true, cx).into_iter();
     let answers = questions.map(|(key, ..)| {
       let answered = self.usage.get(&key);
-      let (reported, reported_at) = self.account_limits(&key.0, key.1.as_deref(), cx);
-      let usage = answered.cloned().flatten().unwrap_or_default().with_reported(reported, reported_at, now);
+      let usage = answered.cloned().flatten().unwrap_or_default().with_reported(self.account_limits(&key.0, key.1.as_deref(), cx), now);
       let answer = match (usage.limits == Limits::default(), answered) {
         (false, _) => Answer::Said(usage),
         (true, None) => Answer::Waiting,

@@ -125,7 +125,7 @@ impl Workspace {
     let button = activity_tab(
       "activity-toggle",
       Icon::empty().path("icons/radar.svg"),
-      tr("Activity"),
+      tr("activityActivity"),
       self.shown_chat.is_some() || self.composer.is_some(),
       &palette,
       move |_, window, cx| {

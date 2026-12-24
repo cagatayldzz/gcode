@@ -332,8 +332,8 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(IconName::ChevronUp)
-        .tooltip(tr("Previous change"))
-        .accessibility_label(tr("Previous change"))
+        .tooltip(tr("commonPreviousChange"))
+        .accessibility_label(tr("commonPreviousChange"))
         .on_click(move |_, _, cx| {
           previous.update(cx, DiffState::previous_change);
         }),
@@ -343,8 +343,8 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(IconName::ChevronDown)
-        .tooltip(tr("Next change"))
-        .accessibility_label(tr("Next change"))
+        .tooltip(tr("commonNextChange"))
+        .accessibility_label(tr("commonNextChange"))
         .on_click(move |_, _, cx| {
           next.update(cx, DiffState::next_change);
         }),
@@ -354,29 +354,29 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
         .ghost()
         .xsmall()
         .icon(Icon::empty().path("icons/settings-2.svg"))
-        .tooltip(tr("Diff options"))
-        .accessibility_label(tr("Diff options"))
+        .tooltip(tr("commonDiffOptions"))
+        .accessibility_label(tr("commonDiffOptions"))
         .native_dropdown_menu(move |menu, _, cx| {
           let state = options.read(cx);
           let mode = state.mode();
           let emphasis = state.inline_unit();
           let mut menu = menu;
           let wrap = wraps(cx);
-          for (label, choice) in [(tr("Unified"), DiffMode::Unified), (tr("Side by side"), DiffMode::Split)] {
+          for (label, choice) in [(tr("commonUnified"), DiffMode::Unified), (tr("commonSideBySide"), DiffMode::Split)] {
             let target = options.clone();
             menu = menu.item(PopupMenuItem::new(label).checked(mode == choice).on_click(move |_, _, cx| {
               target.update(cx, |state, cx| state.set_mode(choice, cx));
             }));
           }
-          menu = menu.separator().item(PopupMenuItem::new(tr("Wrap long lines")).checked(wrap).on_click(move |_, _, cx| {
+          menu = menu.separator().item(PopupMenuItem::new(tr("commonWrapLongLines")).checked(wrap).on_click(move |_, _, cx| {
             cx.set_global(WrapLines(!wrap));
             cx.refresh_windows();
           }));
           menu = menu.separator();
           for (label, choice) in [
-            (tr("Highlight changed words"), Some(DiffInlineUnit::Word)),
-            (tr("Highlight changed characters"), Some(DiffInlineUnit::Character)),
-            (tr("Highlight whole lines"), None),
+            (tr("commonHighlightChangedWords"), Some(DiffInlineUnit::Word)),
+            (tr("commonHighlightChangedCharacters"), Some(DiffInlineUnit::Character)),
+            (tr("commonHighlightWholeLines"), None),
           ] {
             let target = options.clone();
             menu = menu.item(PopupMenuItem::new(label).checked(emphasis == choice).on_click(move |_, _, cx| {
@@ -392,10 +392,10 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
           let copy = options.clone();
           menu
             .separator()
-            .item(action(tr("Expand unchanged lines"), DiffState::expand_unchanged))
-            .item(action(tr("Collapse unchanged lines"), DiffState::collapse_unchanged))
+            .item(action(tr("diffViewExpandUnchangedLines"), DiffState::expand_unchanged))
+            .item(action(tr("diffViewCollapseUnchangedLines"), DiffState::collapse_unchanged))
             .separator()
-            .item(PopupMenuItem::new(tr("Copy selected lines")).disabled(state.selected_lines().is_none()).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(tr("diffViewCopySelectedLines")).disabled(state.selected_lines().is_none()).on_click(move |_, _, cx| {
               let text = copy.read(cx).selected_text(cx);
               cx.write_to_clipboard(ClipboardItem::new_string(text));
             }))

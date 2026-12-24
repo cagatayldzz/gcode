@@ -85,14 +85,14 @@ impl Chat {
     let tool = request.tool.as_str();
     // A command is shown whole, as it will run; other tools by their summary.
     let (icon, asks, wanted) = match tool {
-      "Bash" => ("icons/terminal.svg", tr("wants to run a command"), request.input.get("command").and_then(|command| command.as_str())),
-      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", tr("wants to change a file"), None),
-      "Read" => ("icons/file-text.svg", tr("wants to read a file"), None),
-      "WebFetch" | "WebSearch" => ("icons/globe.svg", tr("wants to use the web"), None),
-      _ => ("icons/shield.svg", tr("wants to use a tool"), None),
+      "Bash" => ("icons/terminal.svg", tr("requestsWantsToRunACommand"), request.input.get("command").and_then(|command| command.as_str())),
+      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", tr("requestsWantsToChangeAFile"), None),
+      "Read" => ("icons/file-text.svg", tr("requestsWantsToReadAFile"), None),
+      "WebFetch" | "WebSearch" => ("icons/globe.svg", tr("requestsWantsToUseTheWeb"), None),
+      _ => ("icons/shield.svg", tr("requestsWantsToUseATool"), None),
     };
     let wanted = wanted.unwrap_or(&request.summary).to_string();
-    let name = self.assistant(cx).map_or_else(|| tr("The assistant").to_string(), |assistant| assistant.name);
+    let name = self.assistant(cx).map_or_else(|| tr("requestsTheAssistant").to_string(), |assistant| assistant.name);
     v_flex()
       .rounded_md()
       .border_1()
@@ -118,8 +118,8 @@ impl Chat {
           .child(
             v_flex()
               .min_w_0()
-              .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("Allow {tool}?", &[&tool])))
-              .child(div().text_xs().text_color(muted).child(trf("{name} {asks}", &[&name, &asks]))),
+              .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("requestsAllowTool", &[&tool])))
+              .child(div().text_xs().text_color(muted).child(trf("requestsNameAsks", &[&name, &asks]))),
           ),
       )
       .child(
@@ -149,7 +149,7 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-deny-{}", request.id)))
               .small()
               .ghost()
-              .label(tr("Deny"))
+              .label(tr("requestsDeny"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&deny, false, cx))),
           )
           .child(div().flex_1())
@@ -157,15 +157,15 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-always-{}", request.id)))
               .small()
               .outline()
-              .label(tr("Always allow"))
-              .tooltip(trf("{tool} runs without asking for the rest of this conversation", &[&tool]))
+              .label(tr("requestsAlwaysAllow"))
+              .tooltip(trf("requestsToolRunsWithoutAskingForThe", &[&tool]))
               .on_click(cx.listener(move |this, _, _, cx| this.allow_always(&always, cx))),
           )
           .child(
             Button::new(SharedString::from(format!("chat-allow-{}", request.id)))
               .small()
               .primary()
-              .label(tr("Allow once"))
+              .label(tr("requestsAllowOnce"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&allow, true, cx))),
           ),
       )
@@ -207,19 +207,19 @@ impl Chat {
         h_flex()
           .gap_2()
           .items_center()
-          .child(div().flex_1().text_xs().text_color(muted).child(tr("Or write your own answer below.")))
+          .child(div().flex_1().text_xs().text_color(muted).child(tr("requestsOrWriteYourOwnAnswerBelow")))
           .child(
             Button::new(SharedString::from(format!("chat-skip-{}", request.id)))
               .small()
               .outline()
-              .label(tr("Skip"))
+              .label(tr("commonSkip"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&skip, false, cx))),
           )
           .child(
             Button::new(SharedString::from(format!("chat-answer-{}", request.id)))
               .small()
               .primary()
-              .label(tr("Answer"))
+              .label(tr("requestsAnswer"))
               .disabled(!answered)
               .on_click(cx.listener(move |this, _, _, cx| this.send_answers(&send, None, cx))),
           ),
@@ -232,7 +232,7 @@ impl Chat {
     let plan = request.input.get("plan").and_then(|plan| plan.as_str()).unwrap_or_default().to_string();
     let (approve, keep) = (request.id.clone(), request.id.clone());
     Self::request_card(cx)
-      .child(Label::new(tr("Ready to code?")).font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("requestsReadyToCode")).font_weight(FontWeight::SEMIBOLD))
       .child(div().child(plan))
       .child(
         h_flex()
@@ -242,14 +242,14 @@ impl Chat {
             Button::new(SharedString::from(format!("chat-plan-keep-{}", request.id)))
               .small()
               .outline()
-              .label(tr("Keep planning"))
+              .label(tr("requestsKeepPlanning"))
               .on_click(cx.listener(move |this, _, _, cx| this.answer(&keep, false, cx))),
           )
           .child(
             Button::new(SharedString::from(format!("chat-plan-approve-{}", request.id)))
               .small()
               .primary()
-              .label(tr("Approve plan"))
+              .label(tr("requestsApprovePlan"))
               .on_click(cx.listener(move |this, _, _, cx| this.approve_plan(&approve, cx))),
           ),
       )

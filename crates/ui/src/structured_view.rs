@@ -176,7 +176,7 @@ impl Render for StructuredView {
     let palette = colors(cx);
     let note = |text: SharedString| Label::new(text).p_3().text_size(FONT_SIZE_SM).text_color(palette.text_secondary);
     let (body, truncated) = match &self.content {
-      Content::Reading => (note(tr("Reading…").into()).into_any_element(), false),
+      Content::Reading => (note(tr("commonReading").into()).into_any_element(), false),
       Content::Failed(message) => (note(message.clone()).into_any_element(), false),
       Content::Tree(tree) => (
         uniform_list("json-tree", self.visible.len(), cx.processor(|this, range, _, cx| this.tree_rows(range, cx))).size_full().into_any_element(),
@@ -193,7 +193,7 @@ impl Render for StructuredView {
       .size_full()
       .font_family(cx.theme().mono_font_family.clone())
       .text_size(FONT_SIZE_SM)
-      .children(truncated.then(|| note(tr("Only the beginning is shown: the file is over the viewer's limit.").into())))
+      .children(truncated.then(|| note(tr("structuredViewOnlyTheBeginningIsShownThe").into())))
       .child(div().flex_1().min_h_0().child(body))
   }
 }
@@ -217,9 +217,9 @@ impl Render for HexView {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let note = if (self.bytes.len() as u64) < self.size {
-      trf("Read-only. The first {} KB of {} bytes.", &[&(self.bytes.len() / 1024), &self.size])
+      trf("structuredViewReadOnlyTheFirstKbOf", &[&(self.bytes.len() / 1024), &self.size])
     } else {
-      trf("Read-only. {} bytes.", &[&self.size])
+      trf("structuredViewReadOnlyBytes", &[&self.size])
     };
     let bytes = self.bytes.clone();
     let rows = uniform_list("hex-rows", self.bytes.len().div_ceil(16), move |range, _, _| {

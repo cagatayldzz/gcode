@@ -145,9 +145,9 @@ impl Render for QuickOpen {
       Command::new(&self.state)
         .filterable(false)
         .bordered(false)
-        .placeholder(tr("Go to file"))
+        .placeholder(tr("commonGoToFile"))
         .items(items)
-        .empty(move |_, _, _| Label::new(tr("No file matches.")).text_color(muted).p_2())
+        .empty(move |_, _, _| Label::new(tr("quickOpenNoFileMatches")).text_color(muted).p_2())
         .on_query(move |query, _, cx| {
           let _ = this.update(cx, |this, cx| this.set_query(query, cx));
         })

@@ -97,7 +97,7 @@ impl DeviceSetup {
   fn platform_card(&self, name: &'static str, support: &Support, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let (mark, line, tone) = match support {
-      Support::Checking => (Spinner::new().xsmall().into_any_element(), SharedString::from(tr("Checking…")), theme.muted_foreground),
+      Support::Checking => (Spinner::new().xsmall().into_any_element(), SharedString::from(tr("commonChecking")), theme.muted_foreground),
       Support::Ready(line) => {
         (Icon::new(IconName::Check).size_4().text_color(theme.success).into_any_element(), line.clone(), theme.muted_foreground)
       }
@@ -127,7 +127,7 @@ impl Render for DeviceSetup {
     let body = match self.step {
       0 => v_flex()
         .gap_3()
-        .child(Label::new(tr("Enable the device hub")).font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(tr("devicePaneEnableTheDeviceHub")).font_weight(FontWeight::SEMIBOLD))
         .child(
           h_flex()
             .gap_4()
@@ -139,9 +139,9 @@ impl Render for DeviceSetup {
                 // Without it a flex child is as wide as its text on one line, which ran out of the dialog.
                 .min_w_0()
                 .text_color(muted)
-                .child(tr("Open simulators and emulators in the second editor group, whether they run here or on another machine.")),
+                .child(tr("devicePaneOpenSimulatorsAndEmulatorsInThe")),
             )
-            .child(Switch::new("device-hub").accessibility_label(tr("Device hub")).checked(self.hub).on_change({
+            .child(Switch::new("device-hub").accessibility_label(tr("devicePaneDeviceHub")).checked(self.hub).on_change({
               let this = this.clone();
               move |value, _, cx| {
                 this.update(cx, |this, cx| {
@@ -157,7 +157,7 @@ impl Render for DeviceSetup {
               .gap_2()
               .items_center()
               .child(Icon::new(IconName::Check).size_4().text_color(theme.success))
-              .child(div().text_sm().text_color(muted).child(tr("The device hub is ready."))),
+              .child(div().text_sm().text_color(muted).child(tr("devicePaneTheDeviceHubIsReady"))),
           )
         })
         .into_any_element(),
@@ -172,13 +172,13 @@ impl Render for DeviceSetup {
               .gap_2()
               .items_center()
               .justify_between()
-              .child(Label::new(tr("Check simulator support")).font_weight(FontWeight::SEMIBOLD))
+              .child(Label::new(tr("devicePaneCheckSimulatorSupport")).font_weight(FontWeight::SEMIBOLD))
               .child(
                 Button::new("device-check-again")
                   .ghost()
                   .small()
                   .icon(Icon::empty().path("icons/rotate-cw.svg"))
-                  .label(tr("Check again"))
+                  .label(tr("commonCheckAgain"))
                   .loading(checking)
                   .disabled(checking)
                   .on_click({
@@ -188,20 +188,20 @@ impl Render for DeviceSetup {
               ),
           )
           .child(self.platform_card("iOS", &self.ios, cx))
-          .child(self.platform_card(tr("Android"), &self.android, cx))
-          .child(div().text_sm().text_color(muted).child(tr("You can use either platform. Fixing a missing one does not block the other.")))
+          .child(self.platform_card(tr("commonAndroid"), &self.android, cx))
+          .child(div().text_sm().text_color(muted).child(tr("devicePaneYouCanUseEitherPlatformFixing")))
           .into_any_element()
       }
       _ => v_flex()
         .gap_3()
-        .child(Label::new(tr("Everything is set up")).font_weight(FontWeight::SEMIBOLD))
-        .child(div().text_color(muted).child(tr("The devices open in the second editor group. Choose Done to see them.")))
+        .child(Label::new(tr("devicePaneEverythingIsSetUp")).font_weight(FontWeight::SEMIBOLD))
+        .child(div().text_color(muted).child(tr("devicePaneTheDevicesOpenInTheSecond")))
         .into_any_element(),
     };
     let last = self.step + 1 == STEPS.len();
     let workspace = self.workspace.clone();
     let footer = DialogFooter::new()
-      .child(Button::new("device-setup-back").label(if self.step == 0 { tr("Cancel") } else { tr("Back") }).on_click({
+      .child(Button::new("device-setup-back").label(if self.step == 0 { tr("commonCancel") } else { tr("commonBack") }).on_click({
         let this = this.clone();
         move |_, window, cx| {
           let step = this.read(cx).step;
@@ -215,7 +215,7 @@ impl Render for DeviceSetup {
       .child(
         Button::new("device-setup-next")
           .primary()
-          .label(if last { tr("Done") } else { tr("Continue") })
+          .label(if last { tr("devicePaneDone") } else { tr("commonContinue") })
           .disabled(self.step == 0 && !self.hub)
           .on_click(move |_, window, cx| {
             if !last {
@@ -232,7 +232,7 @@ impl Render for DeviceSetup {
       );
     v_flex()
       .gap_4()
-      .child(div().text_color(muted).child(tr("Review what runs on this machine before using simulators and emulators.")))
+      .child(div().text_color(muted).child(tr("devicePaneReviewWhatRunsOnThisMachine")))
       .child(
         h_flex()
           .w_full()
@@ -250,13 +250,13 @@ impl Render for DeviceSetup {
 /// Whether Xcode's simulator tool answers; the line says what was found.
 fn ios_support() -> Support {
   if !cfg!(target_os = "macos") {
-    return Support::Missing(tr("iOS simulators run on macOS only.").into());
+    return Support::Missing(tr("devicePaneIosSimulatorsRunOnMacosOnly").into());
   }
   let invocation = ws_process::Invocation::new("xcrun").args(["--find", "simctl"]).timeout(Duration::from_secs(20));
   match ws_process::run(&invocation, None) {
-    Ok(output) if output.success => Support::Ready(tr("Xcode and the iOS Simulator are available.").into()),
-    Ok(output) => Support::Missing(trf("Xcode's simulator tool was not found. {}", &[&output.stderr.trim()]).into()),
-    Err(failure) => Support::Missing(trf("Xcode's simulator tool could not be started: {}", &[&failure.detail()]).into()),
+    Ok(output) if output.success => Support::Ready(tr("devicePaneXcodeAndTheIosSimulatorAre").into()),
+    Ok(output) => Support::Missing(trf("devicePaneXcodesSimulatorToolWasNotFound", &[&output.stderr.trim()]).into()),
+    Err(failure) => Support::Missing(trf("devicePaneXcodesSimulatorToolCouldNotBe", &[&failure.detail()]).into()),
   }
 }
 
@@ -267,8 +267,8 @@ fn android_support() -> Support {
     .map(PathBuf::from)
     .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Android/sdk")));
   match root.filter(|root| root.join("emulator/emulator").is_file()) {
-    Some(_) => Support::Ready(tr("The Android SDK is available.").into()),
-    None => Support::Missing(tr("The Android emulator was not found. Set it up from the device list.").into()),
+    Some(_) => Support::Ready(tr("devicePaneTheAndroidSdkIsAvailable").into()),
+    None => Support::Missing(tr("devicePaneTheAndroidEmulatorWasNotFound").into()),
   }
 }
 
@@ -281,8 +281,8 @@ pub(super) fn side_close_button(on_click: impl Fn(&ClickEvent, &mut Window, &mut
     .rounded_md()
     .cursor_pointer()
     .icon(IconName::Close)
-    .tooltip(tr("Close Panel"))
-    .accessibility_label(tr("Close Panel"))
+    .tooltip(tr("devicePaneClosePanel"))
+    .accessibility_label(tr("devicePaneClosePanel"))
     .on_click(on_click)
 }
 
@@ -313,7 +313,7 @@ impl Workspace {
   pub(super) fn open_device_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.weak_entity();
     let setup = cx.new(|_| DeviceSetup::new(workspace));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("Set up devices")).p_5().child(setup.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("devicePaneSetUpDevices")).p_5().child(setup.clone()));
   }
 
   /// Remembers that the setup is done and opens the device pane the user asked for.
@@ -414,12 +414,12 @@ impl Workspace {
   /// name, and the cross leaves the device first and the pane after it.
   pub(super) fn split_device_tab(&self, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
     let muted = cx.theme().muted_foreground;
-    let label = self.device_screen.as_ref().map_or(SharedString::from(tr("Device")), |(screen, _)| screen.read(cx).name());
+    let label = self.device_screen.as_ref().map_or(SharedString::from(tr("commonDevice")), |(screen, _)| screen.read(cx).name());
     let close = Button::new("split-device-close")
       .ghost()
       .xsmall()
       .icon(Icon::new(IconName::Close).text_color(muted))
-      .tooltip(tr("Close the devices"))
+      .tooltip(tr("devicePaneCloseTheDevices"))
       .on_click(cx.listener(|this, _, _, cx| {
         // The cross leaves the screens first and the pane after them.
         if this.device_screen.is_none() {
@@ -477,7 +477,7 @@ impl Workspace {
             .size_7()
             .rounded_md()
             .icon(Icon::empty().path(icon))
-            .tooltip(if maximized { tr("Restore Panel") } else { tr("Maximize Panel") })
+            .tooltip(if maximized { tr("devicePaneRestorePanel") } else { tr("commonMaximizePanel") })
             .on_click(move |_, _, cx| {
               toggle.update(cx, |this, cx| {
                 this.panels.side_maximized = !this.panels.side_maximized;

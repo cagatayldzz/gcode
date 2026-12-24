@@ -47,7 +47,7 @@ impl EditorPanel {
       let step = Button::new(SharedString::from(format!("breadcrumb:{}", target.display())))
         .ghost()
         .xsmall()
-        .tooltip(tr("Show in Explorer"))
+        .tooltip(tr("tabStripShowInExplorer"))
         .on_click(cx.listener(move |_, _, _, cx| cx.emit(BreadcrumbClicked(target.clone()))));
       row = row.child(if index == last {
         step.child(gpui_kit::component::h_flex().gap_1().items_center().child(crate::file_icons::render(path, cx)).child(name))
@@ -109,24 +109,24 @@ impl EditorPanel {
                 .disabled(panel.matching_tabs(command, index).next().is_none() && !panel.closes_search_report(command))
             };
             let location = |label, command| PopupMenuItem::new(label).action(Box::new(FileLocation(command, target.clone())));
-            let keep_open = PopupMenuItem::new(tr("Keep Open"))
+            let keep_open = PopupMenuItem::new(tr("tabStripKeepOpen"))
               .action(Box::new(EditorTabAction(TabCommand::KeepOpen, target.clone())))
               .disabled(panel.tabs.preview.as_ref() != Some(&target));
             let (pin_label, pin_command) =
-              if panel.tabs.pinned.contains(&target) { (tr("Unpin"), TabCommand::Unpin) } else { (tr("Pin"), TabCommand::Pin) };
+              if panel.tabs.pinned.contains(&target) { (tr("commonUnpin"), TabCommand::Unpin) } else { (tr("commonPin"), TabCommand::Pin) };
             menu
               .action_context(focus.clone())
-              .item(close(tr("Close"), TabCommand::Close))
-              .item(close(tr("Close Others"), TabCommand::CloseOthers))
-              .item(close(tr("Close to the Right"), TabCommand::CloseToRight))
-              .item(close(tr("Close Saved"), TabCommand::CloseSaved))
-              .item(close(tr("Close All"), TabCommand::CloseAll))
+              .item(close(tr("commonClose"), TabCommand::Close))
+              .item(close(tr("tabStripCloseOthers"), TabCommand::CloseOthers))
+              .item(close(tr("tabStripCloseToTheRight"), TabCommand::CloseToRight))
+              .item(close(tr("tabStripCloseSaved"), TabCommand::CloseSaved))
+              .item(close(tr("tabStripCloseAll"), TabCommand::CloseAll))
               .separator()
-              .item(location(tr("Copy Path"), FileLocationCommand::CopyPath))
-              .item(location(tr("Copy Relative Path"), FileLocationCommand::CopyRelativePath))
+              .item(location(tr("commonCopyPath2"), FileLocationCommand::CopyPath))
+              .item(location(tr("commonCopyRelativePath2"), FileLocationCommand::CopyRelativePath))
               .separator()
               .item(location(tr(crate::components::REVEAL_LABEL), FileLocationCommand::RevealInFinder))
-              .item(location(tr("Reveal in Explorer View"), FileLocationCommand::RevealInExplorer))
+              .item(location(tr("tabStripRevealInExplorerView"), FileLocationCommand::RevealInExplorer))
               .separator()
               .item(keep_open)
               .item(PopupMenuItem::new(pin_label).action(Box::new(EditorTabAction(pin_command, target.clone()))))

@@ -350,17 +350,17 @@ impl Render for Terminal {
             menu
               // The rows act on the terminal that was right clicked.
               .action_context(focus.clone())
-              .item(PopupMenuItem::new(tr("New Tab")).action(Box::new(NewTerminal)))
+              .item(PopupMenuItem::new(tr("viewNewTab")).action(Box::new(NewTerminal)))
               .separator()
-              .item(PopupMenuItem::new(tr("Split Pane Vertically")).action(Box::new(SplitRight)))
-              .item(PopupMenuItem::new(tr("Split Pane Horizontally")).action(Box::new(SplitDown)))
+              .item(PopupMenuItem::new(tr("viewSplitPaneVertically")).action(Box::new(SplitRight)))
+              .item(PopupMenuItem::new(tr("viewSplitPaneHorizontally")).action(Box::new(SplitDown)))
               .separator()
-              .item(PopupMenuItem::new(tr("Copy")).action(Box::new(CopySelection)))
-              .item(PopupMenuItem::new(tr("Paste")).action(Box::new(PasteClipboard)))
-              .item(PopupMenuItem::new(tr("Clear Buffer")).action(Box::new(ClearBuffer)))
+              .item(PopupMenuItem::new(tr("commonCopy")).action(Box::new(CopySelection)))
+              .item(PopupMenuItem::new(tr("commonPaste")).action(Box::new(PasteClipboard)))
+              .item(PopupMenuItem::new(tr("viewClearBuffer")).action(Box::new(ClearBuffer)))
               .separator()
-              .item(PopupMenuItem::new(tr("Restart Session")).action(Box::new(RestartPane)))
-              .item(PopupMenuItem::new(tr("Close")).action(Box::new(ClosePane)))
+              .item(PopupMenuItem::new(tr("viewRestartSession")).action(Box::new(RestartPane)))
+              .item(PopupMenuItem::new(tr("commonClose")).action(Box::new(ClosePane)))
           }
         },
         cx,

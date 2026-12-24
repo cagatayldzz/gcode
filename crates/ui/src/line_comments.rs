@@ -209,7 +209,7 @@ pub(crate) fn block_edit(text: &str, selection: Range<usize>, markers: (&str, &s
 
   // A closing delimiter in the selection would otherwise end the new comment prematurely.
   if selected.contains(close) {
-    return Err(tr("The selection contains a block comment closing marker."));
+    return Err(tr("lineCommentsTheSelectionContainsABlockComment"));
   }
   let content_start = selection.start + open.len() + 1;
   let content_end = content_start + selected.len();

@@ -110,7 +110,7 @@ impl EditorPanel {
       let _ = this.update(cx, |this, cx| {
         let preview = match result {
           Ok((bytes, size)) => ImagePreview::Hex(cx.new(|_| HexView::new(bytes, size))),
-          Err(error) => ImagePreview::Failed(trf("Could not read the file: {error}", &[&error]).into()),
+          Err(error) => ImagePreview::Failed(trf("commonCouldNotReadTheFileError", &[&error]).into()),
         };
         this.images.insert(key, preview);
         cx.notify();
@@ -125,7 +125,7 @@ impl EditorPanel {
     let work = cx.background_executor().spawn(async move {
       let metadata = fs::metadata(&input_path).map_err(|error| error.to_string())?;
       if metadata.len() > MAX_MODEL_BYTES {
-        return Err(tr("The model is too large to preview.").to_string());
+        return Err(tr("openingTheModelIsTooLargeTo").to_string());
       }
       load_model(fs::read(&input_path).map_err(|error| error.to_string())?)
     });
@@ -239,12 +239,12 @@ impl EditorPanel {
     if self.files.contains_key(path) {
       return Ok(());
     }
-    let metadata = fs::metadata(path).map_err(|error| trf("Could not open {}: {error}", &[&path.display(), &error]))?;
+    let metadata = fs::metadata(path).map_err(|error| trf("openingCouldNotOpenError", &[&path.display(), &error]))?;
     let limit = if self.large_ok.contains(path) { MAX_DEFINITION_FILE_BYTES } else { MAX_FILE_BYTES };
     if metadata.len() > limit {
-      return Err(trf("{} is too large to open here.", &[&display_name(path)]));
+      return Err(trf("openingIsTooLargeToOpenHere", &[&display_name(path)]));
     }
-    let (text, version) = read_editor_text(path).map_err(|error| trf("Could not read {}: {error}", &[&display_name(path), &error]))?;
+    let (text, version) = read_editor_text(path).map_err(|error| trf("commonCouldNotReadError", &[&display_name(path), &error]))?;
     self.install_text(path, text, Some(version), window, cx);
     Ok(())
   }
@@ -394,7 +394,7 @@ impl EditorPanel {
 
   /// Show the project search report in a read-only editor view.
   pub fn show_search_report(&mut self, query: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
-    let title: SharedString = trf("Search: {query}", &[&query]).into();
+    let title: SharedString = trf("openingSearchQuery", &[&query]).into();
     let editor = cx.new(|cx| EditorState::new(window, cx).default_value(text));
     self.search_report = Some((title, editor));
     self.report_active = true;

@@ -47,7 +47,7 @@ impl Workspace {
       self.pull_requests = PullRequests::Idle;
     }
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-      crate::failures::save_failed(tr("the project list"), error, cx);
+      crate::failures::save_failed(tr("commonTheProjectList"), error, cx);
     }
     if let Some(active) = self.projects.active.clone() {
       crate::recent::record_project(&self.profile.id, &active, cx);

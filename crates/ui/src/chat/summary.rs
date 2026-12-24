@@ -71,8 +71,8 @@ impl Chat {
   fn own_branch_row(&self, name: String, base: Option<String>, cx: &mut Context<Self>) -> AnyElement {
     let chat = cx.entity().downgrade();
     let (text, tip) = match base {
-      Some(base) => (trf("{name} → {base}", &[&name, &base]), trf("This thread's work is on {name} and goes into {base}", &[&name, &base])),
-      None => (name.clone(), trf("This thread's work goes to {name}", &[&name])),
+      Some(base) => (trf("summaryNameBase", &[&name, &base]), trf("summaryThisThreadsWorkIsOnName", &[&name, &base])),
+      None => (name.clone(), trf("summaryThisThreadsWorkGoesToName", &[&name])),
     };
     let tip = SharedString::from(tip);
     let row = Self::summary_row("summary-own-branch".into(), "icons/git-branch.svg", text, cx)
@@ -86,7 +86,7 @@ impl Chat {
       .native_context_menu(
         move |shown, _, _| {
           let chat = chat.clone();
-          shown.item(PopupMenuItem::new(tr("Edit…")).icon(Icon::empty().path("icons/pencil.svg")).on_click(move |_, _, cx| {
+          shown.item(PopupMenuItem::new(tr("commonEditEllipsis")).icon(Icon::empty().path("icons/pencil.svg")).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::RenameBranch));
           }))
         },
@@ -144,13 +144,13 @@ impl Chat {
         .id("summary-outputs")
         .test_support()
         .keyboard_row(cx)
-        .aria_label(tr("Outputs"))
+        .aria_label(tr("summaryOutputs"))
         .px_2()
         .h_8()
         .gap_1()
         .items_center()
         .cursor_pointer()
-        .child(Label::new(tr("Outputs")).text_color(muted))
+        .child(Label::new(tr("summaryOutputs")).text_color(muted))
         .child(Icon::new(chevron).size_3().text_color(muted))
         .on_click(cx.listener(|this, _, _, cx| {
           this.outputs_open = !this.outputs_open;
@@ -167,13 +167,13 @@ impl Chat {
       .icon(IconName::Plus)
       // Pulled out by the room around its icon, so that the plus and not the empty button ends level with the rows.
       .mr_neg_1p5()
-      .tooltip(tr("Attach files"))
+      .tooltip(tr("summaryAttachFiles"))
       .on_click(cx.listener(|this, _, window, cx| this.pick_attachments(false, window, cx)));
     let total = given.len();
     let shown = if self.sources_all { total } else { SOURCES_SHOWN.min(total) };
-    let mut sources = v_flex().child(heading(tr("Sources")).child(add));
+    let mut sources = v_flex().child(heading(tr("summarySources")).child(add));
     if total == 0 {
-      sources = sources.child(note(tr("No files attached yet.")));
+      sources = sources.child(note(tr("summaryNoFilesAttachedYet")));
     }
     // Pictures show as thumbnails in a row of their own, other files as lines under them.
     let (pictures, others): (Vec<_>, Vec<_>) = given.into_iter().take(shown).partition(|path| is_image(path));
@@ -183,7 +183,7 @@ impl Chat {
     }
     sources = sources.children(others.into_iter().map(|path| self.file_row("source", path, "icons/file.svg", cx)));
     if total > SOURCES_SHOWN {
-      let label = if self.sources_all { tr("View less") } else { tr("View all") };
+      let label = if self.sources_all { tr("summaryViewLess") } else { tr("summaryViewAll") };
       // As wide as the pictures over it: the margin is the inset of the content, so the fill does not reach past them.
       let toggle = h_flex()
         .id("summary-all")
@@ -226,11 +226,11 @@ impl Chat {
     });
     let checked_out = checked_out.map(|current| {
       let aside = own.is_some();
-      let tip = SharedString::from(trf("Checked out in the folder: {current}", &[&current]));
+      let tip = SharedString::from(trf("summaryCheckedOutInTheFolderCurrent", &[&current]));
       let icon = if aside { "icons/folder.svg" } else { "icons/git-branch.svg" };
       Self::summary_row("summary-branch".into(), icon, current, cx)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .when(aside, |row| row.child(div().ml_auto().flex_none().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Checked out"))))
+        .when(aside, |row| row.child(div().ml_auto().flex_none().text_size(FONT_SIZE_SM).text_color(muted).child(tr("summaryCheckedOut"))))
         .test_support()
     });
     let own = own.map(|name| {
@@ -241,15 +241,15 @@ impl Chat {
     let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
     let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(actions_section(&self.actions, self.saved_actions, act, cx));
     let middle =
-      v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption(tr("Repository"))).children(own).children(checked_out).child(
-        Self::summary_row("summary-changes".into(), "icons/file-diff.svg", tr("Changes").to_string(), cx)
+      v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption(tr("commonRepository"))).children(own).children(checked_out).child(
+        Self::summary_row("summary-changes".into(), "icons/file-diff.svg", tr("commonChanges").to_string(), cx)
           // How much changed stands at the end of the row, in the colors of the list the row opens.
           .children(self.changed_lines.map(|(added, removed)| {
             h_flex()
               .id("summary-changed-lines")
               .test_support()
               .keyboard_row(cx)
-              .aria_label(tr("Review changes"))
+              .aria_label(tr("commonReviewChanges"))
               .flex_none()
               .ml_auto()
               .gap_1()

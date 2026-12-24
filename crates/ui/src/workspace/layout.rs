@@ -44,7 +44,7 @@ impl Workspace {
       self.app_settings = None;
       // Focus must not stay in a part that is no longer drawn.
       self.focus_handle.focus(window, cx);
-      window.push_notification(Notification::info(tr("Zen Mode. Press the same shortcut, or Leave Zen Mode, to bring everything back.")), cx);
+      window.push_notification(Notification::info(tr("layoutZenModePressTheSameShortcut")), cx);
     }
     cx.notify();
   }
@@ -76,7 +76,7 @@ impl Workspace {
   /// Show the terminals at a side, with the sidebar.
   fn dock_terminal(&mut self, place: TerminalPlace, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {
-      window.push_notification(Notification::info(tr("Open a project to show its terminal.")), cx);
+      window.push_notification(Notification::info(tr("commonOpenAProjectToShowIts")), cx);
       return;
     }
     self.sidebar_visible = true;
@@ -145,10 +145,10 @@ impl Workspace {
           v_flex()
             .flex_1()
             .gap_2()
-            .child(zone("dock-full", tr("Full area"), TerminalPlace::Full, cx).flex_1())
-            .child(zone("dock-below", tr("Below the editor"), TerminalPlace::Bottom, cx).h_32()),
+            .child(zone("dock-full", tr("layoutFullArea"), TerminalPlace::Full, cx).flex_1())
+            .child(zone("dock-below", tr("layoutBelowTheEditor"), TerminalPlace::Bottom, cx).h_32()),
         )
-        .child(zone("dock-beside", tr("Right of the editor"), TerminalPlace::Right, cx).w_64())
+        .child(zone("dock-beside", tr("layoutRightOfTheEditor"), TerminalPlace::Right, cx).w_64())
         .into_any_element(),
     )
   }

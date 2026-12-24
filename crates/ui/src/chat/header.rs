@@ -11,7 +11,7 @@ impl Chat {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let logo = self.assistant(cx).and_then(|assistant| assistant.icon);
-    let title = if self.conversation.title.is_empty() { tr("New conversation").to_string() } else { readable_title(&self.conversation.title) };
+    let title = if self.conversation.title.is_empty() { tr("headerNewConversation").to_string() } else { readable_title(&self.conversation.title) };
     // A narrow column wraps the controls to a line of their own, so that neither side is squeezed out.
     h_flex()
       .flex_none()
@@ -75,7 +75,7 @@ impl Chat {
         .cursor_pointer()
         .icon(Icon::empty().path(icon).size_4().text_color(tint))
         .label(approval_label(&self.conversation, conflicted))
-        .tooltip(if conflicted { tr("Conflicts with its base") } else { status.title() })
+        .tooltip(if conflicted { tr("headerConflictsWithItsBase") } else { status.title() })
         .loading(self.conversation.pushing)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
     )
@@ -83,7 +83,7 @@ impl Chat {
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
   fn details_switch(&self, cx: &mut Context<Self>) -> Button {
-    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("Toggle thread details")).on_click(cx.listener(
+    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("headerToggleThreadDetails")).on_click(cx.listener(
       |this, _, _, cx| {
         // The choice goes to the settings, which saves it and redraws every window that shows them.
         let open = !this.summary_open(cx);
@@ -107,11 +107,11 @@ impl Chat {
       .items_center()
       .child(self.details_switch(cx))
       .child(
-        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("Toggle terminal drawer"))
+        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminalDrawer"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),
       )
       .child(
-        layout_switch("chat-side-button", "icons/panel-right.svg", side_open, tr("Toggle right panel"))
+        layout_switch("chat-side-button", "icons/panel-right.svg", side_open, tr("commonToggleRightPanel"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleSide))),
       )
   }

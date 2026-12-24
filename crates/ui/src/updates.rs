@@ -307,9 +307,9 @@ impl UpdatePanel {
 fn local_time(time: SystemTime) -> String {
   let seconds = time.elapsed().map_or(0, |elapsed| elapsed.as_secs());
   match seconds {
-    0..=59 => tr("just now").to_string(),
-    60..=3599 => trf("{} minutes ago", &[&(seconds / 60)]),
-    _ => trf("{} hours ago", &[&(seconds / 3600)]),
+    0..=59 => tr("commonJustNow").to_string(),
+    60..=3599 => trf("commonMinutesAgo", &[&(seconds / 60)]),
+    _ => trf("commonHoursAgo", &[&(seconds / 3600)]),
   }
 }
 
@@ -335,21 +335,21 @@ impl Render for UpdatePanel {
     };
     let row = || h_flex().gap_3().items_center().flex_wrap();
     if !UPDATES_ENABLED && !ws_simulations::is_active(cx) {
-      return caption(tr("Updates are available in release builds, not in development builds.").to_string()).into_any_element();
+      return caption(tr("updatesUpdatesAreAvailableInReleaseBuilds").to_string()).into_any_element();
     }
     match update {
       AppUpdate::Idle => row()
-        .child(caption(trf("Version {APP_VERSION}. Not checked yet.", &[&APP_VERSION])))
-        .child(action("check-update", tr("Check for updates"), false, SettingsModel::check_update))
+        .child(caption(trf("updatesVersionAppVersionNotCheckedYet", &[&APP_VERSION])))
+        .child(action("check-update", tr("updatesCheckForUpdates"), false, SettingsModel::check_update))
         .into_any_element(),
-      AppUpdate::Checking => row().child(Spinner::new().small()).child(Label::new(tr("Checking for updates…"))).into_any_element(),
+      AppUpdate::Checking => row().child(Spinner::new().small()).child(Label::new(tr("updatesCheckingForUpdates"))).into_any_element(),
       AppUpdate::UpToDate => row()
-        .child(Label::new(trf("{} is up to date", &[&ws_product::NAME])).font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(trf("updatesIsUpToDate", &[&ws_product::NAME])).font_weight(FontWeight::SEMIBOLD))
         .child(caption(match checked {
-          Some(time) => trf("Version {APP_VERSION}, checked {}.", &[&APP_VERSION, &local_time(time)]),
-          None => trf("Version {APP_VERSION}.", &[&APP_VERSION]),
+          Some(time) => trf("updatesVersionAppVersionChecked", &[&APP_VERSION, &local_time(time)]),
+          None => trf("updatesVersionAppVersion", &[&APP_VERSION]),
         }))
-        .child(action("check-update", tr("Check again"), false, SettingsModel::check_update))
+        .child(action("check-update", tr("commonCheckAgain"), false, SettingsModel::check_update))
         .into_any_element(),
       AppUpdate::Available(release) => {
         let notes = release.plain_notes();
@@ -358,12 +358,12 @@ impl Render for UpdatePanel {
           .gap_2()
           .child(
             row()
-              .child(Label::new(trf("{} {} is available", &[&ws_product::NAME, &release.version])).font_weight(FontWeight::SEMIBOLD))
-              .child(caption(trf("You have {APP_VERSION}.", &[&APP_VERSION])))
+              .child(Label::new(trf("updatesIsAvailable", &[&ws_product::NAME, &release.version])).font_weight(FontWeight::SEMIBOLD))
+              .child(caption(trf("updatesYouHaveAppVersion", &[&APP_VERSION])))
               .when(!url.is_empty(), |line| {
-                line.child(Button::new("release-page").ghost().small().label(tr("View on GitHub")).on_click(move |_, _, cx| cx.open_url(&url)))
+                line.child(Button::new("release-page").ghost().small().label(tr("updatesViewOnGithub")).on_click(move |_, _, cx| cx.open_url(&url)))
               })
-              .child(action("download-update", tr("Download & Install"), true, SettingsModel::download_update)),
+              .child(action("download-update", tr("updatesDownloadInstall"), true, SettingsModel::download_update)),
           )
           .when(!notes.is_empty(), |column| {
             column.child(
@@ -382,19 +382,19 @@ impl Render for UpdatePanel {
       AppUpdate::Working(release, stage) => row()
         .child(Spinner::new().small())
         .child(Label::new(match stage {
-          Stage::Downloading => trf("Downloading {} {}…", &[&ws_product::NAME, &release.version]),
-          Stage::Verifying => tr("Verifying the download…").to_string(),
+          Stage::Downloading => trf("updatesDownloading", &[&ws_product::NAME, &release.version]),
+          Stage::Verifying => tr("updatesVerifyingTheDownload").to_string(),
         }))
         .into_any_element(),
       AppUpdate::Ready(release) => row()
-        .child(Label::new(trf("{} {} is ready", &[&ws_product::NAME, &release.version])).font_weight(FontWeight::SEMIBOLD))
-        .child(caption(tr("Verified: checksum, code signature and developer. Restarting installs it.").to_string()))
-        .child(action("restart-update", tr("Restart to Update"), true, SettingsModel::restart_to_update))
+        .child(Label::new(trf("updatesIsReady", &[&ws_product::NAME, &release.version])).font_weight(FontWeight::SEMIBOLD))
+        .child(caption(tr("updatesVerifiedChecksumCodeSignatureAndDeveloper").to_string()))
+        .child(action("restart-update", tr("updatesRestartToUpdate"), true, SettingsModel::restart_to_update))
         .into_any_element(),
       AppUpdate::Failed(message) => v_flex()
         .gap_2()
         .child(Label::new(message).text_color(theme.danger))
-        .child(row().child(action("check-update", tr("Try again"), false, SettingsModel::check_update)))
+        .child(row().child(action("check-update", tr("commonTryAgain"), false, SettingsModel::check_update)))
         .into_any_element(),
     }
   }

@@ -168,7 +168,7 @@ fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usi
 /// Search eligible files in the background while checking for cancellation.
 pub(crate) fn search(root: &Path, options: &Options, cancelled: &AtomicBool, index_dir: Option<&Path>) -> Result<Results, String> {
   if !root.is_dir() {
-    return Err(tr("The project folder is unavailable.").into());
+    return Err(tr("projectSearchTheProjectFolderIsUnavailable").into());
   }
   if options.query.is_empty() {
     return Ok(Results::default());
@@ -294,7 +294,7 @@ pub(crate) fn replacement_plan(
 /// Replace one reviewed file only while its path and contents still match the search snapshot.
 pub(crate) fn apply_replacement(root: &Path, edit: &Replacement) -> std::io::Result<()> {
   let path = &edit.path;
-  let fail = || std::io::Error::other(tr("The file changed since the replacement was prepared. Search again."));
+  let fail = || std::io::Error::other(tr("projectSearchTheFileChangedSinceTheReplacement"));
   let metadata = path.symlink_metadata()?;
   if !metadata.is_file() || !path.canonicalize()?.starts_with(root.canonicalize()?) || fs::read_to_string(path)? != edit.original {
     return Err(fail());

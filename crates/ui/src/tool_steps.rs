@@ -61,18 +61,18 @@ impl ToolKind {
 /// The first word of one call: what is being done while it runs, and what was done afterwards.
 pub fn verb(name: &str, running: bool) -> String {
   let (now, done) = match (ToolKind::of(name), name) {
-    (ToolKind::Command, _) => (tr("Running"), tr("Ran")),
-    (ToolKind::Read, _) => (tr("Reading"), tr("Read")),
-    (ToolKind::Search, _) => (tr("Searching"), tr("Searched")),
-    (ToolKind::Edit, "Write") => (tr("Writing"), tr("Wrote")),
-    (ToolKind::Edit, _) => (tr("Editing"), tr("Edited")),
-    (ToolKind::Web, "WebSearch") => (tr("Searching the web for"), tr("Searched the web for")),
-    (ToolKind::Web, _) => (tr("Fetching"), tr("Fetched")),
-    (ToolKind::Agent, _) => (tr("Delegating"), tr("Delegated")),
+    (ToolKind::Command, _) => (tr("commonRunning"), tr("toolStepsRan")),
+    (ToolKind::Read, _) => (tr("toolStepsReading"), tr("commonRead")),
+    (ToolKind::Search, _) => (tr("toolStepsSearching"), tr("toolStepsSearched")),
+    (ToolKind::Edit, "Write") => (tr("toolStepsWriting"), tr("toolStepsWrote")),
+    (ToolKind::Edit, _) => (tr("toolStepsEditing"), tr("toolStepsEdited")),
+    (ToolKind::Web, "WebSearch") => (tr("toolStepsSearchingTheWebFor"), tr("toolStepsSearchedTheWebFor")),
+    (ToolKind::Web, _) => (tr("toolStepsFetching"), tr("toolStepsFetched")),
+    (ToolKind::Agent, _) => (tr("toolStepsDelegating"), tr("toolStepsDelegated")),
     (ToolKind::Other, _) => {
       // A tool of a connected server is named `mcp__server__tool`, of which only the last two parts mean something.
       let shown = name.strip_prefix("mcp__").map_or_else(|| name.to_string(), |rest| rest.replace("__", ": "));
-      return format!("{} {shown}", if running { tr("Using") } else { tr("Used") });
+      return format!("{} {shown}", if running { tr("toolStepsUsing") } else { tr("toolStepsUsed") });
     }
   };
   if running { now } else { done }.to_string()

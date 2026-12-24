@@ -109,10 +109,10 @@ impl Workspace {
   /// Create or attach the search controls for this workspace.
   pub(super) fn ensure_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if !self.search_open {
-      self.search_state = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
-      self.search_include = cx.new(|cx| InputState::new(window, cx).placeholder(tr("e.g. *.rs, src")));
-      self.search_exclude = cx.new(|cx| InputState::new(window, cx).placeholder(tr("e.g. *.lock, vendor")));
-      self.search_replace = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Replace")));
+      self.search_state = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearch")));
+      self.search_include = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonEGRsSrc")));
+      self.search_exclude = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonEGLockVendor")));
+      self.search_replace = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonReplace")));
       self.search_subscriptions = [&self.search_state, &self.search_include, &self.search_exclude]
         .into_iter()
         .map(|input| {
@@ -228,7 +228,7 @@ impl Workspace {
         let edits = match result {
           Ok(edits) if !edits.is_empty() => Arc::new(edits),
           Ok(_) => {
-            window.push_notification(Notification::info(tr("The replacement would leave the files unchanged.")), cx);
+            window.push_notification(Notification::info(tr("searchTheReplacementWouldLeaveTheFiles")), cx);
             return;
           }
           Err(message) => {
@@ -236,16 +236,16 @@ impl Workspace {
             return;
           }
         };
-        let title: SharedString = trf("Replace matches in {} file{s}?", &[&edits.len(), &(if edits.len() == 1 { "" } else { "s" })]).into();
+        let title: SharedString = trf("searchReplaceMatchesInFileS", &[&edits.len(), &(if edits.len() == 1 { "" } else { "s" })]).into();
         let workspace = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, root, edits) = (workspace.clone(), root.clone(), edits.clone());
           alert
             .centered_modal()
             .title(title.clone())
-            .description(tr("This writes the replacement to the project files on disk."))
+            .description(tr("searchThisWritesTheReplacementToThe"))
             .confirm()
-            .ok_text(tr("Replace all"))
+            .ok_text(tr("searchReplaceAll"))
             .on_ok(move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| this.apply_search_replacement(root.clone(), edits.clone(), window, cx));
               true
@@ -269,7 +269,7 @@ impl Workspace {
     }
     if edits.iter().any(|(_, edit)| self.editor_for_path(&edit.path, cx).read(cx).is_dirty(&edit.path) || self.editor_saves.contains_key(&edit.path))
     {
-      window.push_notification(crate::failure(tr("Save the affected editor tabs and search again before replacing.")), cx);
+      window.push_notification(crate::failure(tr("searchSaveTheAffectedEditorTabsAnd")), cx);
       return;
     }
     for panel in self.editor_panels() {
@@ -297,14 +297,14 @@ impl Workspace {
               });
             }
             Err(error) => {
-              first_error.get_or_insert_with(|| trf("{}: {error}", &[&edit.path.display(), &error]));
+              first_error.get_or_insert_with(|| trf("searchError", &[&edit.path.display(), &error]));
             }
           }
         }
         if let Some(error) = first_error {
-          window.push_notification(crate::failure(trf("Updated {written} of {} files. {error}", &[&written, &edits.len(), &error])), cx);
+          window.push_notification(crate::failure(trf("searchUpdatedWrittenOfFilesError", &[&written, &edits.len(), &error])), cx);
         } else {
-          window.push_notification(Notification::info(trf("Updated {written} file{s}.", &[&written, &(if written == 1 { "" } else { "s" })])), cx);
+          window.push_notification(Notification::info(trf("searchUpdatedWrittenFileS", &[&written, &(if written == 1 { "" } else { "s" })])), cx);
         }
         if this.projects.active.as_ref() == Some(&root) && this.search_open {
           this.run_project_search(window, cx);
@@ -347,16 +347,16 @@ impl Workspace {
     let count = self.search_occurrences;
     let files = self.search_files;
     if self.projects.active.is_none() {
-      tr("Open a project to search its files.").into()
+      tr("searchOpenAProjectToSearchIts").into()
     } else if self.search_cancellation.is_some() {
-      tr("Searching…").into()
+      tr("commonSearching").into()
     } else if self.search_options.query.is_empty() {
       String::new()
     } else if count == 0 {
-      tr("No matches found").into()
+      tr("searchNoMatchesFound").into()
     } else {
-      let limit = if self.search_results.len() < count { trf(" · showing {}", &[&self.search_results.len()]) } else { String::new() };
-      trf("{results} in {files}{limit}", &[&trn(count, "{} result", "{} results"), &trn(files, "{} file", "{} files"), &limit])
+      let limit = if self.search_results.len() < count { trf("searchShowing", &[&self.search_results.len()]) } else { String::new() };
+      trf("searchResultsInFilesLimit", &[&trn(count, "searchResult", "searchResults"), &trn(files, "commonFile2", "commonFiles"), &limit])
     }
   }
 
@@ -370,15 +370,15 @@ impl Workspace {
     let option = |label, title, selected| Button::new(title).ghost().xsmall().label(label).tooltip(title).selected(selected);
     h_flex()
       .gap_0p5()
-      .child(option("Aa", tr("Match case"), self.search_options.case_sensitive).on_click(cx.listener(|this, _, window, cx| {
+      .child(option("Aa", tr("searchMatchCase"), self.search_options.case_sensitive).on_click(cx.listener(|this, _, window, cx| {
         this.search_options.case_sensitive = !this.search_options.case_sensitive;
         this.run_project_search(window, cx);
       })))
-      .child(option("ab", tr("Match whole word"), self.search_options.whole_word).on_click(cx.listener(|this, _, window, cx| {
+      .child(option("ab", tr("searchMatchWholeWord"), self.search_options.whole_word).on_click(cx.listener(|this, _, window, cx| {
         this.search_options.whole_word = !this.search_options.whole_word;
         this.run_project_search(window, cx);
       })))
-      .child(option(".*", tr("Use regular expression"), self.search_options.regex).on_click(cx.listener(|this, _, window, cx| {
+      .child(option(".*", tr("searchUseRegularExpression"), self.search_options.regex).on_click(cx.listener(|this, _, window, cx| {
         this.search_options.regex = !this.search_options.regex;
         this.run_project_search(window, cx);
       })))
@@ -398,14 +398,14 @@ impl Workspace {
       h_flex()
         .gap_1()
         .child(crate::components::soft_input(&self.search_replace, cx).w_full().disabled(self.projects.active.is_none()).suffix(
-          option("AB", tr("Preserve case"), self.search_preserve_case).on_click(cx.listener(|this, _, _, cx| {
+          option("AB", tr("searchPreserveCase"), self.search_preserve_case).on_click(cx.listener(|this, _, _, cx| {
             this.search_preserve_case = !this.search_preserve_case;
             cx.notify();
           })),
         ))
         .child(
-          action("search-replace-all", "icons/replace-all.svg", tr("Replace all matches"))
-            .accessibility_label(tr("Replace all matches"))
+          action("search-replace-all", "icons/replace-all.svg", tr("searchReplaceAllMatches"))
+            .accessibility_label(tr("searchReplaceAllMatches"))
             .disabled(self.search_occurrences == 0 || loading || self.replacement_task.is_some())
             .loading(self.replacement_task.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.prepare_search_replacement(window, cx))),
@@ -417,9 +417,9 @@ impl Workspace {
       .gap_1p5()
       .child(crate::components::soft_input(&self.search_state, cx).w_full().disabled(self.projects.active.is_none()).suffix(flags))
       .children(replace)
-      .child(caption(tr("files to include")))
+      .child(caption(tr("searchFilesToInclude")))
       .child(crate::components::soft_input(&self.search_include, cx))
-      .child(caption(tr("files to exclude")))
+      .child(caption(tr("searchFilesToExclude")))
       .child(crate::components::soft_input(&self.search_exclude, cx));
     // The arrow beside the fields brings the replacement field.
     let controls = h_flex().flex_none().items_start().gap_1().pl_1().pr_3().py_2().child(
@@ -428,8 +428,8 @@ impl Workspace {
         .xsmall()
         .mt_1()
         .icon(if self.search_show_replace { IconName::ChevronDown } else { IconName::ChevronRight })
-        .accessibility_label(tr("Toggle replace"))
-        .tooltip(tr("Toggle replace"))
+        .accessibility_label(tr("searchToggleReplace"))
+        .tooltip(tr("searchToggleReplace"))
         .on_click(cx.listener(|this, _, _, cx| {
           this.search_show_replace = !this.search_show_replace;
           cx.notify();
@@ -453,7 +453,7 @@ impl Workspace {
         })))
         .when(!self.search_results.is_empty(), |row| {
           let icon = if folded { "icons/chevrons-up-down.svg" } else { "icons/chevrons-down-up.svg" };
-          row.child(action("search-collapse", icon, tr("Collapse or expand results")).on_click(cx.listener(|this, _, _, cx| {
+          row.child(action("search-collapse", icon, tr("searchCollapseOrExpandResults")).on_click(cx.listener(|this, _, _, cx| {
             if this.search_collapsed.is_empty() {
               this.search_collapsed.extend(this.search_results.iter().map(|found| found.path.clone()));
             } else {
@@ -462,7 +462,7 @@ impl Workspace {
             cx.notify();
           })))
         })
-        .child(action("search-clear", "icons/x.svg", tr("Clear search")).on_click(cx.listener(|this, _, window, cx| {
+        .child(action("search-clear", "icons/x.svg", tr("searchClearSearch")).on_click(cx.listener(|this, _, window, cx| {
           this.search_state.update(cx, |input, cx| input.set_value("", window, cx));
           this.search_options.query.clear();
           this.run_project_search(window, cx);
@@ -526,7 +526,7 @@ impl Workspace {
     let relative = self.shown_path(&path);
     let filename = SharedString::from(relative.file_name().unwrap_or_default().to_string_lossy().into_owned());
     let folder = SharedString::from(relative.parent().unwrap_or_else(|| Path::new("")).display().to_string());
-    let tooltip: SharedString = trf("{} · {}", &[&relative.display(), &trn(count, "{} match", "{} matches")]).into();
+    let tooltip: SharedString = trf("commonText", &[&relative.display(), &trn(count, "searchMatch", "searchMatches")]).into();
     let collapsed = self.search_collapsed.contains(&path);
     let palette = colors(cx);
     // Fill the viewport and let the folder shrink first, keeping the disclosure control and count visible.

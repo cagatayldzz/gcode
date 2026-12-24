@@ -24,7 +24,7 @@ impl Workspace {
   pub(super) fn archive_chat(&mut self, chat: Entity<crate::chat::Chat>, archived: bool, window: &mut Window, cx: &mut Context<Self>) {
     let before = chat.read(cx).conversation.archived;
     chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
-    let message = if archived { tr("Archived") } else { tr("Restored") };
+    let message = if archived { tr("commonArchived") } else { tr("navigatorRestored") };
     self.offer_undo(message.into(), (chat, before), window, cx);
   }
 
@@ -59,7 +59,7 @@ impl Workspace {
     let workspace = cx.weak_entity();
     let notification = Notification::success(message).id::<UndoOffer>().action(move |_, _, _| {
       let workspace = workspace.clone();
-      Button::new("navigator-undo").label(tr("Undo")).on_click(move |_, window, cx| {
+      Button::new("navigator-undo").label(tr("commonUndo")).on_click(move |_, window, cx| {
         let _ = workspace.update(cx, |this, cx| this.undo_navigator_change(window, cx));
       })
     });
@@ -160,7 +160,7 @@ impl Workspace {
   pub(super) fn new_thread_without_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let folder = threads_dir();
     if let Err(error) = std::fs::create_dir_all(&folder) {
-      window.push_notification(crate::failure(trf("Could not create the folder for threads: {error}", &[&error])), cx);
+      window.push_notification(crate::failure(trf("navigatorCouldNotCreateTheFolderFor", &[&error])), cx);
       return;
     }
     self.open_composer(folder, window, cx);

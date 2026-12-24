@@ -89,12 +89,12 @@ impl Chat {
   pub(crate) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
-    let name = self.assistant(cx).map_or_else(|| tr("Assistant").to_string(), |assistant| assistant.name);
+    let name = self.assistant(cx).map_or_else(|| tr("sessionAssistant").to_string(), |assistant| assistant.name);
     // The assistant's own logo, in its accent color; a generic mark when it has none.
     let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
     let model = self.conversation.reported_model.as_str();
     // Who answers, and under the name which model and how much of its context is taken.
-    let taken = (window > 0).then(|| trf("{} of {}", &[&thousands(used), &thousands(window)]));
+    let taken = (window > 0).then(|| trf("commonOf", &[&thousands(used), &thousands(window)]));
     let under: Vec<String> = [Some(model_name(model)).filter(|model| !model.is_empty()), taken].into_iter().flatten().collect();
     let tint = cx.theme().warning;
     let head = h_flex().gap_2p5().items_center().child(icon_tile(logo, Some(tint), &colors(cx))).child(
@@ -105,8 +105,8 @@ impl Chat {
     );
     let context = (window > 0).then(|| {
       let percent = (used.saturating_mul(100) / window).min(100);
-      let detail = trf("{} tokens left", &[&thousands(window.saturating_sub(used))]);
-      Self::meter("context-used", tr("Context"), percent, Self::meter_tint(percent, cx), detail, cx)
+      let detail = trf("sessionTokensLeft", &[&thousands(window.saturating_sub(used))]);
+      Self::meter("context-used", tr("sessionContext"), percent, Self::meter_tint(percent, cx), detail, cx)
     });
     v_flex().w_full().p_3().gap_2().child(head).children(context)
   }
