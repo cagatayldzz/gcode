@@ -941,6 +941,11 @@ impl PanelPage {
     let observer = cx.observe(&view, |_, _, cx| cx.notify());
     Self { view, _observer: observer }
   }
+
+  /// Have the panel read its lists again, because something outside it changed them.
+  pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+    self.view.update(cx, |view, cx| view.send_event(Event::Click("refresh".into()), cx));
+  }
 }
 
 impl Render for PanelPage {

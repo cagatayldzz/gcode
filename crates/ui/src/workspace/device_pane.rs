@@ -359,10 +359,18 @@ impl Workspace {
     let second = self.device_split && self.device_screen.is_some();
     let screen = cx.new(|cx| crate::device_screen::DeviceScreen::new(id, name, detail, window, cx));
     // The screen says when the device was turned off, the pane closed or a second one asked for; the window follows.
-    let subscription = cx.subscribe(&screen, |this, screen, event: &crate::device_screen::DeviceScreenEvent, cx| {
+    let subscription = cx.subscribe_in(&screen, window, |this, screen, event: &crate::device_screen::DeviceScreenEvent, window, cx| {
       use crate::device_screen::DeviceScreenEvent as Said;
+      // The list of devices and the screens show one state: what a screen changed is read again by the list.
+      if matches!(event, Said::Started | Said::Back) {
+        if let Some(page) = this.device_page() {
+          page.update(cx, |page, cx| page.reload(cx));
+        }
+      }
       match event {
         Said::Split => this.device_split = !this.device_split,
+        Said::Started => {}
+        Said::Log { command, title } => this.open_device_log(command.clone(), title.clone(), window, cx),
         Said::Back | Said::Close => {
           if matches!(event, Said::Close) {
             this.device_pane = false;

@@ -23,6 +23,6 @@ A started device is drawn in the pane, and two can stand side by side.
   installs.
 - Rotating an iOS simulator asks once for the macOS Accessibility permission.
 - You can record the screen (Android ends a recording after three minutes).
-- The **More** menu installs an app (a simulator `.app` or an `.apk`) and opens a deep link.
+- The **More** menu installs an app (a simulator `.app` or an `.apk`), opens a deep link and shows the device log in a terminal tab.
 
 While an iOS simulator is shown, background services such as search and Siri are stopped until you turn it off.

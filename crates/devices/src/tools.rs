@@ -55,6 +55,13 @@ impl Simctl {
     }
   }
 
+  /// The program and arguments that print the device's log as it is written, to run in a terminal.
+  pub fn log_command(&self, id: &str) -> Result<(String, Vec<String>), String> {
+    check_id(id)?;
+    let args = ["simctl", "spawn", id, "log", "stream", "--style", "compact"].map(str::to_owned);
+    Ok((self.program.to_string_lossy().into_owned(), args.into()))
+  }
+
   /// Opens a link on the device, as tapping it would.
   pub fn open_link(&self, id: &str, link: &str) -> Result<(), String> {
     check_id(id)?;
@@ -112,6 +119,13 @@ impl Android {
     let answer = String::from_utf8_lossy(&within(&mut command, SHORT, None).ok()?).trim().to_owned();
     let plain = !answer.is_empty() && answer.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
     plain.then_some(answer)
+  }
+
+  /// The program and arguments that print the device's log as it is written, to run in a terminal. It starts with the last lines,
+  /// not the whole buffer.
+  pub fn log_command(&self, serial: &str) -> (String, Vec<String>) {
+    let args = ["-s", serial, "logcat", "-v", "color", "-T", "200"].map(str::to_owned);
+    (self.adb.to_string_lossy().into_owned(), args.into())
   }
 
   /// Opens a link on the device, as tapping it would.
@@ -201,6 +215,14 @@ impl Device {
     match self {
       Device::Ios { tool, id, .. } => tool.install(id, path),
       Device::Android { tool, serial } => tool.install(serial, path),
+    }
+  }
+
+  /// The command that follows the device's log.
+  pub fn log_command(&self) -> Result<(String, Vec<String>), String> {
+    match self {
+      Device::Ios { tool, id, .. } => tool.log_command(id),
+      Device::Android { tool, serial } => Ok(tool.log_command(serial)),
     }
   }
 

@@ -134,7 +134,9 @@ Starting a device says what it is doing and can be cancelled, which ends only an
 runs already is used as it is. A failed start tells the emulator's own reason. Running devices can be restarted or turned off, and the
 devices the user made are never reconfigured.
 
-A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side.
+A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side. Its **More** menu
+follows the device log (`logcat`, or `log stream` on a simulator) in a terminal tab, and the list reads the devices again when a screen
+starts or turns one off.
 
 - **Android** runs without a window, sound, boot animation, cameras or metrics, drawn by the Mac's GPU, with its screen made 720
   pixels wide (same size in dots; `-skin` and a density property, nothing written to the virtual device) and its own quick-start

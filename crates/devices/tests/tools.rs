@@ -89,3 +89,14 @@ fn a_simulator_recording_is_the_file_the_tool_wrote() {
   }
   assert!(recording.finish().unwrap().is_file());
 }
+
+#[test]
+fn the_log_of_a_device_is_followed_with_a_fixed_command() {
+  let (folder, android) = sdk();
+  let (program, args) = android.log_command("emulator-5554");
+  assert_eq!(program, folder.path().join("platform-tools/adb").to_string_lossy());
+  assert_eq!(args, ["-s", "emulator-5554", "logcat", "-v", "color", "-T", "200"]);
+  let simctl = Simctl::with_program("xcrun");
+  assert_eq!(simctl.log_command(ID).unwrap().1, ["simctl", "spawn", ID, "log", "stream", "--style", "compact"]);
+  assert!(simctl.log_command("--all").is_err());
+}

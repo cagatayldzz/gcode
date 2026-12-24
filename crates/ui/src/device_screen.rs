@@ -67,6 +67,10 @@ pub(crate) enum DeviceScreenEvent {
   Close,
   /// The user wants a second device beside this one, or one alone again.
   Split,
+  /// The device started, so the list of devices is out of date.
+  Started,
+  /// The user wants to follow the device's log: the command that prints it, and a name for where it is shown.
+  Log { command: (String, Vec<String>), title: SharedString },
 }
 
 /// Where the screen is in its life.
@@ -210,6 +214,7 @@ impl DeviceScreen {
         cx.background_executor().spawn(async move { (device.appearance(), device.text_size()) }).await
       };
       let alive = this.update(cx, |this, cx| {
+        cx.emit(DeviceScreenEvent::Started);
         this.phase = Phase::Live;
         this.device = Some(device.clone());
         if let Ok(appearance) = look.0 {
@@ -424,6 +429,15 @@ impl DeviceScreen {
     });
     let focus = input.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));
+  }
+
+  /// Asks the window to show the device's log as it is written.
+  fn show_log(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(device) = &self.device else { return };
+    match device.log_command() {
+      Ok(command) => cx.emit(DeviceScreenEvent::Log { command, title: format!("Log · {}", self.name).into() }),
+      Err(message) => window.push_notification(crate::failure(message), cx),
+    }
   }
 
   /// Starts a recording, or stops the one under way and keeps its video where the user chooses.
@@ -649,7 +663,7 @@ impl Render for DeviceScreen {
       }))
       .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").native_dropdown_menu(move |menu, _, _| {
         let (off, back, again) = (off.clone(), back.clone(), again.clone());
-        let (install, link) = (tools.clone(), tools.clone());
+        let (install, link, log) = (tools.clone(), tools.clone(), tools.clone());
         menu
           .item(
             PopupMenuItem::new("Install app…")
@@ -660,6 +674,11 @@ impl Render for DeviceScreen {
             PopupMenuItem::new("Open link…")
               .icon(Icon::empty().path("icons/link.svg"))
               .on_click(move |_, window, cx| link.update(cx, |this, cx| this.ask_link(window, cx))),
+          )
+          .item(
+            PopupMenuItem::new("Show device log")
+              .icon(Icon::empty().path("icons/terminal.svg"))
+              .on_click(move |_, window, cx| log.update(cx, |this, cx| this.show_log(window, cx))),
           )
           .separator()
           .item(
