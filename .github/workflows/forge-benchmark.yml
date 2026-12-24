@@ -52,7 +52,7 @@ jobs:
         run: |
           status=0
           for tool in cargo forge; do
-            if BUILD_TOOL="$tool" bash scripts/ci/test-workspace.sh core test >"forge-results/tests-$tool.log" 2>&1; then
+            if BUILD_TOOL="$tool" CARGO_TARGET_DIR="target/tests-$tool" bash scripts/ci/test-workspace.sh core test >"forge-results/tests-$tool.log" 2>&1; then
               echo "Core tests with $tool: passed." | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "Core tests with $tool: **failed**." | tee -a "$GITHUB_STEP_SUMMARY"

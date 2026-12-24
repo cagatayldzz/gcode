@@ -163,3 +163,40 @@ A limit that remains: GitHub scopes caches by branch, but any workflow running o
 this prefix. That is acceptable only because no release restores it.
 
 **Results: none yet.** The workflow has not been run, so no hit rate or time is known.
+
+## Opt-in build backend
+
+`scripts/build/executable.sh`, which `scripts/build/app.sh` builds with, has two backends:
+
+```sh
+bash scripts/build/app.sh release --build                       # cargo and LLVM, the default
+BUILD_BACKEND=forge bash scripts/build/app.sh release --build   # Forge, where allowed
+```
+
+With `BUILD_BACKEND=forge` it uses Forge only when the machine's target is listed in `scripts/ci/forge/validated-targets` and the
+installed `forge` is the pinned release. Otherwise, and when the Forge build fails, it builds with `cargo` and the log says
+which compiler was used and why. Forge builds into `target/forge`, so the two never share a target directory.
+
+**The list of validated targets is empty**, so today `BUILD_BACKEND=forge` always ends in a standard build. The validation
+workflow sets `FORGE_VALIDATION=1`, which allows an unlisted target and fails instead of falling back. The pinned distribution is
+verified by `scripts/ci/forge/install.sh` (SHA-256 and signature).
+
+The release workflow is not changed and does not set the variable: its build job holds the signing secrets, and its
+checksums, signature, provenance, updater and packaging steps stay as they are.
+
+### Before a release candidate with Forge
+
+1. A target passes the validation workflow and the adoption thresholds in two benchmark runs; add it to `validated-targets`.
+2. Decide how Forge is kept away from signing secrets (build in a job without them, sign the finished bundle in another).
+3. Add an input to the release workflow that is off by default and marks the release as a candidate (a draft or pre-release).
+
+### Rollback
+
+Unset `BUILD_BACKEND`, or remove the target from `validated-targets`: the next build is cargo's. A published release is never
+replaced; a bad one is followed by a new standard release, which installed apps take as an ordinary update.
+
+### Criteria for a default switch
+
+Not before all of these: several published release candidates built with Forge without a defect traced to the compiler;
+thresholds still met on the current toolchain; Developer ID signing, notarization and a self-update verified for macOS; a Forge
+release for each Rust toolchain the project moves to; and a decision recorded here.

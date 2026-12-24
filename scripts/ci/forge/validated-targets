@@ -1,0 +1,2 @@
+# The Rust targets for which a Forge build has passed every release gate and adoption threshold of docs/forge.md, one per line.
+# BUILD_BACKEND=forge uses Forge only for these. None has passed yet.

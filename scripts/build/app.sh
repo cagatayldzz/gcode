@@ -96,11 +96,8 @@ SVG
 
 # Build the binary. The running development app removes the old build output, so a build does not wait for it.
 compile() {
-  local profile_flags=()
-  [[ "$configuration" == release ]] && profile_flags=(--release)
-
-  # BUILD_TOOL=forge is for the experimental validation workflow only (docs/forge.md); everything else builds with cargo.
-  "${BUILD_TOOL:-cargo}" build --locked ${profile_flags[@]+"${profile_flags[@]}"} -p ws-desktop
+  # BUILD_BACKEND chooses the compiler; without it this is a cargo build (scripts/build/executable.sh).
+  bash "$project_dir/scripts/build/executable.sh" "$configuration"
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.

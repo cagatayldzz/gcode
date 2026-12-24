@@ -52,9 +52,9 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            BUILD_TOOL=forge bash scripts/build/app.sh release --build 2>&1 | tee forge-build.log
+            BUILD_BACKEND=forge FORGE_VALIDATION=1 bash scripts/build/app.sh release --build 2>&1 | tee forge-build.log
           else
-            forge build --locked --release -p ws-desktop 2>&1 | tee forge-build.log
+            BUILD_BACKEND=forge FORGE_VALIDATION=1 bash scripts/build/executable.sh release 2>&1 | tee forge-build.log
           fi
           bash scripts/ci/forge/report-fallbacks.sh forge-build.log >>"$GITHUB_STEP_SUMMARY"
           bash scripts/release/release.sh package
@@ -92,6 +92,7 @@ jobs:
         shell: bash
         env:
           BUILD_TOOL: forge
+          CARGO_TARGET_DIR: target/forge
           CI_CARGO_FLAGS: --locked --release
         run: bash scripts/ci/test-workspace.sh ${{ matrix.scope }}
 
@@ -100,7 +101,7 @@ jobs:
         shell: bash
         run: |
           cargo bench --locked -p ws-ui --bench performance | tee benchmarks-standard.csv
-          forge bench --locked -p ws-ui --bench performance | tee benchmarks-forge.csv
+          forge bench --locked -p ws-ui --bench performance --target-dir target/forge | tee benchmarks-forge.csv
           bash scripts/ci/forge/compare-benchmarks.sh benchmarks-standard.csv benchmarks-forge.csv | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
