@@ -1,6 +1,7 @@
 //! Persistent state for the app, stored under `~/Library/Application Support/<name>`.
 
 mod agents;
+mod attachments;
 mod backup;
 mod backup_data;
 mod backup_extras;
@@ -36,6 +37,7 @@ mod trust;
 mod window;
 
 pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, Every, RunOutcome};
+pub use attachments::{attachments_named_in, remove_old_attachments, remove_unreferenced_attachments, UNUSED_ATTACHMENT_AGE};
 pub use backup::{
   is_valid_name as is_backup_section_name, split_name, Archive, Manifest, ProfileEntry, SectionInfo, Verification,
   FORMAT_VERSION as BACKUP_FORMAT_VERSION, KNOWN_KINDS, MAX_ARCHIVE_BYTES, MAX_SECTIONS, SECRETS_SECTION,

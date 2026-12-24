@@ -76,6 +76,14 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     ws_hosting::warm_secrets(crate::secrets_list::secrets_path());
     // Accounts that other profiles added for themselves become everybody's before any profile is read.
     gather_agent_accounts(cx);
+    // Copies nothing names any more are cleared away once per start.
+    cx.background_executor()
+      .spawn(async {
+        if let Err(error) = ws_storage::remove_old_attachments(&ws_storage::data_dir(), ws_storage::UNUSED_ATTACHMENT_AGE) {
+          ws_activity::error("attachments", || format!("unused attachments were not removed: {error}"));
+        }
+      })
+      .detach();
   }
   // Keep simulator accounts in a separate keychain namespace as well as separate files.
   let simulated = ws_simulations::is_active(cx);

@@ -278,12 +278,23 @@ impl Workspace {
   /// Ends a conversation's process and deletes its file.
   fn remove_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let id = chat.read(cx).conversation.id.clone();
+    // Read before the file goes: it says which attached copies may go with it.
+    let saved = std::fs::read_to_string(conversations_dir().join(format!("{id}.json"))).unwrap_or_default();
     if let Err(error) = remove(&conversations_dir(), &id) {
       window.push_notification(crate::failure(format!("Could not delete the conversation: {error}")), cx);
       return;
     }
     let relay = chat.read(cx).relay_folder(cx);
     chat.update(cx, |chat, _| chat.end_process());
+    cx.background_executor()
+      .spawn(async move {
+        let data = ws_storage::data_dir();
+        let named = ws_storage::attachments_named_in(&data, &saved);
+        if let Err(error) = ws_storage::remove_unreferenced_attachments(&data, named) {
+          ws_activity::error("attachments", || format!("the attachments of the deleted conversation were kept: {error}"));
+        }
+      })
+      .detach();
     // The output of its runs goes with the conversation; a relay that is still ending only costs the empty folder.
     if let Some(folder) = relay {
       let _ = std::fs::remove_dir_all(folder);
