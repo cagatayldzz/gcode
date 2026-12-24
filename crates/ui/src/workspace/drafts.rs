@@ -201,7 +201,6 @@ impl Workspace {
         project: project.map(Project::name).unwrap_or_default().into(),
         title: draft.title().into(),
         program: assistant.map_or_else(|| draft.assistant.clone(), |assistant| assistant.program.clone()).into(),
-        icon: assistant.and_then(|assistant| assistant.icon.clone()),
         state: SessionState::Idle,
         status: Status::Draft,
         conflicted: false,
