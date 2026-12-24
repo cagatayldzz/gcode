@@ -62,7 +62,8 @@ impl SettingsWindow {
         cx,
       )],
     );
-    let history = card(&palette, vec![row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette)]);
+    let history =
+      card(&palette, vec![row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette)]);
     v_flex().gap_8().child(section("Shell", shell)).child(section("History", history))
   }
 
