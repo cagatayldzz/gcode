@@ -2890,5 +2890,7 @@
   "sideDiffStage": "Stage",
   "sideDiffUnstage": "Unstage",
   "sideDiffNoStaged": "No staged changes.",
-  "sideDiffNoUnstaged": "No unstaged changes."
+  "sideDiffNoUnstaged": "No unstaged changes.",
+  "issueStagesNotMoved": "Could not move issue #{issue} to {status}: {error}",
+  "issueStagesNotLinked": "Branch {branch} was not linked to issue #{issue}: {error}"
 }

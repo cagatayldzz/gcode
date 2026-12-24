@@ -92,6 +92,14 @@ pub struct WorkBranch {
   pub aside: bool,
 }
 
+/// How far the work on the issue a conversation was started from has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IssueStage {
+  InProgress,
+  InReview,
+  Done,
+}
+
 /// The tools that write a file; their one-line summary is the file's path.
 const WRITERS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 
@@ -243,6 +251,8 @@ pub struct Conversation {
   pub touched: Vec<PathBuf>,
   /// Its files (absolute) with changes that are not on its branch yet. `None` before anybody kept count: then it is all of them.
   pub loose: Option<Vec<PathBuf>>,
+  /// The stage its issue was last moved to; `None` until its work on an issue began.
+  pub issue_stage: Option<IssueStage>,
   /// The status versions before saved, which the user could choose. It is only read, to tell work they had merged.
   #[serde(rename = "status", skip_serializing)]
   pub earlier_status: Option<String>,
@@ -478,6 +488,39 @@ impl Conversation {
     } else {
       Status::Chat
     }
+  }
+
+  /// Whether its first message names an issue. Cheap, so it can be asked before the repository is read for [`linked_issue`].
+  pub fn names_issue(&self) -> bool {
+    let first = self.items.iter().find_map(|item| match item {
+      Item::User { text, .. } => Some(text),
+      _ => None,
+    });
+    first.is_some_and(|text| text.lines().any(|line| line.starts_with("Issue #")))
+  }
+
+  /// The stage its issue is to be moved to now; `None` while the issue is where it belongs.
+  pub fn next_issue_stage(&self) -> Option<IssueStage> {
+    // A delegated task is a part of its parent's work, which is what the issue follows.
+    if self.parent.is_some() || !self.names_issue() {
+      return None;
+    }
+    let status = self.board_status();
+    let next = match (self.issue_stage, status) {
+      // Only a turn at work starts the tracking, so that opening the app moves no issue of an old conversation. A follow-up to
+      // merged work must not reopen its issue unless it changes code.
+      (None, Status::Working | Status::Approval) if !self.branch.as_ref().is_some_and(|branch| branch.merged) => IssueStage::InProgress,
+      (None, _) => return None,
+      // New code, also a fix after the review, is work in progress again.
+      (_, Status::Changed) => IssueStage::InProgress,
+      (_, Status::PullRequest) if self.open_branch().is_some_and(|branch| branch.pull_request.is_some()) => IssueStage::InReview,
+      // Finished means merged through a pull request: discarded work also ends as done.
+      (_, Status::Done) if !self.discarded && self.branch.as_ref().is_some_and(|branch| branch.merged && branch.pull_request.is_some()) => {
+        IssueStage::Done
+      }
+      _ => return None,
+    };
+    (self.issue_stage != Some(next)).then_some(next)
   }
 
   /// Whether it ever changed code: that was noted when its work stopped waiting, it has a branch, or its commands or writing

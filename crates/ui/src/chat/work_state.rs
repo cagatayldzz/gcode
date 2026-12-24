@@ -52,6 +52,12 @@ impl Chat {
     }
   }
 
+  /// Remembers the stage its issue was moved to.
+  pub fn set_issue_stage(&mut self, stage: ws_conversation::IssueStage, cx: &mut Context<Self>) {
+    self.conversation.issue_stage = Some(stage);
+    self.changed(cx);
+  }
+
   /// The work is merged, or there was none: nothing waits any longer.
   pub fn settle(&mut self, cx: &mut Context<Self>) {
     self.conversation.settle();

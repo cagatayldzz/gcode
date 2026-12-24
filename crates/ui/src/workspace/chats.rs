@@ -185,6 +185,8 @@ impl Workspace {
       }
     });
     self._chat_subscriptions.push(subscription);
+    // The issue a conversation was started from follows every change of its work.
+    self._chat_subscriptions.push(cx.observe_in(&chat, window, |this, chat, window, cx| this.report_issue_stage(chat, window, cx)));
     self.chats.push(chat.clone());
     // A turn an update left running goes on here.
     chat.update(cx, |chat, cx| chat.resume(cx));

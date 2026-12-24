@@ -1,0 +1,7 @@
+mutation LinkIssueBranch($issue: ID!, $branch: String!, $commit: GitObjectID!) {
+  createLinkedBranch(input: {issueId: $issue, name: $branch, oid: $commit}) {
+    linkedBranch {
+      id
+    }
+  }
+}

@@ -394,7 +394,9 @@ files the conversation changed since then, after asking; the state before the re
 removed with the conversation. A folder outside Git has no checkpoints.
 
 A conversation started from an issue (*Send to agent* in Code Review) names it in its first message, and the pull request
-opened from it ends with `Closes #N`. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
+opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the
+first turn starts and again when new code waits, *In review* once the pull request is open, *Done* when it is merged. The stage last
+sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
 
 A task delegated from a conversation (thread details, *Tasks*) is a conversation with a `parent`. It works in a detached worktree
 under `worktrees/<id>`, made from a checkpoint of the parent's files, so it cannot write where the parent or another task writes.
