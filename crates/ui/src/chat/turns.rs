@@ -634,7 +634,7 @@ impl Chat {
         let tiles = chunk.iter().map(|(index, path)| {
           let open = self.open_attachment(path.clone(), cx);
           let number = numbered.then(|| crate::attachment_view::number_badge(index + 1));
-          div()
+          let tile = div()
             .relative()
             .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
             .test_support()
@@ -645,7 +645,8 @@ impl Chat {
             .cursor_pointer()
             .child(crate::attachment_view::Preview::new(path.clone()).framed())
             .children(number)
-            .on_click(move |event, window, cx| open(event, window, cx))
+            .on_click(move |event, window, cx| open(event, window, cx));
+          self.with_picture_menu(tile, path, true, cx)
         });
         h_flex().id(SharedString::from(format!("chat-sent-{at}-row-{row}"))).gap_px().bg(palette.border).children(tiles).into_any_element()
       })

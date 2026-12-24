@@ -1589,7 +1589,7 @@
   "There is no commit to amend.": "Düzeltilecek commit yok.",
   "{} rules": "{} kural",
   "Added {what} to .gitignore.": "{what} .gitignore'a eklendi.",
-  "Open a conversation to attach the screenshot.": "Ekran görüntüsünü eklemek için bir konuşma açın.",
+  "Open a conversation to attach the picture.": "Resmi eklemek için bir konuşma açın.",
   "Close the tab": "Sekmeyi kapat",
   "Open in this pane": "Bu bölmede aç",
   "Diff": "Fark",
@@ -2457,7 +2457,8 @@
   "A project you did not write can run anything on this computer.": "Sizin yazmadığınız bir proje bu bilgisayarda her şeyi çalıştırabilir.",
   "Git uses your connected account for it, and secrets are still shared only where you allow them.": "Git onun için bağlı hesabınızı kullanır; sırlar yine yalnızca izin verdiğiniz yerde paylaşılır.",
   "Usage": "Kullanım",
-  "5h limit {}%": "5 sa sınırı %{}",
+  "5h": "5 sa",
+  "1w": "1 hf",
   "Close settings": "Ayarları kapat",
   "The project will open when the clone is complete.": "Klonlama bitince proje açılacak.",
   "Git status unavailable": "Git durumu kullanılamıyor",
@@ -2870,5 +2871,12 @@
   "Writes who last changed the line with the cursor, and when, after its text.": "İmlecin bulunduğu satırı en son kimin, ne zaman değiştirdiğini metnin sonuna yazar.",
   "Keeps the lines that open the current function or block in sight above the text. Off for large files.": "Geçerli işlevi ya da bloğu açan satırları metnin üstünde görünür tutar. Büyük dosyalarda kapalıdır.",
   "Shows a grip at the top of the terminal panel. Drag it onto Full area, Below the editor or Right of the editor to move the panel. The Layout commands work without it.": "Terminal panelinin üstünde bir tutamaç gösterir. Paneli taşımak için Tüm alan, Düzenleyicinin altında ya da Düzenleyicinin sağında üzerine sürükleyin. Düzen komutları onsuz da çalışır.",
-  "The assistant did not answer, so it was ended.": "Asistan yanıt vermediği için sonlandırıldı."
+  "The assistant did not answer, so it was ended.": "Asistan yanıt vermediği için sonlandırıldı.",
+  "Copy Image": "Görseli kopyala",
+  "Download a Copy": "Bir kopyasını indir",
+  "Open Image in New Tab": "Görseli yeni sekmede aç",
+  "Add to Chat": "Sohbete ekle",
+  "This kind of picture cannot be copied.": "Bu tür görsel kopyalanamıyor.",
+  "Could not copy the picture: {}": "Görsel kopyalanamadı: {}",
+  "Could not save the picture: {}": "Görsel kaydedilemedi: {}"
 }

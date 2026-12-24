@@ -81,7 +81,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The row under the search field: the project and status filters at the left, the alert about the 5-hour limit in the middle, the usage and new-thread buttons at the right.
+  /// The row under the usage card: the project and status filters at the left, the new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -91,12 +91,9 @@ impl Workspace {
       .tooltip(tr("New thread (⇧⌘O)"))
       .accessibility_label(tr("New thread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
-    // The two icons share one group, so that they stay together at the right edge.
-    let actions = h_flex().flex_none().items_center().gap_1().child(self.render_usage_button(cx)).child(new_thread);
     // The two filters stay together at the left edge.
     let filters = h_flex().flex_none().items_center().gap_1().child(self.render_project_filter(true, cx)).child(self.render_status_filter(cx));
-    // The alert takes the room between the two groups and gives way first in a narrow column.
-    h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).children(self.render_limit_alert(cx)).child(actions)
+    h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).child(new_thread)
   }
 
   /// The button beside the project filter: a panel of boxes, one per status, each with how many threads of the list stand in it. Any
@@ -171,7 +168,7 @@ impl Workspace {
     })
   }
 
-  /// The search field, with the project filter under it.
+  /// The search field, with the usage card under it.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     // The shared soft field, with the magnifier inside it.
@@ -179,8 +176,12 @@ impl Workspace {
       .flex_1()
       .min_w_0()
       .child(crate::components::soft_input(&self.navigator_search, cx).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted)));
-    // The search row, and under it the project the cards are limited to.
-    v_flex().flex_none().gap_2().child(h_flex().flex_none().px_3().gap_1().items_center().child(search))
+    // The search row, and under it the account in use and its limits.
+    v_flex()
+      .flex_none()
+      .gap_2()
+      .child(h_flex().flex_none().px_3().gap_1().items_center().child(search))
+      .child(div().flex_none().px_3().child(self.render_usage_card(cx)))
   }
 
   /// The button that opens the project menu, in two forms: the wide one of the title band (`compact` off), with the chosen projects'

@@ -234,6 +234,8 @@ pub struct Conversation {
   pub updated: u64,
   /// The assistant changed code that was not merged yet.
   pub changed: bool,
+  /// It changed code at some time. It is noted when work stops waiting, so that a finished conversation is not read as talk.
+  pub coded: bool,
   /// Files that changed while its commands ran, which no writing tool named.
   pub touched: Vec<PathBuf>,
   /// Its files (absolute) with changes that are not on its branch yet. `None` before anybody kept count: then it is all of them.
@@ -355,6 +357,7 @@ impl Conversation {
     } else if let Some(branch) = &mut self.branch {
       branch.merged = true;
     }
+    self.note_coded();
     self.changed = false;
     self.touched.clear();
     self.loose = Some(Vec::new());
@@ -469,11 +472,12 @@ impl Conversation {
     }
   }
 
-  /// Whether it ever changed code: it has a branch, or files its commands or writing tools changed in its folder. Merged work
-  /// keeps its branch and written files stay in the transcript, so this holds after nothing waits any longer.
+  /// Whether it ever changed code: that was noted when its work stopped waiting, it has a branch, or its commands or writing
+  /// tools changed files in its folder.
   fn worked_on_code(&self) -> bool {
     // The transcript is looked through last, and without collecting, since the status is asked for on every frame.
-    self.branch.is_some()
+    self.coded
+      || self.branch.is_some()
       || !self.touched.is_empty()
       || self.items.iter().any(|item| match item {
         Item::Tool { name, summary, output: Some(_), failed: false, .. } => {
@@ -505,6 +509,7 @@ impl Conversation {
       branch.pushed = true;
     }
     if !self.working {
+      self.note_coded();
       self.changed = false;
       self.loose = Some(Vec::new());
     }
@@ -517,10 +522,16 @@ impl Conversation {
       branch.merged = true;
     }
     if !self.working {
+      self.note_coded();
       self.changed = false;
       self.touched.clear();
       self.loose = Some(Vec::new());
     }
+  }
+
+  /// Remembers that there was work, before what shows it is cleared: without a branch nothing else may be left to tell.
+  fn note_coded(&mut self) {
+    self.coded |= self.changed || !self.touched.is_empty();
   }
 
   /// The files with changes that are not on its branch yet.
