@@ -142,3 +142,14 @@ fn groups_scripts_by_source_and_shared_prefix() {
     ]
   );
 }
+
+/// A project with a dev container definition offers to start it and to open a shell in it.
+#[test]
+fn a_dev_container_definition_offers_to_start_and_enter_it() {
+  let dir = tempfile::tempdir().unwrap();
+  assert!(discover(dir.path()).unwrap().is_empty());
+  fs::create_dir(dir.path().join(".devcontainer")).unwrap();
+  fs::write(dir.path().join(".devcontainer/devcontainer.json"), "{}").unwrap();
+  let commands: Vec<String> = discover(dir.path()).unwrap().iter().map(|script| script.command()).collect();
+  assert_eq!(commands, ["devcontainer exec --workspace-folder . sh", "devcontainer up --workspace-folder ."]);
+}

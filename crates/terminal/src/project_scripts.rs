@@ -142,6 +142,18 @@ pub fn discover(root: &Path) -> Result<Vec<Script>, String> {
     }));
     break;
   }
+  // A dev container is started and entered with the Dev Containers command line tool, which reads the definition itself.
+  if [".devcontainer/devcontainer.json", ".devcontainer.json"].iter().any(|definition| root.join(definition).is_file()) {
+    scripts.extend([("up", &["up"][..]), ("shell", &["exec"][..])].into_iter().map(|(name, verb)| {
+      let mut arguments: Vec<String> = verb.iter().map(|word| word.to_string()).collect();
+      arguments.extend(["--workspace-folder".into(), ".".into()]);
+      // The shell is the command `exec` runs inside the container.
+      if name == "shell" {
+        arguments.push("sh".into());
+      }
+      Script { source: "devcontainer.json", name: name.into(), program: "devcontainer", arguments, body: None }
+    }));
+  }
   scripts.sort_by(|left, right| (left.source, &left.name).cmp(&(right.source, &right.name)));
   Ok(scripts)
 }
