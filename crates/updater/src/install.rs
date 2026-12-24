@@ -118,7 +118,7 @@ fn stage(release: &Release, current_app: &Path, directory: &Path, on_stage: &mut
   }
 
   on_stage(Stage::Verifying);
-  // A build that knows the publisher's key requires the signature on every system.
+  // A build that knows the publisher's key requires the signature on every system: see `check_listing`.
   let signature = match (RELEASE_KEY, &release.signature_url) {
     (Some(_), Some(url)) => match get(url)? {
       (200, body) => Some(body),
@@ -133,9 +133,7 @@ fn stage(release: &Release, current_app: &Path, directory: &Path, on_stage: &mut
     };
     return verify_portable(release, directory, &listing, &signature, key);
   }
-  if let (Some(key), Some(signature)) = (RELEASE_KEY, signature) {
-    verify_signature(key, listing.as_bytes(), &signature)?;
-  }
+  check_listing(RELEASE_KEY, listing.as_bytes(), signature.as_deref())?;
   verify_download(release, current_app, directory, &listing)
 }
 
@@ -166,6 +164,14 @@ pub fn verify_download(release: &Release, current_app: &Path, directory: &Path, 
 
 /// The developer team that releases are signed by, built into the release build from the signing secrets.
 const RELEASE_TEAM: Option<&str> = option_env!("UPDATE_TEAM_ID");
+
+/// Refuses a checksum list that is not signed by the publisher, when the build knows the publisher's key. A build without a key
+/// accepts any list here; on macOS the code signature of the app is checked after it, and elsewhere such a build does not update.
+pub fn check_listing(public_key: Option<&str>, listing: &[u8], signature: Option<&str>) -> Result<(), UpdateError> {
+  let Some(key) = public_key else { return Ok(()) };
+  let signature = signature.ok_or_else(|| UpdateError::new("The release is not signed with the publisher's key."))?;
+  verify_signature(key, listing, signature)
+}
 
 /// Requires the update to be signed by the expected team: the one built into this app, or else the one that signed the installed
 /// app. With neither there is nothing to compare with, and an update is refused rather than trusted.
