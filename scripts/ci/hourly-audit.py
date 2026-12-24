@@ -95,7 +95,7 @@ def collect_findings():
         findings.append(make_finding(
             "git-whitespace", "P3", "enhancement", "Repository: fix whitespace errors in main",
             "Committed whitespace errors can create avoidable diffs and parser problems.",
-            f"Commit: {sha}\\n\\n{output[:1500]}",
+            f"Commit: {sha}\n\n{output[:1500]}",
             ["Correct the reported lines.", "Add or improve automated whitespace validation."],
             "The main checkout passes git whitespace checks.",
         ))
@@ -203,7 +203,7 @@ def main():
             "title": finding["title"], "body": body, "labels": tags,
         })
         created += 1
-    report = f"### Hourly audit\\n- Findings: {len(findings)}\\n- Created: {created}\\n- Skipped: {skipped}\\n"
+    report = f"### Hourly audit\n- Findings: {len(findings)}\n- Created: {created}\n- Skipped: {skipped}\n"
     print(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
