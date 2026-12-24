@@ -2157,6 +2157,8 @@
   "Open project: {label}": "Projeyi aç: {label}",
   "Pinned": "Sabitlenmiş",
   "Last 7 days": "Son 7 gün",
+  "Today": "Bugün",
+  "Yesterday": "Dün",
   "Discarded": "Atıldı",
   "Project settings…": "Proje ayarları…",
   "Delete draft": "Taslağı sil",

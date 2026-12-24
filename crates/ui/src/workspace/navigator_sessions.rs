@@ -3,7 +3,6 @@
 
 use super::activity::{Session, Target};
 use super::*;
-use crate::components::status_look;
 use crate::components::KeyboardStop as _;
 use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
@@ -363,7 +362,7 @@ impl Workspace {
     cards
   }
 
-  /// One session: the icon of its status and its title, over its project, pull request and branch, each with its icon. On hover a
+  /// One session: the logo of its assistant and its title, over its project, pull request and branch, each with its icon. On hover a
   /// card with the details comes up.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
@@ -395,19 +394,15 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, program, icon, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("No project").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
-    // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
-    // icon as the conversation's header. A status tells the rows apart better than the assistant's logo, which most of them share.
-    // The spinner has the color of the Working status, so that it reads as that status.
+    // The mark at the start of the card: the assistant's logo, giving way to a spinner while it works and to a warning while a
+    // permission is asked. The spinner has the color of the Working status, so that it reads as that status.
     let mark = match state {
       SessionState::Working => Spinner::new().xsmall().color(cx.theme().warning).into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
-      SessionState::Done | SessionState::Idle => {
-        let (icon, tint) = status_look(status, conflicted, cx);
-        Icon::empty().path(icon).size_4().text_color(tint).into_any_element()
-      }
+      SessionState::Done | SessionState::Idle => crate::model_card::agent_icon(icon.as_deref(), cx).size_4().into_any_element(),
     };
     // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, or that
     // it waits for the user. How long ago it did anything is told by the headings and the card with the details.

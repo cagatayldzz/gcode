@@ -30,7 +30,7 @@ the tabs of the open files. [How the window is composed](docs/window-layout.md)
 
 | View | What it is for |
 | --- | --- |
-| **Activity** | Every conversation with an assistant, across all projects: what waits for your approval, what is working and what is done. |
+| **Activity** | A new thread, beside every conversation with an assistant across all projects. |
 | **Code** | The folder tree, project-wide search and replace, and the editor with its terminals. |
 | **Git** | Uncommitted changes, branch comparison and history, with the commit box. |
 | **Terminal** | Shells in your home folder that belong to no project. |

@@ -153,7 +153,6 @@ impl Workspace {
 
   /// Opens a file from the Explorer in the editor.
   pub(super) fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    self.activity_open = false;
     self.automations_open = false;
     self.composer = None;
     self.shown_chat = None;
