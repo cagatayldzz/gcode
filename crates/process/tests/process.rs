@@ -57,6 +57,17 @@ fn a_program_that_runs_too_long_is_stopped_with_everything_it_started() {
 }
 
 #[test]
+fn a_helper_that_keeps_the_pipes_open_does_not_hold_up_the_call() {
+  for limit in [Duration::from_secs(1), Duration::from_secs(60)] {
+    let started = Instant::now();
+    let output = run(&script("lingering.sh").timeout(limit), None).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5), "waited {:?}", started.elapsed());
+    assert!(output.success);
+    assert_eq!(output.stdout.trim(), "hi");
+  }
+}
+
+#[test]
 fn a_stop_request_ends_a_running_program() {
   let dir = tempfile::tempdir().unwrap();
   let token = CancelToken::default();
