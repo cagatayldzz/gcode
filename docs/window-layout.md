@@ -64,6 +64,12 @@ a minute) for conversations at **Pull request**, and a push, pull or fetch of th
 branch has, also as a squash or rebase, moves its conversation to **Done**. Without an `origin` the push fails, says so, and the commit stays on the branch.
 A conversation's assistant is told the same when it starts
 (`assets/shared_folder.md`): it keeps the checked-out branch and leaves its work uncommitted for the app. Commit hooks run only for commits to the checked-out branch.
+
+**Discard work…** in a thread's menu takes its work back (`ws-git`'s `discard_work`): its uncommitted changes and those on its branch are
+undone in the folder, file by file, and the branch is deleted. A file whose changes cannot be told apart from other edits stays and is named.
+The checked-out and the main branch are never deleted, merged work is not rewritten, and the branch on `origin` and the pull request are only
+removed when ticked. Before anything changes, what is about to go is kept under `refs/discarded/` in the repository; the thread's transcript
+says how to restore it, and the thread is marked **Discarded** until its next message, which tells the assistant.
 Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.
 Waiting rows have the button of their next approval; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
 choose a waiting row (not in a folded card), `A` approves, `Enter` opens. With nothing waiting a short line says so and offers a new thread.

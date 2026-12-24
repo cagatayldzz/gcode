@@ -1,0 +1,338 @@
+//! Taking back the work of a conversation: a dialog lists what goes, and on confirmation its changes leave the folder and its branch is
+//! deleted. What is on the remote is only touched when the user ticks it. The Git side is `ws_git::discard_work`.
+
+use super::work_branches::{counted, repository_of, settled};
+use super::*;
+use crate::{chat::Chat, connections::credentials_for_repository};
+use gpui_kit::component::dialog::DialogFooter;
+use std::sync::{Arc, Mutex};
+use ws_git::{DiscardPlan, Discarded, ThreadWork};
+
+/// Whether a conversation has work that could be discarded, or that the dialog has something to say about.
+pub(super) fn has_work(chat: &Chat) -> bool {
+  let conversation = &chat.conversation;
+  conversation.unmerged() || !conversation.loose_files().is_empty() || !chat.turn_parts.pending().is_empty() || conversation.branch.is_some()
+}
+
+/// What is read on the interface thread before the folder is looked at.
+struct Inputs {
+  folder: PathBuf,
+  /// What is known without looking at the folder; the branch and the unclear files are completed in the background.
+  work: ThreadWork,
+  /// Its branch that still waits, with whether its commits are on the remote and its pull request.
+  open: Option<ws_conversation::WorkBranch>,
+  /// The branch made for a name the user chose, which no work may have reached.
+  reserved: Option<String>,
+  /// Its branch was merged, so what is in the base stays.
+  merged: bool,
+  /// Its files (absolute) with changes that are not on a branch, known in full or not.
+  loose: Vec<PathBuf>,
+  unclear: Vec<PathBuf>,
+}
+
+/// The inputs with the folder looked at: what to discard and what to tell about it.
+struct Prepared {
+  folder: PathBuf,
+  work: ThreadWork,
+  merged: bool,
+  /// The branch is on `origin` too, under this name.
+  pushed: Option<String>,
+  request: Option<u64>,
+}
+
+impl Inputs {
+  /// Completes the work with what only the repository can say. Reads the folder, so call it off the interface thread.
+  fn prepare(self) -> Result<Prepared, String> {
+    let Self { folder, mut work, open, reserved, mut merged, loose, unclear } = self;
+    let root = settled(&ws_git::repository_root(&folder)?);
+    let relative = |file: &PathBuf| settled(file).strip_prefix(&root).ok().map(Path::to_owned);
+    // A loose file no part speaks of was changed in ways nobody kept track of.
+    let known: std::collections::HashSet<&Path> = work.parts.iter().map(|part| part.file.as_path()).collect();
+    let unknown = loose.iter().filter_map(relative).filter(|file| !known.contains(file.as_path()));
+    let mut files: Vec<PathBuf> = unknown.chain(unclear.iter().filter_map(relative)).collect();
+    files.sort();
+    files.dedup();
+    work.unclear = files;
+    let (mut pushed, mut request) = (None, None);
+    if let Some(open) = open {
+      // Merged on the remote without the app having heard of it: what is in the base is not rewritten.
+      if open.pushed && ws_git::merged_on_remote(&folder, &open.name, &open.base) {
+        merged = true;
+      } else {
+        if open.pushed || open.pull_request.is_some() || ws_git::upstream_remote(&folder, &open.name).is_some() {
+          pushed = Some(open.name.clone());
+        }
+        request = open.pull_request;
+        work.branch = Some((open.name, open.base));
+      }
+    } else if let Some(name) = reserved.filter(|name| ws_git::is_empty_branch(&folder, name)) {
+      work.branch = ws_git::checked_out_branch(&folder).map(|current| (name, current));
+    }
+    Ok(Prepared { folder, work, merged, pushed, request })
+  }
+}
+
+/// The dialog's content: what goes, what stays, and the boxes for what is on the remote.
+struct DiscardChoice {
+  plan: DiscardPlan,
+  merged: bool,
+  pushed: Option<String>,
+  request: Option<u64>,
+  delete_remote: bool,
+  close_request: bool,
+}
+
+impl DiscardChoice {
+  /// Whether there is anything the button would do.
+  fn has_effect(&self) -> bool {
+    !self.plan.files.is_empty() || self.plan.deleted_branch.is_some() || self.pushed.is_some() || self.request.is_some()
+  }
+}
+
+/// A heading with the lines under it, or nothing without any.
+fn section(title: String, lines: &[String]) -> Option<impl IntoElement> {
+  (!lines.is_empty()).then(|| {
+    v_flex().gap_0p5().child(div().font_weight(FontWeight::SEMIBOLD).child(title)).children(lines.iter().map(|line| div().pl_2().child(line.clone())))
+  })
+}
+
+impl Render for DiscardChoice {
+  /// The files, the commits and the branch, then what cannot be taken back by itself.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let warning = cx.theme().warning;
+    let shown = |files: &[PathBuf]| files.iter().map(|file| file.display().to_string()).collect::<Vec<_>>();
+    let plan = &self.plan;
+    let mut notes = Vec::new();
+    if self.merged {
+      notes.push("Work that was merged stays in the base. Revert it from the history if it should be undone.".to_string());
+    }
+    notes.extend(plan.staying.clone());
+    if let Some(branch) = &self.pushed {
+      notes.push(format!("{branch} was pushed to origin. Its commits stay there unless you choose otherwise."));
+    }
+    if !self.has_effect() {
+      notes.push("There is nothing that can be discarded.".to_string());
+    }
+    let delete_remote = self.pushed.clone().map(|branch| {
+      Checkbox::new("discard-delete-remote").label(format!("Also delete {branch} on origin")).checked(self.delete_remote).on_click(cx.listener(
+        |this, checked: &bool, _, cx| {
+          this.delete_remote = *checked;
+          cx.notify();
+        },
+      ))
+    });
+    let close_request = self.request.map(|number| {
+      Checkbox::new("discard-close-request").label(format!("Also close pull request #{number}")).checked(self.close_request).on_click(cx.listener(
+        |this, checked: &bool, _, cx| {
+          this.close_request = *checked;
+          cx.notify();
+        },
+      ))
+    });
+    v_flex()
+      .id("discard-plan")
+      .max_h_80()
+      .overflow_y_scrollbar()
+      .gap_2()
+      .children(section("Changes that are removed".into(), &shown(&plan.files)))
+      .children(section("Left as they are, since other edits cannot be told apart".into(), &shown(&plan.kept)))
+      .children(section(format!("{} deleted", counted(plan.commits.len(), "commit")), &plan.commits))
+      .children(plan.deleted_branch.as_ref().map(|branch| div().child(format!("The branch {branch} is deleted."))))
+      .children(notes.into_iter().map(|note| div().text_color(warning).child(note)))
+      .children(delete_remote)
+      .children(close_request)
+  }
+}
+
+/// What the transcript and the notification say after a discard.
+fn report(discarded: &Discarded) -> String {
+  let done = &discarded.done;
+  let mut text = format!("The work of this thread was discarded: {} restored", counted(done.files.len(), "file"));
+  if let Some(branch) = &done.deleted_branch {
+    text.push_str(&format!(", the branch {branch} deleted"));
+  }
+  text.push('.');
+  if !done.kept.is_empty() {
+    text.push_str(&format!(" Left as they are: {}.", done.kept.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join(", ")));
+  }
+  text.extend(done.staying.iter().map(|staying| format!(" {staying}")));
+  if let Some(restore) = &discarded.restore {
+    text.push_str(&format!("\n\nTo restore what was removed, run in the project:\n{restore}"));
+  }
+  text
+}
+
+// Asking about a discard and carrying it out.
+impl Workspace {
+  /// Gathers what is known about the work of a conversation.
+  fn discard_inputs(&self, chat: &Entity<Chat>, cx: &App) -> Inputs {
+    let shown = chat.read(cx);
+    let conversation = &shown.conversation;
+    let mut work = ThreadWork { parts: shown.turn_parts.pending(), ..ThreadWork::default() };
+    // What others changed in the same folder has to survive.
+    for other in self.chats.iter().filter(|other| *other != chat) {
+      let other = other.read(cx);
+      if other.conversation.folder != conversation.folder {
+        continue;
+      }
+      work.others.extend(other.turn_parts.pending());
+      work.other_branches.extend(other.conversation.open_branch().map(|branch| (branch.name.clone(), branch.base.clone())));
+    }
+    let open = conversation.open_branch().cloned();
+    let reserved = conversation.branch_name.clone().filter(|_| conversation.branch_named && conversation.branch.is_none());
+    Inputs {
+      folder: conversation.folder.clone(),
+      work,
+      open,
+      reserved,
+      merged: conversation.branch.as_ref().is_some_and(|branch| branch.merged),
+      loose: conversation.loose_files(),
+      unclear: shown.unclear.clone(),
+    }
+  }
+
+  /// Reads what discarding the work of a conversation would do, and asks about it.
+  pub(super) fn ask_discard(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    let inputs = self.discard_inputs(&chat, cx);
+    let id = chat.read(cx).conversation.id.clone();
+    self.run_branch_job(
+      id,
+      move || {
+        let prepared = inputs.prepare()?;
+        let plan = ws_git::plan_discard(&prepared.folder, &prepared.work)?;
+        Ok((plan, prepared.merged, prepared.pushed, prepared.request))
+      },
+      move |this, (plan, merged, pushed, request), window, cx| {
+        let choice = cx.new(|_| DiscardChoice { plan, merged, pushed, request, delete_remote: false, close_request: false });
+        this.confirm_discard(chat, choice, window, cx);
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// The dialog before a discard. Cancel is the button Enter presses; the destructive one names what it does.
+  fn confirm_discard(&mut self, chat: Entity<Chat>, choice: Entity<DiscardChoice>, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = cx.entity();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let (workspace, chat, chosen) = (workspace.clone(), chat.clone(), choice.clone());
+      let effect = choice.read(cx).has_effect();
+      let discard = effect.then(|| {
+        Button::new("discard-confirm").label("Discard work").danger().on_click(move |_, window, cx| {
+          window.close_dialog(cx);
+          let (remote, request) = {
+            let choice = chosen.read(cx);
+            (choice.pushed.clone().filter(|_| choice.delete_remote), choice.request.filter(|_| choice.close_request))
+          };
+          workspace.update(cx, |this, cx| this.discard(chat.clone(), remote, request, window, cx));
+        })
+      });
+      let cancel = Button::new("discard-cancel").label(if effect { "Cancel" } else { "Close" }).primary();
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .centered_modal()
+        .title("Discard the work of this thread?")
+        .p_5()
+        .child(choice.clone())
+        .footer(DialogFooter::new().child(cancel.on_click(|_, window, cx| window.close_dialog(cx))).children(discard))
+    });
+  }
+
+  /// Discards the work, as it stands now, and then what was ticked on the remote.
+  fn discard(&mut self, chat: Entity<Chat>, remote: Option<String>, request: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    // Read again: a turn or another thread may have changed files since the dialog was opened.
+    let inputs = self.discard_inputs(&chat, cx);
+    let conversation = &chat.read(cx).conversation;
+    let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
+    // Other jobs of this conversation wait until the files are moved.
+    self.branch_jobs.insert(id.clone(), Task::ready(()));
+    let result: Arc<Mutex<Option<Discarded>>> = Arc::default();
+    let (slot, name) = (result.clone(), id.clone());
+    self.move_in_folder(
+      folder.clone(),
+      move || {
+        let prepared = inputs.prepare()?;
+        let discarded = ws_git::discard_work(&prepared.folder, &prepared.work, &name)?;
+        let moved = ws_git::MovedWork { files: discarded.done.files.clone(), kept: discarded.done.kept.clone() };
+        *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(discarded);
+        Ok(moved)
+      },
+      move |this, moved, window, cx| {
+        this.branch_jobs.remove(&id);
+        let discarded = result.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        match (moved, discarded) {
+          (Ok(_), Some(discarded)) => this.finish_discard(&chat, discarded, window, cx),
+          (Err(error), _) => window.push_notification(crate::failure(error), cx),
+          (Ok(_), None) => {}
+        }
+        this.refresh_job_status(&project, cx);
+        this.check_bases(cx);
+        if remote.is_some() || request.is_some() {
+          this.discard_remote(id, folder, remote, request, window, cx);
+        }
+        cx.notify();
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Marks the conversation as discarded and says what was done, and what is left when something failed.
+  fn finish_discard(&mut self, chat: &Entity<Chat>, discarded: Discarded, window: &mut Window, cx: &mut Context<Self>) {
+    let said = report(&discarded);
+    if let Some(failure) = &discarded.failure {
+      // The thread keeps its work, so that the discard can be tried again.
+      window.push_notification(crate::failure(format!("Not everything was discarded. {failure}")).autohide(false), cx);
+      let root = ws_git::repository_root(&chat.read(cx).conversation.folder).unwrap_or_default();
+      let gone: Vec<PathBuf> = discarded.done.files.iter().map(|file| root.join(file)).collect();
+      let parts: Vec<ws_git::Part> =
+        chat.read(cx).turn_parts.pending().into_iter().filter(|part| discarded.done.files.contains(&part.file)).collect();
+      chat.update(cx, |chat, cx| chat.place(&gone, &parts, cx));
+      return;
+    }
+    let deleted = discarded.done.deleted_branch.is_some();
+    chat.update(cx, |chat, cx| chat.discard(said, deleted, cx));
+    // The thread gets a name for its next branch.
+    self.keep_branch_names(cx);
+    window.push_notification(Notification::success("The work of this thread was discarded. The transcript says how to restore it."), cx);
+  }
+
+  /// Closes the pull request and deletes the branch on `origin`, as the user chose.
+  fn discard_remote(
+    &mut self,
+    id: String,
+    folder: PathBuf,
+    branch: Option<String>,
+    request: Option<u64>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let accounts = self.settings.read(cx).accounts.clone();
+    self.run_branch_job(
+      id,
+      move || {
+        // The request is closed first: deleting the branch closes it on some services, which then refuse to close it again.
+        if let Some(number) = request {
+          let (connection, repository) = repository_of(&accounts, &folder)?;
+          ws_hosting::close_pull_request(&connection, &repository, number)
+            .map_err(|error| format!("Pull request #{number} is still open: {error}"))?;
+        }
+        if let Some(branch) = branch {
+          let credentials = credentials_for_repository(&accounts, &folder);
+          ws_git::delete_remote_branch(&folder, "origin", &branch, credentials.as_ref(), |_| {})
+            .map_err(|error| format!("{branch} is still on origin: {error}"))?;
+        }
+        Ok(())
+      },
+      |_, (), window, cx| window.push_notification(Notification::success("The remote was updated."), cx),
+      window,
+      cx,
+    );
+  }
+}

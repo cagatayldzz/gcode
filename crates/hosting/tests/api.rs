@@ -7,8 +7,8 @@ use std::{
   thread,
 };
 use ws_hosting::{
-  branch_protection, check_access, create_pull_request, current_name, default_branch, merge_pull_request, pull_requests, repositories,
-  repository_request, verify, Account, Connection, NewPullRequest, Provider, RepoRef, TokenAccess,
+  branch_protection, check_access, close_pull_request, create_pull_request, current_name, default_branch, merge_pull_request, pull_requests,
+  repositories, repository_request, verify, Account, Connection, NewPullRequest, Provider, RepoRef, TokenAccess,
 };
 
 struct Request {
@@ -787,4 +787,18 @@ fn github_merges_a_pull_request_at_the_pushed_commit() {
   let (first, second) = (requests.recv().unwrap(), requests.recv().unwrap());
   assert!(first.body.contains(r#""merge_method": "squash""#) && first.body.contains(r#""sha": "abc123""#), "{}", first.body);
   assert!(second.body.contains(r#""merge_method": "merge""#), "{}", second.body);
+}
+
+/// Closing a request only changes its state.
+#[test]
+fn github_closes_a_pull_request() {
+  let (base, requests) = serve(|method, target| match (method, target) {
+    ("PATCH", "/api/v3/repos/octo/app/pulls/8") => (200, "{}".into()),
+    _ => (404, "{}".into()),
+  });
+
+  close_pull_request(&connection(Provider::GitHub, &base, None), &github_repo(), 8).unwrap();
+
+  let body = requests.recv().unwrap().body;
+  assert!(body.contains(r#""state": "closed""#), "{body}");
 }

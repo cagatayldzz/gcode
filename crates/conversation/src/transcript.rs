@@ -111,6 +111,10 @@ pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
 /// Tells the assistant about a message the user took back.
 const WITHDRAWN_NOTE: &str = "(The user sent their previous message by mistake and took it back. Disregard it and anything you answered to it.)";
 
+/// Tells the assistant that the files it changed are not as it left them.
+const DISCARDED_NOTE: &str = "(The user discarded the work of this conversation: your earlier changes were removed from the folder and their \
+branch was deleted. Read files again before you rely on them.)";
+
 /// The name a conversation takes from its first message.
 pub(crate) fn title_of(message: &str) -> String {
   message.lines().next().unwrap_or_default().chars().take(80).collect()
@@ -174,6 +178,8 @@ pub struct Conversation {
   pub archived: bool,
   /// Kept at the top of the sessions list.
   pub pinned: bool,
+  /// The user discarded its work. It is marked so until the next message, which tells the assistant.
+  pub discarded: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
   pub withdrawn: bool,
   /// The user named its branch: the next message tells the assistant, which may have heard of another name.
@@ -249,6 +255,26 @@ impl Conversation {
   /// What goes in front of the next message after one was taken back from a session that goes on; said once.
   pub fn take_withdrawn_note(&mut self) -> Option<&'static str> {
     std::mem::take(&mut self.withdrawn).then_some(WITHDRAWN_NOTE)
+  }
+
+  /// Its work was taken back: nothing waits for the user any longer, and `notice` says in the transcript what happened. With
+  /// `branch_deleted` the branch and its name are let go; otherwise commits that stay are no longer offered for approval.
+  pub fn discard(&mut self, notice: String, branch_deleted: bool) {
+    if branch_deleted {
+      (self.branch, self.branch_name, self.branch_named, self.branch_renamed) = (None, None, false, false);
+    } else if let Some(branch) = &mut self.branch {
+      branch.merged = true;
+    }
+    self.changed = false;
+    self.touched.clear();
+    self.loose = Some(Vec::new());
+    self.items.push(Item::Notice { text: notice });
+    (self.discarded, self.updated) = (true, now());
+  }
+
+  /// What goes in front of the next message after the work was discarded; said once, and the mark goes with it.
+  pub fn take_discard_note(&mut self) -> Option<&'static str> {
+    std::mem::take(&mut self.discarded).then_some(DISCARDED_NOTE)
   }
 
   /// Gives its work the branch name the user chose. A branch that still waits takes the name; a merged one is let go, so that

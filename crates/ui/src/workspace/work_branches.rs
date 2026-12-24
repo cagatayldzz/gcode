@@ -161,7 +161,7 @@ impl Render for FileChoice {
 }
 
 /// A path that can be compared with another one: without links in it, also when the file itself is gone.
-fn settled(path: &Path) -> PathBuf {
+pub(super) fn settled(path: &Path) -> PathBuf {
   let resolved = path.canonicalize().ok().or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)));
   resolved.unwrap_or_else(|| path.to_owned())
 }
@@ -241,7 +241,7 @@ fn plan_branch(
 
 /// The connected account that serves the repository's `origin`, with the repository there. Reads the Keychain, so call it off the
 /// interface thread.
-fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
+pub(super) fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
   let url = ws_git::remote_url(folder).ok_or("The repository has no origin remote.")?;
   accounts
     .for_remote(&url, &accounts.keychain())
@@ -252,7 +252,7 @@ fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_h
 const MERGE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The number with its noun.
-fn counted(count: usize, noun: &str) -> String {
+pub(super) fn counted(count: usize, noun: &str) -> String {
   format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
 

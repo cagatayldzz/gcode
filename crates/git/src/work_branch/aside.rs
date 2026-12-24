@@ -27,7 +27,7 @@ pub fn bring_work_back(path: &Path, branch: &str, base: &str) -> Result<MovedWor
 
 /// The commit the work of a branch starts from: the newest one it shares with the local base or with that of `origin`. The second
 /// is newer once conflicts with `origin` were resolved on the branch, and what arrived with that is not part of the work.
-fn start_of(repository: &Repository, tip: Oid, head: Oid, base: &str) -> Result<Oid, String> {
+pub(super) fn start_of(repository: &Repository, tip: Oid, head: Oid, base: &str) -> Result<Oid, String> {
   let local = repository.merge_base(head, tip).map_err(message)?;
   let remote = remote_tip(repository, base).and_then(|remote| repository.merge_base(remote, tip).ok());
   Ok(match remote {

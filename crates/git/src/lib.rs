@@ -62,10 +62,10 @@ mod compare;
 // Work of a conversation on a branch of its own, made and merged without a checkout.
 mod work_branch;
 pub use work_branch::{
-  behind_origin, branch_message, branch_tip, bring_work_back, fast_forward, has_branch, has_commits, is_empty_branch, main_branch, merge_work_branch,
-  missing_on_branch, next_work_branch, place_empty_branch, prepare_branch_commit, prepare_resolution, prepare_work_commit, project_code,
-  remote_conflicts, repository_root, review_branch, set_work_aside, BehindBase, BranchCommit, BranchMerge, BranchReview, MovedWork, Resolution,
-  Version, WorkCommit,
+  behind_origin, branch_message, branch_tip, bring_work_back, discard_work, fast_forward, has_branch, has_commits, is_empty_branch, main_branch,
+  merge_work_branch, missing_on_branch, next_work_branch, place_empty_branch, plan_discard, prepare_branch_commit, prepare_resolution,
+  prepare_work_commit, project_code, remote_conflicts, repository_root, review_branch, set_work_aside, BehindBase, BranchCommit, BranchMerge,
+  BranchReview, DiscardPlan, Discarded, MovedWork, Resolution, ThreadWork, Version, WorkCommit,
 };
 
 // A HEAD that names a missing branch, and what puts it right.

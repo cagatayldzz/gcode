@@ -682,6 +682,23 @@ pub fn merge_pull_request(connection: &Connection, repository: &RepoRef, number:
   }
 }
 
+/// Closes a pull request without merging it. Its branch stays.
+pub fn close_pull_request(connection: &Connection, repository: &RepoRef, number: u64) -> Result<(), HostingError> {
+  let api = connection.api();
+  let (method, url, body) = match connection.account.provider {
+    Provider::GitHub => ("PATCH", format!("{api}/repos/{}/{}/pulls/{number}", repository.namespace, repository.name), json!({"state": "closed"})),
+    Provider::GitLab => {
+      let url = format!("{api}/projects/{}/merge_requests/{number}", encode(&repository.full_name()));
+      ("PUT", url, json!({"state_event": "close"}))
+    }
+    Provider::AzureDevOps => {
+      let url = format!("{}/pullrequests/{number}?api-version={AZURE_VERSION}", azure_repository_path(&api, repository));
+      ("PATCH", url, json!({"status": "abandoned"}))
+    }
+  };
+  connection.request(method, &url, Some(body)).map(drop)
+}
+
 /// Renames a repository on its service and returns the name it has there afterwards: a service may adjust the name (GitHub turns
 /// spaces into hyphens). The token needs the permission to administer the repository.
 pub fn rename_repository(connection: &Connection, repository: &RepoRef, new_name: &str) -> Result<String, HostingError> {

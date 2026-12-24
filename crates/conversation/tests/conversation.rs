@@ -329,3 +329,20 @@ fn the_pin_survives_saving_and_older_files_have_none() {
   save(folder.path(), &pinned).unwrap();
   assert!(load_all(folder.path()).iter().all(|saved| saved.pinned));
 }
+
+#[test]
+fn discarded_work_no_longer_waits_and_the_next_message_hears_of_it() {
+  let mut conversation = Conversation::new("/project".into(), "/project".into(), "assistant");
+  conversation.said("change it");
+  conversation.working = false;
+  conversation.touch(vec!["/project/a.txt".into()]);
+  conversation.name_branch("gc-1");
+
+  conversation.discard("Gone.".into(), true);
+  assert_eq!(conversation.board_status(), Status::Done);
+  assert!(conversation.loose_files().is_empty() && conversation.own_branch().is_none());
+  assert!(conversation.discarded);
+  assert!(conversation.take_discard_note().is_some());
+  assert!(!conversation.discarded);
+  assert!(conversation.take_discard_note().is_none());
+}

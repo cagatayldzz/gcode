@@ -27,9 +27,9 @@ pub use actions::{
   cancel_workflow_run, job_log, rerun_workflow_run, workflow_jobs, workflow_run_page, JobLog, WorkflowJob, WorkflowRun, WorkflowStep, LOG_LIMIT,
 };
 pub use api::{
-  check_access, create_pull_request, current_name, default_branch, merge_pull_request, pull_request_page, pull_requests, rename_repository,
-  repositories, repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest, PageCursor,
-  PermissionReport, PullRequest, Repository, TokenAccess,
+  check_access, close_pull_request, create_pull_request, current_name, default_branch, merge_pull_request, pull_request_page, pull_requests,
+  rename_repository, repositories, repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest,
+  PageCursor, PermissionReport, PullRequest, Repository, TokenAccess,
 };
 pub use capabilities::Capability;
 pub use device_flow::{poll_device_flow, start_device_flow, DeviceCode, Poll};

@@ -107,6 +107,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/navigator.rs`, `activity.rs`, `composer.rs`, `composer_places.rs` | the column of projects and threads, the list of conversations, the window of a new one |
 | `workspace/drafts.rs` | messages for new conversations that were not sent yet: keeping, listing, opening and deleting them |
 | `workspace/base_state.rs` | bases behind `origin`, conflicting pull requests and bringing a base forward |
+| `workspace/discard_work.rs` | discarding the work of a conversation: the dialog that lists what goes, and the remote branch and pull request when ticked |
 | `workspace/work_branches.rs`, `folder_claims.rs` | the branch of a conversation: committing, pushing, its pull request and its merge, finding it merged elsewhere, and which conversation changed what in a shared folder |
 | `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |

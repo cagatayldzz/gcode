@@ -96,6 +96,7 @@ mod commit_graph;
 mod composer;
 mod composer_places;
 mod device_pane;
+mod discard_work;
 mod drafts;
 mod drawer;
 mod editor_save;

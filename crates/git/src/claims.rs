@@ -126,7 +126,7 @@ fn relative(root: &Path, file: &Path) -> Option<PathBuf> {
 }
 
 /// A tree with other versions of some files.
-fn updated<'a>(repository: &Repository, tree: &Tree, files: impl Iterator<Item = (&'a Path, Version)>) -> Result<Oid, String> {
+pub(crate) fn updated<'a>(repository: &Repository, tree: &Tree, files: impl Iterator<Item = (&'a Path, Version)>) -> Result<Oid, String> {
   let mut builder = TreeUpdateBuilder::new();
   let mut any = false;
   for (file, version) in files {

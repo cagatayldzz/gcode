@@ -14,11 +14,13 @@ use std::{
 mod aside;
 mod base;
 mod conflicts;
+mod discard;
 mod forward;
 
 pub use aside::{bring_work_back, set_work_aside, MovedWork};
 pub use base::fast_forward;
 pub use conflicts::{prepare_resolution, remote_conflicts, Resolution};
+pub use discard::{discard_work, plan_discard, DiscardPlan, Discarded, ThreadWork};
 pub use forward::{behind_origin, BehindBase};
 
 /// The branch a new commit starts from when it does not exist yet, as `git update-ref` writes it.

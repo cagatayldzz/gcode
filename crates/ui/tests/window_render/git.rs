@@ -1164,3 +1164,81 @@ fn commits_that_are_not_pushed_can_be_listed_alone(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// Opens the context menu of the only thread in the sessions column.
+fn open_thread_menu(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the card");
+    let point = card.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+}
+
+/// Sends keys to the window one frame at a time.
+fn press(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, keys: &[&'static str]) {
+  for keys in keys {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).unwrap(), cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+}
+
+/// The dialog of *Discard work…* changes nothing when it is cancelled; confirmed, the thread's file and branch go and the thread is
+/// marked as discarded.
+#[gpui_kit::test]
+fn discarding_the_work_of_a_thread_is_confirmed_first(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1", "loose": [] });
+  let (data, repository, handle) = open_project_with_thread(cx, thread);
+  // The work is on its branch and, as the folder shows the base, still in the folder.
+  let made = data.path().join("project/made.txt");
+  fs::write(&made, "work\n").unwrap();
+  let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+  let parent = repository.head().unwrap().peel_to_commit().unwrap();
+  let mut builder = repository.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+  builder.insert("made.txt", repository.blob(b"work\n").unwrap(), 0o100644).unwrap();
+  let tree = repository.find_tree(builder.write().unwrap()).unwrap();
+  repository.commit(Some("refs/heads/pr-1"), &signature, &signature, "Add made.txt", &tree, &[&parent]).unwrap();
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  let saved = || -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap() };
+
+  // "Discard work…" stands above "Delete conversation", the last row.
+  open_thread_menu(cx, handle);
+  press(cx, handle, &["up", "up", "enter"]);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("discard-confirm").is_some(), "the dialog lists what goes");
+    window.click("discard-cancel", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert!(made.exists() && repository.find_branch("pr-1", git2::BranchType::Local).is_ok(), "cancel changes nothing");
+  assert_ne!(saved()["discarded"], true);
+
+  open_thread_menu(cx, handle);
+  press(cx, handle, &["up", "up", "enter"]);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("discard-confirm", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while saved()["discarded"] != true {
+    assert!(std::time::Instant::now() < deadline, "the work was not discarded: {}", saved());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+  assert!(!made.exists());
+  assert!(repository.find_branch("pr-1", git2::BranchType::Local).is_err());
+  assert!(saved()["branch"].is_null());
+}

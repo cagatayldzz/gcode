@@ -574,6 +574,17 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Takes in that its work was discarded; see [`Conversation::discard`].
+  pub fn discard(&mut self, notice: String, branch_deleted: bool, cx: &mut Context<Self>) {
+    self.conversation.discard(notice, branch_deleted);
+    self.turn_parts = Default::default();
+    self.unclear.clear();
+    self.resolving = None;
+    self.fixes = 0;
+    self.stick_to_end();
+    self.changed(cx);
+  }
+
   /// Remembers whether the work of the open branch is out of the folder.
   pub fn set_aside(&mut self, aside: bool, cx: &mut Context<Self>) {
     if let Some(branch) = self.conversation.branch.as_mut().filter(|branch| branch.aside != aside) {

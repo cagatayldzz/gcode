@@ -394,10 +394,12 @@ impl Workspace {
         Icon::empty().path(icon).size_4().text_color(tint).into_any_element()
       }
     };
-    // The corner of the card: that it was not started yet, that it waits for the user, or else how long ago it last did anything.
-    // While the assistant works its spinner says so by itself.
+    // The corner of the card: that it was not started yet, that its work was discarded, that it waits for the user, or else how long
+    // ago it last did anything. While the assistant works its spinner says so by itself.
+    let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
+      _ if discarded => (Some("Discarded".into()), muted),
       _ if awaits => (Some("Review".into()), cx.theme().primary),
       Status::Working => (None, muted),
       _ => (Some(age.clone().into()), muted),
@@ -505,8 +507,9 @@ impl Workspace {
           }
           None => menu,
         };
-        let (archiving, removing) = (workspace.clone(), workspace.clone());
-        let (archive_chat, remove_chat) = (chat.clone(), chat);
+        let (archiving, removing, discarding) = (workspace.clone(), workspace.clone(), workspace.clone());
+        let has_work = super::discard_work::has_work(chat.read(cx));
+        let (archive_chat, discard_chat, remove_chat) = (chat.clone(), chat.clone(), chat);
         menu
           .separator()
           .item(project_settings)
@@ -517,6 +520,14 @@ impl Workspace {
               .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
               .on_click(move |_, window, cx| archiving.update(cx, |this, cx| this.archive_chat(archive_chat.clone(), !archived, window, cx))),
           )
+          .when(has_work, |menu| {
+            menu.item(
+              PopupMenuItem::new("Discard work…")
+                .icon(Icon::empty().path("icons/undo-2.svg"))
+                .danger()
+                .on_click(move |_, window, cx| discarding.update(cx, |this, cx| this.ask_discard(discard_chat.clone(), window, cx))),
+            )
+          })
           .item(
             PopupMenuItem::new("Delete conversation")
               .icon(Icon::empty().path("icons/trash.svg"))
