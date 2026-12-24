@@ -52,7 +52,7 @@ Every conversation has a branch of its own (`workspace/work_branches.rs`, `ws-gi
 next free number, such as `gc-3`: the name is kept for it from the start and shown on its card, and Git gets the branch with the first commit.
 The panel beside the conversation lists it under *Repository*; a click, or **Edit…** in its menu, changes the name (renaming the Git branch when it
 has commits), and the next message tells the assistant. A name that another branch or conversation has is refused.
-When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Editor, on by default) and the work waits for approval. From a file
+When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Commits, on by default) and the work waits for approval. From a file
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
 secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. Without a generated message, the commit is
 named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
@@ -133,11 +133,15 @@ A device row whose button is at work (starting, turning off, deleting) fades und
 **Panel beside a conversation.** The line between the conversation and the panel at its right can be dragged.
 
 **Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
-rows. *General* holds the language and terminals; *Editor* saving, the minimap and commits; *Keyboard shortcuts* every
+rows. The pages are grouped as *Application* (General,
+Appearance, Keyboard shortcuts), *Code* (Editor, Terminal, Language servers), *Git* (Commits, Git accounts), *Agents* (Agents,
+Agent accounts), *Projects* (Projects folder, Secrets, Trust) and *System* (Profiles, Backup, Experimental, About). *General* holds
+the language and notifications; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check
+and what follows a turn; *Keyboard shortcuts* every
 command with its key as the keymap has it. *Backup* shows the last backup and **Back up now**, then the folder and schedule;
-the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance and Editor offer **Restore defaults** while something differs.
+the other options, what is included and Cloudflare R2 open from their own lines. General, Appearance, Editor, Terminal and Commits offer **Restore defaults** while something differs.
 
-**Agents in Settings.** *Agents* and *Accounts* are pages under their own heading; the hosting accounts are *Git
+**Agents in Settings.** *Agents* and *Agent accounts* are pages under their own heading; the hosting accounts are *Git
 accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
 of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. 

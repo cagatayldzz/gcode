@@ -849,7 +849,8 @@ impl Workspace {
             ws_activity::error("git", || format!("merged branches could not be looked for: {error}"));
           }
         }
-        if ws_git::merged_on_remote(&folder, &branch.name, &branch.base) {
+        // A branch removed on the remote and pruned here has nothing left to merge either.
+        if ws_git::merged_on_remote(&folder, &branch.name, &branch.base) || (branch.pushed && ws_git::branch_is_gone(&folder, &branch.name)) {
           merged.push((chat, branch));
         }
       }
