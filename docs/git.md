@@ -211,7 +211,7 @@ hook gets "A Git hook stopped this." The message ends by saying that nothing was
 `file_diff` and `commit_file_diff` carry the whole file as context, so that the Kit's Expand Up / Down / All reach lines far from the changes (the Kit
 shows three lines around each change at first). `all_changes_diff` keeps the usual three, since it covers many files. `ChangeView` and `CommitView` hand the patch to `DiffTable` (`diff_table.rs`, over the lines and folds of `diff_model.rs`), which draws
 the one-file diff itself: three lines around each change, a band of folded lines with expand arrows (20 lines at a time), unified or side by side, long lines wrapped
-or scrolling sideways (the same `WrapLines` setting as the Kit diffs), and text chosen by dragging or lines chosen by their numbers (⌘C copies). The all-changes view and the editor's preview still use the Kit `Diff` through `ShownDiff`; three details live in `diff_view.rs`:
+or scrolling sideways (the same `WrapLines` setting as the Kit diffs), and text chosen by dragging or lines chosen by their numbers (⌘C copies). The Diff view of the panel at the right (`side_diff.rs`) uses the same table in a compact form. The all-changes view and the editor's preview still use the Kit `Diff` through `ShownDiff`; three details live in `diff_view.rs`:
 
 - **Wrapping** is one setting (`WrapLines`) read by `ShownDiff::view`, so every place that shows a diff follows it.
 

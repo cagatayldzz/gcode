@@ -3,7 +3,7 @@
 //! changed (never the indentation) emphasized. The lines come from [`crate::diff_model`]; this file is only the drawing.
 
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
-use crate::strings::{tr, trf};
+use crate::strings::{tr, trf, trn};
 use crate::{
   diff_model::{self, Edge, Expansion, Layout, LineKind, Patch, Row},
   diff_view::{highlight_theme, set_wraps, styles_of, wraps},
@@ -197,6 +197,9 @@ pub(crate) struct DiffTable {
   /// Text chosen by dragging over it: where the choice began and where it is now.
   text_selection: Option<(Spot, Spot)>,
   selecting_text: bool,
+  /// Set for the narrow panel at the right: one number column with a colored bar for a changed line, no sign column, and a fold
+  /// that is one line saying how many lines it holds.
+  compact: bool,
   /// The runs of changed lines, the run each line is in, and whether each run is staged; none when the file cannot be staged here.
   line_group: Vec<Option<usize>>,
   staging: Option<Vec<Staging>>,
@@ -240,9 +243,15 @@ impl DiffTable {
       dragging: false,
       text_selection: None,
       selecting_text: false,
+      compact: false,
       line_group,
       staging: None,
     }
+  }
+
+  /// The table as a narrow column shows it.
+  pub fn compact(prepared: PreparedDiff, settings: Entity<SettingsModel>, cx: &mut Context<Self>) -> Self {
+    Self { compact: true, ..Self::new(prepared, settings, cx) }
   }
 
   /// Show which runs of changed lines are staged, or disable staging in the gutter.
@@ -448,7 +457,9 @@ impl DiffTable {
   fn content_width(&self, size: Pixels) -> Pixels {
     let numbers = self.number_width(size);
     let code = px(self.widest as f32 * MONO_ADVANCE * f32::from(size)) + CODE_PADDING + SIGN_WIDTH;
-    if self.split {
+    if self.compact {
+      numbers + code
+    } else if self.split {
       (numbers + code) * 2. + px(1.)
     } else {
       numbers * (usize::from(self.has_old) + usize::from(self.has_new)).max(1) as f32 + code
@@ -551,9 +562,19 @@ impl DiffTable {
       .font_family(theme.mono_font_family.clone())
       .text_size(size)
       .line_height(size * LINE_HEIGHT)
-      .when(numbers != Numbers::New && (numbers == Numbers::Old || self.has_old), |cell| cell.child(number(line.old, "old-number")))
-      .when(numbers != Numbers::Old && (numbers == Numbers::New || self.has_new), |cell| cell.child(number(line.new, "new-number")))
-      .child(div().w(SIGN_WIDTH).flex_none().text_center().text_color(palette.text_secondary).child(sign))
+      // Compact, a removed line has only its old number and every other line its new one; the bar at the left tells them apart.
+      .when(self.compact, |cell| {
+        let bar = match line.kind {
+          LineKind::Added => palette.new,
+          LineKind::Removed => palette.deleted,
+          LineKind::Context => Hsla::transparent_black(),
+        };
+        cell.child(div().w_1().flex_none().self_stretch().bg(bar)).child(number(line.new.or(line.old), "line-number"))
+      })
+      .when(!self.compact && numbers != Numbers::New && (numbers == Numbers::Old || self.has_old), |cell| cell.child(number(line.old, "old-number")))
+      .when(!self.compact && numbers != Numbers::Old && (numbers == Numbers::New || self.has_new), |cell| cell.child(number(line.new, "new-number")))
+      .when(!self.compact, |cell| cell.child(div().w(SIGN_WIDTH).flex_none().text_center().text_color(palette.text_secondary).child(sign)))
+      .when(self.compact, |cell| cell.child(div().w_3().flex_none()))
       .child(
         div()
           .id(("diff-code", ix))
@@ -598,6 +619,23 @@ impl DiffTable {
     let palette = colors(cx);
     let theme = cx.theme().clone();
     let width = self.number_width(size);
+    if self.compact {
+      // The lines next to the change come back first: those above the first change, else those below the one before.
+      let (up, count) = (edge == Edge::Top, hidden.len());
+      return h_flex()
+        .id(("diff-fold", base))
+        .w_full()
+        .h(size * LINE_HEIGHT)
+        .px_4()
+        .items_center()
+        .cursor_pointer()
+        .text_size(FONT_SIZE_SM)
+        .text_color(palette.text_secondary)
+        .hover(|row| row.bg(palette.hover))
+        .child(trn(count, "diffTable1UnmodifiedLine", "diffTableCountUnmodifiedLines"))
+        .on_click(cx.listener(move |this, _, _, cx| this.expand(base, &hidden, up, cx)))
+        .into_any_element();
+    }
     // `up` brings back the lines next to the ones below the fold, `down` those next to the ones above it.
     let arrow = |up: bool| {
       let hidden = hidden.clone();
