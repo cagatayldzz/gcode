@@ -248,16 +248,16 @@ impl Workspace {
     chat
   }
 
-  /// The last usage an open conversation on this account reported.
-  pub(crate) fn account_limits(&self, agent: &str, account: Option<&str>, cx: &App) -> Limits {
+  /// The last usage an open conversation on this account reported, and when; nothing and 0 when none did.
+  pub(crate) fn account_limits(&self, agent: &str, account: Option<&str>, cx: &App) -> (Limits, u64) {
     self
       .chats
       .iter()
       .map(|chat| &chat.read(cx).conversation)
       .filter(|conversation| conversation.assistant == agent && conversation.account.as_deref() == account)
       .filter(|conversation| conversation.limits != Limits::default())
-      .max_by_key(|conversation| conversation.updated)
-      .map(|conversation| conversation.limits)
+      .max_by_key(|conversation| conversation.limits_at)
+      .map(|conversation| (conversation.limits, conversation.limits_at))
       .unwrap_or_default()
   }
 

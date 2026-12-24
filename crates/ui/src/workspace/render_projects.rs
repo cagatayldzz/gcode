@@ -67,7 +67,8 @@ impl Workspace {
         let mark = tool.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string());
         div().relative().child(Icon::empty().path(mark).size_4().text_color(foreground)).child(arrow).into_any_element()
       };
-      let label = if updating { trf("Updating {}…", &[&tool.name]) } else { trf("Update {} to version {}", &[&tool.name, &tool.version]) };
+      let label =
+        if updating { trf("renderProjectsUpdating", &[&tool.name]) } else { trf("renderProjectsUpdateToVersion", &[&tool.name, &tool.version]) };
       let click = cx.listener(move |this, _: &ClickEvent, window, cx| {
         this.settings.update(cx, |settings, cx| settings.update_tool(&id, true, window, cx));
       });
@@ -105,7 +106,7 @@ impl Workspace {
             .child(div().min_w_0().truncate().child(branch))
             .child(Icon::empty().path("icons/chevron-down.svg").size_3p5().flex_none()),
         )
-        .tooltip(tr("Switch branch"))
+        .tooltip(tr("renderProjectsSwitchBranch"))
         .on_click(cx.listener(move |this, _, window, cx| {
           this.branch_menu_from_title = true;
           this.set_branch_menu(!open, window, cx);
@@ -113,7 +114,7 @@ impl Workspace {
     });
     // Commits waiting to be pushed, told at the right of the branch on every page; with none the control ends at the branch.
     let unpushed = self.git.as_ref().and_then(|git| git.sync.as_ref()).map(|sync| sync.ahead).filter(|count| *count > 0).map(|count| {
-      let tooltip = trn(count, "{} commit to push", "{} commits to push");
+      let tooltip = trn(count, "renderProjectsCommitToPush", "renderProjectsCommitsToPush");
       Button::new("title-unpushed")
         .ghost()
         .h_7()

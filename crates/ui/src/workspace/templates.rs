@@ -9,27 +9,27 @@ impl Workspace {
   /// Name the open project's folder as a template.
   pub(super) fn save_template(&mut self, _: &crate::SaveProjectTemplate, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone().filter(|root| root.is_dir()) else {
-      window.push_notification(crate::failure(tr("Open a project to save it as a template.")), cx);
+      window.push_notification(crate::failure(tr("templatesOpenAProjectToSaveIt")), cx);
       return;
     };
     let name = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     self.ask_name(
-      tr("Save as template"),
-      tr("Template name"),
-      tr("The folder is copied when the template is used."),
+      tr("templatesSaveAsTemplate"),
+      tr("templatesTemplateName"),
+      tr("templatesTheFolderIsCopiedWhenThe"),
       &name,
       window,
       cx,
       move |_, name, window, cx| {
         let name = name.trim();
         if name.is_empty() {
-          return Err(tr("Name the template.").into());
+          return Err(tr("templatesNameTheTemplate").into());
         }
         let path = Templates::default_path();
         let mut templates = Templates::load(&path);
         templates.add(name, &root);
-        templates.save(&path).map_err(|error| trf("Could not save the template: {error}", &[&error]))?;
-        window.push_notification(Notification::success(trf("Saved the template {name}.", &[&name])), cx);
+        templates.save(&path).map_err(|error| trf("templatesCouldNotSaveTheTemplateError", &[&error]))?;
+        window.push_notification(Notification::success(trf("templatesSavedTheTemplateName", &[&name])), cx);
         Ok(())
       },
     );
@@ -54,29 +54,32 @@ impl Workspace {
               .child(Label::new(template.name.clone()))
               .child(Label::new(crate::components::display_path(&template.folder)).text_size(crate::theme::FONT_SIZE_SM).text_color(muted)),
           )
-          .child(Button::new(SharedString::from(format!("use-template-{}", template.name))).small().label(tr("Use…")).on_click(
+          .child(Button::new(SharedString::from(format!("use-template-{}", template.name))).small().label(tr("templatesUse")).on_click(
             move |_, window, cx| {
               window.close_dialog(cx);
               let folder = folder.clone();
               let _ = workspace.update(cx, |this, cx| this.create_project_from(folder, window, cx));
             },
           ))
-          .child(Button::new(SharedString::from(format!("forget-template-{name}"))).ghost().small().label(tr("Forget")).on_click(
+          .child(Button::new(SharedString::from(format!("forget-template-{name}"))).ghost().small().label(tr("commonForget")).on_click(
             move |_, window, cx| {
               let path = Templates::default_path();
               let mut templates = Templates::load(&path);
               templates.remove(&name);
               if let Err(error) = templates.save(&path) {
-                window.push_notification(crate::failure(trf("Could not save the templates: {error}", &[&error])), cx);
+                window.push_notification(crate::failure(trf("templatesCouldNotSaveTheTemplatesError", &[&error])), cx);
               }
               window.close_dialog(cx);
             },
           ))
       });
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("New project from template")).p_5().child(
-        v_flex().id("templates").max_h_96().overflow_y_scroll().children(rows).when(templates.items.is_empty(), |list| {
-          list.child(Label::new(tr("No templates yet. Open a project and run “Save Project as Template”.")).text_color(muted))
-        }),
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("templatesNewProjectFromTemplate")).p_5().child(
+        v_flex()
+          .id("templates")
+          .max_h_96()
+          .overflow_y_scroll()
+          .children(rows)
+          .when(templates.items.is_empty(), |list| list.child(Label::new(tr("templatesNoTemplatesYetOpenAProject")).text_color(muted))),
       )
     });
   }
@@ -92,7 +95,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| match copied {
         Ok(count) => {
           this.switch_project(window, cx, |projects| projects.add(destination));
-          window.push_notification(Notification::success(trf("Created the project with {count} file(s).", &[&count])), cx);
+          window.push_notification(Notification::success(trf("templatesCreatedTheProjectWithCountFile", &[&count])), cx);
         }
         Err(error) => window.push_notification(crate::failure(error), cx),
       });

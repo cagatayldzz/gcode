@@ -13,14 +13,14 @@ impl Workspace {
   /// Trusts the active project after the user confirms.
   pub(super) fn trust_project(&mut self, _: &TrustProject, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("Open a project before trusting it.")), cx);
+      window.push_notification(crate::failure(tr("trustOpenAProjectBeforeTrustingIt")), cx);
       return;
     };
     if self.project_trusted(&root, cx) {
-      window.push_notification(Notification::info(tr("This project is already trusted.")), cx);
+      window.push_notification(Notification::info(tr("trustThisProjectIsAlreadyTrusted")), cx);
       return;
     }
-    self.ask_to_trust(root, tr("run its code"), |_, _, _| {}, window, cx);
+    self.ask_to_trust(root, tr("commonRunItsCode"), |_, _, _| {}, window, cx);
   }
 
   /// Takes trust, and every credential granted to the active project, back. Processes already running keep what they received.
@@ -43,11 +43,8 @@ impl Workspace {
       }
     }
     match result {
-      Ok(()) => window.push_notification(
-        Notification::info(tr("This project is no longer trusted. Its credentials were taken back and its language servers stopped.")),
-        cx,
-      ),
-      Err(error) => window.push_notification(crate::failure(trf("Could not save the trust settings: {error}", &[&error])), cx),
+      Ok(()) => window.push_notification(Notification::info(tr("trustThisProjectIsNoLongerTrusted")), cx),
+      Err(error) => window.push_notification(crate::failure(trf("trustCouldNotSaveTheTrustSettings", &[&error])), cx),
     }
     cx.notify();
   }
@@ -61,7 +58,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     match permission {
-      Permission::Trust(root) => self.ask_to_trust(root, tr("start an assistant in it"), then, window, cx),
+      Permission::Trust(root) => self.ask_to_trust(root, tr("trustStartAnAssistantInIt"), then, window, cx),
       Permission::FullAccess(root) => self.ask_full_access(root, then, window, cx),
     }
   }
@@ -83,10 +80,9 @@ impl Workspace {
         .gap_2()
         .items_center()
         .child(Icon::empty().path("icons/shield-off.svg").size_5().text_color(cx.theme().warning))
-        .child(tr("Allow full access?"));
-      let body =
-        trf("Agents with full access run commands and change files in {folder}, and elsewhere on this computer, without asking.", &[&folder]);
-      alert.centered_modal().title(title).description(body).confirm().ok_text(tr("Allow full access")).ok_variant(ButtonVariant::Danger).on_ok(
+        .child(tr("trustAllowFullAccess"));
+      let body = trf("trustAgentsWithFullAccessRunCommands", &[&folder]);
+      alert.centered_modal().title(title).description(body).confirm().ok_text(tr("trustAllowFullAccess2")).ok_variant(ButtonVariant::Danger).on_ok(
         move |_, window, cx| {
           workspace.update(cx, |this, cx| {
             let key = Workspace::trust_key(&root);
@@ -94,7 +90,7 @@ impl Workspace {
             match result {
               // The dialog closes first, so that what follows may open the next one.
               Ok(()) => this.after_dialog(then.clone(), window, cx),
-              Err(error) => window.push_notification(crate::failure(trf("Could not save the trust settings: {error}", &[&error])), cx),
+              Err(error) => window.push_notification(crate::failure(trf("trustCouldNotSaveTheTrustSettings", &[&error])), cx),
             }
           });
           true
@@ -123,17 +119,17 @@ impl Workspace {
     let then: AfterTrust = Rc::new(then);
     window.open_alert_dialog(cx, move |alert, _, cx| {
       let (workspace, root, then) = (workspace.clone(), root.clone(), then.clone());
-      let title = h_flex().gap_2().items_center().child(Icon::empty().path("icons/shield-check.svg").size_5()).child(tr("Trust this project?"));
+      let title = h_flex().gap_2().items_center().child(Icon::empty().path("icons/shield-check.svg").size_5()).child(tr("trustTrustThisProject"));
       let body = trust_details(folder.clone(), purpose, cx);
       // The details are the dialog's body, not its description: the kit draws a description muted and tight under the title,
       // which is meant for a sentence and would gray out everything here and crowd the folder against the question.
-      alert.centered_modal().title(title).child(body).confirm().ok_text(tr("Trust project")).on_ok(move |_, window, cx| {
+      alert.centered_modal().title(title).child(body).confirm().ok_text(tr("trustTrustProject")).on_ok(move |_, window, cx| {
         workspace.update(cx, |this, cx| {
           // The user may have switched projects while the dialog was open; trust is recorded for the project that was asked about.
           let key = Workspace::trust_key(&root);
           let result = this.settings.update(cx, |model, cx| model.change_trust(|trust| trust.trust(&key), cx));
           if let Err(error) = result {
-            window.push_notification(crate::failure(trf("Could not save the trust settings: {error}", &[&error])), cx);
+            window.push_notification(crate::failure(trf("trustCouldNotSaveTheTrustSettings", &[&error])), cx);
             return;
           }
           if this.projects.active.as_ref() == Some(&root) {
@@ -155,9 +151,9 @@ fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
   let rows = [
-    ("icons/terminal.svg", tr("Tasks, scripts and Git hooks")),
-    ("icons/code.svg", tr("Language servers, formatters and configured programs")),
-    ("icons/bot.svg", tr("The instructions it gives to agents")),
+    ("icons/terminal.svg", tr("trustTasksScriptsAndGitHooks")),
+    ("icons/code.svg", tr("trustLanguageServersFormattersAndConfiguredPrograms")),
+    ("icons/bot.svg", tr("trustTheInstructionsItGivesToAgents")),
   ];
   let rows = rows.map(|(icon, label)| {
     h_flex().gap_2().items_center().child(Icon::empty().path(icon).size_4().flex_none().text_color(muted)).child(div().min_w_0().child(label))
@@ -175,7 +171,7 @@ fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
         .child(Icon::empty().path("icons/folder.svg").size_4().flex_none().text_color(muted))
         .child(div().min_w_0().truncate().font_family(cx.theme().mono_font_family.clone()).child(folder)),
     )
-    .child(div().child(trf("Trusting it lets it {purpose}, which includes:", &[&purpose])))
+    .child(div().child(trf("trustTrustingItLetsItPurposeWhich", &[&purpose])))
     .child(v_flex().gap_1p5().children(rows))
     .child(
       h_flex()
@@ -188,9 +184,7 @@ fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
         .border_color(cx.theme().warning.opacity(0.4))
         .bg(cx.theme().warning.opacity(0.1))
         .child(Icon::empty().path("icons/triangle-alert.svg").size_4().flex_none().text_color(cx.theme().warning))
-        .child(div().flex_1().min_w_0().text_xs().child(tr("A project you did not write can run anything on this computer."))),
+        .child(div().flex_1().min_w_0().text_xs().child(tr("trustAProjectYouDidNotWrite"))),
     )
-    .child(
-      div().text_xs().text_color(muted).child(tr("Git uses your connected account for it, and secrets are still shared only where you allow them.")),
-    )
+    .child(div().text_xs().text_color(muted).child(tr("trustGitUsesYourConnectedAccountFor")))
 }
