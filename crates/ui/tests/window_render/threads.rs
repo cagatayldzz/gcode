@@ -112,6 +112,29 @@ fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
       .bounds();
     let view = window.viewport_size();
     assert!(picture.top() >= gpui_kit::px(0.) && picture.bottom() <= view.height, "the whole picture is inside the window: {picture:?}");
+    let offers_download = window.elements().iter().any(|element| format!("{:?}", element.path()).contains("image-preview-download"));
+    assert!(offers_download, "the large picture can be saved");
+    // The first row of the right click menu copies the picture.
+    let middle = picture.center();
+    window.pointer_move(middle, None, cx);
+    window.pointer_down(middle, gpui_kit::MouseButton::Right, cx);
+    window.pointer_up(middle, gpui_kit::MouseButton::Right, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  for key in ["down", "enter"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.dispatch_keystroke(gpui_kit::Keystroke::parse(key).unwrap(), cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  let copied = cx.update(|cx| cx.read_from_clipboard()).expect("something on the clipboard");
+  assert!(matches!(copied.entries().first(), Some(gpui_kit::ClipboardEntry::Image(_))), "the picture itself is copied");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(shown(window), "copying leaves the picture up");
     window.dispatch_keystroke(gpui_kit::Keystroke::parse("escape").unwrap(), cx);
   })
   .unwrap();
