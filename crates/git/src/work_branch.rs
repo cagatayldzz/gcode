@@ -134,6 +134,36 @@ pub fn has_branch(path: &Path, name: &str) -> bool {
   Repository::discover(path).is_ok_and(|repository| repository.find_branch(name, BranchType::Local).is_ok())
 }
 
+/// Whether the checked-out branch has a commit.
+pub fn has_commits(path: &Path) -> bool {
+  Repository::discover(path).is_ok_and(|repository| repository.head().is_ok_and(|head| head.peel_to_commit().is_ok()))
+}
+
+/// Whether a local branch that is not checked out has no commit of its own: all of it is in the history of the checked-out commit.
+pub fn is_empty_branch(path: &Path, name: &str) -> bool {
+  let empty = || -> Option<bool> {
+    let repository = Repository::discover(path).ok()?;
+    let branch = repository.find_branch(name, BranchType::Local).ok()?;
+    if branch.is_head() {
+      return Some(false);
+    }
+    let tip = branch.get().peel_to_commit().ok()?.id();
+    let head = repository.head().ok()?.peel_to_commit().ok()?.id();
+    Some(tip == head || repository.graph_descendant_of(head, tip).ok()?)
+  };
+  empty().unwrap_or(false)
+}
+
+/// Creates a branch at the checked-out commit without switching to it, or brings one that has no commit of its own up to it.
+pub fn place_empty_branch(path: &Path, name: &str) -> Result<(), String> {
+  if has_branch(path, name) && !is_empty_branch(path, name) {
+    return Ok(());
+  }
+  let repository = Repository::discover(path).map_err(message)?;
+  let head = repository.head().and_then(|head| head.peel_to_commit()).map_err(message)?;
+  repository.branch(name, &head, true).map(|_| ()).map_err(message)
+}
+
 /// The commit a local branch is at.
 pub fn branch_tip(path: &Path, name: &str) -> Option<String> {
   let repository = Repository::discover(path).ok()?;

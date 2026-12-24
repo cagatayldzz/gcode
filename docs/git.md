@@ -282,3 +282,12 @@ when HEAD is not pushed or when the selected lines of the editor buffer, saved o
 Conflict blocks written with `merge.conflictStyle=diff3` or `zdiff3` keep their `|||||||` ancestor section apart from both sides. When
 Git's state cannot be read, the Changes view says so and keeps the last known list as stale instead of showing a clean tree, and
 switching or creating a branch is refused until it can.
+
+## Branches of threads in the lists
+
+A turn is committed to the thread's branch before the user approves anything (`branch_after_turn`). The branch menu, the comparison
+list and Cherry-pick leave that branch out until its work is pushed or its pull request is open (`Workspace::hidden_branches`). It is
+listed when the user named it or has it checked out, and when turns are merged without asking.
+
+Naming a thread's branch creates it at once at the checked-out commit, without switching to it. While it has no commit of its own it
+is brought up to the checked-out commit before the first one, and it is deleted with its thread.

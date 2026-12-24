@@ -156,6 +156,8 @@ pub struct Conversation {
   pub branch: Option<WorkBranch>,
   /// The name kept for the branch of its work, from the start on; Git gets the branch with the first commit to it.
   pub branch_name: Option<String>,
+  /// The user chose that name, so Git has the branch from then on and the branch lists show it.
+  pub branch_named: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
@@ -240,6 +242,7 @@ impl Conversation {
       _ => self.branch = None,
     }
     self.branch_name = Some(name.to_string());
+    self.branch_named = true;
     self.branch_renamed = true;
   }
 

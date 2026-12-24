@@ -130,8 +130,8 @@ impl Workspace {
             .icon(Icon::empty().path("icons/git-branch.svg"))
             .on_click(move |_, window, cx| branch_workspace.update(cx, |this, cx| this.branch_from_commit(branch_id.clone(), window, cx))),
         )
-        .submenu("Cherry-pick Commit to", window, cx, move |submenu, _, _| {
-          let branches = ws_git::branch_entries(&pick_root).unwrap_or_default();
+        .submenu("Cherry-pick Commit to", window, cx, move |submenu, _, cx| {
+          let branches = pick_workspace.read(cx).listed_branches(&pick_root, cx);
           branches.into_iter().filter(|entry| entry.remote.is_none() && entry.name != pick_current).fold(submenu, |submenu, entry| {
             let (workspace, id, branch) = (pick_workspace.clone(), pick_id.clone(), entry.name.clone());
             submenu.item(

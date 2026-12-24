@@ -88,6 +88,8 @@ struct BranchNames {
   open: Option<WorkBranch>,
   /// The name kept for its branch.
   kept: Option<String>,
+  /// The user chose that name, so the branch may be there already, still without a commit.
+  named: bool,
   /// The code of the project, for a new name.
   code: String,
   /// The names other conversations keep or use.
@@ -174,11 +176,17 @@ fn plan_branch(
   unclear: &[PathBuf],
   others: &[PathBuf],
 ) -> Result<BranchPlan, String> {
-  let BranchNames { open, kept, code, taken } = names;
+  let BranchNames { open, kept, named, code, taken } = names;
   let current = ws_git::checked_out_branch(folder).ok_or("Open a Git repository with a branch checked out first.")?;
   // Further work goes on top of the branch that still waits, unless somebody removed it.
   let open = open.filter(|open| ws_git::has_branch(folder, &open.name));
-  let (branch, base) = match (open, kept.filter(|name| !ws_git::has_branch(folder, name))) {
+  // The branch made for a chosen name is this conversation's own while it has no commit; it starts from where the work does.
+  let reserved = kept.as_ref().filter(|name| named && open.is_none() && ws_git::is_empty_branch(folder, name));
+  if let Some(name) = reserved {
+    ws_git::place_empty_branch(folder, name)?;
+  }
+  let reserved = reserved.cloned();
+  let (branch, base) = match (open, reserved.or_else(|| kept.filter(|name| !ws_git::has_branch(folder, name)))) {
     (Some(open), _) => (open.name, open.base),
     (None, Some(kept)) => (kept, current.clone()),
     // The kept name was used up by a merged branch, or somebody made a branch of that name meanwhile.
@@ -258,6 +266,34 @@ impl Workspace {
     names.flatten().collect()
   }
 
+  /// The branches of `root` as the lists offer them.
+  pub(super) fn listed_branches(&self, root: &Path, cx: &App) -> Vec<ws_git::BranchEntry> {
+    let hidden = self.hidden_branches(root, cx);
+    let mut entries = ws_git::branch_entries(root).unwrap_or_default();
+    entries.retain(|entry| entry.remote.is_some() || !hidden.contains(&entry.name));
+    entries
+  }
+
+  /// The branches a turn was committed to that the lists leave out until the user approves the work: not those they named or
+  /// have checked out, and none when merging needs no approval.
+  pub(super) fn hidden_branches(&self, root: &Path, cx: &App) -> HashSet<String> {
+    if self.merges_by_itself(cx) {
+      return HashSet::new();
+    }
+    let current = ws_git::checked_out_branch(root);
+    self
+      .chats
+      .iter()
+      .filter_map(|chat| {
+        let conversation = &chat.read(cx).conversation;
+        let branch = conversation.open_branch()?;
+        let approved = branch.pushed || branch.pull_request.is_some() || conversation.branch_named;
+        (conversation.project == root && !approved && branch.name != branch.base).then(|| branch.name.clone())
+      })
+      .filter(|name| current.as_ref() != Some(name))
+      .collect()
+  }
+
   /// The code the branches of a project start with.
   fn branch_code(&self, project: &Path) -> String {
     let entry = self.projects.projects.iter().find(|entry| entry.path == project);
@@ -320,7 +356,8 @@ impl Workspace {
     });
   }
 
-  /// Names a conversation's branch: renames it in Git when it has commits already, else only keeps the name for the first one.
+  /// Names a conversation's branch: renames the one it has, else creates it at the checked-out commit without switching to it, so
+  /// that the chosen name is in the branch lists at once.
   fn apply_branch_name(&mut self, chat: &Entity<Chat>, name: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
     let conversation = &chat.read(cx).conversation;
     if conversation.own_branch() == Some(name) {
@@ -332,14 +369,19 @@ impl Workspace {
     }
     let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
     let open = conversation.open_branch().map(|branch| branch.name.clone());
+    // The branch made for an earlier choice, which no work has reached yet.
+    let reserved = conversation.branch_name.clone().filter(|name| conversation.branch_named && ws_git::is_empty_branch(&folder, name));
     // Work of two conversations, or of somebody else, must not land on one branch.
     let entries = ws_git::branch_entries(&folder)?;
     if self.taken_branches(cx).iter().any(|taken| taken == name) || entries.iter().any(|entry| entry.name == name) {
       return Err(format!("A branch named {name} already exists."));
     }
     ws_git::check_new_branch(&folder, name)?;
-    if let Some(open) = open.filter(|open| ws_git::has_branch(&folder, open)) {
-      ws_git::rename_branch(&folder, &open, name)?;
+    match open.or(reserved).filter(|old| ws_git::has_branch(&folder, old)) {
+      Some(old) => ws_git::rename_branch(&folder, &old, name)?,
+      // A repository without a commit has nothing to create it at; the first commit of the work creates it then.
+      None if ws_git::has_commits(&folder) => ws_git::place_empty_branch(&folder, name)?,
+      None => {}
     }
     chat.update(cx, |chat, cx| chat.name_branch(name, cx));
     self.refresh_job_status(&project, cx);
@@ -508,6 +550,7 @@ impl Workspace {
     let names = BranchNames {
       open: conversation.open_branch().cloned(),
       kept: conversation.branch_name.clone(),
+      named: conversation.branch_named,
       code: self.branch_code(&project),
       taken: self.taken_branches(cx),
     };
