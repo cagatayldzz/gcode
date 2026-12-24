@@ -183,6 +183,16 @@ pub fn remote_branch_tip(path: &Path, name: &str) -> Option<String> {
   remote_tip(&repository, name).map(|id| id.to_string())
 }
 
+/// The commit of `origin`'s `base` that `branch` goes on from, as last fetched; `None` once `origin` has the branch.
+pub fn unpushed_fork_point(path: &Path, branch: &str, base: &str) -> Option<String> {
+  let repository = Repository::discover(path).ok()?;
+  if remote_tip(&repository, branch).is_some() {
+    return None;
+  }
+  let tip = repository.find_branch(branch, BranchType::Local).ok()?.get().peel_to_commit().ok()?.id();
+  repository.merge_base(tip, remote_tip(&repository, base)?).ok().map(|id| id.to_string())
+}
+
 /// The branch finished work goes to: the repository's default one, when it is there locally.
 pub fn main_branch(path: &Path) -> Option<String> {
   let entries = crate::branch_entries(path).ok()?;
