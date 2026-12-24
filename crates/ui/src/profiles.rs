@@ -166,7 +166,7 @@ pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
 const NAMED_COMMANDS: usize = 6;
 
 /// Runs `proceed` when no window's terminals are running anything. Otherwise the front window first says what would be ended,
-/// since it cannot be kept over a restart, and `proceed` runs only when the user agrees.
+/// since these cannot be kept over a restart, and `proceed` runs only when the user agrees.
 pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) + 'static) {
   let mut windows = cx.windows();
   if let Some(active) = cx.active_window() {
@@ -186,7 +186,7 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
   if running.len() > NAMED_COMMANDS {
     named.push_str(&format!(" and {} more", running.len() - NAMED_COMMANDS));
   }
-  let description = SharedString::from(format!("Terminals cannot be kept over a restart. These would be ended: {named}."));
+  let description = SharedString::from(format!("These cannot be kept over a restart and would be ended: {named}."));
   let proceed = std::rc::Rc::new(proceed);
   let _ = front.update(cx, |_, window, cx| {
     use crate::components::CenteredModal as _;

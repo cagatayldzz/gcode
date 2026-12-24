@@ -98,6 +98,10 @@ SVG
 compile() {
   # BUILD_BACKEND chooses the compiler; without it this is a cargo build (scripts/build/executable.sh).
   bash "$project_dir/scripts/build/executable.sh" "$configuration"
+  # The session host that keeps terminals running while the app is closed travels in the bundle.
+  local flags=(--locked -p ws-session-host)
+  if [[ "$configuration" == release ]]; then flags+=(--release); fi
+  cargo build "${flags[@]}"
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.
@@ -105,6 +109,7 @@ bundle() {
   rm -rf "$app_dir"
   mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
   cp "$project_dir/target/$configuration/ws-desktop" "$app_dir/Contents/MacOS/$product_name"
+  cp "$project_dir/target/$configuration/ws-session-host" "$app_dir/Contents/MacOS/ws-session-host"
   # TypeScript loads its standard declarations next to the executable.
   bash "$project_dir/scripts/build/typescript.sh" "$project_dir/target" "$app_dir/Contents/Resources/TypeScript"
   # The licenses of everything the bundle carries travel with it.
@@ -133,7 +138,7 @@ sign() {
   identity="$(signing_identity)"
   identity="${identity:--}"
   # Seal nested executables before sealing the containing application.
-  for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
+  for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc" "$app_dir/Contents/MacOS/ws-session-host"; do
     if [[ -x "$helper" ]]; then
       output="$(codesign --force --sign "$identity" "$helper" 2>&1)" || fail "$output"
     fi

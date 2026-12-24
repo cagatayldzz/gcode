@@ -48,23 +48,27 @@ cannot update themselves. Losing the private key means users have to install the
 
 ## Restart
 
-Every **Restart to Update** button calls `restart_to_update`. When a terminal of any window is running a command, a script or another
-program, the front window first names what would be ended, and nothing happens without a **Restart**. It then preserves unsaved editor
-text in every profile window. When
-one cannot be preserved (a save is still running, the recovery journal cannot be written) that window says so and nothing is replaced;
-the verified update stays ready.
+Every **Restart to Update** button calls `restart_to_update`. When a terminal of any window is running something that would end,
+the front window first names it, and nothing happens without a **Restart**. It then preserves unsaved editor text in every profile
+window. When one cannot be preserved (a save is still running, the recovery journal cannot be written) that window says so and
+nothing is replaced; the verified update stays ready.
 
 ### What survives a restart
 
 | What | After the restart |
 | --- | --- |
 | Running chat turns | Go on; they are handed over (see [Persistence](./persistence.md)) |
-| Terminal tabs and panes | The layout comes back with new shells |
-| Commands, scripts, SSH connections and other programs in terminals | **Ended.** The app asks first |
+| Commands in terminals held by the [session host](./session-host.md) (macOS) | Go on, and are shown again in a tab of their project |
+| Idle shells | Ended; a new one starts when needed |
+| Scripts, SSH connections, debuggers, and any program in a terminal the host does not hold | **Ended.** The app asks first |
 | Unsaved editor text | Kept by editor recovery, or the restart does not happen |
 
-Terminals are still owned by the app. The [session host](./session-host.md) is the groundwork for keeping them: its protocol already
-agrees on a version between a newer app and an older host, but the app does not use it, and it is not bundled or signed.
+The host keeps running across the update with the executable it started from, and is replaced the next time the app quits with
+nothing left running in it. A newer app has to speak a protocol version the running host also speaks; when it cannot, its new
+shells run in the app and the notification says why. The bundled host is signed and notarized with the app.
+
+Reattachment happens while the first window starts, so a version that crashes there is caught by the launch marker below and
+replaced by the previous one, which shows the same terminals. A safe start reattaches nothing.
 
 ## Install (macOS)
 

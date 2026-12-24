@@ -50,7 +50,7 @@ identity="$(security find-identity -v -p codesigning "$keychain_path" | \
 [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Expected one valid Developer ID Application identity for APPLE_TEAM_ID." >&2; exit 1; }
 
 # Seal the app with hardened runtime and a secure timestamp.
-for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc"; do
+for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc" "$app_dir/Contents/MacOS/ws-session-host"; do
   if [[ -x "$helper" ]]; then
     codesign --force --sign "$identity" --keychain "$keychain_path" --options runtime --timestamp "$helper"
   fi
