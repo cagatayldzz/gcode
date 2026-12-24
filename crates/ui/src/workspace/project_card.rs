@@ -76,13 +76,7 @@ impl Workspace {
         Some(project) => cx.background_executor().spawn(async move { ws_process::listening(&project) }).await,
         None => Vec::new(),
       };
-      let shown = this.update(cx, |this, cx| {
-        if this.servers != servers {
-          this.servers = servers;
-          this.sync_card(cx);
-          cx.notify();
-        }
-      });
+      let shown = this.update(cx, |this, cx| this.show_servers(servers, cx));
       if shown.is_err() {
         return;
       }
@@ -134,6 +128,42 @@ impl Workspace {
         cx,
       ),
       CardRequest::Open(port) => self.open_browser(format!("http://localhost:{port}/"), window, cx),
+      CardRequest::Stop(port) => self.stop_listening(project, port, window, cx),
+    }
+  }
+
+  /// Ends the server on a port off the interface thread; its row says so meanwhile and goes as soon as the server has.
+  fn stop_listening(&mut self, project: PathBuf, port: u16, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.stopping_servers.insert(port) {
+      return;
+    }
+    self.show_servers(self.servers.clone(), cx);
+    let work = cx.background_executor().spawn(async move {
+      let stopped = ws_process::stop_server(&project, port);
+      (stopped, ws_process::listening(&project))
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let (stopped, servers) = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.stopping_servers.remove(&port);
+        this.show_servers(servers, cx);
+        if let Err(error) = stopped {
+          window.push_notification(crate::failure(error), cx);
+        }
+      });
+    })
+    .detach();
+  }
+
+  /// Shows these servers on the cards, marking those that are being stopped.
+  fn show_servers(&mut self, mut servers: Vec<ws_process::Server>, cx: &mut Context<Self>) {
+    for server in &mut servers {
+      server.stopping = self.stopping_servers.contains(&server.port);
+    }
+    if self.servers != servers {
+      self.servers = servers;
+      self.sync_card(cx);
+      cx.notify();
     }
   }
 }

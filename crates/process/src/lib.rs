@@ -7,4 +7,4 @@ mod servers;
 
 pub use cancel::{CancelToken, Watch, CANCELLED};
 pub use invocation::{own_group, run, Failure, Invocation, Output};
-pub use servers::{descendants, listening, parse_folders, parse_sockets, Server};
+pub use servers::{descendants, listening, may_stop, parse_folders, parse_sockets, stop_server, Server};

@@ -16,7 +16,7 @@ use gpui_kit::{
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     tooltip::Tooltip,
-    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
@@ -650,6 +650,8 @@ pub(crate) enum CardRequest {
   Add,
   /// Show the server on this port.
   Open(u16),
+  /// End the server on this port.
+  Stop(u16),
 }
 
 /// The least width, in rems, of a page that keeps its card beside it: the card's and enough for the page to stay usable.
@@ -761,15 +763,44 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
   }
   let muted = cx.theme().muted_foreground;
   let rows = servers.iter().map(|server| {
-    let (port, act) = (server.port, act.clone());
-    card_row(SharedString::from(format!("card-server-{port}")), "icons/globe.svg".into(), cx)
-      .child(
-        v_flex()
-          .min_w_0()
-          .child(format!("localhost:{port}"))
-          .child(div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(server.program.clone())),
-      )
+    let (port, act, stop, menu_act) = (server.port, act.clone(), act.clone(), act.clone());
+    let (stoppable, stopping) = (server.stoppable, server.stopping);
+    let group = SharedString::from(format!("server-group-{port}"));
+    let button = stoppable.then(|| {
+      let button = Button::new(SharedString::from(format!("card-server-stop-{port}")))
+        .ghost()
+        .xsmall()
+        .icon(Icon::empty().path("icons/square.svg"))
+        .tooltip(format!("Stop the server on port {port}"))
+        .loading(stopping)
+        .disabled(stopping)
+        .on_click(move |_, window, cx| {
+          // The row under the button opens the address, which a stop must not do.
+          cx.stop_propagation();
+          stop(CardRequest::Stop(port), window, cx)
+        });
+      // Seen while the pointer is on the row, and for as long as the server is being stopped.
+      div().ml_auto().flex_none().when(!stopping, |room| room.invisible().group_hover(group.clone(), |room| room.visible())).child(button)
+    });
+    let row = card_row(SharedString::from(format!("card-server-{port}")), "icons/globe.svg".into(), cx)
+      .group(group.clone())
+      .child(v_flex().min_w_0().child(format!("localhost:{port}")).child(
+        div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(if stopping { "Stopping…".to_string() } else { server.program.clone() }),
+      ))
+      .children(button)
       .on_click(move |_, window, cx| act(CardRequest::Open(port), window, cx))
+      .test_support();
+    div().id(SharedString::from(format!("card-server-menu-{port}"))).child(row).native_context_menu(
+      move |menu, _, _| {
+        let (open, stop) = (menu_act.clone(), menu_act.clone());
+        let menu = menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| open(CardRequest::Open(port), window, cx)));
+        if !stoppable {
+          return menu;
+        }
+        menu.item(PopupMenuItem::new("Stop Server").disabled(stopping).on_click(move |_, window, cx| stop(CardRequest::Stop(port), window, cx)))
+      },
+      cx,
+    )
   });
   Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child("Servers")).children(rows))
 }
