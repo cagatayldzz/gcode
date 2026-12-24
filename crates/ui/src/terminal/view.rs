@@ -352,7 +352,7 @@ impl Render for Terminal {
               .action_context(focus.clone())
               .item(PopupMenuItem::new(tr("viewNewTab")).action(Box::new(NewTerminal)))
               .separator()
-              .item(PopupMenuItem::new(tr("viewSplitPaneVertically")).action(Box::new(SplitRight)))
+              .item(PopupMenuItem::new(tr("viewSplitPane")).action(Box::new(SplitRight)))
               .item(PopupMenuItem::new(tr("viewSplitPaneHorizontally")).action(Box::new(SplitDown)))
               .separator()
               .item(PopupMenuItem::new(tr("commonCopy")).action(Box::new(CopySelection)))

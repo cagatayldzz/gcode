@@ -193,7 +193,7 @@ impl Render for StructuredView {
       .size_full()
       .font_family(cx.theme().mono_font_family.clone())
       .text_size(FONT_SIZE_SM)
-      .children(truncated.then(|| note(tr("structuredViewOnlyTheBeginningIsShownThe").into())))
+      .children(truncated.then(|| note(tr("structuredViewOnlyBeginning").into())))
       .child(div().flex_1().min_h_0().child(body))
   }
 }
@@ -217,7 +217,7 @@ impl Render for HexView {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let note = if (self.bytes.len() as u64) < self.size {
-      trf("structuredViewReadOnlyTheFirstKbOf", &[&(self.bytes.len() / 1024), &self.size])
+      trf("structuredViewReadOnly", &[&(self.bytes.len() / 1024), &self.size])
     } else {
       trf("structuredViewReadOnlyBytes", &[&self.size])
     };

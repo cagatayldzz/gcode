@@ -39,8 +39,8 @@ pub(crate) struct PullRequestReview {
 impl PullRequestReview {
   /// Open the review of a pull request and read where it stands.
   pub(crate) fn new(accounts: ws_hosting::Accounts, remote_url: String, number: u64, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let message = cx.new(|cx| InputState::new(window, cx).placeholder(tr("pullRequestReviewSayWhatYouThinkNeededTo")));
-    let line_field = cx.new(|cx| InputState::new(window, cx).placeholder(tr("pullRequestReviewLineCommentForASelectedLine")));
+    let message = cx.new(|cx| InputState::new(window, cx).placeholder(tr("reviewSayThinkNeeded")));
+    let line_field = cx.new(|cx| InputState::new(window, cx).placeholder(tr("reviewLineComment")));
     let mut this = Self {
       accounts,
       remote_url,
@@ -63,7 +63,7 @@ impl PullRequestReview {
 
   // The account and repository of the open project, or why there is none.
   fn target(&self) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), SharedString> {
-    self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| tr("commonNoConnectedAccountServesThisRepository").into())
+    self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| tr("commonNoConnected").into())
   }
 
   /// Asks the service, without changing anything, whether the token may write to pull requests, which sending a review needs, so
@@ -75,7 +75,7 @@ impl PullRequestReview {
       let (connection, repository) = accounts.for_remote(&url, &accounts.keychain())?;
       let provider = connection.account.provider;
       let allowed = ws_hosting::verify_permissions(&connection, &repository, &url).pull_requests;
-      (allowed == Some(false)).then(|| trf("pullRequestReviewThisTokenMayNotSendReviews", &[&provider.pull_request_permission()]))
+      (allowed == Some(false)).then(|| trf("reviewTokenMayNotSend", &[&provider.pull_request_permission()]))
     });
     cx.spawn(async move |this, cx| {
       let refused = work.await;
@@ -112,8 +112,8 @@ impl PullRequestReview {
     let selected = self.diff.as_ref().and_then(|(_, shown)| shown.as_ref()).and_then(|shown| shown.state().read(cx).selected_lines());
     let body = self.line_field.read(cx).value().trim().to_string();
     match (selected, body.is_empty()) {
-      (None, _) => self.notice = Some(tr("pullRequestReviewSelectALineInTheDiff").into()),
-      (_, true) => self.notice = Some(tr("pullRequestReviewWriteTheCommentInTheLine").into()),
+      (None, _) => self.notice = Some(tr("reviewSelectLineDiff").into()),
+      (_, true) => self.notice = Some(tr("reviewWriteCommentLine").into()),
       (Some(range), false) => {
         let line = u32::try_from(range.end()).unwrap_or(u32::MAX);
         let old_side = range.end_side() == DiffSide::Original;
@@ -146,7 +146,7 @@ impl PullRequestReview {
             // Comments typed against another commit's lines would land on the wrong ones.
             if this.status.as_ref().is_some_and(|old| old.head != status.head) && !this.lines.is_empty() {
               this.lines.clear();
-              this.notice = Some(tr("pullRequestReviewThePullRequestChangedYourLine").into());
+              this.notice = Some(tr("reviewPullRequest").into());
             }
             this.status = Some(status);
             this.load_diff(cx);
@@ -179,15 +179,15 @@ impl PullRequestReview {
     let lines = self.lines.clone();
     let number = self.number;
     let what = match verdict {
-      Verdict::Approve => tr("pullRequestReviewApprove"),
-      Verdict::RequestChanges => tr("pullRequestReviewRequestChangesOn"),
-      Verdict::Comment => tr("pullRequestReviewCommentOn"),
+      Verdict::Approve => tr("reviewApprove"),
+      Verdict::RequestChanges => tr("reviewRequestChanges"),
+      Verdict::Comment => tr("reviewComment"),
     };
     let answer = window.prompt(
       PromptLevel::Warning,
-      &trf("pullRequestReviewWhatPullRequestNumber", &[&what, &number]),
-      Some(tr("pullRequestReviewTheReviewIsVisibleToEveryone")),
-      &[PromptButton::ok(tr("pullRequestReviewSendReview")), PromptButton::cancel(tr("pullRequestReviewNotYet"))],
+      &trf("reviewPullRequestNumber", &[&what, &number]),
+      Some(tr("reviewReviewVisible")),
+      &[PromptButton::ok(tr("reviewSendReview")), PromptButton::cancel(tr("reviewNotYet"))],
       cx,
     );
     cx.spawn_in(window, async move |this, cx| {
@@ -204,7 +204,7 @@ impl PullRequestReview {
             this.busy = false;
             match result {
               Ok(()) => {
-                this.notice = Some(tr("pullRequestReviewTheReviewWasSent").into());
+                this.notice = Some(tr("reviewReviewSent").into());
                 this.lines.clear();
                 this.load(cx);
               }
@@ -223,9 +223,9 @@ impl PullRequestReview {
 /// The words for a review state.
 fn review_words(state: &str) -> &'static str {
   match state {
-    "APPROVED" => tr("pullRequestReviewApproved"),
-    "CHANGES_REQUESTED" => tr("pullRequestReviewAskedForChanges"),
-    "DISMISSED" => tr("pullRequestReviewReviewDismissed"),
+    "APPROVED" => tr("reviewApproved"),
+    "CHANGES_REQUESTED" => tr("reviewAskedChanges"),
+    "DISMISSED" => tr("reviewReviewDismissed"),
     _ => tr("commonCommented"),
   }
 }
@@ -233,8 +233,8 @@ fn review_words(state: &str) -> &'static str {
 /// The words for a check: how it ended, or how far it is.
 fn check_words(status: &str, conclusion: Option<&str>) -> String {
   match (status, conclusion) {
-    ("completed", Some("success")) => tr("pullRequestReviewPassed").into(),
-    ("completed", Some("failure" | "timed_out")) => tr("pullRequestReviewFailed").into(),
+    ("completed", Some("success")) => tr("reviewPassed").into(),
+    ("completed", Some("failure" | "timed_out")) => tr("reviewFailed").into(),
     ("completed", Some(other)) => other.replace('_', " "),
     ("in_progress", _) => tr("commonRunningLower").into(),
     _ => tr("commonWaiting").into(),
@@ -246,10 +246,10 @@ impl Render for PullRequestReview {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let diff = self.diff.as_ref().map(|(diff, shown)| {
-      let omitted = (!diff.omitted.is_empty()).then(|| trf("pullRequestReviewNotShownBinaryOrTooLarge", &[&(diff.omitted.join(", "))]));
+      let omitted = (!diff.omitted.is_empty()).then(|| trf("reviewNotShownBinaryOr", &[&(diff.omitted.join(", "))]));
       let comments = diff.comments.iter().map(|comment| {
         let place = comment.line.map_or_else(|| "outdated".to_owned(), |line| line.to_string());
-        Label::new(trf("pullRequestReviewOnPlace", &[&comment.author, &comment.path, &place, &comment.body])).text_size(FONT_SIZE_SM)
+        Label::new(trf("reviewPlace", &[&comment.author, &comment.path, &place, &comment.body])).text_size(FONT_SIZE_SM)
       });
       v_flex()
         .gap_1()
@@ -280,14 +280,14 @@ impl Render for PullRequestReview {
         let kind = if notice.starts_with("The review was sent") { crate::components::Feedback::Success } else { crate::components::Feedback::Info };
         crate::components::feedback(kind, notice, cx)
       }))
-      .child(section(tr("pullRequestReviewReviews"), reviews, if self.busy { tr("commonLoading") } else { tr("pullRequestReviewNoReviewsYet") }))
-      .child(section(tr("pullRequestReviewChecks"), checks, if self.busy { tr("commonLoading") } else { tr("pullRequestReviewNoChecks") }))
+      .child(section(tr("reviewReviews"), reviews, if self.busy { tr("commonLoading") } else { tr("reviewNoReviewsYet") }))
+      .child(section(tr("reviewChecks"), checks, if self.busy { tr("commonLoading") } else { tr("reviewNoChecks") }))
       .children(diff)
       .child(soft_input(&self.message, cx))
       .child(section(
-        tr("pullRequestReviewLineComments"),
+        tr("reviewLineComments"),
         self.lines.iter().map(|line| format!("{}:{}  {}", line.path, line.line, line.body)).collect(),
-        tr("pullRequestReviewNoneAdded"),
+        tr("reviewNoneAdded"),
       ))
       .child(
         h_flex()
@@ -297,13 +297,13 @@ impl Render for PullRequestReview {
             Button::new("add-line-comment")
               .small()
               .label(tr("commonAdd"))
-              .tooltip(tr("pullRequestReviewWrittenAsPathLineComment"))
+              .tooltip(tr("reviewWrittenPathLine"))
               .on_click(cx.listener(|this, _, _, cx| this.add_line(cx))),
           )
           .child(
             Button::new("comment-on-selection")
               .small()
-              .label(tr("pullRequestReviewAddOnSelectedLine"))
+              .label(tr("reviewAddSelectedLine"))
               .on_click(cx.listener(|this, _, window, cx| this.comment_on_selection(window, cx))),
           ),
       )
@@ -314,14 +314,14 @@ impl Render for PullRequestReview {
           .child(
             Button::new("review-approve")
               .small()
-              .label(tr("pullRequestReviewApprove"))
+              .label(tr("reviewApprove"))
               .disabled(!ready)
               .on_click(cx.listener(|this, _, window, cx| this.send(Verdict::Approve, window, cx))),
           )
           .child(
             Button::new("review-changes")
               .small()
-              .label(tr("pullRequestReviewRequestChanges"))
+              .label(tr("reviewRequestChanges2"))
               .disabled(!ready)
               .on_click(cx.listener(|this, _, window, cx| this.send(Verdict::RequestChanges, window, cx))),
           )

@@ -22,11 +22,11 @@ impl Workspace {
     // After an update that did not start, the installer put the previous version back; say so once.
     let undone = self.settings.update(cx, |model, _| model.updates.undone.take());
     if let Some(version) = undone {
-      window.push_notification(crate::failure(trf("commitVersionDidNotStartSoThe", &[&ws_product::NAME, &version, &version])), cx);
+      window.push_notification(crate::failure(trf("commitVersionNotStart", &[&ws_product::NAME, &version, &version])), cx);
     }
     if let Some((tag, version)) = announce {
       self.settings.update(cx, |model, _| model.updates.announced = Some(tag));
-      window.push_notification(Notification::info(trf("commitVersionIsAvailableUseTheUpdate", &[&ws_product::NAME, &version])), cx);
+      window.push_notification(Notification::info(trf("commitVersionAvailable", &[&ws_product::NAME, &version])), cx);
     }
   }
 
@@ -45,7 +45,7 @@ impl Workspace {
     };
     self.settings.update(cx, |model, _| model.updates.report_rail_result = false);
     if let Some(message) = failure {
-      window.push_notification(crate::failure(trf("commitTheUpdateFailedMessageTryAgain", &[&message])), cx);
+      window.push_notification(crate::failure(trf("commitUpdateMessageFailed", &[&message])), cx);
     }
   }
 
@@ -95,7 +95,7 @@ impl Workspace {
         });
         // Make completion visible while keeping the simulated workspace open.
         if ready && simulated {
-          window.push_notification(Notification::info(tr("commitSimulatedUpdateInstalled")), cx);
+          window.push_notification(Notification::info(tr("commitSimulatedUpdate")), cx);
         }
       }),
     ))
@@ -104,7 +104,7 @@ impl Workspace {
   /// Opens the dialog that connects a GitHub, GitLab or Azure DevOps account. With `existing`, the service and host are filled
   /// in and only a new token is needed: the account keeps its place in the list and its warning is replaced by the new check.
   pub(crate) fn open_connect_account(&mut self, existing: Option<ws_hosting::Account>, window: &mut Window, cx: &mut Context<Self>) {
-    let title = if existing.is_some() { tr("commitReconnectTheAccount") } else { tr("commitConnectAnAccount") };
+    let title = if existing.is_some() { tr("accountsReconnectAccount") } else { tr("commitConnectAnAccount") };
     let form = {
       let keychain = self.settings.read(cx).accounts.keychain();
       cx.new(|cx| ConnectAccount::new(keychain, existing, window, cx))

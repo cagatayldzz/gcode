@@ -64,9 +64,9 @@ impl Render for MergeChoice {
 fn merge_problem(chats: &[Entity<Chat>], cx: &App) -> Option<&'static str> {
   let first = &chats.first()?.read(cx).conversation;
   if chats.iter().any(|chat| chat.read(cx).conversation.project != first.project) {
-    Some(tr("threadSelectionDifferentRepositories"))
+    Some(tr("threadsDifferentRepositories"))
   } else if ws_git::repository_root(&first.folder).is_err() {
-    Some(tr("threadSelectionNoRepository"))
+    Some(tr("threadsNoRepository"))
   } else {
     None
   }
@@ -83,7 +83,7 @@ pub(super) fn selection_menu(
   let count = chats.len();
   let problem = merge_problem(&chats, cx);
   let archived = chats.iter().all(|chat| chat.read(cx).conversation.archived);
-  let label = problem.map_or_else(|| tr("threadSelectionMergeThreads").to_string(), |problem| trf("threadSelectionMergeThreadsProblem", &[&problem]));
+  let label = problem.map_or_else(|| tr("threadsMergeThreads").to_string(), |problem| trf("threadsMergeThreadsProblem", &[&problem]));
   let (merging, merged) = (workspace.clone(), chats.clone());
   let (archiving, set_aside) = (workspace.clone(), chats.clone());
   let (removing, removed) = (workspace.clone(), chats);
@@ -97,14 +97,14 @@ pub(super) fn selection_menu(
     .separator()
     .item(
       PopupMenuItem::new(trf(
-        "threadSelectionCountConversations",
-        &[&(if archived { tr("threadSelectionUnarchive") } else { tr("threadSelectionArchive") }), &count],
+        "threadsCountConversations",
+        &[&(if archived { tr("threadsUnarchive") } else { tr("threadSelectionArchive") }), &count],
       ))
       .icon(Icon::empty().path(if archived { "icons/archive-restore.svg" } else { "icons/archive.svg" }))
       .on_click(move |_, _, cx| archiving.update(cx, |this, cx| this.archive_picked(&set_aside, !archived, cx))),
     )
     .item(
-      PopupMenuItem::new(trf("threadSelectionDeleteCountConversations", &[&count]))
+      PopupMenuItem::new(trf("threadsDeleteCount", &[&count]))
         .icon(Icon::empty().path("icons/trash.svg"))
         .danger()
         .on_click(move |_, window, cx| removing.update(cx, |this, cx| this.confirm_remove_picked(removed.clone(), window, cx))),
@@ -182,13 +182,13 @@ impl Workspace {
   /// Asks once before deleting all of them.
   fn confirm_remove_picked(&mut self, chats: Vec<Entity<Chat>>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity();
-    let title: SharedString = trf("threadSelectionDeleteConversations", &[&chats.len()]).into();
+    let title: SharedString = trf("threadsDeleteConversations", &[&chats.len()]).into();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chats) = (workspace.clone(), chats.clone());
       alert
         .centered_modal()
         .title(title.clone())
-        .description(tr("threadSelectionTheirMessagesAreRemovedFromThis"))
+        .description(tr("threadsMessagesRemoved"))
         .confirm()
         .ok_text(tr("commonDelete"))
         .ok_variant(ButtonVariant::Danger)
@@ -215,9 +215,9 @@ impl Workspace {
       .map(|chat| {
         let conversation = &chat.read(cx).conversation;
         let branch = conversation.open_branch().map_or_else(
-          || tr("threadSelectionNoBranchYet").to_string(),
+          || tr("threadsNoBranchYet").to_string(),
           |branch| match branch.pull_request {
-            Some(number) => trf("threadSelectionPullRequestNumber", &[&branch.name, &number]),
+            Some(number) => trf("threadsPullRequest", &[&branch.name, &number]),
             None if branch.pushed => trf("threadSelectionPushed", &[&branch.name]),
             None => branch.name.clone(),
           },
@@ -240,7 +240,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("threadSelectionMergeThreadsWhichOneRemains"))
+        .title(tr("threadsMergeThreadsOne"))
         .p_5()
         .child(choice.clone())
         .footer(DialogFooter::new().child(cancel).child(next))
@@ -275,11 +275,11 @@ impl Workspace {
       .or_else(|| chats.iter().find_map(|chat| chat.read(cx).conversation.open_branch().map(|branch| branch.base.clone())))
       .or_else(|| ws_git::checked_out_branch(&folder));
     let Some(base) = base else {
-      return window.push_notification(crate::failure(tr("commonOpenAGitRepositoryWithA")), cx);
+      return window.push_notification(crate::failure(tr("commonOpenGit")), cx);
     };
     if self.combining.is_some() {
-      return window.push_notification(Notification::info(tr("commonFinishOrCancelTheMoveThat")), cx);
+      return window.push_notification(Notification::info(tr("commonFinishOrCancel")), cx);
     }
-    self.prepare_move(MoveRequest { keep, others: chats, target, base, ask_assistant: true, action: tr("threadSelectionMergeThreads2") }, window, cx);
+    self.prepare_move(MoveRequest { keep, others: chats, target, base, ask_assistant: true, action: tr("threadsMergeThreads2") }, window, cx);
   }
 }

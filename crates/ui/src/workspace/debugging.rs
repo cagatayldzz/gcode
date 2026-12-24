@@ -87,7 +87,7 @@ impl Workspace {
   /// Sets or removes a breakpoint on the cursor's line of the focused editor.
   pub(super) fn toggle_breakpoint(&mut self, _: &crate::ToggleBreakpoint, window: &mut Window, cx: &mut Context<Self>) {
     if !self.focused_editor(window, cx).update(cx, |editor, cx| editor.toggle_breakpoint_at_cursor(cx)) {
-      window.push_notification(Notification::info(tr("debuggingBreakpointsCanBeSetInRust")), cx);
+      window.push_notification(Notification::info(tr("debuggingBreakpointsCan")), cx);
     }
   }
 
@@ -101,7 +101,7 @@ impl Workspace {
       Some((root, file, name))
     });
     let Some((root, file, name)) = found.filter(|(_, file, _)| Language::of(file).is_some()) else {
-      window.push_notification(Notification::info(tr("debuggingPutTheCursorInARust")), cx);
+      window.push_notification(Notification::info(tr("debuggingPutCursorRust")), cx);
       return;
     };
     self.start_debugging(root, file, name, window, cx);
@@ -141,7 +141,7 @@ impl Workspace {
         if cancel.is_cancelled() {
           return Err(ws_process::CANCELLED.to_string());
         }
-        Session::start(&launch, breakpoints).map_err(|error| trf("debuggingCouldNotStartError", &[&launch.program.display(), &error]))
+        Session::start(&launch, breakpoints).map_err(|error| trf("debuggingStartFailed", &[&launch.program.display(), &error]))
       }
     });
     let events = cx.spawn_in(window, async move |this, cx| {
@@ -253,7 +253,7 @@ impl Workspace {
         leaves = true;
         let status = match (&error, exit_code) {
           (Some(error), _) => error.clone(),
-          (None, Some(code)) => trf("debuggingEndedWithExitCodeCode", &[&code]),
+          (None, Some(code)) => trf("debuggingEndedExitCode", &[&code]),
           (None, None) => tr("debuggingEnded").to_string(),
         };
         debugging.status = Status::Ended(status.into());

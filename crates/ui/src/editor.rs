@@ -680,8 +680,8 @@ impl EditorPanel {
     let name = display_name(&path);
     let answer = window.prompt(
       PromptLevel::Warning,
-      &trf("editorDoYouWantToSaveThe", &[&name]),
-      Some(tr("editorYourChangesWillBeLostIf")),
+      &trf("editorWantSave", &[&name]),
+      Some(tr("editorChangesLostIf")),
       &[tr("commonSave"), tr("editorDontSave"), tr("commonCancel")],
       cx,
     );
@@ -789,12 +789,12 @@ fn project_tab_size(settings: ProjectEditorSettings) -> TabSize {
 pub(crate) fn read_editor_text(path: &Path) -> io::Result<(String, FileVersion)> {
   let target = path.canonicalize()?;
   if !fs::metadata(&target)?.is_file() {
-    return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("commonTheDestinationIsNotARegular")));
+    return Err(io::Error::new(io::ErrorKind::InvalidInput, tr("commonDestinationNot")));
   }
   let mut text = String::new();
   fs::File::open(&target)?.take(MAX_DEFINITION_FILE_BYTES + 1).read_to_string(&mut text)?;
   if text.len() as u64 > MAX_DEFINITION_FILE_BYTES {
-    return Err(io::Error::other(tr("editorTheDiskFileIsTooLarge")));
+    return Err(io::Error::other(tr("editorDiskFileTooLarge")));
   }
   let version = FileVersion::from_contents(&target, text.as_bytes());
   Ok((text, version))

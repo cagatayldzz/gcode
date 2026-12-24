@@ -26,12 +26,12 @@ fn brew() -> Option<PathBuf> {
 impl Task for InstallAxe {
   /// The title of the dialog.
   fn title(&self) -> String {
-    tr("touchSetupSetUpTouchForSimulators").into()
+    tr("touchSetupSetUpTouch").into()
   }
 
   /// What agreeing to the job means.
   fn intro(&self) -> String {
-    tr("touchSetupApplesSimulatorToolCannotSendClicks").into()
+    tr("touchSetupApplesSimulatorFailed").into()
   }
 
   /// The page of the program, to read before agreeing.
@@ -42,27 +42,27 @@ impl Task for InstallAxe {
   /// What happens, in order.
   fn steps(&self) -> Vec<(String, String)> {
     vec![
-      ("Homebrew".to_owned(), tr("touchSetupLooksForThePackageManagerThat").to_owned()),
-      (tr("touchSetupInstallAxe").to_owned(), trf("touchSetupRunsBrewInstallFormula", &[&FORMULA])),
+      ("Homebrew".to_owned(), tr("touchSetupLooksPackage").to_owned()),
+      (tr("touchSetupInstallAxe").to_owned(), trf("touchSetupRunsBrew", &[&FORMULA])),
     ]
   }
 
   /// Runs Homebrew and passes on what it writes.
   fn run(&self, io: &mut dyn TaskIo) -> Result<(), String> {
     io.step(0);
-    let brew = brew().ok_or(tr("touchSetupHomebrewWasNotFoundInstallIt"))?;
+    let brew = brew().ok_or(tr("touchSetupHomebrewNot"))?;
     io.step(1);
     io.progress(None, tr("touchSetupInstalling"));
     // The two streams are read as one, in the order they were written.
-    let (reader, writer) = std::io::pipe().map_err(|error| trf("touchSetupCouldNotStartHomebrewError", &[&error]))?;
-    let errors = writer.try_clone().map_err(|error| trf("touchSetupCouldNotStartHomebrewError", &[&error]))?;
+    let (reader, writer) = std::io::pipe().map_err(|error| trf("touchSetupStartHomebrewFailed", &[&error]))?;
+    let errors = writer.try_clone().map_err(|error| trf("touchSetupStartHomebrewFailed", &[&error]))?;
     let mut child = Command::new(brew)
       .args(["install", FORMULA])
       .stdin(Stdio::null())
       .stdout(writer)
       .stderr(errors)
       .spawn()
-      .map_err(|error| trf("touchSetupCouldNotStartHomebrewError", &[&error]))?;
+      .map_err(|error| trf("touchSetupStartHomebrewFailed", &[&error]))?;
     let mut last = String::new();
     for line in BufReader::new(reader).lines().map_while(Result::ok) {
       if io.cancelled() {
@@ -75,12 +75,12 @@ impl Task for InstallAxe {
         last = line.trim().to_owned();
       }
     }
-    let status = child.wait().map_err(|error| trf("touchSetupCouldNotCheckHomebrewError", &[&error]))?;
+    let status = child.wait().map_err(|error| trf("touchSetupCheckHomebrewFailed", &[&error]))?;
     if status.success() {
       io.progress(Some(100.), tr("touchSetupInstalled"));
       Ok(())
     } else {
-      Err(trf("touchSetupHomebrewCouldNotInstallAxeLast", &[&last]))
+      Err(trf("touchSetupHomebrewInstallFailed", &[&last]))
     }
   }
 }

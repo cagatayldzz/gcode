@@ -11,12 +11,12 @@ impl EditorPanel {
   /// Asks the active file's language server for the declarations named like `query` anywhere in the project. Only files inside the
   /// trusted project folder are kept.
   pub(crate) fn request_workspace_symbols(&self, query: &str, cx: &App) -> Result<Task<Result<Vec<ws_language::WorkspaceSymbol>, String>>, String> {
-    let path = self.active_file().ok_or(tr("renameOpenASourceFileToSearch"))?.to_path_buf();
-    let session = self.session_for(&path).ok_or(tr("renameEnableALanguageServerForThis"))?;
-    let root = self.trusted_language_root.clone().ok_or(tr("renameTrustThisProjectsLanguageServersTo"))?;
+    let path = self.active_file().ok_or(tr("renameOpenSourceFile"))?.to_path_buf();
+    let session = self.session_for(&path).ok_or(tr("renameEnableLanguage"))?;
+    let root = self.trusted_language_root.clone().ok_or(tr("renameTrustProjects"))?;
     let answer = session.request("workspace/symbol", json!({ "query": query }));
     Ok(cx.background_executor().spawn(async move {
-      let reply = answer.await.map_err(|_| tr("renameTheLanguageServerStoppedOrDid"))??;
+      let reply = answer.await.map_err(|_| tr("renameLanguageServer"))??;
       Ok(ws_language::parse_workspace_symbols(&reply, &root))
     }))
   }
@@ -31,10 +31,10 @@ impl EditorPanel {
   /// Asks the symbol under the cursor's server to rename it. The answer is checked against the project folder and turned into a
   /// preview off the interface thread; nothing is changed yet.
   pub(crate) fn request_rename(&self, new_name: &str, cx: &App) -> Result<Task<Result<RenamePlan, String>>, String> {
-    let path = self.active_file().ok_or(tr("renameOpenASourceFileToRename"))?.to_path_buf();
-    let file = self.files.get(&path).ok_or(tr("renameOpenATextFileToRename"))?;
-    let session = self.session_for(&path).ok_or(tr("renameEnableALanguageServerForThisProjectTo"))?;
-    let root = self.trusted_language_root.clone().ok_or(tr("renameTrustThisProjectsLanguageServersToRenameSymbols"))?;
+    let path = self.active_file().ok_or(tr("renameOpenSourceFileRename"))?.to_path_buf();
+    let file = self.files.get(&path).ok_or(tr("renameOpenTextFile"))?;
+    let session = self.session_for(&path).ok_or(tr("renameEnableLanguageServer"))?;
+    let root = self.trusted_language_root.clone().ok_or(tr("renameTrustProjectsLanguage"))?;
     let state = file.state.read(cx);
     session.sync(&path, &state.value());
     let answer = session.request(
@@ -48,9 +48,9 @@ impl EditorPanel {
     // The text of the open files is what the server was told about; the others are read from disk when the preview is made.
     let open: HashMap<PathBuf, String> = self.files.iter().map(|(path, file)| (path.clone(), file.state.read(cx).value().to_string())).collect();
     Ok(cx.background_executor().spawn(async move {
-      let reply = answer.await.map_err(|_| tr("renameTheLanguageServerStoppedOrDid"))??;
+      let reply = answer.await.map_err(|_| tr("renameLanguageServer"))??;
       if reply.is_null() {
-        return Err(tr("renameTheLanguageServerCannotRenameHere").to_string());
+        return Err(tr("renameLanguageServerFailed").to_string());
       }
       let edits = ws_language::parse_workspace_edit(&reply, &root)?;
       let previews = ws_language::preview(&edits, |path| open.get(path).cloned().or_else(|| std::fs::read_to_string(path).ok()))?;
@@ -67,7 +67,7 @@ impl EditorPanel {
       None => std::fs::read_to_string(path).ok(),
     };
     if let Some(path) = ws_language::stale_file(&plan.previews, current) {
-      return Err(trf("renameChangedAfterThePreviewRenameAgain", &[&path.display()]));
+      return Err(trf("renameChangedAfter", &[&path.display()]));
     }
     let (open, closed): (Vec<&Preview>, Vec<&Preview>) = plan.previews.iter().partition(|preview| self.files.contains_key(&preview.path));
     // The step that can fail goes first. It restores what it already wrote when one file fails, and says which files it could not

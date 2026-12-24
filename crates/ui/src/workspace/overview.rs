@@ -9,7 +9,7 @@ impl Workspace {
   pub(super) fn show_projects_dashboard(&mut self, _: &crate::ShowProjectsDashboard, window: &mut Window, cx: &mut Context<Self>) {
     let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
     if projects.is_empty() {
-      window.push_notification(Notification::info(tr("overviewAddAProjectToSeeIt")), cx);
+      window.push_notification(Notification::info(tr("overviewAddProjectSee")), cx);
       return;
     }
     let workspace = cx.weak_entity();

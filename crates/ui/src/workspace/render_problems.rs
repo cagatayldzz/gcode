@@ -32,7 +32,7 @@ impl Workspace {
   /// Route diagnostic navigation through the focused group and explain an empty result.
   fn jump_problem(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
     if !self.focused_editor(window, cx).update(cx, |editor, cx| editor.next_diagnostic(backwards, window, cx)) {
-      window.push_notification(Notification::info(tr("renderProblemsNoDiagnosticsInTheCurrentFile")), cx);
+      window.push_notification(Notification::info(tr("renderProblemsNoDiagnostics")), cx);
     }
   }
 
@@ -105,7 +105,7 @@ impl Workspace {
       }
     }
     if total == 0 {
-      list = list.child(div().px_3().pt_2().child(Label::new(tr("renderProblemsNoProblemsHaveBeenDetectedIn")).text_color(palette.text_secondary)));
+      list = list.child(div().px_3().pt_2().child(Label::new(tr("renderProblemsNoProblems")).text_color(palette.text_secondary)));
     }
     Some(
       v_flex()

@@ -69,19 +69,19 @@ pub(crate) fn keep(pasted: Pasted, cx: &App) -> Task<Result<Vec<PathBuf>, String
 
 /// A copy of a picture file, so that the message does not depend on a file that may be temporary.
 fn keep_file(file: &Path, folder: &Path) -> Result<PathBuf, String> {
-  let size = std::fs::metadata(file).map_err(|error| trf("pasteImageCouldNotReadThePastedImage", &[&error]))?.len();
+  let size = std::fs::metadata(file).map_err(|error| trf("pasteImageReadPastedFailed", &[&error]))?.len();
   if size > MAX_BYTES {
-    return Err(tr("pasteImageThePastedImageIsLargerThan").into());
+    return Err(tr("pasteImagePastedImage").into());
   }
-  crate::mentions::keep_copy(file, folder).map_err(|error| trf("pasteImageCouldNotKeepThePastedImage", &[&error]))
+  crate::mentions::keep_copy(file, folder).map_err(|error| trf("pasteImageKeepPastedFailed", &[&error]))
 }
 
 /// Writes a picture from the clipboard, as PNG when its own format is one an assistant does not read.
 fn keep_bytes(format: ImageFormat, bytes: Vec<u8>, folder: &Path) -> Result<PathBuf, String> {
   if bytes.len() as u64 > MAX_BYTES * 4 {
-    return Err(tr("pasteImageThePastedImageIsLargerThan").into());
+    return Err(tr("pasteImagePastedImage").into());
   }
-  let unreadable = |error: image::ImageError| trf("pasteImageCouldNotReadThePastedImage", &[&error]);
+  let unreadable = |error: image::ImageError| trf("pasteImageReadPastedFailed", &[&error]);
   let (extension, bytes) = match format {
     ImageFormat::Png => ("png", bytes),
     ImageFormat::Jpeg => ("jpg", bytes),
@@ -93,15 +93,15 @@ fn keep_bytes(format: ImageFormat, bytes: Vec<u8>, folder: &Path) -> Result<Path
       image::load_from_memory(&bytes).map_err(unreadable)?.write_to(&mut png, image::ImageFormat::Png).map_err(unreadable)?;
       ("png", png.into_inner())
     }
-    _ => return Err(tr("pasteImageThePastedImageIsInA").into()),
+    _ => return Err(tr("pasteImagePastedImage2").into()),
   };
   if bytes.is_empty() || bytes.len() as u64 > MAX_BYTES {
-    return Err(tr("pasteImageThePastedImageIsEmptyOr").into());
+    return Err(tr("pasteImagePastedImageEmpty").into());
   }
   let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
   let path = folder.join(format!("{stamp}-pasted.{extension}"));
   std::fs::create_dir_all(folder)
     .and_then(|()| ws_storage::write_private(&path, &bytes))
-    .map_err(|error| trf("pasteImageCouldNotKeepThePastedImage", &[&error]))?;
+    .map_err(|error| trf("pasteImageKeepPastedFailed", &[&error]))?;
   Ok(path)
 }

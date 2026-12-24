@@ -31,7 +31,7 @@ pub(crate) fn attach_button(id: &'static str, on_pick: impl Fn(bool, &mut Window
     .size_7()
     .rounded_md()
     .icon(Icon::empty().path("icons/paperclip.svg").text_color(muted))
-    .tooltip(tr("messageBoxAttachFilesOrAFolder"))
+    .tooltip(tr("messageBoxAttachFiles"))
     .native_dropdown_menu_with_anchor(
       // The box sits at the bottom of the window, so the menu opens upward.
       Anchor::BottomLeft,

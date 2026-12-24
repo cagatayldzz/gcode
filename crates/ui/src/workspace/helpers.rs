@@ -5,7 +5,7 @@ use crate::strings::{tr, trf, trn};
 
 /// Toggle a branch favorite from either picker without activating the surrounding branch row.
 pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Workspace>) -> Button {
-  let label = if favorite { tr("commonRemoveFromFavorites") } else { tr("commonAddToFavorites") };
+  let label = if favorite { tr("commonRemoveFavorites") } else { tr("commonAddToFavorites") };
   let palette = colors(cx);
   let branch = name.to_owned();
   Button::new(SharedString::from(format!("branch-star-{name}")))

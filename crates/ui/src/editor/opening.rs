@@ -110,7 +110,7 @@ impl EditorPanel {
       let _ = this.update(cx, |this, cx| {
         let preview = match result {
           Ok((bytes, size)) => ImagePreview::Hex(cx.new(|_| HexView::new(bytes, size))),
-          Err(error) => ImagePreview::Failed(trf("commonCouldNotReadTheFileError", &[&error]).into()),
+          Err(error) => ImagePreview::Failed(trf("commonReadFileFailed", &[&error]).into()),
         };
         this.images.insert(key, preview);
         cx.notify();
@@ -125,7 +125,7 @@ impl EditorPanel {
     let work = cx.background_executor().spawn(async move {
       let metadata = fs::metadata(&input_path).map_err(|error| error.to_string())?;
       if metadata.len() > MAX_MODEL_BYTES {
-        return Err(tr("openingTheModelIsTooLargeTo").to_string());
+        return Err(tr("openingModelTooLarge").to_string());
       }
       load_model(fs::read(&input_path).map_err(|error| error.to_string())?)
     });
@@ -239,12 +239,12 @@ impl EditorPanel {
     if self.files.contains_key(path) {
       return Ok(());
     }
-    let metadata = fs::metadata(path).map_err(|error| trf("openingCouldNotOpenError", &[&path.display(), &error]))?;
+    let metadata = fs::metadata(path).map_err(|error| trf("openingOpenFailed", &[&path.display(), &error]))?;
     let limit = if self.large_ok.contains(path) { MAX_DEFINITION_FILE_BYTES } else { MAX_FILE_BYTES };
     if metadata.len() > limit {
-      return Err(trf("openingIsTooLargeToOpenHere", &[&display_name(path)]));
+      return Err(trf("openingTooLargeOpen", &[&display_name(path)]));
     }
-    let (text, version) = read_editor_text(path).map_err(|error| trf("commonCouldNotReadError", &[&display_name(path), &error]))?;
+    let (text, version) = read_editor_text(path).map_err(|error| trf("commonReadFailed", &[&display_name(path), &error]))?;
     self.install_text(path, text, Some(version), window, cx);
     Ok(())
   }

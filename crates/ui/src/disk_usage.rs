@@ -98,14 +98,14 @@ impl DiskUsage {
     if folders == 0 {
       return;
     }
-    let title = SharedString::from(trf("diskUsageRemoveFoldersGeneratedFolderS", &[&folders, &size_label(bytes)]));
+    let title = SharedString::from(trf("diskUsageRemoveFolders", &[&folders, &size_label(bytes)]));
     let list = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (list, projects) = (list.clone(), projects.clone());
       alert
         .centered_modal()
         .title(title.clone())
-        .description(tr("diskUsageOnlyFoldersThatABuildCreates"))
+        .description(tr("diskUsageOnlyFolders"))
         .confirm()
         .ok_text(tr("commonRemove"))
         .ok_variant(ButtonVariant::Danger)
@@ -179,7 +179,7 @@ impl DiskUsage {
       .items_center()
       .child(
         v_flex().flex_1().min_w_0().gap_0p5().child(Label::new(name).font_weight(FontWeight::MEDIUM)).child(
-          Label::new(if detail.is_empty() { SharedString::from(tr("diskUsageNothingToClean")) } else { detail.into() })
+          Label::new(if detail.is_empty() { SharedString::from(tr("diskUsageNothingClean")) } else { detail.into() })
             .text_size(FONT_SIZE_SM)
             .text_color(palette.text_secondary),
         ),
@@ -209,12 +209,12 @@ impl Render for DiskUsage {
     let reclaimable: u64 = self.results.iter().map(Usage::reclaimable).sum();
     let scanning = self.progress.is_some();
     let status: SharedString = match (self.progress, &self.root) {
-      (Some((done, count)), _) => trf("diskUsageMeasuringDoneOfCountProjects", &[&done, &count]).into(),
+      (Some((done, count)), _) => trf("diskUsageMeasuringDone", &[&done, &count]).into(),
       (None, Some(root)) if !self.results.is_empty() => {
-        trf("diskUsageInProjectsOfCanBeGenerated", &[&size_label(total), &self.results.len(), &display_path(root), &size_label(reclaimable)]).into()
+        trf("diskUsageProjectsCan", &[&size_label(total), &self.results.len(), &display_path(root), &size_label(reclaimable)]).into()
       }
-      (None, Some(root)) => trf("diskUsageNoProjectFoldersIn", &[&display_path(root)]).into(),
-      (None, None) => tr("diskUsageMeasureWhatEachProjectTakesAnd").into(),
+      (None, Some(root)) => trf("diskUsageNoProject", &[&display_path(root)]).into(),
+      (None, None) => tr("diskUsageMeasureEach").into(),
     };
     let rows: Vec<_> = self.results.clone();
     let all = self.results.iter().filter(|usage| !usage.artifacts.is_empty()).cloned().collect::<Vec<_>>();

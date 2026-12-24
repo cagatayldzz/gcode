@@ -158,16 +158,16 @@ impl Workspace {
     let id = automation.id.clone();
     let running = self.settings.read(cx).preferences.agents.automations.iter().any(|saved| saved.id == id && saved.running(now()));
     if running {
-      window.push_notification(crate::failure(trf("automationsNameIsStillRunning", &[&name])), cx);
+      window.push_notification(crate::failure(trf("automationsNameStill", &[&name])), cx);
       return None;
     }
     // Said on screen and kept in the history, since nobody may be looking.
     let failed = move |this: &mut Self, reason: &str, window: &mut Window, cx: &mut Context<Self>| {
       this.note_run(&id, cx, |automation| automation.refused_run(now(), reason));
-      window.push_notification(crate::failure(trf("automationsNameDidNotRunReason", &[&name, &reason])), cx);
+      window.push_notification(crate::failure(trf("automationsNameNotRun", &[&name, &reason])), cx);
     };
     let Some(assistant) = enabled(&agents).into_iter().find(|assistant| assistant.id == automation.agent && !assistant.chat.is_empty()) else {
-      failed(self, tr("automationsItsAgentIsSwitchedOff"), window, cx);
+      failed(self, tr("automationsAgentSwitched"), window, cx);
       return None;
     };
     // One that keeps a conversation goes on in it, unless that was archived, deleted or belongs to another project or agent by now.
@@ -196,11 +196,11 @@ impl Workspace {
     let unrestricted = unrestricted(&assistant.modes, mode.as_deref());
     match crate::trust_gate::needed(&self.settings.read(cx).trust, &automation.project, &automation.project, unrestricted) {
       Some(Permission::Trust(_)) => {
-        failed(self, tr("automationsTrustItsProjectFirst"), window, cx);
+        failed(self, tr("automationsTrustProject"), window, cx);
         return None;
       }
       Some(Permission::FullAccess(_)) => {
-        failed(self, tr("automationsStartAConversationWithFullAccess"), window, cx);
+        failed(self, tr("automationsStartConversation"), window, cx);
         return None;
       }
       None => {}
@@ -210,7 +210,7 @@ impl Workspace {
         let conversation = &chat.read(cx).conversation;
         // A second message would cut into the turn, or answer a question nobody read.
         if conversation.working || !conversation.waiting.is_empty() {
-          failed(self, tr("automationsItsConversationIsStillBusy"), window, cx);
+          failed(self, tr("automationsConversationStill"), window, cx);
           return None;
         }
         chat.update(cx, |chat, cx| chat.send(automation.prompt, cx));

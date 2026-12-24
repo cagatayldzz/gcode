@@ -57,7 +57,7 @@ impl Workspace {
       let open: crate::all_changes::OpenFile = Rc::new(move |relative, window, cx| {
         let _ = workspace.update(cx, |this, cx| match Self::changed_file_path(&project, &relative) {
           Some(path) => this.open_side_code_file(project.clone(), path, window, cx),
-          None => window.push_notification(crate::failure(tr("commonCouldNotLocateTheFileIn")), cx),
+          None => window.push_notification(crate::failure(tr("commonLocateFileFailed")), cx),
         });
       });
       let diff = cx.new(|_| AllChanges::in_panel(settings, open));
@@ -76,7 +76,7 @@ impl Workspace {
   /// The project the panel's views belong to, once the panel is open; says why when there is none.
   fn side_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<PathBuf> {
     let Some(root) = self.surface_project(cx) else {
-      window.push_notification(Notification::info(tr("sideViewsChooseAProjectToSeeIts")), cx);
+      window.push_notification(Notification::info(tr("sideViewsChooseProject")), cx);
       return None;
     };
     self.open_side(cx).then_some(root)
@@ -236,35 +236,35 @@ impl Workspace {
       Surface {
         id: "side-surface-terminal",
         title: "Terminal",
-        about: tr("sideViewsAShellBesideTheConversation"),
+        about: tr("sideViewsShellBeside"),
         icon: "icons/terminal.svg",
         open: Box::new(move |window, cx| terminal.update(cx, |this, cx| this.open_side_shell(window, cx))),
       },
       Surface {
         id: "side-surface-browser",
         title: tr("commonBrowser"),
-        about: tr("commonAPageSuchAsYourLocal"),
+        about: tr("commonPageSuchLocal"),
         icon: "icons/globe.svg",
         open: Box::new(move |window, cx| browser.update(cx, |this, cx| this.open_browser_home(window, cx))),
       },
       Surface {
         id: "side-surface-device",
         title: tr("commonDevice"),
-        about: tr("commonASimulatorOrAnEmulator"),
+        about: tr("commonSimulatorOr"),
         icon: "icons/smartphone.svg",
         open: Box::new(|window, cx| window.dispatch_action(Box::new(crate::ShowSimulatorPane), cx)),
       },
       Surface {
         id: "side-surface-diff",
         title: tr("commonDiff"),
-        about: tr("sideViewsTheChangesInTheWorkingTree"),
+        about: tr("sideViewsChangesWorking"),
         icon: "icons/file-diff.svg",
         open: Box::new(move |window, cx| diff.update(cx, |this, cx| this.open_side_diff(window, cx))),
       },
       Surface {
         id: "side-surface-code",
         title: tr("commonCode"),
-        about: tr("sideViewsReadTheFilesOfTheProject"),
+        about: tr("sideViewsReadFiles"),
         icon: "icons/code-xml.svg",
         open: Box::new(move |window, cx| code.update(cx, |this, cx| this.open_side_code(window, cx))),
       },

@@ -190,7 +190,7 @@ impl EditorPanel {
     if conflicts > 0 {
       let color = colors(cx).conflicted;
       controls = controls.child(
-        Label::new(trf("gitChangesConflictsConflictS", &[&conflicts, &(if conflicts == 1 { "" } else { "s" })]))
+        Label::new(trf("gitChangesConflictsConflict", &[&conflicts, &(if conflicts == 1 { "" } else { "s" })]))
           .text_color(color)
           .font_weight(FontWeight::SEMIBOLD),
       );
@@ -326,7 +326,7 @@ impl EditorPanel {
           .xsmall()
           .label(label)
           .disabled(pending || (!preview.staged && file.dirty))
-          .tooltip(if !preview.staged && file.dirty { tr("gitChangesSaveThisFileFirst") } else { tr("gitChangesSelectALineInTheChanged") })
+          .tooltip(if !preview.staged && file.dirty { tr("gitChangesSaveFile") } else { tr("gitChangesSelectLine") })
           .on_click(cx.listener(move |this, _, window, cx| this.request_hunk_action(&path, action, window, cx))),
       );
     }
@@ -357,7 +357,7 @@ impl EditorPanel {
     }
     let Some(preview) = &file.git_preview else { return };
     let Some(selection) = preview.shown.state().read(cx).selected_lines().filter(|range| range.side() == range.end_side()) else {
-      window.push_notification(crate::failure(tr("gitChangesSelectALineInTheChangedBlockFirst")), cx);
+      window.push_notification(crate::failure(tr("gitChangesSelectLineChanged")), cx);
       return;
     };
     let path = path.to_owned();
@@ -370,8 +370,8 @@ impl EditorPanel {
         let (editor, path, patch, lines) = (editor.clone(), path.clone(), patch.clone(), lines.clone());
         alert
           .centered_modal()
-          .title(tr("gitChangesRevertThisBlock"))
-          .description(tr("gitChangesThisRemovesTheSelectedBlockOf"))
+          .title(tr("gitChangesRevertBlock3"))
+          .description(tr("gitChangesRemovesSelected"))
           .confirm()
           .ok_text(tr("gitChangesRevertBlock2"))
           .ok_variant(ButtonVariant::Danger)

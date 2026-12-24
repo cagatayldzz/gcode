@@ -345,7 +345,7 @@ impl Render for TaskDialog {
             row.child(
               Button::new("task-accept")
                 .primary()
-                .label(tr("taskDialogAcceptAndContinue"))
+                .label(tr("taskDialogAcceptContinue"))
                 .on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))),
             )
           }),

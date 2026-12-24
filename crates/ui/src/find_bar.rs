@@ -239,7 +239,7 @@ impl Render for FindBar {
               .xsmall()
               .label(tr("commonReplace"))
               .disabled(!can_replace)
-              .tooltip(tr("findBarReplaceInTheField"))
+              .tooltip(tr("findBarReplaceField"))
               .on_click(cx.listener(|this, _, window, cx| this.replace_one(window, cx))),
           )
           .child(
@@ -248,7 +248,7 @@ impl Render for FindBar {
               .xsmall()
               .label(tr("commonAll"))
               .disabled(!can_replace)
-              .tooltip(if cfg!(target_os = "macos") { tr("findBarReplaceAllInTheField") } else { tr("findBarReplaceAllCtrlAltEnterIn") })
+              .tooltip(if cfg!(target_os = "macos") { tr("findBarReplaceAllField") } else { tr("findBarReplaceAllCtrl") })
               .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
           ),
       );

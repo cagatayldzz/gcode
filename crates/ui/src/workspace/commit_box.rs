@@ -55,11 +55,11 @@ impl Workspace {
     let generating = self.commit_generation.is_some();
     let cancellable = self.commit_generation.as_ref().is_some_and(|generation| generation.slow);
     let label = if cancellable {
-      tr("commitBoxCancelAiCommitMessage")
+      tr("commitBoxCancelAi")
     } else if generating {
-      tr("commitBoxWritingTheCommitMessage")
+      tr("commitBoxWritingCommit")
     } else {
-      tr("commitBoxGenerateTheCommitMessageWithAi")
+      tr("commitBoxGenerateCommit")
     };
     Some(
       div()
@@ -118,7 +118,7 @@ impl Workspace {
       // The key goes to the credential store; `commit.json` keeps only a reference to it.
       let mut saved_config = saved.config.clone();
       if let Err(error) = saved_config.save(&ws_commitgen::config_path(), &commit_key_store(cx)) {
-        window.push_notification(crate::failure(trf("commitBoxCouldNotSaveTheCommitMessage", &[&error])), cx);
+        window.push_notification(crate::failure(trf("commitBoxSaveCommitFailed", &[&error])), cx);
         return;
       }
       let (config, instructions) = (saved_config, saved.instructions.clone());
@@ -129,7 +129,7 @@ impl Workspace {
       });
       window.close_dialog(cx);
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("commitBoxCommitMessageSettings")).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("commitBoxCommitMessage")).p_5().child(form.clone()));
   }
 
   /// Capture the current patch and provider settings before requesting a message in the background.
@@ -146,7 +146,7 @@ impl Workspace {
     }
     let files: Vec<PathBuf> = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).map(|change| change.path.clone()).collect();
     if files.is_empty() {
-      window.push_notification(crate::failure(tr("commitBoxChooseAtLeastOneChangedFile")), cx);
+      window.push_notification(crate::failure(tr("commitBoxChooseLeast")), cx);
       return;
     }
     let store = commit_key_store(cx);
@@ -155,7 +155,7 @@ impl Workspace {
       (model.commitgen.clone(), model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()))
     };
     if config.needs_api_key() {
-      window.push_notification(crate::failure(tr("commitBoxAddYourApiKeyToGenerate")), cx);
+      window.push_notification(crate::failure(tr("commitBoxAddApiKey")), cx);
       self.open_commit_settings(window, cx);
       return;
     }
@@ -207,7 +207,7 @@ impl Workspace {
               this.set_commit_message(&message.summary, &message.description, window, cx);
               // Explain when the generated message only reflects part of the patch.
               if truncated {
-                window.push_notification(Notification::info(tr("commitBoxSomeChangesWereLeftOutOf")), cx);
+                window.push_notification(Notification::info(tr("commitBoxSomeChanges")), cx);
               }
             }
             Ok(Written::Review(findings)) => this.review_commit_findings(findings, window, cx),
@@ -275,13 +275,13 @@ impl Workspace {
       alert
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("commitBoxPossibleCredentialsInTheChanges"))
-        .description(SharedString::from(tr("commitBoxTheChangesBelowLookLikeThey")))
+        .title(tr("commitBoxPossibleCredentials"))
+        .description(SharedString::from(tr("commitBoxChangesBelow")))
         .child(list)
         .footer(
           DialogFooter::new()
             .child(Button::new("commit-review-cancel").label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-            .child(Button::new("commit-review-leave-out").label(tr("commitBoxLeaveTheseFilesOut")).on_click(move |_, window, cx| {
+            .child(Button::new("commit-review-leave-out").label(tr("commitBoxLeaveFilesOut")).on_click(move |_, window, cx| {
               window.close_dialog(cx);
               let files = files.clone();
               leave_out.update(cx, |this, cx| {
@@ -290,7 +290,7 @@ impl Workspace {
                 this.write_commit_message(false, window, cx);
               });
             }))
-            .child(Button::new("commit-review-send").primary().label(tr("commitBoxSendWithValuesHidden")).on_click(move |_, window, cx| {
+            .child(Button::new("commit-review-send").primary().label(tr("commitBoxSendValues")).on_click(move |_, window, cx| {
               window.close_dialog(cx);
               send.update(cx, |this, cx| this.write_commit_message(true, window, cx));
             })),

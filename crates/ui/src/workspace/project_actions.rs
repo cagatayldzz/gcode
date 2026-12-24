@@ -59,7 +59,7 @@ impl Workspace {
   /// Opens the dialog for the action at `index`, or for a new one. The project's scripts are read first, off the interface thread.
   pub(super) fn edit_project_action(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info(tr("projectActionsOpenAProjectToAddAn")), cx);
+      window.push_notification(Notification::info(tr("actionsOpenProjectAdd")), cx);
       return;
     };
     let action = index.and_then(|index| self.saved_actions_of(&root).get(index).cloned()).unwrap_or_default();
@@ -80,7 +80,7 @@ impl Workspace {
         if this.projects.active.as_ref() != Some(&root) {
           return;
         }
-        let title = if index.is_some() { tr("projectActionsEditAction") } else { tr("projectActionsAddAction") };
+        let title = if index.is_some() { tr("actionsEditAction") } else { tr("actionsAddAction") };
         let form = cx.new(|cx| ActionForm::new(action, scripts, window, cx));
         this._dialog_subscription = Some(cx.subscribe_in(&form, window, move |this, _, saved: &ActionSaved, _, cx| {
           let saved = saved.0.clone();
@@ -109,7 +109,7 @@ impl Workspace {
     let Some(project) = self.projects.projects.iter_mut().find(|project| project.path == root) else { return };
     change(&mut project.actions);
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-      crate::failures::save_failed(tr("projectActionsTheProjectsActions"), error.to_string(), cx);
+      crate::failures::save_failed(tr("actionsProjectsActions"), error.to_string(), cx);
     }
     self.sync_card(cx);
     cx.notify();

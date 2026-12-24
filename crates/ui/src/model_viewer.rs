@@ -173,7 +173,7 @@ impl Render for ModelViewer {
       .children(ANGLES.into_iter().map(|(title, yaw)| {
         Button::new(title).ghost().small().label(tr(title)).selected(at_view(yaw)).on_click(cx.listener(move |this, _, _, cx| this.show(yaw, cx)))
       }))
-      .child(Label::new(tr("modelViewerDragToRotateScrollToZoom")).text_color(theme.muted_foreground));
+      .child(Label::new(tr("modelViewerDragRotate")).text_color(theme.muted_foreground));
     let viewer = cx.entity();
     v_flex()
       .size_full()

@@ -9,27 +9,27 @@ impl Workspace {
   /// Name the open project's folder as a template.
   pub(super) fn save_template(&mut self, _: &crate::SaveProjectTemplate, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone().filter(|root| root.is_dir()) else {
-      window.push_notification(crate::failure(tr("templatesOpenAProjectToSaveIt")), cx);
+      window.push_notification(crate::failure(tr("templatesOpenProject")), cx);
       return;
     };
     let name = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     self.ask_name(
-      tr("templatesSaveAsTemplate"),
+      tr("templatesSaveTemplate"),
       tr("templatesTemplateName"),
-      tr("templatesTheFolderIsCopiedWhenThe"),
+      tr("templatesFolderCopied"),
       &name,
       window,
       cx,
       move |_, name, window, cx| {
         let name = name.trim();
         if name.is_empty() {
-          return Err(tr("templatesNameTheTemplate").into());
+          return Err(tr("templatesNameTemplate").into());
         }
         let path = Templates::default_path();
         let mut templates = Templates::load(&path);
         templates.add(name, &root);
-        templates.save(&path).map_err(|error| trf("templatesCouldNotSaveTheTemplateError", &[&error]))?;
-        window.push_notification(Notification::success(trf("templatesSavedTheTemplateName", &[&name])), cx);
+        templates.save(&path).map_err(|error| trf("templatesSaveTemplateFailed", &[&error]))?;
+        window.push_notification(Notification::success(trf("templatesSavedTemplate", &[&name])), cx);
         Ok(())
       },
     );
@@ -67,19 +67,19 @@ impl Workspace {
               let mut templates = Templates::load(&path);
               templates.remove(&name);
               if let Err(error) = templates.save(&path) {
-                window.push_notification(crate::failure(trf("templatesCouldNotSaveTheTemplatesError", &[&error])), cx);
+                window.push_notification(crate::failure(trf("templatesSaveTemplatesFailed", &[&error])), cx);
               }
               window.close_dialog(cx);
             },
           ))
       });
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("templatesNewProjectFromTemplate")).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("templatesNewProject")).p_5().child(
         v_flex()
           .id("templates")
           .max_h_96()
           .overflow_y_scroll()
           .children(rows)
-          .when(templates.items.is_empty(), |list| list.child(Label::new(tr("templatesNoTemplatesYetOpenAProject")).text_color(muted))),
+          .when(templates.items.is_empty(), |list| list.child(Label::new(tr("templatesNoTemplates")).text_color(muted))),
       )
     });
   }
@@ -95,7 +95,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| match copied {
         Ok(count) => {
           this.switch_project(window, cx, |projects| projects.add(destination));
-          window.push_notification(Notification::success(trf("templatesCreatedTheProjectWithCountFile", &[&count])), cx);
+          window.push_notification(Notification::success(trf("templatesCreatedProject", &[&count])), cx);
         }
         Err(error) => window.push_notification(crate::failure(error), cx),
       });

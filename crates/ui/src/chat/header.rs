@@ -75,7 +75,7 @@ impl Chat {
         .cursor_pointer()
         .icon(Icon::empty().path(icon).size_4().text_color(tint))
         .label(approval_label(&self.conversation, conflicted))
-        .tooltip(if conflicted { tr("headerConflictsWithItsBase") } else { status.title() })
+        .tooltip(if conflicted { tr("headerConflictsBase") } else { status.title() })
         .loading(self.conversation.pushing)
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
     )
@@ -83,7 +83,7 @@ impl Chat {
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
   fn details_switch(&self, cx: &mut Context<Self>) -> Button {
-    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("headerToggleThreadDetails")).on_click(cx.listener(
+    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("headerToggleThread")).on_click(cx.listener(
       |this, _, _, cx| {
         // The choice goes to the settings, which saves it and redraws every window that shows them.
         let open = !this.summary_open(cx);
@@ -107,7 +107,7 @@ impl Chat {
       .items_center()
       .child(self.details_switch(cx))
       .child(
-        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminalDrawer"))
+        layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminal"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),
       )
       .child(

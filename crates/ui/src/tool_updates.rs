@@ -197,11 +197,11 @@ impl SettingsModel {
             *this.tools.installed.entry(assistant.id.clone()).or_default() += 1;
             crate::model_discovery::refresh(&this.preferences.agents, cx);
             if announce {
-              window.push_notification(Notification::success(trf("toolUpdatesWasUpdatedNewMessagesUseThe", &[&assistant.name])), cx);
+              window.push_notification(Notification::success(trf("toolUpdatesUpdatedNew", &[&assistant.name])), cx);
             }
           }
           Err(error) => {
-            window.push_notification(crate::failure(trf("toolUpdatesCouldNotBeUpdatedError", &[&assistant.name, &error])), cx);
+            window.push_notification(crate::failure(trf("toolUpdatesUpdatedFailed", &[&assistant.name, &error])), cx);
           }
         }
         cx.notify();

@@ -169,7 +169,7 @@ impl<T> PreviewVersions<T> {
     let versions = ws_git::file_versions_with_original(root, file, from.unwrap_or(file), MAX_IMAGE_BYTES)?;
     let preview = Self { original: versions.original.map(&decode).transpose()?, current: versions.current.map(decode).transpose()? };
     if preview.original.is_none() && preview.current.is_none() {
-      return Err(tr("changeViewNoFileVersionsAreAvailableTo").into());
+      return Err(tr("changeViewNoFile").into());
     }
     Ok(preview)
   }
@@ -324,7 +324,7 @@ impl ChangeView {
         PreviewVersions::load(&root, &file, from.as_deref(), load_model)
           .map(ChangeDiff::ModelData)
           .map(Some)
-          .map_err(|error| trf("changeViewCouldNotPreviewThe3dModel", &[&error]))
+          .map_err(|error| trf("changeViewPreview3Failed", &[&error]))
       } else if prepared.is_some() && patch.lines().any(|line| line.starts_with("Binary files ")) {
         ImageChanges::format(&file)
           .map(|format| {
@@ -332,7 +332,7 @@ impl ChangeView {
               Image::from_bytes(format, bytes).to_image_data(renderer.clone()).map_err(|error| error.to_string())
             })
             .map(ChangeDiff::Image)
-            .map_err(|error| trf("changeViewCouldNotPreviewTheImageError", &[&error]))
+            .map_err(|error| trf("changeViewPreviewImageFailed", &[&error]))
           })
           .transpose()
       } else {
@@ -414,7 +414,7 @@ impl ChangeView {
         this.preview_task = None;
         this.svg_preview = Some(match result {
           Ok(images) => Load::Ready(images),
-          Err(error) => Load::Failed(trf("changeViewCouldNotPreviewTheSvgError", &[&error]).into()),
+          Err(error) => Load::Failed(trf("changeViewPreviewSvgFailed", &[&error]).into()),
         });
         cx.notify();
       });

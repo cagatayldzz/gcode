@@ -602,7 +602,7 @@ pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
 /// What is said about a branch that fell behind `origin`.
 pub(crate) fn behind_text(behind: &ws_git::BehindBase) -> String {
   let commits = if behind.commits == 1 { "commit" } else { "commits" };
-  trf("componentsIsCommitsBehindOriginSoNew", &[&behind.base, &behind.commits, &commits])
+  trf("componentsCommitsBehind", &[&behind.base, &behind.commits, &commits])
 }
 
 /// One line above a message box about the repository, with the button that does something about it.
@@ -656,7 +656,7 @@ pub(crate) fn status_icon(status: ws_conversation::Status, conflicted: bool, log
 pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, logo: Option<&str>, cx: &App) -> Stateful<Div> {
   // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
   let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
-    tr("componentsPullRequestItConflictsWithIts").into()
+    tr("componentsPullRequest").into()
   } else {
     format!("{}: {}", status.title(), status.description()).into()
   };
@@ -673,7 +673,7 @@ pub(crate) fn approval_label(conversation: &ws_conversation::Conversation, confl
     Some(_) if conflicted => tr("componentsFixConflicts"),
     Some(branch) if branch.pull_request.is_some() => tr("commonMergePullRequest"),
     // Opening it failed, so the button tries again.
-    Some(_) => tr("componentsOpenPullRequest"),
+    Some(_) => tr("componentsOpenPull"),
     None => tr("commonCommitPush"),
   }
 }
@@ -905,7 +905,7 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
         .ghost()
         .xsmall()
         .icon(Icon::empty().path("icons/square.svg"))
-        .tooltip(trf("componentsStopTheServerOnPortPort", &[&port]))
+        .tooltip(trf("componentsStopServerPort", &[&port]))
         .loading(stopping)
         .disabled(stopping)
         .on_click(move |_, window, cx| {
@@ -966,7 +966,8 @@ pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize,
       .test_support()
       .keyboard_stop(cx)
       .aria_label(segment.label)
-      .flex_1()
+      // As wide as its label, plus an equal share of any room left: equal widths would cut the longer labels short.
+      .flex_auto()
       .min_w_0()
       .h_8()
       .px_2p5()
