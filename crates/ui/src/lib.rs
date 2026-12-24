@@ -203,6 +203,10 @@ actions!(
     ToggleFullTerminal,
     // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
+    // Lists the tests declared in the open project, to run one.
+    ShowProjectTests,
+    // Runs the test the editor's cursor is in.
+    RunTestAtCursor,
     // Opens the dialog that saves a command of the open project as an action.
     AddProjectAction,
     // Lists where HEAD has been, to recover commits.

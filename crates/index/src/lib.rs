@@ -4,6 +4,7 @@
 //!   when the project is opened again, and kept current from filesystem events ([`ProjectWatcher`]);
 //! - [`scopes`]: the headers of the blocks around a line, for sticky scroll, and [`snippets`]: the texts to insert;
 //! - [`structured`]: the bounded readers of the JSON, table and hexadecimal viewers;
+//! - [`test_explorer`]: the tests declared in a project's source files, and the command that runs one;
 //! - [`packages`]: the packages of a monorepo, found by reading manifests without running anything;
 //! - [`fuzzy`]: the matching of a few typed letters against file paths, for opening a file quickly;
 //! - [`highlight`]: the colors of `.env` and `.gitignore` files, worked out once for the whole text as runs that cover it.
@@ -17,6 +18,7 @@ pub mod packages;
 pub mod scopes;
 pub mod snippets;
 pub mod structured;
+pub mod test_explorer;
 mod watch;
 
 pub use index::{FileEntry, IndexInfo, Opened, ProjectIndex};

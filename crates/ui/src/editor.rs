@@ -615,6 +615,13 @@ impl EditorPanel {
     self.tabs.current().filter(|_| !self.report_active).map(PathBuf::as_path)
   }
 
+  /// The file shown, the line of its cursor counted from 0 and the text as it stands in the editor.
+  pub(crate) fn cursor_context(&self, cx: &App) -> Option<(PathBuf, usize, String)> {
+    let path = self.active_file()?.to_path_buf();
+    let state = self.files.get(&path)?.state.read(cx);
+    Some((path, state.cursor_position().line as usize, state.value().to_string()))
+  }
+
   /// Tells the others what is shown and redraws.
   fn announce(&mut self, cx: &mut Context<Self>) {
     let shown = match self.active_file() {

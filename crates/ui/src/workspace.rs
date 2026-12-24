@@ -140,6 +140,7 @@ mod project_config;
 mod project_menu;
 mod project_refresh;
 mod project_scripts;
+mod project_tests;
 mod projects;
 mod pull_request_work;
 mod quick_open;
@@ -1956,6 +1957,8 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::new_thread))
       .on_action(cx.listener(Self::toggle_terminal_dock))
       .on_action(cx.listener(Self::show_project_scripts))
+      .on_action(cx.listener(Self::show_project_tests))
+      .on_action(cx.listener(Self::run_test_at_cursor))
       .on_action(cx.listener(Self::show_reflog))
       .on_action(cx.listener(Self::show_commit_graph))
       .on_action(cx.listener(Self::show_stashes))

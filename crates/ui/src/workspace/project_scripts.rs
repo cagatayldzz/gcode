@@ -19,6 +19,16 @@ impl ScriptKey {
   }
 }
 
+/// What a list of commands holds.
+#[derive(Clone, Copy)]
+pub(super) enum ScriptList {
+  Scripts,
+  /// Tests; `more` says that the project has more than are listed.
+  Tests {
+    more: bool,
+  },
+}
+
 /// Tracks whether a task is active or has exited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScriptStatus {
@@ -95,22 +105,25 @@ impl Workspace {
           return;
         }
         match result {
-          Ok(scripts) => this.show_scripts(root, scripts, window, cx),
+          Ok(scripts) => this.show_scripts(root, scripts, ScriptList::Scripts, window, cx),
           Err(error) => window.push_notification(crate::failure(error), cx),
         }
       });
     }));
   }
 
-  /// Refresh the available scripts before displaying them.
-  fn show_scripts(&self, root: PathBuf, scripts: Vec<Script>, window: &mut Window, cx: &mut Context<Self>) {
+  /// Shows the commands found in the project, each with what can be done with it.
+  pub(super) fn show_scripts(&self, root: PathBuf, scripts: Vec<Script>, list: ScriptList, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
     let focus = self.focus_handle.clone();
     window.open_alert_dialog(cx, move |dialog, _, cx| {
       let dialog = dialog.text_size(crate::theme::FONT_SIZE);
       let mut rows = v_flex().gap_2();
       if scripts.is_empty() {
-        rows = rows.child(Label::new("No project scripts were found."));
+        rows = rows.child(Label::new(match list {
+          ScriptList::Scripts => "No project scripts were found.",
+          ScriptList::Tests { .. } => "No tests were found.",
+        }));
       }
       let workspace = workspace.upgrade();
       let mut source = "";
@@ -165,19 +178,34 @@ impl Workspace {
             })),
         );
       }
+      if matches!(list, ScriptList::Tests { more: true }) {
+        rows = rows.child(
+          Label::new("Only the first tests are listed. Run others from their file with Test: Run Test at Cursor.")
+            .text_sm()
+            .text_color(cx.theme().muted_foreground),
+        );
+      }
       let focus = focus.clone();
-      let add = Button::new("project-scripts-add").label("Add action…").on_click(move |_, window, cx| {
-        window.close_dialog(cx);
-        focus.dispatch_action(&crate::AddProjectAction, window, cx);
+      // Saving an action belongs to the list of scripts.
+      let add = matches!(list, ScriptList::Scripts).then(|| {
+        Button::new("project-scripts-add").label("Add action…").on_click(move |_, window, cx| {
+          window.close_dialog(cx);
+          focus.dispatch_action(&crate::AddProjectAction, window, cx);
+        })
       });
       dialog
         .centered_modal()
-        .title("Project Scripts")
+        .title(match list {
+          ScriptList::Scripts => "Project Scripts",
+          ScriptList::Tests { .. } => "Project Tests",
+        })
         .width(crate::components::MODAL_WIDE)
         .confirm()
         .child(rows.max_h_80().overflow_y_scrollbar())
         .footer(
-          DialogFooter::new().child(add).child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
+          DialogFooter::new()
+            .children(add)
+            .child(Button::new("project-scripts-close").label("Close").on_click(|_, window, cx| window.close_dialog(cx))),
         )
     });
   }

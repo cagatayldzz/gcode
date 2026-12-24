@@ -98,6 +98,8 @@ pub(crate) fn catalog() -> Vec<Spec> {
     spec("Terminal: Show Running Commands", &["process", "kill", "stop", "jobs"], crate::ShowRunningCommands),
     spec("Terminal: Stop Running Command", &["interrupt", "ctrl+c", "kill", "cancel"], crate::StopTerminalCommand),
     spec("Show Project Scripts", &["run", "task", "package.json", "cargo"], crate::ShowProjectScripts),
+    spec("Test: Show Project Tests", &["test", "explorer", "run", "cargo", "pytest", "jest"], crate::ShowProjectTests),
+    spec("Test: Run Test at Cursor", &["test", "run", "current"], crate::RunTestAtCursor),
     spec("Add Project Action", &["run", "script", "shortcut", "command"], crate::AddProjectAction),
     spec("Toggle Terminal Dock", &["terminal", "bottom", "maximize"], crate::ToggleTerminalDock).key("cmd-alt-j", None),
     spec("Next Problem", &["diagnostic"], crate::NextProblem).key("alt-f8", Some("Input && mode == editor")),
