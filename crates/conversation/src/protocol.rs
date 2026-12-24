@@ -92,6 +92,8 @@ pub enum Event {
   Thought(String),
   /// A tool is being used.
   Tool { id: String, name: String, summary: String },
+  /// What the assistant says the command of the tool with this id is for, in its own words.
+  About { id: String, text: String },
   /// What a tool returned.
   Output { id: String, text: String, failed: bool },
   /// The commands of the assistant, in answer to `initialize_line`.
@@ -176,6 +178,12 @@ pub fn parse(line: &str) -> Vec<Event> {
           _ => None,
         })
         .collect();
+      // A command often comes with a few words on what it is for, which say more while it runs than the command does.
+      events.extend(blocks.iter().filter(|block| text(block, "type") == "tool_use").filter_map(|block| {
+        block.pointer("/input/command")?;
+        let about = block.pointer("/input/description")?.as_str()?.to_string();
+        Some(Event::About { id: text(block, "id"), text: about })
+      }));
       if let Some(usage) = value.pointer("/message/usage") {
         let total = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
           .iter()

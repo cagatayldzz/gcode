@@ -59,6 +59,20 @@ impl Workspace {
     .detach();
   }
 
+  /// Opens a new thread that goes on from `chat`: its box names that conversation, whose transcript then goes with the first
+  /// message.
+  fn branch_thread(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    let conversation = &chat.read(cx).conversation;
+    let (project, line) = (conversation.project.clone(), format!("Continue from thread {}", conversation.id));
+    self.open_composer(project, window, cx);
+    self.composer_input.update(cx, |input, cx| {
+      // What was already being written stays, under the reference.
+      let written = input.value();
+      input.set_value(crate::components::with_line(&line, &written), window, cx);
+    });
+    self.keep_draft(cx);
+  }
+
   /// Makes the screen of a conversation and listens to it.
   pub(super) fn add_chat(&mut self, conversation: Conversation, window: &mut Window, cx: &mut Context<Self>) -> Entity<Chat> {
     let settings = self.settings.clone();
@@ -72,6 +86,7 @@ impl Workspace {
         }
         window.push_notification(crate::failure("This conversation is running in another window of the app. Wait until it finishes."), cx);
       }
+      ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
         cx.notify();

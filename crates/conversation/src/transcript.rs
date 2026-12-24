@@ -191,6 +191,10 @@ pub struct Conversation {
   /// The summary of the thinking as far as it has arrived.
   #[serde(skip)]
   pub pondering: String,
+  /// The id of the latest tool that came with words on what it is for, and those words. Only the running line shows them, so
+  /// they are not saved.
+  #[serde(skip)]
+  pub about: Option<(String, String)>,
   #[serde(skip)]
   pub waiting: Vec<Request>,
   #[serde(skip)]
@@ -426,6 +430,7 @@ impl Conversation {
         self.items.push(Item::Reply { text, at: now() });
       }
       Event::Tool { id, name, summary } => self.items.push(Item::Tool { id, name, summary, output: None, failed: false }),
+      Event::About { id, text } => self.about = Some((id, text)),
       Event::Output { id, failed: error, .. } => {
         for item in self.items.iter_mut().rev() {
           if let Item::Tool { id: tool, output, failed, .. } = item {
