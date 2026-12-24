@@ -105,8 +105,8 @@ fn the_card_lists_the_commands_of_the_project_file(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let top = |id: &'static str| window.find(id).bounds().top();
-    assert!(top("card-action-hello") < top("card-action-check"), "the saved action is first");
+    let left = |id: &'static str| window.find(id).bounds().left();
+    assert!(left("card-action-hello") < left("card-action-check"), "the saved action is first");
     window.click("card-action-check", cx);
   })
   .unwrap();
