@@ -3,8 +3,8 @@
 #[path = "../src/attachment_marks.rs"]
 mod attachment_marks;
 
-use attachment_marks::{find, insertion, removed, shifted, Kind};
-use std::path::Path;
+use attachment_marks::{drop_unmarked, find, insertion, marked_among, removed, shifted, Kind};
+use std::path::{Path, PathBuf};
 
 /// A new mark is kept apart from the words around it and names what it stands for.
 #[test]
@@ -37,4 +37,17 @@ fn removing_an_attachment_renumbers_the_marks_after_it() {
   let text = "see [Image #1] and [Video #2] then [File #3], not [Image #x]";
   assert_eq!(removed(text, 2), "see [Image #1] and then [File #2], not [Image #x]");
   assert_eq!(shifted("[Video #1] [note]", 2), "[Video #3] [note]");
+}
+
+/// Deleting a mark takes its attachment away and renumbers the rest; one that never had a mark stays.
+#[test]
+fn deleting_a_mark_takes_its_attachment_away() {
+  let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+  let mut attachments = paths(&["a.png", "b.png", "c.png"]);
+  let mut marked = marked_among("[Image #1] [Image #3]", &attachments);
+  assert_eq!(drop_unmarked("[Image #1] [Image #3]", &mut attachments, &mut marked), None);
+  assert_eq!(drop_unmarked("see [Image #3]", &mut attachments, &mut marked), Some("see [Image #2]".to_string()));
+  assert_eq!(attachments, paths(&["b.png", "c.png"]));
+  assert_eq!(drop_unmarked("see ", &mut attachments, &mut marked), Some("see ".to_string()));
+  assert_eq!(attachments, paths(&["b.png"]));
 }

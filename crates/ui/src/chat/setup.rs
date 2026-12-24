@@ -26,7 +26,15 @@ impl Chat {
       }
     });
     // The marks of the box follow from its text, typed or put in by the app; observing covers both.
-    let token_subscription = cx.observe(&input, |this, input, cx| crate::attachment_view::sync_tokens(&input, &this.attachments, cx));
+    let token_subscription = cx.observe_in(&input, window, |this, input, window, cx| {
+      let count = this.attachments.len();
+      crate::attachment_view::drop_deleted(&input, &mut this.attachments, &mut this.marked, window, cx);
+      // The tiles are drawn by the conversation, which has to hear that one is gone.
+      if this.attachments.len() != count {
+        cx.notify();
+      }
+      crate::attachment_view::sync_tokens(&input, &this.attachments, cx);
+    });
     let model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search models…")));
     let search_subscription = cx.subscribe(&model_search, |_, _, event: &InputEvent, cx| {
       if matches!(event, InputEvent::Change) {
@@ -110,6 +118,7 @@ impl Chat {
       copied: None,
       copied_reset: None,
       attachments: Vec::new(),
+      marked: Vec::new(),
       hovered_mark: None,
       completion: None,
       files: Vec::new(),

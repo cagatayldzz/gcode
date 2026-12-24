@@ -28,6 +28,31 @@ impl Workspace {
     self.offer_undo(message.into(), (chat, before), window, cx);
   }
 
+  /// Archives the finished conversations that were left alone long enough, when the setting asks for it.
+  pub(super) fn archive_finished_chats(&mut self, cx: &mut Context<Self>) {
+    let preferences = &self.settings.read(cx).preferences;
+    if !preferences.archive_done_chats {
+      return;
+    }
+    // An automation that goes on in one conversation would start a new one if that were archived between two runs.
+    let kept: HashSet<String> = preferences
+      .agents
+      .automations
+      .iter()
+      .filter(|automation| automation.same_conversation)
+      .map(|automation| automation.conversation.clone())
+      .collect();
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
+    for chat in self.chats.clone() {
+      let conversation = &chat.read(cx).conversation;
+      // The one on screen stays until the user leaves it, so that nothing vanishes while it is read.
+      if self.shown_chat.as_ref() != Some(&chat) && !kept.contains(&conversation.id) && conversation.archive_due(time) {
+        chat.update(cx, |chat, cx| chat.set_archived(true, cx));
+        cx.notify();
+      }
+    }
+  }
+
   /// Says what changed in a notification with an Undo button; it goes by itself after a few seconds, or when another change replaces it.
   fn offer_undo(&mut self, message: SharedString, undo: Undo, window: &mut Window, cx: &mut Context<Self>) {
     self.navigator_undo = Some(undo);

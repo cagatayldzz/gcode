@@ -34,8 +34,9 @@ warning badge while an account needs attention. All six views have the same widt
 ends), so widening the column in one widens it in the others.
 
 **Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
-A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
-saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation, a
+A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. The page lists the profile's
+saved ones at the left, with their next run, and shows the chosen one's runs beside the list; a dialog writes and changes them, and can
+be filled from the ready-made tasks of `assets/automations.json`. A run the user starts opens its conversation, a
 scheduled one leaves the window as it is. Every window looks at the schedule once a minute and starts nothing while the extension is off.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with

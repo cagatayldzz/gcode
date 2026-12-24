@@ -740,6 +740,7 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
         preferences.command_finished_notice = defaults.command_finished_notice;
+        preferences.archive_done_chats = defaults.archive_done_chats;
       },
       Page::Appearance => |preferences| {
         let defaults = Preferences::default();

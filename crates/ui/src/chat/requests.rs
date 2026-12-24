@@ -45,6 +45,8 @@ impl Chat {
     let asked = self.conversation.waiting.iter().find(|request| request.tool == QUESTION_TOOL).map(|request| request.id.clone());
     let Some(id) = asked.filter(|_| !words.is_empty()) else { return false };
     self.send_answers(&id, Some(words), cx);
+    // The answer takes the words only: what is attached keeps waiting, although its marks leave with the text.
+    self.marked.clear();
     self.input.update(cx, |input, cx| input.set_value("", window, cx));
     true
   }

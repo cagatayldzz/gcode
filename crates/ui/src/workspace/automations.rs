@@ -138,7 +138,7 @@ impl Workspace {
     self.automations_open = true;
     if self.automations_page.is_none() {
       let (settings, workspace) = (self.settings.clone(), cx.weak_entity());
-      self.automations_page = Some(cx.new(|cx| AutomationsPage::new(settings, workspace, window, cx)));
+      self.automations_page = Some(cx.new(|cx| AutomationsPage::new(settings, workspace, cx)));
     }
     self.focus_handle.focus(window, cx);
     cx.notify();
