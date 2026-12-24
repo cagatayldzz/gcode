@@ -1256,3 +1256,58 @@ fn an_approved_permission_request_reaches_the_assistant(cx: &mut TestAppContext)
   wait_until(cx, "the answer reaches the assistant", &|_| fs::read_to_string(&answers).is_ok_and(|text| text.contains("allow")));
   wait_until(cx, "the request is gone", &|cx| cx.update_window(handle, |_, window, _| window.try_find("chat-allow-ask1").is_none()).unwrap());
 }
+
+/// Deleting the conversation on screen leads to the Activity page.
+#[gpui_kit::test]
+fn deleting_the_open_conversation_shows_the_activity_page(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-drawer-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(drawn(window, "chat-view") && !drawn(window, "activity-empty"), "the conversation has the main area");
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the card");
+    let point = card.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // "Delete conversation" is the last row of the menu; Enter then agrees to the question that follows.
+  for keys in ["up", "enter", "enter"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).unwrap(), cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!drawn(window, "chat-view"), "the deleted conversation is gone from the screen");
+    assert!(drawn(window, "activity-empty"), "the Activity page is shown");
+  })
+  .unwrap();
+}

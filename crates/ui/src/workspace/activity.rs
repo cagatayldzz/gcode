@@ -132,21 +132,29 @@ impl Workspace {
       &palette,
       move |_, window, cx| {
         workspace.update(cx, |this, cx| {
-          let open = !this.activity_open;
-          // Also leaves the app's Settings.
-          this.leave_settings();
-          this.activity_open = open;
-          // The page takes the keyboard, for its queue.
-          let focus = if open { this.activity_focus.clone() } else { this.focus_handle.clone() };
-          focus.focus(window, cx);
-          if open {
-            this.load_project_status(cx);
+          if !this.activity_open {
+            this.show_activity(window, cx);
+            return;
           }
+          // A second click puts the page away.
+          this.leave_settings();
+          this.focus_handle.focus(window, cx);
           cx.notify();
         })
       },
     );
     div().relative().size_9().flex_none().child(button).children((waiting > 0).then(|| activity_corner_count(waiting, cx)))
+  }
+
+  /// Puts the Activity page on the main area, in place of whatever is there.
+  pub(super) fn show_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // Also leaves the app's Settings and the open conversation.
+    self.leave_settings();
+    self.activity_open = true;
+    // The page takes the keyboard, for its queue.
+    self.activity_focus.clone().focus(window, cx);
+    self.load_project_status(cx);
+    cx.notify();
   }
 
   /// The one filter button of the page: a funnel that opens a menu with the projects and the assistants, each chosen or not.
