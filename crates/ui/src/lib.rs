@@ -95,6 +95,7 @@ mod model_preview;
 mod model_viewer;
 mod occurrences;
 mod panel_view;
+mod paste_image;
 mod pasted;
 mod profiles;
 mod project_search;

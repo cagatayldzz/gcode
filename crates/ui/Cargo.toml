@@ -45,7 +45,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 glam = "0.34.3"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "tiff"] }
 unicode-width = "0.2.3"
 similar = { version = "3.3.0", features = ["unicode"] }
 ignore = "0.4.35"
@@ -75,7 +75,8 @@ rustix = { version = "1.1.6", features = ["fs"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # The browser beside a conversation: the system's WebKit view as a child of the window.
 wry = { version = "0.58", features = ["devtools"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [dev-dependencies]
 proptest = "1.12"

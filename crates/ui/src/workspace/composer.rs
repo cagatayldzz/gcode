@@ -239,6 +239,24 @@ impl Workspace {
     .detach();
   }
 
+  /// Attaches the pictures of a paste to the message of a new conversation once their copies are written.
+  fn paste_composer_pictures(&mut self, pictures: crate::paste_image::Pasted, window: &mut Window, cx: &mut Context<Self>) {
+    let kept = crate::paste_image::keep(pictures, cx);
+    cx.spawn_in(window, async move |this, cx| {
+      let kept = kept.await;
+      let _ = this.update_in(cx, |this, window, cx| match kept {
+        Ok(paths) => {
+          for path in paths {
+            this.add_composer_attachment(path, window, cx);
+          }
+          this.keep_draft(cx);
+        }
+        Err(error) => window.push_notification(crate::failure(error), cx),
+      });
+    })
+    .detach();
+  }
+
   /// Asks for files or a folder and attaches what is chosen to the message of a new conversation.
   fn pick_composer_attachments(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
     let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
@@ -591,8 +609,13 @@ impl Workspace {
     };
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
-      let folded =
-        pasting.update(cx, |this, cx| crate::message_box::fold_paste(clipboard, &this.composer_input, &mut this.composer_pasted, window, cx));
+      let folded = pasting.update(cx, |this, cx| {
+        if let Some(pictures) = crate::paste_image::pictures(clipboard) {
+          this.paste_composer_pictures(pictures, window, cx);
+          return true;
+        }
+        crate::message_box::fold_paste(clipboard, &this.composer_input, &mut this.composer_pasted, window, cx)
+      });
       folded.unwrap_or(false)
     };
     let message = div().w_full().max_w(rems(46.)).child(message_card_with(

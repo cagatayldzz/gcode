@@ -3854,3 +3854,56 @@ fn scrolling_up_in_a_conversation_holds_while_the_reply_goes_on(cx: &mut TestApp
   go_on(cx, "finish");
   assert_eq!(place(cx), Some(read), "the end of the turn leaves the reader where they are");
 }
+
+/// A copied picture is attached to the message, also with a second paste; plain text is typed as before.
+#[gpui_kit::test]
+fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (data, handle) = open_window_with_project(cx);
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  let mut png = std::io::Cursor::new(Vec::new());
+  image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+  let picture = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.into_inner());
+  let attached = || std::fs::read_dir(data.path().join("attachments")).map_or(0, |entries| entries.count());
+
+  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&picture));
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 1);
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 2, "each paste attaches again");
+
+  // An image copied in a browser comes with its address: the picture is attached and the address is not typed.
+  let mut both = gpui_kit::ClipboardItem::new_string("https://example.com/picture.png".into());
+  both.entries.extend(gpui_kit::ClipboardItem::new_image(&picture).entries);
+  cx.write_to_clipboard(both);
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 3);
+
+  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("plain words".into()));
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 3, "text is not an attachment");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tiles = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("composer-attachment-remove-")).count();
+    assert!(tiles >= 2, "both pictures wait above the box");
+  })
+  .unwrap();
+}
