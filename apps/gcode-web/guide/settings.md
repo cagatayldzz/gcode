@@ -31,13 +31,13 @@ Added accounts are not part of backups.
 
 ## Automations
 
-**Automations** has its own button in the rail. **Quick automations** are ready-made tasks, such as triaging the open issues and solving
+Automations is an extension: open **Extensions → Automations** and choose **Enable**, and **Automations** gets its own button in the rail. **Quick automations** are ready-made tasks, such as triaging the open issues and solving
 a group of similar ones in one conversation: **Run now** starts one in the chosen project, **Schedule…** saves it. **New** writes your
 own: instructions, project, agent, and whether it repeats (hourly, daily, weekly) or runs once, at which time. Under **Advanced** are
 the model, the reasoning level and *Keep one conversation*, which lets later runs go on where the last one ended.
 
 Automations run while the app is open, only in trusted projects. Each run is a conversation you can follow in Activity. A time missed
-while the app was closed runs once when it opens.
+while the app was closed, or while the extension was off, runs once when it runs again.
 
 ## Commit messages
 

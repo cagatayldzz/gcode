@@ -2,7 +2,7 @@
 
 use crate::*;
 use git2::Repository;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The folder name `git clone` would pick for `url`: `https://github.com/a/project.git` gives `project`.
 pub fn repository_name(url: &str) -> Option<String> {
@@ -14,17 +14,12 @@ pub fn repository_name(url: &str) -> Option<String> {
 
 /// Clones `url` into `parent/<repository name>` with the `git` program, so the user's own SSH keys and
 /// credential helpers apply. It never asks for input: a repository that needs a login fails with git's message.
-pub fn clone(url: &str, parent: &Path, credentials: Option<&Credentials>) -> Result<std::path::PathBuf, String> {
+pub fn clone(url: &str, parent: &Path, credentials: Option<&Credentials>) -> Result<PathBuf, String> {
   clone_with_progress(url, parent, credentials, |_| {})
 }
 
 /// Clone a repository while reporting Git's progress without changing its credential handling.
-pub fn clone_with_progress(
-  url: &str,
-  parent: &Path,
-  credentials: Option<&Credentials>,
-  on_progress: impl FnMut(&str),
-) -> Result<std::path::PathBuf, String> {
+pub fn clone_with_progress(url: &str, parent: &Path, credentials: Option<&Credentials>, on_progress: impl FnMut(&str)) -> Result<PathBuf, String> {
   let url = url.trim();
   let name = repository_name(url).ok_or("Enter a repository URL.")?;
   let path = parent.join(&name);
@@ -108,25 +103,6 @@ pub fn pull(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
     }
     finish(result, "git pull failed.")
   })
-}
-
-/// Moves the checked-out `base` forward to what was last fetched from `origin`, and says which files that changed. Git refuses
-/// rather than overwrite an uncommitted change, and a base with commits of its own is left as it is. Another branch being checked
-/// out is no failure: there is nothing in the folder to move then.
-pub fn fast_forward(path: &Path, base: &str) -> Result<MovedWork, String> {
-  if crate::checked_out_branch(path).as_deref() != Some(base) {
-    return Ok(MovedWork::default());
-  }
-  let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
-  operation::require_idle(&repository)?;
-  let tree = |name: &str| repository.revparse_single(name).and_then(|object| object.peel_to_tree()).map_err(|error| error.message().to_string());
-  let upstream = format!("refs/remotes/origin/{base}");
-  // Read before the move, since afterwards both names show the same files.
-  let changes = repository.diff_tree_to_tree(Some(&tree("HEAD")?), Some(&tree(&upstream)?), None).map_err(|error| error.message().to_string())?;
-  let files = changes.deltas().filter_map(|delta| delta.new_file().path().map(Path::to_path_buf)).collect();
-  let result = run_git(path, &["merge", "--ff-only", &upstream], None, &mut |_: &str| {})?;
-  finish(result, "git merge failed.")?;
-  Ok(MovedWork { files, kept: Vec::new() })
 }
 
 /// Pulls over uncommitted changes: they are stashed first and put back after the pull. If putting them back conflicts, or the pull

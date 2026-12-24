@@ -1,0 +1,19 @@
+# Scheduled and ready-made tasks for coding agents.
+
+[package]
+name = "ws-automations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The Automations extension"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ws-extensions.workspace = true

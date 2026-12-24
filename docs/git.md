@@ -115,6 +115,14 @@ Continue, Skip and Abort for rebase, cherry-pick and revert. Resolve and stage c
 application are shown as active operations with terminal guidance. Commit, amend, undo, branch switching and Git discard
 check the state again before changing the repository.
 
+### Moving the base forward
+
+`fast_forward(path, base)` brings the checked-out base up to `origin/<base>` in a folder that may hold uncommitted work. It runs
+`git merge --ff-only` (without autostash, and keeping ignored files); when git refuses because of a local change, each incoming file
+is combined with the folder's version and written out, and the branch is moved with `update-ref`. It returns `MovedWork`: `files`
+are what the new commits changed, and a non-empty `kept` names files with overlapping or staged changes, in which case nothing was
+changed and the call can be repeated. Staged changes of other files, and other branches, stay as they are.
+
 ### History rewriting
 
 History reset and branch rebase use native Git. The confirmation captures the full HEAD reference and commit ID, which the
@@ -208,6 +216,7 @@ Every function above has a test in `crates/git/tests/` that works on real reposi
 | `history.rs` | log, commit detail, tags, undo |
 | `branches.rs` | branches, switching, sync counts, push/fetch/pull, credentials |
 | `compare.rs` | branch comparison, merge, conflicts |
+| `base_move.rs` | the base moved forward over uncommitted work: clean, overlapping, staged and obstructed cases |
 | `remote_workflow.rs` | a bare `origin` and two clones: fast-forward, diverged and conflicting pulls, publish, remote-only branches, rename, delete, stash Leave/Bring, merge with local changes |
 | `commit_actions.rs` | revert, cherry-pick, branch from commit, amend, ignore rules, co-author suggestions |
 
