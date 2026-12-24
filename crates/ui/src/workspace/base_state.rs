@@ -76,6 +76,14 @@ impl Workspace {
       folder,
       move || ws_git::fast_forward(&place, &branch),
       move |this, result, window, cx| {
+        // Files in the way leave everything as it was, which is as much a failure to the user as an error is.
+        let result = result.and_then(|moved| match moved.kept.is_empty() {
+          true => Ok(()),
+          false => Err(format!(
+            "Uncommitted or staged changes overlap the new commits in {}. Nothing was changed.",
+            super::pull_request_work::listed(&moved.kept)
+          )),
+        });
         if let Err(error) = result {
           let said = if merged { format!("The work is merged, but the folder was not updated. {error}") } else { error };
           this.offer_update(retry.clone(), base, said, window, cx);

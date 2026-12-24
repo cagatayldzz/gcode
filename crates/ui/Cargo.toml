@@ -38,7 +38,6 @@ ws-updater.workspace = true
 ws-version.workspace = true
 ws-devices.workspace = true
 ws-extensions.workspace = true
-ws-automations.workspace = true
 gpui-kit.workspace = true
 gpui-kit-assets.workspace = true
 futures.workspace = true

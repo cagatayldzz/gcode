@@ -157,13 +157,6 @@ pub(crate) struct Chat {
   /// Messages written while the assistant was at work, sent one at a time after each turn that completes. After a turn that was
   /// stopped or failed they are held until the user sends or discards them.
   pub(crate) later: Vec<String>,
-  /// Messages that waited for a turn that was stopped or failed. Only the user sends or discards them, so that nothing is spent
-  /// on a turn the user did not expect.
-  unsent: Vec<String>,
-  /// Whether the user asked the running turn to stop.
-  interrupted: bool,
-  /// Whether that stop was *Stop and continue*, after which the next waiting message goes on by itself.
-  continuing: bool,
   /// Whether the user asked the running turn to stop, which decides if the queue goes on after it.
   stop: Stop,
   /// The options picked for the questions of a request, by request and question.
@@ -365,9 +358,6 @@ impl Chat {
       project: None,
       commands: Vec::new(),
       later: Vec::new(),
-      unsent: Vec::new(),
-      interrupted: false,
-      continuing: false,
       stop: Stop::No,
       picks: HashSet::new(),
       box_height: std::rc::Rc::default(),

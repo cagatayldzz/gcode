@@ -2,7 +2,7 @@
 
 use crate::*;
 use git2::Repository;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The folder name `git clone` would pick for `url`: `https://github.com/a/project.git` gives `project`.
 pub fn repository_name(url: &str) -> Option<String> {

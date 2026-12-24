@@ -435,7 +435,7 @@ fn reading_back_is_not_undone_by_the_reply_or_the_end_of_the_turn(cx: &mut TestA
     let position = gpui_kit::point(below.center().x, below.origin.y - gpui_kit::px(100.));
     window.pointer_move(position, None, cx);
     let up = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::Pixels::ZERO, gpui_kit::px(10.)));
-    window.dispatch_event(gpui_kit::ScrollWheelEvent { position, delta: up, ..Default::default() }.to_platform_input(), cx);
+    window.dispatch_event(gpui_kit::ScrollEvent { position, delta: up, ..Default::default() }.to_platform_input(), cx);
     window.render_frame(cx);
   })
   .unwrap();

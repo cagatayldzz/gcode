@@ -6,7 +6,7 @@ use crate::{chat::Chat, connections::credentials_for_repository};
 use ws_conversation::WorkBranch;
 
 /// The first few files by name, for a message.
-fn listed(files: &[PathBuf]) -> String {
+pub(super) fn listed(files: &[PathBuf]) -> String {
   let shown: Vec<String> = files.iter().take(3).map(|file| file.display().to_string()).collect();
   let further = files.len().saturating_sub(shown.len());
   if further > 0 {

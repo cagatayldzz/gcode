@@ -10692,7 +10692,6 @@ dependencies = [
  "unicode-width",
  "wry",
  "ws-activity",
- "ws-automations",
  "ws-commitgen",
  "ws-conversation",
  "ws-devices",
