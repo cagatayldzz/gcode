@@ -510,12 +510,15 @@ impl Session {
         if state.closed {
           return;
         }
-        if !state.pending {
-          state.running = false;
-          drop(state);
-          if let Some(directory) = directory.filter(|path| path.is_dir()) {
-            notify(SessionEvent::Directory(directory));
-          }
+        // A request that came in during the read starts another round, but never holds back what was just read: a stream of
+        // requests would otherwise leave the directory unreported for as long as it lasts.
+        let again = state.pending;
+        state.running = again;
+        drop(state);
+        if let Some(directory) = directory.filter(|path| path.is_dir()) {
+          notify(SessionEvent::Directory(directory));
+        }
+        if !again {
           return;
         }
       });
