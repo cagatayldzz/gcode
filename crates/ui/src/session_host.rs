@@ -108,15 +108,10 @@ pub(crate) fn persistent(session: &Session) -> bool {
 }
 
 /// Ends a kept shell at whose prompt nothing runs, as quitting always did: there is nothing in it to lose.
+/// Only Unix has a host that keeps shells, so only there is anything to end.
+#[cfg(unix)]
 pub(crate) fn end_if_idle(session: &Session) {
-  #[cfg(unix)]
-  {
-    if session.is_persistent() && session.foreground_group_probe().and_then(|group| group()).is_none() {
-      session.close_kept();
-    }
-  }
-  #[cfg(not(unix))]
-  {
-    let _ = session;
+  if session.is_persistent() && session.foreground_group_probe().and_then(|group| group()).is_none() {
+    session.close_kept();
   }
 }
