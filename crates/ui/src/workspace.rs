@@ -193,6 +193,10 @@ const BAR_BORDER: Pixels = px(1.);
 /// The space between the Git bar and the branch menu that floats under it.
 const MENU_GAP: Pixels = px(4.);
 
+/// How far back the co-author suggestions look, and how many people they name.
+pub(crate) const RECENT_COMMITS_FOR_AUTHORS: usize = 500;
+pub(crate) const CO_AUTHORS_OFFERED: usize = 12;
+
 /// How many of the most recently changed branches the branch menu lists as recent.
 const RECENT_BRANCHES: usize = 5;
 
@@ -820,6 +824,10 @@ pub struct Workspace {
   shared_actions: HashMap<PathBuf, Vec<ws_storage::ProjectAction>>,
   /// Counts the changed lines for the card on screen; replaced when another card opens.
   card_changes: Option<Task<()>>,
+  /// The branch read for the composer's card, with the project it was read in.
+  composer_checked_out: Option<(PathBuf, Option<SharedString>)>,
+  /// The authors the commit menu offers as co-authors, read when the history moves so that opening the menu reads nothing.
+  recent_authors: Vec<(String, String)>,
   /// The browser of the right panel, and whether it is the surface on screen there.
   /// The tabs of the browser beside the conversations, and which of them is shown.
   browsers: Vec<browser_pane::BrowserTab>,
@@ -1244,6 +1252,8 @@ impl Workspace {
       _servers: Self::watch_servers(cx),
       shared_actions: HashMap::new(),
       card_changes: None,
+      composer_checked_out: None,
+      recent_authors: Vec::new(),
       browsers: Vec::new(),
       side_browser: None,
       drawer_browser: None,

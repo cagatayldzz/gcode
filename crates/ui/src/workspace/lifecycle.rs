@@ -55,6 +55,8 @@ impl Workspace {
     self.all_changes.update(cx, |view, cx| view.reset(cx));
     self.excluded.clear();
     self.history.clear();
+    self.recent_authors.clear();
+    self.history_stamp = None;
     self.rebuild_history(cx);
     self.compare = None;
     self.compare_open = false;

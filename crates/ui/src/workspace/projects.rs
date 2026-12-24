@@ -379,6 +379,7 @@ impl Workspace {
     self.shown_chat = shown_chat;
     if let Some(composer) = composer {
       self.composer = Some(composer);
+      self.read_composer_branch(cx);
       // A written conversation moves to the chosen project.
       self.open_composer(path, window, cx);
     }

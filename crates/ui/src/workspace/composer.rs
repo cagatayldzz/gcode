@@ -102,10 +102,12 @@ impl Workspace {
       account: None,
       card_open,
     });
+    self.read_composer_branch(cx);
     if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
       self.read_shared_actions(project, cx);
     }
     self.check_bases(cx);
+    self.read_composer_branch(cx);
     // The draft follows to the chosen project.
     self.keep_draft(cx);
     // An open drawer follows too, since its shells belong to the project.
@@ -827,7 +829,7 @@ impl Workspace {
     let act: CardAct = Rc::new(move |request, window, cx| {
       let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), request, window, cx));
     });
-    let branch = crate::chat::Chat::branch(&root).map(|branch| {
+    let branch = self.composer_project_branch(&root).map(|branch| {
       h_flex()
         .gap_2p5()
         .px_2()

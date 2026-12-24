@@ -217,6 +217,8 @@ pub(crate) struct Chat {
   completion_scroll: ScrollHandle,
   /// How far the branch of the folder is behind `origin`, and whether the open pull request conflicts, as last looked at.
   behind: Option<ws_git::BehindBase>,
+  /// The branch checked out in the conversation's folder, as the card last read it off the interface thread.
+  pub(crate) checked_out: Option<SharedString>,
   pub(crate) conflicted: bool,
   /// The conflicts the assistant was asked to combine; the end of its turn takes the result to the branch.
   pub(crate) resolving: Option<ws_git::Resolution>,
@@ -408,6 +410,7 @@ impl Chat {
       _skills_load: None,
       completion_scroll: ScrollHandle::new(),
       behind: None,
+      checked_out: None,
       conflicted: false,
       resolving: None,
       fixes: 0,

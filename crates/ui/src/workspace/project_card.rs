@@ -83,6 +83,31 @@ impl Workspace {
     })
   }
 
+  /// Reads the branch of the composer's project for its card, off the interface thread.
+  pub(super) fn read_composer_branch(&mut self, cx: &mut Context<Self>) {
+    let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) else { return };
+    let work = cx.background_executor().spawn({
+      let project = project.clone();
+      async move { Chat::branch(&project) }
+    });
+    cx.spawn(async move |this, cx| {
+      let branch = work.await;
+      let _ = this.update(cx, |this, cx| {
+        let found = Some((project, branch));
+        if this.composer_checked_out != found {
+          this.composer_checked_out = found;
+          cx.notify();
+        }
+      });
+    })
+    .detach();
+  }
+
+  /// The branch last read for the composer's `project`.
+  pub(super) fn composer_project_branch(&self, project: &Path) -> Option<SharedString> {
+    self.composer_checked_out.as_ref().filter(|(read, _)| read == project).and_then(|(_, branch)| branch.clone())
+  }
+
   /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. They are counted off the
   /// interface thread, one count at a time, and only while the card is on screen; showing the conversation again starts it anew.
   pub(super) fn watch_card_changes(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
@@ -96,6 +121,18 @@ impl Workspace {
         (shown && chat.summary_open).then(|| chat.conversation.folder.clone())
       });
       let Ok(Some(folder)) = folder else { return };
+      // The branch is told first: counting the lines can take long.
+      let place = folder.clone();
+      let branch = cx.background_executor().spawn(async move { Chat::branch(&place) }).await;
+      let told = chat.update(cx, |chat, cx| {
+        if chat.checked_out != branch {
+          chat.checked_out = branch;
+          cx.notify();
+        }
+      });
+      if told.is_err() {
+        return;
+      }
       let totals = cx.background_executor().spawn(async move { changed_lines(&folder) }).await;
       let told = chat.update(cx, |chat, cx| {
         if chat.changed_lines != totals {

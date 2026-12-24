@@ -145,6 +145,23 @@ impl Workspace {
       .detach();
   }
 
+  /// Reads who committed lately, for the *Add Co-author* menu.
+  fn read_recent_authors(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+    let work = cx.background_executor().spawn({
+      let root = root.clone();
+      async move { ws_git::recent_authors(&root, RECENT_COMMITS_FOR_AUTHORS, CO_AUTHORS_OFFERED) }
+    });
+    cx.spawn(async move |this, cx| {
+      let authors = work.await;
+      let _ = this.update(cx, |this, _| {
+        if this.projects.active.as_ref() == Some(&root) {
+          this.recent_authors = authors;
+        }
+      });
+    })
+    .detach();
+  }
+
   /// Refresh project data while preserving the path that should be shown in the Explorer.
   pub(super) fn refresh_with_explorer_reveal(&mut self, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
@@ -247,12 +264,17 @@ impl Workspace {
         if this.projects.active.as_ref() == Some(&root) {
           let history_changed = this.history_stamp != stamp;
           this.history_stamp = stamp;
+          if history_changed {
+            this.read_recent_authors(root.clone(), cx);
+          }
           // Retry a failed read even when the refs stay the same.
           if (history_changed || this.history_error.is_some()) && this.sidebar_tab == SidebarTab::Git && this.git_view != GitView::Changes {
             this.refresh_history(cx);
           }
         }
         this.sync_menus(false, cx);
+        // A checkout in a terminal changes the branch the composer names.
+        this.read_composer_branch(cx);
         this.refresh_line_counts(cx);
         // The navigator shows what is waiting in every project.
         if this.project_status_read.is_none_or(|read| read.elapsed() >= PROJECT_STATUS_INTERVAL) {

@@ -203,7 +203,7 @@ impl Chat {
       let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Card(request)));
     });
     let servers = server_rows(&self.servers, act.clone(), cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows));
-    let current = Self::branch(&self.conversation.folder).map(|branch| branch.to_string());
+    let current = self.checked_out.as_ref().map(|branch| branch.to_string());
     // Outside a repository there is no branch for the work, whatever name was kept.
     let own = current.is_some().then(|| self.conversation.own_branch().map(str::to_owned)).flatten();
     let base = self.conversation.branch.as_ref().map(|branch| branch.base.clone());

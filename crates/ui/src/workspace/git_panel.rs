@@ -404,7 +404,7 @@ impl Workspace {
       .disabled(!ready)
       .on_click(cx.listener(move |this, _, window, cx| this.commit_then(if can_push { AfterCommit::Push } else { AfterCommit::Stay }, window, cx)));
     let workspace = cx.entity();
-    let root = self.projects.active.clone().unwrap_or_default();
+    let authors = self.recent_authors.clone();
     let undoable = git.status().1;
     let caret = Button::new("commit-split-more")
       .when(filled, |button| button.primary())
@@ -418,7 +418,7 @@ impl Workspace {
             .on_click(move |_, window, cx| workspace.update(cx, |this, cx| run(this, window, cx)))
         };
         let author_workspace = workspace.clone();
-        let author_root = root.clone();
+        let authors = authors.clone();
         menu
           .item(item("Commit only".into(), "icons/check.svg", |this, window, cx| this.commit_changes(window, cx)).disabled(!ready))
           .item(
@@ -439,11 +439,10 @@ impl Workspace {
           .item(item("Amend Last Commit".into(), "icons/file-pen-line.svg", |this, window, cx| this.amend_commit(window, cx)).disabled(busy))
           .item(item("Undo Last Commit".into(), "icons/undo-2.svg", |this, window, cx| this.undo_last_commit(window, cx)).disabled(busy || !undoable))
           .submenu("Add Co-author", window, cx, move |submenu, _, _| {
-            let people = ws_git::recent_authors(&author_root, 500, 12);
-            if people.is_empty() {
+            if authors.is_empty() {
               return submenu.item(PopupMenuItem::new("No other authors in this repository").disabled(true));
             }
-            people.into_iter().fold(submenu, |submenu, (name, email)| {
+            authors.clone().into_iter().fold(submenu, |submenu, (name, email)| {
               let (workspace, label) = (author_workspace.clone(), format!("{name} <{email}>"));
               submenu.item(
                 PopupMenuItem::new(label)
