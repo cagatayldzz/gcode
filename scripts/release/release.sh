@@ -347,15 +347,13 @@ sbom() {
   write_sbom "$tag" "dist/$product_name-$tag-sbom.cdx.json"
 }
 
-# Sign the checksum list with the release key. Without one the release is made as before, but then no build may expect a signature.
+# Sign the checksum list with the release key. A public release without a signature could not be checked by anyone, so both halves
+# of the key are required.
 sign() {
   require_ci
   [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before sign."
-  if [[ -z "${APPLE_UPDATE_SIGNING_KEY:-}" ]]; then
-    [[ -z "${UPDATE_PUBLIC_KEY:-}" ]] || fail "The builds expect a signature (UPDATE_PUBLIC_KEY) but APPLE_UPDATE_SIGNING_KEY is missing."
-    echo "No signing key: Linux and Windows builds do not update themselves."
-    return
-  fi
+  [[ -n "${APPLE_UPDATE_SIGNING_KEY:-}" ]] || fail "Add the APPLE_UPDATE_SIGNING_KEY Actions secret: releases must be signed."
+  [[ -n "${UPDATE_PUBLIC_KEY:-}" ]] || fail "Add the UPDATE_PUBLIC_KEY Actions variable: builds need it to check the signature."
   cargo run --locked --quiet -p ws-release-sign -- dist/SHA256SUMS.txt || fail "Could not sign the checksum list."
 }
 

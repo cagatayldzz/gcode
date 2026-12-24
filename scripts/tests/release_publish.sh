@@ -37,9 +37,9 @@ echo "14 other" >"$FAKE_STATE/waiting-security.yml-queued"
 priority >/dev/null
 assert_eq $'11\n13' "$(state cancelled)" "only other commits' runs of the yielding workflows are cancelled"
 
-# Signing: nothing to do without a key, but never a build that expects a signature the release does not carry.
+# Signing: a release is never published without both halves of the key.
 reset
-(unset APPLE_UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; in_work sign >/dev/null) || { echo "FAIL: a release without a key is allowed" >&2; failures=$((failures + 1)); }
+(unset APPLE_UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; assert_fails "a release without a key" in_work sign; finish) || failures=$((failures + 1))
 (export UPDATE_PUBLIC_KEY=abc; unset APPLE_UPDATE_SIGNING_KEY; assert_fails "a public key without the signing key" in_work sign; finish) || failures=$((failures + 1))
 
 reset
