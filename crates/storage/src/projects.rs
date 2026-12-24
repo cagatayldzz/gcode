@@ -381,6 +381,52 @@ impl ProjectList {
     self.projects.iter().filter(|project| project.favorite)
   }
 
+  /// Adds a category, listed after the others, and returns its id. A category with this name is reused.
+  pub fn add_category(&mut self, name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+      return None;
+    }
+    if let Some(known) = self.categories.iter().find(|category| category.name == name) {
+      return Some(known.id.clone());
+    }
+    let id = (1..).map(|number| format!("category-{number}")).find(|id| self.categories.iter().all(|category| &category.id != id))?;
+    self.categories.push(Category { id: id.clone(), name: name.to_owned(), collapsed: false });
+    Some(id)
+  }
+
+  /// Gives a category a new name; an empty one is ignored.
+  pub fn rename_category(&mut self, id: &str, name: &str) {
+    let name = name.trim();
+    if let Some(category) = self.categories.iter_mut().find(|category| category.id == id).filter(|_| !name.is_empty()) {
+      category.name = name.to_owned();
+    }
+  }
+
+  /// Deletes a category; its projects stay, outside any category.
+  pub fn remove_category(&mut self, id: &str) {
+    self.categories.retain(|category| category.id != id);
+    for project in self.projects.iter_mut().filter(|project| project.category.as_deref() == Some(id)) {
+      project.category = None;
+    }
+  }
+
+  /// Moves a category one place up or down the list.
+  pub fn move_category(&mut self, id: &str, up: bool) {
+    let Some(at) = self.categories.iter().position(|category| category.id == id) else { return };
+    let other = if up { at.checked_sub(1) } else { Some(at + 1).filter(|next| *next < self.categories.len()) };
+    if let Some(other) = other {
+      self.categories.swap(at, other);
+    }
+  }
+
+  /// Folds a category's projects away, or shows them again.
+  pub fn toggle_category(&mut self, id: &str) {
+    if let Some(category) = self.categories.iter_mut().find(|category| category.id == id) {
+      category.collapsed = !category.collapsed;
+    }
+  }
+
   /// Sets how a project looks in the rail. An empty name, icon or color goes back to the default.
   pub fn set_appearance(&mut self, path: &Path, name: &str, icon: Option<&str>, color: Option<&str>) {
     if let Some(project) = self.projects.iter_mut().find(|project| project.path == path) {

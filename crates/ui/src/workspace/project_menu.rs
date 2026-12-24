@@ -232,9 +232,13 @@ impl Workspace {
           .into_any_element(),
       );
     }
-    for (label, projects) in [("Favorites", favorites), ("Other Projects", others)] {
+    // The title band's menu groups the projects that are not starred by category; the activity list's stays a flat list of boxes.
+    let categories: &[ws_storage::Category] = if from_column { &[] } else { &self.projects.categories };
+    let grouped = |project: &&Project| categories.iter().any(|category| project.category.as_ref() == Some(&category.id));
+    let (grouped_projects, others): (Vec<&Project>, Vec<&Project>) = others.into_iter().partition(grouped);
+    let section = |label: &'static str, projects: Vec<&Project>, rows: &mut Vec<AnyElement>| {
       if projects.is_empty() {
-        continue;
+        return;
       }
       rows.push(
         Label::new(label)
@@ -246,7 +250,21 @@ impl Workspace {
           .into_any_element(),
       );
       rows.extend(projects.into_iter().map(&make_row));
+    };
+    section("Favorites", favorites, &mut rows);
+    for category in categories {
+      let inside: Vec<&Project> = grouped_projects.iter().copied().filter(|project| project.category.as_ref() == Some(&category.id)).collect();
+      // An empty category stays listed, so that it can be renamed or deleted, but not among search results.
+      if inside.is_empty() && !query.is_empty() {
+        continue;
+      }
+      rows.push(self.category_row(category, cx));
+      // A search looks into folded categories too.
+      if !category.collapsed || !query.is_empty() {
+        rows.extend(inside.into_iter().map(&make_row));
+      }
     }
+    section("Other Projects", others, &mut rows);
     let add = {
       let workspace = workspace.clone();
       Button::new("project-menu-add").outline().label("Add").on_click(move |_, window, cx| {

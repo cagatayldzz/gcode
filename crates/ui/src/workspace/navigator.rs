@@ -130,7 +130,7 @@ impl Workspace {
   /// The listed projects, favorites first.
   pub(super) fn navigator_projects(&self) -> Vec<&Project> {
     let mut projects: Vec<&Project> = self.open_projects().collect();
-    projects.sort_by_key(|project| !project.favorite);
+    projects.sort_by_key(|project| (!project.pinned, !project.favorite));
     projects
   }
 

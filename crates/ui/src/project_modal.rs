@@ -16,11 +16,12 @@ use gpui_kit::{
     input::{Input, InputState},
     label::Label,
     menu::PopupMenuItem,
+    switch::Switch,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
 };
-use ws_storage::Project;
+use ws_storage::{Category, LineEndings, Project, ProjectEditorSettings};
 
 /// What the chips under the path say about the repository.
 #[derive(Default)]
@@ -30,26 +31,44 @@ struct Standing {
   remotes: usize,
 }
 
+/// What the dialog offers to choose from: the categories of the project list and the assistants that are switched on.
+pub(crate) struct Choices {
+  pub categories: Vec<Category>,
+  /// Id and name.
+  pub assistants: Vec<(String, String)>,
+}
+
 /// The dialog's state: the project as it was opened and as edited so far.
 pub(crate) struct ProjectModal {
   saved: Project,
   draft: Project,
   name: Entity<InputState>,
+  choices: Choices,
+  /// The name of a category to create on Save; it wins over the one chosen in the menu.
+  new_category: Entity<InputState>,
   standing: Standing,
   /// The tool servers as they were when the dialog opened, with what was allowed since.
   servers: Vec<ListedServer>,
   workspace: WeakEntity<Workspace>,
-  _observer: Subscription,
+  _observers: [Subscription; 2],
 }
 
 impl ProjectModal {
   /// Opens the dialog's content; the repository is read off the interface thread.
-  pub fn new(project: Project, servers: Vec<ListedServer>, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(
+    project: Project,
+    servers: Vec<ListedServer>,
+    choices: Choices,
+    workspace: WeakEntity<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Self {
     let field = |value: String, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
       cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(value))
     };
     let name = field(project.name(), "Name", window, cx);
-    let observer = cx.observe(&name, |_, _, cx| cx.notify());
+    let new_category = field(String::new(), "New category", window, cx);
+    let observers = [cx.observe(&name, |_, _, cx| cx.notify()), cx.observe(&new_category, |_, _, cx| cx.notify())];
     let root = project.path.clone();
     let work = cx.background_executor().spawn(async move {
       let summary = ws_git::summary(&root);
@@ -67,7 +86,8 @@ impl ProjectModal {
       });
     })
     .detach();
-    Self { saved: project.clone(), draft: project, name, standing: Standing::default(), servers, workspace, _observer: observer }
+    let standing = Standing::default();
+    Self { saved: project.clone(), draft: project, name, choices, new_category, standing, servers, workspace, _observers: observers }
   }
 
   /// The project as the fields have it now.
@@ -82,6 +102,8 @@ impl ProjectModal {
   fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     (self.draft.icon, self.draft.color) = (None, None);
     self.draft.disabled_assistants.clear();
+    self.draft.pinned = false;
+    self.draft.editor = ProjectEditorSettings::default();
     let folder = self.draft.folder_name();
     self.name.update(cx, |input, cx| input.set_value(folder, window, cx));
     cx.notify();
@@ -160,6 +182,117 @@ impl ProjectModal {
       .child(h_flex().flex_wrap().gap_1().children(instructions))
   }
 
+  /// Changes the draft from a menu or a switch.
+  fn change(entity: &Entity<Self>, cx: &mut App, change: impl FnOnce(&mut Project)) {
+    entity.update(cx, |this, cx| {
+      change(&mut this.draft);
+      cx.notify();
+    })
+  }
+
+  /// Where the project stands: its category and whether it is kept at the top.
+  fn render_placement(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let modal = cx.entity();
+    let chosen = self.draft.category.clone();
+    let categories = self.choices.categories.clone();
+    let shown =
+      categories.iter().find(|category| Some(&category.id) == chosen.as_ref()).map_or("No category".to_owned(), |category| category.name.clone());
+    let pick = Button::new("project-category").small().label(shown).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
+      let options =
+        std::iter::once((None, "No category".to_owned())).chain(categories.iter().map(|category| (Some(category.id.clone()), category.name.clone())));
+      for (id, label) in options {
+        let modal = modal.clone();
+        menu = menu.item(
+          PopupMenuItem::new(label).checked(chosen == id).on_click(move |_, _, cx| Self::change(&modal, cx, |project| project.category = id.clone())),
+        );
+      }
+      menu
+    });
+    let pinned = cx.entity();
+    v_flex().gap_2().child(h_flex().gap_2().items_center().child(pick).child(div().flex_1().child(Input::new(&self.new_category).small()))).child(
+      Switch::new("project-pinned")
+        .label("Keep at the top of the navigator")
+        .checked(self.draft.pinned)
+        .on_click(move |value, _, cx| Self::change(&pinned, cx, |project| project.pinned = *value)),
+    )
+  }
+
+  /// A switch for every assistant: off keeps it from being offered in this project.
+  fn render_assistants(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let modal = cx.entity();
+    v_flex().gap_2().child(Label::new("Assistants").font_weight(FontWeight::SEMIBOLD)).children(self.choices.assistants.iter().map(|(id, name)| {
+      let (modal, id) = (modal.clone(), id.clone());
+      Switch::new(SharedString::from(format!("project-assistant-{id}")))
+        .label(name.clone())
+        .checked(!self.draft.disabled_assistants.contains(&id))
+        .on_click(move |value, _, cx| {
+          let on = *value;
+          Self::change(&modal, cx, |project| {
+            project.disabled_assistants.retain(|off| off != &id);
+            if !on {
+              project.disabled_assistants.push(id.clone());
+            }
+          })
+        })
+    }))
+  }
+
+  /// How the editor treats the project's files when the project's own configuration files say nothing.
+  fn render_editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let settings = self.draft.editor;
+    let (tabs, endings, hard, format) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
+    let tab_size =
+      Button::new("project-tab-size").small().label(format!("Tab size: {}", settings.tab_size)).dropdown_caret(true).native_dropdown_menu(
+        move |mut menu, _, _| {
+          for size in 1..=8 {
+            let tabs = tabs.clone();
+            menu = menu.item(
+              PopupMenuItem::new(size.to_string())
+                .checked(settings.tab_size == size)
+                .on_click(move |_, _, cx| Self::change(&tabs, cx, |project| project.editor.tab_size = size)),
+            );
+          }
+          menu
+        },
+      );
+    let ending_name = |ending| match ending {
+      LineEndings::Preserve => "Keep the file's",
+      LineEndings::Lf => "LF",
+      LineEndings::Crlf => "CRLF",
+    };
+    let line_endings = Button::new("project-line-endings")
+      .small()
+      .label(format!("Line endings: {}", ending_name(settings.line_endings)))
+      .dropdown_caret(true)
+      .native_dropdown_menu(move |mut menu, _, _| {
+        for ending in [LineEndings::Preserve, LineEndings::Lf, LineEndings::Crlf] {
+          let endings = endings.clone();
+          menu = menu.item(
+            PopupMenuItem::new(ending_name(ending))
+              .checked(settings.line_endings == ending)
+              .on_click(move |_, _, cx| Self::change(&endings, cx, |project| project.editor.line_endings = ending)),
+          );
+        }
+        menu
+      });
+    v_flex()
+      .gap_2()
+      .child(Label::new("Editor").font_weight(FontWeight::SEMIBOLD))
+      .child(h_flex().gap_2().child(tab_size).child(line_endings))
+      .child(
+        Switch::new("project-hard-tabs")
+          .label("Indent with tabs")
+          .checked(settings.hard_tabs)
+          .on_click(move |value, _, cx| Self::change(&hard, cx, |project| project.editor.hard_tabs = *value)),
+      )
+      .child(
+        Switch::new("project-format-on-save")
+          .label("Format on save")
+          .checked(settings.format_on_save)
+          .on_click(move |value, _, cx| Self::change(&format, cx, |project| project.editor.format_on_save = *value)),
+      )
+  }
+
   /// The avatar, with the pencil on its corner that chooses its icon.
   fn render_avatar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let look = avatar_look(&self.draft, false, cx);
@@ -214,10 +347,14 @@ impl Render for ProjectModal {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let edited = self.edited(cx);
-    let changed = edited != self.saved;
+    let changed = edited != self.saved || !self.new_category.read(cx).value().trim().is_empty();
     let defaults = Project { path: edited.path.clone(), ..Project::new(edited.path.clone()) };
-    let at_defaults =
-      edited.name.is_none() && edited.icon == defaults.icon && edited.color == defaults.color && edited.disabled_assistants.is_empty();
+    let at_defaults = edited.name.is_none()
+      && edited.icon == defaults.icon
+      && edited.color == defaults.color
+      && edited.disabled_assistants.is_empty()
+      && edited.pinned == defaults.pinned
+      && edited.editor == defaults.editor;
     let chip = |text: String| div().px_2().py_1().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(text);
     let card = || v_flex().rounded_md().border_1().border_color(palette.border);
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
@@ -291,11 +428,18 @@ impl Render for ProjectModal {
           .child(Button::new("project-close").ghost().xsmall().icon(IconName::Close).on_click(|_, window, cx| window.close_dialog(cx))),
       )
       .child(
-        div()
-          .id("project-modal-body")
-          .max_h(rems(30.))
-          .overflow_y_scroll()
-          .child(v_flex().px_4().pb_4().gap_3().child(identity).child(files).child(actions)),
+        div().id("project-modal-body").max_h(rems(30.)).overflow_y_scroll().child(
+          v_flex()
+            .px_4()
+            .pb_4()
+            .gap_3()
+            .child(identity)
+            .child(self.render_placement(cx))
+            .child(self.render_assistants(cx))
+            .child(self.render_editor(cx))
+            .child(files)
+            .child(actions),
+        ),
       )
       .child(
         h_flex()
@@ -307,8 +451,8 @@ impl Render for ProjectModal {
           .border_color(palette.border)
           .child(Button::new("project-cancel").small().label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
           .child(Button::new("project-save").primary().small().label("Save").disabled(!changed).on_click(cx.listener(|this, _, window, cx| {
-            let edited = this.edited(cx);
-            let _ = this.workspace.update(cx, |workspace, cx| workspace.save_project(edited, cx));
+            let (edited, category) = (this.edited(cx), this.new_category.read(cx).value().to_string());
+            let _ = this.workspace.update(cx, |workspace, cx| workspace.save_project(edited, &category, cx));
             window.close_dialog(cx);
           }))),
       )

@@ -1,6 +1,7 @@
 //! Favorite projects and branches, the list the project menu shows, and releasing what a removed project runs.
 
 use super::*;
+use crate::menu::MenuButton as _;
 impl Workspace {
   /// Release the project's shells and script jobs, and clear saved session visibility.
   pub(super) fn close_project_sessions(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -30,6 +31,82 @@ impl Workspace {
     self.projects.set_favorite_branch(&path, branch, !favorite);
     self.persist_projects(cx);
     cx.notify();
+  }
+
+  /// Changes the categories, keeps the result and draws it.
+  fn change_categories(&mut self, change: impl FnOnce(&mut ProjectList), cx: &mut Context<Self>) {
+    change(&mut self.projects);
+    self.persist_projects(cx);
+    cx.notify();
+  }
+
+  /// Folds a category of the project menu, or opens it again.
+  pub(super) fn toggle_category(&mut self, id: &str, cx: &mut Context<Self>) {
+    self.change_categories(|projects| projects.toggle_category(id), cx);
+  }
+
+  /// Asks for the new name of a category.
+  fn rename_category(&mut self, id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    self.ask_name("Rename category", "Name", "Shown above its projects.", &name, window, cx, move |this, name, _, cx| {
+      if name.trim().is_empty() {
+        return Err("The category needs a name.".into());
+      }
+      this.change_categories(|projects| projects.rename_category(&id, name), cx);
+      Ok(())
+    });
+  }
+
+  /// The row above a category's projects: folding it, and a menu to rename, order or delete it.
+  pub(super) fn category_row(&self, category: &ws_storage::Category, cx: &Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let (id, name, workspace) = (category.id.clone(), category.name.clone(), cx.entity());
+    let label = if name.is_empty() { "Unnamed category".to_owned() } else { name.clone() };
+    let folded = category.collapsed;
+    let menu = Button::new(SharedString::from(format!("project-category-menu-{id}")))
+      .ghost()
+      .xsmall()
+      .icon(IconName::Ellipsis)
+      .tooltip("Category actions")
+      .native_dropdown_menu(move |menu, _, _| {
+        let (rename, up, down, delete) = (workspace.clone(), workspace.clone(), workspace.clone(), workspace.clone());
+        let (rename_id, up_id, down_id, delete_id, name) = (id.clone(), id.clone(), id.clone(), id.clone(), name.clone());
+        menu
+          .item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+            rename.update(cx, |this, cx| {
+              this.projects_menu_open = false;
+              this.rename_category(rename_id.clone(), name.clone(), window, cx);
+            })
+          }))
+          .item(
+            PopupMenuItem::new("Move up")
+              .on_click(move |_, _, cx| up.update(cx, |this, cx| this.change_categories(|projects| projects.move_category(&up_id, true), cx))),
+          )
+          .item(
+            PopupMenuItem::new("Move down")
+              .on_click(move |_, _, cx| down.update(cx, |this, cx| this.change_categories(|projects| projects.move_category(&down_id, false), cx))),
+          )
+          .item(
+            PopupMenuItem::new("Delete category")
+              .on_click(move |_, _, cx| delete.update(cx, |this, cx| this.change_categories(|projects| projects.remove_category(&delete_id), cx))),
+          )
+      });
+    let id = category.id.clone();
+    h_flex()
+      .id(SharedString::from(format!("project-category-{id}")))
+      .test_support()
+      .gap_1()
+      .px_3()
+      .pt_2()
+      .items_center()
+      .cursor_pointer()
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .child(Icon::new(if folded { IconName::ChevronRight } else { IconName::ChevronDown }).xsmall())
+      .child(Label::new(label).flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD))
+      // A press on the menu button must not fold the category as well.
+      .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu))
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_category(&id, cx)))
+      .into_any_element()
   }
 
   /// The projects and categories the project menu shows.

@@ -287,18 +287,32 @@ impl Workspace {
     let Some(project) = self.projects.projects.iter().find(|project| project.path == path).cloned() else { return };
     let workspace = cx.weak_entity();
     let servers = self.listed_servers(&project.path, &project.path, cx);
-    let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, servers, workspace, window, cx));
+    let categories = self.projects.categories.clone();
+    let assistants =
+      crate::assistants::enabled(&self.settings.read(cx).preferences.agents).into_iter().map(|assistant| (assistant.id, assistant.name)).collect();
+    let choices = crate::project_modal::Choices { categories, assistants };
+    let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, servers, choices, workspace, window, cx));
     // The content has its own close button beside its heading.
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().close_button(false).p_0().child(modal.clone()));
   }
 
   /// Keeps what was chosen in the project's settings dialog.
-  pub(crate) fn save_project(&mut self, edited: Project, cx: &mut Context<Self>) {
+  pub(crate) fn save_project(&mut self, mut edited: Project, new_category: &str, cx: &mut Context<Self>) {
+    if let Some(id) = self.projects.add_category(new_category) {
+      edited.category = Some(id);
+    }
+    // Open files follow new indentation and line ending settings at once.
+    for panel in self.editor_panels() {
+      panel.update(cx, |editor, cx| editor.set_editor_preferences(edited.path.clone(), edited.editor, cx));
+    }
     if let Some(project) = self.projects.projects.iter_mut().find(|project| project.path == edited.path) {
       project.name = edited.name;
       project.icon = edited.icon;
       project.color = edited.color;
       project.disabled_assistants = edited.disabled_assistants;
+      project.category = edited.category;
+      project.pinned = edited.pinned;
+      project.editor = edited.editor;
     }
     self.persist_projects(cx);
     cx.notify();

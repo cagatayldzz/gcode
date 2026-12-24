@@ -168,8 +168,10 @@ accounts*. Their values are the `agents` object of `preferences.json`, the same 
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
 of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. 
 
-**Project settings** (`project_modal.rs`). A dialog: icon and name, reset and removal. Nothing is kept until Save. The assistants switched off
-for a project stay in `projects.json` and are still honored; the dialog no longer edits them, and reset clears them.
+**Project settings** (`project_modal.rs`). A dialog: icon and name, category and keeping it at the top of the navigator, the assistants
+offered in the project, the editor's indentation, line endings and format on save, reset and removal. Nothing is kept until Save.
+The title band's project menu lists the categories between the favorites and the other projects; a category's header folds it, and its
+menu renames, orders and deletes it (the projects stay). A category is created by naming it in the dialog.
 
 **Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
 belong to no project; they fill the window and leave the project's terminals and their place as they were.
