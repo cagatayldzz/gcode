@@ -1,0 +1,1001 @@
+//! The Git tab, branches of conversations, commits and pull requests.
+
+use super::*;
+
+/// Opening Git leaves remote refs alone until the user clicks Fetch in the toolbar.
+#[gpui_kit::test]
+fn opening_git_requires_a_manual_fetch_before_pulling(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let upstream = data.path().join("upstream");
+  let project = data.path().join("project");
+  fs::create_dir(&upstream).unwrap();
+  // A local remote keeps the test independent of network access and credentials.
+  let git = |path: &Path, args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(path)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+  };
+  git(&upstream, &["init", "-b", "topic"]);
+  git(&upstream, &["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(data.path(), &["clone", "-o", "team", upstream.to_str().unwrap(), project.to_str().unwrap()]);
+  let initial = git(&project, &["rev-parse", "HEAD"]);
+  git(&upstream, &["commit", "--allow-empty", "-m", "First incoming commit"]);
+  let incoming = git(&upstream, &["rev-parse", "HEAD"]);
+
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  // Code is a button on the rail; Changes is chosen from the plus menu of the pane row.
+  let click_tab = |cx: &mut TestAppContext, tab: &'static str| {
+    // Changes is a tab of the pane row, reached from its plus menu, which runs this command.
+    if tab == "changes-view" {
+      cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+    } else {
+      cx.update_window(handle, |_, window, cx| window.click(tab, cx)).unwrap();
+    }
+    draw_every_window(cx);
+  };
+
+  // Neither opening the project nor selecting Git contacts the remote.
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
+  click_tab(cx, "changes-view");
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
+  click_tab(cx, "code-view");
+  click_tab(cx, "changes-view");
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), initial);
+
+  // Fetch updates the tracking ref, so a second toolbar click can pull the incoming commit.
+  cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&project, &["rev-parse", "@{upstream}"]), incoming);
+  assert_eq!(git(&project, &["rev-parse", "HEAD"]), initial);
+  cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&project, &["rev-parse", "HEAD"]), incoming);
+}
+
+/// A commit of the graph unfolds into the files it changed when clicked.
+#[gpui_kit::test]
+fn a_commit_in_the_graph_unfolds_into_its_files(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&project)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+  };
+  git(&["init", "-b", "topic"]);
+  fs::write(project.join("notes.txt"), "one\n").unwrap();
+  git(&["add", "notes.txt"]);
+  git(&["commit", "-m", "Add notes"]);
+  let commit = git(&["rev-parse", "HEAD"]);
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  // The graph is the third segment of the Git view switch, at the right end of its header row.
+  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(225.), gpui_kit::px(16.)), cx)).unwrap();
+  draw_every_window(cx);
+  let row = SharedString::from(format!("commit-{commit}"));
+  cx.update_window(handle, |_, window, cx| window.click(row, cx)).unwrap();
+  draw_every_window(cx);
+  // The window keeps the project under the path it was added with; the file row is named by commit and path.
+  let file = format!("graph-file-{commit}-notes.txt");
+  cx.update_window(handle, |_, window, _| {
+    assert!(window.elements().iter().any(|element| format!("{:?}", element.path()).contains(&file)), "the changed file is listed");
+  })
+  .unwrap();
+}
+
+/// Changing branches through the toolbar refreshes the History picker while it is open.
+#[gpui_kit::test]
+fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(&["branch", "topic"]);
+
+  // Let the repository refresh discover the Git state, then open Git and History.
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("git-view-switch").click(1usize, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.within("compare-field").click("input-state", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("compare-close").is_some(), "the comparison picker opened");
+    window.find("compare-branch-topic");
+    assert!(window.try_find("compare-branch-main").is_none());
+    window.click("branch-trigger", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The title band's branch button opens the same menu: close the Git bar's one and open it from there.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.press("escape", cx);
+    window.render_frame(cx);
+    assert!(window.try_find("branch-topic").is_none(), "Escape closed the menu");
+    window.click("title-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.click("branch-topic", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("compare-close").is_some());
+    assert!(window.try_find("compare-branch-main").is_some());
+    assert!(window.try_find("compare-branch-topic").is_none());
+  })
+  .unwrap();
+}
+
+/// A new thread puts the project on its main branch; with uncommitted changes it asks first, and Cancel leaves everything as it is.
+#[gpui_kit::test]
+fn a_new_thread_switches_the_project_to_its_main_branch(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(&["switch", "-c", "topic"]);
+
+  // A clean project switches without a question.
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  assert_eq!(git(&["branch", "--show-current"]), "main");
+
+  // Uncommitted work is asked about, and nothing moves before the answer.
+  git(&["switch", "topic"]);
+  fs::write(root.join("work.txt"), "unfinished").unwrap();
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("switch-cancel", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&["branch", "--show-current"]), "topic");
+  assert_eq!(fs::read_to_string(root.join("work.txt")).unwrap(), "unfinished");
+}
+
+/// Double-click copies a word and triple-click copies the source line from the Changes diff.
+#[gpui_kit::test]
+fn git_diff_copies_the_word_or_line_selected_by_multiple_clicks(cx: &mut TestAppContext) {
+  use gpui_kit::{
+    point, px,
+    test::{TestEventExt as _, TestQueryExt as _},
+    ElementId, InputEvent as _, KeyBinding, MouseButton, MouseDownEvent,
+  };
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  git2::Repository::init(&project).unwrap();
+  fs::write(project.join("example.txt"), "first second\n").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    cx.bind_keys([KeyBinding::new("cmd-c", ws_ui::CopySelection, Some("DiffTable"))]);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+
+  // Open Git in the side panel, then select the untracked file in Changes.
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = ElementId::from("change-row-example.txt");
+    let file = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("changed file").bounds().center();
+    window.pointer_move(file, None, cx);
+    window.pointer_down(file, MouseButton::Left, cx);
+    window.pointer_up(file, MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  cx.update_window(handle, |_, window, cx| {
+    let row = ElementId::from(("diff-code", 0usize));
+    let code = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("first diff line").bounds();
+    let position = point(code.left() + px(2.), code.center().y);
+    // Send the native click count and use the real copy shortcut on the focused diff.
+    window.pointer_move(position, None, cx);
+    for (click_count, expected) in [(2, "first"), (3, "first second")] {
+      window.dispatch_event(MouseDownEvent { button: MouseButton::Left, position, click_count, ..Default::default() }.to_platform_input(), cx);
+      window.pointer_up(position, MouseButton::Left, cx);
+      window.key_down("cmd-c", false, cx);
+      window.key_up("cmd-c", cx);
+      assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(expected));
+    }
+  })
+  .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_commit_graph_lists_the_commits_and_keeps_a_bookmark(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  cx.dispatch_action(handle, ws_ui::ShowCommitGraph);
+  draw_every_window(cx);
+  let id = git2::Repository::open(&root).unwrap().head().unwrap().target().unwrap().to_string();
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let wanted = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("graph-bookmark-{id}")));
+    let found = window.elements().into_iter().find(|element| element.path().contains(&wanted)).expect("the commit's star");
+    let point = found.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let projects = ws_storage::ProjectList::load(&data.path().join("projects.json"));
+  assert_eq!(projects.projects[0].bookmarked_commits, [id]);
+}
+
+#[gpui_kit::test]
+fn the_stash_bisect_and_lfs_dialogs_open_and_draw(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+  for action in [Box::new(ws_ui::ShowStashes) as Box<dyn gpui_kit::Action>, Box::new(ws_ui::ShowBisect), Box::new(ws_ui::ShowLfs)] {
+    cx.update_window(handle, |_, window, cx| window.dispatch_action(action, cx)).unwrap();
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, "escape");
+    draw_every_window(cx);
+  }
+}
+
+/// The Git tab commits the ticked files with the message of its one box, and then says the tree is clean.
+#[gpui_kit::test]
+fn the_git_panel_commits_with_the_message_box(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(root.join("example.txt"), "first\n").unwrap();
+
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("side-panel-split").click("input-state", cx);
+  })
+  .unwrap();
+  cx.simulate_input(handle, "Add the example");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| window.click("commit", cx)).unwrap();
+  draw_every_window(cx);
+  draw_every_window(cx);
+  assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "Add the example");
+  assert!(git(&["status", "--porcelain"]).is_empty());
+}
+
+/// Conversations of one folder each keep a branch name of their own, and the folder stays on its branch without new ones.
+#[gpui_kit::test]
+fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  let repository = git2::Repository::init(&project).unwrap();
+  repository.set_head("refs/heads/main").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  for (id, updated) in [("8", 2), ("9", 1)] {
+    let saved = serde_json::json!({
+      "id": id, "project": project, "folder": project, "title": "Talk", "assistant": "claude", "updated": updated,
+      "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  draw_every_window(cx);
+  let mut names: Vec<String> = fs::read_dir(data.path().join("conversations"))
+    .unwrap()
+    .map(|entry| serde_json::from_slice::<serde_json::Value>(&fs::read(entry.unwrap().path()).unwrap()).unwrap())
+    .map(|saved| saved["branch_name"].as_str().expect("a kept name").to_owned())
+    .collect();
+  names.sort();
+  assert_eq!(names, ["pr-1", "pr-2"]);
+  assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
+  assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
+}
+
+/// The branch of a conversation is renamed from its panel: the name is kept for the first commit and the assistant is to be told.
+#[gpui_kit::test]
+fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  let repository = git2::Repository::init(&project).unwrap();
+  repository.set_head("refs/heads/main").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude", "branch_name": "pr-1",
+    "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("summary-own-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "cmd-a 1 1 3 6 4 enter");
+  draw_every_window(cx);
+
+  let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  assert_eq!(saved["branch_name"], "11364");
+  assert_eq!(saved["branch_renamed"], true, "the next message tells the assistant");
+  assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
+}
+
+/// Approving pushes the branch without a dialog and leaves the base alone; with no account to open the pull request the button stays,
+/// and once the remote has the work the conversation is done.
+#[gpui_kit::test]
+fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "one\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  let remote = data.path().join("remote.git").display().to_string();
+  git(&["init", "--bare", "--initial-branch=main", &remote]);
+  git(&["remote", "add", "origin", &remote]);
+  git(&["push", "--set-upstream", "origin", "main"]);
+  let main = git(&["rev-parse", "main"]);
+  // The work is on the branch and, uncommitted, still in the folder.
+  fs::write(project.join("a.txt"), "two\n").unwrap();
+  ws_git::prepare_branch_commit(&project, "pr-1", &["a.txt".into()]).unwrap().publish(&project, "feat: two", "").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "8", "project": project, "folder": project, "title": "Say two", "assistant": "claude", "status": "done",
+    "branch": { "name": "pr-1", "base": "main" },
+    "items": [{ "kind": "user", "text": "Say two", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  // Its row opens the conversation, whose header offers the push.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-chat-"))
+      .expect("finished work is listed")
+      .bounds()
+      .center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(row, None, cx);
+    window.pointer_down(row, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(row, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  // The card says how many lines are uncommitted as soon as it opens.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-changed-lines").is_some(), "the changed lines are counted");
+    window.click("chat-approve", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx), "nothing is left to ask")).unwrap();
+  assert_eq!(git(&["rev-parse", "main"]), main, "the base gets no commit");
+  assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]).split_whitespace().next(), Some(main.as_str()));
+  assert_eq!(git(&["rev-parse", "origin/pr-1"]), git(&["rev-parse", "pr-1"]), "the branch is on the remote");
+  let load = || ws_conversation::load_all(&data.path().join("conversations")).remove(0);
+  assert_eq!(load().board_status(), ws_conversation::Status::PullRequest);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-approve").is_some(), "the pull request still waits for the user");
+  })
+  .unwrap();
+
+  // Somebody merges it on the remote, and coming back to the window finds out.
+  git(&["push", "origin", "pr-1:main"]);
+  let mut window = gpui_kit::VisualTestContext::from_window(handle, cx);
+  window.deactivate_window();
+  window.update(|window, _| window.activate_window());
+  draw_every_window(cx);
+  assert_eq!(load().board_status(), ws_conversation::Status::Done);
+  assert_eq!(git(&["rev-parse", "main"]), main, "the base still gets no commit");
+}
+
+/// When a turn ends its work is on the conversation's branch, without the lines others changed in the same file. The push brings only
+/// that work to the remote.
+#[gpui_kit::test]
+fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  let run = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+  let git = |args: &[&str]| {
+    let output = run(args);
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "1\n2\n3\n4\n5\n6\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  // A remote that main follows, so that a push would be noticed.
+  let remote = data.path().join("remote.git").display().to_string();
+  git(&["init", "--bare", &remote]);
+  git(&["remote", "add", "origin", &remote]);
+  git(&["push", "--set-upstream", "origin", "main"]);
+  let pushed = git(&["ls-remote", "origin"]);
+  fs::write(project.join("a.txt"), "1\n2\n3\n4\n5\nby another\n").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // Only the stand-in is asked, and without a key no commit message service is.
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_edits.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "change it");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+  let saved = || ws_conversation::load_all(&data.path().join("conversations"));
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while !saved().iter().any(|conversation| conversation.open_branch().is_some()) {
+    assert!(std::time::Instant::now() < deadline, "the turn was not committed: {:?}", saved());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+  let branch = saved()[0].open_branch().unwrap().name.clone();
+  assert_eq!(git(&["show", &format!("{branch}:a.txt")]), "by the assistant\n2\n3\n4\n5\n6");
+  assert_eq!(git(&["show", "main:a.txt"]), "1\n2\n3\n4\n5\n6", "the base waits for the user");
+  assert_eq!(saved()[0].board_status(), ws_conversation::Status::Changed);
+  assert!(saved()[0].loose_files().is_empty());
+
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-approve", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx))).unwrap();
+  assert_eq!(git(&["rev-list", "--count", &format!("main..origin/{branch}")]), "1", "the work is a single commit on the remote");
+  assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]), pushed.lines().find(|line| line.ends_with("refs/heads/main")).unwrap());
+  assert_eq!(git(&["show", "main:a.txt"]), "1\n2\n3\n4\n5\n6", "the base gets no commit");
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "by the assistant\n2\n3\n4\n5\nby another\n");
+  assert_eq!(saved()[0].board_status(), ws_conversation::Status::PullRequest);
+}
+
+/// With the message box left empty the main button commits nothing.
+#[gpui_kit::test]
+fn the_git_panel_does_not_commit_without_a_message(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(root.join("example.txt"), "first\n").unwrap();
+
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("commit", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  draw_every_window(cx);
+  // The repository still has no commit, and the file is still waiting.
+  assert!(git(&["status", "--porcelain"]).contains("example.txt"));
+  assert!(git(&["rev-list", "--all"]).is_empty());
+}
+
+/// A pull request whose base changed the same lines on `origin` is marked before anyone tries to merge it, and the mark goes
+/// once the two combine again.
+#[gpui_kit::test]
+fn a_conflicting_pull_request_offers_the_fix_before_a_merge(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "-q", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  let commit = |text: &str| {
+    fs::write(project.join("a.txt"), text).unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-qm", text.trim()]);
+  };
+  commit("start\n");
+  git(&["branch", "gc-1"]);
+  git(&["switch", "-q", "gc-1"]);
+  commit("work\n");
+  git(&["switch", "-q", "main"]);
+  // Another request was merged meanwhile, as a fetch shows it.
+  commit("other\n");
+  git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Change it", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Change it", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+    "branch": { "name": "gc-1", "base": "main", "pushed": true, "pull_request": 4 },
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
+  let offered = |cx: &mut TestAppContext| {
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find("chat-fix-conflicts").is_some()
+    })
+    .unwrap()
+  };
+  assert!(offered(cx), "the conflict shows with a way to fix it");
+
+  // The remote branch no longer changes the line, and the next look finds nothing to fix.
+  git(&["update-ref", "refs/remotes/origin/main", "gc-1"]);
+  git(&["reset", "-q", "--hard", "gc-1"]);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let handle_again = open_saved_conversation_in_drawer(cx);
+  cx.update_window(handle_again, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-send").is_some(), "the conversation is open again");
+    assert!(window.try_find("chat-fix-conflicts").is_none(), "the mark is gone with the conflict");
+  })
+  .unwrap();
+}
+
+/// The branch a turn was committed to is offered only once the user approved the work.
+#[gpui_kit::test]
+fn an_unapproved_thread_branch_is_not_listed(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1" });
+  let (_data, repository, handle) = open_project_with_thread(cx, thread);
+  repository.branch("pr-1", &repository.head().unwrap().peel_to_commit().unwrap(), false).unwrap();
+  assert!(!branch_is_listed(cx, handle, "pr-1"));
+}
+
+/// Once its pull request is open, the branch is listed like any other.
+#[gpui_kit::test]
+fn an_approved_thread_branch_is_listed(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main", "pushed": true, "pull_request": 3 }, "branch_name": "pr-1" });
+  let (_data, repository, handle) = open_project_with_thread(cx, thread);
+  repository.branch("pr-1", &repository.head().unwrap().peel_to_commit().unwrap(), false).unwrap();
+  assert!(branch_is_listed(cx, handle, "pr-1"));
+}
+
+/// A chosen name is a branch at once, without switching to it, and renaming again leaves no old one behind.
+#[gpui_kit::test]
+fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  let (data, repository, handle) = open_project_with_thread(cx, serde_json::json!({ "branch_name": "pr-1" }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  for name in ["1 1 3 6 4", "4 2"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click("summary-own-branch", cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, &format!("cmd-a {name} enter"));
+    draw_every_window(cx);
+  }
+  let mut names: Vec<String> = repository.branches(None).unwrap().map(|branch| branch.unwrap().0.name().unwrap().to_owned()).collect();
+  names.sort();
+  assert_eq!(names, ["42", "main"]);
+  assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
+  assert!(branch_is_listed(cx, handle, "42"));
+  let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  assert_eq!(saved["branch_named"], true);
+}
+
+/// A thread that started from the checked-out branch has one branch row.
+#[gpui_kit::test]
+fn the_side_card_shows_one_branch_row_for_a_thread(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1" });
+  let (_data, _repository, handle) = open_project_with_thread(cx, thread);
+  open_side_card(cx, handle);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-own-branch").is_some());
+    assert!(window.try_find("summary-branch").is_none(), "the checked-out branch is the base the row names");
+  })
+  .unwrap();
+}
+
+/// With another branch checked out than the thread started from, that one is shown apart.
+#[gpui_kit::test]
+fn the_side_card_shows_another_checked_out_branch_apart(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "develop" }, "branch_name": "pr-1" });
+  let (_data, _repository, handle) = open_project_with_thread(cx, thread);
+  open_side_card(cx, handle);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-own-branch").is_some());
+    assert!(window.try_find("summary-branch").is_some());
+  })
+  .unwrap();
+}
+
+/// The card of a new thread takes a branch name, which its draft keeps; a taken name does not start the thread.
+#[gpui_kit::test]
+fn a_new_thread_takes_a_branch_name(cx: &mut TestAppContext) {
+  let (data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("composer-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_input(handle, "main");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_input(handle, "hello");
+  cx.executor().advance_clock(std::time::Duration::from_secs(2));
+  draw_every_window(cx);
+  let drafts = ws_conversation::load_drafts(&data.path().join("drafts"));
+  assert_eq!(drafts.iter().map(|draft| draft.branch.as_str()).collect::<Vec<_>>(), ["main"]);
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  assert_eq!(fs::read_dir(data.path().join("conversations")).unwrap().count(), 1, "a taken name starts no thread");
+}
+
+/// A commit of the branch comparison unfolds into all its files, and one that is not the first opens.
+#[gpui_kit::test]
+fn a_commit_in_the_comparison_unfolds_into_its_files(cx: &mut TestAppContext) {
+  let (_data, repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  // A branch one commit ahead of main, made without touching the folder.
+  let commit = {
+    let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+    let blob = repository.blob(b"one\n").unwrap();
+    let mut tree = repository.treebuilder(None).unwrap();
+    tree.insert("alpha.txt", blob, 0o100644).unwrap();
+    tree.insert("beta.txt", blob, 0o100644).unwrap();
+    let tree = repository.find_tree(tree.write().unwrap()).unwrap();
+    let parent = repository.head().unwrap().peel_to_commit().unwrap();
+    repository.commit(Some("refs/heads/topic"), &signature, &signature, "Add two files", &tree, &[&parent]).unwrap()
+  };
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("git-view-switch").click(1usize, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.within("compare-field").click("input-state", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("compare-branch-topic", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let row = SharedString::from(format!("commit-{commit}"));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(row, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The files slide open.
+  cx.executor().advance_clock(std::time::Duration::from_secs(1));
+  draw_every_window(cx);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let second = SharedString::from(format!("graph-file-{commit}-beta.txt"));
+    window.click(second, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("commit-files").is_some(), "the commit stays shown");
+  })
+  .unwrap();
+}
+
+/// History offers to narrow to the commits the remote does not have, only while there are such commits.
+#[gpui_kit::test]
+fn commits_that_are_not_pushed_can_be_listed_alone(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let upstream = data.path().join("upstream");
+  let project = data.path().join("project");
+  fs::create_dir(&upstream).unwrap();
+  let git = |path: &Path, args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(path)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+  };
+  git(&upstream, &["init", "-b", "topic"]);
+  git(&upstream, &["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(data.path(), &["clone", upstream.to_str().unwrap(), project.to_str().unwrap()]);
+  let published = git(&project, &["rev-parse", "HEAD"]);
+  git(&project, &["commit", "--allow-empty", "-m", "Local work"]);
+  let local = git(&project, &["rev-parse", "HEAD"]);
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  // The graph is the third segment of the Git view switch, at the right end of its header row.
+  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(225.), gpui_kit::px(16.)), cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = |id: &str| SharedString::from(format!("commit-{id}"));
+    assert!(window.try_find(row(&local)).is_some() && window.try_find(row(&published)).is_some());
+    window.click("history-unpushed", cx);
+    window.render_frame(cx);
+    assert!(window.try_find(row(&local)).is_some() && window.try_find(row(&published)).is_none(), "only the local commit is left");
+    window.click("history-all", cx);
+    window.render_frame(cx);
+    assert!(window.try_find(row(&published)).is_some());
+  })
+  .unwrap();
+}

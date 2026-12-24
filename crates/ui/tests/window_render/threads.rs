@@ -1,0 +1,1258 @@
+//! Conversations, drafts, the activity views and usage.
+
+use super::*;
+
+/// A card of the activity list opens its conversation in a drawer, which its close button puts away.
+#[gpui_kit::test]
+fn an_activity_card_opens_its_conversation_in_a_drawer(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  write_tasks(&project, &[("check", "echo check")]);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The rail is plain elements, so it is clicked by position: Activity is its first button.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!drawn(window, "activity-drawer"), "no drawer before a card is chosen");
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the card");
+    let point = card.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // Until the drawer has slid in, its buttons are outside the window.
+  cx.executor().advance_clock(std::time::Duration::from_millis(250));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(drawn(window, "activity-drawer") && drawn(window, "chat-view"), "the conversation is in the drawer");
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("card-action-check").is_some(), "the drawer's card lists the commands of the conversation's project");
+    window.click("activity-drawer-close", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!drawn(window, "activity-drawer"), "the drawer is put away");
+  })
+  .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  // Only the name has to be a picture's: what is checked is the box around it.
+  fs::write(project.join("shot.png"), "").unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  let text = "see [Image #1]\n\n@shot.png".to_string();
+  conversation.items.push(ws_conversation::Item::User { text, at: 0 });
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    // The application binds the key; the interface alone has no bindings.
+    cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::CloseImagePreview, Some("ImagePreview"))]);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
+  let shown = |window: &mut gpui_kit::Window| window.elements().iter().any(|element| format!("{:?}", element.path()).contains("image-preview"));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tile = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("chat-sent-0-") && format!("{:?}", element.path()).contains("shot.png"));
+    let center = tile.expect("the tile of the picture").bounds().center();
+    window.pointer_move(center, None, cx);
+    window.pointer_down(center, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(center, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(shown(window), "the picture is shown over the window");
+    window.dispatch_keystroke(gpui_kit::Keystroke::parse("escape").unwrap(), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!shown(window), "Escape puts the picture away");
+  })
+  .unwrap();
+}
+
+/// The activity list holds conversations only: a plain shell is not one.
+#[gpui_kit::test]
+fn the_activity_list_leaves_plain_shells_out(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  allow_shell_threads(cx);
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The rail is plain elements, so it is clicked by position: Activity is its first button.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let paths: Vec<String> = window.elements().into_iter().map(|element| format!("{:?}", element.path())).collect();
+    assert!(paths.iter().any(|path| path.contains("activity-empty")), "the list says it is empty");
+    assert!(!paths.iter().any(|path| path.contains("activity-session-")), "a shell is not listed");
+  })
+  .unwrap();
+}
+
+/// A saved conversation opened from the activity list shows its messages and the box for the next one.
+#[gpui_kit::test]
+fn a_saved_conversation_opens_from_the_activity_list(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("qq-chat");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Say hello", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Say hello", "at": 1 }, { "kind": "reply", "text": "Hello", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  cx.run_until_parked();
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  // The code view has no column of conversations: the conversation is reached from the activity list.
+  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // Activity is the first button of the rail, which is plain elements.
+    let title = window.find("title-bar").bounds();
+    let terminal = window.find("terminal-full-toggle").bounds();
+    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = card.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(250));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-drawer-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-send").is_some(), "the box for the next message");
+    // The conversation's title bar has no button for a new one: the list of threads has it.
+    assert!(window.try_find("chat-new").is_none());
+    assert!(window.try_find("chat-card-button").is_some());
+  })
+  .unwrap();
+
+  // The box grows with its text up to eight lines and keeps that height for more; it starts at three.
+  let mut typed = 1;
+  let mut height_with = |lines: usize, cx: &mut TestAppContext| {
+    while typed < lines {
+      cx.simulate_keystrokes(handle, "x shift-enter");
+      typed += 1;
+    }
+    draw_every_window(cx);
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      f32::from(window.find("message-box").bounds().size.height)
+    })
+    .unwrap()
+  };
+  let (three, four, eight, twelve) = (height_with(3, cx), height_with(4, cx), height_with(8, cx), height_with(12, cx));
+  let line = four - three;
+  assert!(line > 10., "a fourth line makes the box taller: {three} and {four}");
+  assert!((eight - three - 5. * line).abs() < 2., "eight lines show: {three}, {eight}, a line is {line}");
+  assert_eq!(eight, twelve, "more text scrolls");
+}
+
+// The column beside the rail has a search field, the project filter and a button that starts a conversation in the open project; with
+// no thread yet it says so and offers the same button.
+#[gpui_kit::test]
+fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  // The column of sessions belongs to the Activity view.
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
+    assert!(window.try_find("navigator-status-filter").is_some(), "the status filter is beside it");
+    assert!(window.try_find("usage-open").is_some(), "the usage button is in the header");
+    assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some(), "the window of a new conversation opens");
+  })
+  .unwrap();
+  // The conversation belongs to the open project, so no folder for project-less threads is made.
+  assert!(!data.path().join("threads").exists());
+}
+
+/// The thread column tells about the default agent's 5-hour limit from half of it on, and more strongly from three quarters on.
+#[gpui_kit::test]
+fn the_session_column_alerts_about_the_five_hour_limit(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  // The stand-in reads the share from the file beside it, so it is copied to where the test can write.
+  let program = data.path().join("claude_usage.sh");
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Only the stand-in is asked, never a program of this computer.
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  for (used, notice, warning) in [("49", false, false), ("50", true, false), ("75", false, true)] {
+    fs::write(data.path().join("used"), used).unwrap();
+    // Longer than the time between two questions, so the agent is asked again.
+    cx.executor().advance_clock(std::time::Duration::from_secs(301));
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert_eq!(window.try_find("limit-notice").is_some(), notice, "the quiet note at {used}%");
+      assert_eq!(window.try_find("limit-warning").is_some(), warning, "the warning at {used}%");
+    })
+    .unwrap();
+  }
+}
+
+/// The usage window says that an assistant gave no figures, and shows them once it does.
+#[gpui_kit::test]
+fn the_usage_window_explains_missing_limits(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let program = data.path().join("claude_usage.sh");
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Only the stand-in is asked, never a program of this computer.
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  // Not a number, so the answer holds no figures.
+  fs::write(data.path().join("used"), "?").unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("usage-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_some(), "the card says that there are no figures");
+    fs::write(data.path().join("used"), "42").unwrap();
+    window.click("usage-refresh", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_none(), "the figures take the place of the note");
+  })
+  .unwrap();
+}
+
+/// The usage window tells about every account, also with the update checks and so the questions by itself turned off.
+#[gpui_kit::test]
+fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let program = data.path().join("claude_usage.sh");
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Only the stand-in is asked, never a program of this computer.
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  // Not a number, so each card holds a note, which the test can find.
+  fs::write(data.path().join("used"), "?").unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("usage-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_some(), "the card of the own sign-in was asked");
+    assert!(window.try_find("limit-silent-claude-2").is_some(), "the card of the added account was asked");
+    fs::write(data.path().join("used"), "42").unwrap();
+    window.click("usage-refresh", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The rows of figures cannot be looked up, so the notes going away is what shows that each account got its figures.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_none(), "the figures of the own sign-in");
+    assert!(window.try_find("limit-silent-claude-2").is_none(), "the figures of the added account");
+  })
+  .unwrap();
+}
+
+/// The attached pictures fill the width of the card in rows of four, and the button under them is exactly as wide.
+#[gpui_kit::test]
+fn the_pictures_of_a_conversation_and_their_button_share_both_edges(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  // One more than the card shows at first, so that it offers the rest.
+  let names: Vec<String> = (1..=9).map(|number| format!("{number}.png")).collect();
+  for name in &names {
+    fs::write(project.join(name), "").unwrap();
+  }
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let text = names.iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(" ");
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Pictures", "assistant": "claude",
+    "items": [{ "kind": "user", "text": text, "at": 1 }, { "kind": "reply", "text": "Seen", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tile = |name: &str| window.find(gpui_kit::SharedString::from(format!("source:{}", project.join(name).display()))).bounds();
+    let (first, fourth, fifth, button) = (tile("1.png"), tile("4.png"), tile("5.png"), window.find("summary-all").bounds());
+    let near = |one: gpui_kit::Pixels, other: gpui_kit::Pixels| (f32::from(one) - f32::from(other)).abs() < 1.;
+    assert!(near(first.top(), fourth.top()) && fifth.top() > first.bottom(), "four stand in a row");
+    assert!(near(first.size.width, first.size.height), "a picture is square: {first:?}");
+    assert!(near(first.left(), button.left()) && near(fourth.right(), button.right()), "{first:?} to {fourth:?} over {button:?}");
+  })
+  .unwrap();
+}
+
+/// The new conversation window draws, its model card opens, and a star put on a model is kept in the preferences.
+#[gpui_kit::test]
+fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Each click changes what the next frame shows, so every step draws before it clicks.
+  for id in ["composer-model", "pick-star-claude/Opus", "pick-tab-favorites", "pick-mode-button", "pick-mode-Full"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("pick-star-claude/Opus").is_some(), "the starred model is listed under Favorites");
+    assert!(window.try_find("pick-star-claude/Sonnet").is_none());
+  })
+  .unwrap();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
+  let favorites = saved.pointer("/agents/favorites").or_else(|| saved.pointer("/data/agents/favorites"));
+  assert_eq!(favorites, Some(&serde_json::json!(["claude/Opus"])), "{saved}");
+}
+
+/// A conversation with new code waits on the Activity page, and its button approves it.
+#[gpui_kit::test]
+fn an_answered_conversation_is_approved_from_the_activity_page(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Say hello", "assistant": "claude", "changed": true, "pending": true,
+    "items": [{ "kind": "user", "text": "Say hello", "at": 1 }, { "kind": "reply", "text": "**Hello** there", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let approve = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("activity-approve-"))
+      .expect("the card offers to approve")
+      .bounds()
+      .center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(approve, None, cx);
+    window.pointer_down(approve, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(approve, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("activity-caught-up").is_some(), "the queue is empty once it is approved");
+    assert!(window.try_find("activity-drawer").is_none(), "approving does not open the conversation");
+  })
+  .unwrap();
+  let kept: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  assert_eq!(kept["changed"], serde_json::json!(false), "without a repository the approval is all it takes");
+  let saved = ws_conversation::load_all(&data.path().join("conversations"));
+  assert_eq!(saved[0].board_status(), ws_conversation::Status::Done);
+}
+
+/// The Activity page lists the latest ten finished conversations, and its button brings the older ones.
+#[gpui_kit::test]
+fn finished_conversations_are_listed_a_page_at_a_time(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // Two more than the first page.
+  for id in 1..=12 {
+    let saved = serde_json::json!({
+      "id": id.to_string(), "project": project, "folder": project, "title": format!("Thread {id}"), "assistant": "claude", "updated": id,
+      "items": [{ "kind": "user", "text": "Hello", "at": 1 }, { "kind": "reply", "text": "Hi", "at": 2 }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  // The rows of the page, told apart from the thread column by their ids.
+  let listed = |window: &mut gpui_kit::Window| {
+    let paths = window.elements().into_iter().map(|element| format!("{:?}", element.path()));
+    paths.filter(|path| path.contains("activity-chat-")).collect::<std::collections::HashSet<_>>().len()
+  };
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert_eq!(listed(window), 10, "only the latest are listed at first");
+    let more = window.find("activity-done-more").bounds().center();
+    window.pointer_move(more, None, cx);
+    window.pointer_down(more, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(more, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert_eq!(listed(window), 12, "the button brings the older ones");
+    assert!(window.try_find("activity-done-more").is_none(), "nothing is left to bring");
+  })
+  .unwrap();
+}
+
+/// A thread list longer than the column has a scrollbar at its right edge, and dragging it moves the list.
+#[gpui_kit::test]
+fn a_long_thread_list_has_a_scrollbar(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // Far more threads than any window has room for.
+  for id in 1..=60 {
+    let saved = serde_json::json!({
+      "id": id.to_string(), "project": project, "folder": project, "title": format!("Thread {id}"), "assistant": "claude",
+      "items": [{ "kind": "user", "text": "Hello", "at": id }, { "kind": "reply", "text": "Done", "at": id }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let cards = |window: &gpui_kit::Window| {
+      let cards = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
+      cards.map(|card| card.bounds()).collect::<Vec<_>>()
+    };
+    // The place of the highest card says how far the list is scrolled.
+    let top = |window: &gpui_kit::Window| cards(window).iter().map(|card| card.top()).min().expect("the threads are listed");
+    let start = top(window);
+    // The bar shows once the list scrolls, so the wheel moves it a little first.
+    let card = cards(window)[0];
+    let wheel = gpui_kit::ScrollEvent {
+      position: card.center(),
+      delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-10.))),
+      ..Default::default()
+    };
+    window.dispatch_event(gpui_kit::InputEvent::to_platform_input(wheel), cx);
+    window.render_frame(cx);
+    let scrolled = top(window);
+    assert!(scrolled < start, "the wheel scrolls the list");
+    // The bar lies over the padding beside the cards, with its thumb at the top of the list.
+    let thumb = gpui_kit::point(card.right() + gpui_kit::px(2.), start + gpui_kit::px(20.));
+    window.drag(thumb, gpui_kit::point(thumb.x, thumb.y + gpui_kit::px(200.)), cx);
+    window.render_frame(cx);
+    assert!(top(window) < scrolled - gpui_kit::px(200.), "dragging the scrollbar moves the list further than the pointer went");
+  })
+  .unwrap();
+}
+
+/// The Activity view lists the threads of the projects the profile's project menu shows, and those of no project: the saved
+/// conversations are shared by every profile, so a project this profile does not list keeps its threads out.
+#[gpui_kit::test]
+fn the_activity_view_lists_only_the_threads_of_this_profiles_projects(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let (open, hidden, elsewhere) = (data.path().join("open"), data.path().join("hidden"), data.path().join("elsewhere"));
+  let threads = data.path().join("threads");
+  for folder in [&open, &hidden, &elsewhere, &threads, &data.path().join("conversations")] {
+    fs::create_dir_all(folder).unwrap();
+  }
+  // `hidden` is kept in the file without being listed; `elsewhere` belongs to another profile only.
+  let projects = serde_json::json!({ "projects": [{ "path": open }, { "path": hidden }], "active": open });
+  fs::write(data.path().join("projects.json"), projects.to_string()).unwrap();
+  for (id, project) in [("1", &open), ("2", &hidden), ("3", &elsewhere), ("4", &threads)] {
+    let saved = serde_json::json!({
+      "id": id, "project": project, "folder": project, "title": "Thread", "assistant": "claude",
+      "items": [{ "kind": "user", "text": "Thread", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let cards = window.elements().into_iter().filter(|element| {
+      // The card itself, not the parts drawn inside it.
+      let path = format!("{:?}", element.path());
+      path.rsplit("nav-session-chat-").next().is_some_and(|rest| path.contains("nav-session-chat-") && !rest.contains(','))
+    });
+    assert_eq!(cards.count(), 2, "the open project's thread and the one of no project");
+  })
+  .unwrap();
+}
+
+/// Choosing a conversation of another project in the thread column shows it and leaves the open project as it was.
+#[gpui_kit::test]
+fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let data = scratch_data_dir();
+  let (open, other) = (data.path().join("open"), data.path().join("other"));
+  for folder in [&open, &other, &data.path().join("conversations")] {
+    fs::create_dir_all(folder).unwrap();
+  }
+  let projects = serde_json::json!({ "projects": [{ "path": open }, { "path": other, "listed": true }], "active": open });
+  fs::write(data.path().join("projects.json"), projects.to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "9", "project": other, "folder": other, "title": "Elsewhere", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Elsewhere", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/9.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+      .expect("the thread is listed")
+      .bounds()
+      .center();
+    window.pointer_move(card, None, cx);
+    window.pointer_down(card, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(card, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-status").is_some(), "the conversation is shown");
+  })
+  .unwrap();
+  cx.run_until_parked();
+  let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("projects.json")).unwrap()).unwrap();
+  let active = saved.pointer("/active").or_else(|| saved.pointer("/data/active"));
+  assert_eq!(active, Some(&serde_json::json!(open)), "{saved}");
+}
+
+/// Opening the drawer starts nothing and offers a terminal or a page; the panel at the right has shells of its own, apart from the
+/// drawer's.
+#[gpui_kit::test]
+fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Each click changes what the next frame shows, so every step draws before the next one.
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  press(cx, "composer-terminal-button");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("drawer-surface-terminal").is_some() && window.try_find("drawer-surface-browser").is_some());
+    assert!(window.try_find("drawer-add").is_some() && window.try_find("drawer-maximize").is_some());
+    assert!(!has_terminal_pane(window), "opening the drawer starts no shell");
+  })
+  .unwrap();
+  press(cx, "drawer-surface-terminal");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(has_terminal_pane(window) && window.try_find("drawer-surface-terminal").is_none());
+  })
+  .unwrap();
+  press(cx, "composer-side-button");
+  press(cx, "side-surface-terminal");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_some(), "the panel has a tab for its own shell");
+    assert!(window.try_find("drawer-shell-close").is_some(), "and the drawer keeps its own");
+  })
+  .unwrap();
+  // Each place closes from its own row and opens again with what it held.
+  press(cx, "side-panel-close");
+  press(cx, "drawer-close");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_none() && window.try_find("drawer-add").is_none());
+  })
+  .unwrap();
+  press(cx, "composer-side-button");
+  press(cx, "composer-terminal-button");
+  press(cx, "side-shell-close");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-shell-close").is_none() && window.try_find("side-surface-terminal").is_some());
+    assert!(has_terminal_pane(window), "closing the panel's shell leaves the drawer's running");
+  })
+  .unwrap();
+}
+
+/// Asking for another terminal while a new conversation is shown adds it to the drawer and leaves the conversation on screen.
+#[gpui_kit::test]
+fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  for _ in 0..2 {
+    cx.dispatch_action(handle, ws_ui::NewTerminal);
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some(), "the conversation is still shown");
+    assert!(window.try_find("drawer-add").is_some() && has_terminal_pane(window), "with the shells under it");
+  })
+  .unwrap();
+  cx.dispatch_action(handle, ws_ui::ToggleTerminal);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("composer-send").is_some() && window.try_find("drawer-add").is_none(), "the command closes the drawer");
+  })
+  .unwrap();
+}
+
+/// What is written for a new conversation is listed as a draft and saved, survives another new thread, comes back with a click on its
+/// card, and is gone once its text is.
+#[gpui_kit::test]
+fn a_written_message_is_a_draft_until_it_is_emptied(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let saved = || ws_conversation::load_drafts(&data.path().join("drafts"));
+  let card = |id: &str| SharedString::from(format!("nav-session-draft-{id}"));
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  assert!(saved().is_empty(), "an empty box is no draft");
+  cx.simulate_input(handle, "fix");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let drafts = saved();
+  assert_eq!(drafts.iter().map(|draft| draft.text.as_str()).collect::<Vec<_>>(), ["fix"]);
+  let first = drafts[0].id.clone();
+
+  // A new thread starts empty and leaves the first message in the list.
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "other");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let mut texts: Vec<String> = saved().into_iter().map(|draft| draft.text).collect();
+  texts.sort();
+  assert_eq!(texts, ["fix", "other"]);
+
+  // The card brings the first message back, and removing its text removes that draft alone.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(card(&first), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "cmd-a backspace");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert_eq!(saved().into_iter().map(|draft| draft.text).collect::<Vec<_>>(), ["other"]);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find(card(&first)).is_none(), "the emptied draft left the list");
+  })
+  .unwrap();
+}
+
+/// Sending a draft turns it into a conversation: its card and its file go, and the conversation takes their place.
+#[gpui_kit::test]
+fn a_sent_draft_becomes_a_conversation(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  trust(&data, &project);
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  // A program that ends at once stands in for the assistant, so that none of this computer is started.
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  preferences.agents.providers.insert("claude".into(), ws_storage::AgentProvider { command: "true".into(), ..Default::default() });
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let saved = || ws_conversation::load_drafts(&data.path().join("drafts"));
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "fix");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert_eq!(saved().len(), 1, "it is a draft before it is sent");
+  assert!(ws_conversation::load_all(&data.path().join("conversations")).is_empty());
+
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert!(saved().is_empty(), "the draft is gone once it is sent");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let listed = |part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+    assert!(listed("nav-session-chat-") && !listed("nav-session-draft-"), "the conversation took its place");
+  })
+  .unwrap();
+}
+
+/// Sending a message in a project the user has not trusted starts no assistant process; trusting it starts one.
+#[gpui_kit::test]
+fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  // The stand-in leaves a mark in the folder it was started in.
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_marks.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "fix");
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  // A process would take real time to leave its mark, so it is given some.
+  std::thread::sleep(std::time::Duration::from_secs(1));
+  assert!(!project.join("started").exists(), "no process before the project is trusted");
+  assert!(ws_conversation::load_all(&data.path().join("conversations")).is_empty());
+  cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx), "trust is asked for")).unwrap();
+
+  cx.simulate_keystrokes(handle, "enter");
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while !project.join("started").exists() {
+    assert!(std::time::Instant::now() < deadline, "the trusted project did not start the assistant");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+}
+
+// Ticking a status leaves the panel of the status filter open, so that several can be chosen one after another.
+#[gpui_kit::test]
+fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  for id in ["activity-toggle", "navigator-status-filter", "status-filter-Draft", "status-filter-Working"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("status-filter-all").is_some(), "the panel is still open");
+  })
+  .unwrap();
+}
+
+// The rail opens the Automations page, which offers the ready-made automations.
+#[gpui_kit::test]
+fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  // The rail has no Automations button until its extension is switched on.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automations-toggle").is_none());
+  })
+  .unwrap();
+  enable_extensions(&data, &["automations"]);
+  cx.update(|cx| {
+    let registry = ws_extensions::Registry::new([std::sync::Arc::new(AutomationsSwitch) as std::sync::Arc<dyn ws_extensions::Extension>]);
+    ws_ui::use_extensions(registry, cx);
+  });
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("automations-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automations-view").is_some());
+    window.click("template-schedule-issues", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automation-save").is_some(), "the dialog is open");
+  })
+  .unwrap();
+}
+
+/// While a reply streams and when its turn ends, a reader who scrolled up stays where they are, however little they scrolled, and one
+/// who is back at the end is taken along again.
+#[gpui_kit::test]
+fn scrolling_up_in_a_conversation_holds_while_the_reply_goes_on(cx: &mut TestAppContext) {
+  use gpui_kit::{point, px, PlatformInput, ScrollDelta, ScrollEvent};
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_stream.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "talk");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  // Where the first message is drawn says how far the list is scrolled: the further down, the higher up it is.
+  let place = |cx: &mut TestAppContext| {
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, _| window.try_find("chat-edit-0").map(|message| f32::from(message.bounds().top()))).unwrap()
+  };
+  // Draws until the list has moved away from `before`, as it does when more of the reply arrives while the end is followed.
+  let moved_from = |cx: &mut TestAppContext, before: f32| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      std::thread::sleep(std::time::Duration::from_millis(20));
+      match place(cx) {
+        Some(now) if now < before - 1. => return now,
+        _ => assert!(std::time::Instant::now() < deadline, "the list did not follow the reply"),
+      }
+    }
+  };
+  let wheel = |cx: &mut TestAppContext, by: f32| {
+    cx.update_window(handle, |_, window, cx| {
+      // The messages are above the box.
+      let below = window.find("message-box").bounds();
+      let list = point(below.center().x, below.top() - px(100.));
+      let delta = ScrollDelta::Pixels(point(px(0.), px(by)));
+      window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: list, delta, ..Default::default() }), cx);
+    })
+    .unwrap();
+  };
+  // Lets the assistant go on and gives the app time to take it in.
+  let go_on = |cx: &mut TestAppContext, file: &str| {
+    fs::write(project.join(file), "").unwrap();
+    for _ in 0..50 {
+      std::thread::sleep(std::time::Duration::from_millis(20));
+      draw_every_window(cx);
+    }
+  };
+
+  let end = moved_from(cx, 0.);
+  // A small scroll up, less than one step of the reply adds.
+  wheel(cx, 20.);
+  let read = place(cx).unwrap();
+  assert!(read > end, "the wheel scrolls up");
+  go_on(cx, "more");
+  assert_eq!(place(cx), Some(read), "more of the reply leaves the reader where they are");
+
+  // Back at the end, the list follows again.
+  wheel(cx, -100_000.);
+  let end = place(cx).unwrap();
+  fs::write(project.join("more"), "").unwrap();
+  let end = moved_from(cx, end);
+
+  // The same right after the list grew, before anything else drew it again.
+  wheel(cx, 20.);
+  let read = place(cx).unwrap();
+  assert!(read > end, "the wheel scrolls up");
+  go_on(cx, "finish");
+  assert_eq!(place(cx), Some(read), "the end of the turn leaves the reader where they are");
+}
+
+/// A copied picture is attached to the message, also with a second paste; plain text is typed as before.
+#[gpui_kit::test]
+fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (data, handle) = open_window_with_project(cx);
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+
+  let mut png = std::io::Cursor::new(Vec::new());
+  image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+  let picture = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.into_inner());
+  let attached = || std::fs::read_dir(data.path().join("attachments")).map_or(0, |entries| entries.count());
+
+  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&picture));
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 1);
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 2, "each paste attaches again");
+
+  // An image copied in a browser comes with its address: the picture is attached and the address is not typed.
+  let mut both = gpui_kit::ClipboardItem::new_string("https://example.com/picture.png".into());
+  both.entries.extend(gpui_kit::ClipboardItem::new_image(&picture).entries);
+  cx.write_to_clipboard(both);
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 3);
+
+  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("plain words".into()));
+  cx.simulate_keystrokes(handle, "secondary-v");
+  draw_every_window(cx);
+  assert_eq!(attached(), 3, "text is not an attachment");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let tiles = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("composer-attachment-remove-")).count();
+    assert!(tiles >= 2, "both pictures wait above the box");
+  })
+  .unwrap();
+}
+
+/// In a narrow window the heading and the message box of a new thread stay inside the page.
+#[gpui_kit::test]
+fn a_narrow_new_thread_page_keeps_its_parts_inside(cx: &mut TestAppContext) {
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(760.), gpui_kit::px(700.)));
+  draw_every_window(cx);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let page = window.find("composer-view").bounds();
+    for id in ["composer-question", "message-box"] {
+      let part = window.find(id).bounds();
+      assert!(part.left() >= page.left() && part.right() <= page.right(), "{id} {part:?} leaves the page {page:?}");
+    }
+  })
+  .unwrap();
+}
+
+/// A pinned thread is listed apart at the top with its mark, also after a restart.
+#[gpui_kit::test]
+fn a_pinned_thread_is_marked_in_the_list(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({ "pinned": true }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.elements().iter().any(|element| format!("{:?}", element.path()).contains("session-pinned")));
+  })
+  .unwrap();
+}
+
+/// A request for permission waits in the conversation, and approving it lets the assistant go on.
+#[gpui_kit::test]
+fn an_approved_permission_request_reaches_the_assistant(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "permit");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  // The assistant is a real process, so its request and its end are waited for.
+  let wait_until = |cx: &mut TestAppContext, what: &str, ready: &dyn Fn(&mut TestAppContext) -> bool| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      draw_every_window(cx);
+      if ready(cx) {
+        return;
+      }
+      assert!(std::time::Instant::now() < deadline, "{what}");
+      std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+  };
+  wait_until(cx, "the request is shown", &|cx| cx.update_window(handle, |_, window, _| window.try_find("chat-allow-ask1").is_some()).unwrap());
+  cx.update_window(handle, |_, window, cx| window.click("chat-allow-ask1", cx)).unwrap();
+  let answers = project.join("answers");
+  wait_until(cx, "the answer reaches the assistant", &|_| fs::read_to_string(&answers).is_ok_and(|text| text.contains("allow")));
+  wait_until(cx, "the request is gone", &|cx| cx.update_window(handle, |_, window, _| window.try_find("chat-allow-ask1").is_none()).unwrap());
+}

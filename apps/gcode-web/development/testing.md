@@ -46,7 +46,7 @@ The test drives the library exactly as the interface does, then asserts both the
 
 ## The window render test
 
-`crates/ui/tests/window_render.rs` opens and draws the **real window headlessly** (GPUI Kit `test-support`). A panic while building or
+The window tests (`crates/ui/tests/window_render/`, one file for each feature) open and draw the **real window headlessly** (GPUI Kit `test-support`). A panic while building or
 drawing the interface — which would crash the app at launch — fails `bun run check`. **Add a case there when a change touches what the first
 window draws.**
 
@@ -76,7 +76,7 @@ CI re-runs only jobs that never got a runner (`retry.yml`); a failing test is ne
 
 ## Window state tests
 
-Beside the render test, `crates/ui/tests/window_render.rs` drives the real window through what a user does and checks the state, not the
+Beside the render test, the window tests (`crates/ui/tests/window_render/`) drives the real window through what a user does and checks the state, not the
 pixels: switching projects (tabs of each project kept, an unsaved edit still unsaved on return and written only by Save, nothing written
 while a project is away) and a search that is still waiting when the project changes. The rules those depend on are plain data and have
 their own tests: `job_scope.rs` (where a finished job lands), `job_board.rs` (owner, progress, superseded, cancelled, shutdown),

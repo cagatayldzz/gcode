@@ -92,7 +92,7 @@ A start that does something slow on the interface thread also fails the headless
 | --- | --- | --- |
 | A generated project with a 24,000-line file and local Git history | `cargo bench -p ws-ui --bench performance -- --fixture` | search, minimap, Explorer, project switch |
 | 3,000 files and 300 commits | `crates/git/tests/large_repository.rs` | status, file history, 500 branches, a thousand changed files, commit search |
-| Two projects with open tabs and unsaved edits | `crates/ui/tests/window_render.rs` | switching projects, search that outlives a switch |
+| Two projects with open tabs and unsaved edits | the window tests (`crates/ui/tests/window_render/`) | switching projects, search that outlives a switch |
 
 ## Editor responsiveness, CPU, memory and battery
 

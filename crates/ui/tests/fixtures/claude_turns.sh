@@ -2,7 +2,7 @@
 # Stands in for an assistant whose turns end as the message asks, so that a test can steer them through the message and through files
 # in the folder. Each message it is given is noted, whole in `received` and its text alone in `sent.log`:
 # `long` answers with a tall reply, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
-# and `gated` wait for `go` and then fail or complete, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
+# and `gated` wait for `go` and then fail or complete, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
 # completes after a short wait, which leaves the test time to queue a message or to scroll.
 
 # One finished turn: `false` for success, `true` for an error.
@@ -68,6 +68,13 @@ while read -r line; do
           sleep 20
           ;;
         *fail*) sleep 1; result true ;;
+        *permit*)
+          echo '{"type":"control_request","request_id":"ask1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"}}}'
+          # The turn goes on only with the answer, which is noted as it came.
+          read -r answer
+          printf '%s\n' "$answer" >> answers
+          result false
+          ;;
         *)
           sleep 1
           reply 'done\n\nand more\n\nand more'
