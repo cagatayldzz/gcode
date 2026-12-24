@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::attachment_marks::Kind;
+use crate::components::KeyboardStop as _;
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::tool_steps::{self, ToolKind};
 use gpui_kit::component::shimmer::ShimmerText;
@@ -367,6 +368,7 @@ impl Chat {
     let palette = colors(cx);
     h_flex()
       .id(id)
+      .keyboard_row(cx)
       .min_h_6()
       // Pulled out by its own padding, so that its mark lines up with the answer and the fill reaches past it.
       .px_1p5()
@@ -399,6 +401,7 @@ impl Chat {
     let first = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
     let preview = first.trim_start_matches(['#', ' ']).replace("**", "");
     let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), "icons/brain.svg", cx)
+      .aria_label("Thought")
       .child(div().flex_1().min_w_0().truncate().child(if open { "Thought".to_string() } else { preview }))
       .when(!live, |row| row.on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx))));
     v_flex()
@@ -506,11 +509,13 @@ impl Chat {
     let id = SharedString::from(format!("chat-tools-{at}"));
     let head = match calls.as_slice() {
       [(call, name, summary, _)] => Self::fold_line(id, ToolKind::of(name).icon(), cx)
+        .aria_label(format!("{}: {summary}", tool_steps::verb(name, false)))
         .child(self.tool_words(call, name, summary, false, cx).flex_initial())
         .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child("Failed"))),
       _ => {
         let (icon, words) = tool_steps::group(&calls.iter().map(|call| (call.1, call.2)).collect::<Vec<_>>());
         Self::fold_line(id, icon, cx)
+          .aria_label(words.clone())
           .child(div().min_w_0().truncate().child(words))
           .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(format!("{failed} failed"))))
       }
@@ -555,6 +560,7 @@ impl Chat {
     };
     let icon = if unfolded { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
     Self::fold_line(SharedString::from(format!("chat-earlier-{turn}")), icon, cx)
+      .aria_label(what.clone())
       .child(what)
       .on_click(cx.listener(move |this, _, _, cx| this.toggle_turn(turn, cx)))
       .into_any_element()
@@ -602,9 +608,11 @@ impl Chat {
       .border_color(palette.border)
       .text_size(FONT_SIZE_SM)
       .text_color(muted)
-      .child(title)
+      .child(title.clone())
       .when(!working && folds, |row| {
         row
+          .keyboard_row(cx)
+          .aria_label(title)
           .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
           .cursor_pointer()
           .hover(|row| row.text_color(palette.text))

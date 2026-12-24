@@ -1,5 +1,6 @@
 //! The "Add project" dialog: create a new project, clone a repository or import an existing folder.
 
+use crate::components::KeyboardStop as _;
 use crate::{
   repository_picker::{RepositoryChosen, RepositoryPicker},
   theme::{colors, FONT_SIZE_SM},
@@ -254,6 +255,8 @@ impl ProjectSetup {
     // narrower than its words, which are then cut, so that the row never leaves the dialog.
     v_flex()
       .id(mode.label())
+      .keyboard_stop(cx)
+      .aria_label(mode.label())
       .flex_1()
       .min_w_0()
       .gap_2()
@@ -345,6 +348,8 @@ impl Render for ProjectSetup {
     });
     let choose = v_flex()
       .id("import-card")
+      .keyboard_stop(cx)
+      .aria_label("Choose folders…")
       .items_center()
       .gap_2()
       .py_8()

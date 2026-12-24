@@ -1,6 +1,7 @@
 //! Favorite projects and branches, the list the project menu shows, and releasing what a removed project runs.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 use crate::menu::MenuButton as _;
 impl Workspace {
   /// Release the project's shells and script jobs, and clear saved session visibility.
@@ -94,6 +95,8 @@ impl Workspace {
     h_flex()
       .id(SharedString::from(format!("project-category-{id}")))
       .test_support()
+      .keyboard_row(cx)
+      .aria_label(label.clone())
       .gap_1()
       .px_3()
       .pt_2()

@@ -10471,6 +10471,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-debugger"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "serde_json",
+ "tempfile",
+ "ws-index",
+ "ws-process",
+]
+
+[[package]]
 name = "ws-desktop"
 version = "0.1.0"
 dependencies = [
@@ -10717,6 +10728,7 @@ dependencies = [
  "ws-activity",
  "ws-commitgen",
  "ws-conversation",
+ "ws-debugger",
  "ws-devices",
  "ws-disk",
  "ws-extensions",

@@ -62,6 +62,7 @@ const PROJECT_FIELDS: Shape = Shape::Fields(&[
   ("favorite_branches", Shape::Value),
   ("bookmarked_commits", Shape::Value),
   ("remote_url", Shape::Value),
+  ("folders", Shape::Value),
   (
     "editor",
     Shape::Fields(&[("tab_size", Shape::Value), ("hard_tabs", Shape::Value), ("line_endings", Shape::Value), ("format_on_save", Shape::Value)]),

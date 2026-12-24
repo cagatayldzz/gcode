@@ -2,6 +2,7 @@
 
 use super::browser_pane::BrowserPlace;
 use super::*;
+use crate::components::KeyboardStop as _;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 
@@ -420,6 +421,8 @@ impl Workspace {
     let palette = colors(cx);
     h_flex()
       .id("split-device-tab")
+      .keyboard_row(cx)
+      .aria_label(label.clone())
       .h_7()
       .px_2p5()
       .gap_2()

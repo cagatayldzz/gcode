@@ -31,6 +31,7 @@ use std::{
 };
 use ws_index::highlight::{Highlights, Language};
 
+mod breakpoints;
 mod definitions;
 mod folding;
 mod formatting;

@@ -26,7 +26,8 @@ impl Workspace {
     });
     self.index_task = cx.spawn(async move |this, cx| {
       let Ok((mut watcher, covers)) = work.await else { return };
-      if this.update(cx, |this, _| this.watched = covers).is_err() {
+      // Only the project's own folder is watched: with folders added beside it the window keeps reading on the timer.
+      if this.update(cx, |this, _| this.watched = covers && this.added_folders().is_empty()).is_err() {
         return;
       }
       // A build or a checkout that keeps writing must not keep the repository being read.
@@ -66,15 +67,16 @@ impl Workspace {
   pub(super) fn reload_rows(&mut self, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let expanded = self.expanded.clone();
+    let folders = self.added_folders().to_vec();
     let work = cx.background_executor().spawn({
-      let (root, expanded) = (root.clone(), expanded.clone());
-      async move { explorer::rows(&root, &expanded) }
+      let (root, folders, expanded) = (root.clone(), folders.clone(), expanded.clone());
+      async move { explorer::window_rows(&root, &folders, &expanded) }
     });
     cx.spawn(async move |this, cx| {
       let rows = work.await;
       let _ = this.update(cx, |this, cx| {
         // Another folder may have been opened or closed, or the project changed, while this was reading: that read is the one that counts.
-        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.rows != rows {
+        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.added_folders() == folders && this.rows != rows {
           this.rows = rows;
           cx.notify();
         }
@@ -179,27 +181,37 @@ impl Workspace {
   /// Starts the read the gate allowed. Its end serves whatever waited for it.
   pub(super) fn start_refresh(&mut self, root: PathBuf, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
     let expanded = self.expanded.clone();
+    let folders = self.added_folders().to_vec();
     self.refresh_started += 1;
     let epoch = self.refresh_started;
     let work = cx.background_executor().spawn({
-      let (root, expanded) = (root.clone(), expanded.clone());
+      let (root, folders, expanded) = (root.clone(), folders.clone(), expanded.clone());
       async move {
+        let states: Vec<_> = folders.iter().map(|folder| super::folders::FolderState::read(folder)).collect();
         // Every two seconds: only a slow or failed round is worth a line in the log.
-        ws_activity::timed_quiet(
+        let read = ws_activity::timed_quiet(
           "ui",
           REFRESH_NOTABLE_MS,
           || format!("refresh {} (git status + folder tree)", root.display()),
-          || (ws_git::summary(&root), explorer::rows(&root, &expanded), ws_git::history_stamp(&root), ws_storage::ProjectConfig::load(&root)),
+          || {
+            (
+              ws_git::summary(&root),
+              explorer::window_rows(&root, &folders, &expanded),
+              ws_git::history_stamp(&root),
+              ws_storage::ProjectConfig::load(&root),
+            )
+          },
           |(git, rows, _, _)| match git {
             Some(git) if git.problem().is_some() => format!("git state unreadable: {}, {} rows", git.problem().unwrap_or_default(), rows.len()),
             Some(_) => format!("ok, {} rows", rows.len()),
             None => format!("failed: not a Git repository, {} rows", rows.len()),
           },
-        )
+        );
+        (read, states)
       }
     });
     cx.spawn(async move |this, cx| {
-      let (git, rows, stamp, config) = work.await;
+      let ((git, rows, stamp, config), states) = work.await;
       let _ = this.update(cx, |this, cx| {
         // Requests that waited for this read are served now, for whichever project is open by then. This runs before the checks
         // below, which may leave early.
@@ -247,8 +259,15 @@ impl Workspace {
           this.sync_contributed(cx);
           cx.notify();
         }
-        // A tree read only matches the project and the folder expansion it started with.
-        if this.projects.active.as_ref() == Some(&root) && this.expanded == expanded && this.rows != rows {
+        // The added folders' status colors the tree and the tabs along with the project's.
+        let current = this.projects.active.as_ref() == Some(&root) && this.added_folders() == folders;
+        if current && this.folder_states != states {
+          this.folder_states = states;
+          this.set_git_summary(this.git.clone(), cx);
+          cx.notify();
+        }
+        // A tree read only matches the project, its folders and the folder expansion it started with.
+        if current && this.expanded == expanded && this.rows != rows {
           this.rows = rows;
           cx.notify();
         }

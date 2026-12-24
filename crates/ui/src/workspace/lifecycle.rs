@@ -142,6 +142,8 @@ impl Workspace {
     }
     self.apply_language_approval(window, cx);
     self.reload_project_config(window, cx);
+    // What the added folders of the project being left said does not belong to this one.
+    self.folder_states.clear();
     // The Git status of a big repository takes long to read: the project opens with what it showed last time (or nothing) and the status
     // follows from the background, so that switching projects does not wait for it.
     self.set_git_summary(git_known, cx);
@@ -154,7 +156,7 @@ impl Workspace {
       cx.notify();
       return;
     }
-    self.rows = after.as_ref().map(|root| explorer::rows(root, &self.expanded)).unwrap_or_default();
+    self.rows = after.as_ref().map(|root| explorer::window_rows(root, self.added_folders(), &self.expanded)).unwrap_or_default();
     self.refresh_with_explorer_reveal(None, cx);
     if self.git_view != GitView::Changes {
       self.load_history(cx);

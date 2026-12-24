@@ -169,7 +169,7 @@ impl Colors {
       accent_hover: hex(0x1c62d2),
       on_accent: hex(0xffffff),
       primary_button: hex(0x238636),
-      primary_button_hover: hex(0x2ea043),
+      primary_button_hover: hex(0x1f7a31),
       primary_button_active: hex(0x216e39),
       link: hex(0x2f81f7),
       link_hover: hex(0x2f81f7),
@@ -363,7 +363,7 @@ impl Colors {
       modified: hex(0xad5700),
       gutter_modified: hex_alpha(0xad570066),
       renamed: hex(0x0b5fb5),
-      conflicted: hex(0xcc4e00),
+      conflicted: hex(0xbf4900),
       diff_added: hex_alpha(0x30a46c1c),
       diff_removed: hex_alpha(0xe5484d17),
       diff_added_gutter: hex_alpha(0x30a46c1c),
@@ -443,7 +443,7 @@ impl Colors {
     Self {
       background: hex(0xfcfcfc),
       text: hex(0x27272a),
-      text_secondary: hex(0x71717b),
+      text_secondary: hex(0x6b6b75),
       surface: hex(0xfafafa),
       surface_alt: hex(0xf4f4f5),
       widget: hex(0xffffff),
@@ -471,7 +471,7 @@ impl Colors {
       rail: hex(0xfafafa),
       rail_hover: hex(0xf4f4f5),
       rail_item_hover: hex(0xe4e4e7),
-      rail_text: hex(0x71717b),
+      rail_text: hex(0x6b6b75),
       accent: hex(0x1b4ed8),
       accent_hover: hex(0x3160db),
       on_accent: hex(0xffffff),
@@ -512,22 +512,71 @@ pub fn contrast_ratio(a: Hsla, b: Hsla) -> f32 {
   (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// The text pairs of one appearance that are read often, each with its contrast ratio and the least it should have.
+/// The outline of a focused control. A black or white accent would draw a stark line round a focused field, so those themes use a
+/// calm gray tint of the text instead, strong enough to be seen.
+fn focus_color(colors: &Colors) -> Hsla {
+  if colors.accent.l > 0.8 || colors.accent.l < 0.15 {
+    colors.text_secondary.opacity(0.8)
+  } else {
+    colors.accent
+  }
+}
+
+/// A translucent color as it looks on an opaque one behind it.
+fn blended(color: Hsla, behind: Hsla) -> Hsla {
+  let (top, under) = (color.to_rgb(), behind.to_rgb());
+  let mix = |top_channel: f32, under_channel: f32| top_channel * top.a + under_channel * (1.0 - top.a);
+  Rgba { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1.0 }.into()
+}
+
+/// The pairs of one appearance that are read often, each with its contrast ratio and the least it should have.
 pub fn palette_contrast(family: PaletteChoice, dark: bool) -> Vec<(&'static str, f32, f32)> {
   contrast_of(family, dark, &ThemeColors::new())
 }
 
-/// [`palette_contrast`] with a user's changes, to warn where they make text hard to read.
+/// [`palette_contrast`] with a user's changes, to warn where they make text or the focus outline hard to see.
 pub fn contrast_of(family: PaletteChoice, dark: bool, changes: &ThemeColors) -> Vec<(&'static str, f32, f32)> {
   let c = palette(family, dark, Some(changes));
-  vec![
-    ("text on the window", contrast_ratio(c.text, c.background), 7.0),
-    ("text on a panel", contrast_ratio(c.text, c.surface), 7.0),
-    ("text on a raised surface", contrast_ratio(c.text, c.surface_alt), 7.0),
-    ("secondary text on the window", contrast_ratio(c.text_secondary, c.background), 4.5),
-    ("secondary text on a panel", contrast_ratio(c.text_secondary, c.surface), 4.5),
-    ("secondary button text", contrast_ratio(c.secondary_button_text, c.secondary_button), 4.5),
-  ]
+  // Body text aims at the strict level, other text at the usual one, and outlines at the level for shapes (WCAG 1.4.11).
+  let (body, text, shape) = (7.0, 4.5, 3.0);
+  // Fills and lines with transparency are judged as they look on what is behind them.
+  let on = |fore: Hsla, back: Hsla| {
+    let back = blended(back, c.background);
+    contrast_ratio(blended(fore, back), back)
+  };
+  let pairs = [
+    ("text on the window", c.text, c.background, body),
+    ("text on a panel", c.text, c.surface, body),
+    ("text on a raised surface", c.text, c.surface_alt, body),
+    ("text on a popup", c.text, c.widget, body),
+    ("secondary text on the window", c.text_secondary, c.background, text),
+    ("secondary text on a panel", c.text_secondary, c.surface, text),
+    ("secondary text on a raised surface", c.text_secondary, c.surface_alt, text),
+    ("secondary text on a popup", c.text_secondary, c.widget, text),
+    ("title band text", c.rail_text, c.rail, text),
+    ("secondary button text", c.secondary_button_text, c.secondary_button, text),
+    ("hovered secondary button text", c.secondary_button_text, c.secondary_button_hover, text),
+    ("text on the accent color", c.on_accent, c.accent, text),
+    ("primary button text", c.on_accent, c.primary_button, text),
+    ("hovered primary button text", c.on_accent, c.primary_button_hover, text),
+    ("pressed primary button text", c.on_accent, c.primary_button_active, text),
+    ("a link on the window", c.link, c.background, text),
+    ("a link on a panel", c.link, c.surface, text),
+    ("a link on a popup", c.link, c.widget, text),
+    ("the mark of a new file", c.new, c.surface, text),
+    ("the mark of a deleted file", c.deleted, c.surface, text),
+    ("the mark of a modified file", c.modified, c.surface, text),
+    ("the mark of a renamed file", c.renamed, c.surface, text),
+    ("the mark of a conflicted file", c.conflicted, c.surface, text),
+    ("text of a selected row", c.text, c.selected, text),
+    ("text of a selected file", c.explorer_selected_text, c.explorer_selected, text),
+    ("text on an added line", c.text, c.diff_added, text),
+    ("text on a removed line", c.text, c.diff_removed, text),
+    ("the text of folded diff lines", c.diff_band_text, c.diff_band, text),
+    ("the focus outline on the window", focus_color(&c), c.background, shape),
+    ("the focus outline on a panel", focus_color(&c), c.surface, shape),
+  ];
+  pairs.into_iter().map(|(name, fore, back, least)| (name, on(fore, back), least)).collect()
 }
 
 /// The chosen palette and the user's color changes, kept where drawing code can reach them.
@@ -742,8 +791,7 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     colors.button_secondary_hover = c.secondary_button_hover;
     colors.button_secondary_active = c.selected;
     colors.button_secondary_foreground = c.secondary_button_text;
-    // A black or white accent would draw a stark outline round a focused field: those themes use a calm grey tint of the text instead.
-    colors.ring = if c.accent.l > 0.8 || c.accent.l < 0.15 { c.text_secondary.opacity(0.55) } else { c.accent };
+    colors.ring = focus_color(&c);
     colors.caret = c.link;
     colors.link = c.link;
     colors.link_hover = c.link_hover;

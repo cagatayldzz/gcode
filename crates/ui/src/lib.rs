@@ -15,6 +15,8 @@ mod backup_service;
 mod browser;
 mod change_view;
 mod close_order;
+mod debug_marks;
+pub use debug_marks::{DebugContinue, DebugPause, DebugStepInto, DebugStepOut, DebugStepOver, DebugStop, DebugTestAtCursor, ToggleBreakpoint};
 mod command_catalog;
 mod command_history;
 mod command_palette;
@@ -209,6 +211,8 @@ actions!(
     ShowProjectTests,
     // Lists every project's Git status, with a search through all of them.
     ShowProjectsDashboard,
+    // Shows another folder in the window, beside the open project's.
+    AddFolderToWindow,
     // Runs the test the editor's cursor is in.
     RunTestAtCursor,
     // Opens the dialog that saves a command of the open project as an action.

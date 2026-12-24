@@ -588,7 +588,9 @@ impl Workspace {
           .flex_1()
           .min_h_0()
           .key_context("ChangesList")
-          .track_focus(&self.changes_focus)
+          // Tab reaches the list, so that the arrow keys work without a first click.
+          .track_focus(&self.changes_focus.clone().tab_index(0).tab_stop(true))
+          .focus_visible(|area| area.border_1().border_color(cx.theme().ring))
           .when(waiting, |area| area.child(crate::components::skeleton_list(8)))
           .when(!waiting, |area| {
             area.child(v_flex().size_full().child(crate::components::scrolling_row(list, &self.changes_scroll, "changes-scrollbar", cx)))

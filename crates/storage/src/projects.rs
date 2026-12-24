@@ -87,6 +87,8 @@ pub struct Project {
   pub editor: ProjectEditorSettings,
   /// Commands the user saved for this project. Kept here, not in the repository.
   pub actions: Vec<ProjectAction>,
+  /// Folders shown in the project's window beside its own, in the order they were added.
+  pub folders: Vec<PathBuf>,
 }
 
 /// A saved command of a project, run from the card of a conversation.
@@ -120,6 +122,7 @@ impl Project {
       remote_url: None,
       editor: ProjectEditorSettings::default(),
       actions: Vec::new(),
+      folders: Vec::new(),
     }
   }
 
@@ -203,6 +206,11 @@ impl ProjectList {
                 })
                 .unwrap_or_default(),
               actions: object.get("actions").cloned().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default(),
+              folders: object
+                .get("folders")
+                .and_then(Value::as_array)
+                .map(|paths| paths.iter().filter_map(|path| path.as_str().map(PathBuf::from)).collect())
+                .unwrap_or_default(),
             })
           })
           .collect()
@@ -246,6 +254,7 @@ impl ProjectList {
           "remote_url": project.remote_url,
           "editor": project.editor,
           "actions": project.actions,
+          "folders": project.folders.iter().map(|folder| folder.to_string_lossy()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
       "categories": self.categories.iter().map(|category| json!({ "id": category.id, "name": category.name, "collapsed": category.collapsed })).collect::<Vec<_>>(),
       "active": self.active.as_ref().map(|path| path.to_string_lossy()),
@@ -298,6 +307,30 @@ impl ProjectList {
       .filter(|project| matches!(fs::metadata(&project.path), Err(error) if error.kind() == io::ErrorKind::NotFound))
       .map(|project| project.path.clone())
       .collect()
+  }
+
+  /// Shows `folder` in the window of the project at `root`. A folder inside one that is shown, or around it, is refused: a file
+  /// would then be listed twice and belong to two roots.
+  pub fn add_folder(&mut self, root: &Path, folder: PathBuf) -> Result<(), &'static str> {
+    let project = self.projects.iter_mut().find(|project| project.path == root).ok_or("The project is not listed.")?;
+    let mut shown = std::iter::once(&project.path).chain(&project.folders);
+    if shown.any(|other| folder.starts_with(other) || other.starts_with(&folder)) {
+      return Err("That folder overlaps one that is already in the window.");
+    }
+    project.folders.push(folder);
+    Ok(())
+  }
+
+  /// Takes a folder out of the window of the project at `root`; it stays on disk.
+  pub fn remove_folder(&mut self, root: &Path, folder: &Path) {
+    if let Some(project) = self.projects.iter_mut().find(|project| project.path == root) {
+      project.folders.retain(|other| other != folder);
+    }
+  }
+
+  /// The folders shown beside the project at `root`.
+  pub fn folders(&self, root: &Path) -> &[PathBuf] {
+    self.projects.iter().find(|project| project.path == root).map_or(&[], |project| project.folders.as_slice())
   }
 
   /// Removes a project from the list; the folder stays on disk.

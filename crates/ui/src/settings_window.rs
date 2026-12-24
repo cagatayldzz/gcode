@@ -2,6 +2,7 @@
 //! it), and on the right the chosen page as titled cards of rows. A row is a setting's name and description with its control at the
 //! right. It looks like the project settings view and uses the app's own text size.
 
+use crate::components::KeyboardStop as _;
 use crate::menu::MenuButton as _;
 use crate::{
   agent_accounts::AgentAccountsPage,
@@ -323,6 +324,8 @@ impl SettingsWindow {
     let tint = if selected { palette.explorer_selected_text } else { cx.theme().muted_foreground };
     h_flex()
       .id(SharedString::from(format!("settings-page-{}", page.label())))
+      .keyboard_row(cx)
+      .aria_label(page.label())
       .gap_2()
       .mx_4()
       .px_2()

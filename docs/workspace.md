@@ -157,7 +157,24 @@ that every translated title still names a palette command. Menus, settings pages
 
 `ws_index::packages::discover` also reads, as text, which other packages of the same kind in the repository each package lists as a
 dependency (`Package::dependencies`); external packages and ones of another kind with the same name are not edges. **Go to Package** shows
-them next to each package. Nothing is run, and a malformed manifest only loses its edges. Several roots in one window are not done.
+them next to each package. Nothing is run, and a malformed manifest only loses its edges.
+
+## Several folders in one window
+
+A window can show more folders beside its project's (**Add Folder to Window** in the command palette, or the menu of the Explorer's
+title and empty space). The project stays what the window is about: its terminals, conversations, settings, trust, language servers
+and Git tab are those of its own folder. The added folders are kept per project (`folders` of a project in `projects.json`), and a
+folder that overlaps one already shown is refused, so a file belongs to one root.
+
+| With added folders | Behaviour |
+| --- | --- |
+| Explorer | every folder under a heading with its branch and number of changes; changed files are colored as in the project |
+| Go to File, project search and replace | cover every folder; a result is named `folder/path`. Include and exclude patterns apply below each folder |
+| Git | the headings and file colors follow each repository. **Open as Project** in a heading's menu gives a folder its own Git tab |
+| Removing | **Remove Folder from Window** in the heading's menu; the folder stays on disk and its tabs stay open |
+
+Only the project's folder is watched, so a window with added folders reads them on the two-second refresh
+(`workspace/folders.rs`, `explorer::window_rows`). The Go to File of a conversation's side panel covers its own project only.
 
 ## Templates and favorite commands
 

@@ -1,6 +1,7 @@
 //! Parts of the window layout: the second group's terminals, the settings window and the tab row.
 
 use super::{Workspace, TOOLBAR_HEIGHT};
+use crate::components::KeyboardStop as _;
 use crate::theme::colors;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -42,6 +43,8 @@ impl Workspace {
       .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx)));
     h_flex()
       .id("split-terminal-tab")
+      .keyboard_row(cx)
+      .aria_label("Terminal")
       .h_7()
       .px_2p5()
       .gap_2()

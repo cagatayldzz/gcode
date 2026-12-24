@@ -16,6 +16,9 @@ pub(crate) struct Row {
   pub is_dir: bool,
   /// Git ignores the entry (or a folder around it).
   pub ignored: bool,
+  /// The heading of one of the window's folders, listed only when the window has more than one. Unlike other folders a heading is
+  /// open unless the set of expanded folders names it, so that a folder just added shows its files.
+  pub root: bool,
 }
 
 /// Names that are never shown.
@@ -28,6 +31,41 @@ pub(crate) fn rows(root: &Path, expanded: &HashSet<PathBuf>) -> Vec<Row> {
   let rules = ws_git::IgnoreRules::open(root);
   collect(root, 0, false, rules.as_ref(), expanded, &mut out);
   out
+}
+
+/// The rows of a window that shows `folders` beside `root`: each folder under a heading of its own. Without folders these are the
+/// rows of `root` alone.
+pub(crate) fn window_rows(root: &Path, folders: &[PathBuf], expanded: &HashSet<PathBuf>) -> Vec<Row> {
+  if folders.is_empty() {
+    return rows(root, expanded);
+  }
+  let roots: Vec<&Path> = std::iter::once(root).chain(folders.iter().map(PathBuf::as_path)).collect();
+  let mut out = Vec::new();
+  for (path, name) in roots.iter().zip(root_labels(&roots)) {
+    out.push(Row { path: path.to_path_buf(), name, depth: 0, is_dir: true, ignored: false, root: true });
+    if !expanded.contains(*path) {
+      let rules = ws_git::IgnoreRules::open(path);
+      collect(path, 1, false, rules.as_ref(), expanded, &mut out);
+    }
+  }
+  out
+}
+
+/// What each folder of a window is called: its name, with the parent's name too where two are called the same, and the whole path
+/// where even that is not enough.
+pub(crate) fn root_labels(roots: &[&Path]) -> Vec<String> {
+  let tail = |path: &Path, parts: usize| {
+    let components: Vec<_> = path.components().collect();
+    let kept: PathBuf = components[components.len().saturating_sub(parts)..].iter().collect();
+    kept.display().to_string()
+  };
+  roots
+    .iter()
+    .map(|root| {
+      let unique = |parts| roots.iter().filter(|other| tail(other, parts) == tail(root, parts)).count() == 1;
+      [1, 2].into_iter().find(|parts| unique(*parts)).map_or_else(|| root.display().to_string(), |parts| tail(root, parts))
+    })
+    .collect()
 }
 
 /// Read and sort siblings, then recurse only into folders expanded in the Explorer.
@@ -46,7 +84,7 @@ fn collect(dir: &Path, depth: usize, inherited: bool, rules: Option<&ws_git::Ign
         _ => path.is_dir(),
       };
       let ignored = inherited || rules.is_some_and(|rules| rules.is_ignored(&path));
-      Some((name.to_lowercase(), Row { is_dir, path, name, depth, ignored }))
+      Some((name.to_lowercase(), Row { is_dir, path, name, depth, ignored, root: false }))
     })
     .collect();
   children.sort_unstable_by(|(left_key, left), (right_key, right)| {

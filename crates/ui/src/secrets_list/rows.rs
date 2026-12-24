@@ -1,6 +1,7 @@
 //! The parts the secrets list draws: the form, the rows, the groups and the import and export panels.
 
 use super::{access_item, ExportFormat, ImportDraft, SecretsList};
+use crate::components::KeyboardStop as _;
 use crate::menu::MenuButton as _;
 use crate::{
   components::{icon_tile, soft_input},
@@ -277,6 +278,8 @@ impl SecretsList {
       .child(
         h_flex()
           .id(SharedString::from(format!("secret-group-{category}")))
+          .keyboard_row(cx)
+          .aria_label(title.clone())
           .gap_1()
           .items_center()
           .cursor_pointer()

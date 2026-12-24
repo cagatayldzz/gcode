@@ -10,10 +10,11 @@ impl Workspace {
 
   /// Share the active project's Git status with the Explorer and both editor groups.
   pub(super) fn set_git_summary(&mut self, git: Option<Summary>, cx: &mut Context<Self>) {
-    let files = match (&self.projects.active, &git) {
+    let mut files: HashMap<PathBuf, ws_git::ChangeKind> = match (&self.projects.active, &git) {
       (Some(root), Some(git)) => git.changes.iter().map(|change| (root.join(&change.path), change.kind)).collect(),
       _ => HashMap::new(),
     };
+    files.extend(self.folder_states.iter().flat_map(|folder| folder.files.iter().cloned()));
     self.git = git;
     // A branch or fetch update can leave the changed files identical. Keep tab rendering idle in that case.
     if *self.file_status != files {
@@ -160,7 +161,7 @@ impl Workspace {
       cx.subscribe_in(&editor, window, |this, editor, shown: &ActiveTab, window, cx| {
         if let ActiveTab::File(path) = shown {
           editor.update(cx, |editor, cx| editor.sync_shown_file(path, window, cx));
-          if let Some(root) = this.projects.active.clone().filter(|root| path.starts_with(root)) {
+          if let Some(root) = this.projects.active.clone().filter(|_| this.root_of(path).is_some()) {
             this.show_explorer_entry(&root, path.clone(), ScrollStrategy::Nearest, cx);
           }
         }

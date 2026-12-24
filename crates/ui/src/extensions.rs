@@ -1,6 +1,7 @@
 //! Extensions: optional features that are compiled into the app and switched on by the user from the Extensions view of the sidebar.
 //! The extensions of this build and the choice of the user are one global shared by every window.
 
+use crate::components::KeyboardStop as _;
 use crate::{
   components::soft_input,
   theme::{colors, FONT_SIZE_SM},
@@ -200,6 +201,8 @@ impl ExtensionsPanel {
     let meta = [info.publisher, &format!("v{}", info.version)].iter().filter(|part| part.len() > 1).copied().collect::<Vec<_>>().join(" · ");
     h_flex()
       .id(SharedString::from(format!("extension-{}", info.id)))
+      .keyboard_row(cx)
+      .aria_label(info.name)
       .gap_3()
       .px_3()
       .py_2()

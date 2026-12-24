@@ -2,6 +2,7 @@
 //! plain elements; this file runs it off the interface thread and draws those elements with the app's own components, in the sidebar
 //! and the main area. A panel never touches the interface, so an extension that is switched off simply has no view any more.
 
+use crate::components::KeyboardStop as _;
 use crate::components::{SpinButton, REFRESH_ICON};
 use crate::menu::MenuOnRightClick as _;
 use crate::{
@@ -797,6 +798,8 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       let pending = data.slot.pending_row.as_ref().filter(|(row, _)| row == id).map(|(_, label)| *label);
       let row = h_flex()
         .id(SharedString::from(format!("{}-item-{id}", data.key)))
+        .keyboard_row(cx)
+        .aria_label(title.clone())
         .w_full()
         .gap_3()
         .px_3()

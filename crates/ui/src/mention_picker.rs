@@ -1,5 +1,6 @@
 //! The list of projects that opens when `$$` is typed in an AI agent: tick the projects to mention, then insert their paths.
 
+use crate::components::KeyboardStop as _;
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -125,6 +126,8 @@ impl Render for MentionPicker {
         let toggled = path.clone();
         h_flex()
           .id(SharedString::from(format!("mention-{key}")))
+          .keyboard_row(cx)
+          .aria_label(choice.name.clone())
           .gap_2()
           .px_2()
           .py_1()

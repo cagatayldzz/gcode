@@ -246,7 +246,8 @@ impl Render for Workspace {
                 .child(div().flex_1().min_h_0().min_w_0().w_full().overflow_hidden().child(main_area))
                 .when(!self.zen && self.problems_open && self.sidebar_tab != SidebarTab::Git, |column| {
                   column.children(self.render_problems_panel(cx))
-                });
+                })
+                .when(!self.zen && self.sidebar_tab != SidebarTab::Git, |column| column.children(self.render_debug_panel(cx)));
               let below = if !self.sidebar_visible || self.zen {
                 div().flex_1().min_w_0().h_full().child(main_column).into_any_element()
               } else {
@@ -381,7 +382,8 @@ impl Render for Workspace {
       .into_any_element();
     v_flex()
       .id("workspace")
-      .key_context("Workspace")
+      // The debugger's keys are bound only while there is a session.
+      .key_context(if self.debugging.is_some() { "Workspace Debugging" } else { "Workspace" })
       .track_focus(&self.focus_handle)
       // A click that reaches the application is outside the browser's page, so the keyboard comes back from it.
       .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
@@ -441,7 +443,16 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_project_tests))
       .on_action(cx.listener(Self::show_projects_dashboard))
+      .on_action(cx.listener(Self::add_folder_to_window))
       .on_action(cx.listener(Self::run_test_at_cursor))
+      .on_action(cx.listener(Self::debug_test_at_cursor))
+      .on_action(cx.listener(Self::toggle_breakpoint))
+      .on_action(cx.listener(Self::debug_continue))
+      .on_action(cx.listener(Self::debug_pause))
+      .on_action(cx.listener(Self::debug_step_over))
+      .on_action(cx.listener(Self::debug_step_into))
+      .on_action(cx.listener(Self::debug_step_out))
+      .on_action(cx.listener(Self::debug_stop))
       .on_action(cx.listener(Self::show_reflog))
       .on_action(cx.listener(Self::show_commit_graph))
       .on_action(cx.listener(Self::show_stashes))

@@ -1,5 +1,6 @@
 //! Profiles: the list shared by the whole application, opening a window for a profile, and the Profiles page of Settings.
 
+use crate::components::KeyboardStop as _;
 use crate::{
   theme::{colors, FONT_SIZE_SM},
   workspace::{Workspace, TOOLBAR_HEIGHT},
@@ -455,6 +456,8 @@ impl Render for ProfileManager {
     let add = h_flex()
       .id("profile-add")
       .test_support()
+      .keyboard_stop(cx)
+      .aria_label("Add profile…")
       .h_12()
       .gap_2()
       .items_center()

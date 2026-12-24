@@ -126,7 +126,8 @@ service you configure. History, branch comparison, and rebase are one click away
 
 ## Terminals that remember
 
-- Each project keeps its own tabs and panes; their layout comes back after a restart, with new shells.
+- Each project keeps its own tabs and panes. On macOS, a command that is running goes on while the app is closed, restarted or updated,
+  and its terminal comes back in a tab of its project.
 - With shell integration in zsh and bash, **Command History** lists past commands with their exit status, and long commands announce
   when they finish.
 - **Export Output** shows the text with common secrets masked before saving it.

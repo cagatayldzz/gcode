@@ -14,6 +14,9 @@ credential store (the macOS Keychain). See [Persistence](../../../docs/persisten
   the project's own Git repository. They include new files that Git does not ignore, so keep files with secrets in `.gitignore`.
   Deleting a conversation removes its checkpoints.
 - Delegated tasks work in copies under `worktrees/` in the data folder.
+- On macOS, commands running in a shell are kept by a background process of your own after you quit. It is reached only through a
+  private folder, `runtime/`, in the data folder, and nothing about it goes over the network. Turn **Keep commands running** off in
+  the terminal settings to end everything with the app.
 - Likely credentials are hidden in the activity log and crash reports. This recognizes common shapes and is not a guarantee.
 
 ## What can leave your computer

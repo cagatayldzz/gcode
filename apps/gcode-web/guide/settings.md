@@ -8,7 +8,7 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | Application | **Appearance** | **Color scheme**: System (follows macOS), Light or Dark. **Themes**: GitHub (the default), Carbon or the app's own, each with a light and a dark look. **Customize colors**, **Window opacity**, **Font** (GitHub, Geist or Inter) and the font sizes of code (9–24 px, 13 by default) and of the Explorer (14 px by default). The terminal keeps its own size. |
 | Application | **Keyboard shortcuts** | Every command with its key, as the keymap has it. |
 | Code | **Editor** | Auto Save and the minimap. |
-| Code | **Terminal** | Shell integration and history. |
+| Code | **Terminal** | Shell integration, keeping commands running over app restarts (macOS), and history. |
 | Code | **Language servers** | A switch for each server, and which are found. Each is off until you turn it on. |
 | Git | **Commits** | The message check (Conventional Commits) and what happens to an assistant's work after each turn. |
 | Git | **Git accounts** | [GitHub, GitLab and Azure DevOps](./accounts.md). |
@@ -70,7 +70,7 @@ When a newer release is published on GitHub, gCode tells you **once** with a not
 | --- | --- |
 | **Check for updates** | Looks again. |
 | **Download & Install** | Downloads the new version and verifies it: checksum, code signature, macOS Gatekeeper, the same developer as the installed app. On Linux and Windows it verifies the publisher's signature and the checksum. |
-| **Restart to Update** | Asks first when a command is running in a terminal, because it ends with the app; running conversations continue. Swaps the app in and reopens gCode. If the swap fails, the old version is restored. |
+| **Restart to Update** | Asks first when a running command would end with the app; on macOS commands in kept shells go on, and running conversations continue. Swaps the app in and reopens gCode. If the swap fails, the old version is restored. |
 | **Check for updates on launch** | Off disables the check at startup. |
 
 gCode only asks GitHub for the latest release and sends nothing about you. Updates work in release builds that run from `gCode.app`,
@@ -91,7 +91,7 @@ Only what is needed:
 | **gCode** | Settings…, Check for Updates…, Send Feedback…, Quit gCode |
 | **File** | Add Project…, Go to File…, Save, Close Tab, Back Up Now, Restore from a Backup… |
 | **Edit** | Cut, Copy, Paste, Select All |
-| **View** | Command Palette…, Toggle Terminal |
+| **View** | Command Palette…, Toggle Side Panel, Toggle Bottom Terminal, Toggle Terminal, Toggle Activity Log |
 | **Repository** | **View on GitHub / GitLab / Azure DevOps** (the host's name for any other; disabled while the project has no remote) |
 | **Profiles** | Every profile (checked: the one this window shows), Edit…, Add Profile… |
 

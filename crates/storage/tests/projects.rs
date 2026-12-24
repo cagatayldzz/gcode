@@ -238,3 +238,21 @@ fn nested_and_same_named_roots_are_separate_and_removing_one_leaves_the_others()
   assert_eq!(left, [inner.clone(), twin]);
   assert_eq!(list.active, Some(inner));
 }
+
+#[test]
+fn added_folders_are_kept_per_project_and_may_not_overlap() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("projects.json");
+  let mut list = ProjectList::default();
+  let root = PathBuf::from("/work/app");
+  list.add(root.clone());
+  list.add_folder(&root, "/work/lib".into()).unwrap();
+  for overlapping in ["/work/app", "/work/app/src", "/work", "/work/lib/core"] {
+    assert!(list.add_folder(&root, overlapping.into()).is_err(), "{overlapping}");
+  }
+  list.save(&file).unwrap();
+  let mut loaded = ProjectList::load(&file);
+  assert_eq!(loaded.folders(&root), [PathBuf::from("/work/lib")]);
+  loaded.remove_folder(&root, &PathBuf::from("/work/lib"));
+  assert!(loaded.folders(&root).is_empty());
+}

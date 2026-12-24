@@ -102,6 +102,8 @@ mod entries;
 mod extension_views;
 mod file_actions;
 mod folder_claims;
+// The folders shown in a window beside the project's own.
+mod folders;
 mod git;
 mod git_history;
 mod git_maintenance;
@@ -126,6 +128,8 @@ mod navigation;
 mod navigator;
 // The trust gate counts the folder of the threads as the app's own.
 pub(crate) use navigator::threads_dir;
+mod debug_panel;
+mod debugging;
 mod navigator_sessions;
 mod overview;
 mod profiles;
@@ -426,6 +430,8 @@ pub struct Workspace {
   file_status: Rc<HashMap<PathBuf, ws_git::ChangeKind>>,
   expanded: HashSet<PathBuf>,
   rows: Vec<explorer::Row>,
+  /// Where the repositories of the folders added to the window stand.
+  folder_states: Vec<folders::FolderState>,
   selected_entry: Option<PathBuf>,
   /// Entries picked together with Shift or Command; empty while a single entry is selected.
   explorer_selection: HashSet<PathBuf>,
@@ -693,6 +699,8 @@ pub struct Workspace {
   /// The terminals fill the main area (the right part of the window) in place of the editor.
   /// The Problems panel is open under the editor.
   problems_open: bool,
+  /// The debugging session and its panel, while there is one.
+  debugging: Option<debugging::Debugging>,
   /// The activity log panel at the bottom of the window (the debug button), while it is open, with what hears its close button.
   activity_log: Option<(Entity<crate::activity_panel::ActivityLog>, Subscription)>,
   /// How tall the activity log panel is, as the user dragged it.

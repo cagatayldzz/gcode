@@ -1,6 +1,7 @@
 //! The Problems panel: the errors and warnings the language server found in the project's files.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 use gpui_kit::component::clipboard::Clipboard;
 use ws_language::Severity;
 
@@ -75,6 +76,8 @@ impl Workspace {
         list = list.child(
           h_flex()
             .id(id.clone())
+            .keyboard_row(cx)
+            .aria_label(problem.message.clone())
             .px_6()
             .py_1()
             .gap_2()

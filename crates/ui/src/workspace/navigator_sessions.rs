@@ -4,6 +4,7 @@
 use super::activity::{Session, Target};
 use super::*;
 use crate::components::status_look;
+use crate::components::KeyboardStop as _;
 use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
 use crate::{activity_state::SessionState, components::avatar_look};
@@ -554,6 +555,8 @@ impl Workspace {
     let card = h_flex()
       .id(id.clone())
       .test_support()
+      .keyboard_row(cx)
+      .aria_label(title.clone())
       .relative()
       .group("session-card")
       .w_full()

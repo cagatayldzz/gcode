@@ -1,6 +1,7 @@
 //! The panel at the right of a conversation: where it works, the files the assistant wrote and the files it was given.
 
 use super::{Chat, ChatEvent};
+use crate::components::KeyboardStop as _;
 use crate::{
   components::{action_rows, server_rows, side_card, CardAct},
   mentions::mentions,
@@ -51,6 +52,8 @@ impl Chat {
     let palette = colors(cx);
     h_flex()
       .id(id)
+      .keyboard_row(cx)
+      .aria_label(text.clone())
       .gap_2p5()
       .px_2()
       .py_0p5()
@@ -106,6 +109,8 @@ impl Chat {
     div()
       .id(SharedString::from(format!("source:{}", path.display())))
       .test_support()
+      .keyboard_stop(cx)
+      .aria_label(name.clone())
       // As wide as its column of the grid, and square.
       .w_full()
       .aspect_square()
@@ -137,6 +142,8 @@ impl Chat {
       let toggle = h_flex()
         .id("summary-outputs")
         .test_support()
+        .keyboard_row(cx)
+        .aria_label("Outputs")
         .px_2()
         .h_8()
         .gap_1()
@@ -180,6 +187,8 @@ impl Chat {
       let toggle = h_flex()
         .id("summary-all")
         .test_support()
+        .keyboard_row(cx)
+        .aria_label(label)
         .mx_2()
         .h_7()
         .items_center()
@@ -242,6 +251,8 @@ impl Chat {
           h_flex()
             .id("summary-changed-lines")
             .test_support()
+            .keyboard_row(cx)
+            .aria_label("Review changes")
             .flex_none()
             .ml_auto()
             .gap_1()

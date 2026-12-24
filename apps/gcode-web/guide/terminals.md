@@ -24,8 +24,18 @@ shows the exit code, and **Show Output** reopens the terminal tab with its last 
 
 **Test: Show Project Tests** lists the tests declared in the project's files: Rust `#[test]` functions, `test`/`it` calls in
 `*.test.*` and `*.spec.*` files, Go `Test` functions and Python `test_` functions. **Run** starts that one test in a terminal,
-like a script. **Test: Run Test at Cursor** runs the test the editor's cursor is in. The list shows up to 500 tests. Debugging
-with breakpoints is not available.
+like a script. **Test: Run Test at Cursor** runs the test the editor's cursor is in. The list shows up to 500 tests.
+
+### Debugging a test
+
+**Test: Debug Test at Cursor** (`⇧F9`) builds the Rust or Python test the cursor is in and runs it under a debugger you have
+installed: `lldb-dap` for Rust (part of LLVM and of the Xcode command line tools) and `debugpy` with `pytest` for Python
+(`python -m pip install debugpy pytest`; the project's `.venv` or `venv` is used when it has one). A message says what is missing.
+Nothing is installed for you, and only a trusted project can be debugged. Save the file first: the test is built from disk.
+
+Click a line number to set or remove a breakpoint, or press `F9`. A panel under the editor shows the call stack, the variables and
+the program's output, and has the controls: continue (`F8`), pause, step over (`F10`), step into (`F11`), step out (`⇧F11`) and
+stop (`⇧F5`). Choosing a frame shows its source line and variables. Breakpoints are kept until the app is closed.
 
 ## Tabs and panes
 

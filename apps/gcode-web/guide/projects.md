@@ -58,3 +58,10 @@ windows of the same profile share their settings, windows of different profiles 
 
 The default profile keeps its files directly in the data directory; others live in `profiles/<id>/`
 (see [Persistence](../../../docs/persistence.md)).
+
+## Several folders in one window
+
+**Add Folder to Window**, in the command palette and the Explorer's menu, shows another folder beside the project's. The Explorer
+gives each folder its own heading with its branch and number of changes, and Go to File, project search and replace cover all of
+them. The project stays what terminals, threads, trust and the Git tab belong to; **Open as Project** in a heading's menu gives a
+folder its own. **Remove Folder from Window** takes it away again. The added folders are remembered for the project.

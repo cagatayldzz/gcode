@@ -132,7 +132,7 @@ impl Workspace {
 
   /// Shows the file search in the code view.
   fn find_side_file(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    let finder = cx.new(|cx| QuickOpen::new(root.to_path_buf(), window, cx));
+    let finder = cx.new(|cx| QuickOpen::new(root.to_path_buf(), Vec::new(), window, cx));
     let project = root.to_path_buf();
     let chosen = cx.subscribe_in(&finder, window, move |this, _, chosen: &FileChosen, window, cx| {
       this.open_side_code_file(project.clone(), chosen.0.clone(), window, cx);

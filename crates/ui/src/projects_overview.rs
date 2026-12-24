@@ -1,5 +1,6 @@
 //! All projects at once: where each repository stands, and a text search through every one of them.
 
+use crate::components::KeyboardStop as _;
 use crate::{
   project_search::{self, Match},
   theme::{FONT_SIZE, FONT_SIZE_SM},
@@ -170,6 +171,8 @@ impl ProjectsOverview {
     h_flex()
       .id(SharedString::from(format!("overview-project-{}", row.path.display())))
       .test_support()
+      .keyboard_row(cx)
+      .aria_label(row.name.clone())
       .gap_3()
       .px_2()
       .py_1()
@@ -197,6 +200,8 @@ impl ProjectsOverview {
         let relative = found_match.path.strip_prefix(&found.project).unwrap_or(&found_match.path);
         h_flex()
           .id(SharedString::from(format!("overview-match-{}-{}-{}", found_match.path.display(), found_match.line, found_match.column)))
+          .keyboard_row(cx)
+          .aria_label(format!("{}:{}", relative.display(), found_match.line + 1))
           .gap_2()
           .px_2()
           .rounded_md()

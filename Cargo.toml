@@ -19,6 +19,7 @@ ws-product = { path = "crates/product" }
 ws-runtime = { path = "crates/runtime" }
 ws-activity = { path = "crates/activity" }
 ws-devices = { path = "crates/devices" }
+ws-debugger = { path = "crates/debugger" }
 ws-process = { path = "crates/process" }
 ws-terminal = { path = "crates/terminal" }
 ws-storage = { path = "crates/storage" }

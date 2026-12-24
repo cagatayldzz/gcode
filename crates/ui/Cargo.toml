@@ -21,6 +21,7 @@ jiff.workspace = true
 ws-simulations.workspace = true
 ws-product.workspace = true
 ws-process.workspace = true
+ws-debugger.workspace = true
 ws-storage.workspace = true
 ws-index.workspace = true
 ws-terminal.workspace = true

@@ -81,3 +81,16 @@ fn replacement_expands_regex_captures_preserves_line_endings_and_refuses_stale_e
   assert!(project_search::apply_replacement(&fixture.0, &plan[0]).is_err());
   assert_eq!(fs::read_to_string(&file).unwrap(), "External change\n");
 }
+
+#[test]
+fn a_search_covers_every_folder_of_a_window_and_leaves_out_a_missing_added_one() {
+  let (app, lib) = (Fixture::new(), Fixture::new());
+  fs::write(app.0.join("app.rs"), "shared\n").unwrap();
+  fs::write(lib.0.join("lib.rs"), "shared shared\n").unwrap();
+  let options = project_search::Options { query: "shared".into(), ..Default::default() };
+  let roots = [app.0.clone(), lib.0.clone(), lib.0.join("gone")];
+  let found = project_search::search_roots(&roots, &options, &AtomicBool::new(false), None).unwrap();
+  assert_eq!((found.occurrences, found.files), (3, 2));
+  assert!(found.matches[0].path.starts_with(&app.0));
+  assert!(project_search::search_roots(&roots[2..], &options, &AtomicBool::new(false), None).is_err());
+}

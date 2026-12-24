@@ -1,6 +1,7 @@
 //! The commit history list and the branch compare views.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 use crate::menu::MenuOnRightClick as _;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::collapsible::Collapsible;
@@ -289,6 +290,8 @@ impl Workspace {
       h_flex()
         .id(SharedString::from(format!("compare-branch-{}", branch.name)))
         .test_support()
+        .keyboard_row(cx)
+        .aria_label(branch.name.clone())
         .h_8()
         // The list scrolls, so a row must never shrink to fit: its height is what keeps the rows apart.
         .flex_none()

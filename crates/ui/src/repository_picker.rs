@@ -1,5 +1,6 @@
 //! The list of repositories of a connected account, to select for cloning.
 
+use crate::components::KeyboardStop as _;
 use crate::{
   components::selected_style,
   connections::provider_icon,
@@ -168,6 +169,8 @@ impl Render for RepositoryPicker {
             };
             h_flex()
               .id(SharedString::from(format!("repository-{}", repository.clone_url)))
+              .keyboard_row(cx)
+              .aria_label(repository.name.clone())
               .gap_2p5()
               .px_2p5()
               .py_1p5()

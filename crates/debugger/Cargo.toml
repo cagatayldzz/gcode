@@ -1,0 +1,30 @@
+# Build the debug adapter client and the stand-in adapter used by its tests.
+
+[package]
+name = "ws-debugger"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Debug Adapter Protocol client for debugging tests"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ws-index.workspace = true
+ws-process.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[[bin]]
+name = "debug-adapter-fixture"
+path = "tests/fixtures/debug_adapter.rs"
+test = false

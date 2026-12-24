@@ -2,6 +2,7 @@
 //! opacity of the window and the fonts with a preview of each.
 
 use super::{card, row, SettingsWindow};
+use crate::components::KeyboardStop as _;
 use crate::theme::{colors, palette, Colors};
 use gpui_kit::{
   component::{button::Button, h_flex, label::Label, v_flex, Icon, Sizable as _},
@@ -52,6 +53,8 @@ fn scheme_card(
   v_flex()
     .id(id)
     .test_support()
+    .keyboard_stop(cx)
+    .aria_label(label)
     .flex_1()
     .min_w_0()
     .gap_2()
@@ -118,6 +121,8 @@ fn theme_card(
   v_flex()
     .id(id)
     .test_support()
+    .keyboard_stop(cx)
+    .aria_label(name.clone())
     .flex_1()
     .min_w_0()
     .gap_3()

@@ -17,7 +17,8 @@ impl Workspace {
       window.push_notification(Notification::info("Open a project to go to one of its files."), cx);
       return;
     };
-    let picker = cx.new(|cx| QuickOpen::new(root, window, cx));
+    let folders = self.added_folders().to_vec();
+    let picker = cx.new(|cx| QuickOpen::new(root, folders, window, cx));
     self._dialog_subscription = Some(cx.subscribe_in(&picker, window, |this, _, chosen: &FileChosen, window, cx| {
       window.close_dialog(cx);
       this.open_file(chosen.0.clone(), window, cx);

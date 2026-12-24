@@ -134,3 +134,31 @@ fn copying_a_folder_copies_its_contents_and_refuses_to_enter_itself() {
   assert!(explorer::copy_file(&source, &source.join("nested/pages"), &metadata, false).is_err());
   assert!(!source.join("nested/pages").exists());
 }
+
+#[test]
+fn a_window_with_added_folders_lists_each_under_its_own_heading() {
+  let dir = std::env::temp_dir().join(format!("ws-explorer-roots-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&dir);
+  let (app, lib) = (dir.join("app"), dir.join("lib"));
+  fs::create_dir_all(&app).unwrap();
+  fs::create_dir_all(&lib).unwrap();
+  fs::write(app.join("main.rs"), "").unwrap();
+  fs::write(lib.join("lib.rs"), "").unwrap();
+
+  let shown = |folders: &[std::path::PathBuf], closed: &HashSet<std::path::PathBuf>| {
+    explorer::window_rows(&app, folders, closed).into_iter().map(|row| (row.name, row.depth, row.root)).collect::<Vec<_>>()
+  };
+  let entry = |name: &str, depth, root| (name.to_string(), depth, root);
+  assert_eq!(shown(&[], &HashSet::new()), [entry("main.rs", 0, false)]);
+  let folders = [lib.clone()];
+  assert_eq!(shown(&folders, &HashSet::new()), [entry("app", 0, true), entry("main.rs", 1, false), entry("lib", 0, true), entry("lib.rs", 1, false)]);
+  // A heading named in the set is closed.
+  assert_eq!(shown(&folders, &[lib.clone()].into()), [entry("app", 0, true), entry("main.rs", 1, false), entry("lib", 0, true)]);
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn folders_with_the_same_name_are_told_apart_by_their_parent() {
+  let roots = ["/work/one/api", "/work/two/api", "/work/web"].map(std::path::Path::new);
+  assert_eq!(explorer::root_labels(&roots), ["one/api", "two/api", "web"]);
+}

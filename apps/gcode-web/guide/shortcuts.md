@@ -39,9 +39,18 @@ Run **Keyboard Shortcuts** from the command palette to see the active shortcuts.
 | `⌘K` `⌘U` | Remove line comment |
 | `⌘D` | Add the next occurrence: selects the word at the cursor, then each press adds the next place the selected text occurs (wraps around the file). In a terminal, `⌘D` still splits the pane |
 | `⌘/` | Toggle line comment: off when every line is already a comment, else on |
+| `F9` | Set or remove a breakpoint on the cursor's line (Rust and Python) |
+| `⇧F9` | Debug the test the cursor is in |
+| `F8` / `F10` / `F11` / `⇧F11` / `⇧F5` | While debugging: continue / step over / step into / step out / stop |
 
 The marker follows the language: `//` (Rust, JavaScript, TypeScript, Go, Swift, Kotlin), `#` (Python, shell, YAML, TOML, `.env`, Dockerfile,
 `.gitignore`), `<!-- -->` (HTML, Markdown) and `/* */` (CSS). A language without comments, such as JSON, says so in a notification.
+
+## Moving without a pointer
+
+`Tab` and `⇧Tab` move through buttons, rail entries, rows and cards, and an outline shows where the keyboard is; `Enter` or `Space`
+activates what has it. In the editor, terminals and text fields that take `Tab` themselves, use the shortcuts above or the command
+palette (`⇧⌘P`), which reaches every command.
 
 ## Git lists
 

@@ -1,6 +1,7 @@
 //! Project search actions, replacement workflow, and sidebar rendering.
 
 use super::{SidebarTab, Workspace};
+use crate::components::KeyboardStop as _;
 use crate::{
   components::CenteredModal as _,
   project_search,
@@ -150,12 +151,14 @@ impl Workspace {
     };
     let options = self.search_options.clone();
     let index_dir = ws_storage::index_dir();
+    let roots: Vec<PathBuf> = std::iter::once(root).chain(self.added_folders().iter().cloned()).collect();
     // The board raises the flag of a search this one replaces, so a slow old search stops reading files.
     let (job, cancelled) = self.jobs.start("search", "search");
     self.search_cancellation = Some(job);
     self.search_task = Some(cx.spawn_in(window, async move |this, cx| {
       cx.background_executor().timer(Duration::from_millis(200)).await;
-      let work = cx.background_executor().spawn(async move { project_search::search(&root, &options, cancelled.as_atomic(), Some(&index_dir)) });
+      let work =
+        cx.background_executor().spawn(async move { project_search::search_roots(&roots, &options, cancelled.as_atomic(), Some(&index_dir)) });
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         if this.search_epoch != epoch {
@@ -185,10 +188,8 @@ impl Workspace {
     }
     use std::fmt::Write as _;
     let mut text = format!("{}\n", self.search_status());
-    let root = self.projects.active.as_deref().unwrap_or_else(|| Path::new(""));
     for group in self.search_results.chunk_by(|left, right| left.path == right.path) {
-      let path = &group[0].path;
-      let path = path.strip_prefix(root).unwrap_or(path);
+      let path = self.shown_path(&group[0].path);
       let _ = writeln!(text, "\n{}", path.display());
       for found in group {
         let _ = writeln!(text, "  {}:{}  {}", found.line + 1, found.column + 1, found.preview);
@@ -205,9 +206,15 @@ impl Workspace {
     let preserve_case = self.search_preserve_case;
     let index_dir = ws_storage::index_dir();
     let epoch = self.search_epoch;
-    let work = cx.background_executor().spawn({
-      let root = root.clone();
-      async move { project_search::replacement_plan(&root, &options, &replacement, preserve_case, Some(&index_dir)) }
+    let roots = self.window_roots();
+    let work = cx.background_executor().spawn(async move {
+      // Each edit keeps the folder it was found in, which the write checks it against.
+      let mut plan = Vec::new();
+      for root in roots {
+        let edits = project_search::replacement_plan(&root, &options, &replacement, preserve_case, Some(&index_dir))?;
+        plan.extend(edits.into_iter().map(|edit| (root.clone(), edit)));
+      }
+      Ok::<_, String>(plan)
     });
     self.replacement_task = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -249,21 +256,27 @@ impl Workspace {
   }
 
   /// Apply the reviewed plan and synchronize any affected editor buffers.
-  fn apply_search_replacement(&mut self, root: PathBuf, edits: Arc<Vec<project_search::Replacement>>, window: &mut Window, cx: &mut Context<Self>) {
+  fn apply_search_replacement(
+    &mut self,
+    root: PathBuf,
+    edits: Arc<Vec<(PathBuf, project_search::Replacement)>>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     if self.projects.active.as_ref() != Some(&root) || self.replacement_task.is_some() || self.file_mutation_pending() {
       return;
     }
-    if edits.iter().any(|edit| self.editor_for_path(&edit.path, cx).read(cx).is_dirty(&edit.path) || self.editor_saves.contains_key(&edit.path)) {
+    if edits.iter().any(|(_, edit)| self.editor_for_path(&edit.path, cx).read(cx).is_dirty(&edit.path) || self.editor_saves.contains_key(&edit.path))
+    {
       window.push_notification(crate::failure("Save the affected editor tabs and search again before replacing."), cx);
       return;
     }
     for panel in self.editor_panels() {
-      panel.update(cx, |editor, cx| editor.lock_replacement_files(edits.iter().map(|edit| edit.path.clone()), cx));
+      panel.update(cx, |editor, cx| editor.lock_replacement_files(edits.iter().map(|(_, edit)| edit.path.clone()), cx));
     }
     let work = cx.background_executor().spawn({
-      let root = root.clone();
       let edits = edits.clone();
-      async move { edits.iter().map(|edit| project_search::apply_replacement(&root, edit)).collect::<Vec<_>>() }
+      async move { edits.iter().map(|(root, edit)| project_search::apply_replacement(root, edit)).collect::<Vec<_>>() }
     });
     self.replacement_task = Some(cx.spawn_in(window, async move |this, cx| {
       let results = work.await;
@@ -274,7 +287,7 @@ impl Workspace {
         for panel in this.editor_panels() {
           panel.update(cx, |editor, cx| editor.lock_replacement_files([], cx));
         }
-        for (edit, result) in edits.iter().zip(results) {
+        for ((_, edit), result) in edits.iter().zip(results) {
           match result {
             Ok(()) => {
               written += 1;
@@ -511,8 +524,7 @@ impl Workspace {
   /// Build a collapsible result heading for a matching file.
   fn render_search_file(&self, first: usize, count: usize, pinned: bool, cx: &mut Context<Self>) -> AnyElement {
     let path = self.search_results[first].path.clone();
-    let root = self.projects.active.as_deref().unwrap_or_else(|| Path::new(""));
-    let relative = path.strip_prefix(root).unwrap_or(&path);
+    let relative = self.shown_path(&path);
     let filename = SharedString::from(relative.file_name().unwrap_or_default().to_string_lossy().into_owned());
     let folder = SharedString::from(relative.parent().unwrap_or_else(|| Path::new("")).display().to_string());
     let tooltip: SharedString = format!("{} · {count} {}", relative.display(), if count == 1 { "match" } else { "matches" }).into();
@@ -563,6 +575,8 @@ impl Workspace {
     // Fill the row and clip only the preview, leaving the line number at its end.
     h_flex()
       .id(SharedString::from(format!("search-match-{}-{}-{}", found.path.display(), found.line, found.column)))
+      .keyboard_row(cx)
+      .aria_label(preview.clone())
       .w_full()
       .h_7()
       .gap_2()

@@ -2,6 +2,7 @@
 //! (find the folder, clone the repository again, remove the project) instead of silently dropping it.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 
 impl Workspace {
   /// Whether the open project's folder is gone.
@@ -124,6 +125,8 @@ impl Workspace {
           .child(
             div()
               .id("missing-check-again")
+              .keyboard_row(cx)
+              .aria_label("Check again")
               .cursor_pointer()
               .text_color(palette.link)
               .hover(|link| link.underline())

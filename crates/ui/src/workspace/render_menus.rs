@@ -1,6 +1,7 @@
 //! Status bar, branch picker and repository switcher.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 use crate::menu::MenuOnRightClick as _;
 
 impl Workspace {
@@ -105,6 +106,8 @@ impl Workspace {
             h_flex()
               .id(SharedString::from(format!("branch-{name}")))
               .test_support()
+              .keyboard_row(cx)
+              .aria_label(name.clone())
               .min_h_8()
               .gap_2()
               .px_3()
@@ -283,6 +286,8 @@ impl Workspace {
                       let url = request.url.clone();
                       v_flex()
                         .id(SharedString::from(format!("pull-request-{}", request.url)))
+                        .keyboard_row(cx)
+                        .aria_label(request.title.clone())
                         .px_3()
                         .py_1()
                         .cursor_pointer()

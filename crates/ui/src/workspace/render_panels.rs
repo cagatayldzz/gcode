@@ -1,6 +1,7 @@
 //! Explorer, sidebar, activity bar, terminals and AI agent panes.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 
 /// A view that can be a tab in the tab row of the side panel.
@@ -65,8 +66,9 @@ impl Workspace {
   /// Collect folders that contain working-tree changes once for the Explorer.
   fn explorer_changed_folders(&self) -> HashSet<PathBuf> {
     let mut folders = HashSet::new();
-    let Some(root) = &self.projects.active else { return folders };
+    let roots = self.window_roots();
     for path in self.file_status.keys() {
+      let Some(root) = roots.iter().find(|root| path.starts_with(root)) else { continue };
       for folder in path.ancestors().skip(1).take_while(|folder| folder.starts_with(root) && *folder != root.as_path()) {
         if !folders.insert(folder.to_path_buf()) {
           break;
@@ -98,7 +100,9 @@ impl Workspace {
       changed.map(|kind| crate::components::kind_color(kind, &palette))
     };
     let icon_color = if selected { palette.explorer_selected_text } else { theme.muted_foreground };
-    let open = self.expanded.contains(&row.path);
+    // A folder's heading is open unless it was closed.
+    let open = self.expanded.contains(&row.path) != row.root;
+    let status = row.root.then(|| self.folder_status(&row.path)).flatten();
     let menu = self.explorer_menu(Some(row), cx);
     let highlighted_guide = self
       .hovered_folder
@@ -106,6 +110,8 @@ impl Workspace {
       .and_then(|(folder, depth)| (row.depth > *depth && row.path.starts_with(folder) && self.expanded.contains(folder)).then_some(*depth));
     h_flex()
       .id(SharedString::from(format!("entry-{}", row.path.display())))
+      .keyboard_row(cx)
+      .aria_label(row.name.clone())
       .w_full()
       .min_h_6()
       .gap_1p5()
@@ -136,8 +142,10 @@ impl Workspace {
           .min_w_0()
           .overflow_hidden()
           .whitespace_nowrap()
+          .when(row.root, |label| label.font_weight(FontWeight::SEMIBOLD))
           .text_ellipsis(),
       )
+      .when_some(status, |entry, status| entry.child(Label::new(status).min_w_0().text_xs().text_color(palette.text_secondary).truncate()))
       .when_some(mark_color.filter(|_| row.is_dir), |entry, color| entry.child(div().size_1p5().flex_none().rounded_full().bg(color)))
       .when_some(changed.zip(mark_color).filter(|_| !row.is_dir), |entry, (kind, color)| {
         entry.child(Label::new(kind.mark()).flex_none().text_size(FONT_SIZE_SM).text_color(color))
@@ -630,7 +638,9 @@ impl Workspace {
           },
           cx,
         );
-        strip_tab(SharedString::from(format!("terminal-tab-{key}")), label, index == arrangement.active, close, cx)
+        strip_tab(SharedString::from(format!("terminal-tab-{key}")), label.clone(), index == arrangement.active, close, cx)
+          .keyboard_row(cx)
+          .aria_label(label)
           .on_click(cx.listener(move |this, _, window, cx| this.select_terminal_tab(index, window, cx)))
       });
       strip(cx).child(h_flex().flex_1().min_w_0().h_full().gap_1().items_center().children(tabs)).child(

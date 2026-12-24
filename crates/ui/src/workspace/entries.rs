@@ -11,7 +11,7 @@ impl Workspace {
       .selected_entry
       .as_deref()
       .map(|entry| if entry.is_dir() { entry } else { entry.parent().unwrap_or(entry) })
-      .filter(|folder| folder.starts_with(&root))
+      .filter(|folder| self.root_of(folder).is_some())
       .map_or_else(|| root.clone(), Path::to_path_buf);
     let place = parent.file_name().map_or_else(|| "project".into(), |name| name.to_string_lossy().into_owned());
     // What the choice says now: shared by the dialog's buttons and by Enter.
@@ -117,14 +117,14 @@ impl Workspace {
 
   /// Shows a new file or folder in the tree, and opens a new file.
   pub(super) fn entry_created(&mut self, path: PathBuf, is_dir: bool, window: &mut Window, cx: &mut Context<Self>) {
-    if let Some(root) = self.projects.active.clone() {
+    if let Some(root) = self.root_of(&path) {
       for folder in path.ancestors().skip(1).take_while(|folder| *folder != root && folder.starts_with(&root)) {
         self.expanded.insert(folder.to_path_buf());
       }
     }
     // The new entry is in the tree at once; the Git status follows in the background.
     if let Some(root) = self.projects.active.clone() {
-      self.rows = explorer::rows(&root, &self.expanded);
+      self.rows = explorer::window_rows(&root, self.added_folders(), &self.expanded);
     }
     self.refresh_with_explorer_reveal(None, cx);
     if is_dir {
@@ -258,14 +258,19 @@ impl Workspace {
 
   /// Expand parents and reveal the requested file in the Explorer.
   pub(super) fn show_explorer_entry(&mut self, root: &Path, path: PathBuf, strategy: ScrollStrategy, cx: &mut Context<Self>) {
-    if !path.starts_with(root) {
-      return;
-    }
+    // A file of an added folder is revealed under that folder's heading.
+    let root = match self.root_of(&path) {
+      Some(folder) if self.projects.active.as_deref() == Some(root) => folder,
+      _ if path.starts_with(root) => root.to_path_buf(),
+      _ => return,
+    };
+    // Opening a closed heading takes it out of the set; opening a folder puts it in.
+    let reopened = !self.added_folders().is_empty() && self.expanded.remove(&root);
     let expanded = self.expanded.len();
     self.expanded.extend(path.ancestors().skip(1).take_while(|parent| *parent != root).map(Path::to_path_buf));
     self.explorer_selection.clear();
     self.selected_entry = Some(path.clone());
-    if self.expanded.len() != expanded {
+    if reopened || self.expanded.len() != expanded {
       self.refresh_with_explorer_reveal(Some((path, strategy)), cx);
     } else {
       self.scroll_to_explorer_entry(&path, strategy);

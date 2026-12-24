@@ -30,6 +30,34 @@ pub(crate) const REFRESH_ICON: &str = "icons/rotate-cw.svg";
 /// How long the refresh mark takes to turn once.
 const SPIN: Duration = Duration::from_millis(600);
 
+/// Makes a plain element that takes clicks usable without a pointer and known to a screen reader as a button: Tab reaches it,
+/// Enter and Space click it, and the focus shows while the keyboard moves it. A press with the pointer leaves the focus where it
+/// is, as with the Kit's buttons. The element still needs its own name when its text does not give one.
+pub(crate) trait KeyboardStop: StatefulInteractiveElement + Styled {
+  /// For an element that has a border of its own: the border takes the focus color.
+  fn keyboard_stop(self, cx: &App) -> Self {
+    let ring = cx.theme().ring;
+    self
+      .role(gpui_kit::accesskit::Role::Button)
+      .tab_index(0)
+      .focus_visible(move |style| style.border_color(ring))
+      .on_any_mouse_down(|_, window, _| window.prevent_default())
+  }
+
+  /// For an element without a border: one is drawn while it has the keyboard focus.
+  fn keyboard_row(self, cx: &App) -> Self {
+    let ring = cx.theme().ring;
+    self
+      .role(gpui_kit::accesskit::Role::Button)
+      .tab_index(0)
+      .focus_visible(move |style| style.border_1().border_color(ring))
+      .on_any_mouse_down(|_, window, _| window.prevent_default())
+  }
+}
+
+/// Every clickable element can be made a keyboard stop.
+impl<E: StatefulInteractiveElement + Styled> KeyboardStop for E {}
+
 /// What a click does.
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -668,6 +696,8 @@ fn picker(surfaces: Vec<Surface>, column: bool, cx: &App) -> Div {
       .border_1()
       .border_color(palette.border)
       .cursor_pointer()
+      .keyboard_stop(cx)
+      .aria_label(title)
       .hover(|tile| tile.bg(palette.hover))
       .child(Icon::empty().path(icon).size_4().text_color(muted))
       .child(div().text_size(FONT_SIZE_SM).child(title))
@@ -878,6 +908,8 @@ pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize,
     h_flex()
       .id(SharedString::from(format!("{id}-{}", segment.label)))
       .test_support()
+      .keyboard_stop(cx)
+      .aria_label(segment.label)
       .flex_1()
       .h_8()
       .px_2p5()

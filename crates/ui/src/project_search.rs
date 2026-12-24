@@ -200,6 +200,24 @@ pub(crate) fn search(root: &Path, options: &Options, cancelled: &AtomicBool, ind
   Ok(results)
 }
 
+/// Searches every folder of a window: the first is the project, whose failure fails the search; an added folder that cannot be read
+/// is left out.
+pub(crate) fn search_roots(roots: &[PathBuf], options: &Options, cancelled: &AtomicBool, index_dir: Option<&Path>) -> Result<Results, String> {
+  let mut all = Results::default();
+  for (at, root) in roots.iter().enumerate() {
+    let mut found = match search(root, options, cancelled, index_dir) {
+      Ok(found) => found,
+      Err(message) if at == 0 => return Err(message),
+      Err(_) => continue,
+    };
+    all.occurrences += found.occurrences;
+    all.files += found.files;
+    found.matches.truncate(MAX_RESULTS - all.matches.len());
+    all.matches.append(&mut found.matches);
+  }
+  Ok(all)
+}
+
 /// Collects the data needed to preview and safely write a project-wide replacement.
 pub(crate) struct Replacement {
   pub path: PathBuf,

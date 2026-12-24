@@ -255,6 +255,7 @@ impl Render for EditorPanel {
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                           this.open_gutter_change(&git_path, event.position, window, cx);
+                          this.toggle_breakpoint_at(&git_path, event.position, cx);
                           this.extend_selection_to_word(&git_path, event, cx);
                         }),
                       )

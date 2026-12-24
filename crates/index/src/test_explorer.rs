@@ -148,6 +148,19 @@ fn package_of(root: &Path, file: &Path, manifest: &str) -> PathBuf {
   file.ancestors().skip(1).find(|folder| root.join(folder).join(manifest).is_file()).unwrap_or(Path::new("")).to_path_buf()
 }
 
+/// The package folder of a Rust file, below the project folder, and the name of the integration test it belongs to, if any.
+pub fn rust_target(root: &Path, file: &Path) -> (PathBuf, Option<String>) {
+  let package = package_of(root, file, "Cargo.toml");
+  // A file directly in `tests/` is a target of its own, as is each folder there.
+  let inside = file.strip_prefix(&package).unwrap_or(file);
+  let mut parts = inside.components().map(|part| Path::new(part.as_os_str()));
+  let target = (parts.next() == Some(Path::new("tests")))
+    .then(|| parts.next().and_then(Path::file_stem))
+    .flatten()
+    .map(|stem| stem.to_string_lossy().into_owned());
+  (package, target)
+}
+
 /// A path as a command names it, with forward slashes.
 fn slashed(path: &Path) -> String {
   path.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
@@ -180,15 +193,9 @@ pub fn command(root: &Path, test: &TestCase, windows: bool) -> Option<String> {
   let file = &test.file;
   Some(match kind(file)? {
     Kind::Rust => {
-      let package = package_of(root, file, "Cargo.toml");
+      let (package, target) = rust_target(root, file);
       let manifest = slashed(&package.join("Cargo.toml"));
-      // A file directly in `tests/` is a target of its own, as is each folder there.
-      let inside = file.strip_prefix(&package).unwrap_or(file);
-      let mut parts = inside.components().map(|part| Path::new(part.as_os_str()));
-      let target = (parts.next() == Some(Path::new("tests")))
-        .then(|| parts.next().and_then(Path::file_stem))
-        .flatten()
-        .map(|stem| format!(" --test {}", quote(&stem.to_string_lossy(), windows)));
+      let target = target.map(|stem| format!(" --test {}", quote(&stem, windows)));
       format!("cargo test --manifest-path {}{} -- {}", quote(&manifest, windows), target.unwrap_or_default(), quote(&test.name, windows))
     }
     Kind::Go => {

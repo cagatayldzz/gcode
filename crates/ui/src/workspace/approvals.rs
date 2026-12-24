@@ -4,6 +4,7 @@
 
 use super::activity::{Session, Target};
 use super::*;
+use crate::components::KeyboardStop as _;
 use crate::{
   activity_state::SessionState,
   chat::Chat,
@@ -220,6 +221,8 @@ impl Workspace {
     v_flex()
       .id(id)
       .test_support()
+      .keyboard_row(cx)
+      .aria_label(session.title.clone())
       .w_full()
       .flex_none()
       .rounded_md()
@@ -245,6 +248,8 @@ impl Workspace {
     line
       .id(id)
       .test_support()
+      .keyboard_row(cx)
+      .aria_label(session.title.clone())
       .flex_none()
       .rounded_md()
       .cursor_pointer()
@@ -324,6 +329,8 @@ impl Workspace {
     let open = !self.activity_folded.contains(&status);
     h_flex()
       .id(SharedString::from(format!("activity-group-{}", status.title())))
+      .keyboard_row(cx)
+      .aria_label(status.title())
       .h_9()
       .px_3()
       .gap_2()
@@ -359,6 +366,8 @@ impl Workspace {
       let chosen = self.activity_status == status;
       h_flex()
         .id(SharedString::from(format!("activity-status-{title}")))
+        .keyboard_row(cx)
+        .aria_label(title)
         .h_8()
         .px_2()
         .gap_2()

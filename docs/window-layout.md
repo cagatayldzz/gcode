@@ -314,6 +314,12 @@ project's open tabs stay in their panel during project switches. Explorer can al
 Long text files show a minimap, which samples the buffer in the background and reuses the editor's scroll position. The Kit draws the dock
 chrome.
 
+**Debug panel** (`workspace/debug_panel.rs`). While a test is being debugged in the open project, a panel under the editor (below
+the Problems panel) has the controls in its header and three columns: the call stack, the variables as a tree and the program's
+output. The editor's gutter shows breakpoints, and the line the program stands on has a band. The window has the `Debugging` key
+context while the panel exists, so the stepping keys do nothing otherwise. The session, its adapter and the breakpoints are
+`ws-debugger`; breakpoints are kept in memory only and shared by all windows.
+
 **Activity log panel** (`activity_panel.rs`, debug builds). *View → Toggle Activity Log* (`ToggleActivityLog`) shows a 280 px panel fixed over
 the bottom of the workspace content, to the right of the rail. The workspace content keeps its size. The panel's own close
 button does the same, and its top edge is a grip that drags the height. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
@@ -372,8 +378,16 @@ the shell that has the keyboard, and a terminal's right-click menu uses the same
 each with a light and a dark appearance (`theme` and `palette` in the preferences, both on the **Appearance** page of Settings, which
 shows the appearance as three small pictures of the window and the palettes as cards with a light and a dark ball; `settings_window/appearance.rs`). Settings hide the activity bar; their menu has a **Back** button. Views read them through `colors(cx)` or `cx.theme()`, and status lines
 use `components::feedback`. **Theme: Edit Custom Colors…** changes twelve of them per appearance (`theme_colors` in the preferences,
-`#rrggbb`), warns where text loses contrast, and imports or exports the changes as `theme.json`. A malformed file is refused with the
+`#rrggbb`), warns where text or the focus outline loses contrast, and imports or exports the changes as `theme.json`. A malformed file is refused with the
 reason; malformed saved entries are ignored.
+
+## Keyboard and screen readers
+
+Kit controls bring their own names, focus and keys. A plain element that takes clicks (a row, a card, a tab of the app's own) uses
+`components::KeyboardStop` (`keyboard_row`, or `keyboard_stop` when it has a border): Tab reaches it, Enter and Space click it, it is
+announced as a button and shows the theme's focus color (`ring`). Give it an `aria_label` when its own text does not name it.
+`contrast_of` in `theme.rs` lists the color pairs every palette must keep readable, the focus outline included;
+`crates/ui/tests/theme_contrast.rs` checks all of them.
 
 ## Layout, experiments and Zen Mode
 

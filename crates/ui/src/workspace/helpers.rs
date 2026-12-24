@@ -141,11 +141,16 @@ pub(super) fn rail_tab(
   // The same selected and hover colors as the rows of the settings menu.
   let (selected_fill, hover) = (palette.explorer_selected, palette.hover);
   let tooltip: SharedString = tooltip.into();
+  let ring = palette.accent;
   div()
     .id(id)
     .test_support()
     .role(gpui_kit::accesskit::Role::Button)
     .aria_label(tooltip.clone())
+    // Tab reaches the rail, Enter and Space open the page, and a ring shows where the keyboard is.
+    .tab_index(0)
+    .focus_visible(move |tab| tab.border_1().border_color(ring))
+    .on_any_mouse_down(|_, window, _| window.prevent_default())
     // Both fills stay within the square around the icon, leaving space at the edges of the rail.
     .size_9()
     .rounded_md()

@@ -21,6 +21,8 @@ enum CommandKind {
   CopyRelativePath,
   Rename,
   Delete,
+  RemoveFolder,
+  OpenFolder,
 }
 
 /// Captures the selected root and path so a delayed menu action can revalidate its destination.
@@ -84,7 +86,9 @@ impl Workspace {
     target: Option<&explorer::Row>,
     cx: &Context<Self>,
   ) -> impl Fn(crate::menu::Menu, &mut Window, &mut App) -> crate::menu::Menu + use<> {
-    let root = self.projects.active.clone();
+    // A file of an added folder has that folder as its root.
+    let root = target.and_then(|row| self.root_of(&row.path)).or_else(|| self.projects.active.clone());
+    let heading = target.filter(|row| row.root).map(|row| self.projects.active.as_ref() != Some(&row.path));
     let target = target.map(|row| (row.path.clone(), row.is_dir));
     let focus = self.focus_handle.clone();
     let workspace = cx.entity().downgrade();
@@ -92,7 +96,17 @@ impl Workspace {
       let Some(root) = &root else { return menu };
       let (path, directory) = target.as_ref().map_or((root, true), |(path, directory)| (path, *directory));
       let can_paste = workspace.upgrade().is_some_and(|workspace| workspace.read(cx).file_actions.clipboard_file(cx).is_some());
-      file_menu(menu.action_context(focus.clone()), root, path, directory, can_paste)
+      let menu = menu.action_context(focus.clone());
+      if let Some(added) = heading {
+        return folder_menu(menu, root, added, can_paste);
+      }
+      let menu = file_menu(menu, root, path, directory, can_paste);
+      // The empty space and the Explorer's title offer another folder.
+      if target.is_none() {
+        menu.separator().item(PopupMenuItem::new(super::folders::ADD_FOLDER_LABEL).action(Box::new(crate::AddFolderToWindow)))
+      } else {
+        menu
+      }
     }
   }
 
@@ -104,7 +118,7 @@ impl Workspace {
   /// Run a path action after verifying that the path belongs to the active project.
   pub(super) fn run_file_location(&mut self, action: &FileLocation, window: &mut Window, cx: &mut Context<Self>) {
     let FileLocation(command, path) = action;
-    let Some(root) = self.projects.active.clone().filter(|root| path.starts_with(root)) else { return };
+    let Some(root) = self.root_of(path) else { return };
     match command {
       FileLocationCommand::CopyPath | FileLocationCommand::CopyRelativePath => {
         let copied = if *command == FileLocationCommand::CopyPath { path.as_path() } else { path.strip_prefix(&root).unwrap_or(path) };
@@ -123,7 +137,7 @@ impl Workspace {
   pub(super) fn run_file_command(&mut self, command: &FileCommand, window: &mut Window, cx: &mut Context<Self>) {
     use CommandKind::*;
     let FileCommand { kind, root, path, directory } = command;
-    if self.projects.active.as_ref() != Some(root) || !path.starts_with(root) {
+    if !self.window_roots().contains(root) || !path.starts_with(root) {
       return;
     }
     match kind {
@@ -134,6 +148,8 @@ impl Workspace {
       Reveal => self.run_file_location(&FileLocation(FileLocationCommand::RevealInFinder, path.clone()), window, cx),
       Timeline => self.open_file_timeline(path.clone(), window, cx),
       LocalHistory => self.open_local_history(path.clone(), window, cx),
+      RemoveFolder => self.remove_folder(root, window, cx),
+      OpenFolder => self.open_folder_as_project(root.clone(), window, cx),
       Cut | Copy => {
         let marker = format!("file-{}-{:?}", std::process::id(), Instant::now());
         cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(path.to_string_lossy().into_owned(), marker.clone()));
@@ -163,7 +179,7 @@ impl Workspace {
         let (root, path) = (root.clone(), path.clone());
         let initial = name.to_string_lossy().into_owned();
         self.ask_name("Rename", "Name", "Press Enter to rename it.", &initial, window, cx, move |this, name, window, cx| {
-          if this.projects.active.as_ref() != Some(&root) {
+          if !this.window_roots().contains(&root) {
             return Err("The active project changed. Open Rename from the current project.".into());
           }
           let name = name.trim();
@@ -186,7 +202,13 @@ impl Workspace {
         // A selected folder already takes the entries inside it along.
         let all = targets.clone();
         targets.retain(|entry| !all.iter().any(|other| other != entry && entry.starts_with(other)));
+        // A heading is taken out of the window, never deleted from here.
+        let roots = self.window_roots();
+        targets.retain(|entry| !roots.contains(entry));
         targets.sort();
+        if targets.is_empty() {
+          return;
+        }
         let workspace = cx.entity().downgrade();
         let root = root.clone();
         let (title, description) = match targets.as_slice() {
@@ -208,7 +230,7 @@ impl Workspace {
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| {
-                if this.projects.active.as_ref() == Some(&root) {
+                if this.window_roots().contains(&root) {
                   this.delete_entries(targets.clone(), window, cx);
                 }
               });
@@ -573,6 +595,16 @@ fn file_menu(menu: crate::menu::Menu, root: &Path, path: &Path, directory: bool,
     .separator()
     .item(item("Rename…", Rename))
     .item(item("Delete…", Delete))
+}
+
+/// The menu of a folder's heading in a window with several folders. `added` is false for the project's own folder, which stays.
+fn folder_menu(menu: crate::menu::Menu, root: &Path, added: bool, can_paste: bool) -> crate::menu::Menu {
+  use CommandKind::*;
+  // An added folder is its own root; the menu of the project's heading is built with the project's folder as well.
+  let item = |label, kind| PopupMenuItem::new(label).action(Box::new(FileCommand { kind, root: root.into(), path: root.into(), directory: true }));
+  let menu = menu.item(item(REVEAL_LABEL, Reveal)).item(item("Copy Path", CopyPath)).item(item("Paste", Paste).disabled(!can_paste)).separator();
+  let menu = if added { menu.item(item("Open as Project", OpenFolder)).item(item("Remove Folder from Window", RemoveFolder)) } else { menu };
+  menu.item(PopupMenuItem::new(super::folders::ADD_FOLDER_LABEL).action(Box::new(crate::AddFolderToWindow)))
 }
 
 /// Tracks the filesystem operation and paths that the Explorer may need to refresh.

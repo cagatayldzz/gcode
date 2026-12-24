@@ -271,6 +271,8 @@ impl EditorPanel {
       if let Some((language, highlights)) = highlights {
         state.set_highlighter_factory(Rc::new(move |_| Some(Box::new(LineHighlighter { language, highlights: highlights.clone() }))), cx);
       }
+      // Breakpoints and the line a debugger stands on.
+      crate::debug_marks::decorate(&mut state, path, cx);
       state
     });
     // Keep folded regions on the reference fill as the application appearance changes.
@@ -294,8 +296,13 @@ impl EditorPanel {
       }
     });
     let owner = path.to_path_buf();
+    // Kept to move breakpoints along with inserted and removed lines.
+    let mut lines = super::breakpoints::line_count(&state, cx);
     let changes = cx.subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| {
       if matches!(event, InputEvent::Change) {
+        if let Some(state) = this.buffer_state(&owner) {
+          super::breakpoints::follow_edit(&owner, &state, &mut lines, cx);
+        }
         if let Some(file) = this.files.get_mut(&owner) {
           file.dirty = true;
           file.git.clear_blame();

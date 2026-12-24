@@ -211,6 +211,8 @@ Each project's optional `editor` object stores `tab_size`, `hard_tabs`, `line_en
 
 A plain list of paths also loads.
 
+`folders` lists the folders shown in the project's window beside its own (see [workspace](./workspace.md)); absent means none.
+
 `remote_url` is the address of the repository as it was last seen (read from the open project's remote). It is what **Clone Again** uses when
 the project's folder is deleted outside the app: such a project stays in the list, and opening it shows "Can't find …" with **Locate…** (points the
 project at another folder, `ProjectList::relocate`), **Clone Again** (when an address is known) and **Remove**. The folders are checked in the
