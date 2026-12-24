@@ -152,15 +152,20 @@ impl LanguageServers {
               },
             ))
           })
-          .child(Switch::new(SharedString::from(format!("server-enabled-{family}"))).checked(enabled).on_click(move |value, _, cx| {
-            let on = *value;
-            store.update(cx, |preferences| {
-              preferences.enabled_language_servers.retain(|name| name != family);
-              if on {
-                preferences.enabled_language_servers.push(family.to_owned());
-              }
-            })
-          })),
+          .child(
+            Switch::new(SharedString::from(format!("server-enabled-{family}")))
+              .accessibility_label(format!("Enable {family}"))
+              .checked(enabled)
+              .on_click(move |value, _, cx| {
+                let on = *value;
+                store.update(cx, |preferences| {
+                  preferences.enabled_language_servers.retain(|name| name != family);
+                  if on {
+                    preferences.enabled_language_servers.push(family.to_owned());
+                  }
+                })
+              }),
+          ),
       )
   }
 }

@@ -10,6 +10,8 @@ use gpui_kit::component::checkbox::Checkbox;
 pub(super) fn filter_row(
   id: impl Into<SharedString>,
   checked: bool,
+  // What the box is called when it is read out: the words the caller puts beside it.
+  label: impl Into<SharedString>,
   palette: &Colors,
 ) -> impl StatefulInteractiveElement + ParentElement + IntoElement {
   let id: SharedString = id.into();
@@ -25,7 +27,7 @@ pub(super) fn filter_row(
     .cursor_pointer()
     .when(checked, |row| row.bg(selected))
     .hover(move |row| row.bg(if checked { selected_hover } else { hover }))
-    .child(Checkbox::new(SharedString::from(format!("{id}-check"))).checked(checked))
+    .child(Checkbox::new(SharedString::from(format!("{id}-check"))).accessibility_label(label).checked(checked))
 }
 
 /// The star of a project row: it stars the project or takes its star away without choosing the row.
@@ -115,7 +117,10 @@ impl Workspace {
         .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
         // The activity list's menu has a box to tick where the title band's has the star.
         .child(if from_column {
-          Checkbox::new(SharedString::from(format!("project-menu-check-{}", path.display()))).checked(selected).into_any_element()
+          Checkbox::new(SharedString::from(format!("project-menu-check-{}", path.display())))
+            .accessibility_label(format!("Show {}", project.name()))
+            .checked(selected)
+            .into_any_element()
         } else {
           project_favorite_button(&project.path, project.favorite, cx).into_any_element()
         })
@@ -197,7 +202,7 @@ impl Workspace {
       let workspace = workspace.clone();
       let selected = none_chosen;
       rows.push(
-        filter_row("project-menu-all", selected, &palette)
+        filter_row("project-menu-all", selected, "All projects", &palette)
           .child(Label::new("All projects").flex_1().min_w_0())
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {
@@ -213,7 +218,7 @@ impl Workspace {
       let workspace = workspace.clone();
       let selected = without_project;
       rows.push(
-        filter_row("project-menu-none", selected, &palette)
+        filter_row("project-menu-none", selected, "No project", &palette)
           .child(Icon::empty().path("icons/square-dashed.svg").size_4().text_color(theme.muted_foreground).flex_none())
           .child(Label::new("No project").flex_1().min_w_0())
           .on_click(move |_, _, cx| {

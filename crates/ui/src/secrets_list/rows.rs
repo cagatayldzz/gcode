@@ -116,6 +116,7 @@ impl SecretsList {
       .hover(|row| row.bg(palette.hover))
       .child(
         Checkbox::new(SharedString::from(format!("secret-pick-{}", item.name)))
+          .accessibility_label(format!("Select {}", item.name))
           .checked(selected)
           .on_click(cx.listener(move |this, checked: &bool, _, cx| this.toggle(&ticked, *checked, cx))),
       )
@@ -263,13 +264,16 @@ impl SecretsList {
       .items_center()
       .px_3()
       .py_2p5()
-      .child(Checkbox::new(SharedString::from(format!("secret-group-pick-{category}"))).checked(all).on_click(cx.listener(
-        move |this, checked: &bool, _, cx| {
-          for name in &names {
-            this.toggle(name, *checked, cx);
-          }
-        },
-      )))
+      .child(
+        Checkbox::new(SharedString::from(format!("secret-group-pick-{category}")))
+          .accessibility_label(format!("Select all in {category}"))
+          .checked(all)
+          .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+            for name in &names {
+              this.toggle(name, *checked, cx);
+            }
+          })),
+      )
       .child(
         h_flex()
           .id(SharedString::from(format!("secret-group-{category}")))

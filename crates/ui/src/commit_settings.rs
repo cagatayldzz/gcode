@@ -153,7 +153,7 @@ impl CommitSettings {
   fn toggle(&self, id: &'static str, label: &'static str, checked: bool, change: fn(&mut Config, bool), cx: &mut Context<Self>) -> AnyElement {
     Self::row(
       label,
-      Switch::new(id).checked(checked).on_change(cx.listener(move |this, checked: &bool, _, cx| {
+      Switch::new(id).accessibility_label(label).checked(checked).on_change(cx.listener(move |this, checked: &bool, _, cx| {
         change(&mut this.config, *checked);
         cx.notify();
       })),

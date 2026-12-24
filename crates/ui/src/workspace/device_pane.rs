@@ -139,7 +139,7 @@ impl Render for DeviceSetup {
                 .text_color(muted)
                 .child("Open simulators and emulators in the second editor group, whether they run here or on another machine."),
             )
-            .child(Switch::new("device-hub").checked(self.hub).on_change({
+            .child(Switch::new("device-hub").accessibility_label("Device hub").checked(self.hub).on_change({
               let this = this.clone();
               move |value, _, cx| {
                 this.update(cx, |this, cx| {

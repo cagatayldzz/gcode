@@ -205,8 +205,8 @@ impl BackupPage {
   }
 
   /// A switch that changes one flag of the settings.
-  fn flag(&self, id: &'static str, value: bool, change: fn(&mut BackupSettings, bool), cx: &mut Context<Self>) -> Switch {
-    Switch::new(id).checked(value).on_click(cx.listener(move |this, checked: &bool, _, cx| {
+  fn flag(&self, id: &'static str, label: &'static str, value: bool, change: fn(&mut BackupSettings, bool), cx: &mut Context<Self>) -> Switch {
+    Switch::new(id).accessibility_label(label).checked(value).on_click(cx.listener(move |this, checked: &bool, _, cx| {
       change(&mut this.settings, *checked);
       this.changed(cx);
     }))
@@ -399,19 +399,19 @@ impl Render for BackupPage {
       row(
         "When the app quits",
         "Make a backup as the app closes, if anything changed.",
-        self.flag("backup-quit", self.settings.on_quit, |s, v| s.on_quit = v, cx),
+        self.flag("backup-quit", "When the app quits", self.settings.on_quit, |s, v| s.on_quit = v, cx),
         &palette,
       ),
       row(
         "After changes",
         "A few minutes after settings, projects or secrets change.",
-        self.flag("backup-changes", self.settings.after_changes, |s, v| s.after_changes = v, cx),
+        self.flag("backup-changes", "After changes", self.settings.after_changes, |s, v| s.after_changes = v, cx),
         &palette,
       ),
       row(
         "Not while saving power",
         "Scheduled backups wait while the system is in Low Power Mode (macOS). Back up now does not wait.",
-        self.flag("backup-power", self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
+        self.flag("backup-power", "Not while saving power", self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
         &palette,
       ),
     ];
@@ -428,7 +428,7 @@ impl Render for BackupPage {
     options.push(row(
       "Remind me",
       format!("A quiet notice, once every {} days at most, when there is no backup or it is old.", self.settings.stale_days),
-      self.flag("backup-remind", self.settings.remind, |s, v| s.remind = v, cx),
+      self.flag("backup-remind", "Remind me", self.settings.remind, |s, v| s.remind = v, cx),
       &palette,
     ));
     let size_of = |slot: usize| self.sizes.map_or("measuring…".to_owned(), |sizes| format!("about {}", size_label(sizes[slot])));
@@ -436,7 +436,7 @@ impl Render for BackupPage {
       row(
         "Secrets",
         "Scheduled backups seal the secrets under a password kept in the system's credential store. Without one they are left out, and the backup says so.",
-        self.flag("backup-secrets", self.settings.include_secrets, |s, v| s.include_secrets = v, cx),
+        self.flag("backup-secrets", "Secrets", self.settings.include_secrets, |s, v| s.include_secrets = v, cx),
         &palette,
       ),
     ];
@@ -483,19 +483,19 @@ impl Render for BackupPage {
       row(
         "Saved versions",
         format!("The earlier versions of edited files ({}). Off keeps the backup small.", size_of(0)),
-        self.flag("backup-history", self.settings.include_history, |s, v| s.include_history = v, cx),
+        self.flag("backup-history", "Saved versions", self.settings.include_history, |s, v| s.include_history = v, cx),
         &palette,
       ),
       row(
         "Editor drafts",
         format!("Unsaved text of open files ({}).", size_of(1)),
-        self.flag("backup-recovery", self.settings.include_recovery, |s, v| s.include_recovery = v, cx),
+        self.flag("backup-recovery", "Editor drafts", self.settings.include_recovery, |s, v| s.include_recovery = v, cx),
         &palette,
       ),
       row(
         "Terminal layouts",
         format!("The saved tabs and splits of each project ({}).", size_of(2)),
-        self.flag("backup-terminals", self.settings.include_terminals, |s, v| s.include_terminals = v, cx),
+        self.flag("backup-terminals", "Terminal layouts", self.settings.include_terminals, |s, v| s.include_terminals = v, cx),
         &palette,
       ),
     ]);

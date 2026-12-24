@@ -238,7 +238,7 @@ impl Render for AutomationForm {
     let mut schedule = vec![row(
       "Repeat",
       "Off runs it a single time.",
-      Switch::new("automation-repeat").checked(self.repeat).on_click({
+      Switch::new("automation-repeat").accessibility_label("Repeat").checked(self.repeat).on_click({
         let set = Self::setter(cx, |this, value| this.repeat = value);
         move |value, _, cx| set(*value, cx)
       }),
@@ -288,7 +288,7 @@ impl Render for AutomationForm {
       );
       let mut rows = vec![row("Model", "Asked for on each run.", model, &palette), row("Reasoning", "How hard it thinks.", effort, &palette)];
       if self.repeat {
-        let same = Switch::new("automation-same").checked(self.same_conversation).on_click({
+        let same = Switch::new("automation-same").accessibility_label("Keep one conversation").checked(self.same_conversation).on_click({
           let set = Self::setter(cx, |this, value| this.same_conversation = value);
           move |value, _, cx| set(*value, cx)
         });
@@ -581,6 +581,7 @@ impl AutomationsPage {
       .child(
         // A finished single run has nothing to switch on until it is given a new time.
         Switch::new(SharedString::from(format!("automation-on-{id}")))
+          .accessibility_label("Automation enabled")
           .checked(automation.enabled)
           .when(automation.completed, |switch| switch.tooltip("Edit it to schedule it again"))
           .on_click(move |value, _, cx| {

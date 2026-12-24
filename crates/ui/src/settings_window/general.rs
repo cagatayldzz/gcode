@@ -13,7 +13,7 @@ impl SettingsWindow {
   /// A row with a switch that reads and writes one preference.
   fn switch_row(&self, id: &'static str, title: &'static str, description: &'static str, on: bool, set: fn(&mut Preferences, bool), cx: &App) -> Div {
     let store = self.store.clone();
-    let switch = Switch::new(id).checked(on).on_click(move |value, _, cx| {
+    let switch = Switch::new(id).accessibility_label(title).checked(on).on_click(move |value, _, cx| {
       let value = *value;
       store.update(cx, move |preferences| set(preferences, value))
     });

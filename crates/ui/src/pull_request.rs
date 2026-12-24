@@ -194,10 +194,12 @@ impl Render for PullRequestForm {
       .child(field("Description", crate::components::soft_textarea(&self.description, cx).h(px(110.)).into_any_element()))
       .child(field("Target branch", crate::components::soft_input(&self.target, cx).into_any_element()))
       .child(h_flex().gap_2().items_center().child(Label::new("Open as a draft").flex_1()).child(
-        Switch::new("pull-request-draft").checked(self.draft).on_change(cx.listener(|this, checked: &bool, _, cx| {
-          this.draft = *checked;
-          cx.notify();
-        })),
+        Switch::new("pull-request-draft").accessibility_label("Draft pull request").checked(self.draft).on_change(cx.listener(
+          |this, checked: &bool, _, cx| {
+            this.draft = *checked;
+            cx.notify();
+          },
+        )),
       ))
       .when_some(self.error.clone(), |form, error| form.child(Label::new(error).text_color(cx.theme().danger)))
       .child(

@@ -712,7 +712,10 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         })
         .into_any_element();
       }
+      // An extension may give an icon button no words at all; its id is then the closest thing to a name.
+      let unnamed = label.is_empty() && tooltip.is_empty();
       button
+        .when(unnamed, |button| button.accessibility_label(id.replace(['-', '_'], " ")))
         .when_some(icon.clone(), |button, icon| {
           // Icon-only buttons use the muted color of the explorer toolbar, so they stay quieter than the heading beside them.
           let glyph = Icon::empty().path(SharedString::from(icon));

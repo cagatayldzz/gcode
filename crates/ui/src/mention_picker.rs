@@ -133,7 +133,11 @@ impl Render for MentionPicker {
           .cursor_pointer()
           .when(active, |row| row.bg(palette.hover))
           .hover(|row| row.bg(palette.hover))
-          .child(Checkbox::new(SharedString::from(format!("mention-check-{key}"))).checked(self.ticked.contains(&path)))
+          .child(
+            Checkbox::new(SharedString::from(format!("mention-check-{key}")))
+              .accessibility_label(choice.name.clone())
+              .checked(self.ticked.contains(&path)),
+          )
           .child(
             v_flex().flex_1().min_w_0().child(Label::new(choice.name.clone()).overflow_hidden().whitespace_nowrap().text_ellipsis()).child(
               Label::new(choice.folder.clone())

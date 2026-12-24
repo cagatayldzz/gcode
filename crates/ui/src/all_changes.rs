@@ -266,7 +266,9 @@ impl AllChanges {
           .items_center()
           .text_size(FONT_SIZE_SM)
           .text_color(if all_viewed { palette.new } else { muted })
-          .child(ProgressCircle::new("viewed-progress").xsmall().value(100. * viewed as f32 / count.max(1) as f32))
+          .child(
+            ProgressCircle::new("viewed-progress").accessibility_label("Files viewed").xsmall().value(100. * viewed as f32 / count.max(1) as f32),
+          )
           .child(if compact { format!("{viewed}/{count}") } else { format!("{viewed} / {count} viewed") }),
       )
   }

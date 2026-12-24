@@ -172,12 +172,14 @@ impl Render for CommitGraph {
     v_flex()
       .gap_2()
       .h(px(480.))
-      .child(h_flex().gap_2().child(Label::new("Bookmarked only")).child(Switch::new("graph-bookmarks-only").checked(self.bookmarks_only).on_click(
-        cx.listener(|this, value: &bool, _, cx| {
-          this.bookmarks_only = *value;
-          cx.notify();
-        }),
-      )))
+      .child(h_flex().gap_2().child(Label::new("Bookmarked only")).child(
+        Switch::new("graph-bookmarks-only").accessibility_label("Bookmarked only").checked(self.bookmarks_only).on_click(cx.listener(
+          |this, value: &bool, _, cx| {
+            this.bookmarks_only = *value;
+            cx.notify();
+          },
+        )),
+      ))
       .child(if count == 0 {
         Label::new(if self.bookmarks_only { "No bookmarked commits." } else { "No commits yet." }).text_color(muted).into_any_element()
       } else {

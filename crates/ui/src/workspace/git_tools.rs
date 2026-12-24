@@ -96,6 +96,7 @@ impl Render for PolicyForm {
           .child(div().flex_1().child(Label::new(note).text_size(FONT_SIZE_SM).text_color(muted)))
           .child(
             Switch::new(SharedString::from(format!("hook-{}", hook.name)))
+              .accessibility_label(format!("Run the {} hook", hook.name))
               .checked(hook.executable)
               .on_click(cx.listener(move |this, value: &bool, window, cx| this.toggle_hook(&name, *value, window, cx))),
           )
@@ -107,12 +108,12 @@ impl Render for PolicyForm {
     });
     v_flex()
       .gap_3()
-      .child(h_flex().justify_between().child(Label::new("Sign commits")).child(Switch::new("sign-commits").checked(self.signing.enabled).on_change(
-        cx.listener(|this, value, _, cx| {
+      .child(h_flex().justify_between().child(Label::new("Sign commits")).child(
+        Switch::new("sign-commits").accessibility_label("Sign commits").checked(self.signing.enabled).on_change(cx.listener(|this, value, _, cx| {
           this.signing.enabled = *value;
           cx.notify();
-        }),
-      )))
+        })),
+      ))
       .child(h_flex().gap_4().children(formats.map(|(id, label, format)| {
         Radio::new(id).label(label).checked(self.signing.format == format).on_change(cx.listener(move |this, _, _, cx| {
           this.signing.format = format;

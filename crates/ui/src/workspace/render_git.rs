@@ -222,17 +222,22 @@ impl Workspace {
       // A chosen row is blue, and a little deeper under the pointer.
       .when(selected, |row| row.bg(palette.selected))
       .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-      .child(Checkbox::new(SharedString::from(format!("include-{}", change.path.display()))).checked(included).on_click(cx.listener({
-        let file = file.clone();
-        move |this, checked: &bool, _, cx| {
-          if *checked {
-            this.excluded.remove(&file);
-          } else {
-            this.excluded.insert(file.clone());
-          }
-          cx.notify();
-        }
-      })))
+      .child(
+        Checkbox::new(SharedString::from(format!("include-{}", change.path.display())))
+          .accessibility_label(format!("Include {} in the commit", change.path.display()))
+          .checked(included)
+          .on_click(cx.listener({
+            let file = file.clone();
+            move |this, checked: &bool, _, cx| {
+              if *checked {
+                this.excluded.remove(&file);
+              } else {
+                this.excluded.insert(file.clone());
+              }
+              cx.notify();
+            }
+          })),
+      )
       .child(
         h_flex()
           .id(SharedString::from(format!("change-{}", change.path.display())))

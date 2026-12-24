@@ -419,14 +419,9 @@ impl Render for ProjectModal {
           .child(note("Files stay on disk")),
       );
     v_flex()
-      .child(
-        h_flex()
-          .px_4()
-          .py_3()
-          .items_center()
-          .child(Label::new("Project settings").flex_1().font_weight(FontWeight::SEMIBOLD))
-          .child(Button::new("project-close").ghost().xsmall().icon(IconName::Close).on_click(|_, window, cx| window.close_dialog(cx))),
-      )
+      .child(h_flex().px_4().py_3().items_center().child(Label::new("Project settings").flex_1().font_weight(FontWeight::SEMIBOLD)).child(
+        Button::new("project-close").tooltip("Close").ghost().xsmall().icon(IconName::Close).on_click(|_, window, cx| window.close_dialog(cx)),
+      ))
       .child(
         div().id("project-modal-body").max_h(rems(30.)).overflow_y_scroll().child(
           v_flex()

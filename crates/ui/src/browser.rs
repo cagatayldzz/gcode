@@ -374,10 +374,12 @@ impl Render for Browser {
         .gap_1()
         .items_center()
         .child(div().flex_1().child(crate::components::soft_input(&self.finder, cx).small()))
-        .child(Button::new("browser-find-close").ghost().xsmall().icon(IconName::Close).on_click(cx.listener(|this, _, _, cx| {
-          this.finding = false;
-          cx.notify();
-        })))
+        .child(Button::new("browser-find-close").tooltip("Close find").ghost().xsmall().icon(IconName::Close).on_click(cx.listener(
+          |this, _, _, cx| {
+            this.finding = false;
+            cx.notify();
+          },
+        )))
     });
     let page = match &self.view {
       Some(view) => {

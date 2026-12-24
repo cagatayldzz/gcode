@@ -147,7 +147,7 @@ impl Workspace {
     Popover::new("navigator-status-popover").p_0().rounded_md().trigger(trigger).content(move |_, _, cx| {
       let palette = colors(cx);
       let all = workspace.clone();
-      let all_row = super::project_menu::filter_row("status-filter-all", chosen.is_empty(), &palette)
+      let all_row = super::project_menu::filter_row("status-filter-all", chosen.is_empty(), "All statuses", &palette)
         .child(Label::new("All statuses").flex_1().min_w_0())
         .on_click(move |_, _, cx| {
           all.update(cx, |this, cx| {
@@ -157,7 +157,7 @@ impl Workspace {
         });
       let rows = counts.map(|(status, count)| {
         let workspace = workspace.clone();
-        super::project_menu::filter_row(format!("status-filter-{}", status.title()), chosen.contains(&status), &palette)
+        super::project_menu::filter_row(format!("status-filter-{}", status.title()), chosen.contains(&status), status.title(), &palette)
           .child(Label::new(format!("{}  ({count})", status.title())).flex_1().min_w_0())
           .on_click(move |_, _, cx| {
             workspace.update(cx, |this, cx| {

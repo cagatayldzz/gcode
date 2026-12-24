@@ -235,30 +235,38 @@ impl AgentSettings {
     let store = self.store.clone();
     let toggle = {
       let (store, id) = (store.clone(), id.clone());
-      Switch::new(SharedString::from(format!("agent-on-{id}"))).checked(!off).on_click(move |value, _, cx| {
-        let (value, id) = (*value, id.clone());
-        update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
-      })
+      Switch::new(SharedString::from(format!("agent-on-{id}"))).accessibility_label(format!("Enable {}", assistant.name)).checked(!off).on_click(
+        move |value, _, cx| {
+          let (value, id) = (*value, id.clone());
+          update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
+        },
+      )
     };
     let page = cx.entity();
     let menu = {
       let (store, id, page) = (store.clone(), id.clone(), page.clone());
-      Button::new(SharedString::from(format!("agent-menu-{id}"))).ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(move |menu, _, _| {
-        let (make, flip, open) = ((store.clone(), id.clone()), (store.clone(), id.clone()), (page.clone(), id.clone()));
-        menu
-          .item(PopupMenuItem::new("Make default").disabled(default || off).on_click(move |_, _, cx| {
-            let id = make.1.clone();
-            update_agents(&make.0, cx, |agents| agents.default_agent = id);
-          }))
-          .item(PopupMenuItem::new(if off { "Enable" } else { "Disable" }).on_click(move |_, _, cx| {
-            let id = flip.1.clone();
-            update_agents(&flip.0, cx, |agents| agents.providers.entry(id).or_default().disabled = !off);
-          }))
-          .separator()
-          .item(PopupMenuItem::new("Settings…").on_click(move |_, window, cx| open.0.update(cx, |this, cx| this.open(open.1.clone(), window, cx))))
-      })
+      Button::new(SharedString::from(format!("agent-menu-{id}")))
+        .tooltip("Agent actions")
+        .ghost()
+        .small()
+        .icon(IconName::Ellipsis)
+        .native_dropdown_menu(move |menu, _, _| {
+          let (make, flip, open) = ((store.clone(), id.clone()), (store.clone(), id.clone()), (page.clone(), id.clone()));
+          menu
+            .item(PopupMenuItem::new("Make default").disabled(default || off).on_click(move |_, _, cx| {
+              let id = make.1.clone();
+              update_agents(&make.0, cx, |agents| agents.default_agent = id);
+            }))
+            .item(PopupMenuItem::new(if off { "Enable" } else { "Disable" }).on_click(move |_, _, cx| {
+              let id = flip.1.clone();
+              update_agents(&flip.0, cx, |agents| agents.providers.entry(id).or_default().disabled = !off);
+            }))
+            .separator()
+            .item(PopupMenuItem::new("Settings…").on_click(move |_, window, cx| open.0.update(cx, |this, cx| this.open(open.1.clone(), window, cx))))
+        })
     };
     let open = Button::new(SharedString::from(format!("agent-open-{id}")))
+      .tooltip("Agent settings")
       .ghost()
       .small()
       .icon(IconName::ChevronRight)
@@ -355,13 +363,19 @@ impl AgentSettings {
         row(
           "Start in plan mode",
           "For agents that have a plan mode.",
-          Switch::new("agent-plan").checked(agents.plan).on_click(move |value, _, cx| update_agents(&plan_store, cx, |agents| agents.plan = *value)),
+          Switch::new("agent-plan")
+            .accessibility_label("Start in plan mode")
+            .checked(agents.plan)
+            .on_click(move |value, _, cx| update_agents(&plan_store, cx, |agents| agents.plan = *value)),
           &palette,
         ),
         row(
           "Start as a chat",
           "Off runs every agent in a terminal.",
-          Switch::new("agent-chat").checked(agents.chat).on_click(move |value, _, cx| update_agents(&chat_store, cx, |agents| agents.chat = *value)),
+          Switch::new("agent-chat")
+            .accessibility_label("Start as a chat")
+            .checked(agents.chat)
+            .on_click(move |value, _, cx| update_agents(&chat_store, cx, |agents| agents.chat = *value)),
           &palette,
         ),
       ],
@@ -388,7 +402,7 @@ impl AgentSettings {
       vec![row(
         "Enabled",
         "Off hides it from new conversations and automations.",
-        Switch::new("agent-enabled").checked(!provider.disabled).on_click(move |value, _, cx| {
+        Switch::new("agent-enabled").accessibility_label("Enabled").checked(!provider.disabled).on_click(move |value, _, cx| {
           let (value, id) = (*value, id.clone());
           update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
         }),

@@ -442,6 +442,7 @@ impl SettingsWindow {
     let step = |delta: i32, enabled: bool, icon: &'static str| {
       let store = self.store.clone();
       Button::new(SharedString::from(format!("{id}-{icon}")))
+        .tooltip(if delta < 0 { "Smaller" } else { "Larger" })
         .outline()
         .small()
         .icon(Icon::empty().path(format!("icons/{icon}.svg")))
@@ -483,6 +484,7 @@ impl SettingsWindow {
           experiment.title(),
           experiment.description(),
           Switch::new(experiment.id())
+            .accessibility_label(experiment.title())
             .checked(self.store.0.read(cx).preferences.experiment_enabled(experiment))
             .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.set_experiment(experiment, *value))),
           &palette,
@@ -512,7 +514,7 @@ impl SettingsWindow {
           .text_size(FONT_SIZE_SM)
           .child(format!("{percent}%")),
       )
-      .child(div().w_48().child(Slider::new(&self.opacity)))
+      .child(div().w_48().child(Slider::new(&self.opacity).accessibility_label("Window opacity")))
   }
 
   /// The menu of the interface fonts.
@@ -638,7 +640,7 @@ impl SettingsWindow {
           "{} asks GitHub (api.github.com) for the latest release of its repository. Nothing about you or your projects is sent. An update is only downloaded when you choose to.",
           ws_product::NAME
         ),
-        Switch::new("check-updates").checked(checking).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.check_updates = *value)),
+        Switch::new("check-updates").accessibility_label("Check for updates on launch").checked(checking).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.check_updates = *value)),
         &palette,
       )],
     );

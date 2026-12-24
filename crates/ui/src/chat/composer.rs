@@ -317,7 +317,7 @@ impl Chat {
     // by itself, so each message can also be sent from here.
     let held = !self.conversation.working;
     let later = self.later.iter().enumerate().map(|(at, message)| {
-      let cancel = Button::new(("chat-unqueue", at)).on_click(cx.listener(move |this, _, _, cx| {
+      let cancel = Button::new(("chat-unqueue", at)).tooltip("Remove from queue").on_click(cx.listener(move |this, _, _, cx| {
         if at < this.later.len() {
           this.later.remove(at);
         }
@@ -332,7 +332,7 @@ impl Chat {
     let later: Vec<_> = later.collect();
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
     let reply = self.replying.as_deref().map(|text| {
-      let cancel = Button::new("chat-reply-cancel").on_click(cx.listener(|this, _, _, cx| {
+      let cancel = Button::new("chat-reply-cancel").tooltip("Cancel reply").on_click(cx.listener(|this, _, _, cx| {
         this.replying = None;
         cx.notify();
       }));

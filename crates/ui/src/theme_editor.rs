@@ -144,14 +144,16 @@ impl Render for ThemeEditor {
     });
     v_flex()
       .gap_2()
-      .child(h_flex().gap_2().child(Label::new("Dark appearance")).child(Switch::new("theme-editor-dark").checked(self.dark).on_click(cx.listener(
-        |this, value: &bool, window, cx| {
-          this.dark = *value;
-          this.notice = None;
-          this.fill(window, cx);
-          cx.notify();
-        },
-      ))))
+      .child(h_flex().gap_2().child(Label::new("Dark appearance")).child(
+        Switch::new("theme-editor-dark").accessibility_label("Dark theme").checked(self.dark).on_click(cx.listener(
+          |this, value: &bool, window, cx| {
+            this.dark = *value;
+            this.notice = None;
+            this.fill(window, cx);
+            cx.notify();
+          },
+        )),
+      ))
       .child(Label::new("An empty field uses the built-in color.").text_size(FONT_SIZE_SM).text_color(muted))
       .child(v_flex().id("theme-colors").gap_1().max_h_80().overflow_y_scroll().children(rows))
       .children(weak.into_iter().map(|text| feedback(Feedback::Error, text, cx)))

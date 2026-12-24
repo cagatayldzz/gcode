@@ -244,20 +244,21 @@ impl AgentAccountsPage {
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
     let menu = {
       let (assistant, account) = (assistant.clone(), account.clone());
-      Button::new(SharedString::from(menu_id)).ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(move |mut menu, _, _| {
-        let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
-        menu =
-          menu.item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
+      Button::new(SharedString::from(menu_id)).tooltip("Account actions").ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(
+        move |mut menu, _, _| {
+          let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
+          menu = menu.item(PopupMenuItem::new(if signed_in { "Sign out" } else { "Sign in" }).on_click(move |_, window, cx| {
             page_sign.update(cx, |this, cx| this.sign(&sign_assistant, sign_account.as_ref(), !signed_in, window, cx))
           }));
-        if let Some(account) = account.clone() {
-          let page = page.clone();
-          menu = menu.item(
-            PopupMenuItem::new("Remove…").on_click(move |_, window, cx| page.update(cx, |this, cx| this.ask_remove(account.clone(), window, cx))),
-          );
-        }
-        menu
-      })
+          if let Some(account) = account.clone() {
+            let page = page.clone();
+            menu = menu.item(
+              PopupMenuItem::new("Remove…").on_click(move |_, window, cx| page.update(cx, |this, cx| this.ask_remove(account.clone(), window, cx))),
+            );
+          }
+          menu
+        },
+      )
     };
     let initial: String = who.chars().next().into_iter().flat_map(char::to_uppercase).collect();
     let use_id = SharedString::from(format!("account-use-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
