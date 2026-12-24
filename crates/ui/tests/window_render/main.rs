@@ -13,6 +13,7 @@ use ws_storage::Profile;
 mod build_profile;
 mod editor;
 mod git;
+mod idle_profile;
 mod settings;
 mod terminal;
 mod threads;

@@ -196,9 +196,12 @@ impl Chat {
             .collect();
           // A reply quotes the words; a message of attachments alone is named by their marks.
           let quoted = match words.is_empty() {
-            true => {
-              attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1)).collect::<Vec<_>>().join(" ")
-            }
+            true => attached
+              .iter()
+              .enumerate()
+              .map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1))
+              .collect::<Vec<_>>()
+              .join(" "),
             false => words.clone(),
           };
           let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);

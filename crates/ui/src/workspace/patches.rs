@@ -163,9 +163,8 @@ impl Workspace {
     };
     // The line numbers come from the live buffer, so the link is checked against the buffer and not only against the file on disk.
     // Reading the commit and the file's state can take long, so both happen off the interface thread.
-    let work = cx
-      .background_executor()
-      .spawn(async move { ws_git::permalink_source_for_selection(&path, ws_git::Selection { text: &buffer, first, last }) });
+    let work =
+      cx.background_executor().spawn(async move { ws_git::permalink_source_for_selection(&path, ws_git::Selection { text: &buffer, first, last }) });
     cx.spawn_in(window, async move |_, cx| {
       let source = work.await;
       let _ = cx.update(|window, cx| match source {
