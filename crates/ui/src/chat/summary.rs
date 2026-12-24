@@ -16,6 +16,7 @@ use gpui_kit::{
     tooltip::Tooltip,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
   },
+  prelude::*,
   *,
 };
 use std::path::{Path, PathBuf};
@@ -61,13 +62,17 @@ impl Chat {
       .child(Label::new(text).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
   }
 
-  /// The row of the branch this conversation's work goes to; a click or its menu changes the name.
-  fn own_branch_row(&self, name: String, cx: &mut Context<Self>) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
+  /// The row of the branch this conversation's work goes to, with the branch it goes into when that is another one; a click or
+  /// its menu changes the name.
+  fn own_branch_row(&self, name: String, base: Option<String>, cx: &mut Context<Self>) -> AnyElement {
     let chat = cx.entity().downgrade();
-    let row = Self::summary_row("summary-own-branch".into(), "icons/git-branch.svg", name, cx)
-      // Says which of the two branch rows this is: the other one is what the folder has checked out.
-      .child(div().ml_auto().flex_none().text_size(FONT_SIZE_SM).text_color(muted).child("This thread"))
+    let (text, tip) = match base {
+      Some(base) => (format!("{name} → {base}"), format!("This thread's work is on {name} and goes into {base}")),
+      None => (name.clone(), format!("This thread's work goes to {name}")),
+    };
+    let tip = SharedString::from(tip);
+    let row = Self::summary_row("summary-own-branch".into(), "icons/git-branch.svg", text, cx)
+      .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
       .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::RenameBranch)))
       // A plain element is seen by the headless tests only when it says so.
       .test_support();
@@ -201,11 +206,30 @@ impl Chat {
       let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Card(request)));
     });
     let servers = server_rows(&self.servers, act.clone(), cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows));
-    let branch = Self::branch(&self.conversation.folder)
-      .map(|branch| Self::summary_row("summary-branch".into(), "icons/git-branch.svg", branch.to_string(), cx));
+    let current = Self::branch(&self.conversation.folder).map(|branch| branch.to_string());
     // Outside a repository there is no branch for the work, whatever name was kept.
-    let own = branch.is_some().then(|| self.conversation.own_branch().map(str::to_owned)).flatten();
-    let own = own.map(|name| self.own_branch_row(name, cx));
+    let own = current.is_some().then(|| self.conversation.own_branch().map(str::to_owned)).flatten();
+    let base = self.conversation.branch.as_ref().map(|branch| branch.base.clone());
+    // What the folder has checked out is a row of its own only where it says something the thread's row does not: the thread has
+    // no branch at all, or it started from another one.
+    let checked_out = current.filter(|current| match (&own, &base) {
+      (None, _) => true,
+      (Some(_), Some(base)) => base != current,
+      (Some(_), None) => false,
+    });
+    let checked_out = checked_out.map(|current| {
+      let aside = own.is_some();
+      let tip = SharedString::from(format!("Checked out in the folder: {current}"));
+      let icon = if aside { "icons/folder.svg" } else { "icons/git-branch.svg" };
+      Self::summary_row("summary-branch".into(), icon, current, cx)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .when(aside, |row| row.child(div().ml_auto().flex_none().text_size(FONT_SIZE_SM).text_color(muted).child("Checked out")))
+        .test_support()
+    });
+    let own = own.map(|name| {
+      let base = base.filter(|base| *base != name);
+      self.own_branch_row(name, base, cx)
+    });
     // Each group of rows stands under a quiet word for what it is.
     let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
     let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Actions")).children(action_rows(
@@ -214,7 +238,7 @@ impl Chat {
       act,
       cx,
     ));
-    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(branch).children(own).child(
+    let middle = v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption("Repository")).children(own).children(checked_out).child(
       Self::summary_row("summary-changes".into(), "icons/file-diff.svg", "Changes".to_string(), cx)
         // How much changed stands at the end of the row, in the colors of the list the row opens.
         .children(self.changed_lines.map(|(added, removed)| {

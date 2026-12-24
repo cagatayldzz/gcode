@@ -4016,3 +4016,56 @@ fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
   assert_eq!(saved["branch_named"], true);
 }
+
+/// Opens the side card of the saved conversation of `open_project_with_thread`.
+fn open_side_card(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+}
+
+/// A thread that started from the checked-out branch has one branch row.
+#[gpui_kit::test]
+fn the_side_card_shows_one_branch_row_for_a_thread(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1" });
+  let (_data, _repository, handle) = open_project_with_thread(cx, thread);
+  open_side_card(cx, handle);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-own-branch").is_some());
+    assert!(window.try_find("summary-branch").is_none(), "the checked-out branch is the base the row names");
+  })
+  .unwrap();
+}
+
+/// With another branch checked out than the thread started from, that one is shown apart.
+#[gpui_kit::test]
+fn the_side_card_shows_another_checked_out_branch_apart(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "develop" }, "branch_name": "pr-1" });
+  let (_data, _repository, handle) = open_project_with_thread(cx, thread);
+  open_side_card(cx, handle);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-own-branch").is_some());
+    assert!(window.try_find("summary-branch").is_some());
+  })
+  .unwrap();
+}
