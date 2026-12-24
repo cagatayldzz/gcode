@@ -81,6 +81,9 @@ impl Workspace {
       return;
     }
     let Some(root) = self.projects.active.clone() else { return };
+    if !self.line_counts_gate.request(None) {
+      return;
+    }
     self.line_counts_read = Some(Instant::now());
     let work = cx.background_executor().spawn({
       let root = root.clone();
@@ -89,9 +92,16 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       let counts = work.await;
       let _ = this.update(cx, |this, cx| {
+        let again = this.line_counts_gate.finish().is_some();
         if this.projects.active.as_ref() == Some(&root) && this.line_counts != counts {
           this.line_counts = counts;
           cx.notify();
+        }
+        // Something asked for counts while these were read, so what they were read from may have changed since.
+        if again {
+          this.line_counts_gate = Default::default();
+          this.line_counts_read = None;
+          this.refresh_line_counts(cx);
         }
       });
     })

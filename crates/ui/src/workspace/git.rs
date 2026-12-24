@@ -989,6 +989,10 @@ impl Workspace {
   /// Reads what every open project holds (changed files, commits to push, the branch) off the interface thread.
   pub(super) fn load_project_status(&mut self, cx: &mut Context<Self>) {
     self.project_status_read = Some(Instant::now());
+    // A round over slow repositories can outlast the interval: the next one follows it instead of running beside it.
+    if !self.project_status_gate.request(None) {
+      return;
+    }
     let paths: Vec<PathBuf> = self.open_projects().map(|project| project.path.clone()).collect();
     let work = cx.background_executor().spawn(async move {
       let mut statuses = HashMap::new();
@@ -1005,6 +1009,11 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       let (statuses, branches) = work.await;
       let _ = this.update(cx, |this, cx| {
+        if this.project_status_gate.finish().is_some() {
+          // The gate stays taken for the follow-up, so it is freed for the request that starts it.
+          this.project_status_gate = Default::default();
+          this.load_project_status(cx);
+        }
         if this.project_status != statuses || this.project_branches != branches {
           (this.project_status, this.project_branches) = (statuses, branches);
           cx.notify();

@@ -699,6 +699,9 @@ pub struct Workspace {
   project_status: HashMap<PathBuf, ProjectStatus>,
   /// When they were last read.
   project_status_read: Option<Instant>,
+  /// Lets one round of reading the open projects, and one count of changed lines, run at a time.
+  project_status_gate: crate::refresh_gate::RefreshGate<()>,
+  line_counts_gate: crate::refresh_gate::RefreshGate<()>,
   /// Own the active commit message job so closing the workspace cancels it.
   commit_generation: Option<commit_box::CommitGeneration>,
   /// The conversations whose work is being committed to a branch or pushed, by id, with the job.
@@ -1060,6 +1063,8 @@ impl Workspace {
       second_device_active: false,
       project_status: HashMap::new(),
       project_status_read: None,
+      project_status_gate: Default::default(),
+      line_counts_gate: Default::default(),
       commit_generation: None,
       branch_jobs: HashMap::new(),
       returning_work: HashSet::new(),
