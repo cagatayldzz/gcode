@@ -368,10 +368,8 @@ impl Workspace {
   pub(super) fn leave_settings(&mut self) {
     self._settings_view_observer = None;
     self.app_settings = None;
-    // The activity list and the window of a new conversation give way the same way.
-    self.activity_open = false;
+    // The Automations page and the window of a new conversation give way the same way.
     self.automations_open = false;
-    self.activity_drawer = None;
     self.composer = None;
     self.shown_chat = None;
   }
@@ -382,16 +380,14 @@ impl Workspace {
   pub(super) fn select_project_keeping_view(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     // `switch_project` shows the page the project was left on; what is shown now is put aside to be put back after it.
     let (sidebar_tab, contributed_tab, system_terminal) = (self.sidebar_tab, self.contributed_tab.clone(), self.system_terminal);
-    let (activity_open, activity_drawer, shown_chat) = (self.activity_open, self.activity_drawer.clone(), self.shown_chat.clone());
+    let shown_chat = self.shown_chat.clone();
     let automations_open = self.automations_open;
     let composer = self.composer.take();
     self.select_project(path.clone(), window, cx);
     self.sidebar_tab = sidebar_tab;
     self.contributed_tab = contributed_tab;
     self.system_terminal = system_terminal;
-    self.activity_open = activity_open;
     self.automations_open = automations_open;
-    self.activity_drawer = activity_drawer;
     self.shown_chat = shown_chat;
     if let Some(composer) = composer {
       self.composer = Some(composer);

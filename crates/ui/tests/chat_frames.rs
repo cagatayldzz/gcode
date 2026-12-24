@@ -62,7 +62,7 @@ fn open_conversation(turns: usize, cx: &mut TestAppContext) -> (AnyWindowHandle,
     let row = window
       .elements()
       .into_iter()
-      .find(|element| format!("{:?}", element.path()).contains("activity-chat-"))
+      .find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
       .expect("the conversation is listed")
       .bounds()
       .center();

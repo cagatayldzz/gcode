@@ -63,7 +63,7 @@ fn a_message_keeps_its_attachments_while_it_is_edited_in_place(cx: &mut TestAppC
     ws_ui::init(cx);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
-  let handle = open_saved_conversation_in_drawer(cx);
+  let handle = open_saved_conversation(cx);
   let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
   let click = |window: &mut gpui_kit::Window, point, cx: &mut gpui_kit::App| {
     window.pointer_move(point, None, cx);
