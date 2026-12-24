@@ -16,15 +16,36 @@ does not download or interpret anything: extensions are compiled in, and the use
  extensions/<id>       one crate per extension: automations, notes, issues, simulator
 ```
 
+## Contract version
+
+The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.0**. An extension's own
+`version` is unrelated.
+
+- An extension needs `1.0` unless it says otherwise with `Info::requires`. It says so when it uses something added later.
+- The app runs it when the major version is equal and its own minor is at least the required one. Otherwise it cannot be switched
+  on, and a stored choice does not start it.
+- **Minor** (1.0 → 1.1): only additions that a 1.0 extension keeps compiling and behaving with: a new method with a default, a new
+  `Event` (the enum is `non_exhaustive`, so panels already ignore unknown ones), a new `Effect`, `Node`, builder method or
+  capability.
+- **Major**: anything removed, renamed or changed in meaning, a new required method, a new field of `View` or `Repository`.
+- A change to the public items of the crate raises `CONTRACT` in the same commit and adds a line below.
+
+| Version | Change |
+| --- | --- |
+| 1.0 | first versioned contract: the items below |
+
+Third-party loading, isolation, permissions and distribution are designed in
+[Third-party extensions](./extensions-third-party.md) and not built.
+
 ## The contract (`crates/extensions`)
 
 | Item | Role |
 | --- | --- |
 | `Extension` | `info()` (identity, text, icon, version, whether it needs a restart, what it contributes) and an optional `panel()` |
-| `Info` | `Info::new(id, name, description, publisher, version, icon)` with `.restart()`, `.contributes(&[..])`, `.planned()` |
+| `Info` | `Info::new(id, name, description, publisher, version, icon)` with `.restart()`, `.contributes(&[..])`, `.requires(..)`, `.planned()` |
 | `Panel` | the state machine of a panel: `update(&Event, &Fields, &dyn Host) -> Vec<Effect>`, then `view() -> View`; also `badge()` and `pending()` |
-| `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is: panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked) |
-| `Effect` | `Notify`, `Error`, `OpenUrl`, `OpenAccounts`, `PickImage` (ask for an image file), `Task` (a long job in a dialog) |
+| `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is: panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked), `File` (a picked file), `Load` (slow work queued by the panel) |
+| `Effect` | `Notify`, `Error`, `OpenUrl`, `OpenAccounts`, `AskTrust`, `PickImage`, `PickFile`, `Queue`, `ShowDevice`, `Task` (a long job in a dialog) |
 | `Host` | what a panel may ask the app for: `repository()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
 | `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
 | `Task`, `TaskIo` | a job with a log, progress, cancel and an optional review step (for example license prompts); shown by the task dialog |

@@ -1,5 +1,7 @@
 //! What an extension says about itself: the facts the Extensions view shows and the rules the app applies to it.
 
+use crate::{ContractVersion, FIRST_CONTRACT};
+
 /// The description of an extension. Every field is fixed at compile time, so an extension cannot change who it is while it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
@@ -19,6 +21,8 @@ pub struct Info {
   pub contributes: &'static [&'static str],
   /// Only a sketch: listed as "Coming soon" and never switched on.
   pub planned: bool,
+  /// The oldest contract that has everything the extension uses.
+  pub contract: ContractVersion,
 }
 
 impl Info {
@@ -31,7 +35,7 @@ impl Info {
     version: &'static str,
     icon: &'static str,
   ) -> Self {
-    Self { id, name, description, publisher, version, icon, restart: false, contributes: &[], planned: false }
+    Self { id, name, description, publisher, version, icon, restart: false, contributes: &[], planned: false, contract: FIRST_CONTRACT }
   }
 
   /// The same extension, which needs a restart of the app to be switched on or off.
@@ -43,6 +47,12 @@ impl Info {
   /// The same extension, with the places in the interface where it shows.
   pub const fn contributes(mut self, places: &'static [&'static str]) -> Self {
     self.contributes = places;
+    self
+  }
+
+  /// The same extension, which uses something added to the contract in `version`.
+  pub const fn requires(mut self, version: ContractVersion) -> Self {
+    self.contract = version;
     self
   }
 

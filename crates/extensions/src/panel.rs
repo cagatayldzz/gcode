@@ -86,8 +86,10 @@ pub trait Host: Send + Sync {
   }
 }
 
-/// Something that happened in the view of a panel.
+/// Something that happened in the view of a panel. New events come with new minor versions of the contract, so a panel ignores
+/// the ones it does not know.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Event {
   /// The view is shown, or another project is open: read what the panel shows.
   Init,

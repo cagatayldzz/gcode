@@ -2,6 +2,7 @@
 //! [`Extension`]; the app compiles it in and this crate only describes it ([`Info`]), runs its panel ([`Panel`]) and remembers which
 //! extensions the user switched on ([`Enablement`]). Nothing here names a particular extension, and nothing depends on the interface.
 
+mod contract;
 mod data;
 mod enablement;
 mod extension;
@@ -11,6 +12,7 @@ mod registry;
 mod time;
 mod view;
 
+pub use contract::{ContractVersion, CONTRACT, FIRST_CONTRACT};
 pub use data::{attachment_dir, data_file, is_attachment_name, load, read_data, save, write_attachment, write_data, MAX_DATA_BYTES};
 pub use enablement::Enablement;
 pub use extension::{Extension, PanelSpec};

@@ -3,7 +3,7 @@
 //! An extension that needs a restart ([`Info::restart`]) keeps the state it had when the app started until the app starts again; the
 //! choice made since is only kept, so the Extensions view can say that a restart is due.
 
-use crate::{ExtensionError, Info};
+use crate::{ExtensionError, Info, CONTRACT};
 use serde_json::{json, Value};
 use std::{
   collections::BTreeSet,
@@ -67,7 +67,8 @@ impl Enablement {
 
   /// Whether the extension is running now: its choice when it takes effect at once, what it was at the start when it needs a restart.
   pub fn is_active(&self, info: &Info) -> bool {
-    !info.planned && if info.restart { self.started.contains(info.id) } else { self.chosen.contains(info.id) }
+    // A choice kept from another version of the app does not start an extension this one cannot serve.
+    !info.planned && CONTRACT.supports(info.contract) && if info.restart { self.started.contains(info.id) } else { self.chosen.contains(info.id) }
   }
 
   /// Whether the extension is switched on or off in a way that only a restart will apply.
@@ -79,6 +80,10 @@ impl Enablement {
   pub fn set(&mut self, info: &Info, enabled: bool) -> Result<(), ExtensionError> {
     if info.planned {
       return Err(ExtensionError::new(format!("{} is not available yet.", info.name)));
+    }
+    // Switching it off stays possible; only switching on needs a contract this app offers.
+    if enabled && !CONTRACT.supports(info.contract) {
+      return Err(ExtensionError::new(format!("{} needs extension contract {}; this app offers {CONTRACT}.", info.name, info.contract)));
     }
     let mut chosen = self.chosen.clone();
     if enabled {
