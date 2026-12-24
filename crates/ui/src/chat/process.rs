@@ -248,9 +248,7 @@ impl Chat {
       self.changed(cx);
     } else if progress && self.saved.elapsed() >= PROGRESS_SAVE {
       self.saved = Instant::now();
-      if let Err(error) = save(&self.store, &self.conversation) {
-        crate::failures::save_failed("the conversation", error, cx);
-      }
+      self.save_later(cx);
     }
     cx.notify();
     !ended

@@ -388,7 +388,7 @@ impl Chat {
   /// Folds or unfolds the group or thought at `at`.
   fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
     // Unfolding must not push its own line out of sight.
-    self.following = false;
+    self.list.pause_following_tail();
     if !self.open_thoughts.insert(at) {
       self.open_thoughts.remove(&at);
     }
@@ -472,7 +472,7 @@ impl Chat {
   /// Folds or unfolds the work of the turn that starts at `turn`.
   fn toggle_turn(&mut self, turn: usize, cx: &mut Context<Self>) {
     // Unfolding must not push its own line out of sight.
-    self.following = false;
+    self.list.pause_following_tail();
     // Inserting reports whether the work was folded; if it was not, this click folds it again.
     if !self.open_turns.insert(turn) {
       self.open_turns.remove(&turn);
@@ -503,6 +503,7 @@ impl Chat {
     };
     let header = h_flex()
       .id(SharedString::from(format!("chat-work-{turn}")))
+      .test_support()
       .h_8()
       .gap_1()
       .items_center()
