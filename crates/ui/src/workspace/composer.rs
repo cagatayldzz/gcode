@@ -400,7 +400,13 @@ impl Workspace {
     let name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
     let trigger = match without_project {
       true => Button::new("composer-project").ghost().small().label("Choose a project").text_color(muted),
-      false => Button::new("composer-project").ghost().h_auto().px_1().child(div().text_3xl().font_weight(FontWeight::SEMIBOLD).child(name)),
+      // A long name is shortened rather than running out of the page.
+      false => Button::new("composer-project")
+        .ghost()
+        .h_auto()
+        .px_1()
+        .max_w_full()
+        .child(div().min_w_0().truncate().text_3xl().font_weight(FontWeight::SEMIBOLD).child(name)),
     };
     let picker = trigger.cursor_pointer().tooltip("Change the project").native_dropdown_menu({
       let current = composer.project.clone();
@@ -434,7 +440,19 @@ impl Workspace {
       .items_center()
       .gap_2()
       .pb_2()
-      .child(h_flex().items_center().child(title("What should we build in")).child(div().pl_1().child(picker)).child(title("?")))
+      // The words and the name wrap onto lines of their own when the page is narrow.
+      .w_full()
+      .child(
+        h_flex()
+          .id("composer-question")
+          .test_support()
+          .w_full()
+          .flex_wrap()
+          .justify_center()
+          .items_center()
+          .child(title("What should we build in"))
+          .child(h_flex().min_w_0().max_w_full().pl_1().child(div().min_w_0().child(picker)).child(title("?"))),
+      )
       // A way out for a question that belongs to no project.
       .child(
         Button::new("composer-no-project")
@@ -638,6 +656,7 @@ impl Workspace {
     });
     v_flex()
       .id("composer-view")
+      .test_support()
       .size_full()
       .overflow_hidden()
       // What is dropped on the window waits above the text.
@@ -734,7 +753,8 @@ impl Workspace {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     let ConversationPanels { drawer, side: side_open, .. } = self.panels;
     let rem = window.rem_size();
-    let card = self.render_composer_card(cx);
+    // In a narrow page the card gives way; the user's choice to show it stays.
+    let card = self.composer_room.fits(rem).then(|| self.render_composer_card(cx)).flatten();
     // The row that names the new conversation runs over the whole width; the card stands under its line, as a conversation's does.
     let page = v_flex()
       .size_full()
@@ -745,6 +765,13 @@ impl Workspace {
           .flex_1()
           .min_h_0()
           .items_start()
+          .on_children_prepainted({
+            let (room, view) = (self.composer_room.clone(), cx.entity().downgrade());
+            move |bounds, window, cx| {
+              let width = bounds.iter().fold(Pixels::ZERO, |sum, child| sum + child.size.width);
+              room.measured(width, &view, window, cx);
+            }
+          })
           .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
           // The gap around the card equals the one at its right, as beside a running conversation. The column scrolls, so a card
           // taller than the page never runs over the terminal under it.

@@ -4069,3 +4069,29 @@ fn the_side_card_shows_another_checked_out_branch_apart(cx: &mut TestAppContext)
   })
   .unwrap();
 }
+
+/// In a narrow window the heading and the message box of a new thread stay inside the page.
+#[gpui_kit::test]
+fn a_narrow_new_thread_page_keeps_its_parts_inside(cx: &mut TestAppContext) {
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(760.), gpui_kit::px(700.)));
+  draw_every_window(cx);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let page = window.find("composer-view").bounds();
+    for id in ["composer-question", "message-box"] {
+      let part = window.find(id).bounds();
+      assert!(part.left() >= page.left() && part.right() <= page.right(), "{id} {part:?} leaves the page {page:?}");
+    }
+  })
+  .unwrap();
+}
