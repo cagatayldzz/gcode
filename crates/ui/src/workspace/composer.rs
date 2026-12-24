@@ -735,7 +735,7 @@ impl Workspace {
       .border_b_1()
       .border_color(palette.border)
       // Nothing was sent yet, so a new thread is a draft, shown where a conversation shows its status.
-      .child(status_mark(ws_conversation::Status::Draft, false, cx))
+      .child(status_mark(ws_conversation::Status::Draft, false, None, cx))
       .children(self.project_mark(&composer.project, cx))
       .child(div().min_w_0().truncate().text_color(muted).child(project.map_or_else(|| tr("No project").to_string(), |project| project.name())))
       .child(div().text_color(muted).child("/"))

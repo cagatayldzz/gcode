@@ -628,12 +628,23 @@ pub(crate) fn status_look(status: ws_conversation::Status, conflicted: bool, cx:
     Status::Changed => ("status/changed.svg", colors(cx).conflicted),
     Status::PullRequest => ("status/pull-request.svg", colors(cx).renamed),
     Status::Done => ("status/done.svg", theme.success),
+    // Where no one assistant is meant, such as beside a conversation list's filter; a conversation shows its assistant's logo.
+    Status::Chat => ("icons/message-square.svg", theme.muted_foreground),
   }
 }
 
-/// A conversation's status as its icon alone, for the row that names it. The tooltip says the name and what it means.
-pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx: &App) -> Stateful<Div> {
+/// The mark of a conversation's status. Talk that changed no code has no work to report on, so it wears the logo of its assistant,
+/// given as `logo`.
+pub(crate) fn status_icon(status: ws_conversation::Status, conflicted: bool, logo: Option<&str>, cx: &App) -> Icon {
+  if status == ws_conversation::Status::Chat {
+    return crate::model_card::agent_icon(logo, cx);
+  }
   let (icon, tint) = status_look(status, conflicted, cx);
+  Icon::empty().path(icon).text_color(tint)
+}
+
+/// A conversation's status as its icon alone, for the row that names it. The tooltip says the name and what it means.
+pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, logo: Option<&str>, cx: &App) -> Stateful<Div> {
   // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
   let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
     tr("Pull request: it conflicts with its base.").into()
@@ -643,7 +654,7 @@ pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx:
   div()
     .id("chat-status")
     .flex_none()
-    .child(Icon::empty().path(icon).size_4().text_color(tint))
+    .child(status_icon(status, conflicted, logo, cx).size_4())
     .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
 }
 

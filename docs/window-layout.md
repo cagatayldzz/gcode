@@ -53,7 +53,7 @@ conversation.
 The status follows from what happens to a conversation;
 nobody sets it by hand. A message that was written but not sent is a **Draft**. While the assistant is busy the conversation is
 **Working**, and at **Needs approval** when it asks for permission in between; the answer puts it back to work. A turn that changed code leaves it at **Code changed**, where it waits for the user's approval. Approving pushes its branch and opens a pull request, and it stands at **Pull request**,
-where it waits for a second approval that merges it; then it is **Done**. Talk that changed no code is **Done**, and a new message starts over. Work that earlier versions called done
+where it waits for a second approval that merges it; then it is **Done**. Talk that changed no code is **Chat**, marked by the logo of its assistant instead of a status icon. A new message starts either over. Work that earlier versions called done
 without merging it stands at **Code changed** again. What a turn changed is told by looking at the folder after each tool call
 (`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody
 has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.

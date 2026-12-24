@@ -10,6 +10,8 @@ pub(crate) struct TaskRow {
   pub id: String,
   pub title: SharedString,
   pub status: ws_conversation::Status,
+  /// The logo of its assistant, shown when it was only talk.
+  pub logo: Option<String>,
   /// It is at work or waits for its turn.
   pub unfinished: bool,
 }
@@ -36,7 +38,7 @@ impl Chat {
       .rounded_md()
       .cursor_pointer()
       .hover(|line| line.bg(colors(cx).hover))
-      .child(status_mark(row.status, false, cx))
+      .child(status_mark(row.status, false, row.logo.as_deref(), cx))
       .child(div().min_w_0().truncate().child(row.title.clone()))
       .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::OpenTask(id.clone()))))
       .into_any_element()
