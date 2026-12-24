@@ -6,7 +6,7 @@ use crate::{
   account_names::{masked, masked_label, told_apart},
   agent_accounts::{read_usage, Key},
   assistants::enabled,
-  usage_window::Answer,
+  usage_window::{limit_bar, passed_share, Answer, FIVE_HOURS, WEEK},
 };
 use std::time::Duration;
 use ws_conversation::{Limit, Limits};
@@ -158,12 +158,14 @@ impl Workspace {
       answered.with_reported(self.account_limits(&key.0, key.1.as_deref(), cx), now)
     });
     let usage = usage.unwrap_or_default();
-    let windows =
-      [(tr("5h"), usage.limits.five_hours, usage.five_hours_resets.as_deref()), (tr("1w"), usage.limits.week, usage.week_resets.as_deref())];
+    let windows = [
+      (tr("5h"), FIVE_HOURS, usage.limits.five_hours, usage.five_hours_resets.as_deref()),
+      (tr("1w"), WEEK, usage.limits.week, usage.week_resets.as_deref()),
+    ];
     // The same facts as one line, for a screen reader and the tests.
     let mut said = vec![name.to_string()];
     said.extend(account.clone());
-    let rows = windows.map(|(title, limit, words): (&'static str, Option<Limit>, Option<&str>)| {
+    let rows = windows.map(|(title, length, limit, words): (&'static str, u64, Option<Limit>, Option<&str>)| {
       let share = limit.map_or(0., |limit| limit.used.clamp(0., 1.) as f32);
       let percent = limit.map_or_else(|| "—".to_string(), |limit| format!("{}%", limit.percent()));
       // Claude Code may say only in words when a window starts over.
@@ -180,7 +182,8 @@ impl Workspace {
         .gap_2()
         .items_center()
         .child(div().w_6().flex_none().text_color(muted).child(title))
-        .child(div().flex_1().min_w_0().h_1p5().rounded_full().overflow_hidden().bg(palette.border).child(div().h_full().w(relative(share)).bg(tint)))
+        // The same mark as in the usage window, so that the pace shows without opening it.
+        .child(limit_bar(share, passed_share(again, length, now), tint, palette.border, cx))
         .child(h_flex().w_10().flex_none().justify_end().child(percent))
         .children(resets.map(|resets| div().flex_none().text_color(muted).child(resets)))
     });

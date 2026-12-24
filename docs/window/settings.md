@@ -34,7 +34,7 @@ newer version. In views without the list, a round blue badge on the rail above t
 **Open issues in the project menu** (`workspace/issue_counts.rs`). A row whose remote belongs to a connected account shows how many
 issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
 
-**Usage** (`usage_window.rs`). A click on the usage card of the thread column opens a window with three pages. *Limits*: the 5-hour
+**Usage** (`usage_window.rs`). The usage card of the thread column shows both limits of the account in use, each bar with a mark where an even pace would be. A click on it opens a window with three pages. *Limits*: the 5-hour
 and weekly limits of every account (each asked when the window opens; the ones in use also every five minutes while the update check on launch is on; completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
 for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
 (`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
