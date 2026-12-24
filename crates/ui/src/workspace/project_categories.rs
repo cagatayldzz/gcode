@@ -52,13 +52,13 @@ impl Workspace {
     self.ask_name(
       tr("projectCategoriesRenameCategory"),
       tr("commonName"),
-      tr("projectCategoriesShownAboveItsProjects"),
+      tr("projectCategoriesShownAbove"),
       &name,
       window,
       cx,
       move |this, name, _, cx| {
         if name.trim().is_empty() {
-          return Err(tr("projectCategoriesTheCategoryNeedsAName").into());
+          return Err(tr("projectCategoriesCategoryNeeds").into());
         }
         this.change_categories(|projects| projects.rename_category(&id, name), cx);
         Ok(())

@@ -160,7 +160,7 @@ impl Workspace {
   pub(super) fn new_thread_without_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let folder = threads_dir();
     if let Err(error) = std::fs::create_dir_all(&folder) {
-      window.push_notification(crate::failure(trf("navigatorCouldNotCreateTheFolderFor", &[&error])), cx);
+      window.push_notification(crate::failure(trf("navigatorCreateFolderFailed", &[&error])), cx);
       return;
     }
     self.open_composer(folder, window, cx);

@@ -82,10 +82,10 @@ impl Workspace {
         // Files in the way leave everything as it was, which is as much a failure to the user as an error is.
         let result = result.and_then(|moved| match moved.kept.is_empty() {
           true => Ok(()),
-          false => Err(trf("baseStateUncommittedOrStagedChangesOverlapThe", &[&(super::pull_request_work::listed(&moved.kept))])),
+          false => Err(trf("baseStateUncommittedOr", &[&(super::pull_request_work::listed(&moved.kept))])),
         });
         if let Err(error) = result {
-          let said = if merged { trf("baseStateTheWorkIsMergedButThe", &[&error]) } else { error };
+          let said = if merged { trf("baseStateWorkMergedBut", &[&error]) } else { error };
           this.offer_update(retry.clone(), base, said, in_the_way, window, cx);
         }
         this.refresh_job_status(&retry, cx);

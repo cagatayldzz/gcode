@@ -75,7 +75,7 @@ impl PreparedDiff {
 pub(crate) fn prepare(theme: &Arc<HighlightTheme>, patch: &str, file: &Path) -> Result<PreparedDiff, String> {
   let patch = Patch::parse(patch);
   if patch.lines.is_empty() {
-    return Err(tr("diffTableThisFileHasNoTextChanges").into());
+    return Err(tr("diffTableFileNoText").into());
   }
   let language = language_for(file);
   let styles = color(theme, &patch, language);
@@ -516,7 +516,7 @@ impl DiffTable {
           }),
         )
         .when_some(target, |number, (group, state)| {
-          let label = if state == Staging::Staged { tr("diffTableUnstageTheseChanges") } else { tr("diffTableStageTheseChanges") };
+          let label = if state == Staging::Staged { tr("diffTableUnstageChanges") } else { tr("diffTableStageChanges") };
           number
             .tab_index(0)
             .aria_label(trf("diffTableAtLine", &[&label, &value.unwrap_or_default()]))
@@ -632,7 +632,7 @@ impl DiffTable {
         .text_size(FONT_SIZE_SM)
         .text_color(palette.text_secondary)
         .hover(|row| row.bg(palette.hover))
-        .child(trn(count, "diffTable1UnmodifiedLine", "diffTableCountUnmodifiedLines"))
+        .child(trn(count, "diffTable1Unmodified", "diffTableCountUnmodified"))
         .on_click(cx.listener(move |this, _, _, cx| this.expand(base, &hidden, up, cx)))
         .into_any_element();
     }
@@ -841,9 +841,9 @@ pub(crate) fn table_controls(table: &Entity<DiffTable>) -> impl IntoElement {
           }));
           menu = menu.separator();
           for (label, choice) in [
-            (tr("commonHighlightChangedWords"), Emphasis::Words),
+            (tr("commonHighlightChanged"), Emphasis::Words),
             (tr("commonHighlightChangedCharacters"), Emphasis::Characters),
-            (tr("commonHighlightWholeLines"), Emphasis::Lines),
+            (tr("commonHighlightWhole"), Emphasis::Lines),
           ] {
             let table = options.clone();
             menu = menu.item(

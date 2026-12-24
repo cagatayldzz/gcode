@@ -28,7 +28,7 @@ impl Workspace {
   /// Starts a shell in a tab of the panel at the right. It is not one of the drawer's: closing either leaves the other alone.
   pub(super) fn open_side_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.surface_project(cx) else {
-      window.push_notification(Notification::info(tr("drawerChooseAProjectToOpenA")), cx);
+      window.push_notification(Notification::info(tr("drawerChooseProject")), cx);
       return;
     };
     if !self.open_side(cx) {
@@ -153,14 +153,14 @@ impl Workspace {
       Surface {
         id: "drawer-surface-terminal",
         title: "Terminal",
-        about: tr("drawerAShellUnderTheConversation"),
+        about: tr("drawerShellUnder"),
         icon: "icons/terminal.svg",
         open: Box::new(move |window, cx| terminal.update(cx, |this, cx| this.add_drawer_terminal(window, cx))),
       },
       Surface {
         id: "drawer-surface-browser",
         title: tr("commonBrowser"),
-        about: tr("commonAPageSuchAsYourLocal"),
+        about: tr("commonPageSuchLocal"),
         icon: "icons/globe.svg",
         open: Box::new(move |window, cx| browser.update(cx, |this, cx| this.open_drawer_browser(window, cx))),
       },

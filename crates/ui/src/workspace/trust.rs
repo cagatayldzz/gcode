@@ -13,11 +13,11 @@ impl Workspace {
   /// Trusts the active project after the user confirms.
   pub(super) fn trust_project(&mut self, _: &TrustProject, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("trustOpenAProjectBeforeTrustingIt")), cx);
+      window.push_notification(crate::failure(tr("trustOpenProjectBefore")), cx);
       return;
     };
     if self.project_trusted(&root, cx) {
-      window.push_notification(Notification::info(tr("trustThisProjectIsAlreadyTrusted")), cx);
+      window.push_notification(Notification::info(tr("trustProjectAlready")), cx);
       return;
     }
     self.ask_to_trust(root, tr("commonRunItsCode"), |_, _, _| {}, window, cx);
@@ -43,8 +43,8 @@ impl Workspace {
       }
     }
     match result {
-      Ok(()) => window.push_notification(Notification::info(tr("trustThisProjectIsNoLongerTrusted")), cx),
-      Err(error) => window.push_notification(crate::failure(trf("trustCouldNotSaveTheTrustSettings", &[&error])), cx),
+      Ok(()) => window.push_notification(Notification::info(tr("trustProjectNoLonger")), cx),
+      Err(error) => window.push_notification(crate::failure(trf("trustSaveTrustFailed", &[&error])), cx),
     }
     cx.notify();
   }
@@ -58,7 +58,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     match permission {
-      Permission::Trust(root) => self.ask_to_trust(root, tr("trustStartAnAssistantInIt"), then, window, cx),
+      Permission::Trust(root) => self.ask_to_trust(root, tr("trustStartAssistant"), then, window, cx),
       Permission::FullAccess(root) => self.ask_full_access(root, then, window, cx),
     }
   }
@@ -81,7 +81,7 @@ impl Workspace {
         .items_center()
         .child(Icon::empty().path("icons/shield-off.svg").size_5().text_color(cx.theme().warning))
         .child(tr("trustAllowFullAccess"));
-      let body = trf("trustAgentsWithFullAccessRunCommands", &[&folder]);
+      let body = trf("trustAgentsFullAccess", &[&folder]);
       alert.centered_modal().title(title).description(body).confirm().ok_text(tr("trustAllowFullAccess2")).ok_variant(ButtonVariant::Danger).on_ok(
         move |_, window, cx| {
           workspace.update(cx, |this, cx| {
@@ -90,7 +90,7 @@ impl Workspace {
             match result {
               // The dialog closes first, so that what follows may open the next one.
               Ok(()) => this.after_dialog(then.clone(), window, cx),
-              Err(error) => window.push_notification(crate::failure(trf("trustCouldNotSaveTheTrustSettings", &[&error])), cx),
+              Err(error) => window.push_notification(crate::failure(trf("trustSaveTrustFailed", &[&error])), cx),
             }
           });
           true
@@ -129,7 +129,7 @@ impl Workspace {
           let key = Workspace::trust_key(&root);
           let result = this.settings.update(cx, |model, cx| model.change_trust(|trust| trust.trust(&key), cx));
           if let Err(error) = result {
-            window.push_notification(crate::failure(trf("trustCouldNotSaveTheTrustSettings", &[&error])), cx);
+            window.push_notification(crate::failure(trf("trustSaveTrustFailed", &[&error])), cx);
             return;
           }
           if this.projects.active.as_ref() == Some(&root) {
@@ -151,9 +151,9 @@ fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
   let rows = [
-    ("icons/terminal.svg", tr("trustTasksScriptsAndGitHooks")),
-    ("icons/code.svg", tr("trustLanguageServersFormattersAndConfiguredPrograms")),
-    ("icons/bot.svg", tr("trustTheInstructionsItGivesToAgents")),
+    ("icons/terminal.svg", tr("trustTasksScriptsGit")),
+    ("icons/code.svg", tr("trustLanguageServers")),
+    ("icons/bot.svg", tr("trustInstructionsGives")),
   ];
   let rows = rows.map(|(icon, label)| {
     h_flex().gap_2().items_center().child(Icon::empty().path(icon).size_4().flex_none().text_color(muted)).child(div().min_w_0().child(label))
@@ -171,7 +171,7 @@ fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
         .child(Icon::empty().path("icons/folder.svg").size_4().flex_none().text_color(muted))
         .child(div().min_w_0().truncate().font_family(cx.theme().mono_font_family.clone()).child(folder)),
     )
-    .child(div().child(trf("trustTrustingItLetsItPurposeWhich", &[&purpose])))
+    .child(div().child(trf("trustTrustingLets", &[&purpose])))
     .child(v_flex().gap_1p5().children(rows))
     .child(
       h_flex()
@@ -184,7 +184,7 @@ fn trust_details(folder: SharedString, purpose: &'static str, cx: &App) -> Div {
         .border_color(cx.theme().warning.opacity(0.4))
         .bg(cx.theme().warning.opacity(0.1))
         .child(Icon::empty().path("icons/triangle-alert.svg").size_4().flex_none().text_color(cx.theme().warning))
-        .child(div().flex_1().min_w_0().text_xs().child(tr("trustAProjectYouDidNotWrite"))),
+        .child(div().flex_1().min_w_0().text_xs().child(tr("trustProjectNotWrite"))),
     )
-    .child(div().text_xs().text_color(muted).child(tr("trustGitUsesYourConnectedAccountFor")))
+    .child(div().text_xs().text_color(muted).child(tr("trustGitUsesConnected")))
 }

@@ -21,7 +21,7 @@ impl Workspace {
   /// Reads the project's files off the interface thread and lists their tests.
   pub(super) fn show_project_tests(&mut self, _: &crate::ShowProjectTests, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info(tr("projectTestsOpenAProjectToSeeIts")), cx);
+      window.push_notification(Notification::info(tr("projectTestsOpenProject")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -60,7 +60,7 @@ impl Workspace {
     });
     match found {
       Some((script, root)) => self.run_script(root, script, false, window, cx),
-      None => window.push_notification(Notification::info(tr("projectTestsPutTheCursorInATest")), cx),
+      None => window.push_notification(Notification::info(tr("projectTestsPutCursor")), cx),
     }
   }
 }

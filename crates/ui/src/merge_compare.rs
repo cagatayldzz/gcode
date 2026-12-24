@@ -22,8 +22,8 @@ pub(crate) struct MergeCompare {
 fn lines(text: Option<&str>, binary: bool) -> Lines {
   Rc::new(match text {
     Some(text) => text.lines().map(|line| line.to_owned().into()).collect(),
-    None if binary => vec![tr("mergeCompareBinaryFileChooseOneSideWhole").into()],
-    None => vec![tr("mergeCompareThisSideHasNoSuchFile").into()],
+    None if binary => vec![tr("mergeCompareBinaryFile").into()],
+    None => vec![tr("mergeCompareSideNoSuch").into()],
   })
 }
 
@@ -34,9 +34,9 @@ impl MergeCompare {
     let result = ws_git::workdir_file(root, Path::new(file)).and_then(|path| std::fs::read_to_string(path).ok());
     let left = result.as_deref().map_or(0, ws_git::unresolved_conflicts);
     let result_title = match left {
-      0 => tr("mergeCompareResultNoConflictMarkers").to_owned(),
-      1 => tr("mergeCompareResult1UnresolvedConflict").to_owned(),
-      count => trf("mergeCompareResultCountUnresolvedConflicts", &[&count]),
+      0 => tr("mergeCompareResultNo").to_owned(),
+      1 => tr("mergeCompareResult1").to_owned(),
+      count => trf("mergeCompareResultCount", &[&count]),
     };
     Ok(Self {
       panes: [

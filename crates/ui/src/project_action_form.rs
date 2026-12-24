@@ -125,7 +125,7 @@ impl ActionForm {
     let name = self.name.read(cx).value().trim().to_string();
     let command = self.command.read(cx).value().trim().to_string();
     if name.is_empty() || command.is_empty() {
-      window.push_notification(crate::failure(tr("projectActionFormAnActionNeedsANameAnd")), cx);
+      window.push_notification(crate::failure(tr("actionFormActionNeeds")), cx);
       return;
     }
     cx.emit(ActionSaved(ProjectAction { name, icon: self.icon.clone(), command, right: self.right }));
@@ -136,7 +136,7 @@ impl ActionForm {
   fn place_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let form = cx.entity();
     let segments = vec![
-      Segment { label: tr("projectActionFormBottom"), icon: "icons/panel-bottom.svg" },
+      Segment { label: tr("actionFormBottom"), icon: "icons/panel-bottom.svg" },
       Segment { label: tr("commonRight"), icon: "icons/panel-right.svg" },
     ];
     let pick: PickSegment = Rc::new(move |position, cx| {
@@ -189,7 +189,7 @@ impl Render for ActionForm {
     let note = |text: &'static str| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
     v_flex()
       .gap_3()
-      .child(note(tr("projectActionFormACommandOfThisProjectRun")))
+      .child(note(tr("actionFormCommandProject")))
       .child(
         field(tr("commonName"))
           .child(h_flex().gap_2().child(self.icon_picker(cx)).child(div().flex_1().child(crate::components::soft_input(&self.name, cx)))),
@@ -198,13 +198,13 @@ impl Render for ActionForm {
         field(tr("commonCommand"))
           .child(
             Select::new(&self.script)
-              .placeholder(tr("projectActionFormChooseFromTheProjectsScripts"))
-              .search_placeholder(tr("projectActionFormSearchScripts"))
+              .placeholder(tr("actionFormChooseProjects"))
+              .search_placeholder(tr("actionFormSearchScripts"))
               .disabled(self.scripts.is_empty()),
           )
           .child(crate::components::soft_textarea(&self.command, cx)),
       )
-      .child(field(tr("projectActionFormOpenIn")).child(self.place_picker(cx)))
+      .child(field(tr("actionFormOpen")).child(self.place_picker(cx)))
       .child(
         h_flex()
           .justify_end()
@@ -214,7 +214,7 @@ impl Render for ActionForm {
             Button::new("action-save")
               .small()
               .primary()
-              .label(tr("projectActionFormSaveAction"))
+              .label(tr("actionFormSaveAction"))
               .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
           ),
       )

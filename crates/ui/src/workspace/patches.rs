@@ -39,7 +39,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("commonOpenAGitProjectFirst")), cx);
+      window.push_notification(crate::failure(tr("commonOpenGitProject")), cx);
       return;
     };
     let folder = root.clone();
@@ -69,8 +69,8 @@ impl Workspace {
                       let Ok(Ok(Some(destination))) = selected.await else { return };
                       let written = cx.background_spawn(async move { std::fs::write(destination, patch) }).await;
                       let _ = cx.update(|window, cx| match written {
-                        Ok(()) => window.push_notification(Notification::success(tr("patchesThePatchWasSaved")), cx),
-                        Err(error) => window.push_notification(crate::failure(trf("patchesCouldNotWriteThePatchError", &[&error])), cx),
+                        Ok(()) => window.push_notification(Notification::success(tr("patchesPatchSaved")), cx),
+                        Err(error) => window.push_notification(crate::failure(trf("patchesWritePatchFailed", &[&error])), cx),
                       });
                     })
                     .detach();
@@ -87,7 +87,7 @@ impl Workspace {
   /// Pick a patch file, show what it would change and whether it fits, and apply it only on the button.
   pub(super) fn import_patch(&mut self, _: &crate::ApplyPatch, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("commonOpenAGitProjectFirst")), cx);
+      window.push_notification(crate::failure(tr("commonOpenGitProject")), cx);
       return;
     };
     let picked =
@@ -121,13 +121,13 @@ impl Workspace {
       dialog.centered_modal().title(tr("patchesApplyPatch")).width(crate::components::MODAL_WIDE).p_5().child(
         v_flex().gap_3().child(view).children(preview.problem.clone().map(|problem| Label::new(problem).text_color(danger))).child(
           h_flex().justify_end().child(
-            Button::new("apply-patch").primary().label(tr("patchesApplyToWorkingTree")).disabled(preview.problem.is_some()).on_click(
+            Button::new("apply-patch").primary().label(tr("patchesApplyWorking")).disabled(preview.problem.is_some()).on_click(
               move |_, window, cx| {
                 window.close_dialog(cx);
                 let result = ws_git::apply_patch(&root, &file, &checked.text);
                 let _ = workspace.update(cx, |this, cx| {
                   match result {
-                    Ok(()) => window.push_notification(Notification::success(tr("patchesThePatchWasAppliedNothingWas")), cx),
+                    Ok(()) => window.push_notification(Notification::success(tr("patchesPatchApplied")), cx),
                     Err(error) => window.push_notification(crate::failure(error), cx),
                   }
                   this.refresh_after_change(cx);
@@ -144,11 +144,11 @@ impl Workspace {
   pub(super) fn copy_permalink(&mut self, _: &crate::CopyPermalink, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     let Some((path, first, last, buffer)) = editor.read(cx).selected_lines(cx) else {
-      window.push_notification(Notification::info(tr("patchesOpenATextFileAndSelect")), cx);
+      window.push_notification(Notification::info(tr("patchesOpenTextFile")), cx);
       return;
     };
     let Some(web) = self.web_repository(cx) else {
-      window.push_notification(crate::failure(tr("commonThisProjectHasNoRemoteOn")), cx);
+      window.push_notification(crate::failure(tr("commonProjectNoRemote")), cx);
       return;
     };
     // The line numbers come from the live buffer, so the link is checked against the buffer and not only against the file on disk.
@@ -157,7 +157,7 @@ impl Workspace {
         cx.write_to_clipboard(ClipboardItem::new_string(ws_hosting::permalink(&web, &source.commit, &source.file, first, last)));
         match source.warning {
           Some(warning) => window.push_notification(Notification::warning(trf("patchesLinkCopiedWarning", &[&warning])), cx),
-          None => window.push_notification(Notification::success(tr("patchesLinkCopied")), cx),
+          None => window.push_notification(Notification::success(tr("reviewCopiedLink")), cx),
         }
       }
       Err(error) => window.push_notification(crate::failure(error), cx),

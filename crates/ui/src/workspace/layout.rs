@@ -44,7 +44,7 @@ impl Workspace {
       self.app_settings = None;
       // Focus must not stay in a part that is no longer drawn.
       self.focus_handle.focus(window, cx);
-      window.push_notification(Notification::info(tr("layoutZenModePressTheSameShortcut")), cx);
+      window.push_notification(Notification::info(tr("layoutZenModePressSame")), cx);
     }
     cx.notify();
   }
@@ -76,7 +76,7 @@ impl Workspace {
   /// Show the terminals at a side, with the sidebar.
   fn dock_terminal(&mut self, place: TerminalPlace, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {
-      window.push_notification(Notification::info(tr("commonOpenAProjectToShowIts")), cx);
+      window.push_notification(Notification::info(tr("commonOpenProjectShow")), cx);
       return;
     }
     self.sidebar_visible = true;

@@ -339,7 +339,7 @@ impl Chat {
     let held = !self.conversation.working;
     let interjects = self.can_interject();
     let later = self.later.iter().enumerate().map(|(at, message)| {
-      let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("composerRemoveFromQueue")).on_click(cx.listener(move |this, _, _, cx| {
+      let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("composerRemoveQueue")).on_click(cx.listener(move |this, _, _, cx| {
         if at < this.later.len() {
           this.later.remove(at);
         }
@@ -359,7 +359,7 @@ impl Chat {
             .ghost()
             .xsmall()
             .icon(Icon::new(IconName::ArrowUp).text_color(cx.theme().muted_foreground))
-            .tooltip(tr("composerSendNowInterruptingTheCurrentStep"))
+            .tooltip(tr("composerSendNow"))
             .on_click(cx.listener(move |this, _, _, cx| this.send_now(at, cx)))
         })
       };

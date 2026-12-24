@@ -261,7 +261,7 @@ impl UsageView {
             .xsmall()
             .outline()
             .label(tr("agentAccountsUse"))
-            .tooltip(tr("usageWindowStartNewConversations"))
+            .tooltip(tr("usageWindowStartNew"))
             .on_click(cx.listener(move |_, _, window, cx| {
               workspace.update(cx, |this, cx| this.use_account(agent.clone(), account.clone(), window, cx));
               cx.notify();
@@ -278,8 +278,8 @@ impl UsageView {
         };
         let usage = match self.limits.get(&(assistant.id.clone(), assistant.account.clone()))? {
           Answer::Said(usage) => usage,
-          Answer::Waiting => return Some(card.child(note("waiting", tr("usageWindowReadingTheLimits")))),
-          Answer::Silent => return Some(card.child(note("silent", tr("usageWindowItGaveNoLimitsForThis")))),
+          Answer::Waiting => return Some(card.child(note("waiting", tr("usageWindowReadingLimits")))),
+          Answer::Silent => return Some(card.child(note("silent", tr("usageWindowGaveNo")))),
         };
         let color = self.look(assistant.agent, cx).2;
         let windows = [
@@ -296,9 +296,9 @@ impl UsageView {
       })
       .collect();
     if cards.is_empty() {
-      return div().py_6().text_color(palette.text_secondary).child(tr("usageWindowNoAssistantHasToldItsLimits")).into_any_element();
+      return div().py_6().text_color(palette.text_secondary).child(tr("usageWindowNoAssistant")).into_any_element();
     }
-    let note = tr("usageWindowTheMarkOnABarIs");
+    let note = tr("usageWindowMarkBar");
     v_flex().gap_2().children(cards).child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)).into_any_element()
   }
 
@@ -313,7 +313,7 @@ impl UsageView {
         .justify_center()
         .text_color(muted)
         .child(Spinner::new())
-        .child(tr("usageWindowReadingTheSessionLogs"))
+        .child(tr("usageWindowReadingSession"))
         .into_any_element();
     }
     let report = &self.report;
@@ -341,9 +341,9 @@ impl UsageView {
       .child(stat(tr("usageWindowCachedInput"), short(total.tokens.cache_read)))
       .child(stat(tr("commonOutput"), short(total.tokens.output)))
       .child(stat(tr("usageWindowCacheSavings"), money(total.cost.saved)));
-    let mut note = tr("usageWindowReadFromTheSessionLogsOn").to_string();
+    let mut note = tr("usageWindowReadSession").to_string();
     if total.unpriced > 0 {
-      note.push_str(&trf("usageWindowTokensOfModelsWithoutAListed", &[&short(total.unpriced)]));
+      note.push_str(&trf("usageWindowTokensModels", &[&short(total.unpriced)]));
     }
     v_flex()
       .gap_3()
@@ -395,12 +395,12 @@ impl UsageView {
         .child(Icon::empty().path(icon).size_3())
         .child(name)
         .child(div().font_weight(FontWeight::SEMIBOLD).child(said(value(sum))))
-        .child(div().text_color(muted).child(trf("usageWindowShare1Sessions", &[&format_args!("{:.1}", share), &sum.sessions()])))
+        .child(div().text_color(muted).child(trf("usageWindowShare1", &[&format_args!("{:.1}", share), &sum.sessions()])))
     });
     let title = match (money_page, count == 24 && DAYS[self.period] == 1) {
       (true, true) => tr("usageWindowCostByHour"),
       (true, false) => tr("usageWindowCostByDay"),
-      (false, true) => tr("usageWindowTokensByHour"),
+      (false, true) => tr("usageWindowTokensHour"),
       (false, false) => tr("usageWindowTokensByDay"),
     };
     v_flex()
@@ -466,7 +466,7 @@ impl UsageView {
     });
     v_flex()
       .gap_2()
-      .child(div().font_weight(FontWeight::SEMIBOLD).child(if money_page { tr("usageWindowCostByKind") } else { tr("usageWindowTokensByKind") }))
+      .child(div().font_weight(FontWeight::SEMIBOLD).child(if money_page { tr("usageWindowCostByKind") } else { tr("usageWindowTokensKind") }))
       .child(h_flex().h_2().rounded_full().overflow_hidden().bg(palette.surface_alt).children(bar))
       .child(h_flex().flex_wrap().gap_4().text_size(FONT_SIZE_SM).children(legend))
   }
@@ -551,7 +551,7 @@ impl UsageView {
           .text_size(FONT_SIZE_SM)
           .text_color(muted),
       )
-      .when(lines.is_empty(), |table| table.child(div().py_3().text_color(muted).child(tr("usageWindowNothingWasUsedInThisPeriod"))))
+      .when(lines.is_empty(), |table| table.child(div().py_3().text_color(muted).child(tr("usageWindowNothingUsed"))))
       .children(lines)
   }
 }
@@ -615,9 +615,9 @@ fn limit_row(
   };
   let when = again.map(crate::chat::remaining).or_else(|| said.map(|text| trf("usageWindowResetsText", &[&text]))).unwrap_or_default();
   let pace = SharedString::from(match (passed, ahead) {
-    (None, _) => tr("usageWindowWhenItStartsAgainIsNot"),
-    (Some(_), true) => tr("usageWindowAheadOfAnEvenPace"),
-    (Some(_), false) => tr("usageWindowWithinAnEvenPace"),
+    (None, _) => tr("usageWindowWhenStarts"),
+    (Some(_), true) => tr("usageWindowAheadEven"),
+    (Some(_), false) => tr("usageWindowWithinEven"),
   });
   h_flex()
     .id(id)

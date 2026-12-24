@@ -87,8 +87,8 @@ impl Chat {
     let holder = if waiting.holder.is_empty() { tr("editQueueAnotherConversation").to_string() } else { format!("\"{}\"", waiting.holder) };
     Some(
       Self::request_card(cx)
-        .child(Label::new(trf("editQueueWaitingForItsTurnOnFile", &[&file])).font_weight(FontWeight::SEMIBOLD))
-        .child(div().text_xs().text_color(cx.theme().muted_foreground).child(trf("editQueueHolderIsChangingItTheWork", &[&holder])))
+        .child(Label::new(trf("editQueueWaitingTurn", &[&file])).font_weight(FontWeight::SEMIBOLD))
+        .child(div().text_xs().text_color(cx.theme().muted_foreground).child(trf("editQueueHolderChanging", &[&holder])))
         .into_any_element(),
     )
   }

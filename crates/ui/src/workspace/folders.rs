@@ -46,9 +46,9 @@ impl FolderState {
 /// The words beside a folder's heading: the branch, then how much changed (`None` when that could not be read).
 fn describe(branch: &str, changed: Option<usize>) -> String {
   match changed {
-    None => trf("foldersBranchStatusUnreadable", &[&branch]),
+    None => trf("foldersBranchStatus", &[&branch]),
     Some(0) => branch.to_owned(),
-    Some(count) => trf("foldersBranchCountChanged", &[&branch, &count]),
+    Some(count) => trf("foldersBranchCount", &[&branch, &count]),
   }
 }
 
@@ -93,7 +93,7 @@ impl Workspace {
   /// Asks for folders and shows them beside the open project.
   pub(super) fn add_folder_to_window(&mut self, _: &crate::AddFolderToWindow, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info(tr("foldersOpenAProjectToAddA")), cx);
+      window.push_notification(Notification::info(tr("foldersOpenProjectAdd")), cx);
       return;
     };
     let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: true, prompt: Some(tr("commonAdd").into()) });

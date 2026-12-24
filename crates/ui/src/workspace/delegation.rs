@@ -25,13 +25,13 @@ impl Workspace {
     if let Some(composer) = &mut self.composer {
       composer.parent = Some(id);
     }
-    window.push_notification(gpui_kit::component::notification::Notification::info(tr("delegationWriteTheTaskItRunsBeside")), cx);
+    window.push_notification(gpui_kit::component::notification::Notification::info(tr("delegationWriteTask")), cx);
   }
 
   /// Makes the copy a task works in, as the files of its parent are now, and then starts it or puts it in line.
   pub(super) fn delegate(&mut self, mut task: Conversation, parent: String, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let Some(from) = self.chat_by_id(&parent, cx) else {
-      window.push_notification(crate::failure(tr("delegationTheThreadThisTaskCameFrom")), cx);
+      window.push_notification(crate::failure(tr("delegationThreadTask")), cx);
       return;
     };
     let folder = from.read(cx).conversation.folder.clone();
@@ -59,7 +59,7 @@ impl Workspace {
           chat.update(cx, |chat, cx| chat.changed(cx));
           this.start_waiting_tasks(cx);
         }
-        Err(error) => window.push_notification(crate::failure(trf("delegationTheTaskWasNotDelegatedError", &[&error])), cx),
+        Err(error) => window.push_notification(crate::failure(trf("delegationTaskNot", &[&error])), cx),
       });
     })
     .detach();
@@ -108,7 +108,7 @@ impl Workspace {
         let unfinished = waiting || chat.conversation.working;
         chat.conversation.reported |= unfinished;
         if waiting {
-          chat.conversation.items.push(Item::Notice { text: tr("delegationStoppedBeforeItStarted").into() });
+          chat.conversation.items.push(Item::Notice { text: tr("delegationStoppedBefore").into() });
           chat.changed(cx);
         } else if chat.conversation.working {
           chat.stop(cx);

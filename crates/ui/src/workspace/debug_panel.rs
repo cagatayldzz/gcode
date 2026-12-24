@@ -54,7 +54,7 @@ impl Workspace {
     let paused = matches!(debugging.status, Status::Paused(_));
     let running = debugging.status == Status::Running;
     let status: SharedString = match &debugging.status {
-      Status::Preparing => tr("debugPanelBuildingAndStarting").into(),
+      Status::Preparing => tr("debugPanelBuildingStarting").into(),
       Status::Running => tr("commonRunning").into(),
       Status::Paused(reason) => trf("debugPanelPausedReason", &[&reason]).into(),
       Status::Ended(message) => message.clone(),
@@ -75,8 +75,8 @@ impl Workspace {
       })
       .child(self.debug_button("debug-over", "icons/redo-dot.svg", tr("debugPanelStepOverF10"), paused, Box::new(crate::DebugStepOver)))
       .child(self.debug_button("debug-into", "icons/arrow-down-to-dot.svg", tr("debugPanelStepIntoF11"), paused, Box::new(crate::DebugStepInto)))
-      .child(self.debug_button("debug-out", "icons/arrow-up-from-dot.svg", tr("debugPanelStepOutShiftF11"), paused, Box::new(crate::DebugStepOut)))
-      .child(self.debug_button("debug-stop", "icons/x.svg", tr("debugPanelStopAndCloseShiftF5"), true, Box::new(crate::DebugStop)));
+      .child(self.debug_button("debug-out", "icons/arrow-up-from-dot.svg", tr("debugPanelStepOutShift"), paused, Box::new(crate::DebugStepOut)))
+      .child(self.debug_button("debug-stop", "icons/x.svg", tr("debugPanelStopClose"), true, Box::new(crate::DebugStop)));
     let mut stack = v_flex().id("debug-stack").size_full().overflow_y_scrollbar();
     for frame in &debugging.frames {
       let id = frame.id;

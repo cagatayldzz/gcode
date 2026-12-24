@@ -39,7 +39,7 @@ impl EditorPanel {
         .cursor_pointer()
         .icon(IconName::TriangleAlert)
         .label(trf("viewErrorsWarnings", &[&errors, &warnings]))
-        .tooltip(trf("viewErrorsErrorsWarningsWarnings", &[&errors, &warnings]))
+        .tooltip(trf("viewErrorsErrors", &[&errors, &warnings]))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleProblems), cx))
     })
   }
@@ -81,7 +81,7 @@ impl EditorPanel {
     let preview = self.files.get(&path).filter(|_| shown).map(|file| {
       let text = file.state.read(cx).text();
       if text.len() > markdown_safety::PREVIEW_LIMIT {
-        let note = tr("viewThisDocumentIsTooLargeTo");
+        let note = tr("viewDocumentTooLarge");
         return Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child(note))).into_any_element();
       }
       let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -218,7 +218,7 @@ impl Render for EditorPanel {
             EmptyHeader::new()
               .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::new(IconName::File)))
               .title(EmptyTitle::new().child(tr("viewNoFileOpen")))
-              .description(EmptyDescription::new().child(tr("viewChooseAFileInTheExplorer"))),
+              .description(EmptyDescription::new().child(tr("viewChooseFileExplorer"))),
           )
           .into_any_element(),
         Some(path) => {

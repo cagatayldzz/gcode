@@ -79,17 +79,17 @@ impl Workspace {
     let composer_model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearchModels")));
     let composer_input = cx.new(|cx| {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
-      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("commonAskAnythingFilesSkillsCommands"))
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("commonAskAnythingFiles"))
     });
-    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructBranchNameOptional")));
+    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructBranchName")));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSearchSessions")));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructFindAProject")));
     let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr(COMMIT_PLACEHOLDER)));
-    let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFindOrCreateABranch")));
+    let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFindOrCreate")));
     let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFilter")));
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
-    let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSelectBranchToCompare")));
+    let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSelectBranch")));
     let mut this = Self {
       projects,
       profile,

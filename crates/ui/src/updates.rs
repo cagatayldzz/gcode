@@ -335,14 +335,14 @@ impl Render for UpdatePanel {
     };
     let row = || h_flex().gap_3().items_center().flex_wrap();
     if !UPDATES_ENABLED && !ws_simulations::is_active(cx) {
-      return caption(tr("updatesUpdatesAreAvailableInReleaseBuilds").to_string()).into_any_element();
+      return caption(tr("updatesUpdatesAvailable").to_string()).into_any_element();
     }
     match update {
       AppUpdate::Idle => row()
-        .child(caption(trf("updatesVersionAppVersionNotCheckedYet", &[&APP_VERSION])))
+        .child(caption(trf("updatesVersionApp", &[&APP_VERSION])))
         .child(action("check-update", tr("updatesCheckForUpdates"), false, SettingsModel::check_update))
         .into_any_element(),
-      AppUpdate::Checking => row().child(Spinner::new().small()).child(Label::new(tr("updatesCheckingForUpdates"))).into_any_element(),
+      AppUpdate::Checking => row().child(Spinner::new().small()).child(Label::new(tr("updatesCheckingUpdates"))).into_any_element(),
       AppUpdate::UpToDate => row()
         .child(Label::new(trf("updatesIsUpToDate", &[&ws_product::NAME])).font_weight(FontWeight::SEMIBOLD))
         .child(caption(match checked {
@@ -359,7 +359,7 @@ impl Render for UpdatePanel {
           .child(
             row()
               .child(Label::new(trf("updatesIsAvailable", &[&ws_product::NAME, &release.version])).font_weight(FontWeight::SEMIBOLD))
-              .child(caption(trf("updatesYouHaveAppVersion", &[&APP_VERSION])))
+              .child(caption(trf("updatesAppVersion", &[&APP_VERSION])))
               .when(!url.is_empty(), |line| {
                 line.child(Button::new("release-page").ghost().small().label(tr("updatesViewOnGithub")).on_click(move |_, _, cx| cx.open_url(&url)))
               })
@@ -383,12 +383,12 @@ impl Render for UpdatePanel {
         .child(Spinner::new().small())
         .child(Label::new(match stage {
           Stage::Downloading => trf("updatesDownloading", &[&ws_product::NAME, &release.version]),
-          Stage::Verifying => tr("updatesVerifyingTheDownload").to_string(),
+          Stage::Verifying => tr("updatesVerifyingDownload").to_string(),
         }))
         .into_any_element(),
       AppUpdate::Ready(release) => row()
         .child(Label::new(trf("updatesIsReady", &[&ws_product::NAME, &release.version])).font_weight(FontWeight::SEMIBOLD))
-        .child(caption(tr("updatesVerifiedChecksumCodeSignatureAndDeveloper").to_string()))
+        .child(caption(tr("updatesVerifiedChecksum").to_string()))
         .child(action("restart-update", tr("updatesRestartToUpdate"), true, SettingsModel::restart_to_update))
         .into_any_element(),
       AppUpdate::Failed(message) => v_flex()

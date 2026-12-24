@@ -169,7 +169,7 @@ impl EditorPanel {
     let label = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == family).map_or(family, |adapter| adapter.label);
     let family = family.to_owned();
     window.push_notification(
-      Notification::info(trf("problemsTheLabelLanguageServerIsOff", &[&label]))
+      Notification::info(trf("problemsLabelLanguage", &[&label]))
         .title(tr("problemsLanguageServer"))
         .action(move |_, _, _| {
           let (store, family) = (store.clone(), family.clone());
@@ -192,7 +192,7 @@ impl EditorPanel {
     let (session, mut updates) = match Session::start(server) {
       Ok(started) => started,
       Err(error) => {
-        window.push_notification(crate::failure(trf("problemsCouldNotStartTheLanguageServer", &[&error])), cx);
+        window.push_notification(crate::failure(trf("problemsStartLanguageFailed", &[&error])), cx);
         return None;
       }
     };
@@ -272,13 +272,13 @@ impl EditorPanel {
     if !started {
       let install = ws_language::ADAPTERS.iter().find(|adapter| adapter.family == server.family).map(|adapter| adapter.install).unwrap_or_default();
       // The server's own sentence often ends with a full stop already, and the message adds its own.
-      let reason = if detail.is_empty() { tr("problemsItStoppedRightAfterItWas").to_string() } else { detail.trim_end_matches('.').to_string() };
+      let reason = if detail.is_empty() { tr("problemsStoppedRight").to_string() } else { detail.trim_end_matches('.').to_string() };
       // A program that is simply not installed gets a short sentence with the fix, not the toolchain's own long error.
       let missing = ["Unknown binary", "not found", "No such file"].iter().any(|marker| reason.contains(marker));
       let message = if missing && !install.is_empty() {
-        trf("problemsTheLanguageServerIsNotInstalled", &[&server.family, &install])
+        trf("problemsLanguageServerNot", &[&server.family, &install])
       } else {
-        trf("problemsTheLanguageServerCouldNotStart", &[&server.family, &reason, &install])
+        trf("problemsLanguageServerFailed", &[&server.family, &reason, &install])
       };
       window.push_notification(crate::failure(message), cx);
       return None;
@@ -287,12 +287,12 @@ impl EditorPanel {
     match wait {
       Some(wait) => {
         window.push_notification(
-          crate::failure(trf("problemsTheLanguageServerDisconnectedRestartingIt", &[&server.family, &format_args!("{:.1}", wait.as_secs_f32())])),
+          crate::failure(trf("problemsLanguageServerDisconnected", &[&server.family, &format_args!("{:.1}", wait.as_secs_f32())])),
           cx,
         );
       }
       None => {
-        window.push_notification(crate::failure(trf("problemsTheLanguageServerStoppedAgainAnd", &[&server.family])), cx);
+        window.push_notification(crate::failure(trf("problemsLanguageServerStopped", &[&server.family])), cx);
       }
     }
     wait

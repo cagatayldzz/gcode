@@ -139,23 +139,23 @@ impl Page {
   /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
-      Self::General => tr("settingsWindowLanguageAndNotifications").into(),
-      Self::Shortcuts => tr("settingsWindowEveryCommandWithAKeyAs").into(),
-      Self::Appearance => tr("settingsWindowThemeColorsAndFontsOfThe").into(),
-      Self::Editor => tr("settingsWindowHowFilesAreSavedAndShown").into(),
-      Self::Terminal => tr("settingsWindowWhatNewTerminalsRecordAndHow").into(),
-      Self::Commits => tr("settingsWindowHowCommitMessagesAreCheckedAnd").into(),
-      Self::LanguageServers => tr("settingsWindowTheProgramsThatFindErrorsComplete").into(),
-      Self::ProjectsFolder => tr("settingsWindowWhereNewAndClonedProjectsAre").into(),
-      Self::Profiles => tr("settingsWindowEachProfileKeepsItsOwnProjects").into(),
-      Self::Agents => tr("settingsWindowTheCodingAgentsYouUseAnd").into(),
-      Self::AgentAccounts => tr("settingsWindowTheSignInsOfYourAgents").into(),
-      Self::Accounts => trf("settingsWindowAConnectedAccountLetsListYour", &[&ws_product::NAME]),
-      Self::Secrets => tr("settingsWindowPasswordsAndKeysSharedByEvery").into(),
-      Self::Trust => tr("settingsWindowTheProjectsYouTrustToRun").into(),
-      Self::Backup => tr("settingsWindowBackUpYourSettingsProjectsAccounts").into(),
-      Self::Experimental => tr("settingsWindowNewFeaturesThatAreNotSettled").into(),
-      Self::About => trf("settingsWindowTheVersionOfItsUpdatesWhere", &[&ws_product::NAME]),
+      Self::General => tr("settingsLanguageNotifications").into(),
+      Self::Shortcuts => tr("settingsEveryCommand").into(),
+      Self::Appearance => tr("settingsThemeColors").into(),
+      Self::Editor => tr("settingsHowFilesSaved").into(),
+      Self::Terminal => tr("settingsNewTerminals").into(),
+      Self::Commits => tr("settingsHowCommit").into(),
+      Self::LanguageServers => tr("settingsProgramsFind").into(),
+      Self::ProjectsFolder => tr("settingsWhereNewCloned").into(),
+      Self::Profiles => tr("settingsEachProfile").into(),
+      Self::Agents => tr("settingsCodingAgents").into(),
+      Self::AgentAccounts => tr("settingsSignInsAgents").into(),
+      Self::Accounts => trf("settingsConnectedAccount", &[&ws_product::NAME]),
+      Self::Secrets => tr("settingsPasswordsKeys").into(),
+      Self::Trust => tr("settingsProjectsTrust").into(),
+      Self::Backup => tr("settingsBackUpSettings").into(),
+      Self::Experimental => tr("settingsNewFeaturesNot").into(),
+      Self::About => trf("settingsVersionUpdates", &[&ws_product::NAME]),
     }
   }
 
@@ -403,7 +403,7 @@ impl SettingsWindow {
           .min_h_0()
           .overflow_y_scroll()
           .child(list)
-          .when(!any, |column| column.child(div().px_6().py_2().text_color(palette.text_secondary).child(tr("settingsWindowNoSettingsMatch")))),
+          .when(!any, |column| column.child(div().px_6().py_2().text_color(palette.text_secondary).child(tr("settingsNoSettings")))),
       )
   }
 
@@ -615,10 +615,10 @@ impl SettingsWindow {
     card(
       &palette,
       vec![
-        row(tr("settingsWindowProjectsFolder"), tr("settingsWindowNewAndClonedProjectsAreCreated"), folder, &palette),
+        row(tr("settingsProjectsFolder"), tr("settingsNewCloned"), folder, &palette),
         row(
-          tr("settingsWindowAddEveryProjectInTheFolder"),
-          tr("settingsWindowAddsEveryGitRepositoryDirectlyInside"),
+          tr("settingsAddEvery"),
+          tr("settingsAddsEveryGit"),
           Button::new("add-all-projects")
             .label(tr("settingsWindowAddAll"))
             .small()
@@ -640,16 +640,16 @@ impl SettingsWindow {
       &palette,
       vec![
         plain_row(tr("commonVersion"), value(env!("CARGO_PKG_VERSION").into()), &palette),
-        plain_row(tr("settingsWindowDataFolder"), value(display_path(&ws_storage::data_dir())), &palette),
+        plain_row(tr("settingsDataFolder"), value(display_path(&ws_storage::data_dir())), &palette),
       ],
     );
     let launch_check = card(
       &palette,
       vec![row(
-        tr("settingsWindowCheckForUpdatesOnLaunch"),
-        trf("settingsWindowAsksGithubApiGithubComFor", &[&ws_product::NAME]),
+        tr("settingsCheckUpdates"),
+        trf("settingsAsksGithubApi", &[&ws_product::NAME]),
         Switch::new("check-updates")
-          .accessibility_label(tr("settingsWindowCheckForUpdatesOnLaunch"))
+          .accessibility_label(tr("settingsCheckUpdates"))
           .checked(checking)
           .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.check_updates = *value)),
         &palette,
@@ -678,7 +678,7 @@ impl SettingsWindow {
           link("link-releases", tr("settingsWindowReleases"), format!("{base}/releases")),
           link("link-issues", tr("commonIssues"), format!("{base}/issues")),
           plain_row(
-            tr("settingsWindowReportAProblemOrSuggestSomething"),
+            tr("settingsReportProblem"),
             Button::new("send-feedback").label(tr("commonSendFeedback")).small().on_click(|_, _, cx| cx.dispatch_action(&crate::SendFeedback)),
             &palette,
           ),
@@ -783,7 +783,7 @@ impl SettingsWindow {
     restore(&mut restored);
     let store = self.store.clone();
     (restored != current).then(|| {
-      Button::new("settings-restore").small().outline().label(tr("settingsWindowRestoreDefaults")).on_click(move |_, _, cx| store.update(cx, restore))
+      Button::new("settings-restore").small().outline().label(tr("settingsRestoreDefaults")).on_click(move |_, _, cx| store.update(cx, restore))
     })
   }
 

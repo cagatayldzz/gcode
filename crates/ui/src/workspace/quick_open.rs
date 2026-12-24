@@ -15,7 +15,7 @@ impl Workspace {
   /// Open the file picker against the active project's path index.
   pub fn go_to_file(&mut self, _: &GoToFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info(tr("quickOpenOpenAProjectToGoTo")), cx);
+      window.push_notification(Notification::info(tr("quickOpenOpenProjectGo")), cx);
       return;
     };
     let folders = self.added_folders().to_vec();

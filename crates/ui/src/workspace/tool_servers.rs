@@ -72,7 +72,7 @@ impl Workspace {
     let (name, signature) = (server.name.clone(), server.signature());
     let saved = self.settings.update(cx, |model, cx| model.change_trust(|trust| trust.set_tool_approved(&key, &name, &signature, approved), cx));
     if let Err(error) = saved {
-      window.push_notification(crate::failure(trf("toolServersTheApprovalWasNotSavedError", &[&error])), cx);
+      window.push_notification(crate::failure(trf("toolServersApprovalNot", &[&error])), cx);
     }
   }
 
@@ -80,7 +80,7 @@ impl Workspace {
   fn edit_settings_file(&mut self, path: PathBuf, start: &str, window: &mut Window, cx: &mut Context<Self>) {
     if !path.exists() {
       if let Err(error) = std::fs::write(&path, start) {
-        window.push_notification(crate::failure(trf("toolServersCouldNotBeMadeError", &[&path.display(), &error])), cx);
+        window.push_notification(crate::failure(trf("commonCreateFailed", &[&path.display(), &error])), cx);
         return;
       }
     }

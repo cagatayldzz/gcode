@@ -9,13 +9,13 @@ impl Workspace {
   pub(crate) fn insert_snippet(&mut self, _: &crate::InsertSnippet, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     let Some(language) = editor.read(cx).snippet_language() else {
-      window.push_notification(Notification::info(tr("snippetsOpenATextFileToInsert")), cx);
+      window.push_notification(Notification::info(tr("snippetsOpenTextFile")), cx);
       return;
     };
     let file = self.settings.read(cx).profile.preferences_path().with_file_name("snippets.json");
     let snippets = match ws_index::snippets::snippets_for(language, &file) {
       Ok(snippets) if snippets.is_empty() => {
-        window.push_notification(Notification::info(trf("snippetsNoSnippetsForThisLanguageAdd", &[&file.display()])), cx);
+        window.push_notification(Notification::info(trf("snippetsNoSnippets", &[&file.display()])), cx);
         return;
       }
       Ok(snippets) => snippets,

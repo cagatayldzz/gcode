@@ -130,7 +130,7 @@ impl Workspace {
   /// Wait for recovery writes before allowing the application or a profile window to close.
   pub(crate) fn flush_editor_recovery(&self, cx: &mut Context<Self>) -> std::io::Result<()> {
     if !self.editor_saves.is_empty() || !self.editor_formats.is_empty() {
-      return Err(std::io::Error::other(tr("editorCommandsWaitForTheCurrentSaveTo")));
+      return Err(std::io::Error::other(tr("editorCommandsWaitCurrent")));
     }
     for editor in self.editor_panels() {
       editor.update(cx, |editor, cx| editor.flush_recovery(cx))?;

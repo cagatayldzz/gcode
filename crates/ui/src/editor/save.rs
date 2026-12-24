@@ -54,7 +54,7 @@ impl EditorPanel {
     cx.notify();
     let Some(file) = self.files.get(path) else { return Ok(None) };
     if self.replacement_files.contains(path) {
-      return Err(io::Error::other(tr("saveWaitForTheProjectReplacementTo")));
+      return Err(io::Error::other(tr("saveWaitProject")));
     }
     Ok(Some(SaveRequest {
       state: file.state.entity_id(),
@@ -104,7 +104,7 @@ impl EditorPanel {
     cx: &mut Context<Self>,
   ) -> io::Result<bool> {
     if self.replacement_files.contains(path) {
-      return Err(io::Error::other(tr("saveWaitForTheProjectReplacementTo")));
+      return Err(io::Error::other(tr("saveWaitProject")));
     }
     if let Some(version) = version {
       let (text, current) = read_editor_text(path)?;
@@ -130,10 +130,10 @@ impl EditorPanel {
   pub(crate) fn save_copy(&mut self, path: &Path, destination: &Path, cx: &mut Context<Self>) -> io::Result<bool> {
     let Some(text) = self.buffer_text(path, cx) else { return Ok(false) };
     if destination != path && self.is_dirty(destination) {
-      return Err(io::Error::new(io::ErrorKind::AlreadyExists, tr("saveAnotherEditorHasUnsavedChangesFor")));
+      return Err(io::Error::new(io::ErrorKind::AlreadyExists, tr("saveAnotherEditor")));
     }
     if self.replacement_files.contains(path) || self.replacement_files.contains(destination) {
-      return Err(io::Error::other(tr("saveWaitForTheProjectReplacementTo")));
+      return Err(io::Error::other(tr("saveWaitProject")));
     }
     let text = self.editor_preferences(destination).line_endings.encode(&text);
     ws_storage::write_new(destination, text.as_bytes())?;

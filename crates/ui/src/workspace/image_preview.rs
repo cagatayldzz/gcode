@@ -53,7 +53,7 @@ impl Workspace {
   pub(super) fn run_image_command(&mut self, command: ImageCommand, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     // The file may have been removed since it was drawn.
     if !path.is_file() {
-      window.push_notification(crate::failure(trf("commonIsNotThereAnyMore", &[&path.display()])), cx);
+      window.push_notification(crate::failure(trf("commonNotAnyMore", &[&path.display()])), cx);
       return;
     }
     match command {
@@ -93,7 +93,7 @@ impl Workspace {
       _ => None,
     });
     let Some(format) = format else {
-      window.push_notification(crate::failure(tr("imagePreviewThisKindOfPictureCannotBe")), cx);
+      window.push_notification(crate::failure(tr("imagePreviewKindPictureFailed")), cx);
       return;
     };
     let read = cx.background_executor().spawn(async move { std::fs::read(path) });
@@ -101,7 +101,7 @@ impl Workspace {
       let read = read.await;
       let _ = this.update_in(cx, |_, window, cx| match read {
         Ok(bytes) => cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(format, bytes))),
-        Err(error) => window.push_notification(crate::failure(trf("imagePreviewCouldNotCopyThePicture", &[&error])), cx),
+        Err(error) => window.push_notification(crate::failure(trf("imagePreviewCopyPictureFailed", &[&error])), cx),
       });
     })
     .detach();
@@ -121,7 +121,7 @@ impl Workspace {
       let copied = cx.background_executor().spawn(async move { std::fs::copy(path, target) }).await;
       if let Err(error) = copied {
         let _ = this.update_in(cx, |_, window, cx| {
-          window.push_notification(crate::failure(trf("imagePreviewCouldNotSaveThePicture", &[&error])), cx);
+          window.push_notification(crate::failure(trf("imagePreviewSavePictureFailed", &[&error])), cx);
         });
       }
     })

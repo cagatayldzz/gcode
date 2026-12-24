@@ -47,7 +47,7 @@ impl Workspace {
     self.ask_name_with(
       trf("entriesNewInPlace", &[&place]),
       tr("commonName"),
-      tr("entriesChooseFileOrFolderThenPress"),
+      tr("entriesChooseFileOr"),
       "",
       extra,
       window,
@@ -221,7 +221,7 @@ impl Workspace {
   pub(super) fn open_changed_file(&mut self, action: &OpenChangedFile, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     let Some(path) = Self::changed_file_path(&root, action.0.as_str()) else {
-      window.push_notification(crate::failure(tr("commonCouldNotLocateTheFileIn")), cx);
+      window.push_notification(crate::failure(tr("commonLocateFileFailed")), cx);
       return;
     };
     self.reveal_file(root, path, window, cx);

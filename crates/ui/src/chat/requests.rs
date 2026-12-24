@@ -85,11 +85,11 @@ impl Chat {
     let tool = request.tool.as_str();
     // A command is shown whole, as it will run; other tools by their summary.
     let (icon, asks, wanted) = match tool {
-      "Bash" => ("icons/terminal.svg", tr("requestsWantsToRunACommand"), request.input.get("command").and_then(|command| command.as_str())),
-      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", tr("requestsWantsToChangeAFile"), None),
-      "Read" => ("icons/file-text.svg", tr("requestsWantsToReadAFile"), None),
-      "WebFetch" | "WebSearch" => ("icons/globe.svg", tr("requestsWantsToUseTheWeb"), None),
-      _ => ("icons/shield.svg", tr("requestsWantsToUseATool"), None),
+      "Bash" => ("icons/terminal.svg", tr("requestsWantsRun"), request.input.get("command").and_then(|command| command.as_str())),
+      "Edit" | "Write" | "NotebookEdit" => ("icons/file-pen-line.svg", tr("requestsWantsChange"), None),
+      "Read" => ("icons/file-text.svg", tr("requestsWantsReadFile"), None),
+      "WebFetch" | "WebSearch" => ("icons/globe.svg", tr("requestsWantsUseWeb"), None),
+      _ => ("icons/shield.svg", tr("requestsWantsUseTool"), None),
     };
     let wanted = wanted.unwrap_or(&request.summary).to_string();
     let name = self.assistant(cx).map_or_else(|| tr("requestsTheAssistant").to_string(), |assistant| assistant.name);
@@ -158,7 +158,7 @@ impl Chat {
               .small()
               .outline()
               .label(tr("requestsAlwaysAllow"))
-              .tooltip(trf("requestsToolRunsWithoutAskingForThe", &[&tool]))
+              .tooltip(trf("requestsToolRuns", &[&tool]))
               .on_click(cx.listener(move |this, _, _, cx| this.allow_always(&always, cx))),
           )
           .child(
@@ -207,7 +207,7 @@ impl Chat {
         h_flex()
           .gap_2()
           .items_center()
-          .child(div().flex_1().text_xs().text_color(muted).child(tr("requestsOrWriteYourOwnAnswerBelow")))
+          .child(div().flex_1().text_xs().text_color(muted).child(tr("requestsOrWriteOwn")))
           .child(
             Button::new(SharedString::from(format!("chat-skip-{}", request.id)))
               .small()

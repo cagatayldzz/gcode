@@ -66,7 +66,7 @@ pub fn verb(name: &str, running: bool) -> String {
     (ToolKind::Search, _) => (tr("toolStepsSearching"), tr("toolStepsSearched")),
     (ToolKind::Edit, "Write") => (tr("toolStepsWriting"), tr("toolStepsWrote")),
     (ToolKind::Edit, _) => (tr("toolStepsEditing"), tr("toolStepsEdited")),
-    (ToolKind::Web, "WebSearch") => (tr("toolStepsSearchingTheWebFor"), tr("toolStepsSearchedTheWebFor")),
+    (ToolKind::Web, "WebSearch") => (tr("toolStepsSearchingWeb"), tr("toolStepsSearchedWeb")),
     (ToolKind::Web, _) => (tr("toolStepsFetching"), tr("toolStepsFetched")),
     (ToolKind::Agent, _) => (tr("toolStepsDelegating"), tr("toolStepsDelegated")),
     (ToolKind::Other, _) => {

@@ -62,9 +62,9 @@ impl RunningCommands {
           }),
       )
       .child(Button::new(("stop-command", id)).small().label(tr("commonStop")).on_click(move |_, _, cx| stop.read(cx).interrupt()))
-      .child(Button::new(("force-quit-command", id)).small().label(tr("runningCommandsForceQuit")).on_click(move |_, window, cx| {
+      .child(Button::new(("force-quit-command", id)).small().label(tr("runningForceQuit")).on_click(move |_, window, cx| {
         if let Err(error) = quit.read(cx).terminate() {
-          window.push_notification(crate::failure(trf("runningCommandsCouldNotEndTheTerminalError", &[&error])), cx);
+          window.push_notification(crate::failure(trf("runningEndTerminalFailed", &[&error])), cx);
         }
       }))
   }
@@ -92,7 +92,7 @@ impl Render for RunningCommands {
     v_flex()
       .max_h_96()
       .overflow_y_scrollbar()
-      .when(rows.is_empty(), |this| this.child(Label::new(tr("runningCommandsEveryCommandHasEnded")).text_color(cx.theme().muted_foreground)))
+      .when(rows.is_empty(), |this| this.child(Label::new(tr("runningEveryCommand")).text_color(cx.theme().muted_foreground)))
       .children(rows)
   }
 }

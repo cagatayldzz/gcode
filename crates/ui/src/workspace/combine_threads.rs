@@ -126,7 +126,7 @@ impl Workspace {
     chats.iter().find_map(|chat| {
       let conversation = &chat.read(cx).conversation;
       (conversation.working || !conversation.waiting.is_empty() || self.branch_jobs.contains_key(&conversation.id))
-        .then(|| trf("combineThreadsIsStillWorkingWaitUntilIt", &[&thread_title(conversation)]))
+        .then(|| trf("combineThreadsStillWorking", &[&thread_title(conversation)]))
     })
   }
 
@@ -146,9 +146,9 @@ impl Workspace {
       .collect();
     let checked_out = ws_git::checked_out_branch(&folder);
     let open_base = std::iter::once(&chat).chain(&there).find_map(|chat| chat.read(cx).conversation.open_branch().map(|branch| branch.base.clone()));
-    let base = open_base.or_else(|| checked_out.clone()).ok_or(tr("commonOpenAGitRepositoryWithA"))?;
+    let base = open_base.or_else(|| checked_out.clone()).ok_or(tr("commonOpenGit"))?;
     if target == base || checked_out.as_deref() == Some(target.as_str()) {
-      return Err(trf("combineThreadsTargetIsTheBranchTheWork", &[&target]));
+      return Err(trf("combineThreadsTargetBranch", &[&target]));
     }
     // The thread that worked on the branch last is the one that stays.
     there.sort_by_key(|other| std::cmp::Reverse(other.read(cx).conversation.updated));
@@ -163,7 +163,7 @@ impl Workspace {
       return Err(problem);
     }
     if self.combining.is_some() {
-      return Err(tr("commonFinishOrCancelTheMoveThat").into());
+      return Err(tr("commonFinishOrCancel").into());
     }
     self.prepare_move(request, window, cx);
     Ok(())
@@ -196,7 +196,7 @@ impl Workspace {
     // Whether a thread worked on the target already: then it was not "there before" for the remaining one.
     let taken = request.chats().any(|chat| chat.read(cx).conversation.own_branch() == Some(target.as_str()));
     let accounts = self.settings.read(cx).accounts.clone();
-    window.push_notification(Notification::info(trf("combineThreadsReadingWhatTargetWouldHold", &[&target])), cx);
+    window.push_notification(Notification::info(trf("combineThreadsReadingTarget", &[&target])), cx);
     self.run_branch_job(
       id,
       move || {
@@ -228,28 +228,28 @@ impl Workspace {
     let PendingMove { request, combination, empty_branches, .. } = &pending;
     let keep = thread_title(&request.keep.read(cx).conversation);
     let joined: Vec<String> =
-      request.others.iter().map(|chat| trf("combineThreadsJoinsKeepAndIsArchived", &[&(thread_title(&chat.read(cx).conversation)), &keep])).collect();
+      request.others.iter().map(|chat| trf("combineThreadsJoinsKeep", &[&(thread_title(&chat.read(cx).conversation)), &keep])).collect();
     let pushed: Vec<String> = request
       .chats()
       .filter_map(|chat| chat.read(cx).conversation.open_branch())
       .filter(|branch| branch.name != request.target && (branch.pushed || branch.pull_request.is_some()))
       .map(|branch| match branch.pull_request {
-        Some(number) => trf("combineThreadsAndPullRequestNumberStayAs", &[&branch.name, &number]),
-        None => trf("combineThreadsStaysOnOrigin", &[&branch.name]),
+        Some(number) => trf("combineThreadsPullRequest", &[&branch.name, &number]),
+        None => trf("combineThreadsStaysOrigin", &[&branch.name]),
       })
       .collect();
     let mut removed = combination.removed.clone();
     removed.extend(empty_branches.iter().cloned());
     let sections = vec![
-      (trf("combineThreadsFilesThatGoTo", &[&request.target]), shown(&combination.files)),
+      (trf("combineThreadsFilesGo", &[&request.target]), shown(&combination.files)),
       (tr("combineThreadsThreads").to_string(), joined),
-      (tr("combineThreadsBranchesThatAreDeletedHere").to_string(), removed),
-      (tr("combineThreadsOnTheRemote").to_string(), pushed),
-      (tr("combineThreadsConflictsToResolveFirst").to_string(), shown(&combination.to_resolve())),
-      (tr("combineThreadsLeftUncommittedSinceTheyBuildOn").to_string(), shown(&combination.left)),
+      (tr("combineThreadsBranchesDeleted").to_string(), removed),
+      (tr("combineThreadsRemote").to_string(), pushed),
+      (tr("combineThreadsConflictsResolve").to_string(), shown(&combination.to_resolve())),
+      (tr("combineThreadsLeftUncommitted").to_string(), shown(&combination.left)),
     ];
     let view = cx.new(|_| MovePlanView { sections });
-    let title: SharedString = trf("combineThreadsMoveThisWorkTo", &[&request.target]).into();
+    let title: SharedString = trf("combineThreadsMoveWork2", &[&request.target]).into();
     let action = request.action;
     let workspace = cx.entity();
     window.open_dialog(cx, move |dialog, _, _| {
@@ -277,7 +277,7 @@ impl Workspace {
       return;
     }
     if self.combining.is_some() {
-      window.push_notification(Notification::info(tr("commonFinishOrCancelTheMoveThat")), cx);
+      window.push_notification(Notification::info(tr("commonFinishOrCancel")), cx);
       return;
     }
     if pending.combination.to_resolve().is_empty() {
@@ -328,7 +328,7 @@ impl Workspace {
           workspace.update(cx, |this, cx| this.cancel_move(window, cx));
         }
       });
-      let ask = Button::new("move-ask").label(tr("combineThreadsAskTheAssistant")).on_click({
+      let ask = Button::new("move-ask").label(tr("combineThreadsAskAssistant")).on_click({
         let workspace = workspace.clone();
         move |_, window, cx| {
           window.close_dialog(cx);
@@ -346,12 +346,12 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("combineThreadsResolveTheConflicts"))
+        .title(tr("combineThreadsResolveConflicts"))
         .p_5()
         .child(
           v_flex()
             .gap_2()
-            .child(tr("combineThreadsEditTheseCopiesUntilNoConflict"))
+            .child(tr("combineThreadsEditCopies"))
             .child(v_flex().id("move-conflicts").max_h_64().gap_1().children(rows).overflow_y_scrollbar()),
         )
         .footer(DialogFooter::new().child(close).child(cancel).child(ask).child(finish))
@@ -486,7 +486,7 @@ impl Workspace {
     if let Some(warning) = published.warning {
       window.push_notification(crate::failure(warning), cx);
     }
-    window.push_notification(Notification::success(trf("combineThreadsTheWorkIsOnTarget", &[&target])), cx);
+    window.push_notification(Notification::success(trf("combineThreadsWorkTarget", &[&target])), cx);
     cx.notify();
   }
 }

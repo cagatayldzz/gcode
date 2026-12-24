@@ -145,18 +145,18 @@ pub(crate) fn create(parent: &Path, name: &str, is_dir: bool) -> Result<PathBuf,
   }
   let relative = Path::new(name);
   if relative.is_absolute() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
-    return Err(tr("explorerTheNameMustStayInsideThe").into());
+    return Err(tr("explorerNameMustStay").into());
   }
   let path = parent.join(relative);
   if path.exists() {
-    return Err(trf("explorerNameAlreadyExists", &[&name]));
+    return Err(trf("explorerNameAlready", &[&name]));
   }
   let made = if is_dir {
     fs::create_dir_all(&path)
   } else {
     path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::File::create_new(&path).map(drop))
   };
-  made.map(|()| path).map_err(|error| trf("explorerCouldNotCreateNameError", &[&name, &error]))
+  made.map(|()| path).map_err(|error| trf("explorerCreateNameFailed", &[&name, &error]))
 }
 
 /// Moves a file without replacing an existing destination.
@@ -194,7 +194,7 @@ pub(crate) fn copy_file(source: &Path, target: &Path, metadata: &fs::Metadata, d
       result => return result.map(|()| candidate),
     }
   }
-  Err(std::io::Error::other(tr("explorerNoAvailableNameForACopy")))
+  Err(std::io::Error::other(tr("explorerNoAvailable")))
 }
 
 /// Generate a sibling filename for the next available copy number.
@@ -240,7 +240,7 @@ fn copy_to_new_file(source: &Path, target: &Path, metadata: &fs::Metadata) -> st
 /// Reproduce directory contents at a new destination.
 fn copy_directory(source: &Path, target: &Path, metadata: &fs::Metadata) -> std::io::Result<()> {
   if target.starts_with(source) {
-    return Err(std::io::Error::other(tr("explorerAFolderCannotBeCopiedInto")));
+    return Err(std::io::Error::other(tr("explorerFolderCopiedFailed")));
   }
   fs::create_dir(target)?;
   let result = (|| {

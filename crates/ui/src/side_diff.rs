@@ -98,7 +98,7 @@ impl SideDiff {
     }
     let root = self.root.clone();
     let work = cx.background_executor().spawn(async move {
-      let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotAGitRepository").to_string())?;
+      let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotGit").to_string())?;
       if let Some(error) = summary.status_error {
         return Err(error);
       }
@@ -345,7 +345,7 @@ impl SideDiff {
               .px_3()
               .text_size(FONT_SIZE_SM)
               .text_color(cx.theme().muted_foreground)
-              .child(if *side == StageSide::Staged { tr("sideDiffNoStagedChanges") } else { tr("sideDiffNoUnstagedChanges") })
+              .child(if *side == StageSide::Staged { tr("sideDiffNoStaged") } else { tr("sideDiffNoUnstaged") })
               .into_any_element(),
             ListRow::File(side, change) => this.file_row(*side, change, listing, cx),
           })
@@ -386,8 +386,8 @@ impl SideDiff {
           .ghost()
           .xsmall()
           .icon(Icon::empty().path("icons/code-xml.svg"))
-          .tooltip(tr("allChangesOpenInExplorer"))
-          .accessibility_label(tr("allChangesOpenInExplorer"))
+          .tooltip(tr("allChangesOpenExplorer"))
+          .accessibility_label(tr("allChangesOpenExplorer"))
           .on_click(move |_, window, cx| open(relative_path.clone(), window, cx)),
       );
     let body = match &self.diff {
@@ -418,7 +418,7 @@ impl Render for SideDiff {
       Load::Ready(listing) => listing,
     };
     if listing.changes.is_empty() {
-      return Label::new(tr("allChangesNoChangesToPreview")).p_4().text_color(muted).into_any_element();
+      return Label::new(tr("allChangesNoChanges")).p_4().text_color(muted).into_any_element();
     }
     let list = self.list(listing, cx);
     let card = self.chosen.as_ref().map(|(_, file)| file.clone()).map(|file| self.card(&file, cx));

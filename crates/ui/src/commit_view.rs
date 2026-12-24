@@ -91,7 +91,7 @@ impl CommitView {
             .ghost()
             .xsmall()
             .icon(Icon::empty().path(if unfolded { "icons/fold-vertical.svg" } else { "icons/unfold-vertical.svg" }))
-            .tooltip(if unfolded { tr("commitViewFoldTheMessage") } else { tr("commitViewUnfoldTheMessage") })
+            .tooltip(if unfolded { tr("commitViewFoldMessage") } else { tr("commitViewUnfoldMessage") })
             .on_click(cx.listener(|this, _, _, cx| {
               this.message_unfolded = !this.message_unfolded;
               cx.notify();
@@ -128,7 +128,7 @@ impl CommitView {
             this.detail = Load::Ready(detail);
             match first {
               Some(file) => this.select_file(file, cx),
-              None => this.diff = Load::Failed(tr("commitViewThisCommitChangedNoFiles").into()),
+              None => this.diff = Load::Failed(tr("commitViewCommitChanged").into()),
             }
           }
           Err(message) => this.detail = Load::Failed(message.into()),
@@ -235,8 +235,8 @@ impl Render for CommitView {
     let copy = |id: String| {
       Clipboard::new(SharedString::from(format!("copy-commit-id-{id}")))
         .value(id)
-        .accessibility_label(tr("commitViewCopyTheFullCommitId"))
-        .tooltip(tr("commitViewCopyTheFullCommitId"))
+        .accessibility_label(tr("commitViewCopyFull"))
+        .tooltip(tr("commitViewCopyFull"))
     };
     let muted = theme.muted_foreground;
     let title = Some(self.title_row(detail.info.summary.clone().into(), cx));

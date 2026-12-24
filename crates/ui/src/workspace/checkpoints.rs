@@ -17,14 +17,14 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let files = conversation.files_since(at);
     if files.is_empty() {
-      window.push_notification(Notification::info(tr("checkpointsNoFileWasChangedByThis")), cx);
+      window.push_notification(Notification::info(tr("checkpointsNoFile")), cx);
       return;
     }
     let folder = conversation.folder.clone();
     let reference = format!("{}{at}", checkpoint_prefix(&conversation.id));
     let named = files.iter().take(NAMED).map(|file| file.strip_prefix(&folder).unwrap_or(file).display().to_string()).collect::<Vec<_>>();
     let more = if files.len() > NAMED { trf("commonAndMore", &[&(files.len() - NAMED)]) } else { String::new() };
-    let asked: SharedString = trf("checkpointsTheseFilesGoBackToHow", &[&(named.join(", ")), &more]).into();
+    let asked: SharedString = trf("checkpointsFilesGoBack", &[&(named.join(", ")), &more]).into();
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, folder, reference, files) = (workspace.clone(), folder.clone(), reference.clone(), files.clone());
@@ -74,7 +74,7 @@ impl Workspace {
           window.push_notification(notification, cx);
           this.refresh_after_change(cx);
         }
-        Err(error) => window.push_notification(crate::failure(trf("checkpointsTheFilesWereNotRestoredError", &[&error])), cx),
+        Err(error) => window.push_notification(crate::failure(trf("checkpointsFilesNot", &[&error])), cx),
       });
     })
     .detach();
