@@ -162,6 +162,8 @@ pub(crate) struct Chat {
   picks: HashSet<(String, usize, usize)>,
   /// How tall the message box was when it was last drawn, for the room the messages leave it.
   box_height: std::rc::Rc<std::cell::Cell<Pixels>>,
+  /// The width of the view under the header, which decides whether the details stand beside the messages.
+  card_room: crate::components::CardRoom,
   /// How often the program had been updated when the running process was started.
   program_version: u64,
   options_open: bool,
@@ -370,6 +372,7 @@ impl Chat {
       stop: Stop::No,
       picks: HashSet::new(),
       box_height: std::rc::Rc::default(),
+      card_room: Default::default(),
       program_version: 0,
       options_open: false,
       card: CardView::default(),
@@ -723,7 +726,8 @@ impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.sync_list(self.turn_starts().len());
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
-    let summary = self.summary_open.then(|| self.render_summary(cx));
+    // In a narrow view the details give way to the messages; the user's choice to show them stays.
+    let summary = (self.summary_open && self.card_room.fits(window.rem_size())).then(|| self.render_summary(cx));
     // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
     // last one can be read.
     // The box grows with its text and pictures, so the room follows its height as it was last drawn, with a gap above and below.
@@ -790,6 +794,14 @@ impl Render for Chat {
           .relative()
           .flex_1()
           .min_h_0()
+          .on_children_prepainted({
+            let (room, view) = (self.card_room.clone(), cx.entity().downgrade());
+            move |bounds, window, cx| {
+              if let Some(row) = bounds.first() {
+                room.measured(row.size.width, &view, window, cx);
+              }
+            }
+          })
           .child(h_flex().flex_1().min_w_0().h_full().child(conversation).children(summary))
           // The scrollbar over the right edge of the view, beyond the details when they are open: shown while the messages scroll,
           // faded out when they rest.

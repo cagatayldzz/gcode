@@ -777,6 +777,8 @@ pub struct Workspace {
   /// Explains why ⌘-click found nothing when language servers are not approved or not found.
   _language_hint: Subscription,
   _refresh_task: Task<()>,
+  /// The width of a new conversation's page with its card.
+  composer_room: crate::components::CardRoom,
   /// The open project's changes, the repository's too, arrive as events.
   watched: bool,
   /// Counts the fades of the terminal's activity dot; a new count restarts its animation.
@@ -1297,6 +1299,7 @@ impl Workspace {
         }
       }),
       watched: false,
+      composer_room: Default::default(),
       _refresh_task: cx.spawn_in(window, async move |this, cx| {
         let mut round = 0u32;
         loop {

@@ -652,6 +652,33 @@ pub(crate) enum CardRequest {
   Open(u16),
 }
 
+/// The least width, in rems, of a page that keeps its card beside it: the card's and enough for the page to stay usable.
+const CARD_PAGE_REMS: f32 = 37.;
+
+/// Remembers the width the row of a page and its card was drawn with, so the card can give way when the row is narrow.
+#[derive(Clone, Default)]
+pub(crate) struct CardRoom(std::rc::Rc<std::cell::Cell<Pixels>>);
+
+impl CardRoom {
+  /// Whether the card fits beside its page. Before the first frame nothing is known, and it does.
+  pub(crate) fn fits(&self, rem: Pixels) -> bool {
+    self.0.get() == Pixels::ZERO || self.0.get() >= rem * CARD_PAGE_REMS
+  }
+
+  /// Notes the width just drawn and, when that changes whether the card fits, draws `view` again.
+  pub(crate) fn measured<V: 'static>(&self, width: Pixels, view: &WeakEntity<V>, window: &mut Window, cx: &mut App) {
+    let rem = window.rem_size();
+    let fitted = self.fits(rem);
+    self.0.set(width);
+    if fitted != self.fits(rem) {
+      let view = view.clone();
+      window.defer(cx, move |_, cx| {
+        let _ = view.update(cx, |_, cx| cx.notify());
+      });
+    }
+  }
+}
+
 /// The frame of the card at the right of a conversation, shared by a running conversation and a new one. It is filled like the page
 /// under it, so the border alone marks it; the sidebar's color would stand on the page as a dark patch. The fill goes through
 /// `raised`, so on a see-through window it takes the tint behind it instead of sitting there as an opaque block.
