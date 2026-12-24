@@ -802,3 +802,46 @@ fn github_closes_a_pull_request() {
   let body = requests.recv().unwrap().body;
   assert!(body.contains(r#""state": "closed""#), "{body}");
 }
+
+#[test]
+fn write_access_is_asked_once_without_changing_anything() {
+  use ws_hosting::write_access;
+  // A token that may open pull requests but not issues.
+  let (base, requests) = serve(|method, target| match (method, target) {
+    ("POST", "/api/v3/repos/octo/app/pulls") => (422, r#"{"message":"Validation Failed"}"#.into()),
+    ("POST", "/api/v3/repos/octo/app/issues") => (403, r#"{"message":"Resource not accessible by personal access token"}"#.into()),
+    _ => (404, "{}".into()),
+  });
+  let github = connection(Provider::GitHub, &base, None);
+  let access = write_access(&github, &github_repo());
+  assert_eq!((access.issues, access.pull_requests), (Some(false), Some(true)));
+  for _ in 0..2 {
+    assert_eq!(requests.recv().unwrap().body.replace(char::is_whitespace, ""), "{}");
+  }
+  // The answer is kept, until the user asks for a fresh one.
+  assert_eq!(write_access(&github, &github_repo()), access);
+  assert!(requests.try_recv().is_err());
+  github.expire();
+  write_access(&github, &github_repo());
+  assert_eq!(requests.recv().unwrap().method, "POST");
+}
+
+#[test]
+fn a_rate_limit_is_not_taken_for_a_missing_permission() {
+  use ws_hosting::write_access;
+  let (base, _) = serve_with_headers(|_, _| (403, vec![("x-ratelimit-remaining", "0")], "{}".into()));
+  let access = write_access(&connection(Provider::GitHub, &base, None), &github_repo());
+  assert_eq!((access.issues, access.pull_requests), (None, None));
+}
+
+#[test]
+fn azure_work_item_access_is_asked_with_validation_only() {
+  use ws_hosting::write_access;
+  let (base, requests) = serve(|_, target| if target.contains("/wit/workitems/") { (400, "{}".into()) } else { (401, "{}".into()) });
+  let azure = connection(Provider::AzureDevOps, &base, Some("contoso"));
+  let repository = RepoRef { provider: Provider::AzureDevOps, namespace: "contoso".into(), name: "app".into(), project: Some("web".into()) };
+  let access = write_access(&azure, &repository);
+  assert_eq!((access.issues, access.pull_requests), (Some(true), Some(false)));
+  let probe = [requests.recv().unwrap(), requests.recv().unwrap()].into_iter().find(|request| request.body.trim() == "[]").unwrap();
+  assert!(probe.headers.contains("content-type: application/json-patch+json"), "{}", probe.headers);
+}

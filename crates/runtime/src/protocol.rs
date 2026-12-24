@@ -16,6 +16,13 @@ pub const MAX_HEADER: usize = 1 << 20;
 /// The largest body of one frame: a full history of a wide terminal fits.
 pub const MAX_BODY: usize = 32 << 20;
 
+/// The `refusal` field of an answer to a request only the client in control may make, when this one is not it.
+pub const REFUSAL_CONTROL: &str = "control";
+
+/// The `refusal` field of an answer to input the program is not reading fast enough to take. Nothing of it was accepted, so the
+/// same bytes may be sent again.
+pub const REFUSAL_BUSY: &str = "busy";
+
 /// One message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {

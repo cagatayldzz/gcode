@@ -4,7 +4,11 @@ use crate::traffic::{self, Answer};
 use crate::transport;
 use crate::{Connection, ErrorKind, HostingError, Provider, RepoRef};
 use serde_json::{json, Value};
-use std::{collections::HashSet, time::Instant};
+use std::{
+  collections::HashSet,
+  sync::Mutex,
+  time::{Duration, Instant},
+};
 
 /// A repository the account can see.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,7 +128,9 @@ impl Connection {
   /// Makes what was read for this account stale, so the next read asks the service again (with the `ETag` it has, which costs
   /// nothing when nothing changed). For a refresh the user asked for.
   pub fn expire(&self) {
-    traffic::expire(&self.cache_prefix());
+    let prefix = self.cache_prefix();
+    traffic::expire(&prefix);
+    traffic::lock(&WRITE_ACCESS).retain(|(key, ..)| !key.starts_with(&prefix));
   }
 
   /// Like [`Connection::request`], and the values of the response headers named in `capture` (in that order).
@@ -793,14 +799,20 @@ impl PermissionReport {
 }
 
 impl Connection {
-  /// The status of a request, whatever it is: used to find out what the service allows from how it answers.
+  /// The status of a request, whatever it is: used to find out what the service allows from how it answers. A refusal for the
+  /// rate limit says nothing about permissions, so it counts as no answer.
   fn status_of(&self, method: &str, url: &str, body: Option<Value>, headers: Vec<(&'static str, String)>) -> Option<u16> {
     if traffic::blocked(traffic::host_of(url)).is_some() {
       return None;
     }
     let agent = traffic::agent();
     let sent = transport::send(&agent, method, url, &headers, body.as_ref());
-    sent.ok().map(|response| response.status().as_u16())
+    let response = sent.ok()?;
+    let status = response.status().as_u16();
+    // GitHub answers a used-up rate limit with the same 403 as a missing permission; only its headers tell them apart.
+    let header = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok());
+    let limited = status == 429 || (status == 403 && (header("retry-after").is_some() || header("x-ratelimit-remaining") == Some("0")));
+    (!limited).then_some(status)
   }
 }
 
@@ -818,19 +830,90 @@ pub fn verify_permissions(connection: &Connection, repository: &RepoRef, clone_u
     Some(401 | 403 | 404) => Some(false),
     _ => None,
   };
+  PermissionReport { push, pull_requests: probe_pull_requests(connection, repository) }
+}
+
+/// Whether the token may open and change pull requests: one is requested with an empty body, which changes nothing.
+fn probe_pull_requests(connection: &Connection, repository: &RepoRef) -> Option<bool> {
   let api = connection.api();
-  let url = match provider {
+  let url = match connection.account.provider {
     Provider::GitHub => format!("{api}/repos/{}/{}/pulls", repository.namespace, repository.name),
     Provider::GitLab => format!("{api}/projects/{}/merge_requests", encode(&repository.full_name())),
     Provider::AzureDevOps => format!("{}/pullrequests?api-version={AZURE_VERSION}", azure_repository_path(&api, repository)),
   };
   // A permitted token gets "unprocessable" (GitHub) or "bad request" (GitLab, Azure DevOps) for the empty body.
-  let pull_requests = match connection.status_of("POST", &url, Some(json!({})), connection.headers()) {
+  match connection.status_of("POST", &url, Some(json!({})), connection.headers()) {
     Some(400 | 422) => Some(true),
     Some(401 | 403 | 404) => Some(false),
     _ => None,
+  }
+}
+
+/// Whether the token may create and change issues: one is requested without a title, which the service refuses.
+fn probe_issues(connection: &Connection, repository: &RepoRef) -> Option<bool> {
+  let api = connection.api();
+  let mut headers = connection.headers();
+  let (url, body) = match connection.account.provider {
+    Provider::GitHub => (format!("{api}/repos/{}/{}/issues", repository.namespace, repository.name), json!({})),
+    Provider::GitLab => (format!("{api}/projects/{}/issues", encode(&repository.full_name())), json!({})),
+    Provider::AzureDevOps => {
+      // Work items are sent as a JSON Patch; `validateOnly` makes sure that nothing is saved whatever the answer.
+      headers.push(("Content-Type", "application/json-patch+json".into()));
+      let project = encode(repository.project.as_deref()?);
+      (format!("{api}/{project}/_apis/wit/workitems/$Task?validateOnly=true&api-version={AZURE_VERSION}"), json!([]))
+    }
   };
-  PermissionReport { push, pull_requests }
+  match connection.status_of("POST", &url, Some(body), headers) {
+    Some(400 | 422) => Some(true),
+    Some(401 | 403) => Some(false),
+    // GitHub hides what a token may not reach; elsewhere "not found" can be a project without issues or without tasks.
+    Some(404) if connection.account.provider == Provider::GitHub => Some(false),
+    _ => None,
+  }
+}
+
+/// How long a token that was allowed is taken to stay so.
+const ALLOWED_FOR: Duration = Duration::from_secs(600);
+
+/// How long any other answer is kept: short, so that a permission the user just gave is soon seen.
+const REFUSED_FOR: Duration = Duration::from_secs(60);
+
+/// What a token may change in one repository. `None` is unknown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WriteAccess {
+  /// Create and change issues.
+  pub issues: Option<bool>,
+  /// Open and change pull requests.
+  pub pull_requests: Option<bool>,
+}
+
+/// The answers of [`write_access`], by account, token and repository.
+static WRITE_ACCESS: Mutex<Vec<(String, Instant, WriteAccess)>> = Mutex::new(Vec::new());
+
+/// Asks, without changing anything, what the token may change in `repository`, so that an action it would be refused is explained
+/// before it is tried. The answer is kept for a while, because the panels ask before every action.
+pub fn write_access(connection: &Connection, repository: &RepoRef) -> WriteAccess {
+  let key = format!("{}{}", connection.cache_prefix(), repository.full_name());
+  let lifetime = |access: &WriteAccess| {
+    if access.issues == Some(true) && access.pull_requests == Some(true) {
+      ALLOWED_FOR
+    } else {
+      REFUSED_FOR
+    }
+  };
+  let kept = traffic::lock(&WRITE_ACCESS).iter().find(|(known, at, access)| *known == key && at.elapsed() < lifetime(access)).map(|entry| entry.2);
+  if let Some(access) = kept {
+    return access;
+  }
+  // The two questions are independent, so they are asked side by side.
+  let access = std::thread::scope(|scope| {
+    let pulls = scope.spawn(|| probe_pull_requests(connection, repository));
+    WriteAccess { issues: probe_issues(connection, repository), pull_requests: pulls.join().unwrap_or_default() }
+  });
+  let mut known = traffic::lock(&WRITE_ACCESS);
+  known.retain(|(other, at, _)| *other != key && at.elapsed() < ALLOWED_FOR);
+  known.push((key, Instant::now(), access));
+  access
 }
 
 /// The path prefix of a repository in its service's API, for the services whose repository paths can be named that way: what a request

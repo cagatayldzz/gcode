@@ -6,7 +6,7 @@ use crate::{
   palette::Palette,
   session::{hosted_environment, DirectoryRefresh, ForegroundActivity, ForegroundSource, Link, Proxy, Session, Size},
   shell_integration::{nonce, CommandLog},
-  SessionEvent, SessionOptions, DEFAULT_SCROLLBACK, MAX_SCROLLBACK,
+  InputState, SessionEvent, SessionOptions, DEFAULT_SCROLLBACK, MAX_SCROLLBACK,
 };
 use alacritty_terminal::{
   sync::FairMutex,
@@ -34,6 +34,12 @@ const CLOSE_LIMIT: Duration = Duration::from_millis(500);
 /// What is shown in a terminal whose host is gone.
 const LOST_NOTICE: &[u8] = b"\x1b[0m\r\n[The session host stopped. This terminal's program can no longer be reached.]\r\n";
 
+/// How long input the program is too busy to take is offered again before it is given up.
+const BUSY_LIMIT: Duration = Duration::from_secs(1);
+
+/// The pause between two such offers.
+const BUSY_PAUSE: Duration = Duration::from_millis(20);
+
 /// Set once the app is quitting: from then on a released session leaves its program running.
 static KEEPING: AtomicBool = AtomicBool::new(false);
 
@@ -51,6 +57,10 @@ pub(crate) fn keeping() -> bool {
 pub(crate) enum Request {
   Input(Vec<u8>),
   Resize(u16, u16),
+  /// Accept input again after some was not delivered. It is a request so that everything typed before it stays discarded.
+  Resume,
+  /// Take control back from the window that has it.
+  TakeControl,
   /// End the program; the sender is told once the host has done it.
   Close(Option<mpsc::SyncSender<()>>),
   /// Stop following and leave the program running.
@@ -106,6 +116,36 @@ impl SessionHost {
 fn read_note(note: &str) -> Option<(PathBuf, String)> {
   let value: Value = serde_json::from_str(note).ok()?;
   Some((PathBuf::from(value.get("owner")?.as_str()?), value.get("key")?.as_str()?.to_owned()))
+}
+
+/// The input state of one session, shared by the thread that sends and the thread that reads events. The interface hears of a
+/// change only, so any number of refusals make one notice.
+#[derive(Clone)]
+struct InputGate {
+  state: Arc<Mutex<InputState>>,
+  notify: Arc<dyn Fn(SessionEvent) + Send + Sync>,
+}
+
+impl InputGate {
+  /// The current state.
+  fn get(&self) -> InputState {
+    *self.state.lock().unwrap_or_else(|error| error.into_inner())
+  }
+
+  /// Replaces the state with what `next` makes of it. A lost host is final.
+  fn change(&self, next: impl FnOnce(InputState) -> InputState) {
+    let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+    let previous = *state;
+    if previous == InputState::Lost {
+      return;
+    }
+    *state = next(previous);
+    let changed = *state != previous;
+    drop(state);
+    if changed {
+      (self.notify)(SessionEvent::InputState);
+    }
+  }
 }
 
 impl Session {
@@ -194,15 +234,17 @@ impl Session {
     parser.advance(&mut *term.lock(), &attached.screen);
     // Set when this side ends the connection, so that the end of it is not taken for a lost host.
     let closing = Arc::new(AtomicBool::new(false));
+    let gate = InputGate { state: Arc::default(), notify: notify.clone() };
     std::thread::spawn({
-      let closing = closing.clone();
-      move || carry_requests(client, id, queued, &closing)
+      let (closing, gate) = (closing.clone(), gate.clone());
+      move || carry_requests(client, id, queued, &closing, &gate)
     });
     let exit_code = proxy.exit_code.clone();
     let session = Self {
       exit_code: exit_code.clone(),
       term: term.clone(),
       sender: Link::Hosted(requests),
+      input_state: gate.state.clone(),
       palette,
       commands,
       secrets: options.environment.iter().map(|(_, value)| value.clone()).collect(),
@@ -239,13 +281,14 @@ impl Session {
             notify(SessionEvent::Exit(Some(code)));
           }
           Ok(Event::Foreground { group: reported, .. }) => group.store(reported, Ordering::Release),
-          Ok(Event::ControlLost { .. }) => {}
+          Ok(Event::ControlLost { .. }) => gate.change(|_| InputState::ReadOnly),
           Err(mpsc::RecvTimeoutError::Timeout) => {
             parser.stop_sync(&mut *term.lock());
             notify(SessionEvent::Wakeup);
           }
           Ok(Event::Disconnected) | Err(mpsc::RecvTimeoutError::Disconnected) => {
             if !closing.load(Ordering::Acquire) {
+              gate.change(|_| InputState::Lost);
               group.store(0, Ordering::Release);
               parser.stop_sync(&mut *term.lock());
               parser.advance(&mut *term.lock(), LOST_NOTICE);
@@ -261,15 +304,32 @@ impl Session {
 }
 
 /// Sends what the session asks for, one request after the other, until it is closed or released.
-fn carry_requests(mut client: Client, id: u64, queued: mpsc::Receiver<Request>, closing: &AtomicBool) {
+fn carry_requests(mut client: Client, id: u64, queued: mpsc::Receiver<Request>, closing: &AtomicBool, gate: &InputGate) {
+  // The newest size of the view, given to the program when control comes back.
+  let mut size = None;
   for request in queued {
-    // A refusal means the terminal is gone or the host is; the thread reading events says so on screen.
     match request {
+      // Delivering what follows a gap could run half a command, so nothing more is sent until the person has seen the notice.
       Request::Input(bytes) => {
-        let _ = client.input(id, &bytes);
+        if matches!(gate.get(), InputState::Open | InputState::WrongSize) {
+          send_input(&mut client, id, &bytes, gate);
+        }
       }
       Request::Resize(columns, lines) => {
-        let _ = client.resize(id, columns, lines);
+        size = Some((columns, lines));
+        send_size(&mut client, id, (columns, lines), gate);
+      }
+      Request::Resume => gate.change(|state| match state {
+        InputState::Refused | InputState::Unconfirmed => InputState::Open,
+        state => state,
+      }),
+      Request::TakeControl => {
+        if client.take_control(id).is_ok() {
+          gate.change(|_| InputState::Open);
+          if let Some(size) = size {
+            send_size(&mut client, id, size, gate);
+          }
+        }
       }
       // The exit still has to arrive, so the connection stays until the session is released.
       Request::Close(done) => {
@@ -282,4 +342,35 @@ fn carry_requests(mut client: Client, id: u64, queued: mpsc::Receiver<Request>, 
     }
   }
   closing.store(true, Ordering::Release);
+}
+
+/// Sends one piece of input. A busy program is offered it again for a while, which is safe because the host took none of it;
+/// input whose fate is unknown is never sent twice.
+fn send_input(client: &mut Client, id: u64, bytes: &[u8], gate: &InputGate) {
+  let deadline = Instant::now() + BUSY_LIMIT;
+  let error = loop {
+    match client.input(id, bytes) {
+      Ok(()) => return,
+      Err(error) if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => std::thread::sleep(BUSY_PAUSE),
+      Err(error) => break error,
+    }
+  };
+  let failed = match error.kind() {
+    io::ErrorKind::PermissionDenied => InputState::ReadOnly,
+    // The host said no, or the message was too large to be sent at all.
+    io::ErrorKind::WouldBlock | io::ErrorKind::Other | io::ErrorKind::InvalidInput => InputState::Refused,
+    _ => InputState::Unconfirmed,
+  };
+  gate.change(|state| if state == InputState::ReadOnly { state } else { failed });
+}
+
+/// Gives the program the size of the view and reports when it could not be given.
+fn send_size(client: &mut Client, id: u64, (columns, lines): (u16, u16), gate: &InputGate) {
+  let result = client.resize(id, columns, lines);
+  gate.change(|state| match (result.map_err(|error| error.kind()), state) {
+    (Err(io::ErrorKind::PermissionDenied), _) => InputState::ReadOnly,
+    (Err(_), InputState::Open) => InputState::WrongSize,
+    (Ok(()), InputState::WrongSize) => InputState::Open,
+    (_, state) => state,
+  });
 }

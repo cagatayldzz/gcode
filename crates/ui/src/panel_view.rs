@@ -39,6 +39,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 use ws_extensions::{
+  WriteRefusals,
   Board, ButtonStyle, Capability, Confirm, Effect, Entry, Event, Fields, Gap, Host, ItemAction, MenuEntry, Moment, Node, Panel, PanelSpec, Post,
   Provider, Repository, TextStyle, Tone, View, NOT_TRUSTED,
 };
@@ -172,6 +173,24 @@ impl Host for WorkspaceHost {
     let result = ws_hosting::repository_request(&connection, &repository, method, path, body);
     self.refused.store(result.as_ref().is_err_and(ws_hosting::HostingError::is_credential_problem), std::sync::atomic::Ordering::Relaxed);
     result.map_err(|error| error.user_message())
+  }
+
+  /// Ask what the token of the open project's account may change, and say what to give it where it may not.
+  fn write_refusals(&self) -> WriteRefusals {
+    if !self.allows(Capability::Network) {
+      return WriteRefusals::default();
+    }
+    let (remote, accounts) = self.current();
+    let Some((connection, repository)) = remote.and_then(|url| accounts.for_remote(&url, &accounts.keychain())) else {
+      return WriteRefusals::default();
+    };
+    let access = ws_hosting::write_access(&connection, &repository);
+    let provider = connection.account.provider;
+    // Only a certain refusal is reported; an unclear answer leaves the action to the service.
+    WriteRefusals {
+      issues: (access.issues == Some(false)).then(|| trf("panelViewTokenMayNotIssues", &[&provider.issue_permission()])),
+      pulls: (access.pull_requests == Some(false)).then(|| trf("panelViewTokenMayNotPulls", &[&provider.pull_request_permission()])),
+    }
   }
 
   /// Read GitHub Projects with the account that serves the open project.

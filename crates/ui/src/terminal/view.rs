@@ -296,6 +296,7 @@ impl Render for Terminal {
           .child(div().absolute().top_0().left(BLOCK_BAR).w(BLOCK_BAR).h_full().bg(color))
       }))
       .when_some(self.ssh.as_ref().and_then(|ssh| ssh.failure), |this, failure| this.child(self.ssh_notice(failure, cx)))
+      .children(self.input_notice(cx))
       .when_some(selection, |this, (anchor, end)| {
         let (start, end) = if anchor < end { (anchor, end) } else { (end, anchor) };
         // Intersect the history selection with the visible rows before painting.

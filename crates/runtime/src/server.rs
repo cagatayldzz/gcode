@@ -2,8 +2,8 @@
 //! only when a client asks for it, never again by itself, and keeps an ended terminal until a client closes it.
 
 use crate::{
-  hosted::{lock, Hosted, Start},
-  protocol::{negotiate, Frame, OLDEST_VERSION, VERSION},
+  hosted::{lock, Hosted, Start, NOT_OWNER, NOT_READING},
+  protocol::{negotiate, Frame, OLDEST_VERSION, REFUSAL_BUSY, REFUSAL_CONTROL, VERSION},
 };
 use serde_json::{json, Value};
 use std::{
@@ -252,7 +252,13 @@ fn handle(shared: &Shared, connection: &Arc<Connection>, frame: Frame) {
     _ => Err("The session host does not know this request.".to_owned()),
   };
   if let Err(error) = done {
-    connection.send(Frame::new(json!({ "reply": request, "ok": false, "error": error })));
+    // A client acts differently on these two, so they are named apart from the text for people.
+    let refusal = match error.as_str() {
+      NOT_OWNER => Some(REFUSAL_CONTROL),
+      NOT_READING => Some(REFUSAL_BUSY),
+      _ => None,
+    };
+    connection.send(Frame::new(json!({ "reply": request, "ok": false, "error": error, "refusal": refusal })));
   }
 }
 

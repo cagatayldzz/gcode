@@ -17,7 +17,7 @@ pub use data::{attachment_dir, data_file, is_attachment_name, load, read_data, s
 pub use enablement::Enablement;
 pub use extension::{Extension, PanelSpec};
 pub use info::Info;
-pub use panel::{Board, Capability, Effect, Event, Fields, Host, Panel, Provider, Repository, Task, TaskIo, NOT_TRUSTED};
+pub use panel::{Board, Capability, Effect, Event, Fields, Host, Panel, Provider, Repository, Task, TaskIo, WriteRefusals, NOT_TRUSTED};
 pub use registry::{planned, Registry};
 pub use time::{ago, ago_at, now, parse_timestamp};
 pub use view::{ButtonStyle, Confirm, Entry, Gap, ItemAction, MenuEntry, Moment, Node, Post, TextStyle, Tone, View};

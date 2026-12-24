@@ -17,12 +17,14 @@ struct Service {
   pulls: bool,
   /// The document the panel saved.
   data: Mutex<Option<Value>>,
+  /// What the token is known not to allow.
+  refusals: ws_extensions::WriteRefusals,
 }
 
 impl Service {
   /// A repository on `provider`.
   fn new(provider: Provider) -> Self {
-    Self { provider, requests: Mutex::default(), failing: Default::default(), untrusted: false, pulls: false, data: Mutex::default() }
+    Self { provider, requests: Mutex::default(), failing: Default::default(), untrusted: false, pulls: false, data: Mutex::default(), refusals: Default::default() }
   }
 
   /// A repository on `provider` in a project the user has not trusted.
@@ -82,6 +84,10 @@ impl Host for Service {
   fn save_data(&self, value: Value) -> Result<(), String> {
     *self.data.lock().unwrap() = Some(value);
     Ok(())
+  }
+
+  fn write_refusals(&self) -> ws_extensions::WriteRefusals {
+    self.refusals.clone()
   }
 
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {

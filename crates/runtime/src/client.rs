@@ -1,7 +1,7 @@
 //! The side of the interface: connect to the host, ask it to start, attach to and close terminals, and receive what they print.
 
 use crate::{
-  protocol::{Frame, OLDEST_VERSION, VERSION},
+  protocol::{Frame, OLDEST_VERSION, REFUSAL_BUSY, REFUSAL_CONTROL, VERSION},
   server::{SOCKET_NAME, TOKEN_NAME},
 };
 use serde_json::{json, Map, Value};
@@ -184,17 +184,29 @@ impl Client {
   }
 
   /// Sends one request and waits for its answer.
+  ///
+  /// The kind of an error says what is known: `PermissionDenied` (not in control), `WouldBlock` (the program is busy) and `Other`
+  /// are refusals of the host, so nothing was done; `TimedOut` and errors of the socket leave open whether it was.
   fn request(&mut self, mut header: Value, body: Vec<u8>) -> io::Result<Frame> {
     self.number += 1;
     header["number"] = self.number.into();
     Frame { header, body }.write_to(&mut self.socket)?;
     loop {
-      let answer = self.answers.recv_timeout(ANSWER_LIMIT).map_err(|_| refused("The session host did not answer."))?;
+      let answer =
+        self.answers.recv_timeout(ANSWER_LIMIT).map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "The session host did not answer."))?;
       // An answer to an earlier request that was given up on is skipped.
       if answer.number("reply") != Some(self.number) {
         continue;
       }
-      return if answer.flag("ok") { Ok(answer) } else { Err(refused(answer.text("error"))) };
+      if answer.flag("ok") {
+        return Ok(answer);
+      }
+      let kind = match answer.text("refusal") {
+        REFUSAL_CONTROL => io::ErrorKind::PermissionDenied,
+        REFUSAL_BUSY => io::ErrorKind::WouldBlock,
+        _ => io::ErrorKind::Other,
+      };
+      return Err(io::Error::new(kind, answer.text("error")));
     }
   }
 

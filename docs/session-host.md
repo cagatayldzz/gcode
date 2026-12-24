@@ -104,6 +104,23 @@ Color questions are not answered.
 A terminal has at most one client in control. Attaching takes it only when it is free; `control` takes it over and tells the
 previous owner. The other clients see the output and cannot type or resize. Leaving frees it.
 
+A refusal carries `refusal`: `control` (not in control) or `busy` (the program is not reading). Nothing of a refused request was
+done.
+
+### Input that does not arrive
+
+The app never lets a refusal pass unseen (`ws_terminal::InputState`, shown over the pane):
+
+| Case | What the app does |
+| --- | --- |
+| `busy` | The same piece is offered again for up to a second, in order; then input pauses |
+| Any other refusal | Input pauses |
+| No answer, or the socket failed | Input pauses; the piece is not sent again, as it may have arrived |
+| Another client took control | The pane is read-only until **Take control**, which also gives the program the pane's size |
+| A size could not be set | A notice; typing goes on |
+
+While input is paused or the pane is read-only, what is typed is discarded, never kept for later. **Resume typing** ends a pause.
+
 ### Bounds
 
 History is at most 100 000 lines per terminal and there are at most 64 terminals. The host never waits for a client: one that has

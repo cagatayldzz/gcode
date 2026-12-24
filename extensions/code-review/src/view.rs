@@ -280,6 +280,12 @@ fn meta_fields(panel: &ReviewPanel, ids: [String; 3], values: [String; 3]) -> Ve
   nodes
 }
 
+/// Why the token does not allow what the page offers, and the way to the accounts.
+fn permission_notice(reason: &str) -> Node {
+  Node::column([label(reason, TextStyle::Body, Tone::Warning), Node::row([button("accounts", "Open Accounts", ButtonStyle::Outline)])])
+    .gap(Gap::Small)
+}
+
 /// The form for a new issue, with the validation error of the last try.
 fn form(panel: &ReviewPanel) -> Node {
   let azure = panel.provider == Some(Provider::AzureDevOps);
@@ -288,6 +294,10 @@ fn form(panel: &ReviewPanel) -> Node {
     Node::input("title").placeholder("Title (required)").value(panel.draft.title.clone()),
     Node::input("body").placeholder("Description").lines(8).value(panel.draft.body.clone()),
   ];
+  // Said above the fields, so that nothing is typed in vain.
+  if let Some(reason) = panel.change_refusal(false) {
+    children.insert(1, permission_notice(reason));
+  }
   children.extend(meta_fields(
     panel,
     ["labels".into(), "assignees".into(), "milestone".into()],
@@ -324,6 +334,9 @@ fn preview(panel: &ReviewPanel) -> Node {
   if !panel.form_error.is_empty() {
     children.push(label(panel.form_error.clone(), TextStyle::Body, Tone::Danger));
   }
+  if let Some(reason) = panel.change_refusal(false) {
+    children.push(permission_notice(reason));
+  }
   children.push(
     Node::row([
       button("publish", "Publish", ButtonStyle::Primary),
@@ -342,6 +355,9 @@ fn edit_form(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
     Node::input(panel.edit_field("title")).placeholder("Title (required)").value(issue.title.clone()),
     Node::input(panel.edit_field("body")).placeholder("Description").lines(8).value(issue.body.clone()),
   ];
+  if let Some(reason) = panel.change_refusal(false) {
+    children.insert(1, permission_notice(reason));
+  }
   children.extend(meta_fields(
     panel,
     [panel.edit_field("labels"), panel.edit_field("assignees"), panel.edit_field("milestone")],
@@ -641,6 +657,10 @@ fn conversation(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
   let mut children = vec![Node::title(issue.title.clone(), format!("#{}", issue.number))];
   // The agent button stands at the right of the state, where it is in view as soon as the item opens.
   children.push(Node::row([Node::row(state).gap(Gap::Small).wrap(), agent_button(issue)]).between());
+  // Before the text and everything that can be done with it.
+  if let Some(reason) = panel.change_refusal(issue.pull.is_some()) {
+    children.push(permission_notice(reason));
+  }
   children.push(description(panel, issue));
 
   // The conversation: every comment in order, or why they could not be read.

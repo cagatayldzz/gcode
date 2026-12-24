@@ -939,6 +939,8 @@
   "panelViewOpenProjectKeep": "Veri saklamak için bir proje açın.",
   "commonProjectNo": "Bu projenin bağlı bir hesapta deposu yok.",
   "commonTokenAccount": "Bu hesabın belirteci Anahtar Zinciri'nde yok. Hesabı Ayarlar → Git hesapları'ndan yeniden bağlayın.",
+  "panelViewTokenMayNotIssues": "Bu belirteç burada konuları değiştiremiyor. Şunu verin: {}.",
+  "panelViewTokenMayNotPulls": "Bu belirteç burada çekme isteklerini değiştiremiyor. Şunu verin: {}.",
   "panelViewReadImageFailed": "Görsel okunamadı: {error}",
   "panelViewNothingSelected": "Seçili bir şey yok",
   "pasteImageReadPastedFailed": "Yapıştırılan görsel okunamadı: {error}",
@@ -2892,5 +2894,17 @@
   "sideDiffNoStaged": "Hazırlanan değişiklik yok.",
   "sideDiffNoUnstaged": "Hazırlanmamış değişiklik yok.",
   "issueStagesNotMoved": "#{issue} numaralı issue {status} durumuna taşınamadı: {error}",
-  "issueStagesNotLinked": "{branch} dalı #{issue} numaralı issue'ya bağlanamadı: {error}"
+  "issueStagesNotLinked": "{branch} dalı #{issue} numaralı issue'ya bağlanamadı: {error}",
+  "terminalInputRefused": "Girilenlerin bir kısmı iletilmedi",
+  "terminalInputRefusedAdvice": "Terminal girdiyi reddetti; şu an yazdıklarınız da atılıyor. Devam etmeden önce satırda eksik olup olmadığını kontrol edin.",
+  "terminalInputUnconfirmed": "Girilenlerin bir kısmı iletilmemiş olabilir",
+  "terminalInputUnconfirmedAdvice": "Oturum sunucusu onaylamadığı için yeniden gönderilmedi. Devam etmeden önce neyin ulaştığını kontrol edin.",
+  "terminalResumeInput": "Yazmaya devam et",
+  "terminalReadOnly": "Salt okunur: bu terminali başka bir pencere denetliyor",
+  "terminalReadOnlyAdvice": "Denetimi geri alana kadar buraya yazdıklarınız atılır.",
+  "terminalTakeControl": "Denetimi al",
+  "terminalWrongSize": "Terminal yeniden boyutlandırılamadı",
+  "terminalWrongSizeAdvice": "Program hâlâ önceki boyutu kullanıyor. Yeniden denemek için bölmeyi boyutlandırın.",
+  "terminalHostLost": "Oturum sunucusu durdu",
+  "terminalHostLostAdvice": "Girdiler artık bu terminaldeki programa ulaşamıyor. Terminali kapatıp yenisini açın."
 }

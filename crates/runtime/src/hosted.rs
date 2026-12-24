@@ -33,6 +33,12 @@ const INPUT_QUEUE: usize = 256;
 /// The most lines of history a hosted terminal keeps.
 const MAX_HISTORY: usize = 100_000;
 
+/// Why a client without control is refused.
+pub(crate) const NOT_OWNER: &str = "Another window has control of this terminal.";
+
+/// Why input is refused while the queue of the program is full.
+pub(crate) const NOT_READING: &str = "The program is not reading its input.";
+
 /// What to start.
 pub(crate) struct Start {
   pub program: String,
@@ -280,13 +286,13 @@ impl Hosted {
 
   /// Refuses what only the owner may do.
   fn owned_by(&self, connection: u64) -> Result<(), &'static str> {
-    (lock(&self.state).owner == Some(connection)).then_some(()).ok_or("Another window has control of this terminal.")
+    (lock(&self.state).owner == Some(connection)).then_some(()).ok_or(NOT_OWNER)
   }
 
   /// Sends keys or a paste from the owner to the program.
   pub(crate) fn input(&self, connection: u64, bytes: Vec<u8>) -> Result<(), &'static str> {
     self.owned_by(connection)?;
-    self.input.try_send(bytes).map_err(|_| "The program is not reading its input.")
+    self.input.try_send(bytes).map_err(|_| NOT_READING)
   }
 
   /// Gives the program the owner's size.
