@@ -2,6 +2,7 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
+use crate::assistants::configured;
 use crate::components::{action_rows, layout_switch, server_rows, side_card, CardAct};
 use crate::menu::MenuButton as _;
 use crate::message_box::{attach_button, message_card_with};
@@ -16,6 +17,7 @@ use crate::{
   project_setup::SetupMode,
 };
 use gpui_kit::component::input::InlineTokenHoverEvent;
+use gpui_kit::component::input::Input;
 use gpui_kit::component::{
   menu::PopupMenuItem,
   popover::Popover,
@@ -83,6 +85,10 @@ impl Workspace {
       .map_or((None, None), |assistant| (named(&assistant.models, &agents.provider(&assistant.id).model), default_mode(assistant, &agents)));
     let assistant = assistant.map(|assistant| assistant.id).unwrap_or_default();
     self.leave_settings();
+    // A branch name belongs to the repository it was entered for.
+    if self.composer.as_ref().is_some_and(|composer| composer.project != project) {
+      self.composer_branch.update(cx, |input, cx| input.set_value("", window, cx));
+    }
     self.composer = Some(Composer {
       project,
       draft,
@@ -170,7 +176,16 @@ impl Workspace {
       window.push_notification(crate::failure("Write the first message."), cx);
       return;
     }
-    if let Some(conversation) = conversation {
+    if let Some(mut conversation) = conversation {
+      let name = self.composer_branch.read(cx).value().trim().to_string();
+      // Outside a repository there is no field, and whatever it still holds says nothing.
+      if !name.is_empty() && crate::chat::Chat::branch(&project).is_some() {
+        if let Err(error) = self.check_branch_name(&project, &name, cx) {
+          window.push_notification(crate::failure(error), cx);
+          return;
+        }
+        conversation.name_branch(&name);
+      }
       self.clear_composer(window, cx);
       self.begin_chat(conversation, message, window, cx);
       return;
@@ -819,6 +834,11 @@ impl Workspace {
         .child(Icon::empty().path("icons/git-branch.svg").size_4().flex_none().text_color(muted))
         .child(div().min_w_0().truncate().child(branch))
     });
+    // Only a conversation the app keeps has a branch of its own; an assistant in a terminal commits as it likes.
+    let agents = &self.settings.read(cx).preferences.agents;
+    let kept = agents.chat && configured(agents).iter().any(|assistant| assistant.id == composer.assistant && !assistant.chat.is_empty());
+    let name =
+      (branch.is_some() && kept).then(|| div().id("composer-branch").test_support().px_2().pt_1().child(Input::new(&self.composer_branch).small()));
     let section = |title: &'static str| {
       v_flex().p_1p5().border_color(palette.border).child(div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title))
     };
@@ -826,7 +846,7 @@ impl Workspace {
     Some(
       side_card(cx)
         .child(section("Actions").children(action_rows(&actions, saved, act.clone(), cx)))
-        .children(branch.map(|branch| section("Repository").border_t_1().child(branch)))
+        .children(branch.map(|branch| section("Repository").border_t_1().child(branch).children(name)))
         .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
     )
   }

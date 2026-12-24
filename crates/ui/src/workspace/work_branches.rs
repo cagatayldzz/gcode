@@ -371,12 +371,7 @@ impl Workspace {
     let open = conversation.open_branch().map(|branch| branch.name.clone());
     // The branch made for an earlier choice, which no work has reached yet.
     let reserved = conversation.branch_name.clone().filter(|name| conversation.branch_named && ws_git::is_empty_branch(&folder, name));
-    // Work of two conversations, or of somebody else, must not land on one branch.
-    let entries = ws_git::branch_entries(&folder)?;
-    if self.taken_branches(cx).iter().any(|taken| taken == name) || entries.iter().any(|entry| entry.name == name) {
-      return Err(format!("A branch named {name} already exists."));
-    }
-    ws_git::check_new_branch(&folder, name)?;
+    self.check_branch_name(&folder, name, cx)?;
     match open.or(reserved).filter(|old| ws_git::has_branch(&folder, old)) {
       Some(old) => ws_git::rename_branch(&folder, &old, name)?,
       // A repository without a commit has nothing to create it at; the first commit of the work creates it then.
@@ -387,6 +382,16 @@ impl Workspace {
     self.refresh_job_status(&project, cx);
     window.push_notification(Notification::success(format!("This thread's work goes to {name}.")), cx);
     Ok(())
+  }
+
+  /// Whether a conversation in `folder` can be given this branch name: a valid one that no branch and no other conversation has.
+  pub(super) fn check_branch_name(&self, folder: &Path, name: &str, cx: &App) -> Result<(), String> {
+    // Work of two conversations, or of somebody else, must not land on one branch.
+    let entries = ws_git::branch_entries(folder)?;
+    if self.taken_branches(cx).iter().any(|taken| taken == name) || entries.iter().any(|entry| entry.name == name) {
+      return Err(format!("A branch named {name} already exists."));
+    }
+    ws_git::check_new_branch(folder, name).map(drop)
   }
 
   /// Whether a job on the repository can start for this conversation; says why when it cannot.

@@ -4109,3 +4109,38 @@ fn a_pinned_thread_is_marked_in_the_list(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// The card of a new thread takes a branch name, which its draft keeps; a taken name does not start the thread.
+#[gpui_kit::test]
+fn a_new_thread_takes_a_branch_name(cx: &mut TestAppContext) {
+  let (data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("composer-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_input(handle, "main");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_input(handle, "hello");
+  cx.executor().advance_clock(std::time::Duration::from_secs(2));
+  draw_every_window(cx);
+  let drafts = ws_conversation::load_drafts(&data.path().join("drafts"));
+  assert_eq!(drafts.iter().map(|draft| draft.branch.as_str()).collect::<Vec<_>>(), ["main"]);
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  assert_eq!(fs::read_dir(data.path().join("conversations")).unwrap().count(), 1, "a taken name starts no thread");
+}
