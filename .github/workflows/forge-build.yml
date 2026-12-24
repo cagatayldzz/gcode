@@ -1,0 +1,42 @@
+# The experimental Forge build (docs/forge.md): does the release executable compile with Forge on the targets it ships a backend
+# for, and what falls back to LLVM? Started by hand only. It publishes nothing and receives no secret.
+
+name: Forge build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: macOS arm64, runner: macos-15 }
+          - { label: Linux x86_64, runner: ubuntu-24.04 }
+          - { label: Linux aarch64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/forge-setup
+      - name: Check the installation
+        shell: bash
+        run: forge doctor
+      - name: Build the release executable with Forge
+        shell: bash
+        run: forge build --locked --release -p ws-desktop 2>&1 | tee forge-build.log
+      - name: Report what LLVM compiled instead
+        if: always()
+        shell: bash
+        run: bash scripts/ci/forge/report-fallbacks.sh forge-build.log >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: experimental-forge-log-${{ matrix.runner }}
+          path: forge-build.log
+          retention-days: 7

@@ -1,0 +1,83 @@
+# Forge compiler evaluation
+
+[Forge](https://github.com/0xtlt/forge) is a third-party code generation backend for `rustc` with a `forge` command that wraps
+Cargo. It is evaluated here as an **experimental** release compiler. The production toolchain is unchanged: CI and releases build
+with `cargo` and LLVM.
+
+## Status
+
+| Question | Answer |
+| --- | --- |
+| Has Forge compiled this application? | **Not yet.** Nothing was downloaded or run on a developer machine; the workflows below have not been started. |
+| Is any target validated for releases? | **No.** |
+| Does anything in the release path use Forge? | No. |
+
+## Sources
+
+Read on 2026-12-24: the README, `docs/` and the installer at commit `f1f01fa` of the upstream `main` branch, and the metadata of
+release `v0.2.3` (`SHA256SUMS.txt`, `manifest.json` and their signatures, which verify against the key upstream commits in
+`keys/allowed_signers`). Statements below about what Forge does are upstream's own; none was checked by running it. The pinned
+release is older than the commit whose documents were read.
+
+## Distribution
+
+| | |
+| --- | --- |
+| License | MIT or Apache-2.0 |
+| Release | `v0.2.3` (commit `1a743bd`), pinned with its digests in `scripts/ci/forge/pin.env` |
+| Signing | OpenSSH signature per archive, GitHub attestations, immutable releases |
+| Toolchains with a prebuilt backend | stable `1.100.1` and `1.99.1`, `nightly-2026-11-13` |
+| Components needed | `llvm-tools` |
+
+`rust-toolchain.toml` pins `1.100.1`, so the repository needs no toolchain change. A backend matches one exact compiler: moving the
+toolchain to a release that the pinned Forge has no backend for makes Forge fall back to LLVM.
+
+On a stable toolchain Forge sets `RUSTC_BOOTSTRAP=1` for the `rustc` calls that load its backend, so a release built with it is
+not built by a stock stable compiler.
+
+## Targets
+
+| Release target | Forge | Compiler used |
+| --- | --- | --- |
+| macOS arm64 (`aarch64-apple-darwin`) | prebuilt, evaluated | standard; Forge only in the experimental workflows |
+| Linux x86_64 and aarch64 (glibc) | prebuilt, evaluated | standard; Forge only in the experimental workflows |
+| Windows x86_64 | experimental upstream (`FORGE_EXPERIMENTAL_WINDOWS=1`) | standard, not evaluated |
+
+## Compatibility of this workspace
+
+"Expected" means that the upstream documentation says so and that nothing here was compiled to confirm it.
+
+| Part | Expectation | Open question |
+| --- | --- | --- |
+| Cargo workspace, `Cargo.lock`, `-p`, features | Expected: Forge runs the real Cargo | |
+| `.cargo/config.toml` (`MACOSX_DEPLOYMENT_TARGET`) | Expected: Cargo reads it | the minimum system version of the produced executable |
+| Build scripts (`ws-product`, GPUI's Metal shaders, …) | Compiled with LLVM by design; they run unchanged | |
+| Procedural macros (GPUI, serde) | Compiled by Forge on macOS and Linux; one that fails to load goes back to LLVM | whether GPUI's macros load |
+| C and C++ dependencies (`aws-lc-sys`, `ring`, `libgit2-sys`, tree-sitter grammars) | Built by the system compiler through `cc`/`cmake`, not by Forge | linking their objects with Forge's |
+| Rust with inline assembly, SIMD or Objective-C messaging (GPUI, `ring`, `memchr`) | Unsupported constructs fall back to LLVM crate by crate | which crates fall back, and whether the result is correct |
+| `portable-atomic` | Upstream names its 128-bit atomics as falling back | |
+| `strip = "debuginfo"`, `panic = "unwind"` | Expected to work | |
+| Link-time optimization | Forge replaces LLVM's: a release profile without `lto` gets Forge's own whole-program mode, `lto = false` turns it off, `"thin"` and `"fat"` both turn it on | a comparison with the same `Cargo.toml` is not the same optimization |
+
+## Unsupported features
+
+Upstream lists these as not implemented, with a warning from the backend: `-C control-flow-guard`, `-Z cf-protection`,
+`-Z branch-protection` and `-Z sanitizer`. The release profile sets none of them. Debug information is limited to line tables
+(no variable or type records). Windows is experimental and Intel macOS has no prebuilt release.
+
+## LLVM fallback
+
+Forge falls back one crate at a time when its backend cannot compile a crate, and prints a `forge: warning:` line naming the
+crate and the reason. The whole build is LLVM's when the target is unsupported or no backend matches the toolchain.
+`--llvm` forces LLVM; `--no-llvm-fallback` fails instead of falling back (build scripts and procedural macros excepted). The
+workflows list every fallback line in their summary.
+
+A fallback inside Forge still runs Forge's wrapper and shared store. To build without Forge at all, run `cargo`.
+
+## Reproducing the experimental build
+
+Start **Actions → Forge build** (`.github/workflows/forge-build.yml`). On macOS arm64 and both Linux targets it installs the
+pinned release with `scripts/ci/forge/install.sh`, runs `forge doctor` and `forge build --locked --release -p ws-desktop`, and
+lists the fallbacks. The job has no secrets and uploads only its log.
+
+Do not run Forge on a machine with signing keys or credentials: it is unvetted third-party code.

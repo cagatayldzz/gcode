@@ -76,5 +76,6 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Hosting & accounts](./hosting.md) · [Commit messages](./commit-messages.md) · [Updates](./updates.md) · [Extensions](./extensions.md)
 - [Persistence](./persistence.md) — every file gCode writes
 - [Release profile](./release-profile.md) — measured size and build time of the release settings
+- [Forge compiler evaluation](./forge.md) — an experimental release compiler, not used by releases
 - [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password
 - [Remote backup destinations](./backup-destinations.md) — why backups go to a folder, and what a remote would need

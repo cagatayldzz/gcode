@@ -1,0 +1,29 @@
+# Prepare a runner for an experimental Forge build (docs/forge.md): the toolchain, the system libraries and the pinned, verified
+# Forge release. Used only by the manually started Forge workflows, never by the release.
+
+name: Set up Forge
+description: Install the Rust toolchain, the build libraries and the pinned Forge release.
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode 26
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+        if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: bash scripts/ci/install-linux-libraries.sh
+    - name: Install Rust
+      shell: bash
+      # The backend of Forge needs `llvm-tools` beside what rust-toolchain.toml lists.
+      run: |
+        rustup toolchain install
+        rustup component add llvm-tools
+    - name: Install the pinned Forge release
+      shell: bash
+      run: |
+        bash scripts/ci/forge/install.sh "$HOME/.forge"
+        echo "$HOME/.forge/bin" >>"$GITHUB_PATH"
