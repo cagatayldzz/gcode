@@ -1,5 +1,5 @@
-//! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, newest first,
-//! one row each. The project and status filters are buttons under the tabs.
+//! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, one row each:
+//! the unfinished ones first, then the done ones by day, the latest begun on top. The project and status filters are buttons under the tabs.
 
 use super::activity::{Session, Target};
 use super::*;
@@ -328,19 +328,21 @@ impl Workspace {
     sessions
   }
 
-  /// The sessions the list shows, in its order: those with one of the chosen statuses, pinned ones first, then newest first.
+  /// The sessions the list shows, in its order: those with one of the chosen statuses; pinned ones first, then the unfinished,
+  /// then the done ones, each with the latest begun on top.
   pub(super) fn listed_sessions(&self, cx: &App) -> Vec<Session> {
     let mut sessions = self.navigator_sessions(cx);
     // No chosen status limits nothing.
     sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status));
-    sessions.sort_by_key(|session| (!session.pinned, session.idle));
+    // By when a session began, not by its last activity, so that rows do not trade places while their assistants work.
+    sessions.sort_by_key(|session| (!session.pinned, session.status == Status::Done, std::cmp::Reverse(session.started)));
     sessions
   }
 
   /// The cards of those sessions.
   fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let sessions = self.listed_sessions(cx);
-    // A heading opens each stretch of time, so that the list can be scanned.
+    // A heading opens each group, so that the list can be scanned.
     let muted = cx.theme().muted_foreground;
     // The days are those of the user's clock, read once for the whole list.
     let zone = jiff::tz::TimeZone::system();
@@ -348,7 +350,14 @@ impl Workspace {
     let mut shown = None;
     let mut cards = Vec::new();
     for session in sessions {
-      let period = if session.pinned { tr("Pinned") } else { period_of(session.idle, now, &zone) };
+      // Unfinished work stays together however old it is; only done sessions are parted by the day they began.
+      let period = if session.pinned {
+        tr("Pinned")
+      } else if session.status != Status::Done {
+        tr("Recent")
+      } else {
+        period_of(session.started, now, &zone)
+      };
       if shown != Some(period) {
         // A hairline parts two stretches; the rows of one stretch stand by themselves.
         if shown.is_some() {
@@ -667,20 +676,20 @@ impl Workspace {
   }
 }
 
-/// The heading of a session that last did something `idle` seconds before `now`: the last hour, then the calendar days of `zone`.
-fn period_of(idle: u64, now: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> &'static str {
-  const HOUR: u64 = 60 * 60;
-  const WEEK: u64 = 7 * 24 * HOUR;
-  if idle < HOUR {
-    return tr("Recent");
-  }
+/// The heading of a done session begun at `started` (seconds since the epoch), by the calendar days of `zone` as seen at `now`.
+fn period_of(started: u64, now: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> &'static str {
+  const WEEK: i64 = 7 * 24 * 60 * 60;
   let today = zone.to_datetime(now).date();
-  // An age beyond what a moment can hold is simply old.
-  let then = jiff::Timestamp::from_second(now.as_second().saturating_sub_unsigned(idle)).map(|moment| zone.to_datetime(moment).date());
-  match then {
-    Ok(day) if day == today => tr("Today"),
-    Ok(day) if today.yesterday().is_ok_and(|yesterday| day == yesterday) => tr("Yesterday"),
-    _ if idle < WEEK => tr("Last 7 days"),
-    _ => tr("Older"),
+  // A time beyond what a moment can hold is simply old.
+  let Some(then) = i64::try_from(started).ok().and_then(|second| jiff::Timestamp::from_second(second).ok()) else { return tr("Older") };
+  let day = zone.to_datetime(then).date();
+  if day == today {
+    tr("Today")
+  } else if today.yesterday().is_ok_and(|yesterday| day == yesterday) {
+    tr("Yesterday")
+  } else if now.as_second() - then.as_second() < WEEK {
+    tr("Last 7 days")
+  } else {
+    tr("Older")
   }
 }

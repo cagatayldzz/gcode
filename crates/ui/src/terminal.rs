@@ -103,6 +103,8 @@ pub(crate) struct Terminal {
   conversation: bool,
   /// When work last started or ended, or the terminal was opened.
   since: std::time::Instant,
+  /// When the pane was made, in seconds since the epoch; the thread column orders terminals by it.
+  opened: u64,
   /// Work ended and the pane has not been looked at since.
   done: bool,
   /// The program rang the bell and the pane has not been looked at since.
@@ -364,6 +366,7 @@ impl Terminal {
       program: None,
       conversation: false,
       since: std::time::Instant::now(),
+      opened: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs()),
       done: false,
       attention: false,
       job_started: None,
@@ -545,6 +548,11 @@ impl Terminal {
   /// Whether an assistant in the terminal holds a conversation.
   pub fn in_conversation(&self) -> bool {
     self.conversation
+  }
+
+  /// When the pane was made, in seconds since the epoch.
+  pub fn opened(&self) -> u64 {
+    self.opened
   }
 
   /// How long ago work last started or ended.

@@ -32,12 +32,24 @@ pub struct ThreadDraft {
   pub account: Option<String>,
   /// When it was last changed, in seconds since the epoch.
   pub updated: u64,
+  /// When it was begun, in seconds since the epoch; zero in a draft saved before this was kept.
+  pub created: u64,
 }
 
 impl ThreadDraft {
   /// An empty draft with an id of its own.
   pub fn new() -> Self {
-    Self { id: new_id(), updated: now(), ..Self::default() }
+    let at = now();
+    Self { id: new_id(), updated: at, created: at, ..Self::default() }
+  }
+
+  /// When it was begun. An older draft goes by its last change.
+  pub fn started(&self) -> u64 {
+    if self.created > 0 {
+      self.created
+    } else {
+      self.updated
+    }
   }
 
   /// Whether there is nothing in it worth keeping: no text and nothing attached.
@@ -56,7 +68,8 @@ impl ThreadDraft {
   /// Takes over what was written in `newer`, keeping the id. Returns whether anything differs; only then does its time move, so that
   /// opening a draft does not put it on top of the list.
   pub fn revise(&mut self, newer: Self) -> bool {
-    let newer = Self { id: self.id.clone(), updated: self.updated, ..newer };
+    // Its beginning stays; an older draft settles on the time of its last change, so that writing on does not move it.
+    let newer = Self { id: self.id.clone(), updated: self.updated, created: self.started(), ..newer };
     if *self == newer {
       return false;
     }

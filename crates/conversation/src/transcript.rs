@@ -285,6 +285,16 @@ impl Conversation {
     Self { id: new_id(), project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
   }
 
+  /// When it began, in seconds since the epoch: the time of its first message, which later work does not move. A conversation
+  /// with no such message goes by its last change.
+  pub fn started(&self) -> u64 {
+    let first = self.items.iter().find_map(|item| match item {
+      Item::User { at, .. } if *at > 0 => Some(*at),
+      _ => None,
+    });
+    first.unwrap_or(self.updated)
+  }
+
   /// Adds what the user sent; the first message names the conversation.
   pub fn said(&mut self, message: &str) {
     if self.title.is_empty() {

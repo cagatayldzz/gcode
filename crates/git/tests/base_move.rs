@@ -7,7 +7,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::fast_forward;
+use ws_git::{fast_forward, prepare_base_resolution};
 
 /// Runs `git` in the folder, fails the test when it does, and returns what it printed.
 fn git(root: &Path, arguments: &[&str]) -> String {
@@ -180,4 +180,34 @@ fn a_folder_that_shows_another_branch_is_left_alone() {
   let before = git(root, &["rev-parse", "main"]);
   assert!(fast_forward(root, "main").unwrap().files.is_empty());
   assert_eq!(git(root, &["rev-parse", "main"]), before);
+}
+
+#[test]
+fn overlapping_edits_are_combined_in_copies_and_the_base_moves_with_them() {
+  let folder = repository();
+  let root = folder.path();
+  write(root, "shared.txt", &lines(&[(2, "mine")]));
+  let resolution = prepare_base_resolution(root, "main").unwrap().unwrap();
+  assert_eq!(resolution.marked, [PathBuf::from("shared.txt")]);
+  let copy = resolution.folder.join("shared.txt").display().to_string();
+  assert!(read(root, &copy).contains("<<<<<<< uncommitted"));
+  // The project's file is untouched, and markers that are left keep the base where it is.
+  assert_eq!(read(root, "shared.txt"), lines(&[(2, "mine")]));
+  let before = git(root, &["rev-parse", "main"]);
+  assert!(resolution.publish(root).unwrap_err().contains("not resolved"));
+  assert_eq!(git(root, &["rev-parse", "main"]), before);
+
+  write(root, &copy, &lines(&[(2, "merged and mine")]));
+  // A file edited after it was handed out is not replaced.
+  write(root, "shared.txt", &lines(&[(2, "newer")]));
+  assert_eq!(resolution.publish(root).unwrap().kept, [PathBuf::from("shared.txt")]);
+  assert_eq!(read(root, "shared.txt"), lines(&[(2, "newer")]));
+
+  write(root, "shared.txt", &lines(&[(2, "mine")]));
+  assert!(resolution.publish(root).unwrap().kept.is_empty());
+  assert_eq!(git(root, &["rev-parse", "main"]), git(root, &["rev-parse", "origin/main"]));
+  assert_eq!(read(root, "shared.txt"), lines(&[(2, "merged and mine")]));
+  assert_eq!(git(root, &["diff", "--name-only"]), "shared.txt");
+  assert_eq!(git(root, &["diff", "--cached"]), "");
+  assert!(!root.join(".merge-conflicts").exists());
 }
