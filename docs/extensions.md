@@ -13,12 +13,12 @@ does not download or interpret anything: extensions are compiled in, and the use
  crates/extensions     the contract: Extension, Panel, Host, Event, Effect, View, Node, Task, Enablement, Registry
    ▲
    │ depends on the contract only
- extensions/<id>       one crate per extension: automations, notes, issues, simulator
+ extensions/<id>       one crate per extension: automations, notes, code-review, simulator
 ```
 
 ## Contract version
 
-The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.1**. An extension's own
+The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.2**. An extension's own
 `version` is unrelated.
 
 - An extension needs `1.0` unless it says otherwise with `Info::requires`. It says so when it uses something added later.
@@ -34,6 +34,7 @@ The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/s
 | --- | --- |
 | 1.0 | first versioned contract: the items below |
 | 1.1 | `Host::boards` and `Board`: the GitHub Projects of the repository and of an issue |
+| 1.2 | `Host::login`, `Effect::Copy`, the nodes `Menu`, `Segments`, `Entry`, `Timeline` and `Reading`, `Info::formerly`; Enter in a one-line field sends `Click("enter:ID")` |
 
 Third-party loading, isolation, permissions and distribution are designed in
 [Third-party extensions](./extensions-third-party.md) and not built.
@@ -46,9 +47,9 @@ Third-party loading, isolation, permissions and distribution are designed in
 | `Info` | `Info::new(id, name, description, publisher, version, icon)` with `.restart()`, `.contributes(&[..])`, `.requires(..)`, `.planned()` |
 | `Panel` | the state machine of a panel: `update(&Event, &Fields, &dyn Host) -> Vec<Effect>`, then `view() -> View`; also `badge()` and `pending()` |
 | `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is: panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked), `File` (a picked file), `Load` (slow work queued by the panel) |
-| `Effect` | `Notify`, `Error`, `OpenUrl`, `OpenAccounts`, `AskTrust`, `PickImage`, `PickFile`, `Queue`, `ShowDevice`, `Task` (a long job in a dialog) |
-| `Host` | what a panel may ask the app for: `repository()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
-| `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
+| `Effect` | `Notify`, `Error`, `Copy`, `OpenUrl`, `OpenAccounts`, `AskTrust`, `PickImage`, `PickFile`, `Queue`, `ShowDevice`, `Task` (a long job in a dialog) |
+| `Host` | what a panel may ask the app for: `repository()`, `login()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
+| `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, `entry`, `segments`, `menu_button`, `timeline`, `reading`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
 | `Task`, `TaskIo` | a job with a log, progress, cancel and an optional review step (for example license prompts); shown by the task dialog |
 | `Enablement` | which extensions are switched on, in `extensions.json` in the data directory |
 | `Registry` | the extensions the app is built with; `planned()` makes a "soon" placeholder |
@@ -67,7 +68,8 @@ when the change applies, and what the extension contributes.
   (`Enablement::is_active` follows what was running at startup, `restart_due` tells the view that the choice differs).
 - **Restart** quits and starts the app again (`profiles::restart`); unsaved text is kept like on quit.
 
-`extensions.json` is `{"enabled": ["notes", "issues"]}`. A folder `extensions/<id>/manifest.json` left by an earlier version is migrated
+`extensions.json` is `{"enabled": ["notes", "code-review"]}`. A renamed extension names its former id with `Info::formerly`, so the choice made under it
+still counts. A folder `extensions/<id>/manifest.json` left by an earlier version is migrated
 once (an installed extension that was not disabled becomes enabled) and then removed.
 
 ## The extensions
@@ -76,7 +78,7 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | --- | --- | --- |
 | `ws-automations` | ready-made and scheduled agent tasks; only the switch lives in the crate: the page and the schedule need conversations, accounts and trust, which the contract does not offer, so they are in `ws-ui` and check the id `automations` | no |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
-| `ws-issues` | issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps: list, filter, create, edit (title, text, labels, assignees, milestone), comment, close with a reason, reopen, lock, delete; the work is done by `ws-tracker` | no |
+| `ws-code-review` | pull requests and issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps, in one list with sorting, filters, pins and a page per item (summary, timeline, comments, hand-over to an agent); issues can also be created, edited, locked and deleted; the work is done by `ws-tracker` | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, create, rename, wipe, delete, runtimes and system images; the Android SDK setup is a `Task` written in Rust | no |
 
 Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
@@ -91,7 +93,7 @@ Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries 
 
 Everything else (the view, the page, the data, the notifications) comes from the contract.
 
-An extension may also use a **logic crate** that knows nothing of the interface when the same work is needed outside the window. `ws-issues` uses `ws-tracker`, which the
+An extension may also use a **logic crate** that knows nothing of the interface when the same work is needed outside the window. `ws-code-review` uses `ws-tracker`, which the
 command line tool uses too, so the panel and `ws-cli issues` behave the same; the crate reaches a service only through a `Requester`, which the extension implements with
 `Host::request`.
 
@@ -108,5 +110,5 @@ An extension asks the app for what reaches outside its own data through `Host`, 
 
 In a project that is not trusted (`Trust Project`, see persistence) the app denies the first three: `Host::request` fails with `NOT_TRUSTED` and the
 panel shows why, with a button that sends `Effect::AskTrust`, which opens the same trust dialog as scripts and terminals. Trusting or revoking changes the place of the view, so panels read
-again at once. Issues is the panel that uses `Network`; Notes only uses `OwnData`; the Simulator starts the user's own emulators and no project code. Account tokens
+again at once. Code Review is the panel that uses `Network`; Notes only uses `OwnData`; the Simulator starts the user's own emulators and no project code. Account tokens
 are not entries of the secrets list, so they are covered by trust itself and not by grants; secrets reach processes only through grants (`ProcessKind`).

@@ -183,7 +183,7 @@ fn every_text_the_screens_ask_for_is_translated() {
 fn a_translation_has_no_unknown_keys_and_no_places_of_its_own() {
   // What can be asked for: the literals of the interface and of the extensions, and the texts kept in data files.
   let mut known: BTreeSet<String> =
-    rust_literals(&["src", "../../extensions/issues/src", "../../extensions/notes/src", "../../extensions/simulator/src"])
+    rust_literals(&["src", "../../extensions/code-review/src", "../../extensions/notes/src", "../../extensions/simulator/src"])
       .into_iter()
       .chain(rust_literals(&["../../extensions/automations/src", "../storage/src", "../git/src"]))
       .map(|literal| literal.value)

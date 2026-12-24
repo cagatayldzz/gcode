@@ -1,13 +1,13 @@
-# The issues of the open project's repository on its host.
+# The pull requests and issues of the open project's repository on its host.
 
 [package]
-name = "ws-issues"
+name = "ws-code-review"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "The Issues extension"
+description = "The Code Review extension"
 
 [lints]
 workspace = true

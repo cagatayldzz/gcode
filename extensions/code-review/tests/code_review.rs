@@ -1,9 +1,9 @@
-//! Runs the Issues panel against a host that answers like GitHub and Azure DevOps and records what was asked.
+//! Runs the Code Review panel against a host that answers like GitHub and Azure DevOps and records what was asked.
 
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use ws_extensions::{Effect, Event, Fields, Host, Node, Panel as _, Provider, Repository};
-use ws_issues::{plain, IssuesPanel};
+use ws_code_review::{plain, ReviewPanel};
+use ws_extensions::{Effect, Event, Fields, Host, MenuEntry, Node, Panel as _, Provider, Repository};
 
 /// A host with a repository on a service, canned answers by request, and a log of the requests.
 struct Service {
@@ -13,17 +13,26 @@ struct Service {
   failing: std::sync::atomic::AtomicBool,
   /// Whether the project is untrusted, which denies the network.
   untrusted: bool,
+  /// Whether the repository has pull requests: one open (number 5) and one merged (number 6).
+  pulls: bool,
+  /// The document the panel saved.
+  data: Mutex<Option<Value>>,
 }
 
 impl Service {
   /// A repository on `provider`.
   fn new(provider: Provider) -> Self {
-    Self { provider, requests: Mutex::default(), failing: Default::default(), untrusted: false }
+    Self { provider, requests: Mutex::default(), failing: Default::default(), untrusted: false, pulls: false, data: Mutex::default() }
   }
 
   /// A repository on `provider` in a project the user has not trusted.
   fn untrusted(provider: Provider) -> Self {
     Self { untrusted: true, ..Self::new(provider) }
+  }
+
+  /// A GitHub repository that also has pull requests.
+  fn with_pulls() -> Self {
+    Self { pulls: true, ..Self::new(Provider::GitHub) }
   }
 
   /// Makes every later request fail.
@@ -62,6 +71,19 @@ impl Host for Service {
     Some(Repository { provider: self.provider, owner: "o".into(), name: "r".into(), url: "https://example.com/o/r".into(), path })
   }
 
+  fn login(&self) -> Option<String> {
+    Some("Grace".into())
+  }
+
+  fn load_data(&self) -> Result<Option<Value>, String> {
+    Ok(self.data.lock().unwrap().clone())
+  }
+
+  fn save_data(&self, value: Value) -> Result<(), String> {
+    *self.data.lock().unwrap() = Some(value);
+    Ok(())
+  }
+
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     self.requests.lock().unwrap().push((method.into(), path.into(), body));
     if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
@@ -72,7 +94,18 @@ impl Host for Service {
         "state": state, "labels": [{"name": "bug"}, "plain"], "comments": 2, "created_at": "2026-12-01T09:30:00Z",
         "assignees": [{"login": "grace"}], "milestone": {"title": "v1"}})
     };
+    let pull = |number: u64, merged: bool| {
+      json!({"number": number, "title": format!("Pull {number}"), "body": "change", "user": {"login": "ada"},
+        "html_url": format!("https://example.com/o/r/pull/{number}"), "state": if merged { "closed" } else { "open" },
+        "merged_at": merged.then_some("2026-12-05T09:30:00Z"), "created_at": "2026-12-04T09:30:00Z",
+        "requested_reviewers": [{"login": "grace"}], "head": {"ref": "feature"}, "base": {"ref": "main"}})
+    };
     Ok(match (method, path) {
+      ("GET", path) if path.contains("/pulls?state=open") => json!(if self.pulls { vec![pull(5, false)] } else { Vec::new() }),
+      ("GET", path) if path.contains("/pulls?state=closed") => json!(if self.pulls { vec![pull(6, true)] } else { Vec::new() }),
+      ("GET", path) if path.contains("/merge_requests?") => json!([]),
+      ("GET", path) if path.ends_with("/pulls/5") => pull(5, false),
+      ("GET", path) if path.contains("/issues/5/comments") => json!([]),
       ("GET", path) if path.contains("/issues?state=open") => {
         json!([github(2, "open"), github(1, "open"), {"number": 9, "pull_request": {}, "title": "A pull request"}])
       }
@@ -106,13 +139,18 @@ fn click(id: &str) -> Event {
 }
 
 /// The ids of the buttons and the titles of the rows in both regions.
-fn shown(panel: &IssuesPanel) -> (Vec<String>, Vec<String>) {
+fn shown(panel: &ReviewPanel) -> (Vec<String>, Vec<String>) {
   let view = panel.view();
   let (mut buttons, mut titles) = (Vec::new(), Vec::new());
   for root in [Some(&view.sidebar), view.page.as_ref()].into_iter().flatten() {
     root.walk(&mut |node| match node {
       Node::Button { id, .. } => buttons.push(id.clone()),
-      Node::Item { title, .. } => titles.push(title.clone()),
+      Node::Entry(entry) => titles.push(entry.title.clone()),
+      Node::Menu { entries, .. } => entries.iter().for_each(|entry| {
+        if let MenuEntry::Choice { id, .. } = entry {
+          buttons.push(id.clone());
+        }
+      }),
       _ => {}
     });
   }
@@ -127,7 +165,7 @@ fn fields(pairs: &[(&str, &str)]) -> Fields {
 /// The open issues of a GitHub repository are listed without its pull requests, and counted on the activity button.
 #[test]
 fn github_lists_open_issues_without_pull_requests() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   assert_eq!(shown(&panel).1, ["Issue 2", "Issue 1"]);
   assert_eq!(panel.badge(), Some(2));
@@ -137,9 +175,9 @@ fn github_lists_open_issues_without_pull_requests() {
   assert_eq!(panel.badge(), Some(2));
 }
 
-/// Switches to the Closed tab and runs the read the tab queued, as the app does after drawing the tab.
-fn switch_to_closed(panel: &mut IssuesPanel, host: &Service) {
-  let effects = panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), host);
+/// Chooses the Closed filter and runs the read it queued, as the app does after drawing the list.
+fn switch_to_closed(panel: &mut ReviewPanel, host: &Service) {
+  let effects = panel.update(&click("state:closed"), &Fields::default(), host);
   for effect in effects {
     if let Effect::Queue(event) = effect {
       panel.update(&event, &Fields::default(), host);
@@ -147,26 +185,26 @@ fn switch_to_closed(panel: &mut IssuesPanel, host: &Service) {
   }
 }
 
-/// A tab switch answers at once without asking the service: it shows a placeholder, and the read is queued as a separate event.
+/// A change of the state filter answers at once without asking the service: it shows a placeholder, and the read is queued as a separate event.
 #[test]
 fn a_tab_switch_does_not_wait_for_the_service() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   let before = host.log().len();
-  let effects = panel.update(&Event::Tab { id: "filter".into(), value: "closed".into() }, &Fields::default(), &host);
+  let effects = panel.update(&click("state:closed"), &Fields::default(), &host);
   assert_eq!(host.log().len(), before, "the tab event itself must not reach the service");
   assert!(matches!(effects.as_slice(), [Effect::Queue(Event::Load)]));
   assert!(format!("{:?}", panel.view()).contains("Skeleton"), "the list shows a skeleton until the queued read ends");
 }
 
-/// Coming back to a tab within a minute shows the list that was read, without a new request.
+/// Coming back to a state within a minute shows the list that was read, without a new request.
 #[test]
 fn coming_back_to_a_tab_uses_the_cached_list() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   switch_to_closed(&mut panel, &host);
   let before = host.log().len();
-  let effects = panel.update(&Event::Tab { id: "filter".into(), value: "open".into() }, &Fields::default(), &host);
+  let effects = panel.update(&click("state:open"), &Fields::default(), &host);
   assert!(effects.is_empty(), "a fresh list needs no read");
   assert_eq!(shown(&panel).1, ["Issue 2", "Issue 1"]);
   assert_eq!(host.log().len(), before);
@@ -175,7 +213,7 @@ fn coming_back_to_a_tab_uses_the_cached_list() {
 /// The Refresh button right after a read does not repeat the request, and says why.
 #[test]
 fn refreshing_again_and_again_is_held_back() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   let before = host.log().len();
   let effects = panel.update(&click("refresh"), &Fields::default(), &host);
@@ -186,7 +224,7 @@ fn refreshing_again_and_again_is_held_back() {
 /// Reopening an issue while the closed list is shown, and a quiet refresh, both keep the count of open issues right.
 #[test]
 fn the_count_follows_the_service_on_both_lists_and_on_refresh() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   // A refresh before the panel started does nothing.
   panel.update(&Event::Refresh, &Fields::default(), &host);
   assert!(host.log().is_empty());
@@ -212,7 +250,7 @@ fn the_count_follows_the_service_on_both_lists_and_on_refresh() {
 /// In a project that is not trusted nothing is asked of the service; the panel says why and offers the trust dialog.
 #[test]
 fn an_untrusted_project_makes_no_request_and_asks_for_trust() {
-  let (host, mut panel) = (Service::untrusted(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::untrusted(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Refresh, &Fields::default(), &host);
   assert!(host.log().is_empty(), "no request may leave an untrusted project");
@@ -225,7 +263,7 @@ fn an_untrusted_project_makes_no_request_and_asks_for_trust() {
 /// A failed quiet refresh keeps the list and the count that were known.
 #[test]
 fn a_failed_refresh_keeps_what_was_known() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   host.fail_from_now();
   panel.update(&Event::Refresh, &Fields::default(), &host);
@@ -236,7 +274,7 @@ fn a_failed_refresh_keeps_what_was_known() {
 /// Choosing a row shows the issue; closing it asks the service and keeps it chosen.
 #[test]
 fn an_issue_is_chosen_and_closed_through_the_service() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
   assert_eq!(panel.selected().map(|issue| issue.labels.clone()), Some(vec!["bug".to_string(), "plain".to_string()]));
@@ -258,7 +296,7 @@ fn an_issue_is_chosen_and_closed_through_the_service() {
 /// A new issue needs a title, is previewed with its destination, and is published only after the preview.
 #[test]
 fn a_new_issue_is_reviewed_before_it_is_published() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&click("new"), &Fields::default(), &host);
   // Without a title nothing goes to the preview, and nothing is sent.
@@ -277,7 +315,7 @@ fn a_new_issue_is_reviewed_before_it_is_published() {
 /// Azure DevOps work items are found with a query, sorted newest first, with their text read from HTML.
 #[test]
 fn azure_devops_work_items_are_read_with_a_query() {
-  let (host, mut panel) = (Service::new(Provider::AzureDevOps), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::AzureDevOps), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   assert_eq!(shown(&panel).1, ["Five", "Four"]);
   panel.update(&Event::Select("issue-4".into()), &Fields::default(), &host);
@@ -290,7 +328,7 @@ fn azure_devops_work_items_are_read_with_a_query() {
 /// GitLab is asked in its own words: its word for an open issue is `opened`.
 #[test]
 fn gitlab_is_asked_for_its_issues() {
-  let (host, mut panel) = (Service::new(Provider::GitLab), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitLab), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   assert!(host.log().iter().any(|line| line.starts_with("GET repos/o/r/issues?state=opened&")), "{:?}", host.log());
 }
@@ -305,7 +343,7 @@ fn html_becomes_plain_text() {
 /// Editing an issue sends only what changed: the new title, and the labels and assignees as additions and removals.
 #[test]
 fn editing_an_issue_sends_only_what_changed() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
   panel.update(&click("edit-issue"), &Fields::default(), &host);
@@ -329,7 +367,7 @@ fn editing_an_issue_sends_only_what_changed() {
 /// A comment is added through the comment field, which is emptied by getting a new id, and a comment can be deleted after a second press.
 #[test]
 fn comments_are_added_and_deleted() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
   let field = panel.comment_field();
@@ -346,7 +384,7 @@ fn comments_are_added_and_deleted() {
 /// Closing goes out with the reason chosen, and with the comment when that button is used.
 #[test]
 fn closing_carries_the_reason_and_the_comment() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Select("issue-2".into()), &Fields::default(), &host);
   panel.update(&Event::Tab { id: "reason".into(), value: "not-planned".into() }, &Fields::default(), &host);
@@ -362,15 +400,15 @@ fn closing_carries_the_reason_and_the_comment() {
 /// A row's menu closes an issue without opening it first, and deleting is not offered where GitHub cannot do it.
 #[test]
 fn the_row_menu_closes_and_github_cannot_delete() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   let mut actions = Vec::new();
   panel.view().sidebar.walk(&mut |node| {
-    if let Node::Item { menu, .. } = node {
-      actions = menu.iter().map(|action| action.id.clone()).collect();
+    if let Node::Entry(entry) = node {
+      actions = entry.menu.iter().map(|action| action.id.clone()).collect();
     }
   });
-  assert_eq!(actions, ["toggle", "browser"]);
+  assert_eq!(actions, ["pin", "toggle", "link", "browser"]);
   panel.update(&Event::Menu { item: "issue-2".into(), action: "toggle".into() }, &Fields::default(), &host);
   assert!(host.log().contains(&"PATCH repos/o/r/issues/2".to_string()));
 }
@@ -378,7 +416,7 @@ fn the_row_menu_closes_and_github_cannot_delete() {
 /// The filter field understands label, assignee, author and milestone words as well as plain words.
 #[test]
 fn the_filter_understands_qualifiers() {
-  let (host, mut panel) = (Service::new(Provider::GitHub), IssuesPanel::default());
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
   panel.update(&Event::Init, &Fields::default(), &host);
   panel.update(&Event::Input { id: "query".into(), value: "label:bug assignee:grace issue 1".into() }, &Fields::default(), &host);
   assert_eq!(shown(&panel).1, ["Issue 1"]);
@@ -389,12 +427,79 @@ fn the_filter_understands_qualifiers() {
 #[test]
 fn boards_are_listed_and_open_in_the_browser() {
   let host = Service::new(Provider::GitHub);
-  let mut panel = IssuesPanel::default();
+  let mut panel = ReviewPanel::default();
   panel.update(&Event::Init, &Fields::default(), &host);
   assert!(shown(&panel).0.contains(&"boards".to_string()));
   // This host has none to give, and the panel says why instead of an empty list.
   panel.update(&click("boards"), &Fields::default(), &host);
-  assert!(panel.view().page.is_some());
+  assert!(format!("{:?}", panel.view().page).contains("Projects"));
   panel.update(&click("boards-close"), &Fields::default(), &host);
-  assert!(panel.view().page.is_none());
+  assert!(format!("{:?}", panel.view().page).contains("Select a pull request or issue"));
+}
+
+/// Pull requests and issues share one list, newest first, and the kind tabs and the participation filter narrow it.
+#[test]
+fn pull_requests_and_issues_share_the_list() {
+  let (host, mut panel) = (Service::with_pulls(), ReviewPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Pull 5", "Issue 2", "Issue 1"]);
+  assert_eq!(panel.badge(), Some(3));
+  panel.update(&Event::Tab { id: "scope".into(), value: "pulls".into() }, &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Pull 5"]);
+  panel.update(&Event::Tab { id: "scope".into(), value: "all".into() }, &Fields::default(), &host);
+  // The account is compared without regard to case: it is asked to review the pull request only.
+  panel.update(&click("who:review"), &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Pull 5"]);
+  panel.update(&click("who:authored"), &Fields::default(), &host);
+  assert!(shown(&panel).1.is_empty());
+  panel.update(&click("clear"), &Fields::default(), &host);
+  assert_eq!(shown(&panel).1.len(), 3);
+}
+
+/// A merged pull request is listed under Merged only.
+#[test]
+fn merged_pull_requests_have_their_own_state() {
+  let (host, mut panel) = (Service::with_pulls(), ReviewPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  switch_to_closed(&mut panel, &host);
+  assert_eq!(shown(&panel).1, ["Issue 3"]);
+  panel.update(&click("state:merged"), &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Pull 6"]);
+}
+
+/// A pinned item moves to the top, and the choice is read again by a new panel.
+#[test]
+fn a_pin_is_kept() {
+  let (host, mut panel) = (Service::with_pulls(), ReviewPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Menu { item: "issue-1".into(), action: "pin".into() }, &Fields::default(), &host);
+  assert_eq!(shown(&panel).1, ["Issue 1", "Pull 5", "Issue 2"]);
+  let mut again = ReviewPanel::default();
+  again.update(&Event::Init, &Fields::default(), &host);
+  assert_eq!(shown(&again).1, ["Issue 1", "Pull 5", "Issue 2"]);
+}
+
+/// A pasted link to a pull request of this repository opens it; a link to another repository does not.
+#[test]
+fn a_pasted_link_opens_the_item() {
+  let (host, mut panel) = (Service::with_pulls(), ReviewPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  let paste = |value: &str| Event::Input { id: "query".into(), value: value.into() };
+  assert!(panel.update(&paste("https://example.com/other/r/pull/5"), &Fields::default(), &host).is_empty());
+  let effects = panel.update(&paste("https://example.com/o/r/pull/5/files#top"), &Fields::default(), &host);
+  let [Effect::Queue(event)] = effects.as_slice() else { panic!("the link queues the choice") };
+  panel.update(event, &Fields::default(), &host);
+  assert!(panel.selected().is_some_and(|item| item.number == 5 && item.pull.is_some()));
+}
+
+/// A question about the chosen item starts a conversation that names it, and the field is emptied.
+#[test]
+fn a_question_goes_to_a_new_conversation() {
+  let (host, mut panel) = (Service::with_pulls(), ReviewPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  panel.update(&Event::Select("pull-5".into()), &Fields::default(), &host);
+  let field = panel.ask_field();
+  let effects = panel.update(&click(&format!("enter:{field}")), &fields(&[(&field, "Is it safe?")]), &host);
+  assert!(matches!(effects.as_slice(), [Effect::Compose(text)] if text.starts_with("Is it safe?\n\nPull request #5: ")));
+  assert_ne!(panel.ask_field(), field);
 }

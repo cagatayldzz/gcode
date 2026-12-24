@@ -1,10 +1,12 @@
-//! Issues: the issues of the open project's repository on GitHub or GitLab, or the work items of its Azure DevOps project. The panel
-//! reaches the service only through [`Host::request`], which is limited to the open project's repository and signs in with the user's
+//! Code review: the pull requests and issues of the open project's repository on GitHub or GitLab, or the work items of its Azure
+//! DevOps project, in one list with a page that reviews the chosen one. The panel reaches the service only through [`Host::request`], which is limited to the open project's repository and signs in with the user's
 //! account. What can be done with an issue lives in `ws_tracker`, which the command line tool uses too, so both behave alike.
 
+mod link;
 mod view;
 
 use std::{
+  collections::BTreeSet,
   sync::Arc,
   time::{Duration, Instant},
 };
@@ -16,15 +18,16 @@ use ws_tracker::{Edit, NewIssue, Query, Reason, Requester, Service, State, Track
 
 /// What the Extensions view says about the extension.
 const INFO: Info = Info::new(
-  "issues",
-  "Issues",
-  "The issues of the repository's host: browse, open, edit, comment and close them without leaving the app.",
+  "code-review",
+  "Code Review",
+  "The pull requests and issues of the repository's host in one place: find, review, comment and hand them to an agent without leaving the app.",
   "gcode",
-  "0.5.0",
-  "icons/circle-dot.svg",
+  "0.6.0",
+  "icons/git-pull-request.svg",
 )
-.contributes(&["Activity bar: Issues"])
-.requires(ContractVersion::new(1, 1));
+.contributes(&["Activity bar: Code Review"])
+.requires(ContractVersion::new(1, 2))
+.formerly("issues");
 
 /// How long a list that was read is shown again, when the user comes back to its tab, before the service is asked once more.
 const CACHE_TTL: Duration = Duration::from_secs(60);
@@ -34,7 +37,9 @@ const REFRESH_COOLDOWN: Duration = Duration::from_secs(10);
 
 /// A list as the service answered it, and when.
 struct Cached {
-  issues: Vec<Issue>,
+  items: Vec<Issue>,
+  /// Why the pull requests are missing from the list; empty when they are not.
+  pulls_error: String,
   at: Instant,
 }
 
@@ -48,56 +53,101 @@ impl Cached {
 /// The most of an issue's text that goes into the message of a conversation, in characters.
 const TASK_LIMIT: usize = 4_000;
 
-/// The message that starts work on an issue. The line `Issue #N: <address>` is what later links a pull request back to it.
-fn task(issue: &Issue) -> String {
-  let body: String = issue.body.chars().take(TASK_LIMIT).collect();
-  format!("Work on this issue.\n\nIssue #{}: {}\n{}\n\n{}", issue.number, issue.url, issue.title, body.trim()).trim_end().to_string()
+/// The text of the item and the line that names it. The line `Issue #N: <address>` is what later links a pull request back to it.
+fn context(item: &Issue) -> String {
+  let body: String = item.body.chars().take(TASK_LIMIT).collect();
+  let noun = if item.pull.is_some() { "Pull request" } else { "Issue" };
+  format!("{noun} #{}: {}\n{}\n\n{}", item.number, item.url, item.title, body.trim()).trim_end().to_string()
 }
 
-/// The Issues extension.
-pub struct Issues;
+/// The message that hands an item to an agent: work on an issue, or a review of a pull request.
+fn task(item: &Issue) -> String {
+  let ask = if item.pull.is_some() { "Review this pull request." } else { "Work on this issue." };
+  format!("{ask}\n\n{}", context(item))
+}
+
+/// The identity of an item in the list. Pull requests and issues may share a number (GitLab counts them apart).
+pub(crate) fn key(item: &Issue) -> String {
+  format!("{}-{}", if item.pull.is_some() { "pull" } else { "issue" }, item.number)
+}
+
+/// The Code Review extension.
+pub struct CodeReview;
 
 /// The extension to register with the app.
 pub fn extension() -> Arc<dyn Extension> {
-  Arc::new(Issues)
+  Arc::new(CodeReview)
 }
 
-impl Extension for Issues {
+impl Extension for CodeReview {
   /// Who the extension is.
   fn info(&self) -> &Info {
     &INFO
   }
 
-  /// The button of the activity bar, with the list in its sidebar and an issue or the form in the main area.
+  /// The button of the activity bar, with the list in its sidebar and the review of an item in the main area.
   fn panel(&self) -> Option<PanelSpec> {
-    Some(PanelSpec { id: "issues", title: "Issues", icon: "icons/circle-dot.svg", create: || Box::new(IssuesPanel::default()) })
+    Some(PanelSpec { id: "code-review", title: "Code Review", icon: "icons/git-pull-request.svg", create: || Box::new(ReviewPanel::default()) })
   }
 }
 
-/// Which issues the list shows.
+/// Which state the listed items are in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Filter {
+pub enum Status {
   #[default]
   Open,
+  /// Closed without being merged.
   Closed,
+  /// Pull requests that were merged.
+  Merged,
 }
 
-impl Filter {
-  /// The position of the filter's list in the cache.
+impl Status {
+  /// The position in the cache of the list the status is read from: the services answer closed and merged together.
   fn index(self) -> usize {
-    match self {
-      Filter::Open => 0,
-      Filter::Closed => 1,
-    }
+    usize::from(self != Status::Open)
   }
 
-  /// The word the services use for the state.
-  fn state(self) -> &'static str {
+  /// Whether an item of the read list belongs to this status.
+  fn holds(self, item: &Issue) -> bool {
+    let merged = item.pull.as_ref().is_some_and(|pull| pull.merged);
+    // The service already answered for open or closed; only it knows which states of its own count as open. What is left to tell apart
+    // is that closed and merged pull requests come together.
     match self {
-      Filter::Open => "open",
-      Filter::Closed => "closed",
+      Status::Open => true,
+      Status::Closed => !merged,
+      Status::Merged => merged,
     }
   }
+}
+
+/// Which kind of item the list shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Scope {
+  #[default]
+  All,
+  Pulls,
+  Issues,
+}
+
+/// What the user has to do with the listed items.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Participation {
+  #[default]
+  Everyone,
+  /// Wrote it, is assigned to it or was asked to review it.
+  Involved,
+  ReviewRequested,
+  Authored,
+  Assigned,
+}
+
+/// The order of the list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Order {
+  #[default]
+  Newest,
+  Updated,
 }
 
 /// The text of a new issue that is being written, and the repository it will go to.
@@ -124,9 +174,25 @@ pub(crate) struct Choices {
 }
 
 /// The state of the panel: the list that was read, what is chosen and what is being written.
-pub struct IssuesPanel {
-  pub(crate) filter: Filter,
-  pub(crate) issues: Vec<Issue>,
+pub struct ReviewPanel {
+  pub(crate) status: Status,
+  pub(crate) scope: Scope,
+  pub(crate) who: Participation,
+  pub(crate) order: Order,
+  /// Only items with this label are listed.
+  pub(crate) label: Option<String>,
+  /// The items the user pinned to the top, by [`key`]; kept in the extension's own data for the project.
+  pub(crate) pinned: BTreeSet<String>,
+  /// Whether the page of the chosen item shows its timeline instead of its summary.
+  pub(crate) timeline: bool,
+  /// The question field under an item gets a new id after each question, which empties it.
+  pub(crate) ask_serial: u32,
+  /// The connected account's name, which the participation filter compares with.
+  login: Option<String>,
+  /// Why the pull requests could not be read while the issues could.
+  pub(crate) pulls_error: String,
+  pub(crate) repository_name: String,
+  pub(crate) items: Vec<Issue>,
   pub(crate) query: String,
   pub(crate) selected: Option<Issue>,
   /// The comments under the chosen issue, and why they could not be read.
@@ -164,20 +230,30 @@ pub struct IssuesPanel {
   pub(crate) loading: bool,
   /// Whether the queued read must ask the service even if the cached list is still fresh (the user pressed Refresh).
   force: bool,
-  /// The last list read for each filter (open, closed), so that coming back to a tab needs no new request.
+  /// The last list read for each state (open, closed), so that coming back to one needs no new request.
   cache: [Option<Cached>; 2],
-  /// How many open issues the activity button counts.
+  /// How many open items the activity button counts.
   pub(crate) badge: usize,
   /// The service of the open project's repository, as of the last event.
   pub(crate) provider: Option<Provider>,
 }
 
-impl Default for IssuesPanel {
+impl Default for ReviewPanel {
   /// A panel that has read nothing yet.
   fn default() -> Self {
     Self {
-      filter: Filter::Open,
-      issues: Vec::new(),
+      status: Status::Open,
+      scope: Scope::All,
+      who: Participation::Everyone,
+      order: Order::Newest,
+      label: None,
+      pinned: BTreeSet::new(),
+      timeline: false,
+      ask_serial: 0,
+      login: None,
+      pulls_error: String::new(),
+      repository_name: String::new(),
+      items: Vec::new(),
       query: String::new(),
       selected: None,
       comments: Vec::new(),
@@ -235,9 +311,24 @@ fn with_tracker<T>(host: &dyn Host, work: impl FnOnce(&Tracker, &Repository) -> 
   if !host.allows(Capability::Network) {
     return Err(NOT_TRUSTED.into());
   }
-  let repository = host.repository().ok_or("Connect the account of this repository's host in Settings → Git accounts to see its issues.")?;
+  let repository =
+    host.repository().ok_or("Connect the account of this repository's host in Settings → Git accounts to see its pull requests and issues.")?;
   let io = HostIo(host);
   work(&Tracker::new(service(repository.provider), repository.path.clone(), &io), &repository)
+}
+
+/// Like [`with_tracker`], for comments and state changes of a pull request when `pull` is set.
+fn with_item<T>(host: &dyn Host, pull: bool, work: impl FnOnce(&Tracker) -> Result<T, String>) -> Result<T, String> {
+  with_tracker(host, |_, repository| {
+    let io = HostIo(host);
+    let tracker = Tracker::new(service(repository.provider), repository.path.clone(), &io);
+    work(&if pull { tracker.on_pulls() } else { tracker })
+  })
+}
+
+/// The item as the service has it now.
+fn fresh(host: &dyn Host, item: &Issue) -> Result<Issue, String> {
+  with_tracker(host, |tracker, _| if item.pull.is_some() { tracker.get_pull(item.number) } else { tracker.get_issue(item.number) })
 }
 
 /// The names in a text typed in a form, separated by commas or line breaks.
@@ -250,10 +341,10 @@ fn missing(wanted: &[String], have: &[String]) -> Vec<String> {
   wanted.iter().filter(|name| !have.iter().any(|other| other.eq_ignore_ascii_case(name))).cloned().collect()
 }
 
-impl IssuesPanel {
-  /// The issues that were read.
-  pub fn issues(&self) -> &[Issue] {
-    &self.issues
+impl ReviewPanel {
+  /// The pull requests and issues that were read.
+  pub fn items(&self) -> &[Issue] {
+    &self.items
   }
 
   /// The comments under the issue shown in the main area.
@@ -279,7 +370,7 @@ impl IssuesPanel {
   /// Reads the chosen list and updates the number on the activity button.
   fn load(&mut self, host: &dyn Host) {
     self.fetch(host);
-    // A failed load has no issues to count.
+    // A failed load has nothing to count.
     if !self.error.is_empty() {
       self.badge = 0;
     } else {
@@ -287,51 +378,59 @@ impl IssuesPanel {
     }
   }
 
-  /// Sets the number on the activity button to the open issues: the shown list when it is the open one, otherwise the cached open list
+  /// Sets the number on the activity button to the open items: the read list when it is the open one, otherwise the cached open list
   /// or a separate read, so that the closed list never leaves the number behind. A failed read keeps the number that was known.
   fn count_open(&mut self, host: &dyn Host) {
-    if self.filter == Filter::Open {
-      self.badge = self.issues.len();
-    } else if let Some(open) = self.cache[Filter::Open.index()].as_ref().filter(|cached| cached.fresh()) {
-      self.badge = open.issues.len();
-    } else if let Some(open) = Self::read(host, Filter::Open) {
-      self.badge = open.len();
-      self.cache[Filter::Open.index()] = Some(Cached { issues: open, at: Instant::now() });
+    if self.status == Status::Open {
+      self.badge = self.items.len();
+    } else if let Some(open) = self.cache[0].as_ref().filter(|cached| cached.fresh()) {
+      self.badge = open.items.len();
+    } else if let Ok((items, pulls_error)) = Self::read(host, Status::Open) {
+      self.badge = items.len();
+      self.cache[0] = Some(Cached { items, pulls_error, at: Instant::now() });
     }
   }
 
-  /// Forgets what was read, because the user changed an issue and every list may differ now, and reads the shown list again.
+  /// Forgets what was read, because the user changed something and every list may differ now, and reads the shown list again.
   fn changed(&mut self, host: &dyn Host) {
     self.cache = [None, None];
     self.load(host);
   }
 
-  /// Reads one list for the open project's repository; `None` when there is no repository or the service did not answer.
-  fn read(host: &dyn Host, filter: Filter) -> Option<Vec<Issue>> {
-    with_tracker(host, |tracker, _| tracker.list(&Self::query(filter))).ok()
+  /// Reads the pull requests and issues of one state. A token that may read issues but not pull requests still gets the issues; the
+  /// second value then says why the others are missing.
+  fn read(host: &dyn Host, status: Status) -> Result<(Vec<Issue>, String), String> {
+    let open = status == Status::Open;
+    with_tracker(host, |tracker, _| {
+      let mut items = tracker.list(&Query { state: if open { State::Open } else { State::Closed }, limit: 200, ..Query::default() })?;
+      let pulls_error = match tracker.pulls(open, 200) {
+        Ok(pulls) => {
+          items.extend(pulls);
+          String::new()
+        }
+        Err(message) => message,
+      };
+      Ok((items, pulls_error))
+    })
   }
 
-  /// What a list asks for: one state, up to 200 issues.
-  fn query(filter: Filter) -> Query {
-    Query { state: if filter == Filter::Open { State::Open } else { State::Closed }, limit: 200, ..Query::default() }
-  }
-
-  /// Reads the lists again without disturbing the user: the chosen issue and a draft stay, and when the service does not answer, the
-  /// list and the number that were known stay too. The chosen issue takes the state the service now reports.
+  /// Reads the lists again without disturbing the user: the chosen item and a draft stay, and when the service does not answer, the
+  /// list and the number that were known stay too. The chosen item takes the state the service now reports.
   fn refresh(&mut self, host: &dyn Host) {
     // A panel that has read nothing yet waits for its own start.
     if !self.loaded {
       return;
     }
-    let Some(issues) = Self::read(host, self.filter) else { return };
-    self.cache[self.filter.index()] = Some(Cached { issues: issues.clone(), at: Instant::now() });
-    self.issues = issues;
+    let Ok((items, pulls_error)) = Self::read(host, self.status) else { return };
+    self.cache[self.status.index()] = Some(Cached { items: items.clone(), pulls_error: pulls_error.clone(), at: Instant::now() });
+    self.items = items;
+    self.pulls_error = pulls_error;
     self.error.clear();
     self.credential_refused = false;
-    // The page keeps what the user is doing to the chosen issue (an edit, a comment) and only takes the state the service now reports.
+    // The page keeps what the user is doing to the chosen item (an edit, a comment) and only takes the state the service now reports.
     if let Some(chosen) = self.selected.as_mut() {
-      if let Some(fresh) = self.issues.iter().find(|issue| issue.number == chosen.number) {
-        *chosen = fresh.clone();
+      if let Some(found) = self.items.iter().find(|item| key(item) == key(chosen)) {
+        *chosen = found.clone();
       }
     }
     self.count_open(host);
@@ -342,11 +441,13 @@ impl IssuesPanel {
     self.loaded = true;
     self.loading = false;
     self.force = false;
-    self.issues.clear();
-    match with_tracker(host, |tracker, _| tracker.list(&Self::query(self.filter))) {
-      Ok(issues) => {
-        self.cache[self.filter.index()] = Some(Cached { issues: issues.clone(), at: Instant::now() });
-        self.issues = issues;
+    self.items.clear();
+    self.pulls_error.clear();
+    match Self::read(host, self.status) {
+      Ok((items, pulls_error)) => {
+        self.cache[self.status.index()] = Some(Cached { items: items.clone(), pulls_error: pulls_error.clone(), at: Instant::now() });
+        self.items = items;
+        self.pulls_error = pulls_error;
         self.error.clear();
         self.credential_refused = false;
       }
@@ -420,7 +521,7 @@ impl IssuesPanel {
         self.composing = false;
         self.reviewing = false;
         self.form_error.clear();
-        self.filter = Filter::Open;
+        self.status = Status::Open;
         self.selected = Some(created);
         self.reset_conversation();
         self.changed(host);
@@ -444,6 +545,8 @@ impl IssuesPanel {
     self.deleting_comment = None;
     self.comment_text.clear();
     self.comment_serial += 1;
+    self.timeline = false;
+    self.ask_serial += 1;
   }
 
   /// Takes what the service answered for the chosen issue, reads the list again and reports a failure as an effect.
@@ -467,7 +570,8 @@ impl IssuesPanel {
       return vec![Effect::Error("Write the comment first.".into())];
     }
     let reason = self.reason;
-    let result = with_tracker(host, |tracker, _| {
+    let pull = current.pull.is_some();
+    let result = with_item(host, pull, |tracker| {
       if with_comment {
         tracker.comment(current.number, &text)?;
       }
@@ -481,6 +585,8 @@ impl IssuesPanel {
       self.comment_serial += 1;
       self.comment_text.clear();
     }
+    // The answer of a state change knows nothing of a pull request's branches, so the pull request is read again.
+    let result = result.and_then(|changed| if pull { fresh(host, &current) } else { Ok(changed) });
     let effects = self.applied(result, host);
     if effects.is_empty() {
       self.load_comments(host);
@@ -563,7 +669,7 @@ impl IssuesPanel {
     let Some(current) = self.selected.clone() else { return Vec::new() };
     let text = fields.get(&self.comment_field()).trim().to_string();
     let editing = self.editing_comment.clone();
-    let result = with_tracker(host, |tracker, _| match &editing {
+    let result = with_item(host, current.pull.is_some(), |tracker| match &editing {
       Some(id) => tracker.edit_comment(current.number, id, &text),
       None => tracker.comment(current.number, &text),
     });
@@ -572,11 +678,11 @@ impl IssuesPanel {
         self.editing_comment = None;
         self.comment_text.clear();
         self.comment_serial += 1;
-        self.load_comments(host);
-        // The count on the issue changes with a new comment.
-        if let Ok(fresh) = with_tracker(host, |tracker, _| tracker.get_issue(current.number)) {
-          self.selected = Some(fresh);
+        // The count on the item changes with a new comment.
+        if let Ok(now) = fresh(host, &current) {
+          self.selected = Some(now);
         }
+        self.load_comments(host);
         Vec::new()
       }
       Err(message) => vec![Effect::Error(message)],
@@ -603,29 +709,30 @@ impl IssuesPanel {
   /// Deletes the comment the user confirmed.
   fn delete_comment(&mut self, host: &dyn Host) -> Vec<Effect> {
     let (Some(current), Some(id)) = (self.selected.clone(), self.deleting_comment.take()) else { return Vec::new() };
-    match with_tracker(host, |tracker, _| tracker.delete_comment(current.number, &id)) {
+    match with_item(host, current.pull.is_some(), |tracker| tracker.delete_comment(current.number, &id)) {
       Ok(()) => {
-        self.load_comments(host);
-        if let Ok(fresh) = with_tracker(host, |tracker, _| tracker.get_issue(current.number)) {
-          self.selected = Some(fresh);
+        if let Ok(now) = fresh(host, &current) {
+          self.selected = Some(now);
         }
+        self.load_comments(host);
         Vec::new()
       }
       Err(message) => vec![Effect::Error(message)],
     }
   }
 
-  /// Shows the list of another tab at once: the cached one when there is one, otherwise a placeholder. The service is asked in a
-  /// separate step (see [`Effect::Queue`]) so that the tab never waits for it, and only when the cached list is missing or old.
-  fn switch(&mut self, filter: Filter) -> Vec<Effect> {
-    self.filter = filter;
+  /// Shows the list of another state at once: the cached one when there is one, otherwise a placeholder. The service is asked in a
+  /// separate step (see [`Effect::Queue`]) so that the choice never waits for it, and only when the cached list is missing or old.
+  fn switch(&mut self, status: Status) -> Vec<Effect> {
+    self.status = status;
     self.selected = None;
     self.reset_conversation();
     self.error.clear();
     self.force = false;
-    match &self.cache[filter.index()] {
+    match &self.cache[status.index()] {
       Some(cached) => {
-        self.issues = cached.issues.clone();
+        self.items = cached.items.clone();
+        self.pulls_error = cached.pulls_error.clone();
         self.loaded = true;
         // A list that is old is shown as it is while a newer one is read.
         if cached.fresh() {
@@ -634,7 +741,7 @@ impl IssuesPanel {
         }
       }
       None => {
-        self.issues.clear();
+        self.items.clear();
         self.loaded = false;
       }
     }
@@ -642,13 +749,13 @@ impl IssuesPanel {
     vec![Effect::Queue(Event::Load)]
   }
 
-  /// Handles the Refresh button: asks the service again in a separate step, unless the list was just read.
+  /// Handles Refresh: asks the service again in a separate step, unless the list was just read.
   fn reload(&mut self) -> Vec<Effect> {
     // Pressing it again and again would only repeat the request that was just answered.
     if self.loading {
       return Vec::new();
     }
-    if let Some(wait) = self.cache[self.filter.index()].as_ref().and_then(|cached| REFRESH_COOLDOWN.checked_sub(cached.at.elapsed())) {
+    if let Some(wait) = self.cache[self.status.index()].as_ref().and_then(|cached| REFRESH_COOLDOWN.checked_sub(cached.at.elapsed())) {
       return vec![Effect::Notify(format!("Already up to date. Refresh again in {} s.", wait.as_secs() + 1))];
     }
     self.loading = true;
@@ -658,54 +765,184 @@ impl IssuesPanel {
 
   /// The queued read: asks the service for the shown list, unless a newer step already did it.
   fn load_queued(&mut self, host: &dyn Host) {
-    // Tabs switched quickly queue several reads; the first one fills the cache and the rest find it fresh.
-    if !self.force && self.loaded && self.cache[self.filter.index()].as_ref().is_some_and(Cached::fresh) {
+    // States switched quickly queue several reads; the first one fills the cache and the rest find it fresh.
+    if !self.force && self.loaded && self.cache[self.status.index()].as_ref().is_some_and(Cached::fresh) {
       self.loading = false;
       return;
     }
     self.load(host);
   }
 
-  /// Chooses the issue whose row has this id.
-  fn select(&mut self, id: &str, host: &dyn Host) {
-    let number = id.strip_prefix("issue-").and_then(|number| number.parse::<u64>().ok());
-    if let Some(found) = self.issues.iter().find(|issue| Some(issue.number) == number) {
-      self.selected = Some(found.clone());
-      self.reset_conversation();
-      self.load_comments(host);
+  /// Chooses the item with this [`key`]. One that is not in the list (a pasted link) is asked of the service.
+  fn select(&mut self, id: &str, host: &dyn Host) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    let found = self.items.iter().find(|item| key(item) == id).cloned().map(Ok).or_else(|| {
+      let (kind, number) = id.split_once('-')?;
+      let wanted = Issue { number: number.parse().ok()?, pull: (kind == "pull").then(Default::default), ..Issue::default() };
+      Some(fresh(host, &wanted))
+    });
+    match found {
+      Some(Ok(item)) => {
+        self.selected = Some(item);
+        self.reset_conversation();
+        self.load_comments(host);
+      }
+      Some(Err(message)) => effects.push(Effect::Error(message)),
+      None => {}
     }
     self.composing = false;
     self.reviewing = false;
+    effects
   }
 
-  /// Reads the comments under the chosen issue, only when it has any; a failure is shown on the page instead of hiding the issue itself.
+  /// Reads the comments under the chosen item; a failure is shown on the page instead of hiding the item itself.
   fn load_comments(&mut self, host: &dyn Host) {
     self.comments.clear();
     self.comments_error.clear();
-    let Some(issue) = &self.selected else { return };
-    if issue.comments == 0 {
+    let Some(item) = &self.selected else { return };
+    // An issue says how many it has; the list of pull requests does not, so those are always asked for.
+    if item.pull.is_none() && item.comments == 0 {
       return;
     }
-    let number = issue.number;
-    match with_tracker(host, |tracker, _| tracker.comments(number)) {
+    let (number, pull) = (item.number, item.pull.is_some());
+    match with_item(host, pull, |tracker| tracker.comments(number)) {
       Ok(comments) => self.comments = comments,
       Err(message) => self.comments_error = message,
     }
   }
 
-  /// Handles an action of the context menu of a row: the row is chosen first, so the page shows what the action changed.
-  fn menu(&mut self, item: &str, action: &str, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
-    self.select(item, host);
-    match action {
-      "toggle" => self.toggle(fields, host, false),
-      "delete" => self.delete(host),
-      "browser" => self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
-      _ => Vec::new(),
+  /// Reads which items of the open project are pinned.
+  fn load_pins(&mut self, host: &dyn Host) {
+    let saved = host.load_data().ok().flatten();
+    self.pinned = saved.iter().flat_map(|data| data["pinned"].as_array()).flatten().filter_map(|pin| pin.as_str().map(str::to_string)).collect();
+  }
+
+  /// Pins an item to the top of the list, or takes the pin away, and keeps the choice.
+  fn toggle_pin(&mut self, id: &str, host: &dyn Host) -> Vec<Effect> {
+    if !self.pinned.remove(id) {
+      self.pinned.insert(id.to_string());
+    }
+    match host.save_data(serde_json::json!({ "pinned": self.pinned })) {
+      Ok(()) => Vec::new(),
+      Err(message) => vec![Effect::Error(message)],
     }
   }
 
-  /// Handles a press of a button.
+  /// Whether the user takes part in `item` the way the filter asks.
+  fn takes_part(&self, item: &Issue) -> bool {
+    if self.who == Participation::Everyone {
+      return true;
+    }
+    let Some(login) = &self.login else { return false };
+    let mine = |name: &String| name.eq_ignore_ascii_case(login);
+    let authored = mine(&item.author);
+    let assigned = item.assignees.iter().any(mine);
+    let asked = item.pull.as_ref().is_some_and(|pull| pull.reviewers.iter().any(mine));
+    match self.who {
+      Participation::Everyone => true,
+      Participation::Involved => authored || assigned || asked,
+      Participation::ReviewRequested => asked,
+      Participation::Authored => authored,
+      Participation::Assigned => assigned,
+    }
+  }
+
+  /// The items that pass the state, participation, label and search filters, whatever their kind: pinned ones first, then in the
+  /// chosen order.
+  pub(crate) fn matching(&self) -> Vec<&Issue> {
+    // A pasted link chooses an item; it does not narrow the list.
+    let search = if link::is_link(&self.query) { "" } else { self.query.as_str() };
+    let mut found: Vec<&Issue> = self
+      .items
+      .iter()
+      .filter(|item| self.status.holds(item) && self.takes_part(item))
+      .filter(|item| self.label.as_ref().is_none_or(|label| item.labels.contains(label)))
+      .filter(|item| ws_tracker::matches(item, search))
+      .collect();
+    // The services write their times in ISO 8601, which sorts as text.
+    found.sort_by(|a, b| match self.order {
+      Order::Newest => b.created.cmp(&a.created),
+      Order::Updated => b.updated.cmp(&a.updated),
+    });
+    found.sort_by_key(|item| !self.pinned.contains(&key(item)));
+    found
+  }
+
+  /// Whether the user narrowed the list, which an empty list then says.
+  pub(crate) fn filtered(&self) -> bool {
+    self.status != Status::Open || self.who != Participation::Everyone || self.label.is_some() || !self.query.is_empty()
+  }
+
+  /// Handles an action of the context menu of a row: the row is chosen first, so the page shows what the action changed.
+  fn menu(&mut self, item: &str, action: &str, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    // Pinning is about the list, so it leaves what is shown in the main area alone.
+    if action == "pin" {
+      return self.toggle_pin(item, host);
+    }
+    let mut effects = self.select(item, host);
+    effects.extend(match action {
+      "toggle" => self.toggle(fields, host, false),
+      "delete" => self.delete(host),
+      "browser" => self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
+      "link" => self.selected.iter().flat_map(|issue| [Effect::Copy(issue.url.clone()), Effect::Notify("Copied the link.".into())]).collect(),
+      _ => Vec::new(),
+    });
+    effects
+  }
+
+  /// Hands the question written under the item to a new conversation, with the item it is about.
+  fn ask(&mut self, fields: &Fields) -> Vec<Effect> {
+    let Some(item) = &self.selected else { return Vec::new() };
+    let question = fields.get(&self.ask_field()).trim().to_string();
+    if question.is_empty() {
+      return vec![Effect::Error("Write the question first.".into())];
+    }
+    let text = format!("{question}\n\n{}", context(item));
+    self.ask_serial += 1;
+    vec![Effect::Compose(text)]
+  }
+
+  /// The id of the field in which a question about the chosen item is written.
+  pub fn ask_field(&self) -> String {
+    format!("ask-{}", self.ask_serial)
+  }
+
+  /// Handles a choice of the sort and filter menus; `None` when `id` is none of them.
+  fn choose(&mut self, id: &str) -> Option<Vec<Effect>> {
+    let (group, value) = id.split_once(':')?;
+    match group {
+      "sort" => self.order = if value == "updated" { Order::Updated } else { Order::Newest },
+      "who" => {
+        self.who = match value {
+          "involved" => Participation::Involved,
+          "review" => Participation::ReviewRequested,
+          "authored" => Participation::Authored,
+          "assigned" => Participation::Assigned,
+          _ => Participation::Everyone,
+        }
+      }
+      // An empty name is the choice of every label.
+      "label" => self.label = (!value.is_empty()).then(|| value.to_string()),
+      "state" => {
+        return Some(self.switch(match value {
+          "closed" => Status::Closed,
+          "merged" => Status::Merged,
+          _ => Status::Open,
+        }))
+      }
+      // Enter in the question field asks, like its send button.
+      "enter" if value == self.ask_field() => return None,
+      "enter" => {}
+      _ => return None,
+    }
+    Some(Vec::new())
+  }
+
+  /// Handles a press of a button or of a line of a menu.
   fn click(&mut self, id: &str, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    if let Some(effects) = self.choose(id) {
+      return effects;
+    }
     // Buttons of one comment carry its id after their own name.
     if let Some(comment) = id.strip_prefix("comment-edit-") {
       self.edit_comment(comment);
@@ -719,6 +956,15 @@ impl IssuesPanel {
     }
     match id {
       "refresh" => return self.reload(),
+      "clear" => {
+        (self.who, self.label) = (Participation::Everyone, None);
+        self.query.clear();
+        return self.switch(Status::Open);
+      }
+      "pin" => return self.selected.as_ref().map(key).map(|id| self.toggle_pin(&id, host)).unwrap_or_default(),
+      "link" => return self.selected.iter().flat_map(|item| [Effect::Copy(item.url.clone()), Effect::Notify("Copied the link.".into())]).collect(),
+      "ask" => return self.ask(fields),
+      _ if id.starts_with("enter:ask-") => return self.ask(fields),
       // With an issue shown, its boards; from the list, those of the repository.
       "boards" if !self.composing => {
         self.boards = Some(host.boards(self.selected.as_ref().map(|issue| issue.number)));
@@ -777,22 +1023,41 @@ impl IssuesPanel {
   }
 }
 
-impl Panel for IssuesPanel {
+impl Panel for ReviewPanel {
   /// Routes an event by control id.
   fn update(&mut self, event: &Event, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
-    self.provider = host.repository().map(|repository| repository.provider);
+    let repository = host.repository();
+    self.provider = repository.as_ref().map(|repository| repository.provider);
+    self.repository_name = repository.as_ref().map(|repository| repository.name.clone()).unwrap_or_default();
+    self.login = host.login();
     match event {
-      Event::Init => self.load(host),
+      Event::Init => {
+        self.load_pins(host);
+        self.load(host);
+      }
       // A form being filled in, or an issue being edited, is not interrupted by a read that has nothing to do with it.
       Event::Refresh if !self.composing && !self.editing => self.refresh(host),
       Event::Click(id) => return self.click(id, fields, host),
       Event::Menu { item, action } => return self.menu(item, action, fields, host),
       Event::Tab { id, value } if id == "kind" => self.kind = value.clone(),
       Event::Tab { id, value } if id == "reason" => self.reason = Reason::parse(value).unwrap_or(Reason::Completed),
-      Event::Tab { id, value } if id == "filter" => return self.switch(if value == "closed" { Filter::Closed } else { Filter::Open }),
+      Event::Tab { id, value } if id == "page" => self.timeline = value == "timeline",
+      Event::Tab { id, value } if id == "scope" => {
+        self.scope = match value.as_str() {
+          "pulls" => Scope::Pulls,
+          "issues" => Scope::Issues,
+          _ => Scope::All,
+        }
+      }
       Event::Load => self.load_queued(host),
-      Event::Input { id, value } if id == "query" => self.query = value.clone(),
-      Event::Select(id) => self.select(id, host),
+      Event::Input { id, value } if id == "query" => {
+        self.query = value.clone();
+        // A pasted link to an item of this repository opens it, once the field has drawn.
+        if let Some(id) = repository.and_then(|repository| link::item(value, &repository.url)) {
+          return vec![Effect::Queue(Event::Select(id))];
+        }
+      }
+      Event::Select(id) => return self.select(id, host),
       _ => {}
     }
     Vec::new()
@@ -808,7 +1073,7 @@ impl Panel for IssuesPanel {
     matches!(event, Event::Select(_)).then_some("")
   }
 
-  /// The number of open issues.
+  /// The number of open pull requests and issues.
   fn badge(&self) -> Option<usize> {
     Some(self.badge)
   }

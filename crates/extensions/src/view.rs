@@ -60,6 +60,54 @@ pub struct ItemAction {
   pub confirm: Option<Confirm>,
 }
 
+/// One line of the menu a [`Node::Menu`] opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuEntry {
+  /// A small title over the choices that follow.
+  Heading(String),
+  Separator,
+  /// A line that can be chosen, which sends `Event::Click` with its `id`. `translate` is false for words that are the user's or a
+  /// service's own, such as the name of a label.
+  Choice {
+    id: String,
+    label: String,
+    icon: Option<String>,
+    checked: bool,
+    translate: bool,
+  },
+  /// A line that opens more lines beside the menu.
+  Submenu {
+    label: String,
+    icon: Option<String>,
+    entries: Vec<MenuEntry>,
+  },
+}
+
+/// A row of a list of things to review: the title over who wrote it, when, and the number.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entry {
+  pub id: String,
+  pub title: String,
+  pub author: String,
+  pub when: String,
+  pub number: String,
+  pub icon: Option<String>,
+  pub tone: Tone,
+  pub selected: bool,
+  pub pinned: bool,
+  pub menu: Vec<ItemAction>,
+}
+
+/// One point of a [`Node::Timeline`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Moment {
+  /// What happened ("ada commented").
+  pub title: String,
+  pub when: String,
+  /// What was said, cut short; empty for none.
+  pub text: String,
+}
+
 /// One element of a view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {
@@ -157,6 +205,30 @@ pub enum Node {
   Divider,
   /// A bordered, rounded block as wide as its place that holds its children as rows, one under another with a line between them.
   Card {
+    children: Vec<Node>,
+  },
+  /// An icon button that opens a menu. Since contract 1.2.
+  Menu {
+    id: String,
+    icon: String,
+    tooltip: String,
+    entries: Vec<MenuEntry>,
+  },
+  /// A compact row of choices (id, label, count) of which `value` is chosen; a choice sends `Event::Tab`. An empty count shows none.
+  /// Since contract 1.2.
+  Segments {
+    id: String,
+    items: Vec<(String, String, String)>,
+    value: String,
+  },
+  /// A row of a review list. Choosing it sends `Event::Select`. Since contract 1.2.
+  Entry(Box<Entry>),
+  /// What happened, one point under another along a line. Since contract 1.2.
+  Timeline {
+    moments: Vec<Moment>,
+  },
+  /// Children in a centered column of a comfortable width for reading. Since contract 1.2.
+  Reading {
     children: Vec<Node>,
   },
 }
@@ -261,6 +333,31 @@ impl Node {
   /// A region that scrolls.
   pub fn scroll(id: impl Into<String>, children: impl IntoIterator<Item = Node>) -> Node {
     Node::Scroll { id: id.into(), children: children.into_iter().collect() }
+  }
+
+  /// An icon button that opens a menu of `entries`.
+  pub fn menu_button(id: impl Into<String>, icon: &str, tooltip: impl Into<String>, entries: impl IntoIterator<Item = MenuEntry>) -> Node {
+    Node::Menu { id: id.into(), icon: icon_path(icon).unwrap_or_default(), tooltip: tooltip.into(), entries: entries.into_iter().collect() }
+  }
+
+  /// A compact row of choices (id, label, count) of which `value` is chosen.
+  pub fn segments(id: impl Into<String>, items: impl IntoIterator<Item = (String, String, String)>, value: impl Into<String>) -> Node {
+    Node::Segments { id: id.into(), items: items.into_iter().collect(), value: value.into() }
+  }
+
+  /// A row of a review list.
+  pub fn entry(entry: Entry) -> Node {
+    Node::Entry(Box::new(Entry { icon: entry.icon.as_deref().and_then(icon_path), ..entry }))
+  }
+
+  /// What happened, in order.
+  pub fn timeline(moments: impl IntoIterator<Item = Moment>) -> Node {
+    Node::Timeline { moments: moments.into_iter().collect() }
+  }
+
+  /// A centered column for reading.
+  pub fn reading(children: impl IntoIterator<Item = Node>) -> Node {
+    Node::Reading { children: children.into_iter().collect() }
   }
 
   /// A thin line across the width.
@@ -457,9 +554,33 @@ impl Node {
       | Node::Row { children, .. }
       | Node::List { children }
       | Node::Scroll { children, .. }
-      | Node::Card { children } => children.iter().for_each(|child| child.walk(visit)),
+      | Node::Card { children }
+      | Node::Reading { children } => children.iter().for_each(|child| child.walk(visit)),
       _ => {}
     }
+  }
+}
+
+impl MenuEntry {
+  /// A line that can be chosen, with the app's own words.
+  pub fn choice(id: impl Into<String>, label: impl Into<String>, checked: bool) -> Self {
+    Self::Choice { id: id.into(), label: label.into(), icon: None, checked, translate: true }
+  }
+
+  /// A choice with an icon of the app; any other kind of line is left as it is.
+  pub fn icon(mut self, value: &str) -> Self {
+    if let Self::Choice { icon, .. } | Self::Submenu { icon, .. } = &mut self {
+      *icon = icon_path(value);
+    }
+    self
+  }
+
+  /// A choice whose words are shown as they are, not looked up in the translations.
+  pub fn verbatim(mut self) -> Self {
+    if let Self::Choice { translate, .. } = &mut self {
+      *translate = false;
+    }
+    self
   }
 }
 

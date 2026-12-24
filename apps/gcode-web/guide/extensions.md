@@ -6,7 +6,7 @@ Features that not everyone needs are extensions. Choose **Extensions** on the ra
 | Extension | What it adds |
 | --- | --- |
 | **Automations** | [Ready-made and scheduled assistant tasks](./settings.md#automations). |
-| **Issues** | [The issues of the project's repository](./issues.md). |
+| **Code Review** | [The pull requests and issues of the project's repository](./code-review.md). |
 | **Notes** | Notes about the open project, saved on this computer, with pinning and search. |
 | **Simulator** | [iOS simulators and Android virtual devices](./devices.md). |
 
