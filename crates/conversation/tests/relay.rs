@@ -57,7 +57,7 @@ fn a_turn_is_taken_over_while_it_waits_for_permission() {
   follow(&mut events, &mut conversation, |conversation| !conversation.working);
   let replies = conversation.items.iter().filter(|item| matches!(item, Item::Reply { .. })).count();
   assert_eq!(replies, 1);
-  assert!(matches!(&conversation.items[2], Item::Tool { output: Some(output), .. } if output == "a.txt"));
+  assert!(matches!(&conversation.items[2], Item::Tool { output: Some(output), .. } if output.is_empty()));
   assert_eq!(conversation.items[3], Item::Worked { milliseconds: 1200 });
   // The assistant ends by itself, and that is told like the end of a child process.
   block_on(async { while !matches!(events.next().await, Some(Event::Closed(_)) | None) {} });

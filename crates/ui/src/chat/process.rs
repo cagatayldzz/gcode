@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// How long an assistant is kept after its last turn. Each process holds a few hundred megabytes; the next message starts
+/// another one, which goes on with the same session.
+const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// How often the progress of a turn is written for other running apps.
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
@@ -31,6 +35,7 @@ impl Chat {
       cx.emit(ChatEvent::Aside(message));
       return;
     }
+    self._idle = None;
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
     // What was asked of an earlier turn does not count for this one.
@@ -117,6 +122,24 @@ impl Chat {
     // Asked first, so that the commands are known whether or not a message follows.
     self.queued.insert(0, initialize_line());
     self.flush(cx);
+    // One started only for the commands rests from the beginning.
+    if !self.conversation.working {
+      self.rest(cx);
+    }
+  }
+
+  /// Ends the assistant after [`IDLE_LIMIT`] without a turn. The list of commands is kept, so `/` still offers it.
+  fn rest(&mut self, cx: &mut Context<Self>) {
+    self._idle = Some(cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(IDLE_LIMIT).await;
+      let _ = this.update(cx, |this, _| {
+        // Never under a turn or a question that waits for its answer.
+        if !this.conversation.working && this.conversation.waiting.is_empty() && this.queued.is_empty() {
+          ws_activity::record("chat", || "an idle assistant was ended".to_string());
+          this.end_process();
+        }
+      });
+    }));
   }
 
   /// The message could not be delivered: the transcript says why. Messages still waiting their turn are held.
@@ -176,10 +199,9 @@ impl Chat {
     if ended {
       self.process = None;
     }
-    let finished = matches!(event, Event::Finished { .. });
     let completed = matches!(event, Event::Finished { error: None, .. });
     // A process that closes between turns ends none.
-    let turn_ended = (finished || ended) && self.conversation.working;
+    let turn_ended = (matches!(event, Event::Finished { .. }) || ended) && self.conversation.working;
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
     if let Event::Withdrawn(id) = &event {
       self.withdraw_edit(id);
@@ -205,6 +227,10 @@ impl Chat {
       self._stopping = None;
       self.mark_busy(false);
       cx.emit(ChatEvent::TurnEnded);
+      // Before the next message is sent, which calls the rest off again.
+      if !ended {
+        self.rest(cx);
+      }
     }
     // The queue goes on by itself only after a turn that completed, or one stopped in order to go on. After a stop by the user, an
     // error such as a used up limit, or a process that died, it would spend tokens or run into the same error again.
@@ -283,6 +309,8 @@ impl Chat {
       pondering: conversation.pondering.clone(),
       waiting: conversation.waiting.clone(),
       later: self.later.clone(),
+      // Held messages stay in `later`.
+      unsent: Vec::new(),
       held: self.edits.held(),
       blocked: self.blocked_edits(),
     };

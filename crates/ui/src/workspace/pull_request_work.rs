@@ -58,7 +58,7 @@ impl Workspace {
     chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     let (name, base) = (branch.name.clone(), branch.base.clone());
     self.move_in_folder(
-      &chat.clone(),
+      chat.read(cx).conversation.folder.clone(),
       move || ws_git::set_work_aside(&folder, &name, &base),
       move |this, result, window, cx| {
         this.branch_jobs.remove(&id);
@@ -86,44 +86,6 @@ impl Workspace {
     );
   }
 
-  /// Brings the checked-out base up to the merge that just happened, so that the folder shows the merged work.
-  pub(super) fn catch_up(&mut self, chat: &Entity<Chat>, base: String, window: &mut Window, cx: &mut Context<Self>) {
-    let (chat, target) = (chat.clone(), base.clone());
-    let conversation = &chat.read(cx).conversation;
-    let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
-    // In line with the tools of the folder, so that no conversation is given the merged files as its own change.
-    self.move_in_folder(
-      &chat.clone(),
-      move || ws_git::fast_forward(&folder, &target),
-      move |this, result, window, cx| {
-        match result {
-          // Changes in the folder overlap the merge, so nothing moved: the user clears them and asks again.
-          Ok(moved) if !moved.kept.is_empty() => {
-            let said = format!("The work is merged, but `{base}` stays behind: uncommitted or staged changes overlap it in {}.", listed(&moved.kept));
-            let chat = chat.downgrade();
-            this.offer(
-              said,
-              "Try again",
-              move |workspace, window, cx| {
-                // The conversation may have been deleted while the notification stood there.
-                if let Some(chat) = chat.upgrade() {
-                  workspace.catch_up(&chat, base.clone(), window, cx);
-                }
-              },
-              window,
-              cx,
-            );
-          }
-          Ok(_) => {}
-          Err(error) => window.push_notification(crate::failure(format!("The work is merged, but the folder was not updated. {error}")), cx),
-        }
-        this.refresh_job_status(&project, cx);
-      },
-      window,
-      cx,
-    );
-  }
-
   /// Puts the work of a conversation back into the folder, then sends the message that waited for it.
   pub(super) fn bring_back(&mut self, chat: Entity<Chat>, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
@@ -142,7 +104,7 @@ impl Workspace {
     self.returning_work.insert(id.clone());
     let (name, base) = (branch.name.clone(), branch.base.clone());
     self.move_in_folder(
-      &chat.clone(),
+      chat.read(cx).conversation.folder.clone(),
       move || ws_git::bring_work_back(&folder, &name, &base),
       move |this, result, window, cx| {
         this.branch_jobs.remove(&id);

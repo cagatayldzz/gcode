@@ -1,5 +1,9 @@
 #!/bin/sh
-# Stands in for an assistant whose turns end as the message asks, so that a test can steer them through files in the folder.
+# Stands in for an assistant whose turns end as the message asks, so that a test can steer them through the message and through files
+# in the folder. Each message it is given is noted, whole in `received` and its text alone in `sent.log`:
+# `long` answers with a tall reply, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
+# and `gated` wait for `go` and then fail or complete, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
+# completes after a short wait, which leaves the test time to queue a message or to scroll.
 
 # One finished turn: `false` for success, `true` for an error.
 result() {
@@ -16,12 +20,20 @@ await() {
   while [ ! -f "$1" ]; do sleep 0.05; done
 }
 
+# The first paragraphs of a reply, as many as asked for.
+paragraphs() {
+  text=""
+  for number in $(seq 1 "$1"); do text="${text}paragraph $number\\n\\n"; done
+}
+
 while read -r line; do
   case "$line" in
     # An interrupted turn that reports success, so that the app cannot rely on an error to tell it was stopped.
     *'"subtype":"interrupt"'*) result false ;;
-    # Asked to by a file in the folder, it stops reading but stays alive, so that the next write to it fails.
     *'"subtype":"initialize"'*)
+      # One per conversation process; the program is also run once to name the conversation.
+      echo started >> starts.log
+      # Asked to by a file in the folder, it stops reading but stays alive, so that the next write to it fails.
       if [ -f deafen ]; then
         exec 0<&-
         touch deaf
@@ -30,20 +42,37 @@ while read -r line; do
       ;;
     *'"type":"user"'*)
       printf '%s\n' "$line" >> received
+      printf '%s\n' "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/' >> sent.log
+      echo '{"type":"system","subtype":"init","session_id":"s1","model":"m1"}'
       case "$line" in
-        # Runs until it is stopped.
-        *holdon*) ;;
-        *refuse*) await go; result true ;;
-        *gated*) await go; result false ;;
         *longreply*)
-          text=""
-          for number in $(seq 1 60); do text="${text}paragraph $number\\n\\n"; done
+          paragraphs 60
           reply "$text"
           await go
           reply "$text the end"
           result false
           ;;
-        *) result false ;;
+        *long*)
+          paragraphs 30
+          reply "$text"
+          result false
+          ;;
+        # Runs until it is stopped.
+        *hold*) ;;
+        *refuse*) await go; result true ;;
+        *gated*) await go; result false ;;
+        *deaf*)
+          # Nothing more can be written to it from here on, as with an assistant that hung up.
+          exec 0<&-
+          touch deaf
+          sleep 20
+          ;;
+        *fail*) sleep 1; result true ;;
+        *)
+          sleep 1
+          reply 'done\n\nand more\n\nand more'
+          result false
+          ;;
       esac
       ;;
   esac

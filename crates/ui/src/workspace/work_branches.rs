@@ -384,6 +384,8 @@ impl Workspace {
           Ok(result) => done(this, result, window, cx),
           Err(error) => window.push_notification(crate::failure(error), cx),
         }
+        // A job may have committed, pushed, fetched or merged.
+        this.check_bases(cx);
         cx.notify();
       });
     });
@@ -646,6 +648,11 @@ impl Workspace {
     // The second approval: the code is on the remote already.
     let conversation = &chat.read(cx).conversation;
     if let Some(branch) = conversation.open_branch().filter(|_| conversation.board_status() == Status::PullRequest).cloned() {
+      // A merge that is known to fail is not tried: the fix is offered in its place.
+      if chat.read(cx).conflicted {
+        self.fix_conflicts(chat, window, cx);
+        return;
+      }
       match branch.pull_request {
         Some(number) => self.merge_request(chat, branch, number, window, cx),
         None => self.open_request(chat, branch, false, window, cx),
@@ -798,9 +805,9 @@ impl Workspace {
           chat.fixes = 0;
           chat.settle(cx);
         });
-        if this.merges_by_itself(cx) {
-          this.catch_up(&chat, target.base.clone(), window, cx);
-        }
+        // The approval of the merge covers bringing the folder up to it, whatever merges by itself.
+        let folder = chat.read(cx).conversation.folder.clone();
+        this.catch_up(folder, target.base.clone(), true, window, cx);
         this.refresh_job_status(&project, cx);
       },
       window,
@@ -811,6 +818,7 @@ impl Workspace {
   /// Looks whether pushed branches were merged on the remote, which finishes their conversations. With `fetch` the remote
   /// is asked first, at most once a minute; without it only what was fetched already is read.
   pub(super) fn check_merged(&mut self, fetch: bool, cx: &mut Context<Self>) {
+    self.check_bases(cx);
     if self.merge_check.is_some() || (fetch && self.merge_checked.is_some_and(|at| at.elapsed() < MERGE_CHECK_INTERVAL)) {
       return;
     }
@@ -859,6 +867,8 @@ impl Workspace {
             }
           });
         }
+        // The fetch may have shown that a base moved on, or that another request conflicts now.
+        this.check_bases(cx);
         cx.notify();
       });
     }));

@@ -71,6 +71,8 @@ pub struct Handoff {
   pub waiting: Vec<Request>,
   /// Messages that wait for the turn to end.
   pub later: Vec<String>,
+  /// Messages that were kept back for the user to send or discard.
+  pub unsent: Vec<String>,
   /// The files the turn has to itself, and the tools that wait for theirs as request and file.
   pub held: Vec<PathBuf>,
   pub blocked: Vec<(String, PathBuf)>,
@@ -216,6 +218,7 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Ev
   let mut line = Vec::new();
   let since = Instant::now();
   let mut ending = false;
+  let mut pace = relay::Pace::new();
   while !released.load(Ordering::SeqCst) && !sender.is_closed() {
     match reader.read_until(b'\n', &mut line) {
       Ok(0) | Err(_) => {
@@ -225,12 +228,13 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Ev
         }
         ending = relay::ended(run, since);
         if !ending {
-          std::thread::sleep(relay::POLL);
+          pace.wait();
         }
       }
       // A line that is still being written is kept until its end arrives.
-      Ok(_) if line.last() != Some(&b'\n') => {}
+      Ok(_) if line.last() != Some(&b'\n') => pace.arrived(),
       Ok(_) => {
+        pace.arrived();
         position += line.len() as u64;
         let text = String::from_utf8_lossy(&line);
         // A heartbeat is not passed on, or a stuck turn would look busy; the next line's position covers it.

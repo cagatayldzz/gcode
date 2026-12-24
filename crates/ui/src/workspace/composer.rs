@@ -99,6 +99,7 @@ impl Workspace {
     if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
       self.read_shared_actions(project, cx);
     }
+    self.check_bases(cx);
     // The draft follows to the chosen project.
     self.keep_draft(cx);
     // An open drawer follows too, since its shells belong to the project.
@@ -603,6 +604,14 @@ impl Workspace {
       window,
       cx,
     ));
+    // Said before the first message, which would start the work from old files.
+    let behind = self.base_checks.behind.get(&composer.project).map(|behind| {
+      let (folder, base) = (composer.project.clone(), behind.base.clone());
+      let update = Button::new("composer-update-base")
+        .label("Update")
+        .on_click(cx.listener(move |this, _, window, cx| this.catch_up(folder.clone(), base.clone(), false, window, cx)));
+      div().w_full().max_w(rems(46.)).child(crate::components::repository_notice(crate::components::behind_text(behind), update, cx))
+    });
     v_flex()
       .id("composer-view")
       .size_full()
@@ -619,6 +628,7 @@ impl Workspace {
           .gap_3()
           .px_6()
           .child(self.render_question(composer, cx))
+          .children(behind)
           .child(message)
           .child(self.render_places(composer, cx)),
       )

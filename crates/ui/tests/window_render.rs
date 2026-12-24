@@ -3699,6 +3699,73 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// A pull request whose base changed the same lines on `origin` is marked before anyone tries to merge it, and the mark goes
+/// once the two combine again.
+#[gpui_kit::test]
+fn a_conflicting_pull_request_offers_the_fix_before_a_merge(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "-q", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  let commit = |text: &str| {
+    fs::write(project.join("a.txt"), text).unwrap();
+    git(&["add", "a.txt"]);
+    git(&["commit", "-qm", text.trim()]);
+  };
+  commit("start\n");
+  git(&["branch", "gc-1"]);
+  git(&["switch", "-q", "gc-1"]);
+  commit("work\n");
+  git(&["switch", "-q", "main"]);
+  // Another request was merged meanwhile, as a fetch shows it.
+  commit("other\n");
+  git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Change it", "assistant": "claude",
+    "items": [{ "kind": "user", "text": "Change it", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+    "branch": { "name": "gc-1", "base": "main", "pushed": true, "pull_request": 4 },
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation_in_drawer(cx);
+  let offered = |cx: &mut TestAppContext| {
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find("chat-fix-conflicts").is_some()
+    })
+    .unwrap()
+  };
+  assert!(offered(cx), "the conflict shows with a way to fix it");
+
+  // The remote branch no longer changes the line, and the next look finds nothing to fix.
+  git(&["update-ref", "refs/remotes/origin/main", "gc-1"]);
+  git(&["reset", "-q", "--hard", "gc-1"]);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let handle_again = open_saved_conversation_in_drawer(cx);
+  cx.update_window(handle_again, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-send").is_some(), "the conversation is open again");
+    assert!(window.try_find("chat-fix-conflicts").is_none(), "the mark is gone with the conflict");
+  })
+  .unwrap();
+}
+
 /// While a reply streams and when its turn ends, a reader who scrolled up stays where they are, however little they scrolled, and one
 /// who is back at the end is taken along again.
 #[gpui_kit::test]

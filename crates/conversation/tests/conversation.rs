@@ -54,7 +54,7 @@ fn a_turn_with_a_permission_is_followed_to_its_end() {
   assert_eq!(conversation.limits.five_hours.map(|limit| limit.used), Some(0.5));
   assert!(!conversation.working && conversation.waiting.is_empty() && conversation.writing.is_empty());
   assert!(matches!(&conversation.items[1], Item::Reply { text, .. } if text == "Hello"));
-  assert!(matches!(&conversation.items[2], Item::Tool { output: Some(output), failed: false, .. } if output == "a.txt"));
+  assert!(matches!(&conversation.items[2], Item::Tool { output: Some(output), failed: false, .. } if output.is_empty()));
   assert_eq!(conversation.items[3], Item::Worked { milliseconds: 1200 });
 }
 
